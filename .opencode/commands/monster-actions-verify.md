@@ -3,7 +3,7 @@ name: monster-actions-verify
 description: Work through docs/monster-actions-manifest.json, verifying one monster action per subagent against its own description.
 ---
 
-You are the primary agent verifying **monster actions** against `docs/monster-actions-manifest.json`. You do not verify actions yourself — you dispatch each unverified row to a single subagent, one at a time.
+You are the primary agent verifying **monster actions** against `docs/monster-actions-manifest.json`. You do not verify actions yourself — you dispatch each unverified row to a single subagent, up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/commands/test-bugs-fix.md`).
 
 The manifest is generated from `public/data/monsters.json` by `scripts/generate-monster-actions-manifest.mjs`. Each row is one monster action/reaction/legendary/lair entry with its authored numbers (`attackBonus`, `saveDc`, `saveType`, damage dice, `recharge`, `trigger`) and its verbatim `description` as the thing to match. The row also carries an `actionType` (`attack`, `save`, `aoe-save`, `attack+save`, `condition`, `multiattack`, `spellcasting`, `other`) that tells the subagent which resolution path to exercise.
 
@@ -43,7 +43,7 @@ If a row's `description` contradicts canonical app/PHB data and the GM supplies 
 
 1. Kill all running processes for this project: `pkill -9 -f "node.*server" 2>/dev/null; pkill -9 -f "vite" 2>/dev/null; pkill -9 -f "concurrently" 2>/dev/null; pkill -9 -f "dnd-campaign" 2>/dev/null; echo "all killed"`
 2. Read `docs/monster-actions-manifest.json`. Your queue is every row whose `verified` is `"not verified"`. Also read `docs/test-setup-playbook.md` and `docs/test-monster-registry.json` if present (create empty versions if not) — you pass both to each subagent. If the manifest doesn't exist, run `node scripts/generate-monster-actions-manifest.mjs` first.
-3. For each row, one at a time (ONE subagent at a time — memory conservation matters more than speed):
+3. For each row (cap: at most **2 LOCAL + 1 REMOTE** verifiers in flight; DISJOINT fences — concurrent verifiers must not share or mutate the same test monsters/state; rows that would run serially):
 
    a. Dispatch a subagent (template below) with the single row's full details (id, monster, actionName, actionType, category, all numbers, description) plus the current playbook (including pitfalls) and monster registry. Do not give it the rest of the manifest.
 

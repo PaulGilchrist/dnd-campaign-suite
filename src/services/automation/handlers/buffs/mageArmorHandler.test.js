@@ -18,6 +18,12 @@
 // finite + ladder class; sub-minute "N rounds" ⇒ finite, no marker;
 // unparseable ⇒ NO clock armed (designed-immortal, honest path — the dead
 // hold entry is never written; the buff stands until manual removal).
+// Class A #1086 (owner adjudication 2026-12-22 — the #1062-fu3 pinned
+// contract is RETIRED): the handler NEVER authors a duration — the disk row
+// is the sole author. A missing/empty/non-string row duration REFUSES loudly
+// (console.error + refusal row + popup, ZERO writes) at BOTH faces; the
+// former "defaults to 8 hours when spell is missing" fabrication pin is
+// flipped to refusal.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyMageArmor } from './mageArmorHandler.js';
@@ -118,7 +124,7 @@ describe('mageArmorHandler.handle', () => {
         expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('Touch');
     });
 
-    it('passes custom range/duration through and defaults to Touch/8 hours when spell is missing', async () => {
+    it('passes custom range/duration through verbatim (healthy disk row)', async () => {
         combatData.getCombatContext.mockReturnValue({
             creatures: [{ name: 'Ally1', type: 'player' }],
         });
@@ -133,15 +139,54 @@ describe('mageArmorHandler.handle', () => {
         expect(custom.payload.range).toBe('60 feet');
         expect(custom.payload.rangeFt).toBe(60);
         expect(custom.payload.duration).toBe('1 hour');
+    });
 
-        const bare = await handle(
-            { name: 'Mage Armor', automation: { type: 'mage_armor' } },
+    // Class A #1086 (FLIPPED pin — the retired `|| '8 hours'` tail fabricated
+    // the duration for exactly these rows): a duration-less row refuses LOUD
+    // with the refusal popup + refusal row; the picker never carries a
+    // fabricated duration.
+    it.each([
+        { label: 'empty spell object', action: { name: 'Mage Armor', spell: {} } },
+        { label: 'absent spell object', action: { name: 'Mage Armor', automation: { type: 'mage_armor' } } },
+    ])('refuses with zero writes when the $label', async ({ action }) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Mage Armor',
+                description: "Mage Armor refused: the spell row's duration could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[mageArmorHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            action.spell,
+        );
+        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+            automationType: 'mage_armor_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
+    });
+
+    // The range face (`spell.range || 'Touch'`) is a SEPARATE #1062-gated
+    // matter — NOT ruled by #1086 (duration only): a duration-bearing row
+    // without a range still defaults to Touch.
+    it('defaults the range to Touch for a duration-bearing row without one', async () => {
+        combatData.getCombatContext.mockReturnValue({
+            creatures: [{ name: 'Ally1', type: 'player' }],
+        });
+
+        const result = await handle(
+            { name: 'Mage Armor', spell: { duration: '1 hour' } },
             makePlayerStats(),
             CAMPAIGN_NAME,
             null,
         );
-        expect(bare.payload.range).toBe('Touch');
-        expect(bare.payload.duration).toBe('8 hours');
+        expect(result.payload.range).toBe('Touch');
         expect(rangeValidation.rangeToFeet).toHaveBeenLastCalledWith('Touch');
     });
 
@@ -191,6 +236,30 @@ describe('mageArmorHandler.applyMageArmor', () => {
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
         expect(logService.addEntry).not.toHaveBeenCalled();
+    });
+
+    // Class A #1086 (the #1062 idiom — the apply face refuses LOUD with ZERO
+    // writes when the spell row carries no duration; the retired
+    // `|| '8 hours'` tail launders the fabrication into the buff row + clock).
+    it('refuses with zero writes when the spell row carries no duration', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await applyMageArmor({ name: 'Mage Armor' }, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+
+        expect(result.payload.description).toBe("Mage Armor refused: the spell row's duration could not be resolved. Nothing spent.");
+        expect(errSpy).toHaveBeenCalledWith(
+            '[mageArmorHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            undefined,
+        );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        // The ONLY log row is the refusal row (no ability_use cast row).
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+            automationType: 'mage_armor_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
     });
 
     it('stamps the exact mage_armor buff on the target and returns exact info popup', async () => {

@@ -273,7 +273,12 @@ describe('healingHandler monk lane (self_healing martial_arts_die + WIS)', () =>
     errSpy.mockRestore();
   });
 
-  it('weaves resolveHealingBonusesWithDetails into formula, bonus and healAmount', async () => {
+  // fixpass#1084 (owner ruling 2026-12-22): Disciple of Life adds 2 + the
+  // spell's level to hit points restored BY A SPELL — feature-heals are not
+  // spells; the lane strips the bonus (resolveFeatureHealBonuses). The mocked
+  // +2 that handle()'s fabricated slotLevel used to fold into the monk heal
+  // is gone: formula/bonus/healAmount carry roll + WIS only.
+  it('strips the spell-scoped Disciple of Life bonus — formula, bonus and healAmount carry roll + WIS only', async () => {
     const ps = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: 3 }] });
     automationService.resolveHealingBonusesWithDetails.mockReturnValue({
       totalBonus: 2,
@@ -282,9 +287,9 @@ describe('healingHandler monk lane (self_healing martial_arts_die + WIS)', () =>
 
     const result = await handle(makeMonkAction(), ps, campaignName, null);
 
-    expect(result.payload.formula).toBe('1d6 + 3 + 2');
-    expect(result.payload.bonus).toBe(5);
-    expect(result.payload.healAmount).toBe(10); // roll 5 + WIS 3 + bonus 2
+    expect(result.payload.formula).toBe('1d6 + 3');
+    expect(result.payload.bonus).toBe(3);
+    expect(result.payload.healAmount).toBe(8); // roll 5 + WIS 3 — the fabricated +2 is stripped
   });
 
   it('delegates Fortified Health marking when details carry it, and only then', async () => {

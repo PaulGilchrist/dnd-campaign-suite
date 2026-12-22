@@ -304,7 +304,11 @@ describe('healingHandler healer-feat tend lane (handleFlatHeal healer_kit face)'
     ]);
   });
 
-  it('weaves passive healing bonuses into the tend amount (the lane\'s existing composition)', async () => {
+  // fixpass#1084 (owner ruling 2026-12-22): the spell-scoped Disciple of Life
+  // bonus is stripped from the tend (resolveFeatureHealBonuses) — the mocked
+  // +2 is gone. The rollInfo's '+ 2' is the healer_kit target addend (the
+  // goblin's 2 Hit Dice), NOT a bonus — it stands.
+  it('strips the spell-scoped Disciple of Life bonus from the tend amount', async () => {
     combatData.getCombatSummary.mockReturnValue({
       creatures: [{ name: 'Goblin', type: 'npc', monsterIndex: 'goblin', maxHp: 20 }],
     });
@@ -317,9 +321,9 @@ describe('healingHandler healer-feat tend lane (handleFlatHeal healer_kit face)'
     const result = await handle(makeHealerAction(), ps, campaignName, null);
 
     expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-      [ps, 'Goblin', 7, campaignName, 20],
+      [ps, 'Goblin', 5, campaignName, 20],
     ]);
-    expect(result.payload.description).toBe('Healer: 1d6 + 4 + 2=5 (5) — Regained 7 HP');
+    expect(result.payload.description).toBe('Healer: 1d6 + 4 + 2=5 (5) — Regained 5 HP');
   });
 
   // ── Unresolvable-HD refusal faces (loud, never a fabricated 0) ──

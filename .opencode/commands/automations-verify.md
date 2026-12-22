@@ -3,7 +3,7 @@ name: automations-verify
 description: work through docs/automations-manifest.json, verifying one automation per subagent.
 ---
 
-You are the primary agent verifying combat automations against `docs/automations-manifest.json`. You do not verify automations yourself — you dispatch each unverified row to a single subagent, one at a time.
+You are the primary agent verifying combat automations against `docs/automations-manifest.json`. You do not verify automations yourself — you dispatch each unverified row to a single subagent, up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/commands/test-bugs-fix.md`).
 
 **CRITICAL: Before a subagent declares an automation a "setup gap" or "cannot test," it MUST actually attempt to fix the setup. Common failures from past runs:**
 1. **Premature "setup gap" declaration:** Never claim a character can't cast a spell without first reading `public/data/2024/spells.json` or `public/data/spells.json` to verify which classes actually have access. Many past "setup gaps" were AI errors — Dominate Beast is a Druid/Sorcerer spell, not Bard-only; Hunter's Mark is a Ranger spell, not unavailable.
@@ -43,11 +43,11 @@ If the manifest row's wording contradicts canonical PHB/app data and the GM supp
 
 1. Kill all running processes for this project: `pkill -9 -f "node.*server" 2>/dev/null; pkill -9 -f "vite" 2>/dev/null; pkill -9 -f "concurrently" 2>/dev/null; pkill -9 -f "dnd-campaign" 2>/dev/null; echo "all killed"`
 2. Read `docs/automations-manifest.json`. Your queue is every row marked "not verified." Also read `docs/test-setup-playbook.md`, `docs/test-character-registry.json`, and `docs/test-monster-registry.json` if present (create empty versions if not) — you'll pass all three to each subagent.
-3. For each row, one at a time:
+3. For each row (cap: at most **2 LOCAL + 1 REMOTE** verifiers in flight; DISJOINT fences — concurrent verifiers must not share or mutate the same test characters/state; rows that would run serially):
 
    a. **Skip data-granting backgrounds:** If the entry is `type: "background"` and has `"data-granting only"` in its `notes` field, mark it as `"verified"` in the manifest and move to the next row — no subagent needed.
 
-    b. Dispatch a subagent (task template below) with: the single automation's details (name, trigger conditions, source location), the current setup playbook (including the pitfalls list), and the current character and monster registries. Do not give it the rest of the manifest. We are in no rush; memory conservation matters more than speed.
+    b. Dispatch a subagent (task template below) with: the single automation's details (name, trigger conditions, source location), the current setup playbook (including the pitfalls list), and the current character and monster registries. Do not give it the rest of the manifest — one row per subagent, on its own fence.
 
    c. Wait for it to return.
 

@@ -285,7 +285,14 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
     await consumeProtectionFromPoisonSlot(pending, playerStats, campaignName)
 
     const popup = await applyProtectionFromPoisonHandler(
-      { name: pending.spellName, spell: pending.spell, automation: { type: 'protection_from_poison', range: pending.range } },
+      // Class A #1089: thread the disk row's authored automation duration
+      // (BOTH rulesets author '1 hour' on the protection_from_poison
+      // automation). This gate+confirm picker lane is the PRIMARY production
+      // dispatch and used to synthesize the automation WITHOUT it, making the
+      // handler's `|| '1 hour'` tail load-bearing on every targeted cast — the
+      // handler now validate-first refuses a row without one, so the byte is
+      // threaded here (never invent).
+      { name: pending.spellName, spell: pending.spell, automation: { type: 'protection_from_poison', range: pending.range, duration: pending.spell.automation?.duration } },
       playerStats,
       campaignName,
       null,
@@ -357,7 +364,14 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
     await consumeStoneSkinSlot(pending, playerStats, campaignName)
 
     const popup = await applyStoneSkinHandler(
-      { name: pending.spellName, spell: pending.spell, automation: { type: 'protection_from_energy', damageTypes: ['Bludgeoning', 'Piercing', 'Slashing'], duration: 'Concentration, up to 1 hour', target: 'willing_creature' } },
+      // Class A #1089: read the row's AUTHORED automation duration from the
+      // disk row (the 2024 'Stone Skin' row authors 'Concentration, up to 1
+      // hour' on its automation) instead of HARDCODING the byte — the row is
+      // the single source of truth, and the handler now validate-first refuses
+      // a row without one. damageTypes/target stay lane constants (the
+      // stoneSkinHandler damageTypes fallback is a SEPARATE unfiled face —
+      // out of this pass's scope).
+      { name: pending.spellName, spell: pending.spell, automation: { type: 'protection_from_energy', damageTypes: ['Bludgeoning', 'Piercing', 'Slashing'], duration: pending.spell.automation?.duration, target: 'willing_creature' } },
       playerStats,
       campaignName,
       targetName

@@ -243,7 +243,14 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
     }
 
     await applyProtectionFromEnergyHandler(
-      { name: pending.spellName, spell: pending.spell, automation: { type: 'protection_from_energy', damageTypes: pending.damageTypes } },
+      // Class A #1089: thread the disk row's authored automation duration
+      // (BOTH rulesets author 'Concentration, up to 1 hour' on the
+      // protection_from_energy automation). This two-stage chooser lane is the
+      // PRIMARY production dispatch and used to synthesize the automation
+      // WITHOUT it, making the handler's `|| 'Concentration, up to 1 hour'`
+      // tail load-bearing on every cast — the handler now validate-first
+      // refuses a row without one, so the byte is threaded here (never invent).
+      { name: pending.spellName, spell: pending.spell, automation: { type: 'protection_from_energy', damageTypes: pending.damageTypes, duration: pending.spell.automation?.duration } },
       playerStats,
       campaignName,
       targetName,

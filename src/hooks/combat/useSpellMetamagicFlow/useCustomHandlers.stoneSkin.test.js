@@ -88,7 +88,11 @@ function makeSpell(overrides = {}) {
     concentration: true,
     casting_time: 'Action',
     range: 'Touch',
-    automation: { type: 'stone_skin', range: 'Touch' },
+    // Class A #1089: the 2024 disk row authors the automation duration
+    // ('Concentration, up to 1 hour') — the confirm lane now READS it off the
+    // row instead of hardcoding it (the handler validate-first refuses a row
+    // without one).
+    automation: { type: 'stone_skin', range: 'Touch', duration: 'Concentration, up to 1 hour' },
     ...overrides,
   }
 }
@@ -159,6 +163,17 @@ describe('handleStoneSkinConfirm — slot AND dust pay-at-confirm (2026-11-15 sl
     expect(spendLog.characterName).toBe(CASTER)
 
     expect(applyStoneSkinHandler).toHaveBeenCalledTimes(1)
+    // Class A #1089: the lane READS the row's authored automation duration
+    // instead of hardcoding it — the synthesized automation carries the disk
+    // byte (the 2024 'Stone Skin' row authors 'Concentration, up to 1 hour').
+    expect(applyStoneSkinHandler).toHaveBeenCalledWith(
+      expect.objectContaining({
+        automation: expect.objectContaining({ duration: 'Concentration, up to 1 hour' }),
+      }),
+      expect.any(Object),
+      CAMPAIGN,
+      TARGET,
+    )
   })
 
   it('a repeat second cast decrements AGAIN (3→2→1, no floor-skip, no double-spend)', async () => {

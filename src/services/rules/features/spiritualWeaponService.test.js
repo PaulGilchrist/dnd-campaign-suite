@@ -652,3 +652,50 @@ describe('A12 corrupt/missing duration faces (B5-13 validate-first)', () => {
         expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 10, until: 'combat' }));
     });
 });
+
+// ── fixpass#1085 — corrupt/missing slot-level face (B5-13 validate-first) ──
+// The retired `slotLevel || spell.level || 2` tail fabricated a literal slot
+// level 2 (the spell's book level) for a corrupt row/caller with no slot
+// face — the owner's 2026-12-22 shape ruling applied the file's OWN #1063
+// idiom (the ledger #7 formula / A12 duration twins above): validate-first
+// ⇒ LOUD console.error + honest null. The falsy-0 coercion to spell.level is
+// the PINNED family contract and stays (pinned in the coercion test above:
+// slotLevel 0 -> spell.level 2); only the `|| 2` fabrication is gone.
+describe('corrupt/missing slot-level face (B5-13 validate-first, fixpass#1085)', () => {
+    const corruptSlotFaces = [
+        ['slotLevel undefined + spell.level undefined', undefined, undefined],
+        ['slotLevel null + spell.level null', null, null],
+        // The falsy-0 coercion resolves to nothing when the row ALSO lacks a
+        // level — unresolved (the primalCompanion 'equally unresolvable'
+        // precedent), never a silent null and never the fabricated 2.
+        ['slotLevel 0 + spell.level missing (unresolved after the falsy-0 coercion)', 0, undefined],
+    ];
+
+    it.each(corruptSlotFaces)('%s: LOUD refusal + honest null slotLevel (no fabricated 2); the buff still lands; the log rides the honest-absence claim', async (_label, slotLevel, spellLevel) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            armStore();
+            const buff = await activateSpiritualWeaponForce(
+                { ...spell5eDisk, level: spellLevel },
+                playerStats, campaignName, { slotLevel, formula: '1d8 + 3' }
+            );
+
+            // The validate-first guard fired, naming the raw faces.
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('activateSpiritualWeaponForce received no slot level'));
+            expect(errSpy).toHaveBeenCalledTimes(1);
+            // Honest absence: the buff still lands (full 14-key shape) with NO
+            // slot level — never the fabricated 2 (B5-13 no-fallback).
+            expect(buff.slotLevel).toBeNull();
+            expect(Object.keys(buff)).toHaveLength(14);
+            // The cast still logs, riding the honest-absence claim — never a
+            // bare "null", never the fabricated "(slot level 2)".
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            const note = addEntry.mock.calls[0][1].description;
+            expect(note).toContain('slot level unresolved');
+            expect(note).not.toContain('null');
+            expect(note).not.toContain('(slot level 2)');
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+});

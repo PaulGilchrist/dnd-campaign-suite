@@ -65,6 +65,11 @@ const playerStats = { name: 'TestWizard', level: 10 };
 
 const action = {
   name: 'Stinking Cloud',
+  // Class A #1089: the disk-authored duration rides the spell leg (the
+  // production lanes thread it — the service envelope onto automation, the
+  // sheet-chooser lane as the spell leg); a row without one refuses at the
+  // handler's validate-first guard (pinned in stinkingCloudHandler.test.js).
+  spell: { duration: 'Concentration, up to 1 minute' },
   automation: { type: 'stinking_cloud', saveDc: 15, saveType: 'CON' },
   metaCtx: {},
 };

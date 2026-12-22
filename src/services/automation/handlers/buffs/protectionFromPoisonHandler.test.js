@@ -196,6 +196,30 @@ describe('protectionFromPoisonHandler', () => {
             expect(logService.addEntry).not.toHaveBeenCalled();
         });
 
+        it('Class A #1089: refuses with zero writes when the automation carries no duration (the retired `|| \'1 hour\'` fabrication is DELETED)', async () => {
+            // validate-first guard inside applyProtectionFromPoison — before ANY
+            // store write. Loud console.error + logFeatureRefusal (reason
+            // duration_missing) + refusal popup; the fabricated '1 hour' never
+            // launders onto the buff/te rows.
+            const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+            const corruptAction = { name: SPELL_NAME, automation: { type: 'protection_from_poison', range: 'Touch' } };
+
+            const result = await applyProtectionFromPoison(corruptAction, makePlayerStats(), CAMPAIGN_NAME, null, { targetName: 'Ally1' });
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe(SPELL_NAME);
+            expect(result.payload.description).toContain('refused');
+            expect(consoleSpy).toHaveBeenCalledWith(
+                '[protectionFromPoisonHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):',
+                corruptAction
+            );
+            expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ reason: 'duration_missing' }));
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            consoleSpy.mockRestore();
+        });
+
         it('happy path: exact condition removal, buff, target effect, expiration, log, and popup', async () => {
             mockReads({ conditions: ['Poisoned', 'exhausted', 'frightened'] });
             const target = 'Ally1';

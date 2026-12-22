@@ -132,6 +132,39 @@ describe('MA-1014 Ice Wall chip — available press spends at resolve', () => {
   });
 });
 
+describe('#1087 concentration note — honest absence when the row lacks a duration', () => {
+  // Class D log honesty (owner adjudication 2026-12-22): the advisory log row
+  // states ONLY the row's OWN duration. A concentration row WITHOUT a duration
+  // omits the note ENTIRELY (honest absence — never the fabricated
+  // "Concentration (up to 1 minute)"). The surrounding honest copy stays
+  // byte-intact; the strongest form pins the FULL description plus both
+  // banned-claim guards.
+  it('concentration:true + duration absent → note omitted, zero fabricated duration, rest of the advisory unchanged', async () => {
+    const { deps } = makeDeps(null);
+    const setPopupHtml = vi.fn();
+    const res = await resolveUtilitySpellCastRow({
+      action: ICE_WALL_ROW, spellName: 'Wall of Ice',
+      spell: { name: 'Wall of Ice', level: 6, concentration: true }, // NO duration on the row
+      castLevel: 8,
+      monsterName: MONSTER, campaignName: CAMPAIGN, setPopupHtml, deps,
+    });
+
+    expect(res).toEqual({ resolved: true, rechargeKey: 'Ice Wall' });
+    const logs = deps.addEntry.mock.calls.map(c => c[1]);
+    expect(logs.length).toBe(2); // spend + advisory cast — nothing extra
+    const cast = logs[1];
+    expect(cast).toMatchObject({ type: 'ability_use', characterName: MONSTER, abilityName: 'Wall of Ice' });
+    expect(cast.description).not.toContain('Concentration');
+    expect(cast.description).not.toContain('up to 1 minute');
+    expect(cast.description).toBe(
+      'Ice Devil 1 casts Wall of Ice via Spellcasting (spell save DC 17, Intelligence). '
+      + 'Level 8 version. No spell components required. '
+      + 'GM places the wall and adjudicates area placement, positioning saves and duration. '
+      + 'GM-enforced for monsters.'
+    );
+  });
+});
+
 describe('MA-1014 Ice Wall chip — spent press refuses, latch holds', () => {
   it('double press: first cast spends, the latch refuses the re-press with popup + ice_wall_refused log, zero extra write, zero cast record', async () => {
     const { store, deps } = makeDeps(null);

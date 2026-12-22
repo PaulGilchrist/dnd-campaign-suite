@@ -76,6 +76,38 @@ async function markFortifiedIfHealed(playerStats, campaignName, actualHeal, bonu
     }
 }
 
+// fixpass#1084 (owner ruling 2026-12-22): Disciple of Life — the disk's only
+// 'bonus_healing' author (public/data/2024/classes.json, bonusExpression '2 +
+// spell_slot_level') — adds 2 + the spell's level to hit points restored BY A
+// SPELL of 1st level or higher. Feature-heals are NOT spells and must not
+// receive the bonus. This file IS the feature-heal lane (HANDLER_MAP routes
+// only the 'healing'/'self_healing' automation types here, and every disk
+// author of those types is a feature — Hand of Healing, Second Wind,
+// Wholeness of Body, Healing Hands, the Healer feat's tend, Battle Medic's
+// kit — none carries a spell), while handle()'s `auto.slotLevel || 1`
+// (no feature row carries a slot) fed a fabricated level 1 to the bonus
+// resolver: 2 + 1 = 3 landed on every feature heal. The spell-cast lane
+// (spellCastService's resolveGenericHeal) is where the bonus belongs — it
+// carries the real spell + slot and fires with the real level. Gate: strip
+// the spell-scoped bonus from this lane's resolution. Feature-heals lose
+// ONLY that bonus — Fortified Health and every other non-spell-scoped
+// contribution stands (ruling: nothing else changes).
+const SPELL_ONLY_HEALING_BONUS_NAME = 'Disciple of Life';
+
+function resolveFeatureHealBonuses(playerStats, { slotLevel, campaignName }) {
+    const { totalBonus, details } = resolveHealingBonusesWithDetails(playerStats, { slotLevel, campaignName });
+    let spellScopedTotal = 0;
+    const featureDetails = [];
+    for (const detail of details) {
+        if (detail.name === SPELL_ONLY_HEALING_BONUS_NAME) {
+            spellScopedTotal += detail.amount;
+        } else {
+            featureDetails.push(detail);
+        }
+    }
+    return { totalBonus: totalBonus - spellScopedTotal, details: featureDetails };
+}
+
 // Exported for the 5e Healer-feat kit-stabilize lane (owner ruling "i new disk
 // row", SESSION 10 2026-12-15): the kit-possession gate is ONE law with one
 // definition — the kit-stabilize handler reuses this predicate rather than
@@ -307,7 +339,7 @@ function resolveMonkHealRoll({ action, playerStats, targetName, campaignName, ma
         console.error(`[healingHandler] ${action.name}: monk rollExpression returned null for 1d${martialArtsDie}`);
         return null;
     }
-    const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
+    const { totalBonus: bonusHeal, details: bonusDetails } = resolveFeatureHealBonuses(playerStats, { slotLevel, campaignName });
     return { rerollOnes, maximize, rollResult, bonusHeal, bonusDetails, healAmount: rollResult.total + wisModifier + bonusHeal };
 }
 
@@ -760,7 +792,7 @@ function resolveSelfHealingRoll({ action, auto, playerStats, campaignName, slotL
         const durableFloor = computeDurableHitDieFloor(playerStats);
         if (durableFloor != null) healAmount = Math.max(healAmount, durableFloor);
     } else {
-        const { totalBonus, details } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
+        const { totalBonus, details } = resolveFeatureHealBonuses(playerStats, { slotLevel, campaignName });
         bonusDetails = details;
         healAmount = rollResult.total + totalBonus;
     }
@@ -861,7 +893,7 @@ async function handleUsesExpressionHealing({ action, auto, playerStats, campaign
         return null;
     }
 
-    const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
+    const { totalBonus: bonusHeal, details: bonusDetails } = resolveFeatureHealBonuses(playerStats, { slotLevel, campaignName });
     const healAmount = rollResult.total + bonusHeal;
 
     const { newHp, maxHp, actualHeal } = applyHealingDirectly(playerStats, targetName, healAmount, campaignName, resolveTargetMaxHp(targetName, campaignName));
@@ -911,7 +943,7 @@ async function handleFlatHeal(action, auto, playerStats, campaignName, slotLevel
     const latchRefusal = healerKitLatchRefusal(action, isHealerKitTend, targetName, campaignName);
     if (latchRefusal) return latchRefusal;
 
-    const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
+    const { totalBonus: bonusHeal, details: bonusDetails } = resolveFeatureHealBonuses(playerStats, { slotLevel, campaignName });
 
     // The amount entering HP math MUST be a number (Healer-feat PROD BUG):
     // the old shape passed the raw healExpression STRING straight into

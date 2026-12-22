@@ -197,6 +197,9 @@ describe('useSpellMetamagicFlow — Stone Skin consume lane', () => {
         automation: expect.objectContaining({
           type: 'protection_from_energy',
           damageTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
+          // Class A #1089: the lane READS the 2024 disk row's authored
+          // automation duration instead of hardcoding it.
+          duration: 'Concentration, up to 1 hour',
         }),
       }),
       expect.any(Object),

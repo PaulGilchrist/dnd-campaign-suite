@@ -356,7 +356,7 @@ describe('confirmSearingVengeance - confirm path', () => {
       const orc = { name: 'Orc', type: 'npc', currentHp: 15, maxHp: 30 };
       damageUtils.getCombatContext.mockResolvedValue({ creatures: [GOBLIN, orc] });
 
-      await runConfirm({ payload: { selectedTargets: ['Goblin', 'Orc'] } });
+      const result = await runConfirm({ payload: { selectedTargets: ['Goblin', 'Orc'] } });
 
       // one consultation per selected target, each against the threaded (empty-here) roster
       expect(isConditionImmune2024).toHaveBeenCalledTimes(2);
@@ -373,6 +373,37 @@ describe('confirmSearingVengeance - confirm path', () => {
       const conditionRows = addEntry.mock.calls.map(([, row]) => row).filter(row => row.type === 'condition');
       expect(conditionRows).toHaveLength(1);
       expect(conditionRows[0].characterName).toBe('Orc');
+      // Per-target accurate summary (Class D copy honesty): the mixed burst's
+      // Blinded clause names each target's outcome — the immunity-gated target
+      // is never claimed Blinded, and the gated-in target is named.
+      expect(result.payload.description).toBe(
+        'TestWarlock unleashes Searing Vengeance! Ally regains 25 HP. 2 creatures take 10 radiant damage (5, 5); Blinded until end of the current turn: Orc. Immune to Blinded: Goblin.'
+      );
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        description: 'Searing Vengeance used on Ally — healed for 25 HP. 2 creatures take 10 radiant damage; Blinded until end of the current turn: Orc. Immune to Blinded: Goblin.',
+      }));
+    });
+
+    it('an all-immune burst names every target as immune — the uniform Blinded tail is never claimed', async () => {
+      // BOTH targets immune: the damage still resolves, but the summary must
+      // never carry the uniform "and are Blinded" tail for this burst.
+      isConditionImmune2024.mockResolvedValue(true);
+      const orc = { name: 'Orc', type: 'npc', currentHp: 15, maxHp: 30 };
+      damageUtils.getCombatContext.mockResolvedValue({ creatures: [GOBLIN, orc] });
+
+      const result = await runConfirm({ payload: { selectedTargets: ['Goblin', 'Orc'] } });
+
+      expect(result.payload.description).toBe(
+        'TestWarlock unleashes Searing Vengeance! Ally regains 25 HP. 2 creatures take 10 radiant damage (5, 5); immune to Blinded: Goblin, Orc.'
+      );
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        description: 'Searing Vengeance used on Ally — healed for 25 HP. 2 creatures take 10 radiant damage; immune to Blinded: Goblin, Orc.',
+      }));
+      // the damage still resolves for BOTH targets; zero condition faces for both
+      expect(applyDamage.applyDamageToTarget).toHaveBeenCalledTimes(2);
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
   });
 

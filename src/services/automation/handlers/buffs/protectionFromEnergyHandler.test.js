@@ -76,6 +76,13 @@ function makeAction(automation = {}) {
     automation: {
       type: 'protection_from_energy',
       damageTypes: DEFAULT_DAMAGE_TYPES,
+      // Class A #1089: the disk protection_from_energy automation authors
+      // 'Concentration, up to 1 hour' (BOTH rulesets) and the two-stage chooser
+      // lane now threads it through — the default mirrors that healthy
+      // production byte (the retired literal value) instead of leaning on the
+      // handler-side `|| 'Concentration, up to 1 hour'` fabrication (now a
+      // refusal face, pinned below).
+      duration: 'Concentration, up to 1 hour',
       ...automation,
     },
   };
@@ -230,6 +237,31 @@ describe('protectionFromEnergyHandler', () => {
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(concentrationService.addConcentration).not.toHaveBeenCalled();
       expect(logService.addEntry).not.toHaveBeenCalled();
+    });
+
+    it('Class A #1089: refuses with zero writes when the automation carries no duration (the retired `|| \'Concentration, up to 1 hour\'` fabrication is DELETED)', async () => {
+      // validate-first guard inside applyProtectionFromEnergy — before ANY
+      // store write. Loud console.error + logFeatureRefusal (reason
+      // duration_missing) + refusal popup; the fabricated duration never
+      // launders onto the buff row or the backstop clock.
+      const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+      const corruptAction = { name: 'Protection from Energy', automation: { type: 'protection_from_energy', damageTypes: DEFAULT_DAMAGE_TYPES } };
+
+      const result = await applyProtectionFromEnergy(corruptAction, makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME, 'fire');
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.name).toBe('Protection from Energy');
+      expect(result.payload.description).toContain('refused');
+      expect(consoleSpy).toHaveBeenCalledWith(
+        '[protectionFromEnergyHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):',
+        corruptAction
+      );
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ reason: 'duration_missing' }));
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+      consoleSpy.mockRestore();
     });
 
     it('merges the buff into activeBuffs without clobbering others — replacing an existing Protection buff, appending when none exists', async () => {

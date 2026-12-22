@@ -85,6 +85,10 @@ function makeCaster() {
 function makeAction() {
   return {
     name: 'Stinking Cloud',
+    // Class A #1089: the disk-authored duration rides the spell leg (the
+    // handler's validate-first guard refuses a row without one — pinned in
+    // stinkingCloudHandler.test.js).
+    spell: { duration: 'Concentration, up to 1 minute' },
     automation: { type: 'stinking_cloud', saveDc: 19, saveType: 'CON' },
     metaCtx: { targets: [DRUID] },
   };

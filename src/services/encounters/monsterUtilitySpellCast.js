@@ -57,7 +57,11 @@ export function buildUtilitySpellCastLog({ monsterName, spellName, spell, action
   const dcNote = action?.spell_save_dc != null ? ` (spell save DC ${action.spell_save_dc}${ability ? `, ${ability}` : ''})` : (ability ? ` (${ability})` : '');
   const levelNote = castLevel != null ? ` Level ${castLevel} version.` : '';
   const componentNote = /no spell components/i.test(action?.description || '') ? ' No spell components required.' : '';
-  const concentrationNote = spell?.concentration ? ` Concentration (${spell.duration || 'up to 1 minute'}).` : '';
+  // #1087 (Class D log honesty, owner adjudication 2026-12-22): the advisory
+  // log row states ONLY the row's OWN duration — a concentration row WITHOUT
+  // one OMITS the note entirely (honest absence). The retired
+  // `|| 'up to 1 minute'` fabricated a value into this log row.
+  const concentrationNote = spell?.concentration && spell.duration ? ` Concentration (${spell.duration}).` : '';
   return `${monsterName} casts ${spellName} via Spellcasting${dcNote}.${levelNote}${componentNote}${concentrationNote}${zoneAdvisoryNote({ spellName, action })}`;
 }
 

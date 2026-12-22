@@ -152,6 +152,13 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ type: 'summons', summonSource: 'spell' }));
       expect(result.payload.description).toContain('DC 15');
       expect(result.payload.description).toContain('60-damage budget');
+      // Copy honesty (the #1074 family's copy sibling): the summons copy and
+      // the cast popup state the ROW-SOURCED faces (the disk rows author
+      // dc_type 'DEX' / damage_type 'Radiant'), never author-remembered
+      // hardcodes like "Dexterity"/"Radiant".
+      const summonsRow = logPoster.addEntry.mock.calls.map(([, row]) => row).find(r => r.type === 'summons');
+      expect(summonsRow.description).toContain('makes a DEX saving throw (DC 15), taking 20 Radiant damage on a failed save');
+      expect(result.payload.description).toContain('DC 15 DEX save, 20 Radiant, 60-damage budget');
     });
 
     it('MA-1215 data hole: unresolvable damage ladder refuses with a refusal row and zero state writes', async () => {
@@ -316,6 +323,19 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
           expect.objectContaining({ attackerName: PLAYER_NAME })
         );
       });
+      // Copy honesty: the save-prompt and save-result rows state the stored
+      // record's ROW-SOURCED faces (saveType 'DEX' / damageType 'Radiant'),
+      // never author-remembered hardcodes.
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'guardian_of_faith_save_prompt',
+        description: "Goblin 1 starts its turn within 10 feet of TestCharacter's Guardian of Faith — DEX saving throw (DC 15) for 20 Radiant (half on a success); 60-damage pool has 60 left.",
+      }));
+      await vi.waitFor(() => {
+        expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+          automationType: 'guardian_of_faith_save_result',
+          description: `Goblin 1 ${success ? 'succeeded' : 'failed'} its DEX save (DC 15) against ${PLAYER_NAME}'s Guardian of Faith — ${dealt} Radiant damage; ${poolAfter} of 60 damage remaining before the guardian vanishes.`,
+        }));
+      });
       const poolWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs');
       expect(poolWrite).toBeDefined();
       expect(poolWrite[2][0].poolRemaining).toBe(poolAfter);
@@ -333,11 +353,34 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       await vi.waitFor(() => {
         expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
           automationType: 'guardian_of_faith_vanishes',
+          // Copy honesty: the vanish row states the record's row-sourced damage type.
+          description: "TestCharacter's Guardian of Faith deals 20 Radiant to Goblin 1 and vanishes — it has dealt a total of 60 damage.",
         }));
       });
       const removeWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs');
       expect(removeWrite).toBeDefined();
       expect(removeWrite[2]).toEqual([]);
+    });
+
+    // The save-success no-damage face (dc_success 'none' — computeDamageAfterSave
+    // zeroes success damage for 'none' rows, MA-0218): the row states the
+    // record's row-sourced save type, and the pool stays untouched.
+    it('the no-damage save-success row states the row-sourced save type (dc_success none)', async () => {
+      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [GUARDIAN_BUFF({ dcSuccess: 'none' })] });
+      combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin 1', type: 'monster', currentHp: 30 }] });
+      savePrompt.createSaveListener.mockReturnValue({ promptId: 'p5', promise: Promise.resolve({ promptId: 'p5', success: true }) });
+
+      await applyGuardianOfFaithTurnStart('Goblin 1', CAMPAIGN_NAME, [{ name: PLAYER_NAME }]);
+      await flushMicrotasks();
+
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'guardian_of_faith_save_result',
+        description: "Goblin 1 succeeded its DEX save (DC 15) against TestCharacter's Guardian of Faith — no damage.",
+      }));
+      // no damage was dealt — the pool is untouched, no damage application
+      expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+      const poolWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs');
+      expect(poolWrite).toBeUndefined();
     });
 
     // No-fallback law (charter Class A — fixpass#1074, the READ-side twins):

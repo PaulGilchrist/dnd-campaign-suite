@@ -114,6 +114,13 @@ function makeAction(automation = {}, metaCtx = {}) {
       type: 'spell',
       saveDc: 'ability',
       saveType: 'DEX',
+      // Class A #1089: the disk resilient_sphere automation authors the
+      // duration (5e 'Up to 1 minute' / 2024 'Concentration, up to 1 minute')
+      // and the trigger lane now threads it through — the default mirrors that
+      // healthy production byte (the retired literal value) instead of leaning
+      // on the handler-side `|| 'Concentration, up to 1 minute'` fabrication
+      // (now a refusal face, pinned below).
+      duration: 'Concentration, up to 1 minute',
       ...automation,
     },
     metaCtx,
@@ -166,6 +173,30 @@ describe('resilientSphereHandler', () => {
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
+    });
+
+    it('Class A #1089: refuses with zero writes when the automation carries no duration (the retired `|| \'Concentration, up to 1 minute\'` fabrication is DELETED)', async () => {
+      // validate-first guard at the TOP of handle() — before storeSpellLastAttack
+      // and before ANY store write. Loud console.error + logFeatureRefusal
+      // (reason duration_missing) + refusal popup; the fabricated duration never
+      // launders onto the buff row.
+      const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+      const corruptAction = { name: 'Resilient Sphere', automation: { type: 'spell', saveDc: 'ability', saveType: 'DEX' }, metaCtx: {} };
+
+      const result = await handle(corruptAction, makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.name).toBe('Resilient Sphere');
+      expect(result.payload.description).toContain('refused');
+      expect(consoleSpy).toHaveBeenCalledWith(
+        '[resilientSphereHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        corruptAction
+      );
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'duration_missing' }));
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      consoleSpy.mockRestore();
     });
 
     it('returns an info popup and writes nothing when no target resolves (null, undefined, or empty object)', async () => {

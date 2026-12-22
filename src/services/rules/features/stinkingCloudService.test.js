@@ -37,7 +37,10 @@ describe('stinkingCloudService', () => {
 
     it('dispatches the exact stinking_cloud action envelope positionally, inputs untouched', async () => {
         // Frozen inputs: any mutation attempt by the service would throw (strict mode).
-        const spell = Object.freeze({ name: 'Stinking Cloud', level: 3 });
+        // Class A #1089: the fixture carries the disk row's authored top-level
+        // duration — the service threads it onto the synthesized automation
+        // (the handler's validate-first guard refuses a row without one).
+        const spell = Object.freeze({ name: 'Stinking Cloud', level: 3, duration: 'Concentration, up to 1 minute' });
         const metaCtx = Object.freeze({ spellSaveDc: 18 });
         const result = Object.freeze({ type: 'popup' });
         executeHandler.mockResolvedValue(result);
@@ -48,7 +51,7 @@ describe('stinkingCloudService', () => {
         const [action, forwardedStats, forwardedCampaign, forwardedMap, forwardedCharacters] = executeHandler.mock.calls[0];
         expect(action).toEqual({
             name: 'Stinking Cloud',
-            automation: { type: 'stinking_cloud', saveDc: 18, saveType: 'CON' },
+            automation: { type: 'stinking_cloud', saveDc: 18, saveType: 'CON', duration: 'Concentration, up to 1 minute' },
             spell,
             spellSlotLevel: 3,
         });
@@ -60,6 +63,15 @@ describe('stinkingCloudService', () => {
         // No roster in metaCtx → no fabricated 5th arg.
         expect(forwardedCharacters).toBeUndefined();
         expect(returned).toBe(result);
+    });
+
+    it('threads a duration-less row honestly: automation.duration rides undefined (the handler guard owns refusal — the service never invents)', async () => {
+        executeHandler.mockResolvedValue({ type: 'popup' });
+
+        await triggerStinkingCloud({ name: 'Stinking Cloud', level: 3 }, {}, playerStats, campaignName, mapName);
+
+        const [action] = executeHandler.mock.calls[0];
+        expect(action.automation.duration).toBeUndefined();
     });
 
     it.each([

@@ -1927,7 +1927,11 @@ async function findMonsterSpell(spellName) {
 function buildMonsterSpellCastLog({ monsterName, spellName, spell, action, usesNote }) {
   const saveAbility = spell?.dc?.dc_type || action?.save_type || null;
   const saveNote = action?.save_dc != null ? ` (spell save DC ${action.save_dc}${saveAbility ? `, ${saveAbility}` : ''})` : '';
-  const concentrationNote = spell?.concentration ? ` Concentration (${spell.duration || 'up to 1 minute'}).` : '';
+  // #1093 S17 (Class C/D family extension of #1087, owner adjudication 2026-12-22):
+  // the advisory log row states ONLY the spell's OWN duration — a concentration
+  // spell WITHOUT one OMITS the note entirely (honest absence). The retired
+  // `|| 'up to 1 minute'` fabricated a value into this log row.
+  const concentrationNote = spell?.concentration && spell.duration ? ` Concentration (${spell.duration}).` : '';
   return `${monsterName} casts ${spellName} via Spellcasting${saveNote}.${concentrationNote}${usesNote || ''} Spell effect is recorded; GM-enforced for monsters.`;
 }
 
@@ -1954,17 +1958,27 @@ function resolveSpellAttackPlan({ spell, spellName, action, target, spellCastLog
   if (!target) missing.push('no armed target (arm via the initiative card Target selector)');
   if (bonus == null || !Number.isFinite(bonus)) missing.push('no spell attack bonus authored on the row');
   if (!formula) missing.push('no damage formula in spells.json');
+  // #1094 S18 (Class A no-fallback law): a spell-attack row without an authored
+  // damage TYPE is a data defect, not a value to invent — the retired
+  // `|| 'Acid'` fabricated a type into damage_type_primary (resistance
+  // resolution + the roll's damageType option) with no rules basis. It joins
+  // the validate-first gaps: refusal BEFORE the N/Day spend, zero attack writes.
+  if (!spell.damage?.damage_type) missing.push('no damage_type authored in spells.json');
   if (missing.length > 0) {
     return { ok: false, reason: missing.join('; ') };
   }
-  const concentrationNote = spell.concentration ? ` Concentration (${spell.duration || 'up to 1 minute'}).` : '';
+  // #1093 S17 (Class C/D family extension of #1087, owner adjudication 2026-12-22):
+  // the attack-seam cast log states ONLY the spell's OWN duration — a
+  // concentration spell WITHOUT one OMITS the note entirely (honest absence).
+  // The retired `|| 'up to 1 minute'` fabricated a value into this log row.
+  const concentrationNote = spell.concentration && spell.duration ? ` Concentration (${spell.duration}).` : '';
   return {
     ok: true,
     bonus,
     formula,
     castLevel,
     range: spell.range,
-    damageType: spell.damage?.damage_type || 'Acid',
+    damageType: spell.damage.damage_type,
     castLog: `${spellCastLogBase} — level ${castLevel} ranged spell attack +${bonus} vs ${target.name}, formula ${formula}.${concentrationNote} Delayed/miss-splash dice are GM-enforced for monsters.`,
   };
 }

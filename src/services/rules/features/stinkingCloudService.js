@@ -14,6 +14,13 @@ export async function triggerStinkingCloud(spell, metaCtx, playerStats, campaign
             type: 'stinking_cloud',
             saveDc: spellSaveDc,
             saveType: 'CON',
+            // Class A #1089: thread the disk row's authored duration (the
+            // Stinking Cloud rows — BOTH rulesets — author top-level duration
+            // only: 5e 'Up to 1 minute' / 2024 'Concentration, up to 1 minute';
+            // no disk row authors a stinking_cloud automation). The handler's
+            // validate-first guard refuses a row without one — copying the byte
+            // here keeps the service envelope self-contained (never invent).
+            duration: spell.duration,
         },
         spell,
         spellSlotLevel: slotLevel,

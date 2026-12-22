@@ -167,7 +167,7 @@ describe('stoneSkinHandler', () => {
       });
     });
 
-    it('takes duration and damage types from the automation, falling back to the defaults when omitted', async () => {
+    it('takes duration and damage types from the automation end-to-end (buff fields AND the expiry backstop re-derived from the authored duration)', async () => {
       // Custom values are honoured end-to-end: buff fields AND the expiry
       // backstop clock re-derived from the authored duration.
       useRuntimeState.setRuntimeValue.mockClear();
@@ -185,16 +185,49 @@ describe('stoneSkinHandler', () => {
       expect(expirations.addExpiration).toHaveBeenCalledWith(
         expect.objectContaining({ rounds: 100, until: 'combat' })
       );
+    });
 
-      // Automation omitted entirely ⇒ default duration and damage types.
+    it('falls back to the default damage types when the automation omits them (the SEPARATE unfiled damageTypes face — duration stays authored)', async () => {
+      // Class A #1089 split: the duration fallback is now a REFUSAL face
+      // (pinned below); this row keeps the damageTypes fallback (:17) covered
+      // with a duration PRESENT, so the two faces no longer entangle.
       useRuntimeState.setRuntimeValue.mockClear();
       expirations.addExpiration.mockClear();
       stubApplyReads([]);
-      await applyStoneSkin({ name: 'Stone Skin' }, makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
+      await applyStoneSkin(
+        makeAction({ damageTypes: undefined }),
+        makePlayerStats(),
+        CAMPAIGN_NAME,
+        TARGET_NAME
+      );
       expect(activeBuffsWritten()).toEqual([makeExpectedBuff()]);
       expect(expirations.addExpiration).toHaveBeenCalledWith(
         expect.objectContaining({ rounds: 600, until: 'rest' })
       );
+    });
+
+    it('Class A #1089: refuses with zero writes when the automation carries no duration (the retired `|| \'Concentration, up to 1 hour\'` fabrication is DELETED)', async () => {
+      // validate-first guard inside applyStoneSkin — before ANY store write
+      // (automation omitted entirely = no duration = corrupt). Loud
+      // console.error + logFeatureRefusal (reason duration_missing) + refusal
+      // popup; the fabricated duration never launders onto the buff row.
+      const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+
+      const result = await applyStoneSkin({ name: 'Stone Skin' }, makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.name).toBe('Stone Skin');
+      expect(result.payload.description).toContain('refused');
+      expect(consoleSpy).toHaveBeenCalledWith(
+        '[stoneSkinHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):',
+        { name: 'Stone Skin' }
+      );
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ reason: 'duration_missing' }));
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+      consoleSpy.mockRestore();
     });
 
     it('replaces an existing Stone Skin buff at the tail, preserving unrelated buffs', async () => {

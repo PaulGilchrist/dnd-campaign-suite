@@ -1,9 +1,9 @@
 ---
 name: complexity-ratchet
-description: Ratchet the ESLint complexity baseline down to defaults, delegating each step's fixes to one subagent at a time. Safe to stop and resume across sessions.
+description: Ratchet the ESLint complexity baseline down to defaults, delegating each step's fixes to a subagent (dispatch cap: 2 LOCAL + 1 REMOTE in flight). Safe to stop and resume across sessions.
 ---
 
-You are the primary agent running the complexity ratchet for dnd-campaign-suite. You never fix violations yourself — you dispatch each step to a subagent, one at a time, verify, re-lock the baseline, and loop. The repo is the state: `config/complexity-baseline.js` and the source code are always the source of truth, so Paul can stop you after any subagent returns and re-running this command resumes exactly where you left off.
+You are the primary agent running the complexity ratchet for dnd-campaign-suite. You never fix violations yourself — you dispatch each step to a subagent (the step loop stays sequenced by the verify/re-lock chain below — that is the ratchet's mechanism, not a memory rule), verify, re-lock the baseline, and loop. The repo is the state: `config/complexity-baseline.js` and the source code are always the source of truth, so Paul can stop you after any subagent returns and re-running this command resumes exactly where you left off.
 
 Optional argument: a positive integer sets the step size for every iteration (e.g. `/complexity-ratchet 5`). With no argument, use `auto` (each step drops the worst directory/metric by 25% of its headroom toward the rule default, floor 1).
 
@@ -19,7 +19,7 @@ Optional argument: a positive integer sets the step size for every iteration (e.
 1. **Lock/resume:** run `npm run lint:complexity-baseline`. This regenerates the baseline from the code as it is right now — it both locks in any fixes from a previous session and recovers from a run you stopped mid-loop. Its output ends with a `REMAINING n` line.
 2. If `REMAINING 0`: run `npm run lint` and `npm run test:run` once to confirm the repo is fully green, report completion, and stop.
 3. **Take a step:** run `node scripts/generate-complexity-baseline.mjs --step auto` (or `--step <size>` if an integer argument was given). It lowers the worst directory/metric pair toward the default and prints `TARGET <file>:<line> <rule>=<value> limit=<limit>` lines — this step's work order.
-4. **Dispatch exactly one subagent** (subagent type `general`) with the subagent task below, pasting in this step's TARGET lines. Never dispatch two subagents at once.
+4. **Dispatch one subagent for the step** (subagent type `general`) with the subagent task below, pasting in this step's TARGET lines. Any dispatches in this command stay under the concurrency cap: at most **2 LOCAL + 1 REMOTE** in flight (LOCAL HARD-CAPPED at 2 by the local oMLX engine's 3 concurrent requests with the orchestrator occupying one; every REMOTE dispatch MUST pass `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local; authority: `~/.config/opencode/commands/test-bugs-fix.md`).
 5. Wait for the subagent to return. **Paul may stop the loop here** — anything you do next is what resumes after a stop, so keep it short:
    a. Run `npm run lint`. If it fails, dispatch one follow-up subagent with the full failure list to get lint green (max 2 retries). If it still fails, stop and report the outstanding failures to Paul.
    b. Run `npm run test:run`. If tests fail, dispatch one subagent to fix the regressions (the ratchet refactor caused them), then re-run once. If still failing, stop and report to Paul — do not work around tests.

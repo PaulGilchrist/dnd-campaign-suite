@@ -3,15 +3,63 @@ import { rangeToFeet } from '../../../../services/rules/combat/rangeValidation.j
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const DEATH_WARD_BUFF_NAME = 'Death Ward';
 
-function getDeathWardDuration(spell) {
-    return spell.duration || '8 hours';
+// Class A #1086 (the #1078 duration sibling — longstriderHandler
+// resolveLongstriderDuration / refuseMissingLongstriderDuration idiom, VERBATIM
+// shape; same buffs folder): the validated duration face (null = corrupt/missing
+// — the caller refuses loudly, never fabricates). The disk Death Ward rows
+// (BOTH rulesets) author '8 hours' top-level (the 2014 row also on the
+// death_ward automation entry), and every dispatch lane threads the sheet row
+// (action.spell.duration — the generic picker dispatch passes `spell: <row>`,
+// the confirm lane's applySpell passes `spell: pending.spell`), so a row
+// without one is corrupt: the retired `spell.duration || '8 hours'` tail
+// silently fabricated the duration onto the buff row. Owner adjudication
+// 2026-12-22 (the #1062-fu3 contract is RETIRED): the retired literal was
+// BOOK-INCORRECT on top of being a fabrication — Death Ward is Concentration,
+// up to 1 minute (the '8 hours' value is Mage Armor's duration conflated onto
+// this spell); the handler must never author ANY duration — the row is the
+// sole author. (The rows' own '8 hours' book-error is a DATA matter reported
+// separately — a row that authors a value is not a missing-duration gap.)
+function resolveDeathWardDuration(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal shared by handle() and
+// applyDeathWard() (validate-first guard + loud console.error +
+// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingLongstriderDuration twin). Returns the refusal popup for the
+// caller.
+function refuseMissingDeathWardDuration(action, playerStats, campaignName) {
+    console.error('[deathWardHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: DEATH_WARD_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${DEATH_WARD_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
 }
 
 export async function handle(action, playerStats, campaignName, _mapName, _characters) {
     const spell = action.spell || {};
+
+    // Class A #1086: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup or (via applyDeathWard) the buff row.
+    const duration = resolveDeathWardDuration(spell);
+    if (!duration) return refuseMissingDeathWardDuration(action, playerStats, campaignName);
+
     const rangeFt = rangeToFeet(spell.range || 'Touch');
 
     const positions = _mapName ? await resolveMapPositions(campaignName, _mapName, playerStats.name) : null;
@@ -30,7 +78,7 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
             creatureTargets,
             range: spell.range || 'Touch',
             rangeFt,
-            duration: getDeathWardDuration(spell),
+            duration,
             attackerPos,
         },
     };
@@ -42,7 +90,10 @@ export async function applyDeathWard(action, playerStats, campaignName, _mapName
     }
 
     const spell = action.spell || {};
-    const duration = getDeathWardDuration(spell);
+    // Class A #1086: validate-first — the fabricated duration never launders
+    // into the buff row (the #1062 idiom; zero writes on refusal).
+    const duration = resolveDeathWardDuration(spell);
+    if (!duration) return refuseMissingDeathWardDuration(action, playerStats, campaignName);
 
     for (const targetName of targetNames) {
         const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];

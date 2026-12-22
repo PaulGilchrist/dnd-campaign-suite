@@ -219,3 +219,156 @@ eslint on all 11 touched source+test files: **CLEAN (exit 0)**.
   pending.spell.automation.duration — the real (upstream) fabrication behind the
   production-dead stoneSkinHandler:16.
 - **savePath.js:109** duration face — post-#1080 pass.
+
+---
+
+## Fixpass #1089 — SESSION 35 wave 1: the entangled family COMPLETED (owner adjudication 2026-12-22)
+
+Owner adjudication folded the 4 #1082-reported entangled (c) faces + the
+stoneSkin upstream hardcode into one dispatch. **CODE-PRECEDENT:** the
+synthesizing lanes THREAD the disk-authored duration (single source of truth)
+so the handler guards land as clean Class A (validate-first + loud
+console.error + logFeatureRefusal `duration_missing` + refusal popup + ZERO
+writes; healthy casts byte-identical). #1082 idiom reused VERBATIM
+(wardingBondHandler resolveWardingBondDuration / refuseMissingWardingBondDuration).
+
+### Per-face dispositions (ALL verified at current bytes first)
+
+1. **stinkingCloudHandler:486 — FIXED (threading + Class A guard).**
+   - Verify-first: literal `auto.duration || action.spell?.duration ||
+     'Concentration, up to 1 minute'` still present in
+     resolveStinkingCloudDurationExpiry. Disk: BOTH rows author top-level
+     duration only ('Up to 1 minute' 5e / 'Concentration, up to 1 minute'
+     2024), automation undefined. TWO production lanes: the service envelope
+     (stinkingCloudService) AND the sheet-chooser (useSimpleSpellHandlers
+     areaAction → runStinkingCloud) — BOTH thread the row as the spell leg.
+   - Fix: stinkingCloudService threads `duration: spell.duration` onto the
+     synthesized automation. Handler: resolveStinkingCloudDuration(auto, action)
+     = `auto.duration || action.spell?.duration` (validated) +
+     refuseMissingStinkingCloudDuration + validate-first guard at top of
+     handle(); tracking claim + zone clock now ride the PROVEN duration
+     (the #663 honest-absence claim shape is SUPERSEDED — a duration-less row
+     now REFUSES, so the claim always carries the authored byte).
+   - Tests: makeAction default spell leg `{ duration: 'Concentration, up to 1
+     minute' }` (retired-literal value → outputs byte-identical); tracking-claim
+     pin FLIPPED (toBeUndefined → toBe authored value); refusal pin added;
+     cast-immunity + results-payload siblings gained the spell leg;
+     stinkingCloudService envelope pin + threading test.
+
+2. **resilientSphereHandler:40 — FIXED (threading + Class A guard).**
+   - Verify-first: `auto.duration || 'Concentration, up to 1 minute'` still
+     present (toggleResilientSphere duration arg → buff row). Disk: BOTH rows
+     author the duration ON the resilient_sphere automation. 'resilient sphere'
+     + "otiluke's resilient sphere" ride SERVICE_HANDLED_SPELLS → the trigger
+     lane (resilientSphereService) is the ONLY production dispatch.
+   - Fix: resilientSphereService threads `duration: spell.automation?.duration`.
+     Handler: resolveResilientSphereDuration(auto) +
+     refuseMissingResilientSphereDuration + guard at top of handle();
+     encloseInResilientSphere now takes the PROVEN `duration` (the `auto` param
+     replaced). The CONCENTRATION_BACKSTOP_AUTHORED_DURATION constant is a
+     SEPARATE documented G2 backstop — untouched.
+   - Tests: makeAction default automation gained `duration: 'Concentration, up
+     to 1 minute'` (retired-literal value → buff pin byte-identical); refusal
+     pin added; service envelope fixture/pin + threading test.
+
+3. **protectionFromEnergyHandler:49 — FIXED (threading + Class A guard).**
+   - Verify-first: `auto.duration || 'Concentration, up to 1 hour'` still
+     present (applyProtectionFromEnergy). Disk: BOTH rows author 'Concentration,
+     up to 1 hour' on the protection_from_energy automation. PRIMARY lane = the
+     two-stage target+type chooser (useTwoStageHandlers
+     handleProtectionFromEnergyTypeSelect), which synthesized the automation
+     WITHOUT duration (but threaded `spell: pending.spell`).
+   - Fix: useTwoStageHandlers threads `duration:
+     pending.spell.automation?.duration`. Handler:
+     resolveProtectionFromEnergyDuration(auto) +
+     refuseMissingProtectionFromEnergyDuration + guard in
+     applyProtectionFromEnergy (after the existing target-nullish contract,
+     before ANY write). handle() (chooser opener) reads no duration — untouched.
+   - Tests: useTwoStageHandlers fixture + apply pin gained the duration;
+     protectionFromEnergyHandler makeAction default gained
+     `duration: 'Concentration, up to 1 hour'` (retired-literal value → buff
+     pin byte-identical); refusal pin added.
+
+4. **protectionFromPoisonHandler:55 — FIXED (threading + Class A guard).**
+   - Verify-first: `auto.duration || '1 hour'` still present
+     (applyProtectionFromPoison). Disk: BOTH rows author '1 hour' on the
+     protection_from_poison automation. PRIMARY lane = the gate+confirm picker
+     (useCustomHandlers handleProtectionFromPoisonConfirm), which synthesized
+     the automation WITHOUT duration.
+   - Fix: useCustomHandlers threads `duration:
+     pending.spell.automation?.duration`. Handler:
+     resolveProtectionFromPoisonDuration(auto) +
+     refuseMissingProtectionFromPoisonDuration + guard in
+     applyProtectionFromPoison (after the target-nullish contract, before ANY
+     write). The hardcoded 600/'rest' expiration clock + the "Duration 1 hour"
+     log prose are SEPARATE hardcodes (not duration-parsed) — untouched (the
+     disk authors '1 hour' both rulesets, so they agree in production).
+   - Tests: useCustomHandlers apply-arg table gained `0.automation.duration`;
+     protectionFromPoisonHandler refusal pin added (makeAction already carried
+     `duration: '1 hour'`).
+
+5. **stoneSkinHandler:16 + useCustomHandlers:359-360 — FIXED (upstream reads
+   the row + Class A guard).**
+   - Verify-first: useCustomHandlers handleStoneSkinConfirm HARDCODED
+     `duration: 'Concentration, up to 1 hour'`; stoneSkinHandler:16
+     `auto.duration || 'Concentration, up to 1 hour'`. The 2024 'Stone Skin'
+     row authors 'Concentration, up to 1 hour' on its automation.
+   - Fix: useCustomHandlers now READS `pending.spell.automation?.duration`
+     (the row is the single source of truth; damageTypes/target stay lane
+     constants). Handler: resolveStoneSkinDuration(auto) +
+     refuseMissingStoneSkinDuration + guard in applyStoneSkin (after the
+     target-nullish contract). The :17 damageTypes fallback is a SEPARATE
+     unfiled face — left intact.
+   - Tests: stoneSkinHandler :170 entangled pin SPLIT — custom duration+
+     damageTypes honoured (kept); duration-present/damageTypes-absent → default
+     damageTypes (keeps the :17 face covered, no longer entangled with
+     duration); automation-absent → REFUSAL (fabrication pin flipped).
+     useCustomHandlers.stoneSkin fixture gained the disk duration + threading
+     pin; complex-handlers stoneSkin pin gained the duration (reads the real
+     2024 disk row).
+
+### DATA gap — REPORTED, NOT fixed (5e 'Stoneskin', one word)
+
+Reachability claim CONFIRMED at current bytes: 5e 'Stoneskin' (one word) has
+`automation: undefined` and does NOT match the gate key 'stone skin' (two
+words, spellGates.js:958) → it never reaches stoneSkinHandler. The 2024 'Stone
+Skin' (two words) DOES match and carries the automation. NOT authored this
+pass — the complete fix is a SEMANTICS/CODE call, not a data edit:
+- The book-true lane is the GATE lane (gateStoneSkin → confirm → applyStoneSkin
+  = B/P/S resistance, all three, no chooser). Reaching it for 5e requires a
+  **'stoneskin' (one word) gate key in spellGates.js** — OUTSIDE this dispatch's
+  fence, and a lane-routing semantics call (defect-charter hard-gate (3):
+  "how lanes route").
+- Authoring the 5e automation block ALONE (2024 shape, type
+  'protection_from_energy') would NOT route to stoneSkinHandler — it would route
+  via handleGenericAutomation → protectionFromEnergyHandler.handle() → the
+  'protectionFromEnergy_target_selection' popup, which has **NO UI consumer**
+  (renderPopup in CharSheet.modals.jsx does not route that type). That is a
+  dead-end + a non-book-true single-type-choice behavior change (charter
+  hard-gate (4): behavior change not derivable from an existing ruling).
+- Book text (data-authority): 2014 PHB names it 'Stoneskin' (one word), 2024
+  PHB 'Stone Skin' (two words) — BOTH disk row names are already book-true; the
+  gap is the CODE's gate key, not the data. → OWNER SHORT-LIST: add the
+  'stoneskin' gate key (or rule the intended 5e lane). No data edit made; the
+  concurrent #1086 spells.json serialization caution is therefore MOOT for this
+  pass (zero rows touched).
+
+### Scoped verification (NEVER the full suite)
+
+- Direct + siblings + flow consumers + dispatch barrel: **27 test files / 370
+  tests — ALL PASS** (`npx vitest run`, three scoped batches: 10/146 handlers+
+  services, 15/183 hooks+flow+expireStaleEffects, 2/41 automation-barrel +
+  triggerSpells).
+- eslint on all 22 touched source+test files: **CLEAN (exit 0, zero warnings)**.
+
+### Follow-ons surfaced (report, do not touch)
+
+- **5e 'Stoneskin' gate key** (above) — owner short-list.
+- **stoneSkinHandler:17 damageTypes fallback** (`|| ['Bludgeoning','Piercing',
+  'Slashing']`) — SEPARATE unfiled fabrication face (census face 9 named it);
+  left intact, now covered by its own non-entangled test row.
+- **protectionFromPoisonHandler hardcoded 600/'rest' clock + "Duration 1 hour"
+  log prose** — not duration-parsed; agree with the disk '1 hour' in production.
+- **resilientSphereHandler / stoneSkinHandler / protectionFromEnergyHandler
+  CONCENTRATION_BACKSTOP_AUTHORED_DURATION constants** — documented G2 backstops
+  (owner ruling 2026-11-29 D1=B), not the handler-read duration; untouched.

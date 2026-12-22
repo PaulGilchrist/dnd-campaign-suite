@@ -30,6 +30,15 @@ export async function triggerResilientSphere(spell, metaCtx, playerStats, campai
             type: 'resilient_sphere',
             saveDc: spellSaveDc,
             saveType: 'DEX',
+            // Class A #1089: thread the disk row's authored automation duration
+            // (5e 'Up to 1 minute' / 2024 "Otiluke's Resilient Sphere"
+            // 'Concentration, up to 1 minute' — BOTH rows author it on the
+            // resilient_sphere automation). This trigger lane is the ONLY
+            // production dispatch ('resilient sphere' rides
+            // SERVICE_HANDLED_SPELLS, so handleGenericAutomation declines);
+            // the handler's validate-first guard refuses a row without one —
+            // copying the byte keeps the envelope self-contained (never invent).
+            duration: spell.automation?.duration,
         },
         spell,
         spellSlotLevel: slotLevel,

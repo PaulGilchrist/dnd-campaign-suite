@@ -10,8 +10,11 @@
 // MA-0245: Ancient Silver Dragon — 5e Ice Knife carries attack_type ranged
 // AND a DEX dc; the attack seam must win the routing and the +15 bonus must
 // resolve from row prose (no spell_attack_bonus field), lv2 "1d10 plus 2d6".
-// This file also OWNS the concentration-note face of the attack-seam cast
-// log ("Concentration (duration)" from the spell DB) — sole pin cluster-wide.
+// This file also OWNS the healthy (duration-present) face of the
+// attack-seam cast log ("Concentration (duration)" from the spell DB) —
+// sole healthy pin cluster-wide; the #1093 S17 honest-absence sibling
+// (concentration WITHOUT duration) + its same-lane controls live in
+// MonsterCardModal.concentration-honest-absence.test.jsx.
 // loadSpells mock serves REAL spells.json bytes (both dirs) and the modal
 // lanes render the REAL disk casting rows — no hand-derived fixtures.
 // Cross-file owners (not re-pinned here): isSpellAttackSpell true bytes +

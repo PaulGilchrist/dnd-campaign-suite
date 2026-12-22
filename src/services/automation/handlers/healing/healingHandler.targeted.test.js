@@ -426,33 +426,73 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
   // ── handleUsesExpressionHealing (expression rolled onto the target) ──
 
   describe('handleUsesExpressionHealing', () => {
-    it('weaves passive healing bonuses into the amount and logs them, without marking Fortified Health', async () => {
+    // fixpass#1084 (owner ruling 2026-12-22): Disciple of Life adds 2 + the
+    // spell's level to hit points restored BY A SPELL — feature-heals are not
+    // spells; the lane strips the bonus (resolveFeatureHealBonuses). The
+    // mocked +2 that handle()'s fabricated slotLevel used to fold into the
+    // heal is gone: the amount is the roll alone and the SSE row carries no
+    // bonus detail.
+    it('strips the spell-scoped Disciple of Life bonus — the amount is the roll alone, no bonus logged, Fortified Health unmarked', async () => {
       automationService.resolveHealingBonusesWithDetails.mockReturnValue({ totalBonus: 2, details: [{ name: 'Disciple of Life', amount: 2 }] });
       const ps = makePlayerStats();
       const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1 });
 
       const result = await handle(action, ps, campaignName, null);
 
-      // 5 (roll) + 2 (Disciple of Life) woven into ONE amount.
+      // 5 (roll) — the fabricated +2 is stripped.
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 7, campaignName, ALLY_MAX_HP],
+        [ps, 'Ally', 5, campaignName, ALLY_MAX_HP],
       ]);
-      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Regained 7 HP (no uses remaining).');
+      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Regained 5 HP (no uses remaining).');
       expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
         targetName: 'Ally',
         sourceName: 'Cure Wounds',
-        actualHeal: 7,
-        newHp: 17,
+        actualHeal: 5,
+        newHp: 15,
         maxHp: ALLY_MAX_HP,
         rollInfo: '1d8=5 (5)',
         maximize: false,
         healingName: 'Cure Wounds',
         remainingUses: 0,
         maxUses: 1,
-        bonusDetails: [{ name: 'Disciple of Life', amount: 2 }],
+        bonusDetails: [],
       }]]);
-      // Non-Fortified details never mark Fortified Health.
+      // Stripped details never mark Fortified Health.
       expect(automationService.markFortifiedHealthUsed.mock.calls).toEqual([]);
+    });
+
+    // fixpass#1084 ruling: "feature-heals lose ONLY the fabricated bonus —
+    // nothing else changes" — a non-spell-scoped contribution (Fortified
+    // Health) still weaves through the same resolution and still marks.
+    it('keeps the non-spell-scoped Fortified Health contribution while stripping Disciple of Life, and marks it on the landed heal', async () => {
+      automationService.resolveHealingBonusesWithDetails.mockReturnValue({
+        totalBonus: 5,
+        details: [{ name: 'Disciple of Life', amount: 2 }, { name: 'Fortified Health', amount: 3 }],
+      });
+      const ps = makePlayerStats();
+      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1 });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      // 5 (roll) + 3 (Fortified Health) — the Disciple of Life +2 is stripped.
+      expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
+        [ps, 'Ally', 8, campaignName, ALLY_MAX_HP],
+      ]);
+      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Regained 8 HP (no uses remaining).');
+      expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
+        targetName: 'Ally',
+        sourceName: 'Cure Wounds',
+        actualHeal: 8,
+        newHp: 18,
+        maxHp: ALLY_MAX_HP,
+        rollInfo: '1d8=5 (5)',
+        maximize: false,
+        healingName: 'Cure Wounds',
+        remainingUses: 0,
+        maxUses: 1,
+        bonusDetails: [{ name: 'Fortified Health', amount: 3 }],
+      }]]);
+      expect(automationService.markFortifiedHealthUsed.mock.calls).toEqual([[ps, campaignName]]);
     });
 
     it.each([
@@ -552,7 +592,11 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
   // ── handleFlatHeal (flat amounts, no roll) ─────────────────────
 
   describe('handleFlatHeal', () => {
-    it('numeric healAmount plus bonuses: full commit census onto the resolved ally, writes no uses, SSE row schema carries no uses keys', async () => {
+    // fixpass#1084 (owner ruling 2026-12-22): the spell-scoped Disciple of
+    // Life bonus is stripped from the flat amount (resolveFeatureHealBonuses)
+    // — the mocked +3 that handle()'s fabricated slotLevel used to fold in is
+    // gone; the heal is the flat amount alone.
+    it('strips the spell-scoped Disciple of Life bonus from the flat amount: full commit census onto the resolved ally, writes no uses, SSE row schema carries no uses keys', async () => {
       automationService.resolveHealingBonusesWithDetails.mockReturnValue({ totalBonus: 3, details: [{ name: 'Disciple of Life', amount: 3 }] });
       const ps = makePlayerStats();
       const action = makeHealingAction('Lay on Hands', { healAmount: 5 });
@@ -561,7 +605,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
 
       expect(targetResolver.resolveTarget.mock.calls).toEqual([[campaignName, 'TestHealer']]);
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 8, campaignName, ALLY_MAX_HP],
+        [ps, 'Ally', 5, campaignName, ALLY_MAX_HP],
       ]);
       // Flat path never touches tracked uses.
       expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
@@ -570,13 +614,13 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
         targetName: 'Ally',
         sourceName: 'Lay on Hands',
-        actualHeal: 8,
-        newHp: 18,
+        actualHeal: 5,
+        newHp: 15,
         maxHp: ALLY_MAX_HP,
         rollInfo: '5',
         maximize: false,
         healingName: 'Lay on Hands',
-        bonusDetails: [{ name: 'Disciple of Life', amount: 3 }],
+        bonusDetails: [],
       }]]);
       expect(result).toEqual({
         type: 'popup',
@@ -584,7 +628,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
           type: 'automation_info',
           name: 'Lay on Hands',
           automationType: 'healing',
-          description: 'Lay on Hands: 5 — Regained 8 HP',
+          description: 'Lay on Hands: 5 — Regained 5 HP',
         },
       });
     });

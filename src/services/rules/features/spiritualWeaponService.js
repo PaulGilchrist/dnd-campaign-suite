@@ -42,8 +42,26 @@ function dropQueuedForceExpiry(casterName, campaignName) {
     }
 }
 
+// No-fallback law (B5-13 / charter Class A — fixpass#1085, owner shape ruling
+// 2026-12-22): the retired `slotLevel || spell.level || 2` tail FABRICATED a
+// literal slot level 2 (the spell's book level) whenever a corrupt caller/row
+// presented no slot face — the same fabricated-byte class as the retired
+// '1d8 + 3' formula default (ledger #7 below). Validate-first in the file's
+// OWN #1063 idiom (resolveSpiritualWeaponDamageFormula /
+// resolveSpiritualWeaponDuration): an unresolved slot face ⇒ LOUD
+// console.error + honest null — the force buff lands with NO slot-level
+// claim, never a fabricated one (the caller lane noSavePath.js:144 (#1080)
+// refuses the both-missing cast upstream; this is the service-level twin for
+// direct callers). The falsy-0 coercion to spell.level is the PINNED family
+// contract (the sleetStorm/holyAura/prayerOfHealing pins) and stays — only
+// the literal `|| 2` fabrication is gone.
 function resolveSpiritualWeaponSlotLevel(spell, slotLevel) {
-    return slotLevel || spell.level || 2;
+    const resolved = slotLevel || spell.level;
+    if (resolved == null) {
+        console.error(`[spiritualWeaponService] activateSpiritualWeaponForce received no slot level (caller slotLevel = ${JSON.stringify(slotLevel)}, spell.level = ${JSON.stringify(spell.level)}) — the force carries NO slot level (no fabricated '2' fallback; investigate the spell row and the caller's slot resolution).`);
+        return null;
+    }
+    return resolved;
 }
 
 // Ledger #7 (SESSION 34, Shape A): the force's damage formula is the CALLER's
@@ -175,12 +193,20 @@ export async function activateSpiritualWeaponForce(spell, playerStats, campaignN
         addExpiration({ attackerName: casterName, targetName: casterName, effects: expiryEffects, campaignName, rounds: clock.rounds, ...(clock.until ? { until: clock.until } : {}) });
     }
 
+    // The slot-level claim rides the RESOLVED byte (the validate-first guard
+    // above): honest absence when the guard returned null — never a bare
+    // "slot level null" in the log, never the fabricated "(slot level 2)"
+    // (the A12 missing-duration honest-absence twin).
+    const slotLevelClaim = buff.slotLevel != null
+        ? `(slot level ${buff.slotLevel})`
+        : '(slot level unresolved — investigate the spell row)';
+
     addEntry(campaignName, {
         type: 'summons',
         characterName: casterName,
         summonName: FORCE_BUFF_NAME,
         summonSource: 'spell',
-        description: `${casterName} casts ${FORCE_BUFF_NAME} (slot level ${buff.slotLevel}) — a floating spectral force appears within ${APPEARS_RANGE_FT} feet (${forceMarkerName}). ${lastsNote} ${targetName ? `Target within 5 ft of the force gate: ${appearsInRange ? 'checked' : 'out of range'}.` : 'No target armed — immediate melee spell attack skipped until a target is armed.'}`,
+        description: `${casterName} casts ${FORCE_BUFF_NAME} ${slotLevelClaim} — a floating spectral force appears within ${APPEARS_RANGE_FT} feet (${forceMarkerName}). ${lastsNote} ${targetName ? `Target within 5 ft of the force gate: ${appearsInRange ? 'checked' : 'out of range'}.` : 'No target armed — immediate melee spell attack skipped until a target is armed.'}`,
         summonedCreatures: [forceMarkerName],
         timestamp: Date.now(),
     }).catch((e) => { console.error('[spiritualWeaponService:cast-log-error]', e); });

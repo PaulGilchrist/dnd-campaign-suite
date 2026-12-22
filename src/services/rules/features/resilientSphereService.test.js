@@ -142,7 +142,17 @@ describe('resilientSphereService — triggerResilientSphere', () => {
 
     describe('action envelope and argument tuple', () => {
         it('hands executeHandler the exact full action object and exact argument tuple', async () => {
-            const spell = { name: FULL_NAME, level: 4, school: 'Abjuration' };
+            // Class A #1089: the fixture carries the disk row's authored
+            // automation block (2024 "Otiluke's Resilient Sphere" authors
+            // duration 'Concentration, up to 1 minute') — the service threads
+            // its duration onto the synthesized automation (the handler's
+            // validate-first guard refuses a row without one).
+            const spell = {
+                name: FULL_NAME,
+                level: 4,
+                school: 'Abjuration',
+                automation: { type: 'resilient_sphere', saveDc: 'ability', saveType: 'DEX', duration: 'Concentration, up to 1 minute' },
+            };
             const sentinel = { type: 'popup' };
             mockedExecuteHandler.mockResolvedValue(sentinel);
 
@@ -153,7 +163,7 @@ describe('resilientSphereService — triggerResilientSphere', () => {
             expect(mockedExecuteHandler).toHaveBeenCalledWith(
                 {
                     name: FULL_NAME,
-                    automation: { type: 'resilient_sphere', saveDc: 15, saveType: 'DEX' },
+                    automation: { type: 'resilient_sphere', saveDc: 15, saveType: 'DEX', duration: 'Concentration, up to 1 minute' },
                     spell,
                     spellSlotLevel: 4,
                     metaCtx: {},
@@ -164,6 +174,14 @@ describe('resilientSphereService — triggerResilientSphere', () => {
             );
             expect(lastAction().spell).toBe(spell);
             expect(result).toBe(sentinel);
+        });
+
+        it('threads a duration-less row honestly: automation.duration rides undefined (the handler guard owns refusal — the service never invents)', async () => {
+            mockedExecuteHandler.mockResolvedValue(null);
+
+            await call({ name: SHORT_NAME, level: 4 });
+
+            expect(lastAction().automation.duration).toBeUndefined();
         });
 
         it.each([

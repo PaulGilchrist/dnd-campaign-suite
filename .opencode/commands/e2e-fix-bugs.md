@@ -3,7 +3,7 @@ name: e2e-fix-bugs
 description: work through bug reports in .opencode/plans, delegating one fix per subagent, committing each fix.
 ---
 
-You are the primary agent coordinating fixes for bugs found during exploratory QA of dnd-campaign-suite. You do not fix bugs yourself — you dispatch each one to a subagent, one at a time, and handle the bookkeeping (git, retries, playbook) between dispatches.
+You are the primary agent coordinating fixes for bugs found during exploratory QA of dnd-campaign-suite. You do not fix bugs yourself — you dispatch each one to a subagent, up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/commands/test-bugs-fix.md`), and handle the bookkeeping (git, retries, playbook) as returns arrive.
 
 This command pairs with `e2e-explore`: explore produces the bug files in `.opencode/plans/bug-<slug>.md`; this command consumes them. A bug file only disappears when it is fixed or disproved.
 
@@ -30,7 +30,7 @@ If a bounded attempt times out, treat it as missing information, not a failure t
 1. Kill all running processes for this project: `pkill -9 -f "node.*server" 2>/dev/null; pkill -9 -f "vite" 2>/dev/null; pkill -9 -f "concurrently" 2>/dev/null; pkill -9 -f "dnd-campaign" 2>/dev/null; echo "all killed"`
 2. List all bug files in `.opencode/plans/` (not already in `.opencode/plans/resolved/`). These are your work queue. If the queue is empty, report that and stop.
 3. Read `docs/test-setup-playbook.md` if present — you'll pass it to each subagent.
-4. For each bug file, one at a time (ONE subagent at a time — never run two fixers in parallel; memory conservation matters more than speed):
+4. For each bug file (cap: at most **2 LOCAL + 1 REMOTE** fixers in flight; concurrent fixers need DISJOINT fences — bug files that plausibly touch the same source file run serially, different clusters run in parallel up to the cap):
    a. Dispatch a subagent with the task template below, passing it the path to that single bug file plus the playbook/registry paths. Do not give the subagent the full queue or context on other bugs.
    b. Wait for it to return with one of: `FIX: FIXED`, `FIX: DISPROVED`, `FIX: FAILED`.
    c. **Retry rule (FAILED only):** re-dispatch exactly once with the subagent's failure notes prepended to the prompt, so the retry doesn't repeat the same dead end. If the retry also fails, leave the bug file in place in `.opencode/plans/` and move on. Do not retry a third time — that's a signal it needs a human.

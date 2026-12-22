@@ -78,10 +78,18 @@ function makePlayerStats(overrides = {}) {
   return { name: 'TestWizard', level: 10, ...overrides };
 }
 
-function makeAction(automation = {}, metaCtx = {}, spell) {
+// Class A #1089: the default spell leg carries the disk-authored duration
+// (the retired literal value — 'Concentration, up to 1 minute' ⇒ the zone
+// clock outputs stay byte-identical). It mirrors BOTH production lanes: the
+// service envelope threads spell.duration onto the synthesized automation,
+// and the sheet-chooser lane (useSimpleSpellHandlers areaAction) threads the
+// sheet row as the spell leg. A row with NO duration anywhere is now a
+// REFUSAL face (dedicated pin below) — the handler's validate-first guard
+// refuses it with zero writes.
+function makeAction(automation = {}, metaCtx = {}, spell = { duration: 'Concentration, up to 1 minute' }) {
   return {
     name: 'Stinking Cloud',
-    ...(spell ? { spell } : {}),
+    spell,
     automation: { type: 'stinking_cloud', ...automation },
     metaCtx,
   };
@@ -266,6 +274,36 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
     });
   });
 
+  describe('Class A #1089 duration guard', () => {
+    it('refuses with zero writes when NO duration exists anywhere (the retired `|| \'Concentration, up to 1 minute\'` fabrication is DELETED)', async () => {
+      // validate-first guard at the TOP of handle() — before buildSaveDc,
+      // storeSpellLastAttack, the zone tracking claim, the zone clock and
+      // concentration. Loud console.error + logFeatureRefusal (reason
+      // duration_missing) + refusal popup; the fabricated duration never
+      // launders onto the tracking claim or the zone clock.
+      const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+      const corruptAction = { name: 'Stinking Cloud', automation: { type: 'stinking_cloud' }, metaCtx: {} };
+
+      const result = await handle(corruptAction, makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.name).toBe('Stinking Cloud');
+      expect(result.payload.description).toContain('refused');
+      expect(consoleSpy).toHaveBeenCalledWith(
+        '[stinkingCloudHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        corruptAction
+      );
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'duration_missing' }));
+      // Zero game writes: no zone tracking, no lastAttack, no expiration, no concentration, no save prompt.
+      expect(setRuntimeValue.mock.calls).toEqual([]);
+      expect(addExpiration.mock.calls).toEqual([]);
+      expect(addConcentration.mock.calls).toEqual([]);
+      expect(createSaveListener.mock.calls).toEqual([]);
+      consoleSpy.mockRestore();
+    });
+  });
+
   describe('target selection', () => {
     it.each([
       ['no metaCtx selection arms one CON save per creature, in roster order', {}, ['EnemyGoblin', 'EnemyOrc']],
@@ -295,10 +333,11 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
 
       // Zone-placement commit: the _stinkingCloud_<caster> tracking store the
       // turn-start sweep (areaSave lane) reads at every turn start.
-      // fixpass#663 (#482 idiom): the automation-less, spell-less shape claims
-      // NO duration — the fabricated 'Concentration, up to 1 minute' fallback
-      // fired on EVERY production cast (the service-synthesized envelope never
-      // carries a duration). The claim now rides the authored byte only.
+      // Class A #1089: the claim rides the validate-first-PROVEN duration
+      // (the retired 'Concentration, up to 1 minute' fabrication fallback is
+      // GONE — a row with no duration refuses at the guard with zero writes).
+      // The default spell leg carries the disk-authored value, so the outputs
+      // stay byte-identical.
       expect(writesFor('TestWizard', '_stinkingCloud_TestWizard')).toEqual([[
         'TestWizard',
         '_stinkingCloud_TestWizard',
@@ -310,11 +349,12 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
           saveType: 'CON',
           radius: 20,
           timestamp: FROZEN_NOW,
+          duration: 'Concentration, up to 1 minute',
         },
         campaignName,
       ]]);
       expect(writesFor('TestWizard', '_stinkingCloud_TestWizard')[0][2].duration)
-        .toBeUndefined();
+        .toBe('Concentration, up to 1 minute');
       expect(writesFor('campaign', 'lastAttack')).toEqual([[
         'campaign', 'lastAttack', lastAttackStamp, campaignName,
       ]]);

@@ -63,7 +63,10 @@ function makePlayerStats(overrides = {}) {
 function makeAction(automation = {}, extra = {}) {
   return {
     name: 'Power Word Fortify',
-    automation: { type: 'power_word_fortify', ...automation },
+    // The disk row (2024 spells.json power-word-fortify) AUTHORS
+    // tempHpExpression — the hermetic fixture mirrors the row shape; a row
+    // without one is corrupt and refuses (its own pin below).
+    automation: { type: 'power_word_fortify', tempHpExpression: '120', ...automation },
     ...extra,
   };
 }
@@ -93,12 +96,28 @@ describe('powerWordFortifyHandler', () => {
   // ── handle: temp HP expression resolution ────────────────────
 
   describe('temp HP expression resolution', () => {
-    it('defaults to 120 when no tempHpExpression provided', async () => {
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+    // Charter Class A (B5-13 no-fallback law — the expression-family face, the
+    // #1076-fu4 slot-level sibling): the retired `return '120'` tail FABRICATED
+    // the temp-HP pool for a corrupt cast row. The disk row AUTHORS
+    // tempHpExpression ('120 + ((spellSlotLevel - 7) * 5)'), so a row without
+    // one is corrupt: loud console.error + honest refusal, ZERO writes. This
+    // pin documented the fabrication; flipped to the refusal behavior
+    // (strongest form).
+    it('Class A: refuses a cast row with no tempHpExpression (never fabricated the 120 pool)', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+      const result = await handle(
+        makeAction({ tempHpExpression: '' }),
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
 
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('could not resolve its temporary HP pool');
       expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-      expect(result.payload.totalTempHp).toBe(120);
-      expect(result.payload.tempHpExpression).toBe('120');
+      expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+      expect(consoleSpy).toHaveBeenCalledTimes(1);
+      consoleSpy.mockRestore();
     });
 
     it('rolls dice for dice expressions and returns the total in payload', async () => {

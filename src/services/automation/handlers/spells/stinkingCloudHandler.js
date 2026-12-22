@@ -11,6 +11,7 @@ import { getEffectDefinition, registerTargetEffect } from '../../../combat/condi
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock) for the
 // PER-TARGET Poisoned leg: Stinking Cloud authored 'Up to 1 minute' (disk 5e
@@ -41,6 +42,43 @@ const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'
  */
 
 const BLOCK_TE_EFFECT = 'no_action_and_bonus_action';
+
+// Class A #1089 (the #1082 duration sibling — wardingBondHandler
+// resolveWardingBondDuration / refuseMissingWardingBondDuration idiom, VERBATIM
+// shape): the validated duration face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The disk Stinking Cloud rows (BOTH
+// rulesets) author top-level duration only ('Up to 1 minute' 5e /
+// 'Concentration, up to 1 minute' 2024 — no stinking_cloud automation row),
+// and BOTH production lanes now carry it: the service envelope threads
+// spell.duration onto the synthesized automation, and the sheet-chooser lane
+// (useSimpleSpellHandlers areaAction) threads the sheet row as the spell leg.
+// The retired `|| 'Concentration, up to 1 minute'` tail fabricating the
+// duration on a duration-less (corrupt) row is DELETED.
+function resolveStinkingCloudDuration(auto, action) {
+    const duration = auto?.duration || action?.spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingStinkingCloudDuration(action, playerStats, campaignName) {
+    console.error('[stinkingCloudHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
+}
 
 /**
  * Remove the Poisoned condition and the no_action_and_bonus_action block te
@@ -292,6 +330,14 @@ function buildSaveResultRecord(targetName, saveResult) {
 
 export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
+
+    // Class A #1089: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), so the retired fabricated
+    // 'Concentration, up to 1 minute' never launders onto the zone tracking
+    // claim or the zone clock (the #1082 idiom).
+    const duration = resolveStinkingCloudDuration(auto, action);
+    if (!duration) return refuseMissingStinkingCloudDuration(action, playerStats, campaignName);
+
     const dc = buildSaveDc(auto, playerStats);
     const casterName = playerStats.name;
 
@@ -326,15 +372,13 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
         saveType: 'CON',
         radius: 20, // 20-foot-radius sphere
         timestamp: Date.now(),
-        // #482 idiom (fixpass#663): the claim rides the SAME authored-byte
-        // parse as the zone clock below (resolveStinkingCloudDurationExpiry:
-        // auto.duration → action.spell.duration) — the ONLY production
-        // dispatch is the service-synthesized envelope (stinkingCloudService
-        // carries no duration; no disk row authors a stinking_cloud
-        // automation), so a literal fallback here would fire on EVERY cast
-        // and launder the missing byte into a stored claim. Absent → NO
-        // claim (undefined drops on store serialization).
-        duration: auto.duration || action.spell?.duration,
+        // Class A #1089: the claim rides the validate-first-PROVEN duration
+        // (resolveStinkingCloudDuration above — auto.duration threaded by the
+        // service envelope, or the sheet row's spell leg). The #482 idiom
+        // (fixpass#663) honest-absence shape is superseded: a row without a
+        // duration now REFUSES at the guard above (zero writes), so this row
+        // always carries the authored byte — never a laundered literal.
+        duration,
     }, campaignName);
 
     // Expiration: the zone's authored duration drives ONE merged clock.
@@ -345,7 +389,7 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
     // a new initiative roll, short rest, or long rest (the tracking key +
     // zone tes ride the same entry); concentration loss sweeps the
     // 'concentration' tes separately via cleanupConcentrationEffects.
-    const expiry = resolveStinkingCloudDurationExpiry(auto, action);
+    const expiry = resolveStinkingCloudDurationExpiry(duration);
 
     if (expiry) {
         addExpiration({ attackerName: casterName, targetName: casterName, effects: [
@@ -471,20 +515,22 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
 }
 
 // Expiration clock for the zone (webAreaSaveHandler.parseWebDurationExpiry
-// twin, owner duration law AGENTS.md 2026-11-29): the authored duration is
-// ≥1 MINUTE ('Concentration, up to 1 minute' — disk 5e spells.json "Up to 1
-// minute" / 2024 spells.json "Concentration, up to 1 minute", the sleetStorm
-// sibling mirrors this lane), so it arms the canonical FINITE count at
-// 1 round = 6 seconds — 1×10 = 10 rounds — carrying the until:'combat' sweep
-// marker (expirationQueue.js:9-26): a new initiative roll, short rest, or
-// long rest drains the clock even before the count matures, whichever seam
-// hits first wins. The 2026-10 rounds: Infinity sentinel is RETIRED — never
-// emitted or shadowed here. Sub-minute "N rounds" still arms a finite clock;
+// twin, owner duration law AGENTS.md 2026-11-29): takes the
+// validate-first-PROVEN duration (resolveStinkingCloudDuration — the #1089
+// guard refuses a row without one, so the retired `|| 'Concentration, up to
+// 1 minute'` fabrication tail is GONE). The authored duration is ≥1 MINUTE
+// ('Concentration, up to 1 minute' — disk 5e spells.json "Up to 1 minute" /
+// 2024 spells.json "Concentration, up to 1 minute", the sleetStorm sibling
+// mirrors this lane), so it arms the canonical FINITE count at 1 round = 6
+// seconds — 1×10 = 10 rounds — carrying the until:'combat' sweep marker
+// (expirationQueue.js:9-26): a new initiative roll, short rest, or long rest
+// drains the clock even before the count matures, whichever seam hits first
+// wins. The 2026-10 rounds: Infinity sentinel is RETIRED — never emitted or
+// shadowed here. Sub-minute "N rounds" still arms a finite clock;
 // indefinite/unparseable text arms NO clock (MA-1215: never invent one) — the
 // concentration-loss sweep (cleanupConcentrationEffects) owns that boundary.
-function resolveStinkingCloudDurationExpiry(auto, action) {
-    const lower = (auto.duration || action.spell?.duration || 'Concentration, up to 1 minute')
-        .toLowerCase().replace(/_/g, ' ');
+function resolveStinkingCloudDurationExpiry(duration) {
+    const lower = duration.toLowerCase().replace(/_/g, ' ');
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
     const combatScoped = clauseDurationClock(lower);

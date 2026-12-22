@@ -6,8 +6,45 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import storage from '../../../ui/storage.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const PROTECTION_FROM_ENERGY_KEY = 'protectionFromEnergyDamageType';
+
+// Class A #1089 (the #1082 duration sibling — wardingBondHandler
+// resolveWardingBondDuration / refuseMissingWardingBondDuration idiom, VERBATIM
+// shape): the validated duration face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The disk Protection from Energy rows
+// (BOTH rulesets) author 'Concentration, up to 1 hour' on the
+// protection_from_energy automation, and the PRIMARY two-stage chooser lane
+// (useTwoStageHandlers handleProtectionFromEnergyTypeSelect) now threads it
+// onto the synthesized automation. The retired `|| 'Concentration, up to 1
+// hour'` tail fabricating the duration onto the buff row + backstop clock is
+// DELETED.
+function resolveProtectionFromEnergyDuration(auto) {
+    const duration = auto?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingProtectionFromEnergyDuration(action, playerStats, campaignName) {
+    console.error('[protectionFromEnergyHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
+}
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
@@ -46,7 +83,12 @@ export async function applyProtectionFromEnergy(action, playerStats, campaignNam
     }
 
     const auto = action.automation || {};
-    const duration = auto.duration || 'Concentration, up to 1 hour';
+    // Class A #1089: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), so the retired
+    // 'Concentration, up to 1 hour' never launders onto the buff row or the
+    // backstop clock (the #1082 idiom).
+    const duration = resolveProtectionFromEnergyDuration(auto);
+    if (!duration) return refuseMissingProtectionFromEnergyDuration(action, playerStats, campaignName);
     const damageType = chosenDamageType.charAt(0).toUpperCase() + chosenDamageType.slice(1).toLowerCase();
 
     const stored = getRuntimeValue(targetName, 'activeBuffs', campaignName);

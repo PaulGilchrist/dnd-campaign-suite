@@ -9,6 +9,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Resilient
 // Sphere authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) /
@@ -17,6 +18,42 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 // (clearPendingExpirations, concentrationService.js:289, untouched); the
 // toggle-off lane stays; first seam wins.
 const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
+
+// Class A #1089 (the #1082 duration sibling — wardingBondHandler
+// resolveWardingBondDuration / refuseMissingWardingBondDuration idiom, VERBATIM
+// shape): the validated duration face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The disk Resilient Sphere rows (BOTH
+// rulesets) author the duration on the resilient_sphere automation (5e
+// 'Up to 1 minute' / 2024 "Otiluke's Resilient Sphere" 'Concentration, up to
+// 1 minute'), and the trigger lane (resilientSphereService — the ONLY
+// production dispatch; the name rides SERVICE_HANDLED_SPELLS) now threads it
+// onto the synthesized automation. The retired `|| 'Concentration, up to 1
+// minute'` tail fabricating the duration onto the buff row is DELETED.
+function resolveResilientSphereDuration(auto) {
+    const duration = auto?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingResilientSphereDuration(action, playerStats, campaignName) {
+    console.error('[resilientSphereHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
+}
 
 async function resolveSphereTarget(action, campaignName, casterName) {
     // 2024 rules: target selected via SecondaryTargetModal (passed through metaCtx)
@@ -30,14 +67,14 @@ async function resolveSphereTarget(action, campaignName, casterName) {
     return targetName;
 }
 
-async function encloseInResilientSphere({ action, auto, casterName, targetName, dc, saveResult, campaignName }) {
+async function encloseInResilientSphere({ action, duration, casterName, targetName, dc, saveResult, campaignName }) {
     // Failed save toggles the enclosure: enclose when inactive, collapse the
     // sphere when the target is already enclosed (re-cast lane).
     const { wasActive } = toggleResilientSphere(
         targetName,
         action.name,
         casterName,
-        auto.duration || 'Concentration, up to 1 minute',
+        duration,
         campaignName
     );
 
@@ -117,6 +154,14 @@ async function encloseInResilientSphere({ action, auto, casterName, targetName, 
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
+
+    // Class A #1089: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), so the retired fabricated
+    // 'Concentration, up to 1 minute' never launders onto the buff row (the
+    // #1082 idiom).
+    const duration = resolveResilientSphereDuration(auto);
+    if (!duration) return refuseMissingResilientSphereDuration(action, playerStats, campaignName);
+
     const dc = buildSaveDc(auto, playerStats);
     const casterName = playerStats.name;
 
@@ -193,7 +238,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     // Failed save: apply the sphere enclosure
-    return encloseInResilientSphere({ action, auto, casterName, targetName, dc, saveResult, campaignName });
+    return encloseInResilientSphere({ action, duration, casterName, targetName, dc, saveResult, campaignName });
 }
 
 async function promptResilientSphereSave({ action, campaignName, casterName, targetName, dc }) {

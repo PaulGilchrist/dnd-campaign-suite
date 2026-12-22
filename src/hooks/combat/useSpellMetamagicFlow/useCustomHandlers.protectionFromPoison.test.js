@@ -132,6 +132,9 @@ describe('SP-095 handleProtectionFromPoisonConfirm — pay-at-confirm + apply se
   it.each([
     ['0.name', 'Protection from Poison'],
     ['0.automation.type', 'protection_from_poison'],
+    // Class A #1089: the disk row's authored automation duration ('1 hour',
+    // BOTH rulesets) is threaded onto the synthesized automation.
+    ['0.automation.duration', '1 hour'],
     ['1.name', CASTER],
     ['2', CAMPAIGN],
     ['3', null],

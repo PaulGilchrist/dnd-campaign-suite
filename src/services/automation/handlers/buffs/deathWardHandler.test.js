@@ -4,6 +4,12 @@
 // range parser, map resolver) and the handler is pure over them. Other suites (contextBuilder-sync,
 // CharSummary, handlePlayerSaveDamage) mock this module — this file is the only direct coverage of
 // its exports, so it stays self-contained and needs no churn when consumers change.
+// Class A #1086 (owner adjudication 2026-12-22 — the #1062-fu3 pinned contract is RETIRED): the
+// handler NEVER authors a duration — the disk row is the sole author (the retired `|| '8 hours'`
+// literal was also BOOK-INCORRECT for this spell: Death Ward is Concentration, up to 1 minute).
+// A missing/empty/non-string row duration REFUSES loudly (console.error + refusal row + popup,
+// ZERO writes) at BOTH faces; the former "defaults to 8 hours" fabrication pins are flipped to
+// refusal.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyDeathWard, isDeathWardActive } from './deathWardHandler.js';
@@ -100,20 +106,58 @@ describe('deathWardHandler.handle', () => {
         expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
     });
 
-    it('reads range and duration from the spell, defaulting to Touch / 8 hours', async () => {
+    it('reads range and duration from the spell verbatim (healthy disk row)', async () => {
         const withSpell = await handle(
             makeAction({ spell: { range: '60 feet', duration: '1 minute' } }),
             makePlayerStats(), CAMPAIGN_NAME, null, [],
         );
         expect(withSpell.payload.range).toBe('60 feet');
         expect(withSpell.payload.duration).toBe('1 minute');
+    });
 
-        // Missing or null spell falls back to defaults.
-        for (const action of [{ name: 'Death Ward' }, { name: 'Death Ward', spell: null }]) {
-            const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null, []);
-            expect(result.payload.range).toBe('Touch');
-            expect(result.payload.duration).toBe('8 hours');
-        }
+    // Class A #1086 (FLIPPED pin — the retired `|| '8 hours'` tail fabricated
+    // the duration for exactly these rows; owner adjudication 2026-12-22: the
+    // literal was doubly wrong — book-wise Death Ward is Concentration, up to
+    // 1 minute): a duration-less row refuses LOUD with the refusal popup +
+    // refusal row; the picker never carries a fabricated duration.
+    it.each([
+        { label: 'empty spell object', action: { name: 'Death Ward', spell: {} } },
+        { label: 'absent spell object', action: { name: 'Death Ward' } },
+        { label: 'null spell object', action: { name: 'Death Ward', spell: null } },
+    ])('refuses with zero writes when the $label', async ({ action }) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null, []);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Death Ward',
+                description: "Death Ward refused: the spell row's duration could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[deathWardHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            action.spell,
+        );
+        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+            automationType: 'death_ward_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
+    });
+
+    // The range face (`spell.range || 'Touch'`) is a SEPARATE #1062-gated
+    // matter — NOT ruled by #1086 (duration only): a duration-bearing row
+    // without a range still defaults to Touch.
+    it('defaults the range to Touch for a duration-bearing row without one', async () => {
+        const result = await handle(
+            { name: 'Death Ward', spell: { duration: '1 hour' } },
+            makePlayerStats(), CAMPAIGN_NAME, null, [],
+        );
+        expect(result.payload.range).toBe('Touch');
+        expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('Touch');
     });
 
     it('returns empty creatureTargets when combat summary is missing or has no creatures', async () => {
@@ -234,7 +278,7 @@ describe('deathWardHandler.applyDeathWard', () => {
         }
     });
 
-    it('uses spell duration when present and defaults to 8 hours without a spell', async () => {
+    it('carries the validated spell duration onto the buff row (healthy row)', async () => {
         await applyDeathWard(
             makeAction({ spell: { duration: '1 hour' } }),
             makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter1'],
@@ -245,15 +289,29 @@ describe('deathWardHandler.applyDeathWard', () => {
             expect.arrayContaining([expect.objectContaining({ duration: '1 hour' })]),
             CAMPAIGN_NAME,
         );
+    });
+
+    // Class A #1086 (the #1062 idiom — the apply face refuses LOUD with ZERO
+    // writes when the spell row carries no duration; the retired
+    // `|| '8 hours'` tail launders the fabrication into the buff row).
+    it('refuses with zero writes when the spell row carries no duration', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const result = await applyDeathWard({ name: 'Death Ward' }, makePlayerStats(), CAMPAIGN_NAME, null, ['Ranger1']);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Ranger1',
-            'activeBuffs',
-            expect.arrayContaining([expect.objectContaining({ duration: '8 hours' })]),
-            CAMPAIGN_NAME,
+
+        expect(result.payload.description).toBe("Death Ward refused: the spell row's duration could not be resolved. Nothing spent.");
+        expect(errSpy).toHaveBeenCalledWith(
+            '[deathWardHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            undefined,
         );
-        expect(result.payload.name).toBe('Death Ward');
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // The ONLY log row is the refusal row (no ability_use cast row).
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+            automationType: 'death_ward_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
     });
 });
 

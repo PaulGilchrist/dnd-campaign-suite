@@ -48,7 +48,11 @@ function makeSpell(overrides = {}) {
     concentration: true,
     casting_time: 'Action',
     range: 'Touch',
-    automation: { type: 'protection_from_energy', damageTypes: DAMAGE_TYPES },
+    // Class A #1089: the disk protection_from_energy automation authors
+    // 'Concentration, up to 1 hour' (BOTH rulesets) — the two-stage chooser
+    // lane now threads it onto the synthesized automation (the handler
+    // validate-first refuses a row without one).
+    automation: { type: 'protection_from_energy', damageTypes: DAMAGE_TYPES, duration: 'Concentration, up to 1 hour' },
     ...overrides,
   }
 }
@@ -146,7 +150,7 @@ describe('handleProtectionFromEnergyTypeSelect — SP-093 slot consumption at ty
       expect(applyProtectionFromEnergyHandler).toHaveBeenCalledTimes(1)
       expect(applyProtectionFromEnergyHandler.mock.calls[0].length).toBe(5)
       expect(applyProtectionFromEnergyHandler).toHaveBeenCalledWith(
-        { name: 'Protection from Energy', spell: testCase.spell, automation: { type: 'protection_from_energy', damageTypes: DAMAGE_TYPES } },
+        { name: 'Protection from Energy', spell: testCase.spell, automation: { type: 'protection_from_energy', damageTypes: DAMAGE_TYPES, duration: 'Concentration, up to 1 hour' } },
         playerStats,
         CAMPAIGN,
         TARGET,

@@ -234,9 +234,12 @@ export async function confirmSearingVengeance({ automation, playerStats, campaig
     // Roll damage once: 2d8 + CHA modifier (canonical CHA resolution via abilities bonus)
     const { damageExpr, damageResult, damageAmount, rollDisplay } = rollSearingDamage(automation, playerStats);
 
-    // Apply damage and blinded condition to each selected creature
+    // Apply damage and blinded condition to each selected creature — the
+    // per-target outcome (the #34(i) immunity verdict) rides back up for the
+    // summary's per-target accurate Blinded clause.
+    const burstOutcomes = [];
     for (const creatureName of selectedTargets) {
-        await applySearingVengeanceToCreature(cs, {
+        burstOutcomes.push(await applySearingVengeanceToCreature(cs, {
             creatureName,
             damageAmount,
             damageResult,
@@ -246,7 +249,7 @@ export async function confirmSearingVengeance({ automation, playerStats, campaig
             playerName,
             name,
             automation,
-        });
+        }));
     }
 
     // Log healing
@@ -257,7 +260,7 @@ export async function confirmSearingVengeance({ automation, playerStats, campaig
         type: 'ability_use',
         characterName: playerName,
         abilityName: name,
-        description: `${name} used on ${targetName} — healed for ${actualHeal} HP. ${selectedTargets.length} creatures take ${damageAmount} radiant damage and are Blinded until end of the current turn.`,
+        description: `${name} used on ${targetName} — healed for ${actualHeal} HP. ${selectedTargets.length} creatures take ${damageAmount} radiant damage${describeBurstBlinded(burstOutcomes)}`,
     }).catch((e) => { console.error("[searingVengeance] Error:", e); });
 
     return {
@@ -266,10 +269,28 @@ export async function confirmSearingVengeance({ automation, playerStats, campaig
             type: 'automation_info',
             name,
             automationType: automation.type,
-            description: `${playerName} unleashes Searing Vengeance! ${targetName} regains ${actualHeal} HP. ${selectedTargets.length} creatures take ${damageAmount} radiant damage ${rollDisplay} and are Blinded until end of the current turn.`,
+            description: `${playerName} unleashes Searing Vengeance! ${targetName} regains ${actualHeal} HP. ${selectedTargets.length} creatures take ${damageAmount} radiant damage ${rollDisplay}${describeBurstBlinded(burstOutcomes)}`,
             automation,
         },
     };
+}
+
+// The summary's per-target accurate Blinded clause (Class D copy honesty — the
+// same summary row class makes the same honest claim): the #34(i)
+// condition-immunity gate makes mixed bursts a real face — an immune target
+// takes the burst damage but is NOT Blinded, so the uniform "and are Blinded"
+// tail would over-claim for it. The damage leg stays the shared roll amount
+// (ONE roll for the whole burst; the lane's roll/hp_change rows claim the
+// roll too, and per-target mitigation is disclosed by the engine's own
+// resistance rows). Uniform face: the byte-identical historical tail;
+// divergent faces name each target's outcome. Each tail carries its own
+// leading connector (the templates join with no gap).
+function describeBurstBlinded(burstOutcomes) {
+    const blinded = burstOutcomes.filter(o => !o.immuneToBlinded).map(o => o.name);
+    const immune = burstOutcomes.filter(o => o.immuneToBlinded).map(o => o.name);
+    if (immune.length === 0) return ' and are Blinded until end of the current turn.';
+    if (blinded.length === 0) return `; immune to Blinded: ${immune.join(', ')}.`;
+    return `; Blinded until end of the current turn: ${blinded.join(', ')}. Immune to Blinded: ${immune.join(', ')}.`;
 }
 
 async function logSearingHeal({ campaignName, playerName, targetName, healResult, actualHeal, targetMaxHp }) {
@@ -383,6 +404,11 @@ async function applySearingVengeanceToCreature(cs, { creatureName, damageAmount,
             description: `${creatureName} is Blinded until end of the current turn.`,
         }).catch((e) => { console.error("[searingVengeance] Error:", e); });
     }
+
+    // The per-target outcome the summary's Blinded clause needs: the #34(i)
+    // immunity verdict — an immune target takes the damage but is NOT Blinded,
+    // so the summary must never claim Blinded for it (Class D copy honesty).
+    return { name: creatureName, immuneToBlinded };
 }
 
 export async function skipSearingVengeance(automation, playerStats, campaignName, payload) {

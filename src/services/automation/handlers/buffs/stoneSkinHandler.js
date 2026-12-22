@@ -4,8 +4,45 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const STONE_SKIN_KEY = 'stoneSkinDamageTypes';
+
+// Class A #1089 (the #1082 duration sibling — wardingBondHandler
+// resolveWardingBondDuration / refuseMissingWardingBondDuration idiom, VERBATIM
+// shape): the validated duration face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The 2024 'Stone Skin' disk row authors
+// 'Concentration, up to 1 hour' on its automation, and the gate+confirm lane
+// (useCustomHandlers handleStoneSkinConfirm — the ONLY production dispatch)
+// now reads that byte off the row instead of hardcoding it. The retired
+// `|| 'Concentration, up to 1 hour'` tail is DELETED — a row without a
+// duration is corrupt and refuses. (The damageTypes fallback below is a
+// SEPARATE unfiled face — out of this pass's scope.)
+function resolveStoneSkinDuration(auto) {
+    const duration = auto?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingStoneSkinDuration(action, playerStats, campaignName) {
+    console.error('[stoneSkinHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
+}
 
 export async function applyStoneSkin(action, playerStats, campaignName, targetName) {
     if (!targetName) {
@@ -13,7 +50,12 @@ export async function applyStoneSkin(action, playerStats, campaignName, targetNa
     }
 
     const auto = action.automation || {};
-    const duration = auto.duration || 'Concentration, up to 1 hour';
+    // Class A #1089: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), so the retired fabricated
+    // 'Concentration, up to 1 hour' never launders onto the buff row or the
+    // backstop clock (the #1082 idiom).
+    const duration = resolveStoneSkinDuration(auto);
+    if (!duration) return refuseMissingStoneSkinDuration(action, playerStats, campaignName);
     const damageTypes = auto.damageTypes || ['Bludgeoning', 'Piercing', 'Slashing'];
 
     const stored = getRuntimeValue(targetName, 'activeBuffs', campaignName);

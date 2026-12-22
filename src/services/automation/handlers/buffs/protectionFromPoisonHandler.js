@@ -4,12 +4,48 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 function conditionMatches(c, targetCondition) {
     return (typeof c === 'string' ? c.toLowerCase() : '').trim() === (typeof targetCondition === 'string' ? targetCondition.toLowerCase() : '').trim();
 }
 
 const SPELL_NAME = 'Protection from Poison';
 const EFFECT_KEY = 'protection_from_poison';
+
+// Class A #1089 (the #1082 duration sibling — wardingBondHandler
+// resolveWardingBondDuration / refuseMissingWardingBondDuration idiom, VERBATIM
+// shape): the validated duration face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The disk Protection from Poison rows
+// (BOTH rulesets) author '1 hour' on the protection_from_poison automation,
+// and the PRIMARY gate+confirm picker lane (useCustomHandlers
+// handleProtectionFromPoisonConfirm) now threads it onto the synthesized
+// automation. The retired `|| '1 hour'` tail fabricating the duration onto
+// the buff/te rows is DELETED.
+function resolveProtectionFromPoisonDuration(auto) {
+    const duration = auto?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingProtectionFromPoisonDuration(action, playerStats, campaignName) {
+    console.error('[protectionFromPoisonHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
+}
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
@@ -52,7 +88,11 @@ export async function applyProtectionFromPoison(action, playerStats, campaignNam
     const targetName = result.targetName;
     const casterName = playerStats.name;
     const auto = action.automation || {};
-    const duration = auto.duration || '1 hour';
+    // Class A #1089: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), so the retired '1 hour' never
+    // launders onto the buff/te rows (the #1082 idiom).
+    const duration = resolveProtectionFromPoisonDuration(auto);
+    if (!duration) return refuseMissingProtectionFromPoisonDuration(action, playerStats, campaignName);
 
     // Remove Poisoned condition from target
     const conditions = getRuntimeValue(targetName, 'activeConditions') || [];

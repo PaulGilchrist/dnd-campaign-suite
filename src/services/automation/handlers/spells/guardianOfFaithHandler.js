@@ -329,12 +329,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         });
     }
 
+    // Copy honesty (the #1074 validate-first family's copy sibling): the
+    // summons copy + the cast popup state the ROW-SOURCED faces (buffFaces —
+    // the disk rows author dc_type 'DEX' / damage_type 'Radiant', validated
+    // above), never author-remembered hardcodes; the turn-start faces
+    // interpolate the stored record's validated faces the same way.
     addEntry(campaignName, {
         type: 'summons',
         characterName: playerStats.name,
         summonName: GUARDIAN_BUFF_NAME,
         summonSource: 'spell',
-        description: `${playerStats.name} casts ${GUARDIAN_BUFF_NAME} (slot level ${buffRow.slotLevel}) — a Large spectral guardian hovers within 30 feet (${markerName}). Any creature hostile to ${playerStats.name} that comes within ${GUARDIAN_RADIUS_FT} feet for the first time on a turn (engine seam: at its turn start) makes a Dexterity saving throw (DC ${saveDc}), taking ${damage} radiant damage on a failed save, or half as much on a successful one. The guardian vanishes when it has dealt a total of ${GUARDIAN_POOL_TOTAL} damage${clock ? `; ${clock.rounds} rounds armed (authored ${durationText} at 1 round = 6 seconds, swept early by a rest)` : ''}.`,
+        description: `${playerStats.name} casts ${GUARDIAN_BUFF_NAME} (slot level ${buffRow.slotLevel}) — a Large spectral guardian hovers within 30 feet (${markerName}). Any creature hostile to ${playerStats.name} that comes within ${GUARDIAN_RADIUS_FT} feet for the first time on a turn (engine seam: at its turn start) makes a ${buffFaces.saveType} saving throw (DC ${saveDc}), taking ${damage} ${buffFaces.damageType} damage on a failed save, or half as much on a successful one. The guardian vanishes when it has dealt a total of ${GUARDIAN_POOL_TOTAL} damage${clock ? `; ${clock.rounds} rounds armed (authored ${durationText} at 1 round = 6 seconds, swept early by a rest)` : ''}.`,
         summonedCreatures: [markerName],
         timestamp: Date.now(),
     }).catch((e) => { console.error('[guardianOfFaithHandler:cast-log-error]', e); });
@@ -344,7 +349,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${GUARDIAN_BUFF_NAME} appears (DC ${saveDc} Dexterity save, ${damage} Radiant, ${GUARDIAN_POOL_TOTAL}-damage budget, ${durationText}).`,
+            description: `${GUARDIAN_BUFF_NAME} appears (DC ${saveDc} ${buffFaces.saveType} save, ${damage} ${buffFaces.damageType}, ${GUARDIAN_POOL_TOTAL}-damage budget, ${durationText}).`,
         },
     };
 }
@@ -422,7 +427,7 @@ async function applyGuardianSaveOutcome({ guardian, holderName, activeName, char
             characterName: holderName,
             targetName: activeName,
             abilityName: GUARDIAN_BUFF_NAME,
-            description: `${activeName} succeeded its Dexterity save (DC ${guardian.saveDc}) against ${holderName}'s Guardian of Faith — no damage.`,
+            description: `${activeName} succeeded its ${guardian.saveType} save (DC ${guardian.saveDc}) against ${holderName}'s Guardian of Faith — no damage.`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[guardianOfFaithHandler:save-success-log-error]', e); });
         return;
@@ -451,7 +456,7 @@ async function applyGuardianSaveOutcome({ guardian, holderName, activeName, char
             characterName: holderName,
             targetName: activeName,
             abilityName: GUARDIAN_BUFF_NAME,
-            description: `${holderName}'s Guardian of Faith deals ${dealt} Radiant to ${activeName} and vanishes — it has dealt a total of ${GUARDIAN_POOL_TOTAL} damage.`,
+            description: `${holderName}'s Guardian of Faith deals ${dealt} ${guardian.damageType} to ${activeName} and vanishes — it has dealt a total of ${GUARDIAN_POOL_TOTAL} damage.`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[guardianOfFaithHandler:vanish-log-error]', e); });
         return;
@@ -463,7 +468,7 @@ async function applyGuardianSaveOutcome({ guardian, holderName, activeName, char
         characterName: holderName,
         targetName: activeName,
         abilityName: GUARDIAN_BUFF_NAME,
-        description: `${activeName} ${saveSuccess ? 'succeeded' : 'failed'} its Dexterity save (DC ${guardian.saveDc}) against ${holderName}'s Guardian of Faith — ${dealt} Radiant damage; ${poolAfter} of ${GUARDIAN_POOL_TOTAL} damage remaining before the guardian vanishes.`,
+        description: `${activeName} ${saveSuccess ? 'succeeded' : 'failed'} its ${guardian.saveType} save (DC ${guardian.saveDc}) against ${holderName}'s Guardian of Faith — ${dealt} ${guardian.damageType} damage; ${poolAfter} of ${GUARDIAN_POOL_TOTAL} damage remaining before the guardian vanishes.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[guardianOfFaithHandler:pool-log-error]', e); });
 }
@@ -534,7 +539,7 @@ export async function applyGuardianOfFaithTurnStart(activeName, campaignName, ch
             // Class A #1076-fu1: bare read — guardianForVictim's validate-first
             // guard proved radiusFt finite (and markerName authored) before the
             // prompt is armed (the retired `|| GUARDIAN_RADIUS_FT` fabrication).
-            description: `${activeName} starts its turn within ${guardian.radiusFt} feet of ${holder.name}'s Guardian of Faith — Dexterity saving throw (DC ${guardian.saveDc}) for ${guardian.damage} Radiant (half on a success); ${GUARDIAN_POOL_TOTAL}-damage pool has ${guardian.poolRemaining} left.`,
+            description: `${activeName} starts its turn within ${guardian.radiusFt} feet of ${holder.name}'s Guardian of Faith — ${guardian.saveType} saving throw (DC ${guardian.saveDc}) for ${guardian.damage} ${guardian.damageType} (half on a success); ${GUARDIAN_POOL_TOTAL}-damage pool has ${guardian.poolRemaining} left.`,
             promptId,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[guardianOfFaithHandler:prompt-log-error]', e); });

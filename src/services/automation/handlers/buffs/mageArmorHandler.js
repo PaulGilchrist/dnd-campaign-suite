@@ -5,11 +5,49 @@ import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const MAGE_ARMOR_BUFF_NAME = 'Mage Armor';
 
-function getMageArmorDuration(spell) {
-    return spell.duration || '8 hours';
+// Class A #1086 (the #1078 duration sibling — longstriderHandler
+// resolveLongstriderDuration / refuseMissingLongstriderDuration idiom, VERBATIM
+// shape; same buffs folder): the validated duration face (null = corrupt/missing
+// — the caller refuses loudly, never fabricates). The disk Mage Armor rows
+// (BOTH rulesets) author duration '8 hours' (top-level + the mage_armor
+// automation entry), and every dispatch lane threads the sheet row
+// (action.spell.duration — the generic picker dispatch passes `spell: <row>`,
+// the confirm lane's applySpell passes `spell: pending.spell`), so a row
+// without one is corrupt: the retired `spell.duration || '8 hours'` tail
+// silently fabricated the duration into the picker popup AND the buff row.
+// Owner adjudication 2026-12-22 (the #1062-fu3 contract is RETIRED): the
+// 8-hour value is book-true for Mage Armor, but the handler must never author
+// it — the row is the sole author.
+function resolveMageArmorDuration(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal shared by handle() and
+// applyMageArmor() (validate-first guard + loud console.error +
+// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingLongstriderDuration twin). Returns the refusal popup for the
+// caller.
+function refuseMissingMageArmorDuration(action, playerStats, campaignName) {
+    console.error('[mageArmorHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: MAGE_ARMOR_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${MAGE_ARMOR_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
 }
 
 // SP-074 (§38 clock family, mirrors parseBarkskinDurationExpiry): owner
@@ -35,6 +73,12 @@ function parseMageArmorDurationExpiry(duration) {
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
+
+    // Class A #1086: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup or (via applyMageArmor) the buff row.
+    const duration = resolveMageArmorDuration(spell);
+    if (!duration) return refuseMissingMageArmorDuration(action, playerStats, campaignName);
 
     const rangeFt = rangeToFeet(spell.range || 'Touch');
 
@@ -65,7 +109,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             creatureTargets,
             range: spell.range || 'Touch',
             rangeFt,
-            duration: getMageArmorDuration(spell),
+            duration,
             attackerPos,
         },
     };
@@ -77,7 +121,12 @@ export async function applyMageArmor(action, playerStats, campaignName, _mapName
     }
 
     const spell = action.spell || {};
-    const duration = getMageArmorDuration(spell);
+    // Class A #1086: validate-first — the fabricated duration never launders
+    // into the buff row / expiry clock (the #1062 idiom; zero writes on
+    // refusal).
+    const duration = resolveMageArmorDuration(spell);
+    if (!duration) return refuseMissingMageArmorDuration(action, playerStats, campaignName);
+
     const expiry = parseMageArmorDurationExpiry(duration);
 
     for (const targetName of targetNames) {
@@ -100,9 +149,10 @@ export async function applyMageArmor(action, playerStats, campaignName, _mapName
             // carried the stale pre-ladder 'combat' claim until the G12a
             // relabel 2026-11-30; an initiative roll never drains it).
             // Designed-immortal dead-hold ruling (backlog :367 /
-            // fixpass#30): unparseable/missing duration ⇒ NO expiry entry —
+            // fixpass#30): unparseable duration ⇒ NO expiry entry —
             // the dead Infinity hold is never written; the buff still stands
-            // until manual removal.
+            // until manual removal. (Missing/empty durations never reach here
+            // — the #1086 validate-first guard above refuses them.)
             if (expiry) {
                 addExpiration({ attackerName: playerStats.name, targetName, effects: [
                     { type: 'remove_active_buff', buffName: MAGE_ARMOR_BUFF_NAME }
