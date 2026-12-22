@@ -477,9 +477,15 @@ export default function useModalHandlers({
         try {
             const { action, playerStats: ps, campaignName: cn } = currentTarget;
 
+            // fixpass#1073 — ruling #34(i): the characters roster rides the
+            // confirm argument (CharActionModals has `characters`; this hook has
+            // no such prop) so applyOpenHandTechnique's Topple→Prone immunity
+            // gate can consult the oracle. Absent → the oracle's honest
+            // roster-miss degrade (not immune), never a fabricated face.
             const applyRes = await applyOpenHandTechnique({
                 action, playerStats: ps, campaignName: cn,
                 targetName: currentTarget.targetName, selectedOptionName: result.optionName, saveDc,
+                characters: result.characters,
             });
 
             // Skip-during-await (fixpass#488R Face 2): a skip that fired while

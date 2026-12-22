@@ -98,10 +98,24 @@ export async function resolveBeasts(campaignName) {
 }
 
 export function makePending(type, spell, extra = {}) {
+  // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+  // retired `|| 0` tail launders a corrupt spell row (no level) into a level-0
+  // pending — every gated chooser then pays/refunds/logs at the fabricated
+  // cantrip level (the confirm lane's prepareSpellCast cantrip branch skips
+  // slot payment AND concentration). Validate-first (== null — a legal level 0,
+  // i.e. a cantrip, flows through), loud console.error naming the defect + the
+  // corrupt row, honest refusal (throw — factory convention, the
+  // postCastRiderService.js getSculptSpellsFeatures twin; every gate caller
+  // sits BEFORE its cfSetPending write, so a corrupt row arms NO pending and
+  // writes nothing).
+  if (spell.level == null) {
+    console.error(`[spellGateHelpers] makePending: refusing to arm "${type}" — spell.level is missing; corrupt spell row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No pending, no write.`);
+    throw new Error('spell.level is required to arm a gated chooser pending');
+  }
   return {
     spell,
     spellName: spell.name,
-    spellLevel: spell.level || 0,
+    spellLevel: spell.level,
     castingTime: spell.casting_time,
     ...extra,
   };

@@ -171,12 +171,23 @@ describe('handle', () => {
 
         result = await handle(makeAction({ spell: { level: 4 } }), makePlayerStats(), campaignName, null);
         expect(result.payload.slotLevel).toBe(4);
-        // Default 3 is pinned by the missing-automation/spell defaults test.
+        // The slotless refusal is pinned by the defaults test below (Class A #1072 —
+        // the retired `|| 3` default never fabricates a slot).
     });
 
-    it('defaults missing automation/spell and reports null attackerPos without a mapName', async () => {
-        const result = await handle({ name: 'Beacon of Hope' }, makePlayerStats(), campaignName, null);
+    it('refuses a minimal slotless action (Class A #1072) and defaults automation/range on an honest row', async () => {
+        // The bare { name } action carries NO slot source — the retired `|| 3`
+        // tail fabricated Beacon of Hope's base slot into the payload; now the
+        // cast refuses loudly (null, console-only per the B3-1/A5 family shape).
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const refused = await handle({ name: 'Beacon of Hope' }, makePlayerStats(), campaignName, null);
+        expect(refused).toBeNull();
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(errorSpy.mock.calls[0][0]).toContain('beaconOfHopeHandler');
 
+        // An honest row (disk-true level 3, no automation, no range) still defaults
+        // automation {} + range '30 feet' + null attackerPos without a mapName.
+        const result = await handle({ name: 'Beacon of Hope', spell: { level: 3 } }, makePlayerStats(), campaignName, null);
         expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
         expect(result.payload).toEqual({
             type: 'beacon_of_hope_target_selection',
@@ -188,6 +199,7 @@ describe('handle', () => {
             attackerPos: null,
             automation: {},
         });
+        errorSpy.mockRestore();
     });
 });
 

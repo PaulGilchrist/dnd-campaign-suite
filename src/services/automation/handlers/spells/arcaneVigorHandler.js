@@ -78,12 +78,21 @@ export function handle(action, playerStats, campaignName, _mapName) {
     // healed with an INT modifier. The heal rides the caster's STORED ability —
     // validate-first, absent/corrupt refuses LOUD (spellCalc #1032 honest
     // no-ability precedent: never fabricate an ability).
-    // SP-007: spellcasting_ability carries shorthand ('INT') while playerStats.abilities
+    // fixpass#1070 (owner ruling 2026-12-22 — DATA > CODE): the stored face is
+    // read under the CANONICAL camelCase key `spellCastingAbility` — the key
+    // every player producer writes (spellCalc.js:158/:289, spellCalc2024.js:
+    // 198/:874). The former snake_case read never resolved for real players
+    // (snake_case `spellcasting_ability` lives only on MONSTER action rows —
+    // a different lane, read directly off the row by monsterUtilitySpellCast.js,
+    // never on spellAbilities), which turned #1042's honest refusal into a
+    // blanket refusal. NO dual-reader: the snake_case key is DELETED, not kept
+    // as a fallback (no-legacy law).
+    // SP-007: spellCastingAbility carries shorthand ('INT') while playerStats.abilities
     // names are full words ('Intelligence') — resolve via the canonical abilityLookup
     // (same seam automationExpressions uses live) so the modifier is never silently 0.
-    const spellcastingAbility = playerStats.spellAbilities?.spellcasting_ability;
+    const spellcastingAbility = playerStats.spellAbilities?.spellCastingAbility;
     if (typeof spellcastingAbility !== 'string' || spellcastingAbility.trim() === '') {
-        console.error("[arcaneVigor] Refusing — playerStats.spellAbilities carries no spellcasting_ability (a fabricated default ability is forbidden — the heal rides the caster's stored ability):", playerStats.name, playerStats.spellAbilities);
+        console.error("[arcaneVigor] Refusing — playerStats.spellAbilities carries no spellCastingAbility (a fabricated default ability is forbidden — the heal rides the caster's stored ability):", playerStats.name, playerStats.spellAbilities);
         return refusal(`Error: Could not determine a spellcasting ability for ${playerStats.name}.`);
     }
     const spellcastingAbilityModifier = getAbilityModifier(playerStats.abilities, spellcastingAbility);

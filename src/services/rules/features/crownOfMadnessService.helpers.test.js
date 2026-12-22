@@ -22,8 +22,9 @@ vi.mock('../../npcs/monsterUtils.js', () => ({
 // spellSlotLevel composition, advantage flag) that the base lane
 // crownOfMadnessService.test.js does NOT reach through triggerCrownOfMadness.
 // The base lane pins: name matching, target resolution, the happy-path action
-// (type/saveDc 15/targetName/advantage true), spellSlotLevel default 2,
-// return passthrough, and mapName passthrough — not repeated here.
+// (type/saveDc 15/targetName/advantage true), spellSlotLevel 2 (from the
+// disk-canon fixture level), return passthrough, and mapName passthrough —
+// not repeated here.
 describe('crownOfMadnessService helper branches', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -31,7 +32,10 @@ describe('crownOfMadnessService helper branches', () => {
 
     const campaignName = 'TestCampaign';
     const mapName = 'testMap';
-    const baseSpell = { name: 'Crown of Madness' };
+    // Class A B5-13: the slot guard refuses a level-less row, so the fixture carries
+    // the disk-canon level 2 (public/data/2024/spells.json — index "crown-of-madness";
+    // the 5e SRD spells.json subset does not carry this spell).
+    const baseSpell = { name: 'Crown of Madness', level: 2 };
     const baseStats = {
         name: 'Wizard',
         spellAbilities: { saveDc: 15, modifier: 4, spellCastingAbility: 'Intelligence' },

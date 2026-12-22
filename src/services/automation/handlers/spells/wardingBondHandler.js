@@ -4,6 +4,41 @@ import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
+
+// Class A #1082 (the #1078 duration sibling — shieldOfFaithHandler
+// resolveShieldOfFaithDuration / refuseMissingShieldOfFaithDuration idiom,
+// VERBATIM shape): the validated duration face (null = corrupt/missing — the
+// caller refuses loudly, never fabricates). The disk Warding Bond rows (BOTH
+// rulesets) author "1 hour" on the warding_bond automation, and the confirm
+// lane (useCustomHandlers handleWardingBondConfirm) threads it through, so a
+// row without one is corrupt: the retired `auto.duration || '1 hour'` tails
+// silently fabricated the duration onto BOTH buff rows.
+function resolveWardingBondDuration(auto) {
+    const duration = auto?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingWardingBondDuration(action, playerStats, campaignName) {
+    console.error('[wardingBondHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
+}
 
 // OWNER DURATION LAW (2026-11-29, AGENTS.md Duration policy + expirationQueue.js
 // :7-22 — supersedes the 2026-10/16 SP-125/T3 "≥1 minute ⇒ combat-scoped
@@ -34,6 +69,12 @@ const ALL_DAMAGES = [
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const casterName = playerStats.name;
+
+    // Class A #1082: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), so the fabricated '1 hour'
+    // never launders onto the target/caster buff rows (the #1078 idiom).
+    const duration = resolveWardingBondDuration(auto);
+    if (!duration) return refuseMissingWardingBondDuration(action, playerStats, campaignName);
 
     // 2024 rules: target selected via SecondaryTargetModal (passed through metaCtx)
     let targetName = action.metaCtx?.wardingBondTargetName;
@@ -85,7 +126,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const targetBuff = {
         name: action.name,
         effect: 'warding_bond',
-        duration: auto.duration || '1 hour',
+        // Class A #1082: bare pass-through of the caller's validate-first-
+        // proven duration (the retired `|| '1 hour'` fabrication; the #1074
+        // faces idiom).
+        duration,
         resistanceTypes: [...ALL_DAMAGES],
         acBonus: 1,
         saveBonus: 1,
@@ -98,7 +142,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const finalCasterBuffs = [...casterActiveBuffs.filter(b => b.effect !== 'warding_bond'), {
         name: action.name,
         effect: 'warding_bond',
-        duration: auto.duration || '1 hour',
+        // Class A #1082: bare pass-through of the validated duration (the
+        // retired `|| '1 hour'` fabrication; the #1074 faces idiom).
+        duration,
         sourceCharacter: casterName,
         bondTarget: targetName,
     }];

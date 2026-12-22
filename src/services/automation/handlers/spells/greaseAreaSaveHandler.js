@@ -12,6 +12,7 @@ import { addCondition } from '../../../../services/combat/conditions/conditionSa
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { resolveSelectedSpellTargets } from './areaSpellUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 function getAreaRadius(auto) {
     const size = auto.size || '10-foot';
@@ -55,6 +56,40 @@ function zoneExpirationUntil(durationRounds) {
     return sweepClassForRounds(durationRounds) ?? null;
 }
 
+// Class A #1082 (the #1078 duration sibling — shieldOfFaithHandler
+// resolveShieldOfFaithDuration / refuseMissingShieldOfFaithDuration idiom,
+// VERBATIM shape): the validated duration face (null = corrupt/missing — the
+// caller refuses loudly, never fabricates). The disk Grease rows (BOTH
+// rulesets) author '1_minute' on the grease_area_save automation entry (owner
+// ruling Q7 2026-11-29), so a row without one is corrupt: the retired
+// `auto.duration || '1 minute'` tails silently fabricated the duration into the
+// zone tracking store AND the te stamp.
+function resolveGreaseDuration(auto) {
+    const duration = auto?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingGreaseDuration(action, playerStats, campaignName) {
+    console.error('[greaseAreaSaveHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 // Zone marker te for every creature in the area (SP-126 web
 // stampWebZoneEffects pattern) — expireStaleEffects Phase 6 re-forces a DEX
 // save for each carrier at ITS turn start while the caster's `_grease_`
@@ -84,6 +119,13 @@ function stampGreaseZoneEffects(campaignName, casterName, targets, dc, duration)
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
+
+    // Class A #1082: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), so the fabricated '1 minute'
+    // never launders into the zone tracking store / te stamp (the #1078 idiom).
+    const duration = resolveGreaseDuration(auto);
+    if (!duration) return refuseMissingGreaseDuration(action, playerStats, campaignName);
+
     const saveDc = buildSaveDc(auto, playerStats);
     const conditionName = auto.conditionInflicted || 'Prone';
     const saveType = auto.saveType || 'DEX';
@@ -122,7 +164,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         condition: conditionName,
         radius: rangeFeet,
         timestamp: Date.now(),
-        duration: auto.duration || '1 minute',
+        // Class A #1082: bare pass-through of the caller's validate-first-
+        // proven duration (the retired `|| '1 minute'` fabrication; the #1074
+        // faces idiom).
+        duration,
     }, campaignName);
 
     // Zone marker te for every creature in the area — the expireStaleEffects
@@ -133,7 +178,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         console.error('[greaseAreaSaveHandler] "grease" missing from targetEffectDefinitions registry');
     }
     if (cs?.creatures?.length) {
-        stampGreaseZoneEffects(campaignName, playerStats.name, resolveSelectedSpellTargets(cs, action), saveDc, auto.duration || '1 minute');
+        // Class A #1082: bare pass-through of the validated duration (the
+        // retired `|| '1 minute'` fabrication; the #1074 faces idiom).
+        stampGreaseZoneEffects(campaignName, playerStats.name, resolveSelectedSpellTargets(cs, action), saveDc, duration);
     }
 
     // Set expiration for the grease area — finite count + owner-law sweep

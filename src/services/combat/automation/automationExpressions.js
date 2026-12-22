@@ -188,7 +188,7 @@ function resolveBardicInspirationDie(levelEntry) {
 // extension of #1042's arcaneVigorHandler ability face): the
 // `|| 'intelligence'` token default formerly in buildDiceTokenValues is
 // DELETED. It fabricated an INT ability for ANY player whose stored
-// spellcasting_ability face was missing/corrupt — and this token's only disk
+// spellCastingAbility face was missing/corrupt — and this token's only disk
 // authors are Heroism's tempHpExpression rows (public/data/spells.json +
 // 2024/spells.json — classes Bard/Paladin, BOTH Charisma): a CHA caster would
 // have silently folded an INT modifier into the roll. SAME policy as
@@ -203,11 +203,21 @@ function resolveBardicInspirationDie(levelEntry) {
 // survives verbatim and the consumer's loud refusal fires
 // (evaluateAutoExpression warn / resolveNumericExpression console.error +
 // null). Never a fabricated value.
+// fixpass#1070 (owner ruling 2026-12-22 — DATA > CODE): the stored face is
+// read under the CANONICAL camelCase key `spellCastingAbility` — the key every
+// player producer writes (spellCalc.js:158/:289, spellCalc2024.js:198/:874).
+// The former snake_case read never resolved for real players, so the token
+// honestly refused every real Heroism caster; snake_case `spellcasting_ability`
+// lives only on MONSTER action rows (a different lane, read off the row by
+// monsterUtilitySpellCast.js — never via this player-container builder;
+// monsters.json carries ZERO spellcasting_ability_modifier authors). NO
+// dual-reader: the snake_case key is DELETED, not kept as a fallback
+// (no-legacy law).
 function resolveSpellcastingAbilityMod(ps) {
-    const ability = ps.spellAbilities?.spellcasting_ability
+    const ability = ps.spellAbilities?.spellCastingAbility
     if (ability === undefined) return null
     if (typeof ability !== 'string' || ability.trim() === '') {
-        console.error('[automationExpressions] Refusing — spellAbilities.spellcasting_ability is missing or corrupt (a fabricated default ability is forbidden — the token\'s authors are CHA casters, e.g. Heroism\'s Bard/Paladin):', ps.name, ps.spellAbilities)
+        console.error('[automationExpressions] Refusing — spellAbilities.spellCastingAbility is missing or corrupt (a fabricated default ability is forbidden — the token\'s authors are CHA casters, e.g. Heroism\'s Bard/Paladin):', ps.name, ps.spellAbilities)
         return null
     }
     return getAbilityModifier(ps.abilities || [], ability)

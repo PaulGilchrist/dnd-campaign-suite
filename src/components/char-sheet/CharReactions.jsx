@@ -425,6 +425,7 @@ function ReactionModals({ modalState, playerStats, campaignName, mapName, charac
             <ResumeFamilyPauseModals
                 tacticalMasterPending={modalState.tacticalMasterPending}
                 shieldBashModal={modalState.shieldBashModal}
+                characters={characters}
             />
         </>
     );
@@ -444,11 +445,15 @@ function ReactionModals({ modalState, playerStats, campaignName, mapName, charac
 // - shieldBashModal: the Reactive-Spell face (the #38 trace — noSavePath stamps NO
 //   isOpportunityAttack, so a Shield Master + shield casting a no-save melee
 //   cantrip as a reaction reaches the shieldBashRider step).
-function ResumeFamilyPauseModals({ tacticalMasterPending, shieldBashModal }) {
+// fixpass#1075 — ruling #34(i): the characters roster threads to the
+// ShieldBashChoiceModal prop (the #1073 CharActionModals shape) so the Prone
+// leg's condition-immunity gate can read the target; TacticalMasterModal
+// imposes no condition and stays unthreaded.
+function ResumeFamilyPauseModals({ tacticalMasterPending, shieldBashModal, characters }) {
     return (
         <>
             {tacticalMasterPending && <TacticalMasterModal {...tacticalMasterPending} />}
-            {shieldBashModal && <ShieldBashChoiceModal {...shieldBashModal} />}
+            {shieldBashModal && <ShieldBashChoiceModal {...shieldBashModal} characters={characters} />}
         </>
     );
 }

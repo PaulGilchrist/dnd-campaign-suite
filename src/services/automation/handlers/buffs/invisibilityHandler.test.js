@@ -1,13 +1,17 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-22
 // Invisibility handler: thin adapter over invisibilityShared.js.
 // This suite pins the regular-Invisibility contract (popup type, buff name
-// 'Invisibility', 'Concentration, up to 1 hour' default, the
-// '_activeInvisibility_' tracking key consumed by concentration/rest/
-// initiative code) and is the CANONICAL home for the shared apply mechanics
-// in invisibilityShared.js (dedupe branches, nullish-store guards, self
-// pronoun, multi-target formatting) — the greater lane delegates them here
-// via its own header. The greater lane pins only greater-specific constants
-// plus the shared targetNames null-guard, so that guard is not repeated here.
+// 'Invisibility', the '_activeInvisibility_' tracking key consumed by
+// concentration/rest/initiative code) and is the CANONICAL home for the shared
+// apply mechanics in invisibilityShared.js (dedupe branches, nullish-store
+// guards, self pronoun, multi-target formatting) — the greater lane delegates
+// them here via its own header. Class A #1078 (the #1062 duration sibling):
+// the retired `spell.duration || 'Concentration, up to 1 hour'` fabrication
+// is DELETED — both faces refuse LOUD with zero writes when the spell row
+// carries no duration (the disk rows author it on BOTH rulesets); the former
+// "1-hour concentration default" pins are FLIPPED to refusal pins below. The
+// greater lane pins only greater-specific constants plus the shared
+// targetNames null-guard, so that guard is not repeated here.
 // NOTE (fixpass#504 Face A — RESOLVED): the attack-end log clause ("Spell
 // ends if target attacks...") is regular-Invisibility-ONLY — Greater
 // Invisibility does not end on attack; invisibilityShared.js now gates the
@@ -106,22 +110,38 @@ describe('invisibilityHandler.handle', () => {
         expect(result.payload.attackerPos).toBeNull();
     });
 
+    // Class A #1078 (FLIPPED pin — the retired `|| 'Concentration, up to 1
+    // hour'` tail fabricated the duration for exactly these rows): a
+    // duration-less row refuses LOUD with the refusal popup + refusal row;
+    // the picker popup never carries a fabricated duration.
     it.each([
         { label: 'spell object is empty', spell: {} },
         { label: 'spell object is absent', spell: undefined },
-    ])('defaults to Touch range and 1-hour concentration duration when $label', async ({ spell }) => {
-        combatData.getCombatSummary.mockReturnValue({
-            creatures: [{ name: 'Ally1' }],
-        });
+    ])('refuses with zero writes when the $label', async ({ spell }) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const action = { name: 'Invisibility', automation: {} };
         if (spell !== undefined) action.spell = spell;
 
         const result = await handle(action, makePlayerStats(), campaignName, null);
 
-        expect(result.payload.range).toBe('Touch');
-        expect(result.payload.rangeFt).toBe(5);
-        expect(result.payload.duration).toBe('Concentration, up to 1 hour');
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Invisibility',
+                description: "Invisibility refused: the spell row's duration could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[invisibilityHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            spell,
+        );
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            automationType: 'invisibility_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
     });
 
     it.each([
@@ -150,8 +170,10 @@ describe('invisibilityHandler.handle', () => {
 });
 
 // ── applyInvisibility ────────────────────────────────────────────
-// targetNames null/empty guard is asserted in the greater lane
-// (same applyInvisibilityToTargets branch); not repeated here.
+// targetNames null/empty guard: the handler now returns null on the decline
+// shape BEFORE the duration guard (family entry contract), and the shared
+// applyInvisibilityToTargets branch keeps its own guard — asserted in the
+// greater lane (healthy row + empty targetNames → null).
 
 describe('invisibilityHandler.applyInvisibility', () => {
     beforeEach(() => {
@@ -336,14 +358,10 @@ describe('invisibilityHandler.applyInvisibility', () => {
         expect(logService.addEntry).toHaveBeenCalledTimes(2);
     });
 
-    it.each([
-        { label: 'custom duration present', spell: { duration: 'Custom duration' }, expected: 'Custom duration' },
-        { label: 'spell object absent', spell: undefined, expected: 'Concentration, up to 1 hour' },
-    ])('stamps the buff with the $label duration', async ({ spell, expected }) => {
+    it('stamps the buff with the authored duration verbatim', async () => {
         emptyStores();
 
-        const action = { name: 'Invisibility', automation: { type: 'invisibility' } };
-        if (spell !== undefined) action.spell = spell;
+        const action = { name: 'Invisibility', automation: { type: 'invisibility' }, spell: { duration: 'Custom duration' } };
 
         await applyInvisibility(action, makePlayerStats(), campaignName, null, ['Ally1']);
 
@@ -351,10 +369,33 @@ describe('invisibilityHandler.applyInvisibility', () => {
             'Ally1',
             'activeBuffs',
             expect.arrayContaining([
-                expect.objectContaining({ duration: expected }),
+                expect.objectContaining({ duration: 'Custom duration' }),
             ]),
             campaignName,
         );
+    });
+
+    // Class A #1078 (FLIPPED pin — the retired fabrication launders the
+    // duration into the shared-lane buff row + backstop clock for exactly
+    // these rows): the apply face refuses LOUD with ZERO writes.
+    it.each([
+        { label: 'spell object is absent', action: { name: 'Invisibility', automation: { type: 'invisibility' } } },
+        { label: 'spell object is empty', action: { name: 'Invisibility', automation: { type: 'invisibility' }, spell: {} } },
+    ])('refuses with zero writes when the $label', async ({ action }) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await applyInvisibility(action, makePlayerStats(), campaignName, null, ['Ally1']);
+
+        expect(result.payload.description).toBe("Invisibility refused: the spell row's duration could not be resolved. Nothing spent.");
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        // The ONLY log row is the refusal row (no ability_use cast row).
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            automationType: 'invisibility_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
     });
 
     it('survives null runtime stores and still stamps buff, condition and targetEffects', async () => {

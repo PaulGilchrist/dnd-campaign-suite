@@ -168,6 +168,70 @@ function computeRadiantSoul(spell, playerStats, campaignName, getRuntimeValue, e
     return finalFormula;
 }
 
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family) + complexity
+// extraction (#1002/#1063 precedent): the overchannel arming block moved VERBATIM
+// to module level (every statement, order and log string byte-identical) so
+// computeOverchannel's branch budget stays under the cap. Inside, the
+// validate-first slot-level guard refuses a corrupt cast row: the two-face chain
+// fabricated `undefined` onto it and the isSlotLevelValid gate then silently
+// forfeited the Overchannel maximize with no trace. (== null — a legal level 0
+// flows through), loud console.error naming the defect + the corrupt row, honest
+// refusal with the deny-table off-shape (fix#126 law: a failing NON-CRITICAL
+// resolution costs its own bonus, never the spell — the base formula rides
+// through; the charge write sits behind the guard: zero writes).
+function resolveOverchannelArming(ctx) {
+    let { overchannelFormula, overchannelActive, overchannelUseCount } = ctx;
+    const { spell, metaCtx, playerStats, campaignName, getRuntimeValue, empEvocFormula, baseFormula } = ctx;
+
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error(`[spellCast] computeOverchannel: Overchannel forfeited — slot level is missing (metaCtx.slotLevel and spell.level); corrupt spell row "${spell.name}". No charge, no maximize, base formula rides.`);
+        return { overchannelFormula, overchannelActive, overchannelUseCount };
+    }
+    const spellLevel = metaCtx?.slotLevel || spell.level;
+    const hasDamage = !!spell.damage;
+    const isSlotLevelValid = spellLevel >= 1 && spellLevel <= 5;
+    const usesKey = 'Overchannel_useCount';
+    const storedUseCount = getRuntimeValue(playerStats.name, usesKey);
+    const currentUseCount = Number(storedUseCount ?? 0);
+
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE R lane 2 —
+    // the Overchannel consumption leg; the fence-M handler-side guard in
+    // overchannelHandler.js is the defense-in-depth PAIR — disjoint file,
+    // both guards stay): a corrupt stored bucket coerces to NaN through
+    // Number(), and the armed leg below has NO gate — NaN + 1 would be
+    // WRITTEN (pool reset to the NaN face) and the NaN count returned
+    // downstream (getOverchannelNecroticDamage would bake 'NaNd12'). This
+    // is the WRITE-LEG guard: it closes the fabrication face even if the
+    // handler guard is ever bypassed. The default leg is the literal 0 —
+    // provably finite — so non-finite can ONLY be a corrupt stored
+    // bucket: the BARE single-operand form applies. Refuse BEFORE the
+    // arithmetic with the deny-table off-shape (base formula rides
+    // through untouched — the spell still fires via the consumer
+    // fallback, savePath.js:255; fix#126 law: a failing NON-CRITICAL
+    // resolution costs its own bonus, never the spell), ZERO writes, no
+    // refusal-log row (developer guard — a corrupt store is NOT an
+    // exhaustion face). Finiteness, not typeof.
+    if (!Number.isFinite(currentUseCount)) {
+        console.error(`[spellCast] Refusing Overchannel charge — stored ${usesKey} bucket is not a finite number:`, playerStats.name, storedUseCount);
+        return { overchannelFormula, overchannelActive, overchannelUseCount };
+    }
+
+    if (hasDamage && isSlotLevelValid && metaCtx?.overchannel) {
+        overchannelActive = true;
+        overchannelUseCount = currentUseCount + 1;
+        const formulaForOverchannel = empEvocFormula || baseFormula;
+        // fix#1469(c): was a raw `${formulaForOverchannel} [Overchannel Maximize]`
+        // append — re-entry double-tagged the same formula (and a null base baked
+        // 'null [Overchannel Maximize]'). appendBonusTerm dedupes on the marker
+        // (exactly one tag, #1348) and logs+passes through a null base; consumers
+        // fall back via `overchannelFormula || formula` (savePath.js:255).
+        overchannelFormula = appendBonusTerm(formulaForOverchannel, 0, 'Overchannel Maximize');
+        setRuntimeValue(playerStats.name, usesKey, overchannelUseCount, campaignName);
+    }
+
+    return { overchannelFormula, overchannelActive, overchannelUseCount };
+}
+
 function computeOverchannel({ spell, metaCtx, playerStats, campaignName, getRuntimeValue, empEvocFormula, baseFormula }) {
     let overchannelFormula = baseFormula;
     let overchannelActive = false;
@@ -196,47 +260,7 @@ function computeOverchannel({ spell, metaCtx, playerStats, campaignName, getRunt
     const overchannelPassives = passives.filter(p => p.type === 'overchannel');
 
     if (overchannelPassives.length > 0) {
-        const spellLevel = metaCtx?.slotLevel || spell.level;
-        const hasDamage = !!spell.damage;
-        const isSlotLevelValid = spellLevel >= 1 && spellLevel <= 5;
-        const usesKey = 'Overchannel_useCount';
-        const storedUseCount = getRuntimeValue(playerStats.name, usesKey);
-        const currentUseCount = Number(storedUseCount ?? 0);
-
-        // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE R lane 2 —
-        // the Overchannel consumption leg; the fence-M handler-side guard in
-        // overchannelHandler.js is the defense-in-depth PAIR — disjoint file,
-        // both guards stay): a corrupt stored bucket coerces to NaN through
-        // Number(), and the armed leg below has NO gate — NaN + 1 would be
-        // WRITTEN (pool reset to the NaN face) and the NaN count returned
-        // downstream (getOverchannelNecroticDamage would bake 'NaNd12'). This
-        // is the WRITE-LEG guard: it closes the fabrication face even if the
-        // handler guard is ever bypassed. The default leg is the literal 0 —
-        // provably finite — so non-finite can ONLY be a corrupt stored
-        // bucket: the BARE single-operand form applies. Refuse BEFORE the
-        // arithmetic with the deny-table off-shape (base formula rides
-        // through untouched — the spell still fires via the consumer
-        // fallback, savePath.js:255; fix#126 law: a failing NON-CRITICAL
-        // resolution costs its own bonus, never the spell), ZERO writes, no
-        // refusal-log row (developer guard — a corrupt store is NOT an
-        // exhaustion face). Finiteness, not typeof.
-        if (!Number.isFinite(currentUseCount)) {
-            console.error(`[spellCast] Refusing Overchannel charge — stored ${usesKey} bucket is not a finite number:`, playerStats.name, storedUseCount);
-            return { overchannelFormula, overchannelActive, overchannelUseCount };
-        }
-
-        if (hasDamage && isSlotLevelValid && metaCtx?.overchannel) {
-            overchannelActive = true;
-            overchannelUseCount = currentUseCount + 1;
-            const formulaForOverchannel = empEvocFormula || baseFormula;
-            // fix#1469(c): was a raw `${formulaForOverchannel} [Overchannel Maximize]`
-            // append — re-entry double-tagged the same formula (and a null base baked
-            // 'null [Overchannel Maximize]'). appendBonusTerm dedupes on the marker
-            // (exactly one tag, #1348) and logs+passes through a null base; consumers
-            // fall back via `overchannelFormula || formula` (savePath.js:255).
-            overchannelFormula = appendBonusTerm(formulaForOverchannel, 0, 'Overchannel Maximize');
-            setRuntimeValue(playerStats.name, usesKey, overchannelUseCount, campaignName);
-        }
+        return resolveOverchannelArming({ spell, metaCtx, playerStats, campaignName, getRuntimeValue, empEvocFormula, baseFormula, overchannelFormula, overchannelActive, overchannelUseCount });
     }
 
     return { overchannelFormula, overchannelActive, overchannelUseCount };

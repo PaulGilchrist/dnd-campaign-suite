@@ -131,7 +131,10 @@ export function getSymbolGlyphs(edition) {
 function resolveDeathDamageExpression(spell) {
     const ladder = spell?.damage?.damage_at_slot_level;
     if (ladder && typeof ladder === 'object') {
-        const slotLevel = spell.level || 7;
+        // Class A (#1072): the rung key comes from the cast face's validated
+        // spell.level (handle() is this resolver's ONLY caller and refuses a
+        // missing level before reaching here) — the retired `|| 7` tail is gone.
+        const slotLevel = spell.level;
         const levels = Object.keys(ladder).map(Number).filter(n => !isNaN(n)).sort((a, b) => a - b);
         const expression = ladder[String(slotLevel)] ?? ladder[slotLevel]
             ?? (levels.filter(l => l <= slotLevel).length ? ladder[String(levels.filter(l => l <= slotLevel).pop())] : null);
@@ -182,6 +185,18 @@ function dropQueuedSymbolExpiry(casterName, buffName, campaignName) {
  */
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
+    // Charter Class A (B5-13 no-fallback law — #1072 handler-side slot family):
+    // the retired `spell.level || 7` tails — the modal-payload slotLevel here
+    // and the Death-glyph ladder rung in resolveDeathDamageExpression (this
+    // face is its ONLY caller) — FABRICATED Symbol's base level onto a corrupt
+    // cast row, and the payload value persisted into the armed activeBuffs
+    // record. Validate-first (== null — a legal level 0 flows through), loud
+    // console.error naming the defect + the corrupt row, honest refusal (null —
+    // console-only per the B3-1 family shape): no modal, zero writes.
+    if (spell.level == null) {
+        console.error(`[symbolHandler] handle: refusing cast — spell.level is missing; corrupt spell row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No modal, no write.`);
+        return null;
+    }
     const edition = is2024(playerStats) ? '2024' : '5e';
     const saveDc = playerStats.spellAbilities?.saveDc ?? buildSaveDc({ saveDc: 'spell_save_dc' }, playerStats);
 
@@ -192,7 +207,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             attackerName: playerStats.name,
             saveDc,
             campaignName,
-            slotLevel: spell.level || 7,
+            slotLevel: spell.level,
             edition,
             glyphs: getSymbolGlyphs(edition),
             deathDamageExpression: resolveDeathDamageExpression(spell),

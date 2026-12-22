@@ -191,7 +191,21 @@ export function useActionSpellMetamagic({
     }
 
     const castKnownSpell = async (attack, spell) => {
-        const spellLevel = attack.spellLevel || spell.level || 0;
+        // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+        // retired `|| 0` tail fabricated a CANTRIP cast off a corrupt row — the
+        // fixpass#348 harm class documented at castSpellAttackWithoutMetamagic
+        // (prepareSpellCast's cantrip branch then skips slot payment AND
+        // concentration). Validate-first (== null — a legal level 0, i.e. a
+        // cantrip, flows through), loud console.error naming the defect + the
+        // corrupt row, honest refusal (return — cast-lane return point; BEFORE
+        // prepareSpellCast/executeSpellCast: zero writes here. The caller's
+        // resolve-time economy charge follows the established charge-at-resolve
+        // pattern — no-op while enforcement off, L5-002).
+        if (attack.spellLevel == null && spell.level == null) {
+            console.error(`[useActionSpellMetamagic] castKnownSpell: refusing ${attack.name} — slot level is missing (attack.spellLevel and spell.level); corrupt spellbook entry. No payment, no cast, no write.`);
+            return;
+        }
+        const spellLevel = attack.spellLevel || spell.level;
         const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, attack.name, spellLevel, playerStats, campaignName)
         const metaCtx = {};
         const result = await prepareSpellCast({ ...spell, name: attack.name, level: spellLevel }, metaCtx, {
@@ -233,7 +247,18 @@ export function useActionSpellMetamagic({
             return;
         }
 
-        const spellLevel = attack.spellLevel || spell.level || 0;
+        // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+        // retired `|| 0` tail fabricated a level-0 sorcery metamagic queue off a
+        // corrupt row (the fixpass#348 harm class). Validate-first (== null — a
+        // legal level 0, i.e. a cantrip, flows through), loud console.error
+        // naming the defect + the corrupt row, honest refusal (return — BEFORE
+        // setPendingActionMetamagic: no pending, zero writes; the sorcerer
+        // confirm action charges at confirm, which never arms).
+        if (attack.spellLevel == null && spell.level == null) {
+            console.error(`[useActionSpellMetamagic] resolveSpellDamage: refusing the sorcery metamagic queue for ${attack.name} — slot level is missing (attack.spellLevel and spell.level); corrupt spellbook entry. No pending, no write.`);
+            return;
+        }
+        const spellLevel = attack.spellLevel || spell.level;
         const currentSP = getCurrentSorceryPoints(playerStats.name, getMaxSorceryPoints(playerStats));
         const isPsionic = isPsionicSpell(playerStats, attack.name);
         const hasPsionic = hasPsionicSorcery(playerStats);
@@ -275,7 +300,19 @@ export function useActionSpellMetamagic({
         // prepareSpellCast's cantrip branch then skipped slot payment AND
         // concentration tracking, and the damage resolver read the spell's
         // slot-level ladder keyed by character level.
-        const spellLevel = attack.spellLevel || spell.level || 0;
+        // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+        // retired `|| 0` tail fabricated a CANTRIP cast off a corrupt row (the
+        // fixpass#348 harm class documented above). Validate-first (== null — a
+        // legal level 0, i.e. a cantrip, flows through), loud console.error
+        // naming the defect + the corrupt row, honest refusal (return — BEFORE
+        // prepareSpellCast/executeSpellCast: zero writes here; the caller's
+        // resolve-time economy charge follows the established charge-at-resolve
+        // pattern — no-op while enforcement off, L5-002).
+        if (attack.spellLevel == null && spell.level == null) {
+            console.error(`[useActionSpellMetamagic] castSpellAttackWithoutMetamagic: refusing ${attack.name} — slot level is missing (attack.spellLevel and spell.level); corrupt spellbook entry. No payment, no cast, no write.`);
+            return;
+        }
+        const spellLevel = attack.spellLevel || spell.level;
         const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, attack.name, spellLevel, playerStats, campaignName);
         const metaCtx = {};
         const result = await prepareSpellCast({ ...spell, name: attack.name, level: spellLevel }, metaCtx, {
@@ -309,6 +346,18 @@ export function useActionSpellMetamagic({
     };
 
     const queueSpellAttackMetamagic = (attack, spell) => {
+        // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+        // three retired `spell.level || 0` tails in this function (the pending
+        // spellLevel, the psionicCost and the confirm action's executeSpellCast
+        // level) fabricated a level-0 queue off a corrupt row (the fixpass#348
+        // harm class). ONE validate-first guard (== null — a legal level 0, i.e.
+        // a cantrip, flows through) covers all three faces: loud console.error
+        // naming the defect + the corrupt row, honest refusal (return — BEFORE
+        // setPendingActionMetamagic: no pending, zero writes).
+        if (spell.level == null) {
+            console.error(`[useActionSpellMetamagic] queueSpellAttackMetamagic: refusing the sorcery metamagic queue for ${spell.name} — spell.level is missing; corrupt spellbook entry. No pending, no write.`);
+            return;
+        }
         const currentSP = getCurrentSorceryPoints(playerStats.name, getMaxSorceryPoints(playerStats));
         const isPsionic = isPsionicSpell(playerStats, spell.name);
         const hasPsionic = hasPsionicSorcery(playerStats);

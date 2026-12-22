@@ -11,7 +11,24 @@ function resolveStampSchool(spell, fullSpell) {
 }
 
 async function handleSavePath(opts) {
-    const { fullSpell, metaCtx, playerStats, campaignName, mapName } = opts;
+    const { spell, fullSpell, metaCtx, playerStats, campaignName, mapName } = opts;
+
+    // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+    // two-face chains at the AoE damage-row lookup (handleAoE) and the
+    // single-target overchannelSpellLevel stamp (buildSingleTargetSaveContext)
+    // fabricated `undefined` onto a corrupt cast row — the AoE lookup silently
+    // fell through to the first damage row, and the stamp shipped undefined to
+    // the save consumer. Validate-first (== null — a legal level 0 flows
+    // through), loud console.error naming the defect + the corrupt row, honest
+    // refusal (null — the #1494 guard-first seam contract shape below; the hub
+    // consumes falsy as "lane shipped nothing"). ONE guard covers BOTH lanes:
+    // handleAoE and handleSingleTargetSave are module-private and only
+    // reachable through here. BEFORE triggerSculptSpells and every popup build:
+    // zero writes.
+    if (metaCtx?.slotLevel == null && spell?.level == null) {
+        console.error(`[spellCast] savePath: refusing save dispatch — slot level is missing (metaCtx.slotLevel and spell.level); corrupt spell row "${spell?.name}". No popup, no write.`);
+        return null;
+    }
 
     // CLA-321: chooser applies the stamp before resolution; the selection list flags this
     // cast so single-target save consumers consume (clear) the stamp at cast resolution.

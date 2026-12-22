@@ -7,18 +7,56 @@ import { getCombatSummary } from '../../../../services/encounters/combatData.js'
 import { rangeToFeet } from '../../../../services/rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { logFeatureRefusal } from '../../common/refusalLog.js'
 
 const PROTECTION_FROM_EVIL_AND_GOOD_KEY = 'protectionFromEvilAndGoodWardedTypes';
 const WARDED_CREATURE_TYPES = ['Aberration', 'Celestial', 'Elemental', 'Fey', 'Fiend', 'Undead'];
 const SPELL_NAME = 'Protection from Evil and Good';
 
-function getProtectionDuration(spell) {
-    return spell.duration || 'Concentration, up to 10 minutes';
+// Class A #1078 (the #1062 duration sibling — aidHandler resolveAidDuration /
+// guardianOfFaithHandler resolveGuardianDurationText idiom, VERBATIM shape):
+// the validated duration face (null = corrupt/missing — the caller refuses
+// loudly, never fabricates). The disk rows (BOTH rulesets) author duration
+// ('Up to 10 minutes' 5e / 'Concentration up to 10 minutes' 2024), so a row
+// without one is corrupt: the retired `spell.duration || 'Concentration, up
+// to 10 minutes'` tail silently fabricated the duration into the picker popup
+// and the activation buff row.
+function resolveProtectionDuration(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal shared by handle() and
+// applyProtectionFromEvilAndGood() (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingProtectionDuration(action, playerStats, campaignName) {
+    console.error('[protectionFromEvilAndGoodHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: SPELL_NAME,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${SPELL_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
     const casterName = playerStats.name;
+
+    // Class A #1078: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup or (via apply) the activation buff row.
+    const duration = resolveProtectionDuration(spell);
+    if (!duration) return refuseMissingProtectionDuration(action, playerStats, campaignName);
 
     const rangeFt = rangeToFeet(spell.range || 'Touch');
 
@@ -42,7 +80,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             creatureTargets,
             range: spell.range || 'Touch',
             rangeFt,
-            duration: getProtectionDuration(spell),
+            duration,
             attackerPos,
         },
     };
@@ -56,6 +94,13 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
     const spell = action.spell || {};
     const casterName = playerStats.name;
 
+    // Class A #1078: validate-first — the fabricated duration never launders
+    // into the activation buff row (the #1062 idiom; zero writes on refusal).
+    // The validated duration threads into the activate/deactivate legs as a
+    // bare pass-through of the caller's proven face (the #1074 faces idiom).
+    const duration = resolveProtectionDuration(spell);
+    if (!duration) return refuseMissingProtectionDuration(action, playerStats, campaignName);
+
     const combatSummary = getCombatSummary(campaignName);
 
     // Check if already active on this target
@@ -63,9 +108,9 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
     const wasAlreadyActive = activeBuffs.some(b => b.name === SPELL_NAME && b.effect === 'protection_from_evil_and_good');
 
     if (!wasAlreadyActive) {
-        await activateProtection(spell, casterName, targetName, combatSummary, campaignName);
+        await activateProtection({ spell, duration, casterName, targetName, combatSummary, campaignName });
     } else {
-        await deactivateProtection(spell, casterName, targetName, combatSummary, campaignName);
+        await deactivateProtection({ casterName, targetName, combatSummary, campaignName, duration });
     }
 
     const isSelf = targetName === casterName;
@@ -82,7 +127,10 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
     };
 }
 
-async function activateProtection(spell, casterName, targetName, combatSummary, campaignName) {
+// Object-param shape (the guardianOfFaithHandler buildGuardianBuffRow /
+// armorOfAgathys maybeDealAgathysCold idiom) — the Class A #1078 duration
+// pass-through pushed the positional count past the eslint max-params cap.
+async function activateProtection({ spell, duration, casterName, targetName, combatSummary, campaignName }) {
     // SP-094: activeBuffs + warded types land in ONE merged store write so they
     // persist together (§5 single-write discipline — no racing per-key POSTs).
     const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
@@ -90,7 +138,10 @@ async function activateProtection(spell, casterName, targetName, combatSummary, 
         type: 'protection_from_evil_and_good',
         effect: 'protection_from_evil_and_good',
         wardedCreatureTypes: WARDED_CREATURE_TYPES,
-        duration: getProtectionDuration(spell),
+        // Class A #1078: bare pass-through of the caller's validate-first-
+        // proven duration (the retired `|| 'Concentration, up to 10 minutes'`
+        // fabrication; the #1074 faces idiom).
+        duration,
         casting_time: spell.casting_time || '1 action',
         range: spell.range || 'Touch',
     }, casterName);
@@ -148,14 +199,17 @@ async function activateProtection(spell, casterName, targetName, combatSummary, 
     }).catch((e) => { console.error('[protectionFromEvilAndGood] Error logging:', e); });
 }
 
-async function deactivateProtection(spell, casterName, targetName, combatSummary, campaignName) {
+async function deactivateProtection({ casterName, targetName, combatSummary, campaignName, duration }) {
     // SP-094: remove the buff and clear warded types in ONE merged store write.
     const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
     const { buffs: newBuffs } = computeToggledBuffs(activeBuffs, SPELL_NAME, {
         type: 'protection_from_evil_and_good',
         effect: 'protection_from_evil_and_good',
         wardedCreatureTypes: [],
-        duration: getProtectionDuration(spell),
+        // Class A #1078: bare pass-through of the caller's validate-first-
+        // proven duration (the remove branch never stamps it, but the face
+        // stays honest — no fabricated read).
+        duration,
     }, casterName);
     setRuntimeObject(targetName, {
         activeBuffs: newBuffs,

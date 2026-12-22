@@ -25,10 +25,12 @@
 // spellCalc.js:161; neighbors baneService.js:74/animalFriendshipService.js:47 coerce
 // '|| 2' — this lane does not; JSON round-trip of NaN stores null, consumer falsy
 // gate at holyAuraDamageService.js:31 then bails); :5/:19 sit OUTSIDE the try at
-// :21 (unguarded-deref class #1360); :16 ||-chain treats slotLevel 0 as absent;
-// fallback duration 'Concentration, up to 1 minute' is never executed on disk-canon
-// input (both disk ruleset rows carry duration) — declared rules-internal default,
-// 1+ never-executed guard found, not zero-clean.
+// :21 (unguarded-deref class #1360); :16 ||-chain treats slotLevel 0 as absent.
+// Class A #1078 (the #1062 duration sibling): the retired
+// `spell.duration || 'Concentration, up to 1 minute'` fallback is DELETED — the
+// former "declared rules-internal default, never-executed" quirk is retired with
+// it; a duration-less row now refuses LOUD (the #1063 slot-guard sibling shape:
+// console.error + throw, BEFORE any state write), pinned below.
 // Mocked at seams only: executeHandler (handler/router internals owned by automation
 // lanes) and setRuntimeValue (server transport owned elsewhere); real 5e+2024 disk
 // spell rows fed verbatim as inputs (parity: passthrough, so both rows pinned).
@@ -107,7 +109,6 @@ describe('triggerHolyAura', () => {
         it.each([
             ['5e disk row', DISK_5E, { type: 'holy_aura', duration: 'Up to 1 minute', auraRange: 30, casting_time: '1 action' }],
             ['2024 disk row intact ("Action" not normalized)', DISK_2024, { type: 'holy_aura', duration: 'Concentration, up to 1 minute', auraRange: 30, casting_time: 'Action' }],
-            ['level-carrying bare spell -> rules-internal automation fallbacks (never hit by disk rows)', { name: 'Holy Aura', level: 8 }, { type: 'holy_aura', duration: 'Concentration, up to 1 minute', auraRange: 30, casting_time: '1 action' }],
         ])('%s', async (_label, spell, expectedAutomation) => {
             const stats = paladin({ saveDc: 17, proficiency: 4 });
             const result = await triggerHolyAura(spell, {}, stats, CAMPAIGN, MAP);
@@ -121,6 +122,20 @@ describe('triggerHolyAura', () => {
             expect(lastAction().spell).toBe(spell); // passthrough identity, no clone/mutate
             expect(consoleSpy).not.toHaveBeenCalled(); // envelope rows are happy paths
             expect(result).toBe(SENTINEL);
+        });
+
+        // Class A #1078 (FLIPPED pin — the retired `|| 'Concentration, up to
+        // 1 minute'` tail fabricated the duration onto the action envelope
+        // for a duration-less row, "declared rules-internal default"): the
+        // service now refuses LOUD with the #1063 slot-guard sibling shape,
+        // BEFORE any state write (zero writes, zero dispatch).
+        it('throws (and logs exact prefix) when the spell row carries no duration', async () => {
+            const corrupt = { name: 'Holy Aura', level: 8 };
+            await expect(triggerHolyAura(corrupt, {}, paladin({ saveDc: 17, proficiency: 4 }), CAMPAIGN, MAP))
+                .rejects.toThrow('duration is required for holy aura');
+            expect(consoleSpy).toHaveBeenCalledWith('[holyAuraService] triggerHolyAura: spell row carries no duration — refusing (never fabricate):', corrupt);
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(writes).toEqual([]); // refusal lands BEFORE the holyAuraSaveDc write
         });
     });
 

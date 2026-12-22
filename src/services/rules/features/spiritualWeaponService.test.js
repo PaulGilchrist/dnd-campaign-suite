@@ -460,6 +460,37 @@ describe('resolveSpiritualWeaponMoveAndAttack', () => {
         }
     });
 
+    // Class C #1081 (the #1076 guardian HP-gate family extension — the
+    // NaN-GATE W2(c) sibling, HP truth §2: PC = runtime currentHitPoints,
+    // monster = combat-summary currentHp): the retired `?? 1` alive-gate tail
+    // fabricated an ALIVE verdict for a target row with no currentHp face
+    // (the old :507 "keeps it attackable" pin) — the repeat attack proceeded
+    // on the fabrication (latch + move log + attack). Now validate-first:
+    // unresolved ⇒ loud console.error + the lane's pinned refusal channel,
+    // ZERO state writes.
+    it('Class C #1081: a target row with NO currentHp face refuses LOUDLY — refusal row, no latch, never a fabricated alive verdict', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            armStore({ buffs: [baseForce()] });
+            getCombatContext.mockResolvedValue({ creatures: [{ name: OWNER, targetName: 'Thug 1' }, { name: 'Thug 1' }] });
+            getCurrentCombatRound.mockReturnValue(2);
+
+            const res = await resolveSpiritualWeaponMoveAndAttack(playerStats, campaignName);
+
+            expect(errSpy).toHaveBeenCalledWith(
+                '[spiritualWeaponService] Refusing Move & Attack — target HP face unresolved (HP truth §2: PC = runtime currentHitPoints, monster = combat-summary currentHp; never fabricate an alive verdict):',
+                'Thug 1', { name: 'Thug 1' },
+            );
+            const message = `Thug 1's hit points could not be resolved — the repeat attack is refused rather than fabricate whether the target lives (GM repair the target's HP, then press again).`;
+            expect(res).toEqual({ refused: true, message });
+            expect(addEntry).toHaveBeenCalledWith(campaignName, refusalEnvelope(message));
+            // The refusal precedes the latch write AND the move log — zero writes.
+            expect(store.writes).toEqual([]);
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+
     it('ledger #7 Shape A: a force that passes every gate but carries NO damage formula refuses the repeat attack LOUDLY — no latch, no move log, no fabricated attack', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
@@ -504,8 +535,11 @@ describe('resolveSpiritualWeaponMoveAndAttack', () => {
         const unrelated = { name: 'Bless', effect: 'bless' };
         const force = baseForce();
         armStore({ buffs: [unrelated, force] });
-        // Target with NO currentHp key — `?? 1` keeps it attackable (both-sides of the ??).
-        getCombatContext.mockResolvedValue({ creatures: [{ name: OWNER, targetName: 'Thug 1' }, { name: 'Thug 1' }] });
+        // Target carries an honest currentHp face — the retired `?? 1`
+        // no-currentHp fabrication ("keeps it attackable", the old :507 pin)
+        // is a LOUD refusal now (Class C #1081, pinned in the
+        // target-HP-gate test below).
+        getCombatContext.mockResolvedValue({ creatures: [{ name: OWNER, targetName: 'Thug 1' }, { name: 'Thug 1', currentHp: 32 }] });
         getCurrentCombatRound.mockReturnValue(2);
 
         const res = await resolveSpiritualWeaponMoveAndAttack(playerStats, campaignName);

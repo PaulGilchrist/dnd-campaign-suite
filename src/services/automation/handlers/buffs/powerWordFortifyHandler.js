@@ -55,7 +55,20 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const playerName = playerStats.name;
     const maxTargets = auto?.maxTargets || 6;
     const rangeFt = auto?.range ? rangeToFeet(auto.range) : 60;
-    const tempHpExpression = resolveTempHpExpression(auto, action, playerStats);
+    const tempHpExpression = resolveTempHpExpression(auto, action);
+    // Class A #1076-fu4: resolveTempHpExpression refuses a corrupt slotless row
+    // with null (loud console.error inside) — honest refusal, ZERO writes (no
+    // pool roll, no modal, no temp HP).
+    if (tempHpExpression == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: POWER_WORD_FORTIFY_NAME,
+                description: `${POWER_WORD_FORTIFY_NAME} could not resolve its temporary HP pool — the cast row is missing its spell slot level.`,
+            },
+        };
+    }
 
     const roll = rollFortifyTempHp(tempHpExpression);
     if (roll.error) {
@@ -97,11 +110,30 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-function resolveTempHpExpression(auto, action, playerStats) {
+function resolveTempHpExpression(auto, action) {
     if (!auto?.tempHpExpression) {
         return '120';
     }
-    const slotLevel = auto?.slotLevel || action?.metaCtx?.slotLevel || action?.spell?.level || playerStats.level || 7;
+    // Charter Class A (B5-13 no-fallback law — #1076-fu4 slot-level family):
+    // the retired `... || playerStats.level || 7` tail FABRICATED Power Word
+    // Fortify's spell slot onto a corrupt cast row — the CHARACTER level (and
+    // the hardcoded 7) stood in for the spell slot level and drove the
+    // spellSlotLevel substitution in the temp-HP pool expression (a lv20 caster
+    // minted a 185-HP pool from a lv9 spell). The spellSlotLevel placeholder is
+    // the ONLY reason a slot level is needed — an expression that never
+    // substitutes it (the canonical 2024 row '120 + ((spellSlotLevel - 7) * 5)'
+    // does) resolves without one. Validate-first (?? — the three real slot
+    // sources; a legal level 0 flows through) ONLY when the placeholder is
+    // used: loud console.error naming the defect + the corrupt row, honest
+    // refusal (null — handle() refuses), ZERO writes. The live cast lane always
+    // supplies spell.level (the disk row) or metaCtx.slotLevel (upcast), so this
+    // face only ever fired on a corrupt row.
+    const usesSlotPlaceholder = auto.tempHpExpression.includes('spellSlotLevel');
+    const slotLevel = auto?.slotLevel ?? action?.metaCtx?.slotLevel ?? action?.spell?.level;
+    if (usesSlotPlaceholder && slotLevel == null) {
+        console.error(`[powerWordFortify] resolveTempHpExpression: refusing — the expression substitutes spellSlotLevel but no slot level resolves (automation.slotLevel, metaCtx.slotLevel and spell.level all missing); corrupt cast row ${JSON.stringify(action?.spell ?? null)} (developer/data issue). No pool, no write.`);
+        return null;
+    }
     return auto.tempHpExpression.replace(/spellSlotLevel/g, String(slotLevel));
 }
 

@@ -6,6 +6,7 @@ import { createSaveListener, logSaveDismissed } from '../../../automation/common
 import { checkOncePerTurnWithSkip } from '../../../automation/common/oncePerTurn.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 import { evaluateAutoExpression } from '../../automation/automationExpressions.js';
 
 // FT-082 collateral restore — implementation lives in the useRuntimeState-only
@@ -215,7 +216,12 @@ export const shieldBash = {
   },
 };
 
-export async function applyShieldBashEffect({ action, playerStats, campaignName, targetName, chosenOption, saveDc }) {
+// fixpass#1075 — ruling #34(i): `characters` is the computedCharacters roster
+// threaded from ShieldBashChoiceModal's prop (the #1073 OpenHandTechniqueModal
+// shape — every host that mounts the modal holds the roster); the Prone leg's
+// #34(i) condition-immunity gate reads the target off it. A caller that threads
+// no roster degrades honestly through the oracle (roster miss → false).
+export async function applyShieldBashEffect({ action, playerStats, campaignName, targetName, chosenOption, saveDc, characters }) {
   const auto = action.automation || {};
   const effs = getRuntimeValue('campaign', 'targetEffects') || [];
   const storedEffects = [...effs];
@@ -254,6 +260,46 @@ export async function applyShieldBashEffect({ action, playerStats, campaignName,
       description: `Shield Bash used against ${targetName}: pushed 5 ft.`,
     }).catch((e) => { console.error("[shieldBash:log-error]", e); });
   } else if (chosenOption === 'Prone') {
+    // Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34 — #1068-fu2): the 2024
+    // GENERAL condition-immunity rule (2024 PHB p.28) — a 2024 creature immune to
+    // Prone AUTOMATICALLY SUCCEEDS on effects imposing it, regardless of the
+    // source lane. The Shield Bash Prone leg imposes the Prone condition, so a
+    // Prone-immune target automatically succeeds — all-or-nothing per #34(iv):
+    // the #1037 auto-success face (the #1040/#1064/#1073 idiom verbatim) — immune
+    // save_result row naming the condition + the save DC, immune popup, NO
+    // prone_and_push effect row, NO addCondition, NO "has Prone" ability_use row,
+    // NO once-per-turn stamp (nothing applied ⇒ nothing consumed — the skip
+    // leg's own "use not consumed" law). The FT-082 restore above still runs
+    // (collateral repair, not an effect write). The #1040/#1064 idiom: the oracle
+    // reads the target by name; the roster rides the threaded `characters`
+    // (computedCharacters — NEVER the writer-less runtime 'characters' bucket):
+    // the modal face threads it via ShieldBashChoiceModal's prop (the #1073
+    // OpenHandTechniqueModal shape). A roster miss degrades honestly through the
+    // oracle (false — the strongest form, unchanged). The Push leg imposes no
+    // condition, so the gate is Prone-only and the oracle is not consulted for it.
+    if (await isConditionImmune2024({ name: targetName }, characters, 'prone')) {
+      addEntry(campaignName, {
+        type: 'save_result',
+        name: 'Shield Bash',
+        characterName: playerStats.name,
+        targetName,
+        saveDc,
+        saveType: 'STR',
+        success: true,
+        description: `${targetName} automatically succeeds on the save against Shield Bash (immune to the Prone condition).`,
+        timestamp: Date.now(),
+      }).catch((e) => { console.error("[shieldBash:log-error]", e); });
+      return {
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Shield Bash',
+          description: `${targetName} is immune to the Prone condition and automatically succeeds on the saving throw.`,
+          automation: auto,
+        },
+      };
+    }
+
     const newEffect = {
       target: targetName,
       source: 'Shield Bash',

@@ -221,7 +221,7 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
         }
     });
 
-    it('slot-payment arithmetic byte: spell.slotLevel upcast beats disk level, disk level inherited, last-resort defaults are the rules-known lv6/Action bytes', () => {
+    it('slot-payment arithmetic byte: spell.slotLevel upcast beats disk level, disk level inherited, and a level-less row REFUSES loudly (the retired `|| 6` last-resort default is retired)', () => {
         // Heightened/upcast lane: confirm consumes slotLevel, not level.
         const upcast = handleMassSuggestion(
             { ...diskRow5e, _deferChooserSlotPayment: true, slotLevel: 7 },
@@ -236,15 +236,24 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
         );
         expect(inherited.result.automationPopup.payload.slotLevel).toBe(6);
 
-        // Minimal row lacking level + casting_time: fallback chain lands on
-        // the known-rules defaults for Mass Suggestion (lv6, Action) — the
-        // exact bytes the consumer re-defaults at modal :311-312.
-        const bare = handleMassSuggestion(
-            { name: 'Mass Suggestion' }, 19, playerStats, CAMPAIGN,
-        );
-        expect(bare.result.automationPopup.payload.slotLevel).toBe(6);
-        expect(bare.result.automationPopup.payload.castingTime).toBe('Action');
-        expect(bare.result.automationPopup.payload.deferSlotPayment).toBe(false);
+        // #1080 Class A (B5-13 no-fallback law — slot-level family): the retired
+        // `|| 6` tail FABRICATED Mass Suggestion's lv6 onto a level-less row, and
+        // the payload value paid the slot at confirm (MassSuggestionModal
+        // consumeMassSuggestionSlot). The row now REFUSES loudly
+        // ({ handled: false } + console.error naming the defect); no modal, zero
+        // writes. (The casting_time `|| 'Action'` tail is a DIFFERENT family —
+        // not slot-level, untouched here.)
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const bare = handleMassSuggestion(
+                { name: 'Mass Suggestion' }, 19, playerStats, CAMPAIGN,
+            );
+            expect(bare).toStrictEqual({ handled: false });
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(String(errorSpy.mock.calls[0][0])).toContain('slot level is missing');
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     it('rejects the cast with exactly { handled: false } on every gate failure — name mismatch, missing name, falsy saveDc — and the :42 deref on a missing spell object is a golden TypeError', () => {

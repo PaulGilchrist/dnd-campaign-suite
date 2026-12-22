@@ -92,26 +92,31 @@ describe('handleSilence size/range parsing (#107 twin, modalSpells.js:279-316)',
   });
 
   it('parses the REAL 5e disk shape honestly: numeric area_of_effect.size survives (old .match TypeError killed) and plural-feet range parses', () => {
-    const action = run({ name: 'Silence', range: disk5e.range, area_of_effect: disk5e.area_of_effect }, 0);
+    // #1080 Class A: the fixture carries the REAL disk Silence level — the
+    // retired `|| 2` tail previously masked the missing face; the guard refuses
+    // level-less rows (the parse assertions below are unchanged).
+    const action = run({ name: 'Silence', level: disk5e.level, range: disk5e.range, area_of_effect: disk5e.area_of_effect }, 0);
     expect(action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius: 20, range: 120 } });
   });
 
   it('parses the REAL 2024 disk string size and plural-feet range with zero loud noise', () => {
-    const action = run({ name: 'Silence', range: disk2024.range, area_of_effect: disk2024.area_of_effect }, 0);
+    const action = run({ name: 'Silence', level: disk2024.level, range: disk2024.range, area_of_effect: disk2024.area_of_effect }, 0);
     expect(action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius: 20, range: 120 } });
   });
 
   it.each([
-    /* #1348 arms — same-name inputs, differing honest outputs. */
-    { label: 'plural feet off-disk range parses its own number (old digit-hyphen-foot regex matched ZERO plurals -> silent 120 drop)', spell: { name: 'Silence', range: '60 feet' }, range: 60, aoeRadius: 20, errors: 0 },
-    { label: 'abbrev ft range parses', spell: { name: 'Silence', range: '60 ft' }, range: 60, aoeRadius: 20, errors: 0 },
-    { label: 'mile range converts honestly (5 miles -> 26400 ft)', spell: { name: 'Silence', range: '5 miles' }, range: 26400, aoeRadius: 20, errors: 0 },
-    { label: 'numeric size of another value passes through untouched (no 20-flatten)', spell: { name: 'Silence', range: '120 feet', area_of_effect: { type: 'sphere', size: 60 } }, range: 120, aoeRadius: 60, errors: 0 },
-    { label: '2024-style spaced string size parses', spell: { name: 'Silence', area_of_effect: { size: '10-foot Emanation' } }, range: 120, aoeRadius: 10, errors: 0 },
-    { label: 'loud-refuse garbage range -> documented 120ft default, error HEARD once', spell: { name: 'Silence', range: 'Self' }, range: 120, aoeRadius: 20, errors: 1 },
-    { label: 'loud-refuse non-positive numeric size -> documented 20ft sphere default, error HEARD once', spell: { name: 'Silence', area_of_effect: { size: 0 } }, range: 120, aoeRadius: 20, errors: 1 },
-    { label: 'loud-refuse garbage string size -> 20ft sphere default, error HEARD once', spell: { name: 'Silence', area_of_effect: { size: 'huge' } }, range: 120, aoeRadius: 20, errors: 1 },
-    { label: 'missing range + missing aoe fall SILENTLY to the documented RAW defaults (null arms precede the loud arms)', spell: { name: 'Silence' }, range: 120, aoeRadius: 20, errors: 0 },
+    /* #1348 arms — same-name inputs, differing honest outputs.
+       #1080 Class A: every probe carries the REAL Silence level (disk 5e = 2)
+       — the retired `|| 2` tail previously masked the missing face. */
+    { label: 'plural feet off-disk range parses its own number (old digit-hyphen-foot regex matched ZERO plurals -> silent 120 drop)', spell: { name: 'Silence', level: disk5e.level, range: '60 feet' }, range: 60, aoeRadius: 20, errors: 0 },
+    { label: 'abbrev ft range parses', spell: { name: 'Silence', level: disk5e.level, range: '60 ft' }, range: 60, aoeRadius: 20, errors: 0 },
+    { label: 'mile range converts honestly (5 miles -> 26400 ft)', spell: { name: 'Silence', level: disk5e.level, range: '5 miles' }, range: 26400, aoeRadius: 20, errors: 0 },
+    { label: 'numeric size of another value passes through untouched (no 20-flatten)', spell: { name: 'Silence', level: disk5e.level, range: '120 feet', area_of_effect: { type: 'sphere', size: 60 } }, range: 120, aoeRadius: 60, errors: 0 },
+    { label: '2024-style spaced string size parses', spell: { name: 'Silence', level: disk5e.level, area_of_effect: { size: '10-foot Emanation' } }, range: 120, aoeRadius: 10, errors: 0 },
+    { label: 'loud-refuse garbage range -> documented 120ft default, error HEARD once', spell: { name: 'Silence', level: disk5e.level, range: 'Self' }, range: 120, aoeRadius: 20, errors: 1 },
+    { label: 'loud-refuse non-positive numeric size -> documented 20ft sphere default, error HEARD once', spell: { name: 'Silence', level: disk5e.level, area_of_effect: { size: 0 } }, range: 120, aoeRadius: 20, errors: 1 },
+    { label: 'loud-refuse garbage string size -> 20ft sphere default, error HEARD once', spell: { name: 'Silence', level: disk5e.level, area_of_effect: { size: 'huge' } }, range: 120, aoeRadius: 20, errors: 1 },
+    { label: 'missing range + missing aoe fall SILENTLY to the documented RAW defaults (null arms precede the loud arms)', spell: { name: 'Silence', level: disk5e.level }, range: 120, aoeRadius: 20, errors: 0 },
   ])('$label', ({ spell, range, aoeRadius, errors }) => {
     const action = run(spell, errors);
     expect(action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius, range } });
@@ -133,7 +138,7 @@ describe('handleSilence size/range parsing (#107 twin, modalSpells.js:279-316)',
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const result = handleSilence({
-        spell: { name: 'Silence', area_of_effect: { type: 'sphere', size: 1.5 } },
+        spell: { name: 'Silence', level: disk5e.level, area_of_effect: { type: 'sphere', size: 1.5 } },
         metaCtx: {},
         playerStats: { name: 'TestWizard' },
         campaignName: CAMPAIGN,
@@ -151,7 +156,7 @@ describe('handleSilence size/range parsing (#107 twin, modalSpells.js:279-316)',
   });
 
   it('fixpass#1012: the integer path is unchanged — size: 60 still resolves to 60 with zero noise', () => {
-    const action = run({ name: 'Silence', range: '120 feet', area_of_effect: { type: 'sphere', size: 60 } }, 0);
+    const action = run({ name: 'Silence', level: disk5e.level, range: '120 feet', area_of_effect: { type: 'sphere', size: 60 } }, 0);
     expect(action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius: 60, range: 120 } });
   });
 

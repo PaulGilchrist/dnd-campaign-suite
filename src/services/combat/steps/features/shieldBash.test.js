@@ -24,7 +24,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// ── Mocks (all 7 are imported by shieldBash.js — verified, no dead mocks) ──
+// ── Mocks (all 8 are imported by shieldBash.js — verified, no dead mocks) ──
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
@@ -60,6 +60,17 @@ vi.mock('../../../rules/combat/rangeCheck.js', () => ({
   isWithinRange: vi.fn(),
 }));
 
+// fixpass#1075 — Ruling #34(i) condition-immunity oracle mocked wholesale
+// (#1048/#1056/#1064/#1073 idiom): this lane owns the step's CONSULTATION of
+// the Prone-leg immunity gate, not the oracle's faces (charmImmunity.test.js
+// owns those). importOriginal-spread keeps every other export real; the false
+// default keeps every pre-existing pin byte-identical (those pins thread no
+// roster, and the real oracle's roster-miss law is false anyway).
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 // ── Imports ──────────────────────────────────────────────────────
 
 import { shieldBash, applyShieldBashEffect, restoreBaseAttackAfterBash } from './shieldBash.js';
@@ -72,6 +83,7 @@ import { createSaveListener, logSaveDismissed } from '../../../automation/common
 import { checkOncePerTurnWithSkip } from '../../../automation/common/oncePerTurn.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -148,6 +160,7 @@ beforeEach(() => {
   parseMagicItemName.mockImplementation((name) => ({ baseName: name, magicBonus: 0 }));
   isWithinRange.mockResolvedValue(true);
   checkOncePerTurnWithSkip.mockResolvedValue(null);
+  isConditionImmune2024.mockResolvedValue(false);
   getRuntimeValue.mockReturnValue(null);
   getCombatContext.mockResolvedValue({ round: 3, activeCreatureName: 'StaleMirrorName' });
 });
@@ -472,10 +485,10 @@ describe('restoreBaseAttackAfterBash (FT-082 collateral)', () => {
 describe('applyShieldBashEffect', () => {
   const basePlayerStats = { name: 'Fighter1' };
 
-  function setup(chosenOption, { targetEffects = [], stash = BASE_ATTACK, cs = { round: 7, activeCreatureName: 'StaleMirrorName' }, saveDc = 15, targetName = 'Goblin1', action = { automation: { keep: 'me' } } } = {}) {
+  function setup(chosenOption, { targetEffects = [], stash = BASE_ATTACK, cs = { round: 7, activeCreatureName: 'StaleMirrorName' }, saveDc = 15, targetName = 'Goblin1', action = { automation: { keep: 'me' } }, characters } = {}) {
     stubStore({ 'campaign.targetEffects': targetEffects, 'Fighter1._shieldBashBaseAttack': stash });
     getCombatContext.mockResolvedValue(cs);
-    return applyShieldBashEffect({ action, playerStats: basePlayerStats, campaignName: CAMPAIGN, targetName, chosenOption, saveDc });
+    return applyShieldBashEffect({ action, playerStats: basePlayerStats, campaignName: CAMPAIGN, targetName, chosenOption, saveDc, characters });
   }
 
   it('skip → null, FT-082 restore still runs, no effects/latch, exact log', async () => {
@@ -537,6 +550,59 @@ describe('applyShieldBashEffect', () => {
       description: 'Shield Bash used against Orc1: target has Prone condition.',
     });
     expect(result.payload.description).toBe('Shield Bash: Orc1 has Prone condition.');
+  });
+
+  // fixpass#1075 — ruling #34(i) (2024 PHB p.28): the Prone leg is gated on the
+  // condition-immunity oracle (the #1040/#1064/#1073 idiom). The #1037
+  // auto-success face lands INSTEAD of the effect writes — all-or-nothing per
+  // #34(iv).
+  it('Prone vs a Prone-immune target → immune save_result row + popup, ZERO effect/condition/latch writes, FT-082 restore still runs', async () => {
+    isConditionImmune2024.mockResolvedValue(true);
+    const roster = [{ name: 'Orc1', rules: '2024', immunities: ['prone'] }];
+
+    const result = await setup('Prone', { targetName: 'Orc1', saveDc: 16, characters: roster });
+
+    // The oracle reads the target by name off the THREADED roster.
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Orc1' }, roster, 'prone');
+    // The #1037 face: the immune save_result row names the condition + the DC.
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(withoutTimestamp(addEntry.mock.calls[0][1])).toEqual({
+      type: 'save_result', name: 'Shield Bash', characterName: 'Fighter1',
+      targetName: 'Orc1', saveDc: 16, saveType: 'STR', success: true,
+      description: 'Orc1 automatically succeeds on the save against Shield Bash (immune to the Prone condition).',
+    });
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info', name: 'Shield Bash',
+        description: 'Orc1 is immune to the Prone condition and automatically succeeds on the saving throw.',
+        automation: { keep: 'me' },
+      },
+    });
+    // All-or-nothing per #34(iv): no prone_and_push effect row, no addCondition,
+    // no "has Prone" ability_use row, no once-per-turn stamp — only the FT-082
+    // collateral restore (the skip face's own two-write sequence).
+    expect(addCondition).not.toHaveBeenCalled();
+    expect(setRuntimeValue.mock.calls).toEqual([
+      ['campaign', 'lastAttack', BASE_ATTACK, CAMPAIGN],
+      ['Fighter1', '_shieldBashBaseAttack', null, CAMPAIGN],
+    ]);
+    // The immune face returns before the combat-context read (skip face's law).
+    expect(getCombatContext).not.toHaveBeenCalled();
+  });
+
+  it('Prone with no threaded roster → the oracle is consulted with the undefined roster and degrades honestly (false → unchanged Prone writes)', async () => {
+    const result = await setup('Prone', { targetName: 'Orc1', saveDc: 16 });
+
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Orc1' }, undefined, 'prone');
+    expect(addCondition).toHaveBeenCalledTimes(1);
+    expect(result.payload.description).toBe('Shield Bash: Orc1 has Prone condition.');
+  });
+
+  it.each(['Push', 'skip'])('%s leg → the oracle is NOT consulted (no condition imposed)', async (option) => {
+    await setup(option);
+
+    expect(isConditionImmune2024).not.toHaveBeenCalled();
   });
 
   it('missing combat context → latch falls back to round 1, still stamped to holder', async () => {

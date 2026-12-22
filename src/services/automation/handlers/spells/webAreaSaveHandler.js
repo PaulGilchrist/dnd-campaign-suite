@@ -11,6 +11,7 @@ import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefi
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 /**
  * Web spell handler for 2024 ruleset.
@@ -78,6 +79,43 @@ function stampWebZoneEffects(campaignName, casterName, targets, dc) {
     writeTargetEffectsBucket(zoneEffects, campaignName);
 }
 
+// Class A #1082 (the #1078 duration sibling — shieldOfFaithHandler
+// resolveShieldOfFaithDuration / refuseMissingShieldOfFaithDuration idiom,
+// VERBATIM shape): the validated duration face (null = corrupt/missing — the
+// caller refuses loudly, never fabricates). The disk Web rows (BOTH rulesets)
+// author the duration on the web_area_save automation entry ('Concentration,
+// up to 1 hour'), and the chooser lane threads the sheet row (action.spell.
+// duration) — so a row missing BOTH legs is corrupt: the retired
+// `auto.duration || action.spell?.duration || 'Concentration, up to 1 hour'`
+// tails silently fabricated the duration into the zone tracking store AND the
+// {600,'rest'} expiry clock.
+function resolveWebDuration(action) {
+    const auto = action.automation || {};
+    const duration = auto.duration || action.spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingWebDuration(action, playerStats, campaignName) {
+    console.error('[webAreaSaveHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 // Duration → expiry-clock for the Web zone and its Restrained clocks.
 // OWNER DURATION LAW (AGENTS.md restated 2026-11-29 — supersedes policy T3):
 // authored durations ≥1 MINUTE store the canonical FINITE count at 1 round =
@@ -92,8 +130,12 @@ function stampWebZoneEffects(campaignName, casterName, targets, dc) {
 // rounds: Infinity sentinel is RETIRED — never emitted or shadowed here.
 // Indefinite/unparseable duration ⇒ no clock at all (concentration te
 // sweep owns that boundary; MA-1215: never invent a clock).
-function parseWebDurationExpiry(auto, action) {
-    const lower = (auto.duration || action.spell?.duration || 'Concentration, up to 1 hour').toLowerCase();
+function parseWebDurationExpiry(duration) {
+    // Class A #1082: the caller's validate-first-proven duration (the retired
+    // `|| 'Concentration, up to 1 hour'` fabrication is DELETED — a missing
+    // duration refuses at the handle() guard before this runs, so the face is
+    // never reached with a corrupt/absent byte).
+    const lower = duration.toLowerCase();
     const rounds = clauseDurationRounds(lower);
     if (rounds != null) return { rounds, until: null };
     const combatScoped = clauseDurationClock(lower);
@@ -202,6 +244,14 @@ function buildWebSummary(affectedCount, savedCount, results, dc) {
 
 export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
+
+    // Class A #1082: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), so the fabricated duration
+    // never launders into the zone tracking store / {600,'rest'} expiry clock
+    // (the #1078 idiom).
+    const duration = resolveWebDuration(action);
+    if (!duration) return refuseMissingWebDuration(action, playerStats, campaignName);
+
     const dc = buildSaveDc(auto, playerStats);
     const casterName = playerStats.name;
 
@@ -236,7 +286,10 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
         saveType: 'DEX',
         radius: 20, // 20-foot cube
         timestamp: Date.now(),
-        duration: auto.duration || action.spell?.duration || 'Concentration, up to 1 hour',
+        // Class A #1082: bare pass-through of the caller's validate-first-
+        // proven duration (the retired `|| 'Concentration, up to 1 hour'`
+        // fabrication; the #1074 faces idiom).
+        duration,
     }, campaignName);
 
     // Zone marker te for every creature in the area (registry 'web') — the
@@ -256,7 +309,7 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
     // — an initiative roll NEVER does (the zone te + tracking key clear
     // effects ride the same entry); concentration loss sweeps the
     // duration:'concentration' tes separately via cleanupConcentrationEffects.
-    const expiry = parseWebDurationExpiry(auto, action);
+    const expiry = parseWebDurationExpiry(duration);
 
     if (expiry) {
         addExpiration({ attackerName: casterName, targetName: casterName, effects: [

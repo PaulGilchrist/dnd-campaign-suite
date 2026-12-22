@@ -5,6 +5,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 /**
  * LANE GZ (GX4=C owner ruling 2026-11-30) — True Seeing engine lane.
@@ -54,8 +55,40 @@ const TRUESIGHT_RANGE_FT = 120;
 // time-words; the disk prose byte '1 hour' keeps flowing into log copy).
 const TRUE_SEEING_DURATION_TOKEN = '1_hour';
 
-function getTrueSeeingDurationText(spell) {
-    return spell.duration || '1 hour';
+// Class A #1078 (the #1062 duration sibling — aidHandler resolveAidDuration /
+// guardianOfFaithHandler resolveGuardianDurationText idiom, VERBATIM shape):
+// the validated duration face (null = corrupt/missing — the caller refuses
+// loudly, never fabricates). The disk rows (BOTH rulesets, quoted above)
+// author duration '1 hour', so a row without one is corrupt: the retired
+// `spell.duration || '1 hour'` tail silently fabricated the duration into the
+// picker popup, the {600,'rest'} clock derivation and the log copy. NOTE:
+// this guard refuses ONLY missing/blank/non-string durations — an authored
+// but UNPARSEABLE duration keeps the MA-1215 leg below (loud, no clock).
+function resolveTrueSeeingDurationText(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal shared by handle() and
+// applyTrueSeeing() (validate-first guard + loud console.error +
+// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingTrueSeeingDuration(action, playerStats, campaignName) {
+    console.error('[trueSeeingHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: TRUE_SEEING_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${TRUE_SEEING_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
 }
 
 // Lane G1 twin: drop any queued remove_active_buff expiry for this buff from
@@ -72,6 +105,12 @@ function dropQueuedBuffExpiry(casterName, buffName, campaignName) {
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
+
+    // Class A #1078: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup or (via apply) the clock derivation / log copy.
+    const durationText = resolveTrueSeeingDurationText(spell);
+    if (!durationText) return refuseMissingTrueSeeingDuration(action, playerStats, campaignName);
 
     const rangeFt = rangeToFeet(spell.range || 'Touch');
 
@@ -100,7 +139,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             creatureTargets,
             range: spell.range || 'Touch',
             rangeFt,
-            duration: getTrueSeeingDurationText(spell),
+            duration: durationText,
             attackerPos,
         },
     };
@@ -112,10 +151,15 @@ export async function applyTrueSeeing(action, playerStats, campaignName, _mapNam
     }
 
     const spell = action.spell || {};
-    const durationText = getTrueSeeingDurationText(spell);
+    // Class A #1078: validate-first — the fabricated duration never launders
+    // into the clock derivation / buff row / log copy (the #1062 idiom; zero
+    // writes on refusal). An authored-but-unparseable duration keeps the
+    // MA-1215 leg below (loud, no clock).
+    const durationText = resolveTrueSeeingDurationText(spell);
+    if (!durationText) return refuseMissingTrueSeeingDuration(action, playerStats, campaignName);
     // Owner duration law: the ladder clock is DERIVED from the authored disk
     // duration text via the canonical parser (1 hour ⇒ {rounds:600,
-    // until:'rest'}). Absent/unparseable text arms NO clock (MA-1215).
+    // until:'rest'}). Unparseable text arms NO clock (MA-1215).
     const clock = clauseDurationClock(durationText);
     if (!clock) {
         console.error(`[trueSeeingHandler] Unparseable authored duration "${durationText}" — no ladder clock armed (rest sweeps/manual remain the enders; MA-1215: never fabricate).`);

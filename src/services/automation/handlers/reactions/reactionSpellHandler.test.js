@@ -202,14 +202,24 @@ describe('reactionSpellHandler', () => {
             expect(spell.maxTargets).toBe(1);
         });
 
-        it('defaults level to 0 and maxTargets to 1 when not specified', async () => {
+        // Class A #1076-fu4 (B5-13 no-fallback law): the retired
+        // `level: spell.level || 0` stamp LAUNDERED a corrupt spellbook entry
+        // (level missing) into a level-0 cantrip cast — the fixpass#348 harm
+        // class (prepareSpellCast's isCantrip branch skips slot payment AND
+        // concentration). This pin documented that fabrication; it is flipped
+        // to the honest refusal (strongest form): a corrupt entry is NOT offered
+        // in the picker, with a loud console.error, zero writes. The maxTargets
+        // default (=1) stays pinned by the 'Burning Hands' structure test above.
+        it('Class A #1076-fu4: a corrupt spellbook entry (no level) is NOT offered in the picker (never laundered to a level-0 cantrip)', async () => {
+            const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
             const ps = makePlayerStats({ spellAbilities: { spells: [
-                { name: 'Cantrip', casting_time: '1 action', prepared: 'Always' },
+                { name: 'Corrupt', casting_time: '1 action', prepared: 'Always' },
             ] } });
             const result = await handle(makeAction(), ps, campaignName);
 
-            expect(result.payload.eligibleSpells[0].level).toBe(0);
-            expect(result.payload.eligibleSpells[0].maxTargets).toBe(1);
+            expect(result.payload.eligibleSpells).toHaveLength(0);
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            consoleSpy.mockRestore();
         });
     });
 

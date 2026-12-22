@@ -4,6 +4,7 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const FEIGN_DEATH_CONDITIONS = ['blinded', 'incapacitated', 'speed_zero'];
 const FEIGN_DEATH_RESISTANCES = [
@@ -12,12 +13,49 @@ const FEIGN_DEATH_RESISTANCES = [
 ];
 const FEIGN_DEATH_CONDITION_IMMUNITY = ['poisoned'];
 
-function getFeignDeathDuration(spell) {
-    return spell.duration || '1 hour';
+// Class A #1078 (the #1062 duration sibling — aidHandler resolveAidDuration /
+// guardianOfFaithHandler resolveGuardianDurationText idiom, VERBATIM shape):
+// the validated duration face (null = corrupt/missing — the caller refuses
+// loudly, never fabricates). The disk row (2024-only — the 5e file carries no
+// Feign Death row) authors duration '1 hour', so a row without one is corrupt:
+// the retired `spell.duration || '1 hour'` tail silently fabricated the
+// duration into the target-selection modal payload and the buff row (the
+// expiration is an event-seam hold — rounds: undefined — never a clock).
+function resolveFeignDeathDuration(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal shared by handle() and
+// applyFeignDeath() (validate-first guard + loud console.error +
+// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingFeignDeathDuration(action, playerStats, campaignName) {
+    console.error('[feignDeathHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
 }
 
 export async function handle(action, playerStats, campaignName, _mapName, _characters) {
     const spell = action.spell || {};
+
+    // Class A #1078: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // target-selection modal payload or (via apply) the buff row.
+    const duration = resolveFeignDeathDuration(spell);
+    if (!duration) return refuseMissingFeignDeathDuration(action, playerStats, campaignName);
 
     const rangeFt = rangeToFeet(spell.range || 'Touch');
 
@@ -37,7 +75,7 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
             creatureTargets,
             range: spell.range || 'Touch',
             rangeFt,
-            duration: getFeignDeathDuration(spell),
+            duration,
             attackerPos,
         },
     };
@@ -88,7 +126,10 @@ export async function applyFeignDeath(action, playerStats, campaignName, _mapNam
     }
 
     const spell = action.spell || {};
-    const duration = getFeignDeathDuration(spell);
+    // Class A #1078: validate-first — the fabricated duration never launders
+    // into the buff row (the #1062 idiom; zero writes on refusal).
+    const duration = resolveFeignDeathDuration(spell);
+    if (!duration) return refuseMissingFeignDeathDuration(action, playerStats, campaignName);
     const sourceName = playerStats.name;
     const targets = [];
 

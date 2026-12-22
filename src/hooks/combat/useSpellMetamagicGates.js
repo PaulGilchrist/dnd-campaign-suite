@@ -398,7 +398,19 @@ function queueSorceryMetamagic(spell, metaCtx, { playerStats, cfSetPending }) {
     }
   }
 
-  const spellLevel = (metaCtx?.slotLevel ?? (sorcerySpell.baseLevel ?? sorcerySpell.level)) || 0;
+  // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+  // retired `|| 0` tail launders a corrupt row (all three level faces nullish)
+  // into a level-0 metamagic pending — the pending spellLevel and psionicCost
+  // then resolve at the fabricated cantrip level. Validate-first (== null / ??
+  // — the cantrip sorcery conversion above stamps baseLevel 0, a LEGAL level
+  // that flows through), loud console.error naming the defect + the corrupt
+  // row, honest refusal (return — BEFORE cfSetPending: no pending, zero
+  // writes).
+  if (metaCtx?.slotLevel == null && sorcerySpell.baseLevel == null && sorcerySpell.level == null) {
+    console.error(`[useSpellMetamagicGates] queueSorceryMetamagic: refusing the sorcery metamagic picker for ${spell.name} — slot level is missing (metaCtx.slotLevel, baseLevel and level); corrupt spell row. No pending, no write.`);
+    return;
+  }
+  const spellLevel = metaCtx?.slotLevel ?? (sorcerySpell.baseLevel ?? sorcerySpell.level);
   const currentSP = getCurrentSorceryPoints(playerStats.name, getMaxSorceryPoints(playerStats));
   const isPsionic = isPsionicSpell(playerStats, spell.name);
   const hasPsionic = hasPsionicSorcery(playerStats);

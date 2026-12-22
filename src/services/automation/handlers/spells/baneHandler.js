@@ -5,7 +5,19 @@ import { resolveMapPositions } from '../../common/targetResolver.js';
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
     const spell = action.spell || {};
-    const slotLevel = action.spellSlotLevel || spell.level || 1;
+
+    // Charter Class A (B5-13 no-fallback law — #1072 handler-side slot family):
+    // the retired `|| 1` tail FABRICATED Bane's base slot onto a corrupt cast
+    // row (no paid slot, no disk level) — the fabricated value drove maxTargets
+    // and the target-selection payload. Validate-first (== null — a legal level
+    // 0 flows through), loud console.error naming the defect + the corrupt row,
+    // honest refusal (null — console-only per the B3-1/A5 family shape), zero
+    // writes, no popup.
+    if (action.spellSlotLevel == null && spell.level == null) {
+        console.error(`[baneHandler] handle: refusing cast — no slot level resolves (action.spellSlotLevel and spell.level both missing); corrupt cast row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No popup, no write.`);
+        return null;
+    }
+    const slotLevel = action.spellSlotLevel || spell.level;
 
     const rangeFt = rangeToFeet(auto.range || spell.range || '30 feet');
     const maxTargets = Math.max(3, 3 + (slotLevel - 1));

@@ -44,6 +44,19 @@ async function handlePowerWordKill({ spell, metaCtx, getTargetInfo, playerStats,
 
 function handleMassSuggestion(spell, spellSaveDc, playerStats, campaignName, characters) {
     if (spell.name && spell.name.toLowerCase() === 'mass suggestion' && spellSaveDc) {
+        // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+        // retired `|| 6` tail fabricated Mass Suggestion's base level onto a
+        // corrupt cast row, and the payload value paid the slot at confirm
+        // (MassSuggestionModal.consumeMassSuggestionSlot prepareSpellCast).
+        // Validate-first (== null — a legal level 0 flows through), loud
+        // console.error naming the defect + the corrupt row, honest refusal
+        // ({ handled: false } — the lane declines; the cast falls through to the
+        // dispatch-table service lane, whose #1063 guard throws on the same
+        // corrupt face). No modal, zero writes.
+        if (spell.slotLevel == null && spell.level == null) {
+            console.error(`[modalSpells.massSuggestion] handleMassSuggestion: refusing the chooser modal — slot level is missing (spell.slotLevel and spell.level); corrupt spell row "${spell.name}". No modal, no write.`);
+            return { handled: false };
+        }
         return {
             handled: true,
             result: {
@@ -60,7 +73,7 @@ function handleMassSuggestion(spell, spellSaveDc, playerStats, campaignName, cha
                         // _deferChooserSlotPayment without paying — the chooser's confirm
                         // consumes the slot + logs the cast once (MassSuggestionModal).
                         deferSlotPayment: !!spell._deferChooserSlotPayment,
-                        slotLevel: spell.slotLevel || spell.level || 6,
+                        slotLevel: spell.slotLevel || spell.level,
                         castingTime: spell.casting_time || 'Action',
                         // #34(ii) roster transport (the #1002 shape, the handleSleep
                         // payload idiom): the App roster rides the payload into
@@ -284,9 +297,19 @@ function silenceAoeRadiusFromSize(size) {
 
 function handleSilence({ spell, metaCtx, playerStats, campaignName, getCombatSummary }) {
     if (spell.name && spell.name.toLowerCase() === 'silence') {
+        // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+        // retired `|| 2` tail fabricated Silence's base level onto a corrupt cast
+        // row and shipped it to the target-selection payload. Validate-first
+        // (== null — a legal level 0 flows through), loud console.error naming
+        // the defect + the corrupt row, honest refusal ({ handled: false } — the
+        // lane declines; the zone is not placed, no modal). No write.
+        if (metaCtx?.slotLevel == null && spell.level == null) {
+            console.error(`[modalSpells.silence] handleSilence: refusing the target-selection modal — slot level is missing (metaCtx.slotLevel and spell.level); corrupt spell row "${spell.name}". No modal, no write.`);
+            return { handled: false };
+        }
         const rangeFeet = silenceRangeToFeet(spell.range);
         const aoeRadius = silenceAoeRadiusFromSize(spell.area_of_effect?.size);
-        const slotLevel = metaCtx?.slotLevel || spell.level || 2;
+        const slotLevel = metaCtx?.slotLevel || spell.level;
 
         const combatSummary = getCombatSummary(campaignName) || { creatures: [], players: [] };
         const allCreatures = [

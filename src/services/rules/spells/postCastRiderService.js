@@ -184,6 +184,23 @@ export function getSculptSpellsFeatures(playerStats) {
     return passives.filter(p => p.type === 'passive_rule' && p.effect === 'sculpt_spells_allies_auto_save');
 }
 
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family) + complexity
+// extraction (#1002/#1063 precedent): the validate-first guard + the two-face
+// resolution moved to module level so triggerSculptSpells' branch budget stays
+// under the cap; the log string is byte-identical. The retired `|| 0` tail
+// fabricated a cantrip level onto a corrupt cast row, and the count_expression's
+// spell_level token then bound the sculpt count at 0. (== null — a legal level
+// 0, i.e. a cantrip cast, flows through.) Refusal (throw — service convention;
+// getSculptSpellsFeatures :179-182 twin; the caller handleSavePath catches and
+// degrades loud). BEFORE executeHandler: zero writes.
+function resolveSculptSpellsSlotLevel(spell, metaCtx) {
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error(`[postCastRiderService] triggerSculptSpells: refusing the Sculpt Spells trigger — slot level is missing (metaCtx.slotLevel and spell.level); corrupt spell row "${spell.name}". No handler, no write.`);
+        throw new Error('slot level is required for Sculpt Spells');
+    }
+    return metaCtx?.slotLevel || spell.level;
+}
+
 export async function triggerSculptSpells(spell, metaCtx, playerStats, campaignName, mapName) {
     if (getSculptSpellsFeatures(playerStats).length === 0) {
         return null;
@@ -205,7 +222,7 @@ export async function triggerSculptSpells(spell, metaCtx, playerStats, campaignN
     }
 
     const feature = sculptFeatures[0];
-    const spellSlotLevel = metaCtx?.slotLevel || spell.level || 0;
+    const spellSlotLevel = resolveSculptSpellsSlotLevel(spell, metaCtx);
 
     const action = {
         name: feature.name,

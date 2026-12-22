@@ -119,6 +119,39 @@ describe('windWalkHandler (lane WW1)', () => {
       expect(spy).toHaveBeenCalledWith(expect.stringContaining('no numeric maxTargets'));
       spy.mockRestore();
     });
+
+    // Class A #1078 (the #1062 duration sibling): the retired silent
+    // `spell.duration || WIND_WALK_DURATION` ('8 hours') tail is DELETED — a
+    // missing/blank duration refuses LOUD with the refusal popup + refusal
+    // row (both disk rows author '8 hours', so this face only ever fired on
+    // corrupt rows).
+    it.each([
+      { label: 'spell object is absent', action: { name: 'Wind Walk', automation: AUTO_5E } },
+      { label: 'spell object is empty', action: { name: 'Wind Walk', spell: {}, automation: AUTO_5E } },
+      { label: 'duration is blank', action: { name: 'Wind Walk', spell: { range: '30 feet', duration: '  ' }, automation: AUTO_5E } },
+    ])('refuses with zero writes when the $label', async ({ action }) => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(action, casterStats, CAMPAIGN_NAME, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Wind Walk',
+          description: "Wind Walk refused: the spell row's duration could not be resolved. Nothing spent.",
+        },
+      });
+      expect(spy).toHaveBeenCalledWith(
+        '[windWalkHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        action.spell,
+      );
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'wind_walk_refused',
+        reason: 'duration_missing',
+      }));
+      spy.mockRestore();
+    });
   });
 
   describe('applyWindWalk — form stamps + {4800,rest} law clock', () => {
@@ -221,6 +254,35 @@ describe('windWalkHandler (lane WW1)', () => {
       expect(applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, undefined)).toBeNull();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
+    });
+
+    // Class A #1078 (the #1062 idiom — the apply face refuses LOUD with ZERO
+    // writes when the spell row carries no duration; the retired silent
+    // `|| WIND_WALK_DURATION` tail launders the fabrication into the
+    // clock/buff/anchor writes). An authored-but-unparseable duration keeps
+    // the MA-1215 leg below (loud, no clock) — untouched by this guard.
+    it('refuses with zero writes when the spell row carries no duration', () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = applyWindWalk(
+        { name: 'Wind Walk', automation: AUTO_5E },
+        casterStats, CAMPAIGN_NAME, null, ['Bard Bo'],
+      );
+
+      expect(result.payload.description).toBe("Wind Walk refused: the spell row's duration could not be resolved. Nothing spent.");
+      expect(spy).toHaveBeenCalledWith(
+        '[windWalkHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        undefined,
+      );
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // The ONLY log row is the refusal row (no ability_use cast row).
+      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'wind_walk_refused',
+        reason: 'duration_missing',
+      }));
+      spy.mockRestore();
     });
 
     it('MA-1215: unparseable duration text is LOUD and arms NO clock (stamps still land)', () => {

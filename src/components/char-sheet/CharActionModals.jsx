@@ -204,18 +204,23 @@ function ConditionSetHostModals({ mergedModalState, setModalState, characters })
     );
 }
 
-function UnarmedTechniqueHostModals({ mergedModalState, setModalState, flurryTarget, handleOpenHandFromFlurryConfirm, handleOpenHandFromFlurrySkip, resumeAttackPipeline }) {
+function UnarmedTechniqueHostModals({ mergedModalState, setModalState, characters, flurryTarget, handleOpenHandFromFlurryConfirm, handleOpenHandFromFlurrySkip, resumeAttackPipeline }) {
     return (
         <>
             {mergedModalState.openHandTechniqueModal && (
                 <OpenHandTechniqueModal
                     {...mergedModalState.openHandTechniqueModal}
+                    characters={characters}
                     onClose={() => { setModalState({ openHandTechniqueModal: null }); window.dispatchEvent(new CustomEvent('target-effects-updated')); window.dispatchEvent(new CustomEvent('combat-summary-updated')); }}
                 />
             )}
             {mergedModalState.shieldBashModal && (
                 <ShieldBashChoiceModal
                     {...mergedModalState.shieldBashModal}
+                    // fixpass#1075 — ruling #34(i): the characters roster rides the
+                    // modal prop into applyShieldBashEffect's Prone-leg immunity
+                    // gate (the #1073 OpenHandTechniqueModal :213 threading shape).
+                    characters={characters}
                     onClose={() => { setModalState({ shieldBashModal: null }); window.dispatchEvent(new CustomEvent('target-effects-updated')); window.dispatchEvent(new CustomEvent('combat-summary-updated')); return resumeAttackPipeline?.(); }}
                 />
             )}
@@ -240,7 +245,11 @@ function UnarmedTechniqueHostModals({ mergedModalState, setModalState, flurryTar
                         // error path. Discarding it here re-wedges the committed
                         // face (dead-end) when applyOpenHandTechnique rejects.
                         // The refresh events stay synchronous, as before.
-                        const pending = handleOpenHandFromFlurryConfirm({ optionName });
+                        // fixpass#1073 — ruling #34(i): the characters roster
+                        // rides the confirm argument into the host's
+                        // applyOpenHandTechnique dispatch (the hook has no
+                        // characters prop; this host does).
+                        const pending = handleOpenHandFromFlurryConfirm({ optionName, characters });
                         window.dispatchEvent(new CustomEvent('target-effects-updated'));
                         window.dispatchEvent(new CustomEvent('combat-summary-updated'));
                         return pending;
@@ -541,6 +550,7 @@ function CharActionModals({
             <UnarmedTechniqueHostModals
                 mergedModalState={mergedModalState}
                 setModalState={setModalState}
+                characters={characters}
                 flurryTarget={flurryTarget}
                 handleOpenHandFromFlurryConfirm={handleOpenHandFromFlurryConfirm}
                 handleOpenHandFromFlurrySkip={handleOpenHandFromFlurrySkip}

@@ -8,7 +8,18 @@ import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js'
 function summonHpLadderLevels(spell, getAvailableSlotCount) {
   const auto = spell.automation;
   if (!(auto && auto.type === 'summon_spirit' && Number(auto.hpPerLevelAbove) > 0)) return [];
-  const base = auto.baseLevel || spell.level || 1;
+  // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+  // retired `|| 1` tail fabricated a level-1 ladder base onto a corrupt summon
+  // row — the formula then lied "above 1" and the HP ladder mis-scaled. Every
+  // disk summon_spirit row carries baseLevel (census 2026-12-22: all 13 rows,
+  // 2024 data). Validate-first (== null — a legal level 0 flows through), loud
+  // console.error naming the defect + the corrupt row, honest refusal
+  // (return [] — no ladder rows, no picker rows, no write).
+  if (auto.baseLevel == null && spell.level == null) {
+    console.error(`[useSpellUpcastFlow] summonHpLadderLevels: refusing the summon HP ladder — slot level is missing (automation.baseLevel and spell.level); corrupt spell row "${spell.name}". No ladder, no write.`);
+    return [];
+  }
+  const base = auto.baseLevel || spell.level;
   const ladder = [];
   for (let level = base; level <= 9; level++) {
     ladder.push({

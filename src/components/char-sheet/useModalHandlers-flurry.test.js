@@ -357,6 +357,25 @@ describe('useModalHandlers - open hand from flurry', () => {
             expect(deps.setPopupHtml).not.toHaveBeenCalled();
         });
 
+        // fixpass#1073 — ruling #34(i): the characters roster rides the confirm
+        // argument (the CharActionModals host has `characters`; this hook has no
+        // such prop) and forwards into applyOpenHandTechnique's Topple→Prone
+        // immunity gate.
+        it('threads the characters roster from the confirm argument into applyOpenHandTechnique', async () => {
+            applyOpenHandTechnique.mockResolvedValue({ type: 'popup', payload: 'Open Hand pushed!' });
+            const roster = [{ name: 'Goblin', rules: '2024', immunities: ['Prone'] }];
+            const deps = createDeps({ openHandFromFlurry: queue({ targets: [queue().targets[0]] }) });
+            const { handleOpenHandFromFlurryConfirm } = useModalHandlers(deps);
+            await handleOpenHandFromFlurryConfirm({ optionName: 'Topple', characters: roster });
+
+            expect(applyOpenHandTechnique).toHaveBeenCalledWith(expect.objectContaining({
+                targetName: 'Goblin',
+                selectedOptionName: 'Topple',
+                saveDc: 15,
+                characters: roster,
+            }));
+        });
+
         // Real callee returns null (unknown option) or type:'popup' — only those two shapes.
         it.each([
             { name: 'popup result', result: { type: 'popup', payload: 'Open Hand pushed!' }, expectPopup: true },

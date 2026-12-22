@@ -86,6 +86,38 @@ describe('trueSeeingHandler (lane GZ)', () => {
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('No combat context found');
     });
+
+    // Class A #1078 (the #1062 duration sibling): the retired
+    // `spell.duration || '1 hour'` tail is DELETED — a missing/blank duration
+    // refuses LOUD with the refusal row (the disk rows author '1 hour' on
+    // BOTH rulesets, so this face only ever fired on corrupt rows).
+    it.each([
+      { label: 'absent spell object', action: { name: 'True Seeing' } },
+      { label: 'empty spell object', action: { name: 'True Seeing', spell: {} } },
+      { label: 'blank duration', action: { name: 'True Seeing', spell: { range: 'Touch', duration: '  ' } } },
+    ])('refuses with zero writes when the $label', async ({ action }) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(action, { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'True Seeing',
+          description: "True Seeing refused: the spell row's duration could not be resolved. Nothing spent.",
+        },
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        '[trueSeeingHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        action.spell,
+      );
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'true_seeing_refused',
+        reason: 'duration_missing',
+      }));
+      errSpy.mockRestore();
+    });
   });
 
   describe('applyTrueSeeing — cast recipe', () => {
@@ -193,6 +225,30 @@ describe('trueSeeingHandler (lane GZ)', () => {
       expect(errSpy).toHaveBeenCalled();
       expect(buffWriteCalls()[0][2][0].effect).toBe('true_seeing');
       expect(result.payload.type).toBe('automation_info');
+      errSpy.mockRestore();
+    });
+
+    // Class A #1078 (the #1062 duration sibling): the apply face refuses LOUD
+    // with ZERO writes on a missing/blank duration — the MA-1215 leg above
+    // (authored-but-unparseable) is untouched by this guard.
+    it('refuses with zero writes when the spell row carries no duration', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await applyTrueSeeing({ name: 'True Seeing' }, { name: PLAYER_NAME }, CAMPAIGN_NAME, null, ['Ally1']);
+
+      expect(result.payload.description).toBe("True Seeing refused: the spell row's duration could not be resolved. Nothing spent.");
+      expect(errSpy).toHaveBeenCalledWith(
+        '[trueSeeingHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        undefined,
+      );
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // The ONLY log row is the refusal row (no ability_use cast row).
+      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'true_seeing_refused',
+        reason: 'duration_missing',
+      }));
       errSpy.mockRestore();
     });
 

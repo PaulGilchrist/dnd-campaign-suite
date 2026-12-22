@@ -133,6 +133,19 @@ async function handleNoSavePath({ spell, metaCtx, playerStats, campaignName, map
         return;
     }
 
+    // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+    // three two-face chains below (the overchannelSpellLevel stamp, the
+    // dynamic-heal token lookup and the Spiritual Weapon force slotLevel)
+    // fabricated `undefined` onto a corrupt cast row. Validate-first (== null —
+    // a legal level 0 flows through), loud console.error naming the defect +
+    // the corrupt row, honest refusal (return — pipeline return point, the F4
+    // seam shape above): BEFORE the PP127 carrier fold, the force activation
+    // and the dice roll — zero writes, zero fabricated roll rows.
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error(`[spellCast] noSavePath: refusing the "${spell.name}" damage lane — slot level is missing (metaCtx.slotLevel and spell.level); corrupt spell row. No roll, no attack, no write.`);
+        return;
+    }
+
     const target = await getTargetInfo();
     // PP127 owner ruling 2026-12-19 [2] — HUB-SIDE FOLD at the roll decision
     // point (rank 87 PP127 / fixpass#820 trace / #868 carrier-helper reuse).

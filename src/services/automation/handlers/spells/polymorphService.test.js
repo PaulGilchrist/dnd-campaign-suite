@@ -181,18 +181,31 @@ describe('polymorphService.applyPolymorph', () => {
     expect(result).toBe(popup);
   });
 
-  it('honors metaCtx DC/slot overrides and falls back to 8+prof and level 4', async () => {
+  it('honors metaCtx DC/slot overrides and falls back to 8+prof', async () => {
     runPolymorphHandler.mockResolvedValue(null);
 
     await applyPolymorph({ name: 'Polymorph', level: 7 }, { spellSaveDc: 18, slotLevel: 7 }, makePlayerStats(), campaignName, null);
-    // Thin stats: no spellAbilities, no proficiency → 8 + (proficiency || 2); spell without level → slot 4.
-    await applyPolymorph({ name: 'Polymorph' }, {}, { name: casterName }, campaignName, null);
+    // Thin stats: no spellAbilities, no proficiency → 8 + (proficiency || 2);
+    // honest disk-true level 4 (Class A #1072 — the fixture no longer leans on
+    // the retired `|| 4` tail) → slot 4 via spell.level.
+    await applyPolymorph({ name: 'Polymorph', level: 4 }, {}, { name: casterName }, campaignName, null);
 
     const [first, second] = runPolymorphHandler.mock.calls.map(c => c[0]);
     expect(first.automation).toEqual({ type: 'polymorph', saveDc: 18, saveType: 'WIS' });
     expect(first.spellSlotLevel).toBe(7);
     expect(second.automation).toEqual({ type: 'polymorph', saveDc: 10, saveType: 'WIS' });
     expect(second.spellSlotLevel).toBe(4);
+  });
+
+  it('refuses when neither metaCtx.slotLevel nor spell.level carries a slot (Class A #1072 — the retired `|| 4` tail)', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(applyPolymorph({ name: 'Polymorph' }, {}, makePlayerStats(), campaignName, null))
+      .rejects.toThrow('slot level is required for polymorph');
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0][0]).toContain('polymorphService');
+    expect(runPolymorphHandler).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 
   it('returns null when the handler throws', async () => {

@@ -1,10 +1,14 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-22
 // Greater Invisibility handler: thin adapter over invisibilityShared.js.
 // This suite pins ONLY the greater-specific contract: popup type, the
-// 1-minute concentration defaults, 'GreaterInvisibility' buff identity, the
-// '_activeGreaterInvisibility_' tracking key (consumed by
-// concentration/rest/initiative code), and the 1-minute backstop clock
-// (rounds 10, until 'combat'). Shared apply mechanics (dedupe, condition/
+// 'GreaterInvisibility' buff identity, the '_activeGreaterInvisibility_'
+// tracking key (consumed by concentration/rest/initiative code), and the
+// 1-minute backstop clock (rounds 10, until 'combat'). Class A #1078 (the
+// #1062 duration sibling): the retired `spell.duration || 'Concentration, up
+// to 1 minute'` fabrication is DELETED — both faces refuse LOUD with zero
+// writes when the spell row carries no duration (the disk rows author it on
+// BOTH rulesets); the former "1-minute concentration defaults" pins are
+// FLIPPED to refusal pins below. Shared apply mechanics (dedupe, condition/
 // targetEffect writes, self/other pronouns, multi-target formatting) live in
 // invisibilityHandler.test.js (canonical home) and are NOT repeated here —
 // the only shared branch pinned here is the targetNames null-guard, which
@@ -107,10 +111,11 @@ describe('greaterInvisibilityHandler.handle', () => {
         expect(result.payload.attackerPos).toBeNull();
     });
 
-    it('defaults to Touch range and 1-minute concentration duration when spell is absent', async () => {
-        combatData.getCombatSummary.mockReturnValue({
-            creatures: [{ name: 'Ally1' }],
-        });
+    // Class A #1078 (FLIPPED pin — the retired `|| 'Concentration, up to 1
+    // minute'` tail fabricated the duration for exactly these rows): a
+    // duration-less row refuses LOUD with the refusal popup + refusal row.
+    it('refuses with zero writes when the spell object is absent', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const result = await handle(
             { name: 'Greater Invisibility', automation: {} },
@@ -119,9 +124,23 @@ describe('greaterInvisibilityHandler.handle', () => {
             null,
         );
 
-        expect(result.payload.range).toBe('Touch');
-        expect(result.payload.rangeFt).toBe(5);
-        expect(result.payload.duration).toBe('Concentration, up to 1 minute');
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Greater Invisibility',
+                description: "Greater Invisibility refused: the spell row's duration could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[greaterInvisibilityHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            undefined,
+        );
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            automationType: 'greater_invisibility_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
     });
 
     it('returns empty creature list when no combat summary', async () => {
@@ -147,6 +166,9 @@ describe('greaterInvisibilityHandler.handle', () => {
 });
 
 // ── applyGreaterInvisibility ─────────────────────────────────────
+// The decline shape returns null at the HANDLER entry (family contract —
+// before the Class A #1078 duration guard); the shared
+// applyInvisibilityToTargets branch keeps its own guard for the lane.
 
 describe('greaterInvisibilityHandler.applyGreaterInvisibility', () => {
     beforeEach(() => {
@@ -226,10 +248,13 @@ describe('greaterInvisibilityHandler.applyGreaterInvisibility', () => {
         }));
     });
 
-    it('uses default 1-minute concentration duration when spell object is absent', async () => {
-        emptyStores();
+    // Class A #1078 (FLIPPED pin — the retired fabrication launders the
+    // duration into the shared-lane buff row + backstop clock for exactly
+    // these rows): the apply face refuses LOUD with ZERO writes.
+    it('refuses with zero writes when the spell object is absent', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        await applyGreaterInvisibility(
+        const result = await applyGreaterInvisibility(
             { name: 'Greater Invisibility', automation: { type: 'greater_invisibility' } },
             makePlayerStats(),
             campaignName,
@@ -237,14 +262,16 @@ describe('greaterInvisibilityHandler.applyGreaterInvisibility', () => {
             ['Ally1'],
         );
 
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Ally1',
-            'activeBuffs',
-            expect.arrayContaining([
-                expect.objectContaining({ duration: 'Concentration, up to 1 minute' }),
-            ]),
-            campaignName,
-        );
+        expect(result.payload.description).toBe("Greater Invisibility refused: the spell row's duration could not be resolved. Nothing spent.");
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        // The ONLY log row is the refusal row (no ability_use cast row).
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            automationType: 'greater_invisibility_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
     });
 });
 

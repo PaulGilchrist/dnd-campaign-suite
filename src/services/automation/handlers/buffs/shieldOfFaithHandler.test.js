@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-22
 // Shield of Faith handler contract: target-selection popup shape, +2 AC buff
 // registration into activeBuffs (fresh / already-shielded skip / null &
-// pre-existing lists / duration default), per-target expiration + log, and
-// the pure activeBuffs predicates (isShieldOfFaithActive /
-// getShieldOfFaithBonus, including the acBonus||2 falsy fallback). The real
-// clauseDurationClock law parser runs unmocked, so the {rounds:100,
-// until:'combat'} backstop clock is verified end-to-end. AC application on
-// the attack lane lives in loggedDiceRollUtils (getShieldOfFaithAcBonus);
-// the selection popup is consumed by the spell overlay / CharSheet, which
-// mock this module rather than re-testing it.
+// pre-existing lists), per-target expiration + log, and the pure activeBuffs
+// predicates (isShieldOfFaithActive / getShieldOfFaithBonus, including the
+// acBonus||2 falsy fallback). Class A #1078 (the #1062 duration sibling): the
+// retired `spell.duration || 'Concentration, up to 10 minutes'` fabrication is
+// DELETED — both faces refuse LOUD with zero writes when the spell row carries
+// no duration (the disk rows author it on BOTH rulesets); the former
+// "defaults duration when spell is missing" pins are FLIPPED to refusal pins
+// below. The real clauseDurationClock law parser runs unmocked, so the
+// {rounds:100, until:'combat'} backstop clock is verified end-to-end. AC
+// application on the attack lane lives in loggedDiceRollUtils
+// (getShieldOfFaithAcBonus); the selection popup is consumed by the spell
+// overlay / CharSheet, which mock this module rather than re-testing it.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyShieldOfFaith, isShieldOfFaithActive, getShieldOfFaithBonus } from '../shieldOfFaithHandler.js';
@@ -93,22 +97,47 @@ describe('shieldOfFaithHandler.handle', () => {
         expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
     });
 
-    it('threads spell.range through rangeToFeet and defaults range/duration when spell is missing or null', async () => {
+    it('threads spell.range through rangeToFeet and passes the authored duration through verbatim', async () => {
         rangeValidation.rangeToFeet.mockReturnValue(45);
 
-        const cases = [
-            [makeAction({ spell: { range: 'Touched-by-a-glove', duration: '1 minute' } }), 'Touched-by-a-glove', 'Touched-by-a-glove', '1 minute'],
-            [{ name: 'Shield of Faith' }, '60 feet', '60 feet', DEFAULT_DURATION],
-            [{ name: 'Shield of Faith', spell: null }, '60 feet', '60 feet', DEFAULT_DURATION],
-        ];
-        for (const [action, expectedRangeInput, expectedRange, expectedDuration] of cases) {
-            rangeValidation.rangeToFeet.mockClear();
-            const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null, []);
-            expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith(expectedRangeInput);
-            expect(result.payload.range).toBe(expectedRange);
-            expect(result.payload.duration).toBe(expectedDuration);
-            expect(result.payload.rangeFt).toBe(45); // whatever rangeToFeet produces, never hardcoded
-        }
+        const result = await handle(makeAction({ spell: { range: 'Touched-by-a-glove', duration: '1 minute' } }), makePlayerStats(), CAMPAIGN_NAME, null, []);
+        expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('Touched-by-a-glove');
+        expect(result.payload.range).toBe('Touched-by-a-glove');
+        expect(result.payload.duration).toBe('1 minute');
+        expect(result.payload.rangeFt).toBe(45); // whatever rangeToFeet produces, never hardcoded
+    });
+
+    // Class A #1078 (FLIPPED pin — the retired `|| 'Concentration, up to 10
+    // minutes'` tail fabricated the duration for exactly these rows): a
+    // spell-less / duration-less row refuses LOUD with the refusal popup +
+    // refusal row, and the fabricated duration never reaches the picker.
+    it.each([
+        { label: 'spell object is absent', action: { name: 'Shield of Faith' } },
+        { label: 'spell object is null', action: { name: 'Shield of Faith', spell: null } },
+        { label: 'spell object is empty', action: { name: 'Shield of Faith', spell: {} } },
+        { label: 'duration is blank', action: { name: 'Shield of Faith', spell: { range: '60 feet', duration: '   ' } } },
+    ])('refuses with zero writes when the $label', async ({ action }) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null, []);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Shield of Faith',
+                description: "Shield of Faith refused: the spell row's duration could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[shieldOfFaithHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            action.spell,
+        );
+        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+            automationType: 'shield_of_faith_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
     });
 
     it('resolves attackerPos when mapName is provided, null when unresolved', async () => {
@@ -204,17 +233,42 @@ describe('shieldOfFaithHandler.applyShieldOfFaith', () => {
         ]);
     });
 
-    it('appends to null or pre-existing activeBuffs and defaults duration when spell is absent', async () => {
+    it('appends to null or pre-existing activeBuffs, carrying the disk-authored duration', async () => {
         const cases = [
             [null, [SOF_BUFF]],
             [[{ name: 'Bless', effect: 'bless' }], [{ name: 'Bless', effect: 'bless' }, SOF_BUFF]],
         ];
         for (const [stored, expected] of cases) {
             runtimeState.getRuntimeValue.mockReturnValue(stored);
-            // Action carries NO spell: the buff duration must fall back to the default.
-            await applyShieldOfFaith({ name: 'Shield of Faith' }, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+            // The action carries the disk row (duration authored on BOTH
+            // rulesets) — the buff stamp carries it verbatim.
+            await applyShieldOfFaith(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expected, CAMPAIGN_NAME);
         }
+    });
+
+    // Class A #1078 (FLIPPED pin — the retired fabrication launders the
+    // duration into the buff row + backstop clock for exactly these rows):
+    // the apply face refuses LOUD with ZERO writes on a duration-less row.
+    it('refuses with zero writes when the spell row carries no duration', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await applyShieldOfFaith({ name: 'Shield of Faith' }, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+
+        expect(result.payload.description).toBe("Shield of Faith refused: the spell row's duration could not be resolved. Nothing spent.");
+        expect(errSpy).toHaveBeenCalledWith(
+            '[shieldOfFaithHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            undefined,
+        );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        // The ONLY log row is the refusal row (no ability_use cast row).
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+            automationType: 'shield_of_faith_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
     });
 });
 

@@ -361,6 +361,40 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
+    // Class C #1081 (the #1076 guardian HP-gate family extension — the
+    // NaN-GATE W2(c) sibling, HP truth §2: PC = runtime currentHitPoints,
+    // monster = combat-summary currentHp): the retired `?? 1` alive-gate tail
+    // fabricated an ALIVE verdict for a target row with no currentHp face —
+    // the bite proceeded on the fabrication (latch + bite log + attack). Now
+    // validate-first: unresolved ⇒ loud console.error + the bite lane's
+    // pinned refusal channel (houndRefusal — the #1057 idiom), ZERO state
+    // writes (no latch).
+    it('Class C #1081: an armed target with NO currentHp face refuses the bite LOUDLY — refusal row, no latch write, never a fabricated alive verdict', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [houndBuff] });
+        damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME, targetName: 'Goblin' }, { name: 'Goblin' }] });
+
+        const res = await resolveFaithfulHoundBite(playerStats, CAMPAIGN_NAME);
+
+        expect(res.refused).toBe(true);
+        expect(res.message).toContain('could not be resolved');
+        expect(errSpy).toHaveBeenCalledWith(
+          '[faithfulHoundHandler] Refusing bite — target HP face unresolved (HP truth §2: PC = runtime currentHitPoints, monster = combat-summary currentHp; never fabricate an alive verdict):',
+          'Goblin', { name: 'Goblin' },
+        );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // houndRefusal — exactly one faithful_hound_refused row, no bite log.
+        expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
+        expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+          automationType: 'faithful_hound_refused',
+          characterName: PLAYER_NAME,
+        }));
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
     it('success: latches the round, logs the bite, and builds the real-attack payload (+8, 4d8 Piercing)', async () => {
       runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [houndBuff] });
       damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME, targetName: 'Goblin' }, { name: 'Goblin', currentHp: 9 }] });

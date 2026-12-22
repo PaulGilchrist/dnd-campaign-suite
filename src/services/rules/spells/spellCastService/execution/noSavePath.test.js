@@ -324,12 +324,17 @@ describe('handleNoSavePath — module-direct lane (sole runner)', () => {
         rollArg: '4d10 + 4', auto: '4d10 + 4', damageType: 'Fire', isCantrip: true,
       },
       { // DELETED-ARM INERTNESS GUARD (fix#303): an injected spell.damage.formula key on a real
-        // disk row provably never reaches the roll — the ladder wins. level: undefined rides the
-        // ladder first-key fallback (owned by spellDamageUtils.test.js) and baseLevel: 0 fires
+        // disk row provably never reaches the roll — the ladder wins. baseLevel: 0 fires
         // the isCantrip OR-arm (live stamp shape: SpellDetailPopup / spellPreparationService).
-        spell: { ...FB5, level: undefined, baseLevel: 0, damage: { ...FB5.damage, formula: '3d6 + 1' } },
+        // #1080 Class A (B5-13 no-fallback law — slot-level family): the fixture's old
+        // `level: undefined` probe (which rode the ladder first-key fallback — owned by
+        // spellDamageUtils.test.js) is RETIRED: the noSavePath slot-level guard refuses a
+        // level-less face (the old `|| spell.level` chain stamped `undefined` into
+        // overchannelSpellLevel/dynamicHealToken). The RAW cantrip shape (disk level 0)
+        // scales at player level per fixpass#951 (CL6 → the 5-rung '2d10').
+        spell: { ...FB5, baseLevel: 0, damage: { ...FB5.damage, formula: '3d6 + 1' } },
         playerStats: { name: 'TestSorcerer', level: 6 }, metaCtx: {},
-        rollArg: '1d10', auto: '1d10', damageType: 'Fire', isCantrip: true,
+        rollArg: '2d10', auto: '2d10', damageType: 'Fire', isCantrip: true,
       },
       { // caster ladder — disk Eldritch Blast at level 12
         spell: EB5, playerStats: { name: 'TestWarlock', level: 12 }, metaCtx: {},

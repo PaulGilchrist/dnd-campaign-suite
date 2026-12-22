@@ -92,6 +92,10 @@ function makeAction(targetNames) {
   return {
     name: 'Web',
     automation: { type: 'web_area_save', saveType: 'DEX', saveDc: 15 },
+    // Class A #1082: the chooser lane threads the sheet row (action.spell) —
+    // the duration rides the spell leg exactly as production does (the disk
+    // Web rows author 'Concentration, up to 1 hour'). Mirrors .zone sibling.
+    spell: { name: 'Web', level: 2, duration: 'Concentration, up to 1 hour' },
     metaCtx: { targets: targetNames },
   };
 }

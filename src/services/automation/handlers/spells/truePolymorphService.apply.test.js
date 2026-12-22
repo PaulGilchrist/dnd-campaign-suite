@@ -178,8 +178,10 @@ describe('truePolymorphService.applyTruePolymorph — gate + payload builder (#1
     expect(errorSpy).toHaveBeenCalled();
     expect(runTruePolymorphHandler).not.toHaveBeenCalled();
 
-    // case-insensitive exact match passes the gate
-    expect(await applyTruePolymorph({ name: 'TRUE POLYMORPH' }, {}, makePlayerStats(), campaignName, null)).not.toBeNull();
+    // case-insensitive exact match passes the gate (honest disk-true level 9 —
+    // Class A #1072: the slot guard refuses a level-less row, so the gate
+    // fixture carries the row's real level)
+    expect(await applyTruePolymorph({ name: 'TRUE POLYMORPH', level: 9 }, {}, makePlayerStats(), campaignName, null)).not.toBeNull();
     expect(runTruePolymorphHandler).toHaveBeenCalledTimes(1);
 
     vi.clearAllMocks();
@@ -223,7 +225,7 @@ describe('truePolymorphService.applyTruePolymorph — gate + payload builder (#1
     expect(runTruePolymorphHandler).toHaveBeenCalledWith(sent, playerStats, campaignName, null);
 
     // metaCtx.truePolymorphPath drives automation.mode; 5th arg lands as handler 4th arg
-    await applyTruePolymorph({ name: 'True Polymorph' }, { truePolymorphPath: 'object_into_creature' }, playerStats, campaignName, 'map-1');
+    await applyTruePolymorph({ name: 'True Polymorph', level: 9 }, { truePolymorphPath: 'object_into_creature' }, playerStats, campaignName, 'map-1');
     const sent2 = vi.mocked(runTruePolymorphHandler).mock.calls[1][0];
     expect(sent2.automation.mode).toBe('object_into_creature');
     expect(runTruePolymorphHandler).toHaveBeenCalledWith(sent2, playerStats, campaignName, 'map-1');
@@ -248,19 +250,25 @@ describe('truePolymorphService.applyTruePolymorph — gate + payload builder (#1
     expect(runTruePolymorphHandler).toHaveBeenCalledTimes(cases.length);
   });
 
-  it('slotLevel: metaCtx.slotLevel wins, then spell.level, then the 9 default', async () => {
+  it('slotLevel: metaCtx.slotLevel wins, then spell.level — refuses when neither carries one (Class A #1072)', async () => {
     runTruePolymorphHandler.mockResolvedValue({ type: 'popup', payload: {} });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     await applyTruePolymorph(SPELL, { slotLevel: 7 }, makePlayerStats(), campaignName, null);
     expect(vi.mocked(runTruePolymorphHandler).mock.calls[0][0].spellSlotLevel).toBe(7);
 
-    // spell.level read on its own — 5, not the 9 default (a level-9 spell could not prove it)
+    // spell.level read on its own — 5, not a default (a level-9 spell could not prove it)
     await applyTruePolymorph({ name: 'True Polymorph', level: 5 }, {}, makePlayerStats(), campaignName, null);
     expect(vi.mocked(runTruePolymorphHandler).mock.calls[1][0].spellSlotLevel).toBe(5);
 
-    // neither present → 9
-    await applyTruePolymorph({ name: 'True Polymorph' }, {}, makePlayerStats(), campaignName, null);
-    expect(vi.mocked(runTruePolymorphHandler).mock.calls[2][0].spellSlotLevel).toBe(9);
+    // neither present → refuses LOUD; the handler is never dispatched (the
+    // retired `|| 9` fabrication is gone — no default, no dispatch, zero writes)
+    await expect(applyTruePolymorph({ name: 'True Polymorph' }, {}, makePlayerStats(), campaignName, null))
+      .rejects.toThrow('slot level is required for true polymorph');
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0][0]).toContain('truePolymorphService');
+    expect(runTruePolymorphHandler).toHaveBeenCalledTimes(2);
+    errorSpy.mockRestore();
   });
 
   it('returns null when the handler throws, logging the composed prefix with the error', async () => {

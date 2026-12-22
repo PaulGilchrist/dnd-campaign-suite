@@ -6,6 +6,7 @@ import { buildResultMessage } from '../../../automation/common/buildResultMessag
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import utils from '../../../../services/ui/utils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
@@ -49,11 +50,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-export async function applyOpenHandTechnique({ action, playerStats, campaignName, targetName, selectedOptionName, saveDc }) {
+export async function applyOpenHandTechnique({ action, playerStats, campaignName, targetName, selectedOptionName, saveDc, characters }) {
     const auto = action.automation || {};
     const options = auto.options || action.options || [];
     const chosenOption = options.find(o => o.name === selectedOptionName);
     if (!chosenOption) return null;
+
+    // fixpass#1073 — hoisted (#1064's hoist precedent): the option's save type
+    // feeds BOTH the #34(i) immunity gate's save_result row and the save path.
+    const optionSaveType = chosenOption.saveType || 'STR';
 
     setRuntimeValue(playerStats.name, 'pendingRiderChoice', null, campaignName);
 
@@ -65,6 +70,43 @@ export async function applyOpenHandTechnique({ action, playerStats, campaignName
                 name: action.name,
                 automationType: auto.type,
                 description: `${chosenOption.name} — <i>No target selected — effect noted for manual application.</i>`,
+                automation: auto,
+            },
+        };
+    }
+
+    // Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34) — the 2024 GENERAL
+    // condition-immunity rule (2024 PHB p.28): a 2024 creature immune to a
+    // condition AUTOMATICALLY SUCCEEDS on effects imposing it, regardless of
+    // the source lane. Open Hand Technique's Topple option imposes the Prone
+    // condition, so a 2024 target immune to Prone automatically succeeds —
+    // all-or-nothing per #34(iv): no save prompt, zero effect/condition writes.
+    // The #1040/#1064 idiom verbatim (telekineticThrustHandler /
+    // versatileTricksterHandler): the oracle reads the target by name; the
+    // roster rides the threaded `characters` — the modal face threads it via
+    // OpenHandTechniqueModal's prop, the flurry host via its confirm argument
+    // (handle() is dispatcher-threaded but returns ROUTING ONLY, so no
+    // dispatcher ever carried the roster to this commit face). saveDc arrives
+    // precomputed from the caller so the immune save_result row names the DC.
+    if (chosenOption.effect === 'prone' && await isConditionImmune2024({ name: targetName }, characters, 'prone')) {
+        addEntry(campaignName, {
+            type: 'save_result',
+            name: action.name,
+            characterName: playerStats.name,
+            targetName,
+            saveDc,
+            saveType: optionSaveType,
+            success: true,
+            description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the Prone condition).`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[openHandTechniqueHandler:log-error]", e); });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${chosenOption.name} — ${targetName} is immune to the Prone condition and automatically succeeds on the saving throw.`,
                 automation: auto,
             },
         };
@@ -121,7 +163,6 @@ export async function applyOpenHandTechnique({ action, playerStats, campaignName
         };
     }
 
-    const optionSaveType = chosenOption.saveType || 'STR';
     const { promise } = createSaveListener(campaignName, {
         targetName,
         saveType: optionSaveType,

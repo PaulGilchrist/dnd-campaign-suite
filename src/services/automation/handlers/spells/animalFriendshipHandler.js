@@ -135,7 +135,22 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const casterName = playerStats.name;
     const targetNames = auto.targetNames || [];
-    const slotLevel = action.spellSlotLevel || 1;
+    // Class A #1077 (B5-13 no-fallback law — #1072-fu2 handler-side slot family):
+    // the retired `|| 1` tail FABRICATED Animal Friendship's base slot onto a
+    // corrupt cast row (no paid slot) — the fabricated value drove maxTargets
+    // (the target-cap slice) and the save lane. Validate-first (== null — a
+    // legal level 0 flows through), loud console.error naming the defect + the
+    // corrupt row, honest refusal (null — console-only per the B3-1/A5 family
+    // shape), zero writes: the guard sits BEFORE storeSpellLastAttack, so no
+    // tracking write, no save prompt, no condition write, no log row. The
+    // producer (animalFriendshipService, #1063) folds metaCtx.slotLevel/spell.level
+    // into spellSlotLevel and throws when both are missing — this guard is the
+    // handler-side belt for any other dispatch lane.
+    if (action.spellSlotLevel == null) {
+        console.error(`[animalFriendshipHandler] handle: refusing cast — no slot level resolves (action.spellSlotLevel missing); corrupt cast row ${JSON.stringify(action.spell ?? null)} (developer/data issue — console-only per family law). No popup, no write.`);
+        return null;
+    }
+    const slotLevel = action.spellSlotLevel;
     const maxTargets = slotLevel;
 
     storeSpellLastAttack(campaignName, {

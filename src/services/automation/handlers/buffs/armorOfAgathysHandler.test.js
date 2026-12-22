@@ -178,6 +178,32 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
       expect(result.payload.description).toContain('Nothing spent.');
       errSpy.mockRestore();
     });
+
+    // Class A #1078 (the #1062 duration sibling — guardianOfFaithHandler's
+    // inline duration guard twin): the retired `spell.duration || '1 hour'`
+    // tail laundered a fabricated duration into the clock + log copy for
+    // corrupt rows. The 2024 disk row authors '1 hour', so a row without one
+    // refuses LOUD with ZERO state writes.
+    it('Class A #1078: missing duration refuses LOUD with a refusal row and ZERO state writes', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = { name: 'Armor of Agathys', spell: { name: 'Armor of Agathys', range: 'Self', level: 1, damage: DISK_DAMAGE } };
+
+      const result = await handle(action, { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
+
+      expect(errSpy).toHaveBeenCalledWith(
+        '[armorOfAgathysHandler] Spell row carries no duration — no temp HP, no buff, no clock (never fabricate):',
+        action.spell,
+      );
+      expect(tempHpWriteCalls()).toEqual([]);
+      expect(buffWriteCalls()).toEqual([]);
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'armor_of_agathys_refused',
+        reason: 'duration_missing',
+      }));
+      expect(result.payload.description).toBe("Armor of Agathys refused: the spell row's duration could not be resolved. Nothing spent.");
+      errSpy.mockRestore();
+    });
   });
 
   describe('armorOfAgathysOnDamageApplied — applyDamage seam legs', () => {

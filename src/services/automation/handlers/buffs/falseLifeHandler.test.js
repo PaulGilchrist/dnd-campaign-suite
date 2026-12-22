@@ -24,6 +24,13 @@ function makeAction(overrides = {}) {
   return {
     name: 'False Life',
     automation: { tempHpExpression: '2d4+4', ...overrides.automation },
+    // Class A #1077: the default fixture authors False Life's disk-true level 1
+    // (public/data/spells.json + 2024/spells.json index "false-life") — the
+    // handler's slot guard refuses a slotless row (no fabrication tail anymore),
+    // so the neutral fixture must be honest. Slotless refusal is pinned
+    // separately. Tests that pin the spellSlotLevel-vs-spell.level chain
+    // override `spell` wholesale (the spread replaces the whole key).
+    spell: { level: 1 },
     ...overrides,
   };
 }
@@ -42,7 +49,10 @@ describe('falseLifeHandler.handle', () => {
     it.each([undefined, null, {}])(
       'uses default 2d4+4 when automation is %s',
       async (automation) => {
-        await handle({ name: 'False Life', automation }, makePlayerStats(), CAMPAIGN_NAME, null);
+        // Class A #1077: the fixture authors an honest paid slot (the
+        // service lane always stamps spellSlotLevel) — the expression
+        // fallback under test is the automation face, not a fabricated slot.
+        await handle({ name: 'False Life', automation, spellSlotLevel: 1 }, makePlayerStats(), CAMPAIGN_NAME, null);
 
         expect(diceRoller.rollExpression).toHaveBeenCalledWith('2d4+4');
       }
@@ -93,9 +103,42 @@ describe('falseLifeHandler.handle', () => {
     });
 
     it('uses default when spell is null', async () => {
-      await handle(makeAction({ spell: null }), makePlayerStats(), CAMPAIGN_NAME, null);
+      // Class A #1077: the honest paid slot rides alongside the null spell —
+      // the slot guard needs a slot source; the expression fallback under
+      // test is the automation face.
+      await handle(makeAction({ spell: null, spellSlotLevel: 1 }), makePlayerStats(), CAMPAIGN_NAME, null);
 
       expect(diceRoller.rollExpression).toHaveBeenCalledWith('2d4+4');
+    });
+  });
+
+  // No-fallback law (charter Class A — fixpass#1077, #1072-fu2 handler-side
+  // slot family): the retired `|| 1` tail FABRICATED False Life's base slot
+  // onto a corrupt cast row (no paid slot, no disk level) — the fabricated
+  // value selected the heal_at_slot_level expression that drove the temp-HP
+  // roll. handle() now validates FIRST: loud console.error + null refusal
+  // (console-only per the B3-1/A5 family shape), ZERO writes, no popup.
+  describe('Class A #1077 slot guard', () => {
+    it('refuses a slotless row: null, loud, no roll, no temp HP, no log', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(
+          { name: 'False Life', automation: { tempHpExpression: '2d4+4' }, spell: {} },
+          makePlayerStats(),
+          CAMPAIGN_NAME,
+          null,
+        );
+
+        expect(result).toBeNull();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy.mock.calls[0][0]).toContain('falseLifeHandler');
+        expect(errSpy.mock.calls[0][0]).toContain('no slot level resolves');
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(tempHpService.setTempHp).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 

@@ -95,11 +95,16 @@ describe('CharActionModals — modal close handlers', () => {
     const dispatchSentinel = Promise.resolve();
     const handleConfirm = vi.fn(() => dispatchSentinel);
     const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+    // fixpass#1073 — ruling #34(i): the host threads its `characters` roster
+    // through the confirm argument (the useModalHandlers hook has no characters
+    // prop) so the handler's Topple→Prone immunity gate can consult the oracle.
+    const roster = [{ name: 'Goblin', rules: '2024', immunities: ['Prone'] }];
     render(
       <CharActionModals
         {...createBaseProps({
           handleOpenHandFromFlurrySkip: handleSkip,
           handleOpenHandFromFlurryConfirm: handleConfirm,
+          characters: roster,
         })}
         modalState={{
           openHandFromFlurry: {
@@ -119,9 +124,10 @@ describe('CharActionModals — modal close handlers', () => {
     expect(screen.getByTestId('open-hand-target')).toHaveTextContent('Goblin');
     expect(screen.getByTestId('open-hand-save-dc')).toHaveTextContent('15');
 
-    // Confirm passes the chosen technique option through to the handler.
+    // Confirm passes the chosen technique option AND the characters roster
+    // through to the handler (fixpass#1073 — the #34(i) gate's roster leg).
     fireEvent.click(screen.getByTestId('open-hand-confirm'));
-    expect(handleConfirm).toHaveBeenCalledWith({ optionName: 'grappled' });
+    expect(handleConfirm).toHaveBeenCalledWith({ optionName: 'grappled', characters: roster });
     // The wrapper RETURNS the dispatch promise (fixpass#510): the modal's
     // onConfirm leg awaits it and its catch consumes the host REJECT — a
     // discarded promise re-wedges the committed face on the error path.

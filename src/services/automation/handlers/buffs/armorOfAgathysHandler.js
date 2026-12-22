@@ -60,6 +60,17 @@ function resolveAgathysAmount(spell) {
     return Number.isFinite(amount) && amount > 0 ? amount : null;
 }
 
+// Class A #1078 (the #1062 duration sibling — the resolveGuardianDurationText
+// twin, same lane shape): the validated duration face (null = corrupt/missing
+// — the caller refuses loudly, never fabricates). The disk row (2024-only per
+// the DISK AUTHORITY quote above) authors duration '1 hour', so a row without
+// one is corrupt: the retired `spell.duration || '1 hour'` tail silently
+// fabricated the duration into the {600,'rest'} ladder clock + log copy.
+function resolveAgathysDurationText(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
 function dropQueuedBuffExpiry(casterName, buffName, campaignName) {
     const expirations = getRuntimeValue(casterName, KEY, campaignName);
     if (!Array.isArray(expirations) || !expirations.length) return;
@@ -94,7 +105,34 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const durationText = spell.duration || '1 hour';
+    // Class A #1078 (the #1062 duration sibling — guardianOfFaithHandler's
+    // inline duration guard, same lane): the `spell.duration || '1 hour'`
+    // fabrication is DELETED. The disk row (2024-only) authors '1 hour', so
+    // the face only ever fired on a corrupt/missing spell row — laundering a
+    // fabricated duration into the {600,'rest'} ladder clock + log copy.
+    // Validate-first with the identical sibling shape (the ladder guard
+    // directly above — same cast lane, same data-hole class): loud
+    // console.error + refusal row + popup, ZERO state writes — no temp HP,
+    // no buff row, no clock.
+    const durationText = resolveAgathysDurationText(spell);
+    if (!durationText) {
+        console.error('[armorOfAgathysHandler] Spell row carries no duration — no temp HP, no buff, no clock (never fabricate):', spell);
+        await logFeatureRefusal(campaignName, {
+            featureName: AGATHYS_BUFF_NAME,
+            characterName: playerStats.name,
+            reason: 'duration_missing',
+            why: "the spell row's duration could not be resolved",
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${AGATHYS_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            },
+        };
+    }
+
     const clock = clauseDurationClock(durationText);
     if (!clock) {
         console.error(`[armorOfAgathysHandler] Unparseable authored duration "${durationText}" — no ladder clock armed (rest sweeps/early temp-HP ender remain; MA-1215: never fabricate).`);

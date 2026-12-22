@@ -16,6 +16,22 @@ import { rollD20 } from '../../../dice/diceRoller.js';
 const TRUE_POLYMORPH_EFFECT = 'true_polymorph';
 const OBJECT_TRANSFORM_EFFECT = 'object_transform';
 
+// Charter Class A (B5-13 no-fallback law — #1072 handler-side slot family):
+// the retired `|| 9` tail FABRICATED True Polymorph's base slot onto a
+// corrupt cast row (no paid slot, no disk level) and forwarded it as the
+// handler's spellSlotLevel. Validate-first (== null — a legal level 0 flows
+// through), loud refusal naming the defect + the corrupt row, zero dispatch.
+// Extracted to a module-level helper per the #1063 resolveSlotLevelOrRefuse
+// precedent (the inline guard pushed applyTruePolymorph over the complexity
+// cap; log/throw strings stay byte-identical).
+function resolveTruePolymorphSlotLevelOrRefuse(metaCtx, spell) {
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[truePolymorphService] applyTruePolymorph: slot level is missing (metaCtx.slotLevel and spell.level) — corrupt spell row:', spell);
+        throw new Error('slot level is required for true polymorph');
+    }
+    return metaCtx?.slotLevel || spell.level;
+}
+
 export async function applyTruePolymorph(spell, metaCtx, playerStats, campaignName, mapName) {
     if (!spell) {
         console.error('[truePolymorphService] applyTruePolymorph called without a spell (confirm wiring broken?)');
@@ -25,7 +41,7 @@ export async function applyTruePolymorph(spell, metaCtx, playerStats, campaignNa
     if (spellName !== 'true polymorph') return null;
 
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 9;
+    const slotLevel = resolveTruePolymorphSlotLevelOrRefuse(metaCtx, spell);
 
     const action = {
         name: spell.name,

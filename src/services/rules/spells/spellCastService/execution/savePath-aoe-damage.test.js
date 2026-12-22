@@ -434,11 +434,33 @@ describe('savePath.js — damageful AoE save path → saveAttackAoe payload + ov
   /* ---------------------------------------------------------------- */
 
   it('rejects with a raw TypeError when spell.dc is absent — console untouched, no fallback rescue', async () => {
+    // #1080 Class A: the fixture carries the spell's level so the new
+    // handleSavePath slot-level entry guard passes — THIS pin owns the dc-deref
+    // crash face (M12), which the slot-level guard does not cover.
     await expect(handleSavePath(makeSavePathArgs({
       fullSpell: { ...DISK_FIREBALL_5E, dc: null },
-      spell: {},
+      spell: { level: 3 },
     }))).rejects.toBeInstanceOf(TypeError);
     expect(consoleSpy).not.toHaveBeenCalled(); // crash is loud at the caller, silent in the span
+  });
+
+  // #1080 Class A (B5-13 no-fallback law — slot-level family): the retired
+  // two-face chains (handleAoE slotLevel / buildSingleTargetSaveContext
+  // overchannelSpellLevel) fabricated `undefined` onto a corrupt row; the
+  // handleSavePath entry guard now refuses a level-less spell row LOUDLY
+  // (null — the #1494 seam shape) before any trigger/popup build. The old
+  // `spell: {}` face crashed raw at the dc deref instead; the T8 pin above
+  // keeps that crash face honest for a level-carrying row.
+  it('#1080 slot-level guard: a level-less spell row refuses loudly (null) with zero trigger/popup writes', async () => {
+    const result = await handleSavePath(makeSavePathArgs({
+      fullSpell: { ...DISK_FIREBALL_5E, dc: null },
+      spell: {},
+    }));
+    expect(result).toBeNull();
+    expect(consoleSpy).toHaveBeenCalledTimes(1);
+    expect(String(consoleSpy.mock.calls[0][0])).toContain('slot level is missing');
+    expect(triggerSculptSpells).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   /* ---------------------------------------------------------------- */

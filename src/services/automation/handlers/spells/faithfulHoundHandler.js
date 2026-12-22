@@ -98,6 +98,17 @@ function isValidHoundForce(force) {
         && Number.isFinite(force.biteRangeFt) && force.biteRangeFt > 0;
 }
 
+// Finite-number face read (fixpass#1081 — the #1076 parseFiniteFace twin):
+// finite faces (numeric strings included) pass; null/''/non-numeric =
+// UNRESOLVED → null. Callers refuse loudly on null, never fabricate (the
+// #1074 validate-first family; CharActionModals parseHp / ShortRestModal
+// isCorruptStoredHp idiom).
+function parseFiniteFace(value) {
+    if (value == null || value === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+}
+
 function dropQueuedHoundExpiry(casterName, campaignName) {
     const expirations = getRuntimeValue(casterName, KEY, campaignName);
     if (!Array.isArray(expirations) || !expirations.length) return;
@@ -311,8 +322,32 @@ async function resolveHoundBiteTarget(cs, casterName, force, campaignName) {
         return { refusal: `${casterName} has no target armed for the hound's bite — arm a hostile creature on the initiative card first.` };
     }
     const targetCreature = (cs?.creatures || []).find(c => c.name === targetName);
-    if (targetCreature && (targetCreature.currentHp ?? 1) <= 0) {
-        return { refusal: `${targetName} is dead — choose a living creature within 5 feet of the hound.` };
+    if (targetCreature) {
+        // No-fallback law (charter Class C — fixpass#1081, the #1076 guardian
+        // HP-gate family extension — the NaN-GATE W2(c) sibling, HP truth §2:
+        // PC = runtime currentHitPoints, monster = combat-summary currentHp):
+        // the retired `?? 1` tail fabricated an ALIVE verdict for an
+        // unresolved HP face — a missing/corrupt target HP key launders
+        // "1 HP" through the alive gate and the bite proceeds on the
+        // fabrication (latch write + bite log + attack). Validate-first
+        // with the in-repo HP idiom (CharActionModals parseHp /
+        // ShortRestModal isCorruptStoredHp — finite faces, numeric strings
+        // included): unresolved ⇒ loud console.error + the bite lane's
+        // refusal channel (the caller's houndRefusal — #1057's pinned
+        // bite-lane idiom), ZERO state writes — no latch, no bite log, no
+        // attack. An EXPLICIT 0 is honest — the dead-target refusal below
+        // handles it (no fabrication involved).
+        const rawHp = targetCreature.type === 'player'
+            ? getRuntimeValue(targetName, 'currentHitPoints', campaignName)
+            : targetCreature.currentHp;
+        const targetHp = parseFiniteFace(rawHp);
+        if (targetHp == null) {
+            console.error('[faithfulHoundHandler] Refusing bite — target HP face unresolved (HP truth §2: PC = runtime currentHitPoints, monster = combat-summary currentHp; never fabricate an alive verdict):', targetName, targetCreature);
+            return { refusal: `${targetName}'s hit points could not be resolved — the bite is refused rather than fabricate whether the target lives (GM repair the target's HP, then press again).` };
+        }
+        if (!(targetHp > 0)) {
+            return { refusal: `${targetName} is dead — choose a living creature within 5 feet of the hound.` };
+        }
     }
     if (!await isWithinRange(targetName, force.markerName || HOUND_BUFF_NAME, rangeFt)) {
         return { refusal: `${targetName} is not within ${rangeFt} feet of the Faithful Hound.` };

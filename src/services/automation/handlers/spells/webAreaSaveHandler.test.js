@@ -111,6 +111,10 @@ function makeAction(metaCtx = { targets: ['Goblin'] }) {
   return {
     name: 'Web',
     automation: { type: 'web_area_save', saveType: 'DEX', saveDc: 15 },
+    // Class A #1082: the chooser lane threads the sheet row (action.spell) —
+    // the duration rides the spell leg exactly as production does (the disk
+    // Web rows author 'Concentration, up to 1 hour'). Mirrors .zone sibling.
+    spell: { name: 'Web', level: 2, duration: 'Concentration, up to 1 hour' },
     metaCtx,
   };
 }
@@ -156,6 +160,25 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
     logService.addEntry.mockResolvedValue({});
     damageRollback.addTargetResult.mockResolvedValue({});
     stubSaveListener();
+  });
+
+  it('Class A #1082: refuses with zero writes when the spell row carries no duration (the retired literal is DELETED)', async () => {
+    // An action with NEITHER an automation duration NOR a spell leg — a corrupt
+    // face. The validate-first guard refuses FIRST (before combat context, zone
+    // tracking, clock, and saves): loud console.error + logFeatureRefusal
+    // (reason duration_missing) + refusal popup; zero writes. The disk Web rows
+    // author the duration, so this only ever fires on a corrupt row.
+    const corrupt = { name: 'Web', metaCtx: { targets: ['Goblin'] } };
+
+    const result = await handle(corrupt, makePlayerStats(), campaignName, null);
+
+    expect(result.type).toBe('popup');
+    expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.name).toBe('Web');
+    expect(result.payload.description).toContain('refused');
+    expect(damageUtils.getCombatContext.mock.calls).toEqual([]); // refuses before any work
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'duration_missing' }));
   });
 
   it('returns popup and touches nothing when no creatures in combat', async () => {

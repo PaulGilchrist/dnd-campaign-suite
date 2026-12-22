@@ -221,6 +221,31 @@ export function buildSpiritualWeaponForceAttack(playerStats, force) {
     };
 }
 
+// Finite-number face read (fixpass#1081 — the #1076 parseFiniteFace twin):
+// finite faces (numeric strings included) pass; null/''/non-numeric =
+// UNRESOLVED → null. Callers refuse loudly on null, never fabricate (the
+// #1074 validate-first family; CharActionModals parseHp / ShortRestModal
+// isCorruptStoredHp idiom).
+function parseFiniteFace(value) {
+    if (value == null || value === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+}
+
+// The target's HP face per HP truth §2 (PC = runtime currentHitPoints,
+// monster = combat-summary currentHp), validated (fixpass#1081 — the #1076
+// guardian HP-gate family extension). null = UNRESOLVED (corrupt/missing
+// face — the caller refuses LOUDLY, never fabricates an alive verdict);
+// an EXPLICIT 0 is honest (the caller's dead-target refusal handles it).
+// §45-hoisted out of resolveSpiritualWeaponMoveAndAttack to keep it inside
+// the eslint complexity budget (the resolveSpiritualWeaponDuration precedent).
+function resolveTargetHpFace(targetCreature, targetName, campaignName) {
+    const rawHp = targetCreature.type === 'player'
+        ? getRuntimeValue(targetName, 'currentHitPoints', campaignName)
+        : targetCreature.currentHp;
+    return parseFiniteFace(rawHp);
+}
+
 async function resolveWeaponTarget(cs, casterName, campaignName) {
     const casterCreature = cs?.creatures?.find(c => c.name === casterName);
     if (casterCreature?.targetName) return casterCreature.targetName;
@@ -263,8 +288,28 @@ export async function resolveSpiritualWeaponMoveAndAttack(playerStats, campaignN
     }
 
     const targetCreature = cs?.creatures?.find(c => c.name === targetName);
-    if (targetCreature && (targetCreature.currentHp ?? 1) <= 0) {
-        return refusal(casterName, campaignName, `${targetName} is dead — choose a living target within 5 feet of the force.`);
+    if (targetCreature) {
+        // No-fallback law (charter Class C — fixpass#1081, the #1076 guardian
+        // HP-gate family extension — the NaN-GATE W2(c) sibling, HP truth §2:
+        // PC = runtime currentHitPoints, monster = combat-summary currentHp):
+        // the retired `?? 1` tail fabricated an ALIVE verdict for an
+        // unresolved HP face — a missing/corrupt target HP key launders
+        // "1 HP" through the alive gate and the repeat attack proceeds on
+        // the fabrication (latch write + move log + attack). Validate-first
+        // with the in-repo HP idiom (CharActionModals parseHp /
+        // ShortRestModal isCorruptStoredHp — finite faces, numeric strings
+        // included): unresolved ⇒ loud console.error + the lane's pinned
+        // refusal channel, ZERO state writes — no latch, no move log, no
+        // attack. An EXPLICIT 0 is honest — the dead-target refusal below
+        // handles it (no fabrication involved).
+        const targetHp = resolveTargetHpFace(targetCreature, targetName, campaignName);
+        if (targetHp == null) {
+            console.error('[spiritualWeaponService] Refusing Move & Attack — target HP face unresolved (HP truth §2: PC = runtime currentHitPoints, monster = combat-summary currentHp; never fabricate an alive verdict):', targetName, targetCreature);
+            return refusal(casterName, campaignName, `${targetName}'s hit points could not be resolved — the repeat attack is refused rather than fabricate whether the target lives (GM repair the target's HP, then press again).`);
+        }
+        if (!(targetHp > 0)) {
+            return refusal(casterName, campaignName, `${targetName} is dead — choose a living target within 5 feet of the force.`);
+        }
     }
 
     const nearForce = await checkNearForce(targetName, force);

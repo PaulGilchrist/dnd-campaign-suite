@@ -48,9 +48,22 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 }
 
 function resolveInitialHealExpression(spell) {
-    const slotLevel = spell.level || 7;
     const healAtSlotLevel = spell.heal_at_slot_level;
     if (!healAtSlotLevel) return '4d8 + 15';
+    // Charter Class A (B5-13 no-fallback law — #1072 handler-side slot family):
+    // the slot rung is a ladder KEY — the retired `|| 7` tail FABRICATED
+    // Regenerate's base rung onto a corrupt row (ladder authored, level
+    // missing). Validate-first (== null — a legal level 0 flows through), loud
+    // console.error naming the defect + the corrupt row, honest refusal (null —
+    // console-only per the B3-1 family shape); the caller refuses the cast with
+    // zero writes. The no-ladder book constant above consumes no slot and stays
+    // untouched; the highest-key gap fallback reads an AUTHORED rung (A5
+    // precedent) and is likewise untouched.
+    if (spell.level == null) {
+        console.error(`[regenerate] resolveInitialHealExpression: spell.level is missing while the row authors a heal ladder — refusing to fabricate a slot rung; corrupt spell row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No heal, no stamp, no log row.`);
+        return null;
+    }
+    const slotLevel = spell.level;
     const expression = healAtSlotLevel[slotLevel] || healAtSlotLevel[Object.keys(healAtSlotLevel).map(Number).sort((a, b) => a - b).pop()];
     return expression || '4d8 + 15';
 }
@@ -127,6 +140,12 @@ export async function applyRegenerateEffect(action, playerStats, campaignName, m
 
     // Calculate initial heal: 4d8 + 15
     const initialHealExpression = resolveInitialHealExpression(spell);
+    // Class A (#1072): the resolver refused a slotless corrupt row (loud
+    // console.error inside) — refuse the cast here with ZERO writes: no heal,
+    // no regenerateActive, no effect stamp, no log row.
+    if (initialHealExpression == null) {
+        return null;
+    }
 
     const { total: healAmount, rolls: initialRolls } = rollInitialHeal(initialHealExpression, playerStats);
 

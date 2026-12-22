@@ -143,7 +143,14 @@ describe('powerWordFortifyHandler', () => {
       expect(result.payload.totalTempHp).toBe(80);
     });
 
-    it('substitutes spellSlotLevel with playerStats.level when no paid slot info', async () => {
+    // Class A #1076-fu4 (B5-13 no-fallback law): the retired
+    // `... || playerStats.level || 7` tail FABRICATED Power Word Fortify's
+    // spell slot onto a corrupt cast row — the character level and the hardcoded
+    // 7 stood in for the spell slot level. These two pins documented those
+    // fabrications; they are flipped to the refusal behavior (strongest form).
+    // A row with no slot source refuses LOUD before the pool roll, ZERO writes.
+    it('Class A #1076-fu4: refuses a cast row with no slot level (never fabricated playerStats.level)', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
       const result = await handle(
         makeAction({ tempHpExpression: 'spellSlotLevel * 10' }),
         makePlayerStats({ level: 7 }),
@@ -151,10 +158,14 @@ describe('powerWordFortifyHandler', () => {
         null,
       );
 
-      expect(result.payload.totalTempHp).toBe(70);
+      expect(result.type).toBe('popup');
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(consoleSpy).toHaveBeenCalledTimes(1);
+      consoleSpy.mockRestore();
     });
 
-    it('substitutes spellSlotLevel with default level 7 when no slot info at all', async () => {
+    it('Class A #1076-fu4: refuses a cast row with no slot level and no character level (never fabricated the default 7)', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
       const result = await handle(
         makeAction({ tempHpExpression: 'spellSlotLevel * 10' }),
         makePlayerStats({ level: undefined }),
@@ -162,7 +173,10 @@ describe('powerWordFortifyHandler', () => {
         null,
       );
 
-      expect(result.payload.totalTempHp).toBe(70);
+      expect(result.type).toBe('popup');
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(consoleSpy).toHaveBeenCalledTimes(1);
+      consoleSpy.mockRestore();
     });
 
     it('computes the canonical 2024 pool: 120 at lv7, 125 at lv8, 130 at lv9', async () => {

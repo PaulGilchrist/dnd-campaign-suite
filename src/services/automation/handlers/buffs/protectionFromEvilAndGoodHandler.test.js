@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-22
 // Handler lane for Protection from Evil and Good (SP-094): deterministic contract
 // tests over mocked collaborators. Pins the popup payload, the single merged
 // store writes (activeBuffs + warded types), targetEffects stale-row replacement
@@ -6,7 +6,11 @@
 // payload (finite 100 rounds + until:'combat'), the pendingExpirations ward-clock
 // retirement on toggle-off, skipSync on deactivation writes, and the read-only
 // helpers — this is the only lane that runs them for real (every consumer lane
-// mocks this handler).
+// mocks this handler). Class A #1078 (the #1062 duration sibling): the retired
+// `spell.duration || 'Concentration, up to 10 minutes'` fabrication is DELETED —
+// both faces refuse LOUD with zero writes when the spell row carries no duration
+// (the disk rows author it on BOTH rulesets); makeAction() now carries the honest
+// disk row and dedicated refusal pins cover the corrupt face.
 // The buff-entry shape itself is owned by buffToggle.test.js; consumer seams
 // (contextBuilder-sync.pfeg, automationImmunities, badges, registry) mock this
 // handler and live in their own lanes.
@@ -91,6 +95,10 @@ function makePlayerStats(overrides = {}) {
 function makeAction(automation = {}) {
   return {
     name: SPELL_NAME,
+    // Class A #1078: the honest disk row — BOTH rulesets author the duration
+    // (the retired `|| 'Concentration, up to 10 minutes'` tail fabricated it
+    // for rows without one; the corrupt face now refuses — see the refusal pins).
+    spell: { duration: DEFAULT_DURATION },
     automation: { type: 'protection_from_evil_and_good', ...automation },
   };
 }
@@ -170,6 +178,38 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(result.payload.range).toBe('30ft');
       expect(result.payload.rangeFt).toBe(30);
       expect(result.payload.duration).toBe('Up to 1 hour');
+    });
+
+    // Class A #1078 (the #1062 duration sibling): the retired
+    // `|| 'Concentration, up to 10 minutes'` tail is DELETED — a
+    // missing/blank duration refuses LOUD with the refusal popup + refusal
+    // row; the picker never carries a fabricated duration.
+    it.each([
+      { label: 'spell object is absent', action: { name: SPELL_NAME, automation: { type: 'protection_from_evil_and_good' } } },
+      { label: 'spell object is empty', action: { name: SPELL_NAME, spell: {}, automation: { type: 'protection_from_evil_and_good' } } },
+      { label: 'duration is blank', action: { name: SPELL_NAME, spell: { duration: '   ' }, automation: { type: 'protection_from_evil_and_good' } } },
+    ])('refuses with zero writes when the $label', async ({ action }) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: SPELL_NAME,
+          description: `${SPELL_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        '[protectionFromEvilAndGoodHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        action.spell,
+      );
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'protection_from_evil_and_good_refused',
+        reason: 'duration_missing',
+      }));
+      errSpy.mockRestore();
     });
 
     it('includes only the caster when there is no combat summary', async () => {
@@ -467,6 +507,37 @@ describe('protectionFromEvilAndGoodHandler', () => {
         }),
         CAMPAIGN_NAME
       );
+    });
+
+    // Class A #1078 (the #1062 duration sibling): the apply face refuses LOUD
+    // with ZERO writes on a duration-less row — the fabricated duration never
+    // launders into the activation buff row / ward clock.
+    it('refuses with zero writes when the spell row carries no duration', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await applyProtectionFromEvilAndGood(
+        { name: SPELL_NAME, automation: { type: 'protection_from_evil_and_good' } },
+        makePlayerStats(),
+        CAMPAIGN_NAME,
+        null,
+        TARGET_NAME
+      );
+
+      expect(result.payload.description).toBe(`${SPELL_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[protectionFromEvilAndGoodHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        undefined,
+      );
+      expect(runtimeState.setRuntimeObject).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // The ONLY log row is the refusal row (no ability_use cast row).
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'protection_from_evil_and_good_refused',
+        reason: 'duration_missing',
+      }));
+      errSpy.mockRestore();
     });
 
     it('returns null without any writes when target is missing', async () => {

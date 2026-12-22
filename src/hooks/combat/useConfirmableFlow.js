@@ -26,9 +26,14 @@ function stampPaidSlotLevel(pending) {
 }
 
 // CLA-086: the slot level the confirm lane actually pays — the stamped upcast
-// level when present, else the base makePending spellLevel.
+// level when present, else the base makePending spellLevel. The retired
+// `|| 0` tail (#1080 Class A) fabricated a level-0 row off a pending with NO
+// slot-level face; the createConfirmHandler entry guard refuses that corrupt
+// shape before either consumer (fireConfirmLaneRider / stampCastRow) runs, and
+// a legal level 0 (a cantrip's makePending spellLevel) flows through the chain
+// unchanged — the tail is deleted, the two-face chain is the resolution.
 function paidSpellLevel(pending) {
-  return pending.metaCtx?.slotLevel || pending.spellLevel || 0;
+  return pending.metaCtx?.slotLevel || pending.spellLevel;
 }
 
 export function rollbackSpellSlot(playerName, spellName, spellLevel, playerStats, campaignName) {
@@ -136,6 +141,36 @@ async function runBeforeCastLog(options, pending, result) {
   if (options.beforeCastLog) await options.beforeCastLog(pending, result);
 }
 
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family) + complexity
+// extraction (#1002/#1063 precedent): the confirm-lane validate-first guard
+// moved to module level so createConfirmHandler's branch budget stays under the
+// cap; the log string is byte-identical. paidSpellLevel's retired `|| 0` tail
+// launders a pending with NO slot-level face (pending.metaCtx.slotLevel and
+// pending.spellLevel both nullish) into a fabricated level-0 cast row + rider
+// metaCtx. (== null — a legal level 0, i.e. a cantrip pending, flows through.)
+// Every armed pending carries a numeric spellLevel (makePending is guarded at
+// its arm seam — spellGateHelpers.js), so this is the confirm-lane belt for any
+// future arm path. Refusal (true — the handler returns BEFORE
+// stampPaidSlotLevel/prepareSpellCast: the picker stays open, zero writes, zero
+// payment).
+function refuseCorruptConfirmPending(pending, type) {
+  if (pending.metaCtx?.slotLevel == null && pending.spellLevel == null) {
+    console.error(`[useConfirmableFlow] createConfirmHandler: refusing the confirm commit for "${type}" — slot level is missing (pending.metaCtx.slotLevel and pending.spellLevel); corrupt pending "${pending.spellName}". No payment, no cast row, no write.`);
+    return true;
+  }
+  return false;
+}
+
+// Complexity extraction (#1002/#1063 precedent): the deferred-stamp finally leg
+// moved verbatim to module level (createConfirmHandler's branch budget stays
+// under the cap); byte-identical behavior.
+function settleDeferredCastStamp(stampMode, pending, stampCastRow) {
+  // Deferred lanes stamp the cast row only once applyFn has answered;
+  // a refused+refunded cast (pending.castRefused) logs nothing. A throw
+  // still stamps (the slot WAS paid) — the pre-deferral behaviour.
+  if (stampMode === 'deferred' && !pending.castRefused) stampCastRow();
+}
+
 export function useConfirmableFlow(playerStats, campaignName) {
   // #564 root-cause surgery (Wave 4 ruling (b)): every writer advances the ref
   // SYNCHRONOUSLY at call time; state stays purely the re-render trigger. The
@@ -195,6 +230,8 @@ export function useConfirmableFlow(playerStats, campaignName) {
     return async (result) => {
       const pending = pendingOpsRef.current[type];
       if (!pending) return;
+
+      if (refuseCorruptConfirmPending(pending, type)) return;
 
       // CLA-086: canonical stamp — the level paid by prepareSpellCast below,
       // carried on pending.metaCtx so applyFn's heal metaCtx resolves at it.
@@ -262,10 +299,7 @@ export function useConfirmableFlow(playerStats, campaignName) {
       try {
         await applyFn?.(pending, result);
       } finally {
-        // Deferred lanes stamp the cast row only once applyFn has answered;
-        // a refused+refunded cast (pending.castRefused) logs nothing. A throw
-        // still stamps (the slot WAS paid) — the pre-deferral behaviour.
-        if (stampMode === 'deferred' && !pending.castRefused) stampCastRow();
+        settleDeferredCastStamp(stampMode, pending, stampCastRow);
       }
 
       await fireConfirmLaneRider(pending, playerStats, campaignName);

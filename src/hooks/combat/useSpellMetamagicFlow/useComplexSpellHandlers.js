@@ -185,11 +185,22 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
     }
     const targetName = Array.isArray(result) ? result[0] : result
     const path = pending.path || 'creature_to_creature'
+    // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+    // retired `|| 9` tail fabricated True Polymorph's base level onto a corrupt
+    // pending and shipped it to applyTruePolymorph's slot ladder. Validate-first
+    // (== null — a legal level 0 flows through), loud console.error naming the
+    // defect + the corrupt pending, honest refusal (return — BEFORE
+    // applyTruePolymorph: no apply, no popup, no write; the confirm-lane belt
+    // shape of useConfirmableFlow's entry guard).
+    if (pending.spellLevel == null && pending.spell.level == null) {
+      console.error('[useComplexSpellHandlers] handleTruePolymorphTargetConfirm: refusing True Polymorph — slot level is missing (pending.spellLevel and pending.spell.level); corrupt pending "' + pending.spellName + '". No apply, no write.')
+      return
+    }
     const popup = await applyTruePolymorph(pending.spell, {
       truePolymorphTarget: targetName || null,
       truePolymorphPath: path,
       characters: pending.characters || [],
-      slotLevel: pending.spellLevel || pending.spell.level || 9,
+      slotLevel: pending.spellLevel || pending.spell.level,
     }, playerStats, campaignName, null)
     stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
     if (popup?.payload && setPopupHtml) {

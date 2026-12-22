@@ -4,15 +4,53 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const HASTE_BUFF_NAME = 'Haste';
 
-function getHasteDuration(spell) {
-    return spell.duration || 'Concentration, up to 1 minute';
+// Class A #1078 (the #1062 duration sibling — aidHandler resolveAidDuration /
+// guardianOfFaithHandler resolveGuardianDurationText idiom, VERBATIM shape):
+// the validated duration face (null = corrupt/missing — the caller refuses
+// loudly, never fabricates). The disk rows (BOTH rulesets) author duration
+// ('Up to 1 minute' 5e / 'Concentration, up to 1 minute' 2024), so a row
+// without one is corrupt: the retired `spell.duration || 'Concentration, up
+// to 1 minute'` tail silently fabricated the duration into the picker popup,
+// the buff row and the {10,'combat'} backstop clock.
+function resolveHasteDuration(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal shared by handle() and applyHaste()
+// (validate-first guard + loud console.error + logFeatureRefusal + popup, ZERO
+// writes) — the #1062 idiom (refuseMissingAidDuration twin). Returns the
+// refusal popup for the caller.
+function refuseMissingHasteDuration(action, playerStats, campaignName) {
+    console.error('[hasteHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: HASTE_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${HASTE_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
 }
 
 export async function handle(action, playerStats, campaignName, _mapName, _characters) {
     const spell = action.spell || {};
+
+    // Class A #1078: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup or (via apply) the buff row / backstop clock.
+    const duration = resolveHasteDuration(spell);
+    if (!duration) return refuseMissingHasteDuration(action, playerStats, campaignName);
 
     const rangeFt = rangeToFeet(spell.range || '30 feet');
 
@@ -32,7 +70,7 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
             creatureTargets,
             range: spell.range || '30 feet',
             rangeFt,
-            duration: getHasteDuration(spell),
+            duration,
             attackerPos,
         },
     };
@@ -44,7 +82,11 @@ export async function applyHaste(action, playerStats, campaignName, _mapName, ta
     }
 
     const spell = action.spell || {};
-    const duration = getHasteDuration(spell);
+    // Class A #1078: validate-first — the fabricated duration never launders
+    // into the buff row / backstop clock (the #1062 idiom; zero writes on
+    // refusal).
+    const duration = resolveHasteDuration(spell);
+    if (!duration) return refuseMissingHasteDuration(action, playerStats, campaignName);
 
     const appliedTargets = [];
     const alreadyTargets = [];

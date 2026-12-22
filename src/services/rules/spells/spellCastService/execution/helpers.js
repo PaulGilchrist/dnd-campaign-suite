@@ -101,6 +101,17 @@ async function triggerArcaneWard(spell, metaCtx, playerStats, campaignName) {
 
     if (!usesSpellSlot(spell, metaCtx)) return;
 
+    // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+    // two-face chain fabricated `undefined` onto a corrupt cast row, and the
+    // consumer (arcaneWardHandler.js onAbjurationSpellCast) would then manufacture
+    // a level from it. Validate-first (== null — a legal level 0 flows through),
+    // loud console.error naming the defect + the corrupt row, honest refusal
+    // (throw — local trigger convention :92-95; the hub :959 catch degrades the
+    // trigger loud, never the spell). BEFORE onAbjurationSpellCast: zero writes.
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error(`[spellCast] triggerArcaneWard: refusing the Arcane Ward trigger — slot level is missing (metaCtx.slotLevel and spell.level); corrupt spell row "${spell.name}". No ward, no write.`);
+        throw new Error('slot level is required for Arcane Ward');
+    }
     const spellSlotLevel = metaCtx?.slotLevel || spell.level;
     const action = {
         name: 'Arcane Ward',
@@ -213,7 +224,17 @@ async function triggerDispelMagic(metaCtx, spell, playerStats, campaignName, _ma
     const { spellBreaker, totalCheckBonus } = resolveDispelCheckBonus(spell, playerStats, metaCtx, profBonus);
 
     const targetName = metaCtx?.targetName || 'unknown target';
-    const spellLevel = metaCtx?.slotLevel || spell.level || 0;
+    // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+    // retired `|| 0` tail fabricated a level-0 Dispel check (DC 10) off a corrupt
+    // cast row. Validate-first (== null — a legal level 0 flows through), loud
+    // console.error naming the defect + the corrupt row, honest refusal (return —
+    // pipeline trigger point; the check log, the `spell-result` event and the
+    // Spell Breaker refund all sit behind this guard: zero writes on refusal).
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error(`[spellCast] triggerDispelMagic: refusing the Dispel Magic ability check — slot level is missing (metaCtx.slotLevel and spell.level); corrupt spell row "${spell.name}". No check, no refund, no write.`);
+        return null;
+    }
+    const spellLevel = metaCtx?.slotLevel || spell.level;
     const targetDC = 10 + spellLevel;
 
     const rollResult = rollExpression('1d20');
@@ -415,6 +436,17 @@ async function triggerExpertDivination(spell, metaCtx, playerStats, campaignName
         return null;
     }
 
+    // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+    // two-face chain fabricated `undefined` onto a corrupt cast row, which the
+    // `!spellSlotLevel` gate below then swallowed SILENTLY (a corrupt row could
+    // never fire Expert Divination, with no trace). Validate-first (== null — a
+    // legal level 0 flows through to the < 2 gate, unchanged), loud console.error
+    // naming the defect + the corrupt row, honest refusal (return null — the
+    // gate's own refusal shape). BEFORE executeHandler: zero writes.
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error(`[spellCast] triggerExpertDivination: refusing the Expert Divination trigger — slot level is missing (metaCtx.slotLevel and spell.level); corrupt spell row "${spell.name}". No trigger, no write.`);
+        return null;
+    }
     const spellSlotLevel = metaCtx?.slotLevel || spell.level;
     if (!spellSlotLevel || spellSlotLevel < 2) {
         return null;
@@ -693,8 +725,26 @@ function logMagicMissileSpell({ campaignName, casterName, spell, slotLevel, numM
     });
 }
 
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family) + complexity
+// extraction (#1002/#1063 precedent): the validate-first guard + the two-face
+// resolution moved to module level so executeMagicMissile's branch budget stays
+// under the cap; the log string is byte-identical. The chain fabricated
+// `undefined` onto a corrupt cast row; the dart authority
+// (deriveMagicMissileDarts, core/spellDamageUtils.js:65-68) then threw blaming
+// the DISK ROW — misattributed. The guard names the actual defect. (== null —
+// a legal level 0 flows through.) Refusal keeps the lane's existing throw class
+// (the caller noSavePath.js:106 does not catch); zero writes — the throw
+// precedes every roll/log/damage face.
+function resolveMagicMissileSlotLevel(spell, metaCtx) {
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error(`[spellCast] executeMagicMissile: refusing the dart volley — slot level is missing (metaCtx.slotLevel and spell.level); corrupt spell row "${spell.name}". No darts, no write.`);
+        throw new Error('slot level is required for Magic Missile');
+    }
+    return metaCtx?.slotLevel || spell.level;
+}
+
 async function executeMagicMissile(spell, metaCtx, { rollDamage, playerStats, getTargetInfo: _getTargetInfo, campaignName, mapName: _mapName, characters }) {
-    const slotLevel = metaCtx?.slotLevel || spell.level;
+    const slotLevel = resolveMagicMissileSlotLevel(spell, metaCtx);
     // Data authority: dart count derives from the spell's canonical disk
     // damage_at_slot_level row (run BK 2026-12-06); the per-dart unit is the
     // row's '1d4 + 1' dart decomposition. Missing/malformed rows throw loudly.

@@ -444,7 +444,11 @@ describe('postCastRiderService', () => {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
       const boom = new Error('handler broke')
       executeHandler.mockRejectedValue(boom)
-      await expect(triggerSculptSpells({ name: 'Fireball', school: 'evocation', dc: { dc_type: 'CON' } }, {}, { automation: { passives: [{ type: 'passive_rule', name: 'Sculpt Spells', effect: 'sculpt_spells_allies_auto_save', count_expression: '1 + spell_level', casting_time: 'passive' }] } }, CAMP, MAP)).rejects.toBe(boom)
+      // #1080 Class A: the fixture carries Fireball's REAL disk level (3) — the
+      // retired `|| 0` tail previously masked the missing face; the guard refuses
+      // a level-less row before executeHandler, so the fixture must be healthy for
+      // THIS pin's intent (handler-error propagation).
+      await expect(triggerSculptSpells({ name: 'Fireball', school: 'evocation', level: 3, dc: { dc_type: 'CON' } }, {}, { automation: { passives: [{ type: 'passive_rule', name: 'Sculpt Spells', effect: 'sculpt_spells_allies_auto_save', count_expression: '1 + spell_level', casting_time: 'passive' }] } }, CAMP, MAP)).rejects.toBe(boom)
       await expect(triggerBewitchingMagic({ name: 'Charm Person', school: 'enchantment', level: 1, casting_time: '1 action' }, { slotLevel: 1 }, { automation: { passives: [{ type: 'bewitching_magic', name: 'Bewitching Magic' }] } }, CAMP, MAP)).rejects.toBe(boom)
       expect(spy).toHaveBeenCalledWith('[sculptSpells] Failed to execute Sculpt Spells:', boom)
       expect(spy).toHaveBeenCalledWith('[bewitchingMagic] Failed to execute Bewitching Magic:', boom)

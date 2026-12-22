@@ -10,13 +10,17 @@ vi.mock('../../../services/combat/steps/features/shieldBash.js', () => ({
 import * as shieldBash from '../../../services/combat/steps/features/shieldBash.js';
 
 // The component forwards `action` verbatim and renders its own hardcoded
-// Push/Prone options — only these six props are read.
+// Push/Prone options — these seven props are read (fixpass#1075: `characters`
+// is the #34(i) roster the modal threads into applyShieldBashEffect, the
+// #1073 OpenHandTechniqueModal shape).
+const ROSTER = [{ name: 'Orc', rules: '2024', immunities: ['prone'] }];
 const baseProps = {
   action: { name: 'Shield Bash' },
   playerStats: { name: 'Fighter1', level: 5 },
   campaignName: 'test-campaign',
   targetName: 'Orc',
   saveDc: 13,
+  characters: ROSTER,
   onClose: vi.fn(),
 };
 
@@ -32,6 +36,7 @@ function expectedPayload(chosenOption) {
     targetName: baseProps.targetName,
     chosenOption,
     saveDc: baseProps.saveDc,
+    characters: ROSTER,
   };
 }
 

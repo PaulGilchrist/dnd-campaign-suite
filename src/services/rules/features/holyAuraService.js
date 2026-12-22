@@ -1,18 +1,40 @@
 import { executeHandler } from '../../automation/index.js';
 import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
+// Class A #1078 (the #1062 duration sibling — aidHandler resolveAidDuration /
+// guardianOfFaithHandler resolveGuardianDurationText idiom): the validated
+// duration face (null = corrupt/missing — the caller refuses loudly, never
+// fabricates). The disk rows (BOTH rulesets) author duration ('Up to 1 minute'
+// 5e / 'Concentration, up to 1 minute' 2024), so a row without one is corrupt:
+// the retired `spell.duration || 'Concentration, up to 1 minute'` tail
+// silently fabricated the duration onto the synthesized action envelope. The
+// refusal mirrors this file's OWN sibling guard (the #1063 slot-level guard —
+// loud console.error + throw, BEFORE any state write).
+function resolveHolyAuraDuration(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
 export async function triggerHolyAura(spell, metaCtx, playerStats, campaignName, mapName) {
     const spellSaveDc = playerStats.spellAbilities?.saveDc || 8 + playerStats.proficiency;
     if (metaCtx?.slotLevel == null && spell.level == null) {
         console.error('[holyAuraService] triggerHolyAura: slot level is missing (metaCtx.slotLevel and spell.level)');
         throw new Error('slot level is required for holy aura');
     }
+    // Class A #1078: validate-first — the fabricated duration is never
+    // synthesized onto the action envelope; refusal lands BEFORE the
+    // holyAuraSaveDc write (zero state writes, the #1063 sibling shape).
+    const duration = resolveHolyAuraDuration(spell);
+    if (duration == null) {
+        console.error('[holyAuraService] triggerHolyAura: spell row carries no duration — refusing (never fabricate):', spell);
+        throw new Error('duration is required for holy aura');
+    }
     const slotLevel = metaCtx?.slotLevel || spell.level;
     const action = {
         name: 'Holy Aura',
         automation: {
             type: 'holy_aura',
-            duration: spell.duration || 'Concentration, up to 1 minute',
+            duration,
             auraRange: 30,
             casting_time: spell.casting_time || '1 action',
         },

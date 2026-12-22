@@ -43,6 +43,17 @@ function resolveVictimCurrentHp(csCreature, targetName, campaignName) {
     return Number(csCreature.currentHp ?? csCreature.hit_points?.current ?? 0);
 }
 
+// Finite-number face read (fixpass#1081 — the #1076 parseFiniteFace twin):
+// finite faces (numeric strings included) pass; null/''/non-numeric =
+// UNRESOLVED → null. Callers refuse loudly on null, never fabricate (the
+// #1074 validate-first family; CharActionModals parseHp / ShortRestModal
+// isCorruptStoredHp idiom).
+function parseFiniteFace(value) {
+    if (value == null || value === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+}
+
 // Untyped HP loss (infernalWoundService / whirlwindService bleed-tick shape):
 // PC → runtime currentHitPoints; monster → detached cs copy persisted through
 // the serialized write queue (§2 HP truth).
@@ -84,13 +95,39 @@ async function releaseConstrictMarker(activeName, campaignName, reason, source) 
 
 // Release choke point (§45 hoist): grappler dead in combatSummary → te
 // stripped with a release log, tick pays zero. Returns the te to tick when
-// the grappler stands (or cannot be located — lenient, §42 phantom class).
+// the grappler stands (or cannot be located — lenient, §42 phantom class);
+// null when the grappler is provably dead (marker released) OR its HP face
+// is unresolved (tick skipped, marker KEPT — a corrupt row is not a
+// release, the payConstrictTick law below).
 async function resolveGrapplerAliveGate(te, activeName, cs, campaignName) {
     const source = te.source || 'the grappler';
     const grappler = (cs.creatures || []).find(c => c.name === source);
-    if (grappler && Number(grappler.currentHp ?? grappler.hit_points?.current ?? 1) <= 0) {
-        await releaseConstrictMarker(activeName, campaignName, `${source} has died`, source);
-        return null;
+    if (grappler) {
+        // No-fallback law (charter Class C — fixpass#1081, the #1076 guardian
+        // HP-gate family extension — the NaN-GATE W2(c) sibling, HP truth §2:
+        // PC = runtime currentHitPoints, monster = combat-summary currentHp):
+        // the retired `?? 1` tail fabricated an ALIVE verdict for an
+        // unresolved grappler HP face — a missing/corrupt row launders
+        // "1 HP" through the gate and the tick pays on the fabrication (roll
+        // + HP loss + logs). Validate-first with the in-repo HP idiom
+        // (CharActionModals parseHp / ShortRestModal isCorruptStoredHp —
+        // finite faces, numeric strings included): unresolved ⇒ loud
+        // console.error + SKIP the tick with ZERO writes — no release (a
+        // corrupt row is not a release), no roll, no HP loss, no logs; the
+        // marker survives for GM repair. An EXPLICIT 0 is honest — the
+        // dead-grappler release below handles it (no fabrication involved).
+        const rawHp = grappler.type === 'player'
+            ? getRuntimeValue(source, 'currentHitPoints', campaignName)
+            : grappler.currentHp ?? grappler.hit_points?.current;
+        const grapplerHp = parseFiniteFace(rawHp);
+        if (grapplerHp == null) {
+            console.error('[constrictGrappleService] Skipping constrict tick — grappler HP face unresolved (HP truth §2: PC = runtime currentHitPoints, monster = combat-summary currentHp; never fabricate an alive verdict):', source, grappler);
+            return null;
+        }
+        if (!(grapplerHp > 0)) {
+            await releaseConstrictMarker(activeName, campaignName, `${source} has died`, source);
+            return null;
+        }
     }
     return te;
 }

@@ -5,16 +5,54 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 
 const LONGSTRIDER_BUFF_NAME = 'Longstrider';
 
-function getLongstriderDuration(spell) {
-    return spell.duration || '1 hour';
+// Class A #1078 (the #1062 duration sibling — aidHandler resolveAidDuration /
+// guardianOfFaithHandler resolveGuardianDurationText idiom, VERBATIM shape):
+// the validated duration face (null = corrupt/missing — the caller refuses
+// loudly, never fabricates). The disk rows (BOTH rulesets) author duration
+// '1 hour', so a row without one is corrupt: the retired
+// `spell.duration || '1 hour'` tail silently fabricated the duration into the
+// picker popup and the buff row (the {600,'rest'} clock is a disk constant,
+// but the buff-row duration + picker copy carried the fabrication).
+function resolveLongstriderDuration(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal shared by handle() and
+// applyLongstrider() (validate-first guard + loud console.error +
+// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingLongstriderDuration(action, playerStats, campaignName) {
+    console.error('[longstriderHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: LONGSTRIDER_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${LONGSTRIDER_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
+
+    // Class A #1078: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup or (via apply) the buff row.
+    const duration = resolveLongstriderDuration(spell);
+    if (!duration) return refuseMissingLongstriderDuration(action, playerStats, campaignName);
 
     const rangeFt = rangeToFeet(spell.range || 'Touch');
 
@@ -43,7 +81,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             creatureTargets,
             range: spell.range || 'Touch',
             rangeFt,
-            duration: getLongstriderDuration(spell),
+            duration,
             attackerPos,
         },
     };
@@ -55,7 +93,10 @@ export async function applyLongstrider(action, playerStats, campaignName, _mapNa
     }
 
     const spell = action.spell || {};
-    const duration = getLongstriderDuration(spell);
+    // Class A #1078: validate-first — the fabricated duration never launders
+    // into the buff row (the #1062 idiom; zero writes on refusal).
+    const duration = resolveLongstriderDuration(spell);
+    if (!duration) return refuseMissingLongstriderDuration(action, playerStats, campaignName);
 
     for (const targetName of targetNames) {
         const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];

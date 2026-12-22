@@ -138,6 +138,25 @@ describe('applyRegenerateEffect', () => {
             expect(evaluateAutoExpression).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
+
+        it('Class A #1072: a ladder-authored row with NO level refuses — null, loud console.error, zero rolls/writes', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            // Built inline: makeAction's spell merge always carries level 7; the
+            // corrupt face is a row that authors a heal ladder but NO level — the
+            // retired `|| 7` tail used to fabricate the base rung into the lookup.
+            const result = await applyRegenerateEffect(
+                { name: 'Regenerate', automation: {}, spell: { name: 'Regenerate', heal_at_slot_level: { '7': '4d8 + 15' } } },
+                { name: casterName }, campaignName, null, 'Goblin',
+            );
+            expect(result).toBeNull();
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toContain('regenerate');
+            expect(evaluateAutoExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
     });
 
     describe('healing calculation', () => {

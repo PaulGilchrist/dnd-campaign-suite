@@ -38,14 +38,42 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
 function resolveHealExpression(auto, action) {
     const healAtSlotLevel = action.spell?.heal_at_slot_level;
-    const spellLevel = auto.slotLevel || action.spellSlotLevel || 3;
+    // Class A #1077 (B5-13 no-fallback law — #1072-fu2 handler-side slot family):
+    // the retired `|| 3` tail FABRICATED Aura of Vitality's slot onto a corrupt
+    // cast row (no disk automation.slotLevel byte — the 2024 row authors none —
+    // and no paid slot) — the fabricated 3 selected the heal_at_slot_level
+    // expression that drove the heal roll. Validate-first (== null — a legal
+    // level 0 flows through), loud console.error naming the defect + the corrupt
+    // row, honest refusal (null — console-only per the B3-1/A5 family shape),
+    // zero writes, no popup. The live confirm lane always forwards
+    // spellSlotLevel (useSimpleSpellHandlers auraOfVitality spec), so this face
+    // only ever fired on a corrupt row.
+    if (auto.slotLevel == null && action.spellSlotLevel == null) {
+        console.error(`[auraOfVitalityHandler] resolveHealExpression: refusing — no slot level resolves (automation.slotLevel and spellSlotLevel both missing); corrupt cast row ${JSON.stringify(action.spell ?? null)} (developer/data issue — console-only per family law). No popup, no write.`);
+        return null;
+    }
+    const spellLevel = auto.slotLevel || action.spellSlotLevel;
     if (healAtSlotLevel?.[spellLevel]) return healAtSlotLevel[spellLevel];
     if (healAtSlotLevel) {
         const levels = Object.keys(healAtSlotLevel).map(Number).sort((a, b) => a - b);
         const highestBelow = levels.filter(l => l <= spellLevel).pop();
         if (highestBelow) return healAtSlotLevel[highestBelow];
     }
-    return auto.healExpression || '2d6';
+    // Charter Class A (B5-13 no-fallback law — #1077-fu1 expression family):
+    // the retired `|| '2d6'` tail FABRICATED Aura of Vitality's heal expression
+    // onto a corrupt cast row (no heal_at_slot_level match and no
+    // automation.healExpression), hardcoding the spell's printed heal into the
+    // code against the data-authority law. The 2024 disk row authors BOTH
+    // heal_at_slot_level and healExpression, so this face only ever fired on a
+    // corrupt row. Validate-first (== null), loud console.error naming the
+    // defect + the corrupt row, honest refusal (null — console-only per the
+    // B3-1/A5 family shape, identical to the #1077 slot guard above), ZERO
+    // writes.
+    if (auto.healExpression == null) {
+        console.error(`[auraOfVitalityHandler] resolveHealExpression: refusing — no heal expression resolves (heal_at_slot_level did not match and healExpression is missing); corrupt spell row ${JSON.stringify(action.spell ?? null)} (developer/data issue — console-only per family law). No popup, no write.`);
+        return null;
+    }
+    return auto.healExpression;
 }
 
 // HP-truth resolution mirrors the display-side twin resolveLiveTargetHp
@@ -210,6 +238,11 @@ export async function applyAuraOfVitality(action, playerStats, campaignName, map
     }
 
     const expression = resolveHealExpression(auto, action);
+    // Class A #1077: the slot guard inside resolveHealExpression refuses a
+    // corrupt slotless row with null (console-only per the B3-1/A5 family
+    // shape) — ZERO writes: no heal, no badge, no clock, no concentration, no
+    // log row.
+    if (expression == null) return null;
 
     const result = rollExpression(expression);
     if (!result) {

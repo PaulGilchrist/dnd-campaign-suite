@@ -93,6 +93,12 @@ function makeAction(automation = {}, actionOverrides = {}) {
   return {
     name: 'Animal Friendship',
     automation: { type: 'animal_friendship', saveType: 'WIS', saveDc: 15, targetNames: ['Wolf'], ...automation },
+    // Class A #1077: the default fixture authors Animal Friendship's disk-true
+    // base slot (public/data/spells.json + 2024/spells.json index
+    // "animal-friendship" level 1 — 1 beast at the base slot) — the handler's
+    // slot guard refuses a slotless row (no fabrication tail anymore), so the
+    // neutral fixture must be honest. Slotless refusal is pinned separately.
+    spellSlotLevel: 1,
     ...actionOverrides,
   };
 }
@@ -137,7 +143,11 @@ describe('animalFriendshipHandler', () => {
   describe('handle', () => {
     it.each([
       { label: 'empty targetNames', action: makeAction({ targetNames: [] }) },
-      { label: 'a missing automation property', action: { name: 'Animal Friendship' } },
+      // Class A #1077 fixture honesty: the slotless row now refuses (the
+      // retired `|| 1` tail fabricated the base slot) — the pin's ORIGINAL
+      // intent (missing automation → informational popup, no save lane) rides
+      // an honest slot. The slotless refusal is pinned separately below.
+      { label: 'a missing automation property', action: { name: 'Animal Friendship', spellSlotLevel: 1 } },
     ])('returns an informational popup with no save lane armed when $label', async ({ action }) => {
       setupBaseMocks({ success: true });
 
@@ -148,6 +158,39 @@ describe('animalFriendshipHandler', () => {
       expect(result.payload.description).toBe('No creatures affected by Animal Friendship. 0 creature(s) saved.');
       expect(createSaveListener).not.toHaveBeenCalled();
       expect(rollSaveForCreature).not.toHaveBeenCalled();
+    });
+
+    // No-fallback law (charter Class A — fixpass#1077, #1072-fu2 handler-side
+    // slot family): the retired `|| 1` tail FABRICATED Animal Friendship's base
+    // slot onto a corrupt cast row (no paid slot) — the fabricated value drove
+    // maxTargets (the target-cap slice) and the save lane. handle() now
+    // validates FIRST: loud console.error + null refusal (console-only per the
+    // B3-1/A5 family shape), ZERO writes — the guard sits BEFORE
+    // storeSpellLastAttack, so no tracking write, no save prompt, no condition
+    // write, no log row.
+    it('Class A #1077: refuses a slotless row: null, loud, zero writes', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(
+          { name: 'Animal Friendship', automation: { type: 'animal_friendship', targetNames: ['Wolf'] } },
+          makePlayerStats(),
+          campaignName,
+          null,
+        );
+
+        expect(result).toBeNull();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy.mock.calls[0][0]).toContain('animalFriendshipHandler');
+        expect(errSpy.mock.calls[0][0]).toContain('no slot level resolves');
+        expect(storeSpellLastAttack).not.toHaveBeenCalled();
+        expect(createSaveListener).not.toHaveBeenCalled();
+        expect(createAutoResolvedSave).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
     });
 
     it('stores spell last attack with aoe scope', async () => {

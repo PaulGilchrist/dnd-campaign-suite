@@ -123,6 +123,10 @@ function makeAction(automation = {}) {
   return {
     name: 'Web',
     automation: { type: 'web_area_save', saveType: 'DEX', saveDc: 15, ...automation },
+    // Class A #1082: the chooser lane threads the sheet row (action.spell) —
+    // the duration rides the spell leg exactly as production does (the disk
+    // Web rows author 'Concentration, up to 1 hour'). Mirrors .zone sibling.
+    spell: { name: 'Web', level: 2, duration: 'Concentration, up to 1 hour' },
   };
 }
 
@@ -236,8 +240,11 @@ describe('webAreaSaveHandler.handle - edge cases', () => {
   it('defaults missing action.automation to {} before buildSaveDc (:165)', async () => {
     // metaCtx pinned to one target: no-metaCtx defaults to ALL creatures
     // incl the caster (areaSpellUtils.js:20) — selection mechanics belong
-    // to main; this leg only exercises the :165 `|| {}` guard.
-    await runOneTarget({ name: 'Web', metaCtx: { targets: ['Goblin'] } }, makePlayerStats(), {
+    // to main; this leg only exercises the :165 `|| {}` guard. Class A
+    // #1082: the spell leg carries the duration (the chooser lane threads the
+    // sheet row) so the validate-first guard passes while automation stays
+    // ABSENT — exactly the `|| {}` default this leg pins.
+    await runOneTarget({ name: 'Web', spell: { duration: 'Concentration, up to 1 hour' }, metaCtx: { targets: ['Goblin'] } }, makePlayerStats(), {
       success: true,
       roll: 14,
       total: 14,

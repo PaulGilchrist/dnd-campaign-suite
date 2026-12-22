@@ -9,7 +9,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     let tempHpExpression = auto.tempHpExpression || '2d4+4';
 
     const spell = action.spell || {};
-    const slotLevel = action.spellSlotLevel || spell.level || 1;
+    // Class A #1077 (B5-13 no-fallback law — #1072-fu2 handler-side slot family):
+    // the retired `|| 1` tail FABRICATED False Life's base slot onto a corrupt
+    // cast row (no paid slot, no disk level) — the fabricated value selected the
+    // heal_at_slot_level expression that drove the temp-HP roll. Validate-first
+    // (== null — a legal level 0 flows through), loud console.error naming the
+    // defect + the corrupt row, honest refusal (null — console-only per the
+    // B3-1/A5 family shape), zero writes, no popup.
+    if (action.spellSlotLevel == null && spell.level == null) {
+        console.error(`[falseLifeHandler] handle: refusing cast — no slot level resolves (action.spellSlotLevel and spell.level both missing); corrupt cast row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No popup, no write.`);
+        return null;
+    }
+    const slotLevel = action.spellSlotLevel || spell.level;
 
     if (spell.heal_at_slot_level && spell.heal_at_slot_level[slotLevel]) {
         tempHpExpression = spell.heal_at_slot_level[slotLevel];

@@ -284,6 +284,22 @@ describe('symbolHandler.handle — the cast face (chooser modal)', () => {
         expect(savePromptCommon.buildSaveDc).toHaveBeenCalledWith({ saveDc: 'spell_save_dc' }, stats);
         expect(result.payload.saveDc).toBe(15);
     });
+
+    it('Class A #1072: a spell row with NO level refuses the cast face — null (no modal), loud console.error, zero writes', async () => {
+        // Built inline: makeAction's spell merge always carries level 7; the
+        // corrupt face is a row WITHOUT a level — the retired `|| 7` tails (the
+        // modal-payload slotLevel + the Death-glyph ladder rung) used to
+        // fabricate it into the chooser modal and the armed record.
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const result = await handle(
+            { name: 'Symbol', spell: { name: 'Symbol' }, automation: { type: 'symbol' } },
+            makePlayerStats(), CAMPAIGN, null,
+        );
+        expect(result).toBeNull();
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(errorSpy.mock.calls[0][0]).toContain('symbolHandler');
+        errorSpy.mockRestore();
+    });
 });
 
 describe('symbolHandler.armSymbolGlyph — the armed-state write', () => {

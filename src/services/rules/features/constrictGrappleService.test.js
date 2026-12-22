@@ -196,6 +196,42 @@ describe('MA-1842 constrict_grapple turn-start tick', () => {
         expect(loggedEntries().filter(e => e.automationType === 'constrict_grapple_released')).toHaveLength(1);
     });
 
+    // Class C #1081 (the #1076 guardian HP-gate family extension — the
+    // NaN-GATE W2(c) sibling, HP truth §2: PC = runtime currentHitPoints,
+    // monster = combat-summary currentHp): the retired `?? 1` alive-gate tail
+    // fabricated an ALIVE verdict for a grappler row with no currentHp /
+    // hit_points face — the tick paid on the fabrication (roll + HP loss +
+    // logs). Now validate-first: unresolved ⇒ loud console.error + SKIP the
+    // tick with ZERO writes — no release (a corrupt row is not a release),
+    // the marker survives for GM repair.
+    it('Class C #1081: grappler row with NO currentHp face skips the tick LOUDLY — no release, no roll, no HP write, no logs', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            store();
+            loadCombatSummary.mockResolvedValue({
+                creatures: [
+                    { name: VICTIM, type: 'player', currentHp: 175, maxHp: 224 },
+                    { name: GRAPPLER, type: 'npc' }, // no currentHp / hit_points — unresolved face
+                ],
+            });
+
+            await applyConstrictGrappleTurnStart(VICTIM, CAMPAIGN);
+
+            expect(errSpy).toHaveBeenCalledWith(
+                '[constrictGrappleService] Skipping constrict tick — grappler HP face unresolved (HP truth §2: PC = runtime currentHitPoints, monster = combat-summary currentHp; never fabricate an alive verdict):',
+                GRAPPLER, { name: GRAPPLER, type: 'npc' },
+            );
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled(); // no release log — the marker SURVIVES for GM repair
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(deleteRuntimeKey).not.toHaveBeenCalled();
+            expect(setCombatSummaryCache).not.toHaveBeenCalled();
+            expect(storage.set).not.toHaveBeenCalled();
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+
     it('silent when combat context is missing (no cs / victim not in cs): te survives, dice untouched', async () => {
         store(); // loadCombatSummary default-resolves null from beforeEach
         await applyConstrictGrappleTurnStart(VICTIM, CAMPAIGN);

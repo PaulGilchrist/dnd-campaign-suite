@@ -28,6 +28,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // stamps metaCtx.slotLevel and 2024 data ships spell.level 2 on every row, so
 // a row carrying NO real slot/level state is corrupt and now refuses LOUD with
 // ZERO writes instead of fabricating slot level 2 into the write vector.
+// fixpass#1070 (owner ruling 2026-12-22 — DATA > CODE): the ability face reads
+// the CANONICAL camelCase `spellCastingAbility` (the key every player producer
+// writes); the pins below ride camelCase containers for the resolving faces and
+// keep the loud refusal for a genuinely-corrupt container. The snake_case
+// `spellcasting_ability` read is DELETED (no dual-reader) — a snake_case-only
+// container is now refused like any missing face.
 //
 // OUT-OF-SCOPE faces (filed as follow-ons, NOT fixed here): getAbilityModifier's
 // silent 0 for an ability absent from playerStats.abilities is owned by
@@ -55,7 +61,7 @@ function makePlayerStats(overrides = {}) {
     level: 10,
     proficiency: 4,
     abilities: [{ name: 'Intelligence', bonus: 3 }],
-    spellAbilities: { spellcasting_ability: 'INT' },
+    spellAbilities: { spellCastingAbility: 'INT' },
     ...overrides,
   };
 }
@@ -205,9 +211,9 @@ describe('arcaneVigorHandler.handle', () => {
   // ── Spellcasting ability ─────────────────────────────────────
 
   describe('spellcasting ability resolution', () => {
-    it('uses spellcasting_ability from spellAbilities', () => {
+    it('uses the canonical camelCase spellCastingAbility from spellAbilities', () => {
       const ps = makePlayerStats({
-        spellAbilities: { spellcasting_ability: 'WIS' },
+        spellAbilities: { spellCastingAbility: 'WIS' },
         abilities: [{ name: 'Wisdom', bonus: 4 }],
       });
       const result = handle(makeAction(), ps, campaignName, null);
@@ -219,7 +225,7 @@ describe('arcaneVigorHandler.handle', () => {
     // via shared abilityLookup (not mocked here — this seam is real).
     it('SP-007: resolves INT shorthand against full-word ability names', () => {
       const ps = makePlayerStats({
-        spellAbilities: { spellcasting_ability: 'INT' },
+        spellAbilities: { spellCastingAbility: 'INT' },
         abilities: [
           { name: 'Strength', bonus: -1 },
           { name: 'Intelligence', bonus: 5 },
@@ -230,9 +236,9 @@ describe('arcaneVigorHandler.handle', () => {
       expect(result.payload.spellcastingAbilityModifier).toBe(5);
     });
 
-    it('SP-007: resolves full-word spellcasting_ability values too', () => {
+    it('SP-007: resolves full-word spellCastingAbility values too', () => {
       const ps = makePlayerStats({
-        spellAbilities: { spellcasting_ability: 'Intelligence' },
+        spellAbilities: { spellCastingAbility: 'Intelligence' },
         abilities: [{ name: 'Intelligence', bonus: 5 }],
       });
       const result = handle(makeAction(), ps, campaignName, null);
@@ -244,12 +250,14 @@ describe('arcaneVigorHandler.handle', () => {
     // class list (2024 spells.json: Sorcerer (CHA) / Wizard (INT)): a CHA
     // caster would have healed with an INT modifier. Missing face ⇒ loud
     // console.error + refusal popup + ZERO writes (no modal).
-    it('Class A (#1042): refuses LOUD when spellcasting_ability is missing — no INT fabrication', () => {
+    // fixpass#1070: the corrupt face is now the CANONICAL camelCase key —
+    // the refusal contract is unchanged, it just names the real key.
+    it('Class A (#1042): refuses LOUD when spellCastingAbility is missing — no INT fabrication', () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const ps = makePlayerStats({ spellAbilities: {} });
       const result = handle(makeAction(), ps, campaignName, null);
       expectLoudRefusal(result, errorSpy, 'spellcasting ability');
-      expect(errorSpy.mock.calls[0][0]).toContain('no spellcasting_ability');
+      expect(errorSpy.mock.calls[0][0]).toContain('no spellCastingAbility');
       errorSpy.mockRestore();
     });
 
@@ -261,17 +269,55 @@ describe('arcaneVigorHandler.handle', () => {
       errorSpy.mockRestore();
     });
 
-    it('Class A (#1042): refuses LOUD when spellcasting_ability is an empty/whitespace string', () => {
+    it('Class A (#1042): refuses LOUD when spellCastingAbility is an empty/whitespace string', () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const ps = makePlayerStats({ spellAbilities: { spellcasting_ability: '  ' } });
+      const ps = makePlayerStats({ spellAbilities: { spellCastingAbility: '  ' } });
       const result = handle(makeAction(), ps, campaignName, null);
       expectLoudRefusal(result, errorSpy, 'spellcasting ability');
       errorSpy.mockRestore();
     });
 
+    // fixpass#1070 no-legacy pin: the snake_case read is DELETED, not kept as
+    // a fallback — a container carrying ONLY the monster-row-shaped snake_case
+    // key is a missing face here (no dual-reader): loud refusal, ZERO writes.
+    it('fixpass#1070: refuses LOUD on a snake_case-only container — no dual-reader', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const ps = makePlayerStats({ spellAbilities: { spellcasting_ability: 'INT' } });
+      const result = handle(makeAction(), ps, campaignName, null);
+      expectLoudRefusal(result, errorSpy, 'spellcasting ability');
+      errorSpy.mockRestore();
+    });
+
+    // fixpass#1070 strongest form — the lanes UN-REFUSE for real players:
+    // a camelCase-container Wizard resolves the stored INT (the pre-#1042
+    // `|| 'INT'` accident gave Wizards the right modifier for the wrong
+    // reason; now the honest read resolves it) and a Sorcerer resolves CHA
+    // (the old fabrication would have healed a Sorcerer with INT).
+    it('fixpass#1070: resolves the camelCase face for a Wizard — INT modifier, no refusal', () => {
+      const ps = makePlayerStats({
+        spellAbilities: { spellCastingAbility: 'Intelligence' },
+        abilities: [{ name: 'Intelligence', bonus: 5 }],
+      });
+      const result = handle(makeAction(), ps, campaignName, null);
+      expect(result.type).toBe('modal');
+      expect(result.payload.spellcastingAbility).toBe('Intelligence');
+      expect(result.payload.spellcastingAbilityModifier).toBe(5);
+    });
+
+    it('fixpass#1070: resolves the camelCase face for a Sorcerer — CHA modifier, no refusal', () => {
+      const ps = makePlayerStats({
+        spellAbilities: { spellCastingAbility: 'Charisma' },
+        abilities: [{ name: 'Charisma', bonus: 4 }],
+      });
+      const result = handle(makeAction(), ps, campaignName, null);
+      expect(result.type).toBe('modal');
+      expect(result.payload.spellcastingAbility).toBe('Charisma');
+      expect(result.payload.spellcastingAbilityModifier).toBe(4);
+    });
+
     it('defaults modifier to 0 when ability not found', () => {
       const ps = makePlayerStats({
-        spellAbilities: { spellcasting_ability: 'CHA' },
+        spellAbilities: { spellCastingAbility: 'CHA' },
         abilities: [{ name: 'INT', bonus: 3 }],
       });
       const result = handle(makeAction(), ps, campaignName, null);
@@ -281,7 +327,7 @@ describe('arcaneVigorHandler.handle', () => {
 
     it('handles missing abilities array', () => {
       const ps = makePlayerStats({
-        spellAbilities: { spellcasting_ability: 'CHA' },
+        spellAbilities: { spellCastingAbility: 'CHA' },
         abilities: null,
       });
       const result = handle(makeAction(), ps, campaignName, null);

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-22
 //
 // Unit tests for the Haste automation handler (./hasteHandler.js).
 // Fully deterministic: the runtime store, combat summary, log service,
@@ -13,6 +13,11 @@
 //     re-application family): no advantage re-increment, no backstop-clock
 //     re-arm, no log row, no "gained" claim — honest no-effect popup
 //   - isHasteActive()→ stored-buff lookup (name AND effect must match)
+// Class A #1078 (the #1062 duration sibling): the retired
+// `spell.duration || 'Concentration, up to 1 minute'` fabrication is DELETED —
+// both faces refuse LOUD with zero writes when the spell row carries no
+// duration (the disk rows author it on BOTH rulesets); the former "falls back
+// to defaults when spell data is absent" pin is FLIPPED to a refusal pin.
 // If the handler's output contract changes, update this file alongside it.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -142,7 +147,7 @@ describe('hasteHandler.handle', () => {
         expect(noPos.payload.attackerPos).toBeNull();
     });
 
-    it('surfaces custom spell name/range/rangeFt/duration and falls back to defaults when spell data is absent', async () => {
+    it('surfaces custom spell name/range/rangeFt/duration verbatim (healthy disk row)', async () => {
         getCombatSummary.mockReturnValue({ creatures: [] });
         rangeToFeet.mockReturnValue(60);
 
@@ -156,10 +161,36 @@ describe('hasteHandler.handle', () => {
             rangeFt: 60,
             duration: '10 minutes',
         }));
+    });
 
-        const noSpell = await handle({ name: 'Haste' }, makePlayerStats(), CAMPAIGN, null, []);
-        expect(noSpell.payload.range).toBe('30 feet');
-        expect(noSpell.payload.duration).toBe('Concentration, up to 1 minute');
+    // Class A #1078 (FLIPPED pin — the retired `|| 'Concentration, up to 1
+    // minute'` tail fabricated the duration for exactly these rows): a
+    // duration-less row refuses LOUD with the refusal popup + refusal row.
+    it.each([
+        { label: 'spell object is absent', action: { name: 'Haste' } },
+        { label: 'spell object is empty', action: { name: 'Haste', spell: {} } },
+    ])('refuses with zero writes when the $label', async ({ action }) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await handle(action, makePlayerStats(), CAMPAIGN, null, []);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Haste',
+                description: "Haste refused: the spell row's duration could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[hasteHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            action.spell,
+        );
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            automationType: 'haste_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
     });
 });
 
@@ -206,8 +237,11 @@ describe('hasteHandler.applyHaste', () => {
     it('names the caster action and targets in single- and multi-target descriptions', async () => {
         mockFreshTarget();
 
+        // Class A #1078: the fixture carries the honest disk row (duration
+        // authored) — the description wording is this test's subject, not the
+        // retired duration fallback (the corrupt face refuses — pinned below).
         const single = await applyHaste(
-            { name: 'Enhanced Haste', spell: { range: '30 feet' } },
+            { name: 'Enhanced Haste', spell: { range: '30 feet', duration: 'Concentration, up to 1 minute' } },
             makePlayerStats({ name: 'CasterOne' }), CAMPAIGN, null, ['Solo1'],
         );
         expect(single.payload.description).toBe('Solo1 gained Haste from Enhanced Haste.');
@@ -302,6 +336,31 @@ describe('hasteHandler.applyHaste', () => {
         expect(buffsWritesFor('Ally1')[0][2]).toContainEqual(
             expect.objectContaining({ duration: '2 minutes' }),
         );
+    });
+
+    // Class A #1078 (the #1062 idiom — the apply face refuses LOUD with ZERO
+    // writes when the spell row carries no duration; the retired
+    // `|| 'Concentration, up to 1 minute'` tail launders the fabrication
+    // into the buff row + backstop clock).
+    it('refuses with zero writes when the spell row carries no duration', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await applyHaste({ name: 'Haste' }, makePlayerStats(), CAMPAIGN, null, ['Ally1']);
+
+        expect(result.payload.description).toBe("Haste refused: the spell row's duration could not be resolved. Nothing spent.");
+        expect(errSpy).toHaveBeenCalledWith(
+            '[hasteHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            undefined,
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        // The ONLY log row is the refusal row (no ability_use cast row).
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            automationType: 'haste_refused',
+            reason: 'duration_missing',
+        }));
+        errSpy.mockRestore();
     });
 
     it('adds a remove_active_buff expiration for each target', async () => {

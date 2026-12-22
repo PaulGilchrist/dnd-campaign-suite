@@ -484,7 +484,10 @@ return (
                 // buildShieldBashPayload rides the wired onClose: clear + the two
                 // refresh events + resume the paused chain). Whole-config spread =
                 // the owner ruling 2026-12-19 (:1121) fulfillment idiom.
-                <ShieldBashChoiceModal {...damageSeamModalState.shieldBashModal} />
+                // fixpass#1075 — ruling #34(i): the characters roster rides the
+                // modal prop into applyShieldBashEffect's Prone-leg immunity gate
+                // (the #1073 CharActionModals threading shape).
+                <ShieldBashChoiceModal {...damageSeamModalState.shieldBashModal} characters={characters} />
             )}
             <br />
             <div className='spell-abilities'>

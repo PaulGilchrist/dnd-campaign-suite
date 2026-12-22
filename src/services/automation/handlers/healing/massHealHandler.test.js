@@ -304,6 +304,31 @@ describe('massHealHandler', () => {
             errorSpy.mockRestore();
         });
 
+        // Charter Class A (#1072 handler-side slot family): the retired `|| 9`
+        // tail in resolveMassHealConfig fabricated Mass Heal's base slot onto a
+        // slotless corrupt row — the fabricated rung drove the heal-pool lookup
+        // (a corrupt row resolved the authored 700 pool) and the bonus resolve.
+        it('slot: no slot level resolves (no automation.slotLevel, no spell.level) refuses the cast — loud console.error, zero reads/writes', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handle(
+                { name: 'Mass Heal', spell: { name: 'Mass Heal', heal_at_slot_level: { '9': '700' } }, automation: { type: 'mass_heal' } },
+                casterStats, campaignName, null,
+            );
+
+            expect(result).toBeNull();
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toContain('Mass Heal');
+            expect(getCombatContext).not.toHaveBeenCalled();
+            expect(resolveHealingBonusesWithDetails).not.toHaveBeenCalled();
+            expect(getAllyList).not.toHaveBeenCalled();
+            expect(isWithinRange).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(addEntry.mock.calls).toEqual([]);
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            errorSpy.mockRestore();
+        });
+
         it.each([
             {
                 title: 'null combat context returns null before bonus resolve or ally reads',

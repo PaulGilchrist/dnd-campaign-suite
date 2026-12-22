@@ -65,6 +65,11 @@ function makePlayerStats(overrides = {}) {
 function makeAction(automation = {}) {
   return {
     name: 'Feign Death',
+    // Class A #1078: the honest disk row — the 2024 spells.json Feign Death
+    // row authors duration '1 hour' (the 5e file carries no Feign Death row);
+    // the retired `|| '1 hour'` tail fabricated it for rows without one, and
+    // the corrupt face now refuses (see the refusal pins).
+    spell: { duration: '1 hour' },
     automation: {
       type: 'feign_death',
       ...automation,
@@ -104,7 +109,7 @@ describe('feignDeathHandler', () => {
   });
 
   describe('handle (target selection modal)', () => {
-    it('returns feignDeathTargetSelection modal with defaults (Touch/8ft, 1 hour)', async () => {
+    it('returns feignDeathTargetSelection modal with the disk row (Touch/8ft, 1 hour)', async () => {
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null, []);
 
       expect(result.type).toBe('modal');
@@ -117,6 +122,38 @@ describe('feignDeathHandler', () => {
         duration: '1 hour',
         attackerPos: null,
       });
+    });
+
+    // Class A #1078 (the #1062 duration sibling): the retired
+    // `|| '1 hour'` tail is DELETED — a missing/blank duration refuses LOUD
+    // with the refusal popup + refusal row; the modal never carries a
+    // fabricated duration.
+    it.each([
+      { label: 'spell object is absent', action: { name: 'Feign Death', automation: { type: 'feign_death' } } },
+      { label: 'spell object is empty', action: { name: 'Feign Death', spell: {}, automation: { type: 'feign_death' } } },
+      { label: 'duration is blank', action: { name: 'Feign Death', spell: { duration: '  ' }, automation: { type: 'feign_death' } } },
+    ])('refuses with zero writes when the $label', async ({ action }) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Feign Death',
+          description: "Feign Death refused: the spell row's duration could not be resolved. Nothing spent.",
+        },
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        '[feignDeathHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        action.spell,
+      );
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        automationType: 'feign_death_refused',
+        reason: 'duration_missing',
+      }));
+      errSpy.mockRestore();
     });
 
     it('spell overrides default range and duration', async () => {
@@ -238,6 +275,33 @@ describe('feignDeathHandler', () => {
         call => call[0] === 'AllyB' && call[1] === 'activeBuffs'
       );
       expect(buffsCall[2][0].duration).toBe('8 hours');
+    });
+
+    // Class A #1078 (the #1062 idiom — the apply face refuses LOUD with ZERO
+    // writes when the spell row carries no duration; the retired
+    // `|| '1 hour'` tail launders the fabrication into the buff row).
+    it('refuses with zero writes when the spell row carries no duration', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await applyFeignDeath(
+        { name: 'Feign Death', automation: { type: 'feign_death' } },
+        makePlayerStats(), campaignName, null, ['AllyB'],
+      );
+
+      expect(result.payload.description).toBe("Feign Death refused: the spell row's duration could not be resolved. Nothing spent.");
+      expect(errSpy).toHaveBeenCalledWith(
+        '[feignDeathHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        undefined,
+      );
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
+      // The ONLY log row is the refusal row (no ability_use cast row).
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        automationType: 'feign_death_refused',
+        reason: 'duration_missing',
+      }));
+      errSpy.mockRestore();
     });
 
     it('already-active buff is not re-added, but latch still enforced', async () => {

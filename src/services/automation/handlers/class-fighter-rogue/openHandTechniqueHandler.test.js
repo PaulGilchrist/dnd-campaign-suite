@@ -36,6 +36,17 @@ vi.mock('../../../../services/combat/conditions/conditionSaveService.js', () => 
   addCondition: vi.fn(() => ({ suppressed: false })),
 }));
 
+// fixpass#1073 — Ruling #34(i) condition-immunity oracle mocked wholesale
+// (#1048/#1056/#1064 idiom): this lane owns the handler's CONSULTATION of the
+// Topple→Prone immunity gate, not the oracle's faces (charmImmunity.test.js
+// owns those). importOriginal-spread keeps every other export real; the false
+// default keeps every pre-existing pin byte-identical (those pins thread no
+// roster, and the real oracle's roster-miss law is false anyway).
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle, applyOpenHandTechnique } from './openHandTechniqueHandler.js';
@@ -44,6 +55,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc, createSaveListener } from '../../../automation/common/savePrompt.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -495,5 +507,112 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
         expect(result.payload.type).toBe('automation_info');
       }
     });
+  });
+});
+
+// ── Tests: condition-immunity gate — ruling #34(i) (2024 PHB p.28) ─────
+// fixpass#1073 — the 2024 GENERAL condition-immunity rule applied to this lane:
+// the Topple option imposes the Prone condition, so a 2024 target immune to
+// Prone AUTOMATICALLY SUCCEEDS (all-or-nothing per #34(iv): no save prompt,
+// zero effect/condition writes). The #1040/#1064 idiom verbatim (the
+// auto-success face: immune save_result row + honest popup); the roster rides
+// the threaded `characters` (OpenHandTechniqueModal prop / flurry host confirm
+// argument).
+describe('openHandTechniqueHandler condition-immunity gate — ruling #34(i)', () => {
+  const makeToppleAction = () => makeAction({ options: [{ name: 'Topple', effect: 'prone', saveType: 'DEX' }] });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // clearAllMocks keeps implementations — re-pin the factory false default
+    // explicitly so a prior test's mockResolvedValue(true) can never leak.
+    isConditionImmune2024.mockResolvedValue(false);
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }] });
+  });
+
+  it('a 2024 Prone-immune target AUTOMATICALLY SUCCEEDS — no prompt, no effect/condition writes, immune save_result row names the DC', async () => {
+    isConditionImmune2024.mockResolvedValue(true);
+    const ps = makePlayerStats();
+    const roster = [{ name: 'Goblin', rules: '2024', immunities: ['Prone'] }];
+
+    const result = await applyOpenHandTechnique({
+      action: makeToppleAction(), playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Topple', saveDc: 13, characters: roster,
+    });
+
+    // The oracle is consulted for the Prone condition with the threaded roster.
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, roster, 'prone');
+    // No save prompt armed, ZERO effect/condition writes (all-or-nothing, #34(iv)).
+    expect(createSaveListener).not.toHaveBeenCalled();
+    expect(addCondition).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), campaignName);
+    // ONE log row: the immune save_result success row — never an ability_use
+    // "applied" row (the use row is the pre-gate commit-face stamp below the
+    // gate; the immune face commits no effect, so it claims no use).
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'save_result',
+      name: 'Open Hand Technique',
+      characterName: 'TestMonk',
+      targetName: 'Goblin',
+      saveDc: 13,
+      saveType: 'DEX',
+      success: true,
+      description: 'Goblin automatically succeeds on the save against Open Hand Technique (immune to the Prone condition).',
+    }));
+    // The honest popup.
+    expect(result.type).toBe('popup');
+    expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.description).toContain('immune to the Prone condition');
+  });
+
+  it('FALSIFIER: a NON-immune target on a FAILED save IS Prone\'d — the strongest form is preserved', async () => {
+    isConditionImmune2024.mockResolvedValue(false);
+    const ps = makePlayerStats();
+    createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 }) });
+    getRuntimeValue.mockReturnValue([]);
+
+    await applyOpenHandTechnique({
+      action: makeToppleAction(), playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Topple', saveDc: 13, characters: [],
+    });
+
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
+    expect(createSaveListener).toHaveBeenCalledTimes(1);
+    // The failed save applies the prone condition (the gate did NOT fire).
+    expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({
+      creatureName: 'Goblin',
+      conditionDef: { key: 'prone', label: 'Prone' },
+      dc: 13,
+      ability: 'DEX',
+    }));
+  });
+
+  it('roster-miss (no characters threaded) degrades honestly through the oracle — the normal save path runs, nothing fabricated either way', async () => {
+    // The factory default (false) IS the oracle's roster-miss law: no roster
+    // hit is NOT immune — the handler fabricates neither immunity nor
+    // non-immunity, it honors the oracle.
+    const ps = makePlayerStats();
+    createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: true, total: 15, roll: 10, saveBonus: 5 }) });
+
+    const result = await applyOpenHandTechnique({
+      action: makeToppleAction(), playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Topple', saveDc: 13,
+    });
+
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, undefined, 'prone');
+    expect(createSaveListener).toHaveBeenCalledTimes(1);
+    expect(result.payload.description).toContain('Success');
+  });
+
+  it('a NON-prone option never consults the oracle — the gate is Topple-scoped (Addle/Push lanes untouched)', async () => {
+    const ps = makePlayerStats();
+    const roster = [{ name: 'Goblin', rules: '2024', immunities: ['Prone'] }];
+    createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 }) });
+    getRuntimeValue.mockReturnValue([]);
+
+    await applyOpenHandTechnique({
+      action: makeAction({ options: [{ name: 'Push', effect: 'push_15ft', saveType: 'STR' }] }),
+      playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Push', saveDc: 13, characters: roster,
+    });
+
+    expect(isConditionImmune2024).not.toHaveBeenCalled();
+    expect(createSaveListener).toHaveBeenCalledTimes(1);
   });
 });

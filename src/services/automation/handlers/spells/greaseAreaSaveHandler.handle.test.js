@@ -305,24 +305,39 @@ describe('greaseAreaSaveHandler.handle', () => {
       ]);
     });
 
-    it("unrecognized durations arm no clock — the raw '1 minute' (space) byte stays unparsed (MA-1215, no parser repair branch); absent duration defaults tracking and tes to the '1 minute' literal", async () => {
+    it("the raw '1 minute' (space) byte stays unparsed — it arms NO clock but rides the tracking/te stamp UNCHANGED (MA-1215, no parser repair branch)", async () => {
       // The snake_case-only parser refuses the space shape — the pre-Q7 disk
       // byte. A future "helpful" parser tolerance would violate the no-legacy
       // law; this leg fails it loudly. ('unknown'-style garbage travels the
-      // identical failure path — the space byte is the law-relevant one.)
-      let result = await handle(makeAction({ duration: '1 minute' }), makePlayerStats(), campaignName, mapName);
+      // identical failure path — the space byte is the law-relevant one.) The
+      // space byte is a VALID authored duration (truthy), so it passes the
+      // validate-first guard (Class A #1082) and rides the tracking/te stamp
+      // UNCHANGED while arming NO clock (zoneDurationRounds refuses it).
+      const result = await handle(makeAction({ duration: '1 minute' }), makePlayerStats(), campaignName, mapName);
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(result.payload.durationRounds).toBeUndefined();
+    });
 
-      result = await handle(makeAction({ duration: '' }), makePlayerStats(), campaignName, mapName);
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
+    it("Class A #1082: EMPTY/ABSENT duration is a REFUSAL face — the retired `auto.duration || '1 minute'` fabrication is DELETED (zero writes)", async () => {
+      // validate-first guard + loud console.error + logFeatureRefusal (reason
+      // duration_missing) + refusal popup, ZERO writes (no tracking store, no te
+      // stamp, no clock). A healthy row (the disk '1_minute') passes through
+      // unchanged; only the corrupt empty/absent face refuses.
+      for (const missing of ['', undefined]) {
+        useRuntimeState.setRuntimeValue.mockClear();
+        logService.addEntry.mockClear();
+        expirations.addExpiration.mockClear();
 
-      // undefined duration: expiration dormant, but source :125/:136 fall back
-      // to the literal '1 minute' in BOTH the tracking store and the te stamp.
-      result = await handle(makeAction({ duration: undefined }), makePlayerStats(), campaignName, mapName);
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(greaseStoreCalls()[2][2].duration).toBe('1 minute');
-      expect(teWrites()[2][2].every((te) => te.duration === '1 minute')).toBe(true);
+        const result = await handle(makeAction({ duration: missing }), makePlayerStats(), campaignName, mapName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.description).toContain('refused');
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(greaseStoreCalls()).toHaveLength(0);
+        expect(teWrites()).toHaveLength(0);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'duration_missing' }));
+      }
     });
   });
 

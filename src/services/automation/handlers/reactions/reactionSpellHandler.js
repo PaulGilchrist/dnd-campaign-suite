@@ -52,9 +52,24 @@ function collectEligibleReactiveSpells(spellList) {
             continue;
         }
 
+        // Charter Class A (B5-13 no-fallback law — #1076-fu4 slot-level family):
+        // the retired `level: spell.level || 0` stamp LAUNDERED a corrupt
+        // spellbook entry (level missing — every disk row authors a numeric
+        // level, cantrips included at 0) into a level-0 CANTRIP cast: the
+        // picker's confirm feeds the stamped spell to gateMetamagic →
+        // prepareSpellCast, whose isCantrip branch then skips slot payment AND
+        // concentration (the fixpass#348 harm class). Validate-first (== null —
+        // a legal level 0 cantrip flows through), loud console.error naming the
+        // defect + the corrupt row, honest refusal (skip — the corrupt row is
+        // not offered in the picker; zero writes, nothing stamped or cast).
+        if (spell.level == null) {
+            console.error(`[reactionSpellHandler] collectEligibleReactiveSpells: refusing "${spell.name}" — spell.level is missing; corrupt spellbook entry. Not offered in the Reactive Spell picker. No write.`);
+            continue;
+        }
+
         eligibleSpells.push({
             ...spell,
-            level: spell.level || 0,
+            level: spell.level,
             isSingleTarget,
             hasAreaOfEffect: !!spell.area_of_effect,
             maxTargets: spell.automation?.maxTargets || 1,

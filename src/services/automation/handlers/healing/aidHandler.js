@@ -11,13 +11,39 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const AID_BUFF_NAME = 'Aid';
 
+// Class A #1077 (B5-13 no-fallback law — #1072-fu1 handler-side slot family,
+// the aidHandler SLOT faces; #1062's duration face below is UNTOUCHED): the
+// retired fabrication tails FABRICATED Aid's base math onto a corrupt cast
+// row — the `|| '5'` expression default (BOTH disk rows, public/data/spells.json
+// + 2024/spells.json index "aid", author hpMaxIncreaseExpression '5 +
+// ((spellSlotLevel - 2) * 5)'), the `|| 2` slot defaults and the `: 5`
+// non-positive amount tail — laundering fabricated HP-max bumps into the
+// target-selection popup and (via applyAid) the runtime writes. Validate-first
+// (== null — a legal level 0 flows through), loud console.error naming the
+// defect + the corrupt row, honest refusal (null — console-only per the
+// B3-1/A5 family shape), zero writes.
+function resolveAidSlotLevel(action, spell) {
+    if (action.spellSlotLevel == null && spell.level == null) {
+        console.error(`[aidHandler] refusing cast — no slot level resolves (action.spellSlotLevel and spell.level both missing); corrupt cast row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No popup, no write.`);
+        return null;
+    }
+    return action.spellSlotLevel || spell.level;
+}
+
 function getAidHpMaxIncrease(spell, slotLevel) {
-    const expr = spell.automation?.hpMaxIncreaseExpression || '5';
+    const expr = spell.automation?.hpMaxIncreaseExpression;
+    if (typeof expr !== 'string' || expr.trim() === '') {
+        console.error(`[aidHandler] getAidHpMaxIncrease: refusing — the spell row carries no hpMaxIncreaseExpression (both spells.json aid rows author '5 + ((spellSlotLevel - 2) * 5)'); corrupt spell row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No popup, no write.`);
+        return null;
+    }
     const prof = 0;
-    const level = spell.level || 2;
-    const resolvedSlot = slotLevel || spell.level || 2;
-    const amount = evaluateAutoExpression(expr, { level, proficiency: prof }, prof, level, resolvedSlot);
-    return typeof amount === 'number' && amount > 0 ? amount : 5;
+    const level = spell.level;
+    const amount = evaluateAutoExpression(expr, { level, proficiency: prof }, prof, level, slotLevel);
+    if (typeof amount !== 'number' || !(amount > 0)) {
+        console.error(`[aidHandler] getAidHpMaxIncrease: refusing — the disk expression did not resolve to a positive HP-max amount ("${expr}" → ${JSON.stringify(amount)}); corrupt spell row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No popup, no write.`);
+        return null;
+    }
+    return amount;
 }
 
 // Class A #1062 (the #1060 faithfulHound cast-face duration sibling): the
@@ -67,11 +93,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const duration = resolveAidDuration(spell);
     if (!duration) return refuseMissingAidDuration(action, playerStats, campaignName);
 
-    const slotLevel = action.spellSlotLevel || spell.level || 2;
+    // Class A #1077: the retired `action.spellSlotLevel || spell.level || 2`
+    // fabrication is DELETED — validate-first via the shared slot guard (loud
+    // console.error + null refusal, ZERO writes), then the expression/amount
+    // guards inside getAidHpMaxIncrease (also null-refusal, zero writes).
+    const slotLevel = resolveAidSlotLevel(action, spell);
+    if (slotLevel == null) return null;
 
     const rangeFt = rangeToFeet(auto.range || spell.range || '30 feet');
     const maxTargets = auto.maxTargets || 3;
     const hpIncrease = getAidHpMaxIncrease(spell, slotLevel);
+    if (hpIncrease == null) return null; // the helper logged loudly (Class A #1077)
 
     const positions = _mapName ? await resolveMapPositions(campaignName, _mapName, playerStats.name) : null;
     const attackerPos = positions?.attackerPos || null;
@@ -113,8 +145,14 @@ export async function applyAid(action, playerStats, campaignName, _mapName, targ
     }
 
     const spell = action.spell || {};
-    const slotLevel = action.spellSlotLevel || spell.level || 2;
+    // Class A #1077: the retired `action.spellSlotLevel || spell.level || 2`
+    // fabrication is DELETED — validate-first via the shared slot guard, then
+    // the expression/amount guards inside getAidHpMaxIncrease; both refuse
+    // with null (console-only per the B3-1/A5 family shape), ZERO writes.
+    const slotLevel = resolveAidSlotLevel(action, spell);
+    if (slotLevel == null) return null;
     const hpIncrease = getAidHpMaxIncrease(spell, slotLevel);
+    if (hpIncrease == null) return null; // the helper logged loudly (Class A #1077) — zero writes
 
     // Class A #1062 (the #1060 faithfulHound cast-face duration sibling): the
     // `spell.duration || '8 hours'` fabrication is DELETED — validate-first,

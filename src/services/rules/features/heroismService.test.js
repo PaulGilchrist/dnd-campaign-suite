@@ -172,43 +172,44 @@ describe('heroismService', () => {
     });
 
     describe('handle — target-selection popup (pure builder)', () => {
-        it.each([
-            {
-                label: 'full spell + 3-creature summary',
-                summary: { creatures: [{ name: 'Bard' }, { name: 'Fighter' }, { name: 'Rogue' }] },
-                act: action(),
-                payload: {
-                    type: 'heroism_target_selection',
-                    name: 'Heroism',
-                    creatureTargets: ['Bard', 'Fighter', 'Rogue'],
-                    range: 'Touch',
-                    duration: DUR,
-                },
-            },
-            {
-                label: 'bare action {} + null summary — name/range/duration defaults, empty creatureTargets (never-executed guard pins)',
-                summary: null,
-                act: {},
-                payload: {
-                    type: 'heroism_target_selection',
-                    name: 'Heroism',
-                    creatureTargets: [],
-                    range: 'Touch',
-                    duration: DUR,
-                },
-            },
-        ])('handle: $label', ({ summary, act, payload }) => {
-            getCombatSummary.mockReturnValue(summary);
+        it('handle: full spell + 3-creature summary — the picker payload carries the authored duration', () => {
+            getCombatSummary.mockReturnValue({ creatures: [{ name: 'Bard' }, { name: 'Fighter' }, { name: 'Rogue' }] });
 
-            const result = handle(act, STATS(), CAM, MAP);
+            const result = handle(action(), STATS(), CAM, MAP);
 
-            expect(result).toEqual({ type: 'popup', payload });
+            expect(result).toEqual({ type: 'popup', payload: {
+                type: 'heroism_target_selection',
+                name: 'Heroism',
+                creatureTargets: ['Bard', 'Fighter', 'Rogue'],
+                range: 'Touch',
+                duration: DUR,
+            } });
             expect(getCombatSummary.mock.calls).toEqual([[CAM]]);
             // machine proof: handle touches no store, no queue, no log
             expect(getRuntimeValue.mock.calls).toEqual([]);
             expect(setRuntimeValue.mock.calls).toEqual([]);
             expect(addExpiration.mock.calls).toEqual([]);
             expect(addEntry.mock.calls).toEqual([]);
+        });
+
+        it('handle: Class A #1082 — a bare/corrupt action (no duration) REFUSES before any work, zero writes (the retired literal is DELETED)', () => {
+            // The 'bare action {} + null summary' shape used to launder the
+            // fabricated 'Concentration, up to 1 minute' into the picker payload
+            // (a never-executed guard pin). The validate-first guard now refuses
+            // FIRST — before getCombatSummary — loud console.error +
+            // logFeatureRefusal (reason duration_missing) + refusal popup; no
+            // picker, no store, no queue, no cast log.
+            const result = handle({}, STATS(), CAM, MAP);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Heroism');
+            expect(result.payload.description).toContain('refused');
+            expect(getCombatSummary.mock.calls).toEqual([]);
+            expect(getRuntimeValue.mock.calls).toEqual([]);
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addExpiration.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledWith(CAM, expect.objectContaining({ reason: 'duration_missing' }));
         });
     });
 
@@ -222,6 +223,28 @@ describe('heroismService', () => {
             expect(setRuntimeValue.mock.calls).toEqual([]);
             expect(addExpiration.mock.calls).toEqual([]);
             expect(addEntry.mock.calls).toEqual([]);
+        });
+
+        it('Class A #1082: refuses with zero writes when the spell row carries no duration (the retired `|| literal` fabrication is DELETED)', async () => {
+            // The validate-first guard in applyHeroism refuses BEFORE any store
+            // read/write, concentration registration, or log — loud console.error
+            // + logFeatureRefusal (reason duration_missing) + refusal popup. The
+            // fabricated 'Concentration, up to 1 minute' never launders onto the
+            // buff row / {10,'combat'} backstop clock.
+            const corrupt = action();
+            delete corrupt.spell.automation;
+
+            const result = await applyHeroism(corrupt, STATS(), CAM, MAP, ['Fighter']);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toContain('refused');
+            expect(getRuntimeValue.mock.calls).toEqual([]); // refuses before any read
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addExpiration.mock.calls).toEqual([]);
+            expect(addConcentration.mock.calls).toEqual([]);
+            expect(getCombatSummary.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledWith(CAM, expect.objectContaining({ reason: 'duration_missing' }));
         });
 
         it('single target — exact read order, full write budget, stamps, queue, log, popup', async () => {
@@ -290,7 +313,7 @@ describe('heroismService', () => {
             { label: 'mod -1 stamped faithfully — downstream clamps (#1324)', stats: STATS({ spellAbilities: { modifier: -1, saveDc: 8 } }), act: action(), amount: -1 },
             { label: 'spellAbilities absent — ?. || 0 coercion', stats: STATS({ spellAbilities: undefined }), act: action(), amount: 0 },
             { label: 'expr 2d4 — unknown-expression else branch, 0, no dice rolled', stats: STATS(), act: action({ tempHpExpression: '2d4' }), amount: 0 },
-            { label: 'automation absent — default expression resolves mod', stats: STATS(), act: (() => { const a = action(); delete a.spell.automation; return a; })(), amount: 3 },
+            { label: 'tempHpExpression absent — default expression resolves mod', stats: STATS(), act: action({ tempHpExpression: undefined }), amount: 3 },
         ])('temp-HP producer ladder: $label', async ({ stats, act, amount }) => {
             strictStore({
                 'Fighter.activeBuffs': [],

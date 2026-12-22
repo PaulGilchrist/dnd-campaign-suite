@@ -129,7 +129,7 @@ describe('longstriderHandler', () => {
       });
     });
 
-    it('propagates spell range/duration overrides, and defaults empty or missing spell fields to Touch/1 hour', async () => {
+    it('propagates spell range/duration overrides verbatim (healthy disk row)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(makeCombatContext(['Ally1']));
 
       // Explicit overrides flow through rangeToFeet and land on the payload verbatim.
@@ -140,15 +140,37 @@ describe('longstriderHandler', () => {
       );
       expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('30 feet');
       expect(overridden.payload).toMatchObject({ range: '30 feet', rangeFt: 30, duration: '10 minutes' });
+    });
 
-      // A spell object with no fields, and a spell-less action, both default to
-      // Touch / 1 hour (literal objects — makeAction() would bake in defaults).
-      rangeValidation.rangeToFeet.mockReturnValue(5);
-      const emptySpell = await handle({ name: 'Longstrider', spell: {} }, makePlayerStats(), CAMPAIGN_NAME, null);
-      const noSpell = await handle({ name: 'Longstrider' }, makePlayerStats(), CAMPAIGN_NAME, null);
-      expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('Touch');
-      expect(emptySpell.payload).toMatchObject({ range: 'Touch', duration: '1 hour' });
-      expect(noSpell.payload).toMatchObject({ range: 'Touch', duration: '1 hour', attackerPos: null });
+    // Class A #1078 (FLIPPED pin — the retired `|| '1 hour'` tail fabricated
+    // the duration for exactly these rows): a duration-less row refuses LOUD
+    // with the refusal popup + refusal row; the picker never carries a
+    // fabricated duration.
+    it.each([
+      { label: 'empty spell object', action: { name: 'Longstrider', spell: {} } },
+      { label: 'absent spell object', action: { name: 'Longstrider' } },
+    ])('refuses with zero writes when the $label', async ({ action }) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Longstrider',
+          description: "Longstrider refused: the spell row's duration could not be resolved. Nothing spent.",
+        },
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        '[longstriderHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        action.spell,
+      );
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'longstrider_refused',
+        reason: 'duration_missing',
+      }));
+      errSpy.mockRestore();
     });
 
     it('includes attackerPos resolved from mapName', async () => {
@@ -287,6 +309,30 @@ describe('longstriderHandler', () => {
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(logPoster.addEntry).not.toHaveBeenCalled();
+    });
+
+    // Class A #1078 (the #1062 idiom — the apply face refuses LOUD with ZERO
+    // writes when the spell row carries no duration; the retired
+    // `|| '1 hour'` tail launders the fabrication into the buff row).
+    it('refuses with zero writes when the spell row carries no duration', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await applyLongstrider({ name: 'Longstrider' }, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+
+      expect(result.payload.description).toBe("Longstrider refused: the spell row's duration could not be resolved. Nothing spent.");
+      expect(errSpy).toHaveBeenCalledWith(
+        '[longstriderHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        undefined,
+      );
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // The ONLY log row is the refusal row (no ability_use cast row).
+      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'longstrider_refused',
+        reason: 'duration_missing',
+      }));
+      errSpy.mockRestore();
     });
   });
 });

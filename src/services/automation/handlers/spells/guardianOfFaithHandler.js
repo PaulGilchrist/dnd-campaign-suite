@@ -52,11 +52,13 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const GUARDIAN_BUFF_NAME = 'Guardian of Faith';
 const GUARDIAN_EFFECT = 'guardian_of_faith';
-// Disk-authored constants (quoted above): 10-ft radius, DEX save for half,
-// 20 Radiant, and the written 60-damage vanish clause.
+// Disk-authored constants (quoted above): 10-ft radius and the written
+// 60-damage vanish clause. Class A #1074: the DEX-save/half/Radiant faces
+// are NOT constants — both rulesets' disk rows author damage_type 'Radiant',
+// dc_type 'DEX', dc_success 'half', and the retired `|| 'Radiant'` /
+// `|| GUARDIAN_SAVE_TYPE` / `|| GUARDIAN_DC_SUCCESS` tails fabricated them
+// for corrupt rows (validate-first, never fabricate — even a book-true value).
 const GUARDIAN_RADIUS_FT = 10;
-const GUARDIAN_SAVE_TYPE = 'DEX';
-const GUARDIAN_DC_SUCCESS = 'half';
 const GUARDIAN_POOL_TOTAL = 60;
 // W11=A canonical duration token (badge formatter time-words); disk prose
 // '8 hours' keeps flowing verbatim into log copy.
@@ -64,10 +66,12 @@ const GUARDIAN_DURATION_TOKEN = '8_hours';
 
 // Disk damage-ladder read with the house highest-below fallback
 // (resolveHealExpression twin): both rows author '20' flat at every level.
-function resolveGuardianDamage(spell) {
+// Class A #1076-fu1: the slot level is the caller's validate-first face
+// (handle()'s parseFiniteFace(spell.level) guard) — the retired
+// `spell.level || 4` tail never re-fabricates a level here.
+function resolveGuardianDamage(spell, slotLevel) {
     const ladder = spell?.damage?.damage_at_slot_level;
     if (!ladder || typeof ladder !== 'object') return null;
-    const slotLevel = spell.level || 4;
     const levels = Object.keys(ladder).map(Number).filter(n => !isNaN(n)).sort((a, b) => a - b);
     const expression = ladder[String(slotLevel)] ?? ladder[slotLevel]
         ?? (levels.filter(l => l <= slotLevel).length ? ladder[levels.filter(l => l <= slotLevel).pop()] : null);
@@ -87,6 +91,53 @@ function resolveGuardianDurationText(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
+// Class A #1074 (the #1062 duration sibling — the WRITE-side buff faces):
+// the validated spell faces for the buff row (null = corrupt/missing — the
+// caller refuses loudly, never fabricates; the resolveGuardianDurationText
+// twin). The disk rows (BOTH rulesets, quoted above) author damage_type
+// 'Radiant', dc_type 'DEX', dc_success 'half', so a row missing any of them
+// is corrupt — the retired `|| 'Radiant'` / `|| GUARDIAN_SAVE_TYPE` /
+// `|| GUARDIAN_DC_SUCCESS` tails laundered fabricated faces into the stored
+// buff row the turn-start lane later rolls through. Multi-face validator, the
+// #1057 isValidHoundForce shape; out-of-line to keep handle() inside the
+// eslint complexity budget (§45 hoist precedent).
+function isAuthoredText(value) {
+    return typeof value === 'string' && value.trim() !== '';
+}
+
+// Finite-number face read (fixpass#1076-fu1) — the CharActionModals parseHp /
+// ShortRestModal isCorruptStoredHp NaN-GATE idiom: finite faces (numeric
+// strings included) pass; null/''/non-numeric = UNRESOLVED → null. Callers
+// refuse loudly on null, never fabricate (the #1074 validate-first family).
+function parseFiniteFace(value) {
+    if (value == null || value === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+}
+
+function resolveGuardianBuffFaces(spell) {
+    const damageType = spell?.damage?.damage_type;
+    const saveType = spell?.dc?.dc_type;
+    const dcSuccess = spell?.dc?.dc_success;
+    return isAuthoredText(damageType) && isAuthoredText(saveType) && isAuthoredText(dcSuccess)
+        ? { damageType, saveType, dcSuccess }
+        : null;
+}
+
+// Class A #1074 (the READ-side twins): the stored-record validity gate —
+// the turn-start save prompt and the damage roll through damageType /
+// saveType / dcSuccess, so a corrupt record refuses LOUDLY at the
+// consumption seam, BEFORE the prompt write + pool accounting (zero writes;
+// console-only per refusalLog.js:7-8 — a data-hole guard is never a
+// campaign-log row). The cast lane always writes the three faces validated
+// (resolveGuardianBuffFaces above), so a stored record missing any of them
+// is corrupt — the retired `|| 'Radiant'` / `|| GUARDIAN_SAVE_TYPE` /
+// `|| GUARDIAN_DC_SUCCESS` tails silently fabricated the written faces for
+// exactly those rows.
+function isValidGuardianRecord(guardian) {
+    return isAuthoredText(guardian.damageType) && isAuthoredText(guardian.saveType) && isAuthoredText(guardian.dcSuccess);
+}
+
 function dropQueuedGuardianExpiry(casterName, campaignName) {
     const expirations = getRuntimeValue(casterName, KEY, campaignName);
     if (!Array.isArray(expirations) || !expirations.length) return;
@@ -96,7 +147,7 @@ function dropQueuedGuardianExpiry(casterName, campaignName) {
     }
 }
 
-function buildGuardianBuffRow({ spell, slotLevel, damage, saveDc, markerName, activatedRound, casterName }) {
+function buildGuardianBuffRow({ faces, slotLevel, damage, saveDc, markerName, activatedRound, casterName }) {
     return {
         name: GUARDIAN_BUFF_NAME,
         effect: GUARDIAN_EFFECT,
@@ -104,9 +155,12 @@ function buildGuardianBuffRow({ spell, slotLevel, damage, saveDc, markerName, ac
         duration: GUARDIAN_DURATION_TOKEN,
         slotLevel,
         damage,
-        damageType: spell.damage?.damage_type || 'Radiant',
-        saveType: spell.dc?.dc_type || GUARDIAN_SAVE_TYPE,
-        dcSuccess: spell.dc?.dc_success || GUARDIAN_DC_SUCCESS,
+        // Class A #1074: bare pass-through of the caller's validate-first-
+        // proven faces (the retired `|| 'Radiant'` / `|| GUARDIAN_SAVE_TYPE`
+        // / `|| GUARDIAN_DC_SUCCESS` fabrications — the #1055 damageType twin).
+        damageType: faces.damageType,
+        saveType: faces.saveType,
+        dcSuccess: faces.dcSuccess,
         saveDc,
         radiusFt: GUARDIAN_RADIUS_FT,
         poolMax: GUARDIAN_POOL_TOTAL,
@@ -119,11 +173,41 @@ function buildGuardianBuffRow({ spell, slotLevel, damage, saveDc, markerName, ac
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
-    const damage = resolveGuardianDamage(spell);
+
+    // No-fallback law (charter Class A — fixpass#1076-fu1, the #1067 spell.level
+    // sibling — the orphaned slot-level face): the retired `spell.level || 4`
+    // tails laundered a fabricated slot level 4 for a corrupt/missing-level
+    // spell row into the damage-ladder rung pick AND the stored buff row's
+    // slotLevel (the summons log copy quotes it). The disk rows (BOTH rulesets,
+    // quoted above) author level 4, so a row without a finite level is corrupt.
+    // Validate-first with the identical sibling shape (the duration + buff-face
+    // guards below — same cast lane, same data-hole class): loud console.error +
+    // refusal row + popup, ZERO state writes — no buff row, no clock, no
+    // summons log.
+    const slotLevel = parseFiniteFace(spell.level);
+    if (slotLevel == null) {
+        console.error('[guardianOfFaithHandler] Spell row carries no finite level — no guardian, no clock (never fabricate):', spell);
+        logFeatureRefusal(campaignName, {
+            featureName: GUARDIAN_BUFF_NAME,
+            characterName: playerStats.name,
+            reason: 'slot_level_missing',
+            why: "the spell row's level could not be resolved",
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's level could not be resolved. Nothing spent.`,
+            },
+        };
+    }
+
+    const damage = resolveGuardianDamage(spell, slotLevel);
 
     if (damage == null) {
         // MA-1215 data hole — the row must author the 20-Radiant ladder.
-        console.error(`[guardianOfFaithHandler] Disk damage ladder unresolvable for slot level ${spell.level || 4} — no guardian, no clock (never fabricate).`);
+        console.error(`[guardianOfFaithHandler] Disk damage ladder unresolvable for slot level ${slotLevel} — no guardian, no clock (never fabricate).`);
         // W13=A (owner ruling 2026-11-30) refusal row — the identical
         // unresolvable-ladder class as armorOfAgathysHandler MA-1215 (token +
         // why byte-exact); popup kept, zero state writes, row BEFORE the return.
@@ -170,6 +254,39 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             },
         };
     }
+
+    // No-fallback law (charter Class A — fixpass#1074, the #1062 duration
+    // sibling — the WRITE-side buff faces): the `spell.damage?.damage_type ||
+    // 'Radiant'` / `spell.dc?.dc_type || GUARDIAN_SAVE_TYPE` /
+    // `spell.dc?.dc_success || GUARDIAN_DC_SUCCESS` fabrications in the buff
+    // row are DELETED. The disk rows (BOTH rulesets, quoted above) author
+    // 'Radiant' / 'DEX' / 'half', so the faces only ever fired on a
+    // corrupt/missing spell row — laundering fabricated faces into the stored
+    // buff row the turn-start lane rolls through (computeDamageAfterSave's
+    // dc_success gate, applyDamageToTarget's damageTypes, createSaveListener's
+    // saveType). Validate-first with the identical sibling shape (the ladder
+    // + duration guards above — same cast lane, same data-hole class): loud
+    // console.error + refusal row + popup, ZERO state writes — no buff row,
+    // no clock, no summons log.
+    const buffFaces = resolveGuardianBuffFaces(spell);
+    if (!buffFaces) {
+        console.error('[guardianOfFaithHandler] Spell row carries no damage_type/dc_type/dc_success — no guardian, no buff row (never fabricate):', spell);
+        logFeatureRefusal(campaignName, {
+            featureName: GUARDIAN_BUFF_NAME,
+            characterName: playerStats.name,
+            reason: 'spell_faces_missing',
+            why: "the spell row's damage type and saving-throw faces could not be resolved",
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's damage type and saving-throw faces could not be resolved. Nothing spent.`,
+            },
+        };
+    }
+
     const clock = clauseDurationClock(durationText);
     if (!clock) {
         console.error(`[guardianOfFaithHandler] Unparseable authored duration "${durationText}" — no ladder clock armed (rest sweeps/GM manual remain the enders; MA-1215: never fabricate).`);
@@ -181,8 +298,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const stored = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName);
     const buffs = Array.isArray(stored) ? stored : [];
     const buffRow = buildGuardianBuffRow({
-        spell,
-        slotLevel: spell.level || 4,
+        faces: buffFaces,
+        // Class A #1076-fu1: the validate-first face (handle()'s guard above) —
+        // the retired `spell.level || 4` fabrication never reaches the stored row.
+        slotLevel,
         damage,
         saveDc,
         markerName,
@@ -266,7 +385,20 @@ async function guardianForVictim(holderName, activeName, campaignName) {
     if (!(Number(guardian.damage) > 0) || !(Number(guardian.poolRemaining) > 0)) return null;
     const allies = getAllyList(holderName);
     if (Array.isArray(allies) && allies.includes(activeName)) return null;
-    const inRange = await isWithinRange(activeName, guardian.markerName || GUARDIAN_BUFF_NAME, guardian.radiusFt || GUARDIAN_RADIUS_FT);
+    // No-fallback law (charter Class A — fixpass#1076-fu1, the #1074 read-side
+    // sibling): the retired `guardian.markerName || GUARDIAN_BUFF_NAME` /
+    // `guardian.radiusFt || GUARDIAN_RADIUS_FT` tails fabricated the range-gate
+    // inputs for corrupt stored records — radiusFt gates isWithinRange's
+    // distance comparison (a fabricated 10 ft decides the gate, the falsy-0
+    // case laundering included), and a fabricated markerName misidentifies the
+    // target token. The cast lane always writes both faces, so a record missing
+    // either is corrupt: refuse LOUDLY here, BEFORE the gate read (zero writes).
+    const radiusFt = parseFiniteFace(guardian.radiusFt);
+    if (!isAuthoredText(guardian.markerName) || !(radiusFt > 0)) {
+        console.error('[guardianOfFaithHandler] Skipping turn-start tick — stored guardian record is corrupt (markerName/radiusFt missing/corrupt; the fabricated-default tails are retired):', guardian);
+        return null;
+    }
+    const inRange = await isWithinRange(activeName, guardian.markerName, radiusFt);
     if (!inRange) return null;
     return guardian;
 }
@@ -278,7 +410,11 @@ async function applyGuardianSaveOutcome({ guardian, holderName, activeName, char
     if (!detail || detail.dismissed) return;
     const baseDamage = Number(guardian.damage) || 0;
     const saveSuccess = detail.success === true;
-    const damageAfterSave = computeDamageAfterSave(baseDamage, saveSuccess, guardian.dcSuccess || GUARDIAN_DC_SUCCESS);
+    // Class A #1074: bare read — the turn-start loop's validate-first gate
+    // (isValidGuardianRecord) proved guardian.dcSuccess before the prompt was
+    // armed (the retired `|| GUARDIAN_DC_SUCCESS` fabrication; an unknown
+    // dc_success would otherwise zero the save-success damage silently).
+    const damageAfterSave = computeDamageAfterSave(baseDamage, saveSuccess, guardian.dcSuccess);
     if (!(damageAfterSave > 0)) {
         await addEntry(campaignName, {
             type: 'automation',
@@ -292,7 +428,10 @@ async function applyGuardianSaveOutcome({ guardian, holderName, activeName, char
         return;
     }
     const fresh = await loadCombatSummary(campaignName);
-    const result = await applyDamageToTarget(fresh || cs, activeName, damageAfterSave, [guardian.damageType || 'Radiant'], {
+    // Class A #1074: bare read — the validate-first gate proved
+    // guardian.damageType before the prompt was armed (the retired
+    // `|| 'Radiant'` fabrication).
+    const result = await applyDamageToTarget(fresh || cs, activeName, damageAfterSave, [guardian.damageType], {
         campaignName,
         characters: characters || [],
         ignoreResistance: false,
@@ -338,19 +477,51 @@ export async function applyGuardianOfFaithTurnStart(activeName, campaignName, ch
     if (!cs) return;
     const victim = (cs.creatures || []).find(c => c.name === activeName);
     if (!victim) return;
-    const victimHp = victim.type === 'player'
-        ? Number(getRuntimeValue(activeName, 'currentHitPoints', campaignName) ?? 1)
-        : Number(victim.currentHp ?? 1);
+    // No-fallback law (charter Class A — fixpass#1076-fu1, the NaN-GATE W2(c)
+    // sibling — HP truth §2: PC = runtime currentHitPoints, monster = combat-
+    // summary currentHp): the retired `?? 1` tails fabricated an ALIVE verdict
+    // for an unresolved HP face — a missing/corrupt PC HP key or monster row
+    // launders "1 HP" through the alive gate and the tick proceeds on the
+    // fabrication (prompt write + damage). Validate-first with the in-repo HP
+    // idiom (CharActionModals parseHp / ShortRestModal isCorruptStoredHp —
+    // finite faces, numeric strings included): unresolved ⇒ loud console.error
+    // + skip, ZERO writes — the guardian stays armed and a GM-repaired face
+    // ticks again next turn. An EXPLICIT 0 is honest — the alive gate below
+    // handles it (the dead-victim skip, no fabrication involved).
+    const rawHp = victim.type === 'player'
+        ? getRuntimeValue(activeName, 'currentHitPoints', campaignName)
+        : victim.currentHp;
+    const victimHp = parseFiniteFace(rawHp);
+    if (victimHp == null) {
+        console.error('[guardianOfFaithHandler] Skipping turn-start tick — victim HP face unresolved (HP truth §2: PC = runtime currentHitPoints, monster = combat-summary currentHp; never fabricate an alive verdict):', activeName, victim);
+        return;
+    }
     if (!(victimHp > 0)) return;
 
     for (const holder of holders) {
         const guardian = await guardianForVictim(holder.name, activeName, campaignName);
         if (!guardian) continue;
 
+        // Class A #1074 (the READ-side twins — the #1057 isValidHoundForce
+        // shape): validate-first on the stored record — the save prompt and
+        // the damage roll through damageType/saveType/dcSuccess, so a corrupt
+        // record refuses LOUDLY here, BEFORE the prompt write + pool
+        // accounting (zero writes; console-only — refusalLog.js:7-8 keeps
+        // data-hole guards out of the campaign log). The retired
+        // `|| 'Radiant'` / `|| GUARDIAN_SAVE_TYPE` / `|| GUARDIAN_DC_SUCCESS`
+        // tails fabricated the written faces for exactly these rows.
+        if (!isValidGuardianRecord(guardian)) {
+            console.error('[guardianOfFaithHandler] Skipping turn-start tick — stored guardian record is corrupt (damageType/saveType/dcSuccess missing/corrupt; the fabricated-default tails are retired):', guardian);
+            continue;
+        }
+
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName: activeName,
             attackerName: holder.name,
-            saveType: guardian.saveType || GUARDIAN_SAVE_TYPE,
+            // Class A #1074: bare read — the validate-first gate above proved
+            // guardian.saveType before the prompt is armed (the retired
+            // `|| GUARDIAN_SAVE_TYPE` fabrication).
+            saveType: guardian.saveType,
             saveDc: guardian.saveDc,
         });
 
@@ -360,7 +531,10 @@ export async function applyGuardianOfFaithTurnStart(activeName, campaignName, ch
             characterName: holder.name,
             targetName: activeName,
             abilityName: GUARDIAN_BUFF_NAME,
-            description: `${activeName} starts its turn within ${guardian.radiusFt || GUARDIAN_RADIUS_FT} feet of ${holder.name}'s Guardian of Faith — Dexterity saving throw (DC ${guardian.saveDc}) for ${guardian.damage} Radiant (half on a success); ${GUARDIAN_POOL_TOTAL}-damage pool has ${guardian.poolRemaining} left.`,
+            // Class A #1076-fu1: bare read — guardianForVictim's validate-first
+            // guard proved radiusFt finite (and markerName authored) before the
+            // prompt is armed (the retired `|| GUARDIAN_RADIUS_FT` fabrication).
+            description: `${activeName} starts its turn within ${guardian.radiusFt} feet of ${holder.name}'s Guardian of Faith — Dexterity saving throw (DC ${guardian.saveDc}) for ${guardian.damage} Radiant (half on a success); ${GUARDIAN_POOL_TOTAL}-damage pool has ${guardian.poolRemaining} left.`,
             promptId,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[guardianOfFaithHandler:prompt-log-error]', e); });

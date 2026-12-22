@@ -16,7 +16,16 @@ export async function applyPolymorph(spell, metaCtx, playerStats, campaignName, 
     if (spellName !== 'polymorph') return null;
 
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 4;
+    // Charter Class A (B5-13 no-fallback law — #1072 handler-side slot family):
+    // the retired `|| 4` tail FABRICATED Polymorph's base slot onto a corrupt
+    // cast row (no paid slot, no disk level) and forwarded it as the handler's
+    // spellSlotLevel. Validate-first (== null — a legal level 0 flows through),
+    // loud refusal naming the defect + the corrupt row, zero dispatch.
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[polymorphService] applyPolymorph: slot level is missing (metaCtx.slotLevel and spell.level) — corrupt spell row:', spell);
+        throw new Error('slot level is required for polymorph');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: spell.name,

@@ -5,11 +5,55 @@ import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { addConcentration } from '../../../services/combat/concentration/concentrationService.js';
 import { clauseDurationClock } from '../effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
+import { logFeatureRefusal } from '../../automation/common/refusalLog.js';
 
 const HEROISM_BUFF_NAME = 'Heroism';
 
+// Class A #1082 (the #1078 duration sibling — shieldOfFaithHandler
+// resolveShieldOfFaithDuration / refuseMissingShieldOfFaithDuration idiom,
+// VERBATIM shape): the validated duration face (null = corrupt/missing — the
+// caller refuses loudly, never fabricates). The disk Heroism rows (BOTH
+// rulesets) author 'Concentration, up to 1 minute' on the heroism automation,
+// and every dispatch lane threads the sheet row (spell.automation.duration), so
+// a row without one is corrupt: the retired `spell.automation?.duration ||
+// 'Concentration, up to 1 minute'` tails silently fabricated the duration into
+// the picker popup AND (via the CharSheet modal lane) the buff row + the
+// {10,'combat'} backstop clock.
+function resolveHeroismDuration(spell) {
+    const duration = spell?.automation?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingHeroismDuration(action, playerStats, campaignName) {
+    console.error('[heroismService] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: HEROISM_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name || HEROISM_BUFF_NAME,
+            description: `${HEROISM_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 export function handle(heroismAction, playerStats, campaignName, _mapName) {
     const spell = heroismAction.spell || {};
+
+    // Class A #1082: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), so the fabricated duration
+    // never launders onto the picker popup the modal lane re-threads (the
+    // #1078 idiom).
+    const duration = resolveHeroismDuration(spell);
+    if (!duration) return refuseMissingHeroismDuration(heroismAction, playerStats, campaignName);
 
     const combatSummary = getCombatSummary(campaignName);
     const allCreatures = combatSummary?.creatures || [];
@@ -22,7 +66,7 @@ export function handle(heroismAction, playerStats, campaignName, _mapName) {
             name: heroismAction.name || 'Heroism',
             creatureTargets,
             range: spell.range || 'Touch',
-            duration: spell.automation?.duration || 'Concentration, up to 1 minute',
+            duration,
         },
     };
 }
@@ -137,7 +181,13 @@ export async function applyHeroism(heroismAction, playerStats, campaignName, _ma
 
     const spell = heroismAction.spell || {};
     const casterName = playerStats.name;
-    const duration = spell.automation?.duration || 'Concentration, up to 1 minute';
+
+    // Class A #1082: validate-first — the fabricated duration never launders
+    // into the buff row / {10,'combat'} backstop clock (the #1078 idiom; the
+    // disk rows author the duration, so this face only ever fired on corrupt
+    // rows). ZERO writes on refusal (no buff row, no clock, no log cast row).
+    const duration = resolveHeroismDuration(spell);
+    if (!duration) return refuseMissingHeroismDuration(heroismAction, playerStats, campaignName);
 
     const tempHpAmount = resolveHeroismTempHpAmount(spell, playerStats);
 

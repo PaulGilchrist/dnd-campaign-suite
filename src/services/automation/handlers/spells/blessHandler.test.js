@@ -74,9 +74,12 @@ function makeAction(overrides = {}) {
   // Merge-not-replace: automation overrides land INSIDE the { type: 'bless' } base
   // (the old helper's trailing ...overrides silently replaced the merged automation
   // with the raw partial). No test needs a replace-wholesale automation here.
+  // Class A (#1072): the default spell carries Bless's disk-true level 1 — the
+  // handler's slot guard refuses a slotless row (no fabrication tail anymore),
+  // so the neutral fixture must be honest. Slotless refusal is pinned separately.
   return {
     name: 'Bless',
-    spell: {},
+    spell: { level: 1 },
     ...overrides,
     automation: { type: 'bless', ...overrides.automation },
   };
@@ -146,7 +149,7 @@ describe('blessHandler', () => {
     expect(automationResult.payload.rangeFt).toBe(60);
 
     const spellResult = await handle(
-      makeAction({ spell: { range: '45 feet' } }),
+      makeAction({ spell: { range: '45 feet', level: 1 } }),
       makePlayerStats(),
       campaignName,
       mapName,
@@ -162,7 +165,7 @@ describe('blessHandler', () => {
     expect(rangeToFeet.mock.calls.map((c) => c[0])).toEqual(['60 feet', '45 feet', '30 feet']);
   });
 
-  it('pins the slot-level chain spellSlotLevel > spell.level > 1', async () => {
+  it('pins the slot-level chain spellSlotLevel > spell.level — and refuses a slotless row (Class A #1072)', async () => {
     let result = await handle(makeAction({ spellSlotLevel: 3 }), makePlayerStats(), campaignName, mapName);
     expect(result.payload.slotLevel).toBe(3);
     expect(result.payload.maxTargets).toBe(5);
@@ -171,9 +174,15 @@ describe('blessHandler', () => {
     expect(result.payload.slotLevel).toBe(4);
     expect(result.payload.maxTargets).toBe(6);
 
-    result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-    expect(result.payload.slotLevel).toBe(1);
-    expect(result.payload.maxTargets).toBe(3);
+    // The retired `|| 1` default — a slotless row now refuses LOUD (null,
+    // console-only per the B3-1/A5 family shape), never fabricates Bless's base
+    // slot into maxTargets/the payload.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    result = await handle({ name: 'Bless', spell: {}, automation: { type: 'bless' } }, makePlayerStats(), campaignName, mapName);
+    expect(result).toBeNull();
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0][0]).toContain('blessHandler');
+    errorSpy.mockRestore();
   });
 
   it.each([[2, 4], [5, 7], [9, 11]])(
@@ -231,9 +240,17 @@ describe('blessHandler', () => {
 
   // ── edge cases ─────────────────────────────────────────────
 
-  it('defaults missing automation and spell objects on a minimal action', async () => {
-    const result = await handle({ name: 'Bless' }, makePlayerStats(), campaignName, mapName);
+  it('refuses a minimal slotless action (Class A #1072) and defaults automation/range on an honest row', async () => {
+    // The bare { name } action carries NO slot source — the retired `|| 1`
+    // tail fabricated the base slot; now the cast refuses loudly.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const refused = await handle({ name: 'Bless' }, makePlayerStats(), campaignName, mapName);
+    expect(refused).toBeNull();
+    expect(errorSpy).toHaveBeenCalledTimes(1);
 
+    // An honest row (disk-true level 1, no automation, no range) still defaults
+    // automation {} + range '30 feet' + null attackerPos.
+    const result = await handle({ name: 'Bless', spell: { level: 1 } }, makePlayerStats(), campaignName, mapName);
     expect(result.payload).toEqual({
       type: 'bless_target_selection',
       name: 'Bless',
@@ -245,6 +262,7 @@ describe('blessHandler', () => {
       attackerPos: null,
       automation: {},
     });
+    errorSpy.mockRestore();
   });
 
   it('rejects when playerStats is undefined — the map seam reads playerStats.name before the combat-context guard', async () => {

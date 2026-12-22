@@ -33,6 +33,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import {
     cancelWindWalkCloudClock,
     windWalkBuffRowFor,
@@ -43,12 +44,17 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 const WIND_WALK_BUFF_NAME = 'Wind Walk';
 const WIND_WALK_EFFECT = 'wind_walk';
 // Rules-known defaults ONLY (AGENTS.md Code Simplicity 'No fallbacks'): the
-// prose on BOTH rows authors "up to ten", '30 feet', '8 hours' and 300 fly
-// speed. A disk hole logs LOUD and falls to the prose value, never a guess.
+// prose on BOTH rows authors "up to ten", '30 feet' and 300 fly speed. A disk
+// hole logs LOUD and falls to the prose value, never a guess. Class A #1078
+// carved the DURATION out of this family: the retired
+// `spell.duration || WIND_WALK_DURATION` ('8 hours') tail was a SILENT
+// fabrication (it never even logged) laundering a made-up duration into the
+// picker popup, the {4800,'rest'} backstop clock, the buff row and the WW2
+// machine anchor — duration is now validate-first (resolveWindWalkDuration
+// below), never a prose fallback.
 const WIND_WALK_MAX_TARGETS = 10;
 const WIND_WALK_FLY_SPEED = 300;
 const WIND_WALK_RANGE = '30 feet';
-const WIND_WALK_DURATION = '8 hours';
 // WW2 W1: BOTH rows' prose authors the resistance in the SAME expressible
 // grammar — 2024 verbatim ("Resistance to Bludgeoning, Piercing, and
 // Slashing damage"), 5e "resistance to damage from nonmagical weapons"
@@ -88,6 +94,43 @@ function readFormBytes(auto) {
     return { flySpeed, hover, resistanceTypes, restriction, condition: auto.conditionWhileReverting || null, revertRounds: auto.revertRounds, descent: auto.descentOnEnd || null };
 }
 
+// Class A #1078 (the #1062 duration sibling — aidHandler resolveAidDuration /
+// guardianOfFaithHandler resolveGuardianDurationText idiom, VERBATIM shape):
+// the validated duration face (null = corrupt/missing — the caller refuses
+// loudly, never fabricates). The disk rows (BOTH rulesets) author duration
+// '8 hours', so a row without one is corrupt: the retired
+// `spell.duration || WIND_WALK_DURATION` tail silently fabricated the
+// duration into the picker popup, the {4800,'rest'} backstop clock, the buff
+// row and the WW2 machine anchor. NOTE: this guard refuses ONLY
+// missing/blank/non-string durations — an authored but UNPARSEABLE duration
+// keeps the MA-1215 leg in applyWindWalkToSingleTarget (loud, no clock).
+function resolveWindWalkDuration(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal shared by handle() and
+// applyWindWalk() (validate-first guard + loud console.error +
+// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
+// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
+function refuseMissingWindWalkDuration(action, playerStats, campaignName) {
+    console.error('[windWalkHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: WIND_WALK_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${WIND_WALK_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 // Picker-popup shape on the cast-service lane (greaterInvisibilityHandler /
 // trueSeeingHandler twins). The LIVE target chooser is the gated confirm lane
 // (spellGates gateWindWalk → CreatureSelectionModal, maxTargets from the disk
@@ -95,6 +138,12 @@ function readFormBytes(auto) {
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
     const spell = action.spell || {};
+
+    // Class A #1078: validate-first — a corrupt/missing duration refuses here
+    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup or (via apply) the clock/buff/anchor writes.
+    const duration = resolveWindWalkDuration(spell);
+    if (!duration) return refuseMissingWindWalkDuration(action, playerStats, campaignName);
 
     let maxTargets = auto.maxTargets;
     if (!Number.isFinite(maxTargets)) {
@@ -119,7 +168,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             maxTargets,
             range,
             rangeFt,
-            duration: spell.duration || WIND_WALK_DURATION,
+            duration,
             attackerPos,
         },
     };
@@ -201,7 +250,12 @@ export function applyWindWalk(action, playerStats, campaignName, _mapName, targe
 
     const auto = action.automation || {};
     const spell = action.spell || {};
-    const duration = spell.duration || WIND_WALK_DURATION;
+    // Class A #1078: validate-first — the fabricated duration never launders
+    // into the clock/buff/anchor writes (the #1062 idiom; zero writes on
+    // refusal). An authored-but-unparseable duration keeps the MA-1215 leg
+    // in applyWindWalkToSingleTarget (loud, no clock).
+    const duration = resolveWindWalkDuration(spell);
+    if (!duration) return refuseMissingWindWalkDuration(action, playerStats, campaignName);
     const form = readFormBytes(auto);
 
     const targets = [];

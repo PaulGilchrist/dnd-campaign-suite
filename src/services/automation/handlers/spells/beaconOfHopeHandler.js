@@ -10,6 +10,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
     const spell = action.spell || {};
 
+    // Charter Class A (B5-13 no-fallback law — #1072 handler-side slot family):
+    // the retired `|| 3` tail FABRICATED Beacon of Hope's base slot onto a
+    // corrupt cast row (no paid slot, no disk level) and forwarded it into the
+    // target-selection payload. Validate-first (== null — a legal level 0 flows
+    // through), loud console.error naming the defect + the corrupt row, honest
+    // refusal (null — console-only per the B3-1/A5 family shape), zero writes,
+    // no popup.
+    if (action.spellSlotLevel == null && spell.level == null) {
+        console.error(`[beaconOfHopeHandler] handle: refusing cast — no slot level resolves (action.spellSlotLevel and spell.level both missing); corrupt cast row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No popup, no write.`);
+        return null;
+    }
+
     const rangeFt = rangeToFeet(auto.range || spell.range || '30 feet');
 
     const positions = _mapName ? await resolveMapPositions(campaignName, _mapName, playerStats.name) : null;
@@ -37,7 +49,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             creatureTargets,
             range: auto.range || spell.range || '30 feet',
             rangeFt,
-            slotLevel: action.spellSlotLevel || spell.level || 3,
+            slotLevel: action.spellSlotLevel || spell.level,
             attackerPos,
             automation: auto,
         },

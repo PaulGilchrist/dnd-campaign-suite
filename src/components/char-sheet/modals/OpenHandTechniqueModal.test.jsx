@@ -20,6 +20,10 @@ import * as openHandHandler from '../../../services/automation/handlers/class-fi
 
 const mockPlayerStats = { name: 'Monk1', level: 5 };
 const mockCampaignName = 'test-campaign';
+// fixpass#1073 — ruling #34(i): the characters roster (CharActionModals prop,
+// the #1064 AttackRiderModal threading shape) rides through the modal's
+// self-dispatch into applyOpenHandTechnique's Topple→Prone immunity gate.
+const mockCharacters = [{ name: 'Goblin', rules: '2024', immunities: ['Prone'] }];
 
 const defaultAction = {
   name: 'Open Hand Technique',
@@ -154,11 +158,12 @@ describe('OpenHandTechniqueModal', () => {
     const result = { payload: { description: 'Goblin failed the save. Disrupt Attack applied.' } };
     openHandHandler.applyOpenHandTechnique.mockResolvedValue(result);
 
-    renderModal({ onClose });
+    renderModal({ onClose, characters: mockCharacters });
     await applyOption('Disrupt Attack');
 
     // Full-shape payload + reference identity on the object args — the modal
-    // forwards the exact props it was given, mutated by nothing.
+    // forwards the exact props it was given, mutated by nothing (fixpass#1073:
+    // the characters roster forwards too — the handler's #34(i) gate reads it).
     const arg = openHandHandler.applyOpenHandTechnique.mock.calls[0][0];
     expect(arg).toEqual({
       action: defaultAction,
@@ -167,9 +172,11 @@ describe('OpenHandTechniqueModal', () => {
       targetName: 'Goblin',
       selectedOptionName: 'Disrupt Attack',
       saveDc: 13,
+      characters: mockCharacters,
     });
     expect(arg.action).toBe(defaultAction);
     expect(arg.playerStats).toBe(mockPlayerStats);
+    expect(arg.characters).toBe(mockCharacters);
     expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
 
     await waitFor(() => {

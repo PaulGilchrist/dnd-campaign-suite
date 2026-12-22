@@ -6,7 +6,7 @@ import '../CharSheet.css';
 import './ShieldBashChoiceModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
-function ShieldBashChoiceModal({ action, playerStats, campaignName, targetName, saveDc, onClose }) {
+function ShieldBashChoiceModal({ action, playerStats, campaignName, targetName, saveDc, characters, onClose }) {
     const [selected, setSelected] = useState(null);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
@@ -52,7 +52,10 @@ function ShieldBashChoiceModal({ action, playerStats, campaignName, targetName, 
         setDispatched(true);
 
         try {
-            const res = await applyShieldBashEffect({ action, playerStats, campaignName, targetName, chosenOption: selected, saveDc });
+            // fixpass#1075 — ruling #34(i): the characters roster (host prop, the
+            // #1073 OpenHandTechniqueModal :81-86 threading shape) rides into the
+            // handler so the Prone leg can consult the condition-immunity oracle.
+            const res = await applyShieldBashEffect({ action, playerStats, campaignName, targetName, chosenOption: selected, saveDc, characters });
             // Null = nothing written/logged (the real handler returns null only
             // for the skip leg) — the one honest unlatch; stay in selection
             // mode with the choice retained for a retry.
@@ -75,8 +78,10 @@ function ShieldBashChoiceModal({ action, playerStats, campaignName, targetName, 
 
     // Honest zero-spend exit: dispatch the skip leg (no ability_use row, no
     // use consumed) and close immediately — unchanged pre-refactor behavior.
+    // The roster rides the skip leg too (symmetric dispatch shape; the skip
+    // leg returns null before the #34(i) gate, so it never reads it).
     const handleSkip = () => {
-        applyShieldBashEffect({ action, playerStats, campaignName, targetName, chosenOption: 'skip', saveDc }).catch((e) => console.error('Shield Bash skip failed', e));
+        applyShieldBashEffect({ action, playerStats, campaignName, targetName, chosenOption: 'skip', saveDc, characters }).catch((e) => console.error('Shield Bash skip failed', e));
         onClose();
     };
 

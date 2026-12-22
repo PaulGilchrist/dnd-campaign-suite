@@ -50,7 +50,11 @@ const makePlayerStats = () => ({ name: casterName, level: 5 });
 function makeAction(automation = {}, metaCtx = {}) {
     return {
         name: 'Warding Bond',
-        automation: { type: 'warding_bond', ...automation },
+        // Class A #1082: the disk warding_bond automation authors "1 hour"
+        // (BOTH rulesets) and the confirm lane threads it through — the default
+        // now mirrors that healthy production byte instead of leaning on the
+        // retired handler-side `|| '1 hour'` fabrication (now a refusal face).
+        automation: { type: 'warding_bond', duration: '1 hour', ...automation },
         metaCtx,
     };
 }
@@ -80,6 +84,24 @@ describe('wardingBondHandler.handle', () => {
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe('Warding Bond');
         expect(result.payload.description).toBe('No target selected. Choose a willing creature within range.');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it('Class A #1082: refuses with zero writes when the automation carries no duration (the retired `|| \'1 hour\'` fabrication is DELETED)', async () => {
+        // validate-first guard at the TOP of handle() — before target resolution
+        // and before ANY store write. Loud console.error + logFeatureRefusal
+        // (reason duration_missing) + refusal popup; the fabricated '1 hour'
+        // never launders onto the target/caster buff rows.
+        getRuntimeValue.mockReturnValue([]);
+        const corruptAction = { name: 'Warding Bond', automation: { type: 'warding_bond' }, metaCtx: makeMetaCtx() };
+
+        const result = await handle(corruptAction, makePlayerStats(), campaignName, null);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe('Warding Bond');
+        expect(result.payload.description).toContain('refused');
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'duration_missing' }));
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 

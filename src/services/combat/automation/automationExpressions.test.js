@@ -394,7 +394,7 @@ describe('resolveDiceExpression', () => {
   })
 
   // Class A flip (#1044): the OLD pin asserted `|| 'intelligence'` — the token
-  // folded the FIXTURE's INT +1 for a player with NO stored spellcasting_ability
+  // folded the FIXTURE's INT +1 for a player with NO stored spellCastingAbility
   // (a fabricated ability/modifier). The token's only disk authors are
   // Heroism's tempHpExpression rows (Bard/Paladin — CHA casters): a CHA caster
   // with a missing/corrupt stored face would have silently folded INT. Now:
@@ -402,20 +402,48 @@ describe('resolveDiceExpression', () => {
   // refusal (silent at the builder — the eager-builder non-caster precedent);
   // authored-corrupt → loud console.error at the ONE site that sees the raw
   // value. Never a fabricated value.
-  it('Class A (#1044): resolves spellcasting_ability_modifier via the STORED spellcasting_ability', () => {
-    const cha = makePlayerStats({ spellAbilities: { spellcasting_ability: 'charisma' } })
+  // fixpass#1070 (owner ruling 2026-12-22 — DATA > CODE): the stored face is
+  // the CANONICAL camelCase `spellCastingAbility` (the key every player
+  // producer writes); the snake_case read is DELETED (no dual-reader) and the
+  // resolving pins below now prove the lane UN-REFUSES for real players.
+  it('Class A (#1044) + #1070: resolves spellcasting_ability_modifier via the STORED camelCase spellCastingAbility', () => {
+    const cha = makePlayerStats({ spellAbilities: { spellCastingAbility: 'charisma' } })
     expect(resolveDiceExpression('spellcasting_ability_modifier', cha, 1)).toBe('-1')
   })
 
-  it('Class A (#1044): no stored spellcasting_ability → the token survives verbatim — no INT fold', () => {
+  // fixpass#1070 strongest form — Heroism's real authors (Bard/Paladin, CHA)
+  // now RESOLVE: a camelCase-container CHA caster folds her real CHA modifier
+  // into the tempHp expression instead of the token refusing verbatim.
+  it('fixpass#1070: a real CHA caster (Heroism Bard/Paladin) resolves her CHA modifier — no refusal', () => {
+    const paladin = makePlayerStats({ spellAbilities: { spellCastingAbility: 'Charisma' } })
+    expect(resolveDiceExpression('spellcasting_ability_modifier', paladin, 1)).toBe('-1')
+    expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', paladin, 1)).toBe('1d8-1')
+  })
+
+  it('Class A (#1044): no stored spellCastingAbility → the token survives verbatim — no INT fold', () => {
     expect(resolveDiceExpression('spellcasting_ability_modifier', makePlayerStats(), 1)).toBe('spellcasting_ability_modifier')
     expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', makePlayerStats(), 1)).toBe('1d8 + spellcasting_ability_modifier')
   })
 
-  it('Class A (#1044): an authored empty-string spellcasting_ability refuses LOUD — no pair, token verbatim', () => {
+  // fixpass#1070 no-legacy pin: the snake_case read is DELETED, not kept as a
+  // fallback — a container carrying ONLY the monster-row-shaped snake_case key
+  // is an absent face here (that key lives on MONSTER action rows, a different
+  // lane): no pair, token survives verbatim. No dual-reader.
+  it('fixpass#1070: a snake_case-only container reads as absent — no dual-reader, token verbatim', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const corrupt = makePlayerStats({ spellAbilities: { spellcasting_ability: '' } })
+      const legacyShape = makePlayerStats({ spellAbilities: { spellcasting_ability: 'charisma' } })
+      expect(resolveDiceExpression('spellcasting_ability_modifier', legacyShape, 1)).toBe('spellcasting_ability_modifier')
+      expect(errSpy).not.toHaveBeenCalled()
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
+  it('Class A (#1044): an authored empty-string spellCastingAbility refuses LOUD — no pair, token verbatim', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const corrupt = makePlayerStats({ spellAbilities: { spellCastingAbility: '' } })
       expect(resolveDiceExpression('spellcasting_ability_modifier', corrupt, 1)).toBe('spellcasting_ability_modifier')
       expect(errSpy).toHaveBeenCalled()
     } finally {
@@ -504,9 +532,9 @@ describe('resolveDiceExpression', () => {
     // spellcasting_ability_modifier is the same fold class (a modifier value).
     // Class A flip (#1044): the OLD row rode the `|| 'intelligence'` fabrication
     // (neg('Intelligence') carries NO stored ability — the fold used the
-    // fabricated INT). Honest data now rides: the stored spellcasting_ability
-    // is authored on the fixture.
-    const negSc = makePlayerStats({ abilities: [{ name: 'Intelligence', bonus: -2 }], spellAbilities: { spellcasting_ability: 'Intelligence' } })
+    // fabricated INT). Honest data now rides: the stored camelCase
+    // spellCastingAbility is authored on the fixture (fixpass#1070 key).
+    const negSc = makePlayerStats({ abilities: [{ name: 'Intelligence', bonus: -2 }], spellAbilities: { spellCastingAbility: 'Intelligence' } })
     expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', negSc, 1)).toBe('1d8-2')
   })
 

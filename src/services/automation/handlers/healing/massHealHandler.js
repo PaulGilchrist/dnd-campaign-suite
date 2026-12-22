@@ -95,13 +95,29 @@ async function collectAlliesInRange(combatSummary, playerName, rangeFt, exclusio
 function resolveMassHealConfig(action, auto) {
     const maxTargets = auto?.maxTargets || 10;
     const rangeFt = auto?.range ? rangeToFeet(auto.range) : rangeToFeet(action.spell?.range || '60 feet');
-    const slotLevel = auto?.slotLevel || action.spell?.level || 9;
+    // Class A (#1072): slot level is validate-first in handle() (both sources
+    // nullish → loud refusal) — the retired `|| 9` fabrication tail is gone.
+    const slotLevel = auto?.slotLevel || action.spell?.level;
     return { maxTargets, rangeFt, slotLevel };
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
+
+    // Charter Class A (B5-13 no-fallback law — #1072 handler-side slot family):
+    // the retired `|| 9` tail in resolveMassHealConfig FABRICATED Mass Heal's
+    // base slot onto a slotless corrupt row — the fabricated level drove the
+    // heal-pool lookup (a corrupt row resolved the authored 700 pool at the
+    // fabricated rung) and the bonus resolve. Validate-first (== null — a legal
+    // level 0 flows through), loud console.error naming the defect + the corrupt
+    // row, honest refusal (null — console-only per the B3-1/A5 family shape):
+    // zero combat reads, zero writes, zero log rows.
+    if (auto?.slotLevel == null && action.spell?.level == null) {
+        console.error(`[massHeal] ${MASS_HEAL_NAME}: refusing cast — no slot level resolves (automation.slotLevel and spell.level both missing); corrupt cast row ${JSON.stringify(action.spell)} (developer/data issue — console-only per family law). No popup, no log row, no write.`);
+        return null;
+    }
+
     const { maxTargets, rangeFt, slotLevel } = resolveMassHealConfig(action, auto);
 
     // Charter Class A (A5, 2026-12-20): validate-first BEFORE any cast leg —

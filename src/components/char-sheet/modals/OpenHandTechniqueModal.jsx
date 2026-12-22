@@ -6,7 +6,7 @@ import { CHOOSER_FOOTER_LABELS } from './shared/chooserFooterLabels.js';
 import '../CharSheet.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
-function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName, saveDc, onClose, onConfirm }) {
+function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName, saveDc, characters, onClose, onConfirm }) {
     const [selected, setSelected] = useState(null);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
@@ -78,7 +78,12 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
                 return;
             }
 
-            const res = await applyOpenHandTechnique({ action, playerStats, campaignName, targetName, selectedOptionName: selected, saveDc });
+            // fixpass#1073 — ruling #34(i): the characters roster (CharActionModals
+            // prop, the #1064 AttackRiderModal threading shape) rides into the
+            // handler so the Topple→Prone option can consult the condition-
+            // immunity oracle. The onConfirm leg's roster rides the host's
+            // confirm argument instead (useModalHandlers has no characters prop).
+            const res = await applyOpenHandTechnique({ action, playerStats, campaignName, targetName, selectedOptionName: selected, saveDc, characters });
             // Null means the selected option vanished from the handler's list between
             // render and click — a contract breach, never a silent re-render (fix# ledger :174).
             if (!res) {

@@ -56,7 +56,16 @@ import { registerTargetEffect } from '../../../combat/conditions/targetEffectDef
 
 const campaignName = 'test-campaign';
 const casterName = 'Cleric';
-const defaultAction = { name: 'Aura of Vitality', automation: { type: 'aura_of_vitality' } };
+// Class A #1077: the default fixture authors Aura of Vitality's disk-true slot
+// (public/data/2024/spells.json index "aura-of-vitality" level 3; the live
+// confirm lane forwards spellSlotLevel) — the handler's slot guard refuses a
+// slotless row (no fabrication tail anymore), so the neutral fixture must be
+// honest. Class A #1077-fu1: the fixture ALSO authors the disk-true heal
+// expression (the 2024 row's automation.healExpression "2d6") — the retired
+// `|| '2d6'` tail is gone, so a row with no resolvable expression now refuses;
+// the neutral fixture must not lean on a fabrication. The slotless refusal is
+// pinned separately below.
+const defaultAction = { name: 'Aura of Vitality', automation: { type: 'aura_of_vitality', healExpression: '2d6' }, spellSlotLevel: 3 };
 
 function makePlayerStats(overrides = {}) {
     return { name: casterName, concentrationBonus: 2, ...overrides };
@@ -404,17 +413,22 @@ describe('auraOfVitalityHandler', () => {
         });
 
         // Heal-expression resolution table: every expected value is distinct
-        // from the '2d6' fallback where a specific branch is under test.
+        // from a fabricated default where a specific branch is under test.
+        // Class A #1077: every row authors an honest slot source (the retired
+        // `|| 3` fabrication tail is gone) — the slotless refusal is pinned
+        // separately right below the table. Class A #1077-fu1: the three rows
+        // that pinned the `|| '2d6'` expression fabrication ("default 2d6 when
+        // nothing supplies an expression", "falls back to default when all table
+        // levels are above slot level", "falls back to default when spell has no
+        // heal_at_slot_level") are REMOVED — that tail is gone; a row with no
+        // resolvable expression now refuses, pinned by the #1077-fu1 refusal
+        // test right below the table.
         it.each([
-            ['default 2d6 when nothing supplies an expression', undefined, undefined, undefined, '2d6'],
-            ['custom automation healExpression', { healExpression: '2d8' }, undefined, undefined, '2d8'],
+            ['custom automation healExpression', { healExpression: '2d8' }, undefined, 3, '2d8'],
             ['spell table exact match beats default', undefined, { heal_at_slot_level: { '3': '3d6' } }, 3, '3d6'],
             ['spell table highestBelow when no exact match', undefined, { heal_at_slot_level: { '2': '2d6+bonus', '4': '4d6' } }, 3, '2d6+bonus'],
-            ['falls back to default when all table levels are above slot level', undefined, { heal_at_slot_level: { '5': '6d6' } }, 3, '2d6'],
-            ['falls back to default when spell has no heal_at_slot_level', undefined, { someOtherProp: true }, 3, '2d6'],
             ['spell table beats automation healExpression', { healExpression: '2d8' }, { heal_at_slot_level: { '3': '3d6' } }, 3, '3d6'],
             ['automation slotLevel overrides spellSlotLevel', { slotLevel: 3 }, { heal_at_slot_level: { '3': '3d6', '5': '5d6' } }, 5, '3d6'],
-            ['defaults to slot level 3 when neither slot source is given', undefined, { heal_at_slot_level: { '3': '3d6' } }, undefined, '3d6'],
         ])('resolves heal expression: %s', async (_label, automation, spell, spellSlotLevel, expected) => {
             mockDefaultCombat();
             mockHealDice(10);
@@ -426,6 +440,70 @@ describe('auraOfVitalityHandler', () => {
             };
             await applyAuraOfVitality(action, makePlayerStats(), campaignName, null, ['Ally1']);
             expect(diceRoller.rollExpression).toHaveBeenCalledWith(expected);
+        });
+
+        // Class A #1077-fu1 (B5-13 no-fallback law — expression family): the
+        // retired `|| '2d6'` tail FABRICATED Aura of Vitality's heal expression
+        // onto a corrupt cast row (no heal_at_slot_level match and no
+        // automation.healExpression), hardcoding the spell's printed heal into
+        // the code against the data-authority law. The 2024 disk row authors
+        // BOTH heal_at_slot_level and healExpression, so this face only ever
+        // fired on a corrupt row. The three table rows that pinned the '2d6'
+        // fabrication are removed above; this refusal pin REPLACES them
+        // (strongest form): a row with no resolvable expression refuses LOUD
+        // before the roll, ZERO writes, console-only per the B3-1/A5 family
+        // shape (identical to the #1077 slotless refusal below).
+        it('Class A #1077-fu1: refuses a row with no resolvable heal expression (never fabricated 2d6)', async () => {
+            mockDefaultCombat();
+            const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+            const action = {
+                name: 'Aura of Vitality',
+                automation: { type: 'aura_of_vitality' },
+                spell: { someOtherProp: true },
+                spellSlotLevel: 3,
+            };
+            const result = await applyAuraOfVitality(action, makePlayerStats(), campaignName, null, ['Ally1']);
+            expect(result).toBeNull();
+            expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            expect(registerTargetEffect).not.toHaveBeenCalled();
+            expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            consoleSpy.mockRestore();
+        });
+
+        // No-fallback law (charter Class A — fixpass#1077, #1072-fu2
+        // handler-side slot family): the retired `|| 3` tail FABRICATED Aura
+        // of Vitality's slot onto a corrupt cast row (no disk
+        // automation.slotLevel byte — the 2024 row authors none — and no paid
+        // slot) — the fabricated 3 selected the heal_at_slot_level expression
+        // that drove the heal roll. A slotless row now refuses LOUD (null,
+        // console-only per the B3-1/A5 family shape) before the roll, ZERO
+        // writes. This test REPLACES the retired row "defaults to slot level
+        // 3 when neither slot source is given" — the pin that documented the
+        // fabrication, flipped to the refusal behavior (strongest form).
+        it('Class A #1077: refuses a slotless row before the roll (never fabricated slot 3)', async () => {
+            mockDefaultCombat();
+            const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+            const action = {
+                name: 'Aura of Vitality',
+                automation: { type: 'aura_of_vitality' },
+                spell: { heal_at_slot_level: { '3': '3d6' } },
+            };
+            const result = await applyAuraOfVitality(action, makePlayerStats(), campaignName, null, ['Ally1']);
+            expect(result).toBeNull();
+            expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            expect(registerTargetEffect).not.toHaveBeenCalled();
+            expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            expect(consoleSpy.mock.calls[0][0]).toContain('auraOfVitalityHandler');
+            expect(consoleSpy.mock.calls[0][0]).toContain('no slot level resolves');
+            consoleSpy.mockRestore();
         });
 
         it('full-HP target: zero intent skips the heal seam and stamps a zero-delta hp_change at max', async () => {

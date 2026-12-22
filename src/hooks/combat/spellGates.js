@@ -626,7 +626,20 @@ function gateResistance({ spell, campaignName, cfSetPending, playerStats }) {
 function gateMagicMissile({ spell, campaignName, cfSetPending }) {
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    const slotLevel = spell.upcastLevel || spell.level || 1;
+    // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+    // retired `|| 1` tail fabricated the level-1 dart tier (3 darts) onto a
+    // corrupt cast row — the SP-075 data-authority law above demands the cast's
+    // REAL slot level (deriveMagicMissileDarts is the row authority, never a
+    // fabricated key). Validate-first (== null — a legal level 0 flows through),
+    // loud console.error naming the defect + the corrupt row, honest refusal
+    // (return false — the gate declines; the cast falls through to the execution
+    // lane, whose executeMagicMissile guard refuses the same corrupt face loud).
+    // BEFORE deriveMagicMissileDarts and cfSetPending: no pending, zero writes.
+    if (spell.upcastLevel == null && spell.level == null) {
+      console.error(`[spellGates] gateMagicMissile: refusing the dart-distribution picker — slot level is missing (spell.upcastLevel and spell.level); corrupt spell row "${spell.name}". No pending, no write.`);
+      return false;
+    }
+    const slotLevel = spell.upcastLevel || spell.level;
     const { dartCount: totalMissiles, dartUnit: missileDamage } = deriveMagicMissileDarts(spell, slotLevel);
     cfSetPending('magicMissile', {
       spell,
