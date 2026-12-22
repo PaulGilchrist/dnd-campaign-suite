@@ -147,6 +147,10 @@ describe('attackCalc2024 - class features', () => {
       ['the level-matching entry has no die key', [{ level: 3 }], undefined],
       ['the flat bardic_die is a corrupt 0', [{ level: 3, bardic_die: 0 }], 0],
       ['the die is a non-numeric string', [{ level: 3, bardic_die: 'abc' }], 'abc'],
+      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
+      // finite-and-positive contract ADMITTED FRACTIONAL dice (1.5 → '1d1.5'
+      // junk). isInteger subsumes isFinite — a fractional die is refused here too.
+      ['the flat bardic_die is a FRACTIONAL 1.5', [{ level: 3, bardic_die: 1.5 }], 1.5],
     ])('Dazzling Footwork refuses loudly when %s', async (_label, classLevels, rawDie) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {

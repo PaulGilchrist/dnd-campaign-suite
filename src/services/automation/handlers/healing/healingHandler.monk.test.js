@@ -257,7 +257,10 @@ describe('healingHandler monk lane (self_healing martial_arts_die + WIS)', () =>
     diceRoller.rollExpression.mockClear();
     setRuntimeValue.mockClear();
     addEntry.mockClear();
-    for (const face of [null, { martialArtsDie: 0 }, { martialArtsDie: 'abc' }]) {
+    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+    // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+    // isFinite. Zero Focus spent, zero roll, zero heal.
+    for (const face of [null, { martialArtsDie: 0 }, { martialArtsDie: 'abc' }, { martialArtsDie: 1.5 }]) {
       classFeatures.getClassFeatures.mockReturnValue(face);
       const refused = await handle(makeMonkAction(), makePlayerStats(), campaignName, null);
       expect(refused.type).toBe('popup');
@@ -266,7 +269,7 @@ describe('healingHandler monk lane (self_healing martial_arts_die + WIS)', () =>
       expect(setRuntimeValue).not.toHaveBeenCalled(); // ZERO Focus spent
       expect(addEntry).not.toHaveBeenCalled();
     }
-    expect(errSpy).toHaveBeenCalledTimes(3);
+    expect(errSpy).toHaveBeenCalledTimes(4);
     errSpy.mockRestore();
   });
 

@@ -136,5 +136,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         timestamp: Date.now(),
     }).catch((e) => { console.error("[shadowyDodge] Error:", e); });
 
-    return infoPopup(featureName, description, auto);
+    // ledger #21 Design I — the dodge COMMITTED (latch stamped, second d20 rolled,
+    // damage rolled back, teleport applied); the resolution marker charges the
+    // reaction. The gate refusals above stay unmarked (no charge).
+    return infoPopup(featureName, description, auto, { resolved: true });
 }

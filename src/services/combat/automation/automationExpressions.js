@@ -89,7 +89,9 @@ function getPsionicEnergyDieSize(playerStats) {
         // healerKit/spellLevel idiom below): the token survives verbatim and
         // the consumer's loud refusal fires. Never a fabricated value.
         const dieSize = Number(classLevel.energy.energy_die_type)
-        if (Number.isFinite(dieSize) && dieSize > 0) return dieSize
+        // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+        // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+        if (Number.isInteger(dieSize) && dieSize > 0) return dieSize
         console.error('[automationExpressions] class energy_die_type is missing or corrupt — refusing to fabricate a die:', playerStats?.name, classLevel.energy.energy_die_type)
         return null
     }
@@ -146,7 +148,9 @@ function resolveMartialArtsDie(currentEntry) {
     if (flat !== undefined || diceValue !== undefined) {
         const raw = flat !== undefined ? flat : diceValue
         const dieSize = Number(raw)
-        if (Number.isFinite(dieSize) && dieSize > 0) return dieSize
+        // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+        // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+        if (Number.isInteger(dieSize) && dieSize > 0) return dieSize
         console.error('[automationExpressions] class martial-arts die is missing or corrupt — refusing to fabricate a die:', flat, diceValue)
         return null
     }
@@ -171,7 +175,9 @@ function resolveBardicInspirationDie(levelEntry) {
     if (flat !== undefined || specific !== undefined) {
         const raw = flat !== undefined ? flat : specific
         const die = Number(raw)
-        if (Number.isFinite(die) && die > 0) return die
+        // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+        // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+        if (Number.isInteger(die) && die > 0) return die
         console.error('[automationExpressions] class Bardic Inspiration die is missing or corrupt — refusing to fabricate a die:', flat, specific)
         return null
     }
@@ -239,7 +245,7 @@ function buildDiceTokenPairs(v) {
         // never a fabricated value (the old `|| 6` token default fabricated a
         // d6 for every non-bard AND every 5e bard whose die lives under
         // class_specific).
-        ...(Number.isFinite(v.bardicDie) && v.bardicDie > 0 ? [[/bardic_inspiration_die/g, v.bardicDie]] : []),
+        ...(Number.isInteger(v.bardicDie) && v.bardicDie > 0 ? [[/bardic_inspiration_die/g, v.bardicDie]] : []), // #1006 integer-and-positive
         [/proficiency_bonus_d4/g, `${Math.max(1, v.prof)}d4`],
         [/proficiency_bonus/g, v.prof],
         [/monk level/gi, v.level],
@@ -259,7 +265,7 @@ function buildDiceTokenPairs(v) {
         // No-fallback law (B5-13 family): a REFUSED (null) psionic die emits
         // NO pair — the token survives verbatim and the consumer's loud
         // refusal fires (healerKit/spellLevel idiom); never a fabricated value.
-        ...(Number.isFinite(v.psionicEnergyDie) && v.psionicEnergyDie > 0 ? [[/psionic_energy_die/g, v.psionicEnergyDie]] : []),
+        ...(Number.isInteger(v.psionicEnergyDie) && v.psionicEnergyDie > 0 ? [[/psionic_energy_die/g, v.psionicEnergyDie]] : []), // #1006 integer-and-positive
         // B1-2 (2026-12-20): the BRACKETED face folds FIRST (the pair list is
         // order-significant). The data vocabulary authors '1d[martial_arts_die]'
         // (the 5e Deflect Missiles redirectAttack declaration): the bracketed
@@ -276,7 +282,7 @@ function buildDiceTokenPairs(v) {
         // emits NO pair — the token survives verbatim and the consumer's loud
         // refusal fires (psionic/healerKit/spellLevel idiom); never a
         // fabricated value.
-        ...(Number.isFinite(v.martialArtsDie) && v.martialArtsDie > 0
+        ...(Number.isInteger(v.martialArtsDie) && v.martialArtsDie > 0 // #1006 integer-and-positive
             ? [[/\[martial_arts_die\]/g, v.martialArtsDie], [/martial_arts_die/g, v.martialArtsDie]]
             : []),
         [/favored_enemy/gi, v.favoredEnemy],

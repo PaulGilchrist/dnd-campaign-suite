@@ -26,7 +26,9 @@ function getBardicDieSize(playerStats) {
     const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
     const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
     const die = Number(rawDie);
-    if (!Number.isFinite(die) || die <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(die) || die <= 0) {
         console.error('[tempHpBuffHandler] Refusing Mantle of Inspiration — Bardic Inspiration die is missing or corrupt:', playerStats.name, rawDie);
         return null;
     }

@@ -139,6 +139,34 @@ describe('W-MONK MA die refusal (F15 consumer guard)', () => {
         expect(errSpy).toHaveBeenCalledTimes(1);
         errSpy.mockRestore();
     });
+
+    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
+    // finite-and-positive contract ADMITTED FRACTIONAL dice (dice_value: 1.5 →
+    // '1d1.5' junk vocabulary). isInteger subsumes isFinite — a fractional
+    // face/count is refused here too. Zero fabricated rows; the integer path
+    // is byte-identical (the Club keeps its normal die on refusal).
+    it('fixpass#1006: refuses a FRACTIONAL dice_value (1.5) with ZERO junk rows — the 1d1.5 vocabulary is dead', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const result = getAttacks(CATALOG, [], corruptRowMonk({ dice_count: 1, dice_value: 1.5 }));
+
+        expect(unarmedRows(result)).toHaveLength(0);
+        // No row carries a fractional face (the 1d1.5 junk vocabulary).
+        expect(result.every(a => !/\d+d\d*\.\d+/.test(a.damage ?? ''))).toBe(true);
+        expect(rowFor(result, 'Club').damage).toBe('1d4+2');
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        errSpy.mockRestore();
+    });
+
+    it('fixpass#1006: refuses a FRACTIONAL dice_count (1.5) with ZERO junk rows', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const result = getAttacks(CATALOG, [], corruptRowMonk({ dice_count: 1.5, dice_value: 6 }));
+
+        expect(unarmedRows(result)).toHaveLength(0);
+        expect(dieFaceIntact(result)).toBe(true);
+        expect(rowFor(result, 'Club').damage).toBe('1d4+2');
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        errSpy.mockRestore();
+    });
 });
 
 // ---------------------------------------------------------------------------

@@ -64,5 +64,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         timestamp: Date.now(),
     }).catch((e) => { console.error('[featherFall] Error logging cast:', e); });
 
-    return infoPopup(featureName, `${featureName}: falling damage negated — healed ${healedAmount} HP of the ${fallDamage} falling damage taken.`, auto);
+    // ledger #21 Design I — the fall was negated + healed (committed use); the
+    // resolution marker charges the reaction. The not-falling / self / already-
+    // negated refusals above stay unmarked (no charge).
+    return infoPopup(featureName, `${featureName}: falling damage negated — healed ${healedAmount} HP of the ${fallDamage} falling damage taken.`, auto, { resolved: true });
 }

@@ -483,7 +483,9 @@ function monkBuffFlags(activeBuffs) {
 // instead of a fabricated d0.
 function monkMartialArtsDieText(martialArtsDie) {
     const die = Number(martialArtsDie);
-    if (!Number.isFinite(die) || die <= 0) return 'unavailable';
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(die) || die <= 0) return 'unavailable';
     return `d${die}`;
 }
 

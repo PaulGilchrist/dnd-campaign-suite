@@ -498,6 +498,7 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
       defenderHp: 12,
       defenderName: 'Goblin',
       healedAmount: 10,
+      resolved: true, // ledger #21 Design I — te written + disadvantage applied (committed use); resolution-leg pin
     });
 
     expect(logService.addEntry).toHaveBeenCalledTimes(1);

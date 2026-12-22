@@ -346,11 +346,14 @@ describe('gloriousDefenseHandler.handle — block and counterattack', () => {
 
         const result = await handle(action, makePlayerStats({ attacks: [] }), campaignName, null);
 
-        expect(result).toEqual(popupFor(
-            'Glorious Defense',
-            '<b>Glorious Defense</b><br/>Target: Test Paladin<br/>Attacker: Goblin<br/>Original roll: d20(9) + 7 = 16 vs AC 16 → <b>HIT</b><br/>With CHA modifier (3): d20(9) + 7 = 16 vs AC 19 → <b>MISS</b><br/><br/><i>The attack now misses due to your Glorious Defense!</i><br/>Damage negated: 10 HP restored to Test Paladin.<br/><br/>No melee attack available for the counterattack.',
-            action.automation,
-        ));
+        expect(result).toEqual({
+            ...popupFor(
+                'Glorious Defense',
+                '<b>Glorious Defense</b><br/>Target: Test Paladin<br/>Attacker: Goblin<br/>Original roll: d20(9) + 7 = 16 vs AC 16 → <b>HIT</b><br/>With CHA modifier (3): d20(9) + 7 = 16 vs AC 19 → <b>MISS</b><br/><br/><i>The attack now misses due to your Glorious Defense!</i><br/>Damage negated: 10 HP restored to Test Paladin.<br/><br/>No melee attack available for the counterattack.',
+                action.automation,
+            ),
+            resolved: true, // ledger #21 Design I — block COMMITTED (rollback + use spent); only the counterattack leg is missing
+        });
         expect(rollbackDamage).toHaveBeenCalledWith('Goblin', playerName, campaignName, 'Glorious Defense');
         expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'gloriousDefenseUses', 3, campaignName);
         expect(addEntry).not.toHaveBeenCalled();

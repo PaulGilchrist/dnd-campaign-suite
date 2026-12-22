@@ -437,6 +437,18 @@ describe('classRules2024 (2024)', () => {
         expect(errSpy).toHaveBeenCalledTimes(5);
         errSpy.mockRestore();
       });
+
+      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
+      // finite-and-positive contract ADMITTED FRACTIONAL dice (1.5 → '1d1.5'
+      // junk vocabulary). isInteger subsumes isFinite — a fractional face is
+      // refused here too. The integer path is byte-identical (the it.each above).
+      it('fixpass#1006: a FRACTIONAL martial_arts_die (1.5) is refused — null + loud console.error', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 5, martial_arts_die: 1.5 }] }, level: 5 })).toBeNull();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('refusing to fabricate a Martial Arts die');
+        errSpy.mockRestore();
+      });
     });
 
     describe('getFocusPoints', () => {

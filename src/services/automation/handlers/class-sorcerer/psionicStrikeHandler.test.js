@@ -493,6 +493,10 @@ describe('psionicStrikeHandler', () => {
             ['a legacy non-numeric die string', 'd8'],
             ['an undefined die', undefined],
             ['a zero die', 0],
+            // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+            // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+            // isFinite (the finite-and-positive contract admitted it before).
+            ['a FRACTIONAL die (1.5)', 1.5],
         ])('refuses on %s — loud refusal, no roll, no damage, no spend, no log rows', async (_label, dieFace) => {
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             mockSuccessfulRuntimeValues();

@@ -300,6 +300,7 @@ describe('spellThiefHandler', () => {
                     description: 'Goblin succeeded on INT save (DC 13). Spell Thief has no effect.',
                     automation: action.automation,
                 },
+                resolved: true, // ledger #21 Design I — save resolved + uses spent (committed use); resolution-leg pin
             });
             expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, { targetName: 'Goblin', saveType: 'INT', saveDc: 13 });
             expect(setRuntimeValue.mock.calls).toEqual([[THIEF, 'spellThiefUses', 0, CAMPAIGN]]);
@@ -333,6 +334,7 @@ describe('spellThiefHandler', () => {
             expect(result).toEqual({
                 type: 'popup',
                 payload: { type: 'automation_info', name: 'Spell Thief', description, automation: action.automation },
+                resolved: true, // ledger #21 Design I — save resolved + uses spent (committed use); resolution-leg pin
             });
             expect(rollbackSpellEffects).toHaveBeenCalledWith(
                 expect.objectContaining({ attackerName: 'Goblin', targetName: THIEF, rollType: 'spell-save' }),
@@ -449,6 +451,7 @@ describe('spellThiefHandler', () => {
                     description: `Goblin succeeded on INT save (DC 13). ${label} has no effect.`,
                     automation: action.automation,
                 },
+                resolved: true, // ledger #21 Design I — save resolved + uses spent (committed use); resolution-leg pin
             });
             expect(getRuntimeValue).toHaveBeenCalledWith(THIEF, usesKey);
             expect(setRuntimeValue.mock.calls).toEqual([[THIEF, usesKey, 0, CAMPAIGN]]);

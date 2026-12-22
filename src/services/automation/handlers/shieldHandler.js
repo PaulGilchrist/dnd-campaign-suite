@@ -63,5 +63,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 : `${buffName} activated — +5 AC until start of your next turn, immune to Magic Missile`,
             automation: auto,
         },
+        // ledger #21 Design I — the toggle COMMITTED (buff state written either
+        // direction); the resolution marker charges the reaction.
+        resolved: true,
     };
 }

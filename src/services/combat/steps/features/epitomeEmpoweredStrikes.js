@@ -45,7 +45,9 @@ export const epitomeEmpoweredStrikes = {
         // never runs.
         const rawDie = classLevel?.martial_arts_die;
         const martialArtsDie = Number(rawDie);
-        if (!Number.isFinite(martialArtsDie) || martialArtsDie <= 0) {
+        // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+        // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+        if (!Number.isInteger(martialArtsDie) || martialArtsDie <= 0) {
             console.error('[epitomeEmpoweredStrikes] Refusing Empowered Strikes — the level-matching class_levels entry has no valid martial arts die:', ctx.playerStats.name, 'raw:', rawDie);
             return { data: prevData };
         }

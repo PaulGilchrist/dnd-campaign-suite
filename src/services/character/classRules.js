@@ -208,7 +208,11 @@ const classRules = {
                 // `|| 0` faces stay (honest floors, not ruled — #935).
                 const rawDie = classSpecific?.martial_arts?.dice_value;
                 const die = Number(rawDie);
-                const validDie = Number.isFinite(die) && die > 0;
+                // fixpass#1006 (ledger #10, Theme-1 die family): integer-and-
+                // positive — Number.isInteger subsumes isFinite, so a fractional
+                // face (dice_value: 1.5 → '1d1.5' junk vocabulary; #953 finding 3)
+                // is refused HERE. Integer path byte-identical.
+                const validDie = Number.isInteger(die) && die > 0;
                 if (!validDie) {
                     console.error('[classRules] getMonkFeatures: refusing to fabricate a Martial Arts die — the level-matching class_levels row has no valid class_specific.martial_arts.dice_value (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', rawDie, ')');
                 }

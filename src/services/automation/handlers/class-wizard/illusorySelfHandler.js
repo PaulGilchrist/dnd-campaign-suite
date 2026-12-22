@@ -163,6 +163,7 @@ async function commitIllusoryDuplicate({ auto, playerName, campaignName, feature
             description,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — use incremented + attack damage rolled back (committed use); charges the reaction
     };
 }
 

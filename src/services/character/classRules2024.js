@@ -216,7 +216,10 @@ const classRules = {
              const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
              const rawDie = classLevel?.martial_arts_die;
              const die = Number(rawDie);
-             if (!Number.isFinite(die) || die <= 0) {
+             // fixpass#1006 (ledger #10, Theme-1 die family): integer-and-
+             // positive — isInteger subsumes isFinite; a fractional face (1.5 →
+             // '1d1.5' junk, #953 finding 3) is refused here. Integer path identical.
+             if (!Number.isInteger(die) || die <= 0) {
                  console.error('[classRules2024] getMartialArtsDie: refusing to fabricate a Martial Arts die — the level-matching class_levels entry has no valid martial_arts_die (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', rawDie, ')');
                  return null;
              }

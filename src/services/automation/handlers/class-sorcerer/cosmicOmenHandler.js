@@ -139,5 +139,6 @@ export async function handle(action, playerStats, campaignName) {
             description,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — uses spent + pending bonus written (committed use); charges the reaction
     };
 }

@@ -129,7 +129,10 @@ async function blockAndCounterattack({ auto, playerStats, playerName, campaignNa
     const attack = meleeAttacks.length > 0 ? meleeAttacks[0] : (playerStats.attacks || [])[0];
 
     if (!attack) {
-        return infoPopup(featureName, `${description}<br/><br/>No melee attack available for the counterattack.`, auto);
+        // ledger #21 Design I — the BLOCK committed (damage rolled back + uses
+        // spent above); only the counterattack leg is missing, so this is still a
+        // committed use → the resolution marker charges the reaction.
+        return infoPopup(featureName, `${description}<br/><br/>No melee attack available for the counterattack.`, auto, { resolved: true });
     }
 
     await addEntry(campaignName, {

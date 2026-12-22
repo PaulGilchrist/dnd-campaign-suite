@@ -35,7 +35,7 @@ import { handleRegenerate, handleSeeInvisibility, handleFleshToStone, handleHold
 // a dedicated sibling module — the 22 hub tests' exhaustive
 // './triggerSpells.js' mock factories stay byte-identical (see the module
 // header for the full rationale).
-import { handleTrueSeeing, handleArmorOfAgathys, handleGuardianOfFaith, handleFaithfulHound, handleSymbol } from './triggerSpellsGz.js';
+import { handleTrueSeeing, handleArmorOfAgathys, handleGuardianOfFaith, handleFaithfulHound, handleSymbol, handleCastBurstFence } from './triggerSpellsGz.js';
 import { computeRange, computeEmpoweredEvocation, computeBlessedStrikes, computeRadiantSoul, computeOverchannel } from './damageCalculation.js';
 import { normalizeCastingTime } from '../../../../shared/castingTimeUtils.js';
 import { handleSavePath } from './savePath.js';
@@ -1202,6 +1202,23 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
         // (which would roll the bogus 10d10-Necrotic AOE save at inscription)
         // and routes to the arm-glyph chooser lane.
         async () => passThrough(await handleSymbol(spell, playerStats, campaignName, mapName, characters)),
+        // LANE GZ family extension (owner ruling 2026-12-21 — ORCHESTRATOR
+        // ADJUDICATION LEDGER #4, DECIDED (a)): the cast-time-burst fence —
+        // every census row whose damage bytes are a ZONE/AURA/WARD/RIDER
+        // trigger payload (never a cast burst; BOOK: zone/aura spells deal
+        // no cast-time burst) is consumed here, BEFORE the generic save/
+        // no-save paths can fabricate an attack roll. Zone rows with no
+        // engine subsystem end at ZERO in-app cast-time damage
+        // (GM-adjudicated — the #946 documented honest state); the
+        // noSavePath seam guard (F4, same ruling) is the class backstop for
+        // any row still reaching it. Magic Missile / Power Word Kill are
+        // deliberately ABSENT — their own consumers run upstream.
+        // fixpass #1011: the caster's PlayerStats rides along as the edition
+        // discriminator for the EDITION-QUALIFIED roster in ./triggerSpellsGz.js
+        // (the unqualified Set stays edition-agnostic) — the hub's fence point
+        // is where the cast's edition is honestly knowable: playerStats.rules,
+        // the same field lookupFullSpell (:224) reads for the data path.
+        () => passThrough(handleCastBurstFence(spell, playerStats)),
     ]);
     if (earlyResult) {
         // fix#121(a) (#1455): the retired bare `return earlyResult.value` meant every early-handled

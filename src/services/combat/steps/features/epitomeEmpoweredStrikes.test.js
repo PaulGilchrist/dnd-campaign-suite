@@ -188,6 +188,10 @@ describe('epitomeEmpoweredStrikes', () => {
       { level: 4, class: { class_levels: [{ level: 4 }] } }, // absent field
       { level: 6, class: { class_levels: [{ level: 6, martial_arts_die: 0 }] } }, // 0-byte
       { level: 7, class: { class_levels: [{ level: 7, martial_arts_die: 'abc' }] } }, // corrupt string
+      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+      // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+      // isFinite (the finite-and-positive contract admitted it before).
+      { level: 8, class: { class_levels: [{ level: 8, martial_arts_die: 1.5 }] } }, // fractional
     ];
 
     for (const { level, class: cls } of CASES) {

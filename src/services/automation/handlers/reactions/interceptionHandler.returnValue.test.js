@@ -110,15 +110,20 @@ function makeAction(overrides = {}) {
     };
 }
 
-// The envelope contract every return path of the handler must satisfy.
-function expectEnvelope(result, action) {
+// The envelope contract every return path of the handler must satisfy. The
+// top-level key set diverges BY DESIGN (ledger #21 Design I): the APPLIED
+// (resolution) face carries the `resolved` marker; refusal faces do not —
+// "refusals do NOT charge" is the default, so an unmarked envelope is the
+// refusal leg and the marked one the resolution leg.
+function expectEnvelope(result, action, resolved = false) {
     expect(result.type).toBe('popup');
-    expect(Object.keys(result).sort()).toEqual(['payload', 'type']);
+    expect(Object.keys(result).sort()).toEqual(resolved ? ['payload', 'resolved', 'type'] : ['payload', 'type']);
     expect(Object.keys(result.payload).sort()).toEqual(['automation', 'description', 'name', 'type']);
     expect(result.payload.type).toBe('automation_info');
     expect(result.payload.name).toBe(action.name);
     expect(typeof result.payload.description).toBe('string');
     expect(result.payload.automation).toBe(action.automation);
+    if (resolved) expect(result.resolved).toBe(true);
 }
 
 // ── Tests ───────────────────────────────────────────────────────
@@ -164,7 +169,8 @@ describe('interceptionHandler return value envelope', () => {
 
         const result = await handle(action, makePlayerStats(), campaignName, mapName);
 
-        expectEnvelope(result, action);
+        // ledger #21 Design I — the applied (resolution) face carries the marker.
+        expectEnvelope(result, action, true);
     });
 
     // run2#1876 name-fallback facet: the file resolves the identity ONCE

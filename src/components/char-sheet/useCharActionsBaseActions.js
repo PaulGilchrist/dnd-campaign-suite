@@ -8,8 +8,16 @@ import { writeTargetEffectsBucket } from '../../services/combat/conditions/targe
 
 const SIZE_ORDER = ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan'];
 
+// No-fallback law (charter Class A — fixpass#1016): validate-first — an
+// unresolvable player size returns null (the obscured-by check honestly cannot
+// compare sizes), never a fabricated 'Medium' (index 2). Every race row in both
+// rulesets carries a size, so null is purely corrupt-data defense. The loud
+// refusal lives at the consumer seam (findLargerObscuringCreature), where the
+// check's determination is made.
 function computePlayerSizeIndex(playerStats) {
-    return sizeIndexFor(playerStats?.size || playerStats?.race?.size || 'Medium', 2);
+    const size = playerStats?.size || playerStats?.race?.size;
+    const index = sizeIndexFor(size, -1);
+    return index === -1 ? null : index;
 }
 
 function sizeIndexFor(size, fallbackIndex) {
@@ -229,9 +237,25 @@ export default function useCharActionsBaseActions({
     getMonsterData,
 }) {
     async function findLargerObscuringCreature() {
+        // No-fallback law (charter Class A — fixpass#1016): the player-size leg
+        // of the obscured-by comparison validates FIRST. A missing or
+        // unrecognizable size refuses the check loudly here (the error names the
+        // character + the missing field) BEFORE the combat-summary scan — the
+        // old `|| 'Medium'` tail FABRICATED a Medium size into the comparison,
+        // so a corrupt sheet could claim (or lose) the "at least one size
+        // larger" obscured-by citation on a size it never carried. null is the
+        // honest "cannot confirm a larger creature" determination — the same
+        // face as "no larger creature in reach" (the baseline copy, already
+        // pinned by the same-size boundary test in the naturallyStealthy lane).
+        // The Hide action itself is size-independent and proceeds on its own
+        // contract. Valid sizes are byte-identical.
+        const playerSizeIndex = computePlayerSizeIndex(playerStats);
+        if (playerSizeIndex == null) {
+            console.error(`[useCharActionsBaseActions] findLargerObscuringCreature: no resolvable player size for ${playerStats?.name} (playerStats.size / playerStats.race.size missing or unrecognizable) — refusing to fabricate a size; the obscured-by check cannot confirm a larger creature.`);
+            return null;
+        }
         const cs = await loadCombatSummary(campaignName);
         const creatures = Array.isArray(cs?.creatures) ? cs.creatures : [];
-        const playerSizeIndex = computePlayerSizeIndex(playerStats);
         for (const creature of creatures) {
             if (!creature || creature.name === playerStats.name) continue;
             if (creature.currentHp === 0) continue;

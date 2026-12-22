@@ -237,6 +237,7 @@ async function projectWardAbsorption({ action, auto, playerName, campaignName })
             description: description,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — absorption COMMITTED (target HP restored + ward reduced + record consumed); charges the reaction
     };
 }
 

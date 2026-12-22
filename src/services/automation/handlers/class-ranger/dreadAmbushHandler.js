@@ -187,5 +187,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description: `${featureName}: Dealt <strong>${damageTotal}</strong> ${damageType} damage to ${targetName}. (Rolled ${damageExpr}.)`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — damage applied + uses/latch stamped (committed use); charges the reaction
     };
 }

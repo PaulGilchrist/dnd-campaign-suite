@@ -250,8 +250,12 @@ function silenceRangeToFeet(rangeStr) {
 function silenceAoeRadiusFromSize(size) {
     if (size == null) return 20; // documented default: Silence is a 20-ft sphere
     if (typeof size === 'number') {
-        if (Number.isFinite(size) && size > 0) return size;
-        console.error(`[modalSpells.silence] Non-positive/non-finite numeric area_of_effect.size ${size} — 20ft sphere default.`);
+        // fixpass#1012 (Theme-1 die family — #1006 Class C follow-on): integer-and-
+        // positive — isInteger subsumes isFinite; fractional area size (15.5 junk
+        // radius) refused. The >0 floor and the loud documented-default refusal
+        // stay verbatim; the integer path is byte-identical.
+        if (Number.isInteger(size) && size > 0) return size;
+        console.error(`[modalSpells.silence] Non-positive/non-integer numeric area_of_effect.size ${size} — 20ft sphere default.`);
         return 20;
     }
     if (typeof size === 'string') {

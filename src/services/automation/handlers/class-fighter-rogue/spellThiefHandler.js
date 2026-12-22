@@ -203,6 +203,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description: resultDescription,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — save resolved + uses spent (committed use); charges the reaction
     };
 }
 

@@ -508,7 +508,10 @@ async function handleAcBonus(action, playerStats, campaignName) {
         description,
     }).catch((e) => { console.error(`[${buffName}] Error:`, e); });
 
-    return infoPopup(buffName, description, auto);
+    // ledger #21 Design I — the Defensive Duelist buff COMMITTED (toggled on +
+    // expiration armed); the resolution marker charges the reaction. The finesse /
+    // no-attack / already-active refusals above stay unmarked (no charge).
+    return infoPopup(buffName, description, auto, { resolved: true });
 }
 
 // OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6 seconds):
@@ -558,6 +561,7 @@ async function handleUnbreakableMajesty(action, playerStats, campaignName) {
                 description: `${action.name} ended.`,
                 automation: auto,
             },
+            resolved: true, // ledger #21 Design I — toggle COMMITTED (state cleared); charges the reaction
         };
     }
 
@@ -591,6 +595,7 @@ async function handleUnbreakableMajesty(action, playerStats, campaignName) {
             description: `${action.name} activated. For ${auto.duration || '1 minute'}, the first attack per turn that hits you forces the attacker to make a CHA save (DC ${saveDc}) or the attack misses. Ends if you are Incapacitated.`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — activation COMMITTED (flag + DC + expiration); charges the reaction
     };
 }
 
@@ -661,6 +666,7 @@ async function handleLeapAside(action, playerStats, campaignName) {
             description: `${featureName} activated for ${mountName}. The mount takes no damage on a successful Dexterity saving throw, and only half damage on a failed save.`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — activation COMMITTED (flag set); charges the reaction
     };
 }
 
@@ -715,6 +721,7 @@ async function handleVeer(action, playerStats, campaignName) {
             description: `${featureName} activated for ${mountName}. When an attack hits your mount, you can use your Reaction to force the attack to hit you instead.`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — activation COMMITTED (flag set); charges the reaction
     };
 }
 
@@ -888,7 +895,9 @@ function resolveBardicInspirationDie(classLevel, playerStats) {
     const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
     const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
     const die = Number(rawDie);
-    if (!Number.isFinite(die) || die <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(die) || die <= 0) {
         console.error('[reactionBonusHandler] Refusing Agile Strikes chain — Bardic Inspiration die is missing or corrupt:', playerStats.name, rawDie);
         return null;
     }

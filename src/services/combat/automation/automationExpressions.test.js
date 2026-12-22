@@ -230,6 +230,10 @@ describe('getPsionicEnergyDieSize', () => {
     ['a zero die', 0],
     ['an empty-string die', ''],
     ['a null die', null],
+    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
+    // finite-and-positive contract ADMITTED FRACTIONAL dice (1.5 → '1d1.5'
+    // junk). isInteger subsumes isFinite — a fractional die is refused here too.
+    ['a FRACTIONAL die (1.5 → 1d1.5 junk vocabulary)', 1.5],
   ])('refuses %s — null + loud refusal, the die never rides into a roll', (_label, corruptDie) => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const stats = {
@@ -399,6 +403,29 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('martial_arts_die', monk, 1)).toBe('6')
     const ranger = makePlayerStats({ class: { name: 'ranger', class_levels: [{ level: 5, favored_enemy: 2 }] } })
     expect(resolveDiceExpression('favored_enemy', ranger, 1)).toBe('2')
+  })
+
+  // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
+  // finite-and-positive contract ADMITTED FRACTIONAL dice (1.5 → '1d1.5' junk
+  // vocabulary). isInteger subsumes isFinite — a fractional die is refused by
+  // BOTH the martial_arts and bardic resolvers: the token survives verbatim for
+  // the consumer's loud refusal, never a fabricated/rolled value.
+  it('fixpass#1006: FRACTIONAL martial_arts_die / bardic_die are refused — tokens survive verbatim, loud refusal', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const monk = makePlayerStats({ class: { name: 'monk', class_levels: [{ level: 5, martial_arts_die: 1.5 }] } })
+      expect(resolveDiceExpression('martial_arts_die', monk, 1)).toBe('martial_arts_die')
+      const corrupt = {
+        proficiency: 4,
+        level: 5,
+        class: { name: 'Bard', class_levels: [{ bardic_die: 6 }, { bardic_die: 6 }, { bardic_die: 6 }, { bardic_die: 6 }, { bardic_die: 1.5 }] },
+        abilities: [],
+      }
+      expect(resolveDiceExpression('bardic_inspiration_die', corrupt, 1)).toBe('bardic_inspiration_die')
+      expect(errSpy).toHaveBeenCalled()
+    } finally {
+      errSpy.mockRestore()
+    }
   })
 
   it('clamps proficiency_bonus_d4 to a minimum of 1d4 when proficiency is 0 or negative', () => {

@@ -122,6 +122,7 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
                     targetCurrentHp: 15,
                     damageType: 'Thunder',
                 },
+                resolved: true, // ledger #21 Design I — damage applied (committed use); resolution-leg pin
             });
             expect(rollExpression).toHaveBeenCalledTimes(1);
             expect(rollExpression).toHaveBeenCalledWith('1d8');

@@ -393,6 +393,10 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     ['the die is absent', { level: 20 }],
     ['the die is 0', { level: 20, martial_arts_die: 0 }],
     ['the die is a non-numeric string', { level: 20, martial_arts_die: 'abc' }],
+    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+    // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+    // isFinite (the finite-and-positive contract admitted it before).
+    ['the die is a FRACTIONAL 1.5', { level: 20, martial_arts_die: 1.5 }],
   ])('missing/corrupt martial-arts die (%s): refuses the heal leg loudly — zero application, use not consumed', async (_label, classLevelEntry) => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 

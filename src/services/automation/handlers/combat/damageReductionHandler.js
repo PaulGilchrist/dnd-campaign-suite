@@ -490,6 +490,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 description: `<b>${featureName}</b>: Damage reduced to 0!${attackDetailsHTML}`,
                 automation: auto,
             },
+            resolved: true, // ledger #21 Design I — damage reduced + heal applied (committed use); charges the reaction
         };
 
         const redirectResult = await handleRedirect(action, playerStats, campaignName, featureName, lastAttack.primaryDamageType);
@@ -515,6 +516,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description: `<b>${featureName}</b>: Reduce damage by <strong>${reductionRoll.display}</strong>.${auto.trigger ? ` Trigger: ${auto.trigger}.` : ''}${attackDetailsHTML}`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — damage reduced + heal applied (committed use); charges the reaction
     };
 }
 
@@ -1254,6 +1256,7 @@ async function handleZeroOnSuccess(action, playerStats, campaignName) {
             description: `${featureName}: You interpose your shield and heal for ${actualHeal} HP!`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — shield heal applied (committed use); charges the reaction
     };
 }
 

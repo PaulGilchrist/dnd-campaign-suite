@@ -267,6 +267,10 @@ describe('handleMantleOfInspiration — modal payload', () => {
     ['no class-level entry carries a die key', [{ level: 1 }, { level: 2 }, { level: 3 }], undefined],
     ['the level-matching entry\'s bardic_die is a corrupt 0', [{ level: 1 }, { level: 2 }, { level: 3, bardic_die: 0 }], 0],
     ['the 5e class_specific die is non-numeric', [{ level: 1 }, { level: 2 }, { level: 3, class_specific: { bardic_inspiration_die: 'abc' } }], 'abc'],
+    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+    // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+    // isFinite (the finite-and-positive contract admitted it before).
+    ['the level-matching entry\'s bardic_die is a FRACTIONAL 1.5', [{ level: 1 }, { level: 2 }, { level: 3, bardic_die: 1.5 }], 1.5],
   ])('refuses loudly with zero writes — %s', async (_label, classLevels, rawDie) => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
 

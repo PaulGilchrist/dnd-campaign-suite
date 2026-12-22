@@ -3,6 +3,8 @@
 // the hasNaturallyStealthy eligibility gate, larger-obscuring-creature resolution
 // (inline combatSummary size vs monsters.json fallback), the 5-ft range seam, and
 // the byte-exact trait citation clause in the success AND failure popup/log copy.
+// Plus the Class A #1016 player-size validation face: a missing/corrupt size
+// refuses the obscured-by comparison loudly — no fabricated 'Medium'.
 // Baseline popup/log copy, cannotAct + already-hidden gates, forcedMode channels,
 // Skulker copy, and Invisible/advantage_on_stealth stamping (identical payload for
 // Naturally Stealthy hides — the trait only changes copy, per buildHide*Messages)
@@ -143,5 +145,75 @@ describe('handleHideAction — Naturally Stealthy (CLA-177)', () => {
             abilityName: 'Hide',
             description: 'Stealth check: 18 (d20: 12 + 0) vs DC 15 — Success. Gained Invisible condition and advantage on Stealth checks.',
         });
+    });
+});
+
+// Class A #1016 (charter Class A — no-fallback law): the player-size leg of the
+// obscured-by comparison validates FIRST. The old `|| 'Medium'` tail FABRICATED
+// a Medium size for a sheet whose size was unreadable, so the scan compared
+// against a size the sheet never carried. A missing/corrupt size now refuses the
+// check loudly (console.error names the seam + the field) BEFORE the
+// combat-summary scan, and the baseline copy makes no size claim. Differential
+// proof the fabrication is dead: the within-reach Large Ogre WOULD have been
+// cited against a fabricated Medium (Large >= 2+1) — the honest face cites
+// nothing. Valid sizes stay byte-identical (the pins above are the positive
+// control — every real race row carries a size).
+describe('handleHideAction — player-size validation (Class A #1016)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it.each([
+        ['a missing size (race carries no size field)', { race: { name: 'Halfling' } }],
+        ['a corrupt non-string size', { race: { name: 'Halfling', size: 42 } }],
+        ['an unrecognizable size string', { race: { name: 'Halfling', size: 'Hugeous' } }],
+        ['a corrupt top-level size shadowing a valid race size', { size: 42, race: { name: 'Halfling', size: 'Small (about 2-3 feet tall)' } }],
+    ])('refuses the obscured-by comparison LOUDLY on %s — no scan, no fabricated Medium citation, baseline copy', async (_label, playerShape) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const loadCombatSummary = vi.fn().mockResolvedValue({
+                creatures: [{ name: 'TestFighter' }, { name: 'Ogre 1', size: 'Large' }],
+            });
+            const hooks = createHooks({
+                getRuntimeValue: visibleGrv({ total: 18, d20: 12 }),
+                playerStats: {
+                    ...basePlayerStats,
+                    rules: '2024',
+                    ...playerShape,
+                    automation: { passives: [{ type: 'passive_rule', effect: 'naturally_stealthy' }] },
+                },
+                loadCombatSummary,
+            });
+            await useCharActionsBaseActions(hooks).handleHideAction();
+
+            // The comparison refused BEFORE the scan — the check does zero work.
+            expect(loadCombatSummary).not.toHaveBeenCalled();
+            expect(mockGetMonsterData).not.toHaveBeenCalled();
+            // One loud error naming the seam + the character.
+            expect(errSpy).toHaveBeenCalledTimes(1);
+            expect(errSpy).toHaveBeenCalledWith(
+                expect.stringContaining('findLargerObscuringCreature'),
+            );
+            expect(errSpy).toHaveBeenCalledWith(
+                expect.stringContaining('TestFighter'),
+            );
+            // The Hide action itself is size-independent and proceeds on its own
+            // contract — baseline copy with NO obscured-by citation (the
+            // fabricated-Medium face would have cited "Ogre 1 (Large, at least
+            // one size larger)").
+            expect(mockSetPopupHtml).toHaveBeenCalledWith({
+                type: 'automation_info',
+                name: 'Hide',
+                description: 'Hide successful! (d20: 12 + 0 = 18) You gain the Invisible condition and advantage on Dexterity (Stealth) checks until you attack, take damage, or use Lesser Restoration to remove the condition.',
+            });
+            expect(mockAddEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'ability_use',
+                characterName: 'TestFighter',
+                abilityName: 'Hide',
+                description: 'Stealth check: 18 (d20: 12 + 0) vs DC 15 — Success. Gained Invisible condition and advantage on Stealth checks.',
+            });
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 });

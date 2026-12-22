@@ -29,7 +29,9 @@ function resolveBardicInspirationDie(classLevel, playerStats) {
     const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
     const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
     const die = Number(rawDie);
-    if (!Number.isFinite(die) || die <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(die) || die <= 0) {
         console.error('[initiativeHandler] Refusing bonus-initiative roll — Bardic Inspiration die is missing or corrupt:', playerStats.name, rawDie);
         return null;
     }
@@ -289,7 +291,9 @@ async function handleUncannyMetabolism(action, auto, playerStats, campaignName) 
     // is the same shape, one face earlier. Finiteness, not typeof.
     const rawDie = classLevel?.martial_arts_die;
     const martialArtsDie = Number(rawDie);
-    if (rawDie === undefined || !Number.isFinite(martialArtsDie) || martialArtsDie <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (rawDie === undefined || !Number.isInteger(martialArtsDie) || martialArtsDie <= 0) {
         console.error('[initiativeHandler] Refusing Uncanny Metabolism heal — martial arts die is missing or corrupt:', playerStats.name, rawDie);
         return {
             type: 'popup',

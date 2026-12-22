@@ -460,7 +460,10 @@ function resolveBardicInspirationDie(classLevel) {
     const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
     const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
     const die = Number(rawDie);
-    if (!Number.isFinite(die) || die <= 0) {
+    // fixpass#1006 (ledger #10, Theme-1 die family): integer-and-positive —
+    // isInteger subsumes isFinite; a fractional face (1.5 → '1d1.5' junk
+    // vocabulary, #953 finding 3) is refused here. Integer path byte-identical.
+    if (!Number.isInteger(die) || die <= 0) {
         console.error('attackCalc2024: Bardic Inspiration die missing or corrupt — refusing College of Dance footwork rows (owner ruling 1.5):', rawDie);
         return null;
     }

@@ -31,7 +31,9 @@ function resolveAbilityBonus(playerStats, abilityName) {
 // to stay at the complexity ratchet.
 function resolveAgileStrikeDie(rawMetadataDie, playerStats) {
     const die = Number(rawMetadataDie);
-    if (!Number.isFinite(die) || die <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(die) || die <= 0) {
         console.error('[agileStrikeHandler] Refusing Agile Strikes — action metadata carries no valid bardicDie:', playerStats.name, rawMetadataDie);
         return null;
     }

@@ -86,5 +86,6 @@ export async function handle(action, playerStats, campaignName) {
             description: `${featureName} armed: the next d20 roll with Advantage or Disadvantage by a creature you can see within 60 feet will be without Advantage or Disadvantage. Uses: ${currentUses - 1}/${usesMax}.`,
             automation: action.automation,
         },
+        resolved: true, // ledger #21 Design I — uses spent + the breaker armed (committed use); charges the reaction
     };
 }

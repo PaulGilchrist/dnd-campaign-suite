@@ -78,7 +78,7 @@ function makePlayerStats(overrides = {}) {
 }
 
 // The handler's one popup envelope, full shape.
-function infoPopup(description) {
+function infoPopup(description, resolved = false) {
   return {
     type: 'popup',
     payload: {
@@ -87,6 +87,9 @@ function infoPopup(description) {
       description,
       automation: AUTOMATION,
     },
+    // ledger #21 Design I — the resolution marker rides the APPLIED (committed)
+    // face only; the refusal call sites below stay unmarked (no charge by default).
+    ...(resolved ? { resolved: true } : {}),
   };
 }
 
@@ -195,6 +198,7 @@ describe('revivificationHandler', () => {
 
     expect(result).toEqual(infoPopup(
       'TestHero uses Revivification to save Ally, setting their Hit Points to 5 and expending 1 Rage.',
+      true,
     ));
     expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
       [playerName, 'ragePoints', 1, campaignName],
@@ -297,6 +301,7 @@ describe('revivificationHandler', () => {
     expect(storage.set.mock.calls).toEqual([]); // players never ride the summary-persist lane
     expect(result).toEqual(infoPopup(
       'TestHero uses Revivification to save Ally, setting their Hit Points to 5 and expending 1 Rage.',
+      true,
     ));
     expect(dispatchSpy.mock.calls.map(([ev]) => ev.type)).toEqual(['combat-summary-updated']);
     // hp_change family parity (2026-11-14 resurrection log-family split): the
@@ -364,6 +369,7 @@ describe('revivificationHandler', () => {
     ]);
     expect(result).toEqual(infoPopup(
       'TestHero uses Revivification to save Goblin, setting their Hit Points to 5 and expending 1 Rage.',
+      true,
     ));
     expect(dispatchSpy.mock.calls.map(([ev]) => ev.type)).toEqual(['combat-summary-updated']);
     expect(logPoster.addEntry.mock.calls).toEqual([[campaignName, {
@@ -416,6 +422,7 @@ describe('revivificationHandler', () => {
     // The commit is not held hostage by the log write.
     expect(result).toEqual(infoPopup(
       'TestHero uses Revivification to save Ally, setting their Hit Points to 5 and expending 1 Rage.',
+      true,
     ));
     await expect.poll(() => consoleErrorSpy.mock.calls).toEqual([
       ['[revivification] Error:', logError],

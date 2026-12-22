@@ -914,7 +914,7 @@ describe('reactionBonusHandler main lane', () => {
                 abilityName: 'Test Reaction',
                 description: expectedDescription,
             }]]);
-            expect(result).toEqual(infoPopupShape('Test Reaction', expectedDescription, AC_AUTO));
+            expect(result).toEqual({ ...infoPopupShape('Test Reaction', expectedDescription, AC_AUTO), resolved: true }); // ledger #21 Design I — buff toggled on (committed use); resolution-leg pin
             // "Still hits" path must not fetch the combat context at all.
             expect(getCombatContext.mock.calls).toEqual([]);
         });
@@ -1200,8 +1200,10 @@ describe('reactionBonusHandler main lane', () => {
 
             const result = await handle(mountAction(c.feature, 'Test Reaction'), makePlayerStats(), CAMPAIGN, MAP);
 
-            expect(result).toEqual(infoPopupShape('Test Reaction', c.expectedPopup,
-                { type: 'reaction_bonus', effect: c.feature.effect }));
+            expect(result).toEqual({
+                ...infoPopupShape('Test Reaction', c.expectedPopup, { type: 'reaction_bonus', effect: c.feature.effect }),
+                resolved: true, // ledger #21 Design I — activation flag set (committed use); resolution-leg pin
+            });
             expect(getRuntimeValue.mock.calls).toEqual(c.expectedReads);
             expect(setRuntimeValue.mock.calls).toEqual([c.expectedSetArgs]);
             expect(addEntry.mock.calls).toEqual([[CAMPAIGN, {

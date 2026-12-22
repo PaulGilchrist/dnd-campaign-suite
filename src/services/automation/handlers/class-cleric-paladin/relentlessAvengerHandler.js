@@ -11,13 +11,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const target = cs ? getTargetFromAttacker(cs, playerName) : null;
     const targetName = target?.name || null;
 
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: action.name,
-        description: `${action.name} used${targetName ? ` against ${targetName}` : ''}`,
-    }).catch((e) => { console.error("[relentlessAvengerHandler:log-error]", e); });
-
     if (!targetName) {
         return {
             type: 'popup',
@@ -30,6 +23,16 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             },
         };
     }
+
+    // Class-D log honesty (#925 canon, #1017): the use row is stamped only once
+    // the handler commits to the effect — the no-target path above logs nothing
+    // (the sentinelGuardianHandler mirror).
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: action.name,
+        description: `${action.name} used against ${targetName}`,
+    }).catch((e) => { console.error("[relentlessAvengerHandler:log-error]", e); });
 
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const newEffect = {

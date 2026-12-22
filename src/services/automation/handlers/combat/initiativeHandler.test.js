@@ -398,6 +398,10 @@ describe('initiativeHandler.handle', () => {
       ['the level-matching entry has no die keys', { level: 99, class: { name: 'Bard', class_levels: [] } }, undefined],
       ['the flat bardic_die is a corrupt 0', { class: { name: 'Bard', class_levels: [{ level: 3, bardic_die: 0 }] } }, 0],
       ['the 5e class_specific die is a non-numeric string', { class: { name: 'Bard', class_levels: [{ level: 3, class_specific: { bardic_inspiration_die: 'abc' } }] } }, 'abc'],
+      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+      // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+      // isFinite (the finite-and-positive contract admitted it before).
+      ['the flat bardic_die is a FRACTIONAL 1.5', { class: { name: 'Bard', class_levels: [{ level: 3, bardic_die: 1.5 }] } }, 1.5],
     ])('refuses loudly with zero writes when the Bardic Inspiration die — %s', async (_label, overrides, expectedRawDie) => {
       const ps = makePlayerStats(overrides);
       const action = makeAction({ effect: 'bonus_initiative_allies' });
@@ -943,6 +947,10 @@ describe('initiativeHandler.handle', () => {
       ['class data is absent', { level: 99, class: { name: 'Monk', class_levels: [] } }, undefined],
       ['the die is 0', { class: { name: 'Monk', class_levels: [{ level: 3, martial_arts_die: 0 }] } }, 0],
       ['the die is a non-numeric string', { class: { name: 'Monk', class_levels: [{ level: 3, martial_arts_die: 'abc' }] } }, 'abc'],
+      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+      // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+      // isFinite (the finite-and-positive contract admitted it before).
+      ['the die is a FRACTIONAL 1.5', { class: { name: 'Monk', class_levels: [{ level: 3, martial_arts_die: 1.5 }] } }, 1.5],
     ])('refuses loudly with zero writes when the martial-arts die — %s', async (_label, overrides, expectedRawDie) => {
       const ps = makeMonkStats(overrides);
       const action = makeAction({ effect: 'regain_focus_points_and_heal' });

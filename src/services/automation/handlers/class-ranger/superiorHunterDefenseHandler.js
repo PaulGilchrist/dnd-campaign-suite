@@ -171,6 +171,7 @@ function buildResistancePopup(featureName, auto, rawDamage, damageType) {
             description: `You gained Resistance to ${damageType} damage until end of current turn. (Last damage taken: ${rawDamage} ${damageType})`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — resistance granted + latch stamped (committed use); charges the reaction
     };
 }
 
@@ -184,6 +185,7 @@ function buildHalvePopup(featureName, auto, rawDamage, damageType, actualHeal) {
             description: `You halved the attack's ${damageType} damage against you. (Last damage taken: ${rawDamage} ${damageType})${healText}`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — damage halved/healed + latch stamped (committed use); charges the reaction
     };
 }
 

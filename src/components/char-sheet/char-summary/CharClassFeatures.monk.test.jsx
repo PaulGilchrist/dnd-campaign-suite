@@ -177,6 +177,10 @@ describe('MonkFeatures', () => {
     ['class-feature values', { martialArtsDie: 8, unarmoredMovementIncrease: 15 }, 'd8', '+15 ft.'],
     ['an omitted die renders the honest unavailable state (no d0 fabrication)', { martialArtsDie: undefined, unarmoredMovementIncrease: undefined }, 'unavailable', '+0 ft.'],
     ['a 0-byte die renders the honest unavailable state (no d0 fabrication)', { martialArtsDie: 0, unarmoredMovementIncrease: 15 }, 'unavailable', '+15 ft.'],
+    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a FRACTIONAL
+    // die (1.5 → 'd1.5' junk) renders the honest unavailable state too — isInteger
+    // subsumes isFinite (the finite-and-positive contract admitted it before).
+    ['a FRACTIONAL die renders the honest unavailable state (no d1.5 fabrication)', { martialArtsDie: 1.5, unarmoredMovementIncrease: 15 }, 'unavailable', '+15 ft.'],
   ])('renders martial arts die and unarmored movement from %s', (_label, features, expectedDie, expectedMove) => {
     mockMonkFeatures(features);
     const section = renderMonk(monkStats(2));

@@ -199,6 +199,10 @@ describe('destructiveStrideHandler — applyDamageTypeChoice', () => {
             ['class_levels is undefined', { class: {} }],
             ['the die byte is 0', { class: { class_levels: [{ level: 5, martial_arts_die: 0 }] } }],
             ['the die byte is a corrupt string', { class: { class_levels: [{ level: 5, martial_arts_die: 'abc' }] } }],
+            // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+            // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+            // isFinite (the finite-and-positive contract admitted it before).
+            ['the die byte is a FRACTIONAL 1.5', { class: { class_levels: [{ level: 5, martial_arts_die: 1.5 }] } }],
         ];
 
         for (const [label, overrides] of absentDieCases) {

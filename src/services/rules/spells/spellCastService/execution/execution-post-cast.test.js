@@ -12,6 +12,10 @@ import spells2024 from '../../../../../../public/data/2024/spells.json';
 /*     rider single-fire, the feats-of-chaos ARMED-true stamp (CLA-134, */
 /*     false face lives in cla389), and the surge result surfaced BY    */
 /*     IDENTITY on the direct return.                                   */
+/*   - the fence-consumed tail-survival pin (ledger #4 family — #1014's */
+/*     smite-rider rows): the early-chain fence suppresses ONLY the     */
+/*     burst lane; the cast event + the post-cast tail STAND (riders    */
+/*     single-fire; the consumed-lane undefined face).                  */
 /*   - endSanctuaryOnCast filter — sole owner of the POSITIVE           */
 /*     sanctuary face (every other file pins times(0) only).            */
 /*   - auto-miss dc-gate FALSE branch (no-dc spell skips the save       */
@@ -277,6 +281,12 @@ function diskRow(spells, name) {
 
 const fireball5e = diskRow(spells5e, 'Fireball');
 const smite2024 = diskRow(spells2024, 'Divine Smite');
+// CLA-200 re-vehicle (fixpass #1022): Divine Smite was the original no-dc
+// vehicle, but #1014 fenced the 2024 smite-rider rows at the early chain —
+// the no-save lane no longer dispatches on it (the fence-behavior pin below
+// owns that end state). Guiding Bolt is the replacement: a 2024 no-dc disk
+// row with a genuine attack_type stamp that STILL flows the no-save lane.
+const guidingBolt2024 = diskRow(spells2024, 'Guiding Bolt');
 const dispel5e = diskRow(spells5e, 'Dispel Magic');
 
 function makePlayerStats(overrides = {}) {
@@ -428,13 +438,16 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
   /* ---------------------------------------------------------------- */
   /*  CLA-200: a no-dc disk spell routes to the no-save lane, then     */
   /*  FALLS THROUGH to the tail — pre-fix the post-cast gates were     */
-  /*  structurally unreachable on these casts.                         */
+  /*  structurally unreachable on these casts. Vehicle: Guiding Bolt   */
+  /*  (2024 no-dc disk row) — the original Divine Smite vehicle was    */
+  /*  #1014-fenced at the early chain (the fence-behavior pin below    */
+  /*  keeps that row's coverage alive).                                */
   /* ---------------------------------------------------------------- */
 
-  it('CLA-200 no-dc Divine Smite (2024 disk bytes): no-save lane dispatch, then tail riders all fire once, result null', async () => {
-    const spell = { ...smite2024 };
+  it('CLA-200 no-dc Guiding Bolt (2024 disk bytes): no-save lane dispatch, then tail riders all fire once, result null', async () => {
+    const spell = { ...guidingBolt2024 };
     const playerStats = makePlayerStats({ rules: '2024' });
-    resolveSpellDamageWithTypes.mockReturnValue({ formula: '2d8', primaryType: 'Radiant' });
+    resolveSpellDamageWithTypes.mockReturnValue({ formula: '4d6', primaryType: 'Radiant' });
 
     const result = await executeSpellCast(
       spell,
@@ -461,14 +474,63 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
   });
 
   /* ---------------------------------------------------------------- */
+  /*  Ledger #4 / #1014 fence-behavior pin: the 2024 smite-rider rows  */
+  /*  are consumed at the EARLY chain — the fabricated cast burst dies  */
+  /*  — but the ruling's principle holds: the cast EVENT, its payment  */
+  /*  (upstream, pay-early law — zero slot charges inside the hub),    */
+  /*  and the post-cast TAIL STAND. The return face is the documented  */
+  /*  consumed-lane swallow (undefined — index.js:95-98); every        */
+  /*  production caller treats it exactly like the direct tail's null  */
+  /*  (falsy / optional-chaining faces — caller grep, fixpass #1022).  */
+  /* ---------------------------------------------------------------- */
+
+  it('fenced smite-rider row (Divine Smite, 2024 disk bytes — #1014): consumed at the early chain (no lane dispatch), but the cast event + the tail STAND — every rider fires once, consumed-lane undefined face', async () => {
+    const spell = { ...smite2024 };
+    const playerStats = makePlayerStats({ rules: '2024' });
+
+    const result = await executeSpellCast(
+      spell,
+      { targetName: 'Goblin', slotLevel: 1 },
+      {
+        rollAttack: vi.fn(),
+        rollDamage: vi.fn(),
+        playerStats,
+        getTargetInfo: async () => ({ name: 'Goblin' }),
+        campaignName: 'test-campaign',
+      },
+    );
+
+    // The fence consumes BEFORE the generic lanes — neither the save nor the
+    // no-save lane dispatches (the fabricated cast-time burst dies; the
+    // chain-placement census lives in execution.laneGz.test.js — this file
+    // owns the TAIL consequence).
+    expect(mockHandleSavePath).toHaveBeenCalledTimes(0);
+    expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0);
+    // The cast EVENT stands: the generic cast log ran BEFORE the early chain
+    // (logGenericSpellCast — the key-set census lives in
+    // execution-early-resolutions; this pin proves the fence never skips
+    // the seam).
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    // The TAIL stands: the merged lane (index.js:1229) runs the post-cast
+    // block exactly once on a fence-consumed cast — every rider
+    // single-fires (the ruling's "the post-cast tail stands" principle).
+    for (const rider of TAIL_RIDERS) {
+      expect(rider).toHaveBeenCalledTimes(1);
+    }
+    // The consumed-lane return face: passThrough { value: undefined } rides
+    // the merged lane (no surge) — the documented swallow convention.
+    expect(result).toBeUndefined();
+  });
+
+  /* ---------------------------------------------------------------- */
   /*  Auto-miss dc-gate FALSE branch (merge census + dc auto-miss:     */
   /*  cla389; duel hook: compelledDuelExpiry.test.js).                 */
   /* ---------------------------------------------------------------- */
 
   it('auto-miss without dc: zero-damage roll, save lane skipped by the dc gate, merged post-cast block still runs (slot paid), result null', async () => {
-    const spell = { ...smite2024 }; // disk dc:null -> gate declines the save lane
+    const spell = { ...guidingBolt2024 }; // no dc on disk -> gate declines the save lane
     const playerStats = makePlayerStats({ rules: '2024' });
-    resolveSpellDamageWithTypes.mockReturnValue({ formula: '2d8', primaryType: 'Radiant' });
+    resolveSpellDamageWithTypes.mockReturnValue({ formula: '4d6', primaryType: 'Radiant' });
     computeRange.mockReturnValue({ isAutoMiss: true, rangeReason: 'out of range' });
     const rollDamage = vi.fn();
 
@@ -487,8 +549,8 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
     expect(result).toBeNull();
     expect(rollDamage).toHaveBeenCalledTimes(1);
     expect(rollDamage).toHaveBeenCalledWith({
-      name: 'Divine Smite',
-      formula: '2d8',
+      name: 'Guiding Bolt',
+      formula: '4d6',
       total: 0,
       rolls: [],
       modifier: 0,

@@ -166,11 +166,14 @@ function makeAction() {
 }
 
 // REAL infoPopup envelope (mirror mock purged family-wide): refusal envelopes
-// have NO defenderHp key; handleAttackRollDebuff adds it via extraProps.
+// have NO defenderHp key; handleAttackRollDebuff adds it via extraProps — and
+// ledger #21 Design I stamps `resolved: true` on the APPLIED (committed) legs
+// only, so the defenderHp-present branch carries the resolution marker (the
+// defenderHp-absent branch stays the unmarked refusal shape).
 const popupFor = (description, defenderHp) =>
   defenderHp === undefined
     ? { type: 'popup', payload: { type: 'automation_info', name: 'Cutting Words', description, automation: AUTO } }
-    : { ...popupFor(description), defenderHp };
+    : { ...popupFor(description), defenderHp, resolved: true };
 
 // handleAttackRollDebuff header block: Attacker then the die line (no Defender
 // line — that is the damage lane's shape, owned by .cuttingWords.test.js).

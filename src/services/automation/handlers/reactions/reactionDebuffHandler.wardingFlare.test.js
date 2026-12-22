@@ -289,6 +289,7 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
       },
       defenderName: 'War_Cleric',
       attackerName: 'Thug 1',
+      resolved: true, // ledger #21 Design I — te written (committed use); resolution-leg pin
     });
 
     // CLA-383 as observable: the resolved attack is adjudicated by te

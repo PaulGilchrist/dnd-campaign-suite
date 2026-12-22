@@ -49,7 +49,7 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 const CASES = [
     {
         handler: 'cantrip_spellcasting_ability',
-        // Verbatim public/data/2024/races.json LightBearer + poison: both
+        // Verbatim public/data/2024/races.json Light Bearer + poison: both
         // fields discriminate vs the '' defaults.
         automation: {
             type: 'poison_type',

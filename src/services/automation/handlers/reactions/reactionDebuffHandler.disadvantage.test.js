@@ -194,12 +194,14 @@ function makeCleric(overrides = {}) {
 }
 
 // REAL infoPopup envelope: the applied WF popup carries top-level
-// defenderName/attackerName extras; refusals carry none.
+// defenderName/attackerName extras; refusals carry none. ledger #21 Design I
+// stamps `resolved: true` on the applied (committed) leg — the resolution marker.
 const flarePopup = (description) => ({
   type: 'popup',
   payload: { type: 'automation_info', name: 'Warding Flare', description, automation: BASE_AUTOMATION },
   defenderName: DEFENDER,
   attackerName: ATTACKER,
+  resolved: true,
 });
 
 // Full-shape te row under the frozen clock, round 1 (content is owned by

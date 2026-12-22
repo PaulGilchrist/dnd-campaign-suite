@@ -189,6 +189,7 @@ describe('illusorySelfHandler', () => {
                     description: 'Attacker: <b>Goblin</b><br/><br/>You use your Reaction to interpose an illusory duplicate between yourself and the attacker.<br/><br/><b>Result:</b> The attack automatically misses.<br/><br/><em>The illusion dissipates. Uses remaining: 0 / 1 (Short or Long Rest).</em>',
                     automation: action.automation,
                 },
+                resolved: true, // ledger #21 Design I — use spent + damage rolled back (committed use); resolution-leg pin
             });
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
                 playerName,

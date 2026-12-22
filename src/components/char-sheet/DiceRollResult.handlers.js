@@ -92,7 +92,9 @@ export function createDiceRollHandlers(props, state) {
     // targetAc guard below).
     const handleBardicInspiration = async () => {
         const dieSize = Number(bardicInspirationDie);
-        if (!Number.isFinite(dieSize) || dieSize <= 0) {
+        // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+        // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+        if (!Number.isInteger(dieSize) || dieSize <= 0) {
             console.error('[BI] bardicInspirationDie is missing or corrupt — refusing to fabricate a die:', bardicInspirationDie);
             return;
         }
@@ -118,7 +120,9 @@ export function createDiceRollHandlers(props, state) {
         // above): a valid die is used as-is; a corrupt/missing/non-positive
         // die is a loud refusal — no roll, no writes, no dispatch.
         const dieSize = Number(bardicInspirationDefenseDieSize);
-        if (!Number.isFinite(dieSize) || dieSize <= 0) {
+        // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+        // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+        if (!Number.isInteger(dieSize) || dieSize <= 0) {
             console.error('[BI Defense] bardicInspirationDefenseDieSize is missing or corrupt — refusing to fabricate a die:', bardicInspirationDefenseDieSize);
             return;
         }
@@ -142,9 +146,11 @@ export function createDiceRollHandlers(props, state) {
         // for a d10/d12 channel (fabricated damage); removing it to nothing
         // would roll NaN. Validate: an empty chain is a loud refusal — no
         // roll, no writes, no dispatch.
+        // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+        // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
         const dieSize = [bardicInspirationOffenseDieSize, autoDamage?.bardicInspirationOffenseDieSize]
             .map(Number)
-            .find((n) => Number.isFinite(n) && n > 0);
+            .find((n) => Number.isInteger(n) && n > 0);
         if (dieSize === undefined) {
             console.error('[BI Offense] bardicInspirationOffenseDieSize chain is missing or corrupt — refusing to fabricate a die:', {
                 bardicInspirationOffenseDieSize,
@@ -203,7 +209,7 @@ export function createDiceRollHandlers(props, state) {
         // damage). Validate: an empty chain is a loud refusal — no roll, no
         // writes, no dispatch.
         const dieSize = [diceSizes[lowestIndex], diceSizes[0]]
-            .find((n) => Number.isFinite(n) && n > 0);
+            .find((n) => Number.isInteger(n) && n > 0); // #1006 integer-and-positive (mirror: BI Offense chain)
         if (dieSize === undefined) {
             console.error('[Puncture] formula carries no usable dice term — refusing to fabricate a d6:', {
                 formula,

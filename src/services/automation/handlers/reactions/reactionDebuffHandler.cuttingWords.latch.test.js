@@ -400,6 +400,7 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     expect(result).toEqual({
       ...popupFor(expect.any(String)),
       defenderHp: HEAL_BASE_HP + 4,
+      resolved: true, // ledger #21 Design I — applied leg (committed use); resolution-leg pin
     });
     // Exactly ONE log row — the generic ability_use tail (shape owned by
     // .cuttingWords.test.js); no refusal row leaked onto the success path.

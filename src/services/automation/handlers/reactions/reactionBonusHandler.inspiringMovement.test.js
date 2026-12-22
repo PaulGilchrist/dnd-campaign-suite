@@ -631,6 +631,10 @@ describe('applyInspiringMovement — Agile Strikes chain', () => {
     ['class data is missing', undefined, undefined],
     ['the level-matching die is a corrupt 0', [{ level: 3, bardic_die: 0 }], 0],
     ['the 5e class_specific die is non-numeric', [{ level: 3, class_specific: { bardic_inspiration_die: 'abc' } }], 'abc'],
+    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+    // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+    // isFinite (the finite-and-positive contract admitted it before).
+    ['the flat bardic_die is a FRACTIONAL 1.5', [{ level: 3, bardic_die: 1.5 }], 1.5],
   ])('skips the Agile Strikes chain with a loud refusal when %s', async (_label, classLevels, rawDie) => {
     damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Wight 1' });
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

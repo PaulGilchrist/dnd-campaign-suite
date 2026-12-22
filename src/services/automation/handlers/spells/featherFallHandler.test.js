@@ -109,6 +109,7 @@ describe('featherFallHandler', () => {
         description: 'Feather Fall: falling damage negated — healed 19 HP of the 27 falling damage taken.',
         automation: action.automation,
       },
+      resolved: true, // ledger #21 Design I — fall negated + healed (committed use); resolution-leg pin
     });
     expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'ability_use',

@@ -188,7 +188,10 @@ async function executeCountercharm({ campaignName, playerName, featureName, auto
         timestamp: Date.now(),
     }).catch((e) => { console.error('[countercharm] Error:', e); });
 
-    return infoPopup(featureName, buildRerollPopup({ featureName, targetName, rollEvent, reroll: { ...reroll, usesRemaining: currentUses - 1 }, outcome }), auto);
+    // ledger #21 Design I — the reroll COMMITTED (uses spent, save outcome /
+    // condition lift applied); the resolution marker charges the reaction. The
+    // gate refusals above stay unmarked (no charge).
+    return infoPopup(featureName, buildRerollPopup({ featureName, targetName, rollEvent, reroll: { ...reroll, usesRemaining: currentUses - 1 }, outcome }), auto, { resolved: true });
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {

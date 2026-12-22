@@ -88,7 +88,10 @@ async function handleAttackRoll({ action, bonus, lastAttack, playerStats, campai
         await applyMissTurnedHitDamage({ campaignName, attackEvent: lastAttack, playerStats, characterName: playerStats.name, logName: action.name });
     }
 
-    return infoPopup(action.name, description, auto);
+    // ledger #21 Design I — the reroll COMMITTED (the calling sublane spends its
+    // resource before returning this face); the resolution marker charges the
+    // reaction at CharReactions' result seam.
+    return infoPopup(action.name, description, auto, { resolved: true });
 }
 
 function handleAbilityCheck(action, bonus, lastAttack, campaignName, playerName) {
@@ -117,7 +120,7 @@ function handleAbilityCheck(action, bonus, lastAttack, campaignName, playerName)
         `${checkName}: d20(${d20}) + ${checkBonus} = ${originalTotal}` +
         ` → Modified: d20(${modifiedD20}) + ${checkBonus} = <b>${modifiedTotal}</b>`;
 
-    return infoPopup(action.name, description, auto);
+    return infoPopup(action.name, description, auto, { resolved: true }); // ledger #21 Design I — committed reroll (sublane spends before returning)
 }
 
 function handleSaveRoll(action, bonus, lastAttack) {
@@ -418,7 +421,9 @@ function homingStrikeRefusal(action, auto, lastAttack, playerName) {
 // spends nothing.
 function resolveValidatedPsionicDie(resolvedDie, playerName) {
     const dieSize = Number(resolvedDie);
-    if (!Number.isFinite(dieSize) || dieSize <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(dieSize) || dieSize <= 0) {
         console.error('[autoRerollHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:', playerName, resolvedDie);
         return null;
     }

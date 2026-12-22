@@ -101,6 +101,10 @@ describe('bardicHandlers.bardic_inspiration – envelope', () => {
         ['non-matching level entries are ignored', [{ level: 3, bardic_die: 8 }, { level: 10, bardic_die: 12 }]],
         ['zero bardic_die is corrupt — no fall-through to class_specific', [{ level: 5, bardic_die: 0, class_specific: { bardic_inspiration_die: 10 } }]],
         ['entry without die keys', [{ level: 5 }]],
+        // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+        // FRACTIONAL die (1.5 → '1d1.5' junk) is corrupt too — isInteger subsumes
+        // isFinite (the finite-and-positive contract admitted it before).
+        ['a FRACTIONAL bardic_die (1.5) is corrupt', [{ level: 5, bardic_die: 1.5 }]],
     ])('dieSize refuses loudly: %s', (_label, classLevels) => {
         const stats = { ...BASE_STATS, class: { ...BASE_STATS.class, class_levels: classLevels } }
         const feature = makeFeature({ type: 'bardic_inspiration' })

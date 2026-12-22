@@ -35,12 +35,14 @@
 /*  FIXTURE PROVENANCE: ACID/FB5/FB24/EB5/SW/MM are full disk rows    */
 /*  (both rulesets, read programmatically). Synthetics FrostLance/    */
 /*  FrostRay/SpiritualSteed document disk-unreachable arms, justified */
-/*  inline. Campaign lockdown: 'test-campaign'. NO-CLOCK: no timers,  */
+/*  inline. Ledger #4 adds SG5 (disk census row) + the F4 guard       */
+/*  synthetics (Hollow Burst / Artifact Rider), justified inline.     */
+/*  Campaign lockdown: 'test-campaign'. NO-CLOCK: no timers,  */
 /*  no Date.                                                           */
 /* ------------------------------------------------------------------ */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn(),
@@ -83,6 +85,15 @@ const MM = spellByName(spells5e, 'Magic Missile');
 // fixpass#300 (#22): the ONLY damage+heal row on either disk — its
 // 'half_damage' dynamic-heal token rides the attack context (T1b).
 const VT = spellByName(spells2024, 'Vampiric Touch');
+// LANE GZ family extension / F4 (ledger #4, DECIDED (a) 2026-12-21): the
+// guard's REAL census row — the #966 seam-reaching shape (damage && !dc &&
+// !attack_type). SG5 carries the laddered zone row. The inert no-dice
+// damage-artifact shape (Branding Smite / Telepathic Bond) is pinned as a
+// SYNTHETIC class contract below: the concurrent #1005 data batch stripped
+// both disk rows' damage objects mid-flight (the guard face that consumed
+// the disk row migrated to the shape — the fence covers the row CLASS, not
+// just the named rows).
+const SG5 = spellByName(spells5e, 'Spike Growth');
 
 // Disk-drift alarms at module scope: every fixture byte this lane consumes must
 // still match disk (and the sibling cites). Fails once, loudly, before any test runs.
@@ -97,6 +108,13 @@ expect(FB24.damage.damage_at_slot_level).toStrictEqual({ 0: '1d10', 5: '2d10', 1
 expect(EB5.damage.damage_at_character_level).toStrictEqual({ 1: '1d10', 5: '2d10', 11: '3d10', 17: '4d10' });
 expect(SW.level).toBe(2);
 expect(SW.damage.damage_at_slot_level['2']).toBe('1d8');
+// F4 guard fixtures (ledger #4): the census rows must still carry the
+// defect shape the guard refuses — damage present, attack_type ABSENT (no
+// key on the 5e row), dc absent. If the disk law changes (a genuine attack
+// stamp lands on these rows), the guard faces below flip by design.
+expect(SG5.attack_type).toBeUndefined();
+expect(SG5.dc).toBeUndefined();
+expect(SG5.damage.damage_at_slot_level['2']).toBe('2d4');
 
 const CAMPAIGN = 'test-campaign';
 const ROLL_STUB = Object.freeze({ total: 8, rolls: Object.freeze([7, 1]), modifier: 1 });
@@ -526,5 +544,78 @@ describe('handleNoSavePath — PP127 hub-side fold (owner ruling 2026-12-19 [2])
     });
     expect(guardProvider).not.toHaveBeenCalled();
     expect(d.rollAttack).not.toHaveBeenCalled();
+  });
+});
+
+// ── LANE GZ family extension / F4 (owner ruling 2026-12-21 — ORCHESTRATOR
+// ADJUDICATION LEDGER #4, DECIDED (a)): the validate-first guard at the
+// rollAttack fabrication seam. DISK LAW: every genuine spell-attack row
+// carries `attack_type` — a row reaching the roll lane via the damage arm
+// WITHOUT it is not a spell attack, and rollAttack would FABRICATE a real
+// d20 attack against the target (the bogus-instant-burst face LANE GZ
+// fenced for the GZ members). The fence legs consume the adjudicated census
+// rows upstream (hub placement pinned in ./execution.laneGz.test.js); this
+// guard is the class-level backstop — loud refusal naming the spell and the
+// missing field, BEFORE every write/consume lane, zero writes, zero
+// fabricated roll rows (Class A no-fallback law; mirrors the savePath
+// guard-first seam contract #1494 and the honest DC-refusal faces).
+describe('handleNoSavePath — F4 cast-burst guard (ledger #4)', () => {
+  let errorSpy;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(isMagicMissile).mockReturnValue(false);
+    vi.mocked(isInnateSorceryActive).mockReturnValue(false);
+    vi.mocked(rollExpression).mockReturnValue(ROLL_STUB);
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    errorSpy.mockRestore();
+  });
+
+  it('SG5 (real census row — 2d4 Piercing zone ladder, no attack_type, no dc): LOUD refusal naming the spell and the missing field; ZERO writes, ZERO rolls, no fabricated attack row', async () => {
+    const { result, d } = await cast({ spell: SG5 });
+    expect(result).toBeUndefined(); // the zero-content guard's undefined face (never the missile null byte)
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    const [msg] = errorSpy.mock.calls[0];
+    expect(msg).toContain('Spike Growth');
+    expect(msg).toContain('attack_type');
+    expect(msg).toContain('refusing to fabricate a spell-attack roll');
+    // zero writes / zero rolls — the guard fires BEFORE every consume lane
+    expect(d.rollAttack).not.toHaveBeenCalled();
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(d.getTargetInfo).not.toHaveBeenCalled();
+    expect(isInnateSorceryActive).not.toHaveBeenCalled();
+    expect(activateSpiritualWeaponForce).not.toHaveBeenCalled();
+  });
+
+  it('the inert no-dice damage-artifact shape (damage_type only, no ladder — the Branding Smite / Telepathic Bond class, #1005-stripped from disk mid-flight): the same loud refusal — the guard covers the row CLASS, not just the laddered rows', async () => {
+    const { d } = await cast({ spell: { name: 'Artifact Rider', level: 2, school: 'Evocation', damage: { damage_type: 'Radiant' } } });
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0][0]).toContain('Artifact Rider');
+    expect(errorSpy.mock.calls[0][0]).toContain('attack_type');
+    expect(d.rollAttack).not.toHaveBeenCalled();
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(d.getTargetInfo).not.toHaveBeenCalled();
+  });
+
+  it('the guard fires BEFORE the PP127 carrier fold — the lazy carrier provider is never consumed (the zero-write face extends to the consume lanes)', async () => {
+    const buildRollFlags = vi.fn(async () => ({ forcedMode: 'disadvantage' }));
+    await cast({ spell: SG5, metaCtx: { attackRollFlags: buildRollFlags } });
+    expect(buildRollFlags).not.toHaveBeenCalled();
+  });
+
+  it('validate-first strictness: an empty-string attack_type is NOT a genuine stamp — refused loudly (contrast T5: the falsy-triple row fails the :86 gate itself and stays SILENT)', async () => {
+    const { d } = await cast({
+      spell: { name: 'Hollow Burst', level: 2, school: 'Evocation', attack_type: '', damage: { damage_type: 'Fire' } },
+    });
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0][0]).toContain('Hollow Burst');
+    expect(d.rollAttack).not.toHaveBeenCalled();
+  });
+
+  it('positive control — a genuine spell-attack row (FB5, attack_type ranged) rolls untouched and emits NO guard error (the guard never over-refuses)', async () => {
+    const { d } = await cast({ spell: FB5, playerStats: { name: 'TestWizard', level: 6 } });
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(capturedCtx(d.rollAttack)[0]).toBe('Fire Bolt');
   });
 });

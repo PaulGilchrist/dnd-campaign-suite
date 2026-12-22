@@ -302,6 +302,7 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
             description: `${optName}: Rolled <strong>${enduranceRoll.total}</strong> + ${conMod} CON = <strong>${totalHeal}</strong>${capSuffixes.popupSuffix}. Healed <strong>${finalHeal}</strong> HP.`,
             automation: action.automation,
         },
+        resolved: true, // ledger #21 Design I — heal applied + uses spent + latch stamped (committed use); charges the reaction
     };
 }
 

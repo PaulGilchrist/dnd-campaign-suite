@@ -221,6 +221,9 @@ vi.mock('./triggerSpellsGz.js', () => ({
   handleGuardianOfFaith: vi.fn(() => Promise.resolve({ handled: false })),
   handleFaithfulHound: vi.fn(() => Promise.resolve({ handled: false })),
   handleSymbol: vi.fn(() => Promise.resolve({ handled: false })),
+  // LANE GZ family extension (ledger #4): the cast-burst fence leg is SYNC
+  // (pure consumption) — the factory mirrors the production surface exactly.
+  handleCastBurstFence: vi.fn(() => ({ handled: false })),
 }));
 
 vi.mock('./savePath.js', () => ({

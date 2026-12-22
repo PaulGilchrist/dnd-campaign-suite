@@ -129,6 +129,7 @@ describe('shadowyDodgeHandler', () => {
                     'Damage negated: 10 HP restored.' + TELEPORT_TEXT,
                 automation: action.automation,
             },
+            resolved: true, // ledger #21 Design I — latch stamped + damage rolled back + teleport (committed use); resolution-leg pin
         });
         expect(damageRollback.rollbackDamage).toHaveBeenCalledWith('Goblin', PLAYER, CAMPAIGN, 'Shadowy Dodge');
         // Exact ordered write census: attack-instance stamp before round stamp

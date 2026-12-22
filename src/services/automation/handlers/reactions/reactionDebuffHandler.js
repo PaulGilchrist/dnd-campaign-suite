@@ -81,7 +81,9 @@ async function handleAttackRollDebuff({ action, campaignName, attackerName, bard
     description += attackRollHtml('Reduced:', reducedD20, bonus, ac, hitOutcomeLabel(reducedHit));
     description = appendAttackOutcomeLines(description, hit, reducedHit, defenderName, healedAmount);
 
-    return infoPopup(action.name, description, auto, { defenderHp });
+    // ledger #21 Design I — the debuff COMMITTED (damage reversed / attack reduced);
+    // the resolution marker charges the reaction at CharReactions' result seam.
+    return infoPopup(action.name, description, auto, { defenderHp, resolved: true });
 }
 
 async function handleDamageDebuff({ action, campaignName, attackerName, bardicDieSize, biDieRoll, combatSummary }) {
@@ -116,7 +118,7 @@ async function handleDamageDebuff({ action, campaignName, attackerName, bardicDi
 
     const description = `<b>${action.name}</b><br/>Attacker: ${attackerName}<br/>Defender: ${defenderName}<br/>Bardic Inspiration die: 1d${bardicDieSize} = <b>${biDieRoll}</b><br/>Original damage: ${originalDamage}<br/>Reduced damage: <b>${reducedDamage}</b><br/>${healAmount > 0 ? `Healed ${defenderName} for ${healAmount} HP.` : ''}${defenderHp != null ? `<br/>${defenderName} HP: ${defenderHp}` : ''}`;
 
-    return infoPopup(action.name, description, auto, { defenderHp });
+    return infoPopup(action.name, description, auto, { defenderHp, resolved: true }); // ledger #21 Design I — committed use
 }
 
 async function handleDisadvantageDebuff({ action, campaignName, attackerName, combatSummary }) {
@@ -145,7 +147,7 @@ async function handleDisadvantageDebuff({ action, campaignName, attackerName, co
     description += attackRollHtml(`Disadvantage (second d20: ${secondD20}):`, finalD20, bonus, ac, hitOutcomeLabel(finalHit));
     description = appendAttackOutcomeLines(description, hit, finalHit, defenderName, healedAmount);
 
-    return infoPopup(action.name, description, auto, { defenderHp, defenderName, healedAmount });
+    return infoPopup(action.name, description, auto, { defenderHp, defenderName, healedAmount, resolved: true }); // ledger #21 Design I — committed use
 }
 
 function areCreaturesPositioned(playerCreature, targetCreature) {
@@ -382,6 +384,7 @@ async function handleTeleportAndSlow(action, playerStats, campaignName, _mapName
             targetName: activeCreatureName,
             description: `${activeCreatureName} must make a STR saving throw (DC ${saveDc}) or be teleported and have speed reduced to 0.`,
         },
+        resolved: true, // ledger #21 Design I — save prompt armed (committed use); charges the reaction
     });
 }
 
@@ -691,7 +694,7 @@ async function handleWardingFlare({ action, auto, playerName, featureName, campa
     let flareDescription = `<b>${action.name}</b><br/>Light flares between ${flareDefenderName || 'the target'} and ${attackAttackerName}.<br/>`;
     flareDescription += `${attackAttackerName} has Disadvantage on its next attack roll (until used, or until the start of ${playerName}'s next turn).`;
 
-    return applied(infoPopup(action.name, flareDescription, auto, { defenderName: flareDefenderName, attackerName: attackAttackerName }), attackAttackerName);
+    return applied(infoPopup(action.name, flareDescription, auto, { defenderName: flareDefenderName, attackerName: attackAttackerName, resolved: true }), attackAttackerName); // ledger #21 Design I — te written (committed use)
 }
 
 // CLA-071: range gate returns the refusal descriptor (gateBardicReaction shape) so
@@ -791,7 +794,9 @@ function resolveBardicInspirationDie(classLevel, featureName, playerName) {
     const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
     const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
     const die = Number(rawDie);
-    if (!Number.isFinite(die) || die <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(die) || die <= 0) {
         console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — Bardic Inspiration die is missing or corrupt:', playerName, rawDie);
         return null;
     }

@@ -85,6 +85,30 @@ async function handleNoSavePath({ spell, metaCtx, playerStats, campaignName, map
 
     if (!(spell.attack_type || spell.damage)) return;
 
+    // LANE GZ family extension / F4 (owner ruling 2026-12-21 — ORCHESTRATOR
+    // ADJUDICATION LEDGER #4, DECIDED (a)): validate-first guard at the
+    // rollAttack fabrication seam below. DISK LAW: every genuine spell-attack
+    // row carries `attack_type` (census: #966/#1004 — every row reaching this
+    // lane with damage && !dc && !attack_type is a zone/aura/ward/rider row
+    // whose damage bytes are a trigger payload or an artifact, never a cast
+    // burst; the roster lives in ./triggerSpellsGz.js, mid-flight census note
+    // included). A row that reaches here via the damage arm WITHOUT
+    // attack_type is NOT a spell attack — rollAttack(spell.name, spellToHit,
+    // …) would FABRICATE a real d20 attack against the target and apply the
+    // row's formula on hit (the bogus-instant-burst face LANE GZ fenced for
+    // Guardian of Faith / Faithful Hound / Armor of Agathys). The fence legs
+    // consume the adjudicated rows upstream (book-true: zone/aura spells deal
+    // no cast-time burst); this guard is the class-level backstop — refuse
+    // LOUDLY naming the spell and the missing field, BEFORE any write or
+    // consume lane (the PP127 carrier fold, the spiritual-weapon activation,
+    // the dice roll): zero writes, zero fabricated roll rows (Class A
+    // no-fallback law — never a default, mirroring the savePath guard-first
+    // seam contract #1494 and the honest DC-refusal faces).
+    if (!spell.attack_type) {
+        console.error(`[spellCast] noSavePath: "${spell.name}" reached the no-save attack lane with damage but no attack_type — refusing to fabricate a spell-attack roll (missing field: attack_type). The LANE GZ cast-burst fence consumes the adjudicated zone/aura/rider rows upstream; a row reaching this guard is an unfenced defect shape.`);
+        return;
+    }
+
     const target = await getTargetInfo();
     // PP127 owner ruling 2026-12-19 [2] — HUB-SIDE FOLD at the roll decision
     // point (rank 87 PP127 / fixpass#820 trace / #868 carrier-helper reuse).

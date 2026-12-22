@@ -107,6 +107,11 @@ export function ancestryDamagePopup({ optName, formula, damageResult, actualDama
             targetOldHp: oldHp,
             damageType,
         },
+        // ledger #21 Design I — damage APPLIED (committed use). Storm's Thunder
+        // is the reaction-lane caller (charges at CharReactions' result seam);
+        // the Fire's Burn / Frost's Chill action-lane callers never read the
+        // marker, so it rides inertly for them.
+        resolved: true,
     };
 }
 

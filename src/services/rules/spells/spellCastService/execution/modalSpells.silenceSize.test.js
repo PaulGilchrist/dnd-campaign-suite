@@ -120,6 +120,41 @@ describe('handleSilence size/range parsing (#107 twin, modalSpells.js:279-316)',
     expect(shapechangeStub).toHaveBeenCalledTimes(0);
   });
 
+  // fixpass#1012 (Theme-1 die family — #1006 Class C follow-on): the
+  // finite-and-positive contract ADMITTED FRACTIONAL numeric area sizes
+  // (size: 1.5 → a junk 1.5-ft radius riding the payload). Number.isInteger
+  // subsumes isFinite — a fractional face is refused here too (loud
+  // console.error + the documented 20ft sphere default, zero fabrication:
+  // the fractional value rides NOWHERE in the payload). The integer path
+  // stays byte-identical. Disk truth: ALL 91 5e aoe rows are integer
+  // NUMBERs (2024 rows are strings → the \d+ regex arm), so the tightened
+  // gate refuses only corrupt data.
+  it('fixpass#1012: a FRACTIONAL numeric size (1.5) is refused — loud console.error + documented 20ft default, the fractional value rides nowhere', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = handleSilence({
+        spell: { name: 'Silence', area_of_effect: { type: 'sphere', size: 1.5 } },
+        metaCtx: {},
+        playerStats: { name: 'TestWizard' },
+        campaignName: CAMPAIGN,
+        getCombatSummary,
+      });
+      const payload = result.result.automationPopup.payload;
+      expect(payload.action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius: 20, range: 120 } });
+      expect(payload.aoeRadius).toBe(20);
+      expect(JSON.stringify(payload)).not.toContain('1.5');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(String(errSpy.mock.calls[0][0])).toContain('Non-positive/non-integer numeric area_of_effect.size 1.5');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('fixpass#1012: the integer path is unchanged — size: 60 still resolves to 60 with zero noise', () => {
+    const action = run({ name: 'Silence', range: '120 feet', area_of_effect: { type: 'sphere', size: 60 } }, 0);
+    expect(action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius: 60, range: 120 } });
+  });
+
   it('#1471 guard-first symmetry: a nameless envelope declines { handled: false } with NO throw and zero side effects', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = handleSilence({ spell: {}, metaCtx: {}, playerStats: { name: 'TestWizard' }, campaignName: CAMPAIGN, getCombatSummary });

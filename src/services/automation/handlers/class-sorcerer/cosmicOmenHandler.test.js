@@ -256,6 +256,7 @@ describe('cosmicOmenHandler.handle', () => {
                 description: c.description,
                 automation: { type: 'cosmic_omen', usesMax: 3 },
             },
+            resolved: true, // ledger #21 Design I — uses spent + pending bonus armed (committed use); resolution-leg pin
         });
         // Exact census in write order: uses decrement first, then the canonical
         // global pending store. The mock-args lens is the only place the

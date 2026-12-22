@@ -223,7 +223,7 @@ const categories2024 = {
         "Expertise",
         "Halfling Nimbleness",
         "Implements of Mercy",
-        "LightBearer",
+        "Light Bearer",
         "Magical Secrets",
         "Mystic Arcanum",
         "Nature Speaker",

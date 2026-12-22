@@ -321,6 +321,10 @@ describe('handleBardicInspiration', () => {
     { label: 'missing everywhere', dieSize: undefined, stored: null, expectedBiDieSize: 0 },
     { label: 'corrupt (non-numeric string)', dieSize: 'd8', stored: 'abc', expectedBiDieSize: NaN },
     { label: 'zero', dieSize: 0, stored: 0, expectedBiDieSize: 0 },
+    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a FRACTIONAL
+    // die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes isFinite (the
+    // finite-and-positive contract admitted it before).
+    { label: 'a FRACTIONAL 1.5', dieSize: 1.5, stored: 1.5, expectedBiDieSize: 1.5 },
   ])('B5-13: refuses loudly with zero writes when the BI die size is $label — the || 6 fabrication is gone', async ({ dieSize, stored, expectedBiDieSize }) => {
     const { addEntry } = await import('../../services/ui/logService.js');
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});

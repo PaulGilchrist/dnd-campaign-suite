@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-21
 // #24 (owner ruling 2026-12-20 — W-REACTION wave): the reaction-charge seam
 // split in CharReactions.handleAutomationReaction. The pre-ruling host charged
 // the reaction bucket at DISPATCH (`charge: true` on the gate) BEFORE any
@@ -10,13 +10,23 @@
 //  - the Reactive-Spell picker: opening + dismissing = unspent; the cast
 //    confirm charges exactly once; a REFUSED cast (applyWarCasterReaction
 //    !ok) stays unspent.
-//  - picker-less faces (attack_roll, popup automation_info): charge at RESOLVE
-//    — the Stand/OA idiom, the same click as today's dispatch charge (the
-//    ruling's "= today, unchanged" leg); the attack_roll pin is ORDERED
-//    (charge BEFORE rollAttack).
+//  - picker-less faces: the attack_roll charges at RESOLVE (the roll IS the
+//    reaction firing — the Stand/OA idiom, ORDERED charge BEFORE rollAttack);
+//    the popup automation_info charges at RESOLVE **only on the handler-stamped
+//    resolution marker** (`resolved: true`) — see ledger #21 below.
 //  - self-applying modal lanes (bendFateChoice et al — confirm lives inside
 //    the modal component, no host callback): charge at open (= today), pinned
 //    as the documented follow-on boundary.
+// ledger #21 (owner ruling 2026-12-21 — Design I, resolution-marked + F-980-B):
+// the picker-less popup face used to charge on EVERY non-picker result, refusals
+// included (counterSpellHandler's "Nothing spent."-class refusals burned the
+// reaction). The ruling: "refusals do NOT charge" = RAW → the popup face charges
+// ONLY if the handler stamped `resolved: true` (the committed-use verdict rides
+// the result — the SP-005 precedent). "Refusals do NOT charge" is the DEFAULT by
+// construction (an unmarked popup = a refusal). F-980-B folds in the data-hole
+// faces: the degenerate (null) + unrecognized shapes committed nothing → charge
+// NOTHING. The 7 monster reaction lanes + the handler-side cost resources are
+// UNCHANGED (out of this lane's fence).
 // Harness template: the CharReactions.redirectConfirm.test.jsx lane family
 // (same component + SecondaryTargetModal mock shape, 1:1) + the
 // CharReactions.reactiveSpell.test.jsx picker wiring (SpellDetailPopup cast
@@ -286,7 +296,14 @@ describe('CharReactions - #24 reaction charge seam split', () => {
         });
     });
 
-    describe('picker-less lanes (charge at resolve = today)', () => {
+    // ledger #21 (owner ruling — Design I, resolution-marked + F-980-B): the
+    // picker-less popup face charges ONLY on the handler-stamped resolution
+    // marker (`resolved: true`). "Refusals do NOT charge" is the DEFAULT by
+    // construction (an unmarked popup is a refusal — nothing committed), and the
+    // degenerate/unrecognized data-hole faces charge NOTHING (F-980-B: a data
+    // hole committed nothing). The attack_roll lane is unchanged (the roll IS
+    // the reaction firing — it charges at resolve).
+    describe('picker-less lanes (charge at resolve ONLY on the resolution marker — ledger #21)', () => {
         it('attack_roll charges at resolve, ORDERED before the roll', async () => {
             const events = [];
             chargeSlot.mockImplementation(() => { events.push('charge'); return false; });
@@ -312,10 +329,13 @@ describe('CharReactions - #24 reaction charge seam split', () => {
             expect(chargeSlot).toHaveBeenCalledWith(REACTION_CHARGE_ARGS);
         });
 
-        it('popup automation_info charges at resolve (= today\'s dispatch charge)', async () => {
+        it('popup automation_info WITH the resolution marker charges at resolve (ledger #21 Design I)', async () => {
+            // The committed-use face: the handler stamped `resolved: true` (the
+            // verdict-rides-the-result contract idiom).
             executeHandler.mockResolvedValue({
                 type: 'popup',
                 payload: { type: 'automation_info', name: 'Defensive Duelist', description: 'activated' },
+                resolved: true,
             });
 
             render(<CharReactions {...createProps('Defensive Duelist')} />);
@@ -325,6 +345,61 @@ describe('CharReactions - #24 reaction charge seam split', () => {
                 expect(chargeSlot).toHaveBeenCalledTimes(1);
             });
             expect(chargeSlot).toHaveBeenCalledWith(REACTION_CHARGE_ARGS);
+        });
+
+        it('popup automation_info WITHOUT the marker (a refusal) charges NOTHING — "refusals do NOT charge" is the default (ledger #21)', async () => {
+            // counterSpellHandler's "Nothing spent."-class refusal shape: a
+            // shape-identical automation_info popup with NO resolution marker.
+            // Pre-fix this charged the reaction; the ruling makes no-charge the
+            // default for every unmarked (refusal) popup.
+            executeHandler.mockResolvedValue({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Counterspell',
+                    description: 'Counterspell — Reaction already used this round. Spell slot level 3 returned. Nothing spent.',
+                    automation: { type: 'reaction_counterspell' },
+                },
+            });
+
+            render(<CharReactions {...createProps('Counterspell')} />);
+            fireEvent.click(screen.getByText('Counterspell:'));
+
+            // The refusal popup still surfaces (honest denial), but the reaction
+            // is NOT charged.
+            await waitFor(() => {
+                expect(mockSetPopupHtml).toHaveBeenCalled();
+            });
+            expect(chargeSlot).not.toHaveBeenCalled();
+        });
+
+        it('degenerate null result (a data hole) charges NOTHING — F-980-B', async () => {
+            // The handler returned null (no automation / no actionable entry / no
+            // registered handler) — the feature committed NOTHING, so the reaction
+            // is not charged (the pre-fix degenerate face burned it).
+            executeHandler.mockResolvedValue(null);
+
+            render(<CharReactions {...createProps('No Handler Feature')} />);
+            fireEvent.click(screen.getByText('No Handler Feature:'));
+
+            // The feature-detail popup still renders (informational), no charge.
+            await waitFor(() => {
+                expect(mockSetPopupHtml).toHaveBeenCalled();
+            });
+            expect(chargeSlot).not.toHaveBeenCalled();
+        });
+
+        it('unrecognized result shape (a data hole) charges NOTHING — F-980-B', async () => {
+            // An unknown handler shape committed nothing provable — no charge.
+            executeHandler.mockResolvedValue({ type: 'some_unknown_shape', payload: {} });
+
+            render(<CharReactions {...createProps('Mystery Feature')} />);
+            fireEvent.click(screen.getByText('Mystery Feature:'));
+
+            await waitFor(() => {
+                expect(mockSetPopupHtml).toHaveBeenCalled();
+            });
+            expect(chargeSlot).not.toHaveBeenCalled();
         });
     });
 

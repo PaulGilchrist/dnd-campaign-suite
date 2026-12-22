@@ -60,7 +60,7 @@ function makeAction(overrides = {}) {
   return {
     name: "Nature's Sanctuary",
     description:
-      'As a Action, expend Wild Shape to cause spectral trees and vines...',
+      'As a Magic action, expend Wild Shape to cause spectral trees and vines...',
     automation: {
       type: 'nature_sanctuary',
       range: '120_ft',

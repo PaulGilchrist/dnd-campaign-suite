@@ -48,5 +48,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         ? 'Advantage on next d20 test.'
         : 'Disadvantage on next d20 attack roll against you.';
 
-    return infoPopup('Lucky Feat', popupMessage, auto);
+    // ledger #21 Design I — Luck Point SPENT + the advantage/disadvantage flag
+    // armed (committed use); the resolution marker charges the reaction. The
+    // corrupt-counter / zero-LP refusals above stay unmarked (no charge).
+    return infoPopup('Lucky Feat', popupMessage, auto, { resolved: true });
 }

@@ -727,6 +727,17 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         [playerStats.name, campaignName]
     );
 
+    // ledger #21 Design I (owner ruling — resolution-marked): the picker-less
+    // popup face charges the reaction ONLY on the handler-stamped resolution
+    // marker (`resolved: true`). Extracted as a file-local helper to hold
+    // handleAutomationReaction under the complexity ratchet (#295 law — the
+    // `resolved === true` condition would otherwise push it to 16, cap 15).
+    // "Refusals do NOT charge" is the DEFAULT by construction: a refusal (or a
+    // data hole) never stamps the marker, so nothing charges for it.
+    const chargeIfResolved = (result) => {
+        if (result.resolved === true) chargeReactionSlot();
+    };
+
     const handleReactionClick = async (reaction) => {
         if (cannotAct) {
             // RB-1115: loud cannotAct denial via the shared assertCanAct popup
@@ -890,10 +901,12 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
 
         const result = await executeHandler(reaction, playerStats, campaignName, mapName, characters);
         if (!result) {
-            // #24: picker-less degenerate face — charge at resolve (= today's
-            // dispatch charge; nothing resolved, the feature detail is
-            // informational).
-            chargeReactionSlot();
+            // #24 / adjudication ledger #21 (owner ruling — Design I + F-980-B):
+            // the degenerate face is a DATA HOLE — the handler returned null (no
+            // automation, no actionable entry, no registered handler), so the
+            // feature committed NOTHING. "No charge unless the use committed" →
+            // charge NOTHING (the pre-fix charge burned the reaction on a no-op;
+            // F-980-B folds this face in). The feature detail stays informational.
             const html = buildFeatureDetailHtml(reaction);
             if (html) setPopupHtml(html);
             return;
@@ -934,10 +947,19 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
                 setReactiveSpellEligible(result.payload.eligibleSpells);
                 return;
             }
-            // #24: picker-less popup face — the resolution (or refusal) already
-            // committed inside the handler; charge at resolve (= today's
-            // dispatch charge, moved to the result seam — the same click).
-            chargeReactionSlot();
+            // #24 / adjudication ledger #21 (owner ruling — Design I,
+            // resolution-marked): the picker-less popup face charges ONLY on the
+            // handler-stamped resolution marker (`resolved: true`) — the
+            // verdict-rides-the-result contract idiom (precedent: the SP-005
+            // payment verdict on metaCtx). A handler that COMMITTED the use
+            // (effect applied / save prompt armed / resource spent) stamps the
+            // marker; a REFUSAL (gate denial — nothing committed) leaves it
+            // absent, so "refusals do NOT charge" is the DEFAULT by construction
+            // (the pre-fix face charged every non-picker popup, refusals included
+            // — counterSpellHandler's "Nothing spent."-class refusals burned the
+            // reaction). F-980-B: a data hole commits nothing → charges nothing
+            // (it simply never stamps the marker).
+            chargeIfResolved(result);
             if (result.payload.type === 'automation_info') {
                 setPopupHtml(result.payload);
             }
@@ -954,9 +976,12 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
             return;
         }
 
-        // #24: unrecognized result face — picker-less, charge at resolve
-        // (= today's dispatch charge).
-        chargeReactionSlot();
+        // #24 / adjudication ledger #21 (owner ruling — Design I + F-980-B): the
+        // unrecognized result face is a DATA HOLE — an unknown handler shape
+        // committed nothing provable, so "no charge unless the use committed" →
+        // charge NOTHING (the pre-fix charge burned the reaction on an
+        // unresolvable result; F-980-B folds this face in). The feature detail
+        // stays informational.
         const html = buildFeatureDetailHtml(reaction);
         if (html) setPopupHtml(html);
     };

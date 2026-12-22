@@ -158,11 +158,14 @@ function makeCuttingWordsAction() {
 }
 
 // REAL infoPopup envelope builder (mirror mock purged family-wide): refusal
-// envelopes have NO defenderHp key; applied lanes add it via extraProps.
+// envelopes have NO defenderHp key; applied lanes add it via extraProps — and
+// ledger #21 Design I stamps `resolved: true` on the APPLIED (committed) legs
+// only, so the defenderHp-present branch carries the resolution marker (the
+// defenderHp-absent branch stays the unmarked refusal shape).
 const popupFor = (description, defenderHp) =>
   defenderHp === undefined
     ? { type: 'popup', payload: { type: 'automation_info', name: 'Cutting Words', description, automation: AUTO } }
-    : { ...popupFor(description), defenderHp };
+    : { ...popupFor(description), defenderHp, resolved: true };
 
 // Generic DEFAULT_EFFECT_ROUTE tail row (handle()'s addEntry, :788) under the
 // frozen clock — description mirrors the popup literal, targetName is the
@@ -345,6 +348,10 @@ describe('CLA-071: Cutting Words — content & wording (non-latch lane)', () => 
     ['the level-matching entry has no die keys', [{ level: 1 }, { level: 2 }, { level: 3 }], undefined],
     ['the flat bardic_die is a corrupt 0', [{ level: 3, bardic_die: 0 }], 0],
     ['the 5e class_specific die is non-numeric', [{ level: 3, class_specific: { bardic_inspiration_die: 'abc' } }], 'abc'],
+    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+    // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+    // isFinite (the finite-and-positive contract admitted it before).
+    ['the flat bardic_die is a FRACTIONAL 1.5', [{ level: 3, bardic_die: 1.5 }], 1.5],
   ])('refuses loudly with zero writes when %s', async (_label, classLevels, rawDie) => {
     damageRollback.findLastAttack.mockResolvedValue(damageLaneResult(15));
     const stats = makeBardStats();

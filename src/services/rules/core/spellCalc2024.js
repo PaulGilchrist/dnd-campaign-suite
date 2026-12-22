@@ -587,7 +587,7 @@ function applyArcaneTricksterGrant(spellAbilities, playerStats) {
 // pattern above) BEFORE the fallback: no spell_slots_level_* keys, so the cast flow
 // never expends slots; the free-cast gate lives in spellPreparationService.
 //
-// CLA-212: cantrip_spellcasting_ability passives (LightBearer — "You know the
+// CLA-212: cantrip_spellcasting_ability passives (Light Bearer — "You know the
 // Light cantrip. Charisma is your spellcasting ability for it.") stamp their
 // cantrip row via applyCantripAbilityOverride in applyAutomationSpellGrants,
 // which runs AFTER the container gate. A zero-caster host (no class table, empty
@@ -732,7 +732,7 @@ function remapSpellRow(spell, allSpells, mageHandLegerdemainActive) {
     }
     const copy = cloneDeep(spellDetail);
     copy.prepared = spellDetail.level === 0 ? 'Always' : spell.prepared;
-    // Carry per-spell casting-ability overrides (e.g. LightBearer CHA-for-Light)
+    // Carry per-spell casting-ability overrides (e.g. Light Bearer CHA-for-Light)
     // across the detail remap so cast resolution honours them.
     if (spell.spellCastingAbility) {
         copy.spellCastingAbility = spell.spellCastingAbility;

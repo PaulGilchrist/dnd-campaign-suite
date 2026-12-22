@@ -283,6 +283,7 @@ describe('reactionDebuffHandler — uses/budget accounting (default route)', () 
           automation: action.automation,
         },
         defenderHp: null,
+        resolved: true, // ledger #21 Design I — applied leg (committed use); resolution-leg pin
       });
       // Exact-array bake census: the uses key + value, and the ABSENCE of any
       // other budget key, in one toEqual.

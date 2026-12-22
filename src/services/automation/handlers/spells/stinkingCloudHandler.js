@@ -368,6 +368,21 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
     // save_result log rows; the machine truth (tes, conditions, logs) is untouched.
     const saveResultRecords = [];
 
+    // Cast-time entry adjudication — INTENTIONAL, LOAD-BEARING (#1021
+    // verify-first 2026-12-21 — RATIFIED + recorded, zero behavior change):
+    // the failing branch (applyCloudPoisonedTarget) is the SOLE production
+    // writer of the per-target stinking_cloud zone te — the membership marker
+    // BOTH dedicated lanes key off (turn-start sweep: expireStaleEffects
+    // Phase 4 filters te.effect === 'stinking_cloud' per target; turn-end
+    // shed: applyStinkingCloudTurnEnd's hasCloud gate). Removing it would
+    // darken both tested lanes. Book deviation RECORDED, not hidden: BOTH
+    // editions pin the save at TURN START only (2014 PHB p. 278 "…at the
+    // start of its turn…"; 2024 PHB p. 320 "Each creature that starts its
+    // turn in the Sphere…") — no cast-time save is pinned; the cast-time
+    // application is the ratified tradeoff keeping the lane alive. A book-true
+    // redesign (stamp membership at cast, no cast save) flips the
+    // aoe_condition_results contract + sweep/shed entry semantics = owner
+    // semantics call (#995 zone-stamp design), never a free removal.
     for (const target of targets) {
         const targetName = target.name;
 

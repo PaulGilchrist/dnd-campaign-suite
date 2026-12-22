@@ -250,7 +250,9 @@ export async function handleBardicInspiration(playerStats, campaignName, popupHt
     // a valid die is used as-is; a corrupt/missing/non-positive die is a loud
     // refusal — no log, no grant-clear writes, no die math (zero writes).
     const biDieSize = Number(dieSize) || Number(getRuntimeValue(playerName, 'bardicInspirationDie', campaignName));
-    if (!Number.isFinite(biDieSize) || biDieSize <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(biDieSize) || biDieSize <= 0) {
         console.error('[CharSheet] handleBardicInspiration: no valid BI die size (call arg or stored grant) — refusing to fabricate a die:', { dieSize, biDieSize });
         return;
     }

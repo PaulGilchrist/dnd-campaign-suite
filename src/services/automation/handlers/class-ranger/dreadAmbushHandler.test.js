@@ -117,6 +117,7 @@ describe('dreadAmbushHandler', () => {
                 description: 'Dread Ambush: Dealt <strong>7</strong> Psychic damage to Goblin. (Rolled 2d6.)',
                 automation: action.automation,
             },
+            resolved: true, // ledger #21 Design I — damage applied (committed use); resolution-leg pin
         });
     });
 
@@ -154,6 +155,7 @@ describe('dreadAmbushHandler', () => {
                 description: 'Dread Ambush: Dealt <strong>7</strong> Force damage to Orc. (Rolled 2d6.)',
                 automation,
             },
+            resolved: true, // ledger #21 Design I — damage applied (committed use); resolution-leg pin
         });
     });
 

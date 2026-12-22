@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-21
 // Pins telekineticThrustHandler.js's OWN implementation copy (manual thrust row):
 // handle save-delegation, applyTelekineticThrust save flow, applyThrustEffect
-// prone-add + storage.set + own log composition. Does NOT pin the CLA-355
+// prone-add + storage.set + own log composition. #925/#1017 log-honesty canon:
+// the no-options "ready" face commits nothing (no spend, no effect) and writes
+// NO ability_use row — the row is stamped only on the committed face (spend
+// committed upstream). Does NOT pin the CLA-355
 // telekineticThrustUses uses gate (owned by psionicStrikeHandler.thrustRestGate
 // .test.js — all handle tests run at implicit uses=1 with no spend assertions)
 // nor the CLA-273 round latches (psionicStrikeHandler.test.js).
@@ -91,7 +94,7 @@ describe('telekineticThrustHandler', () => {
         it.each([
             [true, 'Goblin'],
             [false, null],
-        ])('adds campaign log entry with %s description when target exists', async (hasTarget, targetName) => {
+        ])('writes NO ability_use row on the no-options "ready" face when target exists: %s (no commit — #925/#1017 canon)', async (hasTarget, targetName) => {
             if (hasTarget) {
                 damageUtils.getCombatContext.mockResolvedValue({
                     attacker: { nextTargetAttacking: targetName },
@@ -101,12 +104,31 @@ describe('telekineticThrustHandler', () => {
 
             await handle(makeAction(), makePlayerStats(), 'test-campaign', 'map');
 
-            expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+            // The "ready" face commits NOTHING — no uses gate, no spend, no
+            // effect (the spend + effect live behind options.length > 0). No
+            // commit → no "used" row; the ready popup is the face's surface.
+            expect(logService.addEntry).not.toHaveBeenCalled();
+        });
+
+        it('stamps the ability_use row on the committed face (options + target — spend committed upstream)', async () => {
+            setupSaveMock();
+            damageUtils.getCombatContext.mockResolvedValue({
+                attacker: { nextTargetAttacking: 'Goblin' },
+            });
+            damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
+
+            await handle(makeActionWithOptions(), makePlayerStats(), 'test-campaign', 'map');
+
+            // Byte-identical to the pre-#1017 commit-face row: the old
+            // description ternary's false branch was dead here (targetName is
+            // guarded non-null above the spend), so the collapsed expression
+            // emits the same bytes.
+            expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'ability_use',
                 characterName: 'TestHero',
                 abilityName: 'Telekinetic Thrust',
-                description: expect.stringContaining(hasTarget ? `against ${targetName}` : 'Telekinetic Thrust used'),
-            }));
+                description: 'Telekinetic Thrust used against Goblin',
+            });
         });
 
         it.each([
@@ -130,11 +152,19 @@ describe('telekineticThrustHandler', () => {
 
         it('handles addEntry rejection gracefully in handle()', async () => {
             logService.addEntry.mockRejectedValue(new Error('log error'));
+            setupSaveMock();
+            damageUtils.getCombatContext.mockResolvedValue({
+                attacker: { nextTargetAttacking: 'Goblin' },
+            });
+            damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
 
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', 'map');
+            // The committed face is the only row-writing face left in handle()
+            // (the "ready" face writes no rows post-#1017) — the use row's
+            // rejection must still degrade gracefully there.
+            const result = await handle(makeActionWithOptions(), makePlayerStats(), 'test-campaign', 'map');
 
             expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('ready');
+            expect(result.payload.description).toContain('Success');
         });
     });
 

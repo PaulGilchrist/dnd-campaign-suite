@@ -367,6 +367,7 @@ describe('counterSpellHandler.handle', () => {
           description: `Goblin's '${spellName}' is being countered — Goblin must make a CON saving throw (DC 15).`,
           automation: action.automation,
         },
+        resolved: true, // ledger #21 Design I — the counter COMMITTED (save prompt armed); resolution-leg pin
       });
       expect(createSaveListener).toHaveBeenCalledTimes(1);
       expect(armedListeners()).toHaveLength(1);
@@ -468,6 +469,7 @@ describe('counterSpellHandler.handle', () => {
           description: "Goblin's 'Fire Bolt' is being countered — Goblin must make a CON saving throw (DC 15).",
           automation: action.automation,
         },
+        resolved: true, // ledger #21 Design I — the counter COMMITTED (save prompt armed); resolution-leg pin
       });
     });
 

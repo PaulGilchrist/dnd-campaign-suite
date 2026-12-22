@@ -231,7 +231,10 @@ function pushMartialArtsBenefits(attacks, playerStats, dexterity, proficiency) {
     const rawCount = martialArts?.dice_count;
     const die = Number(rawDie);
     const diceCount = Number(rawCount);
-    if (!Number.isFinite(die) || die <= 0 || !Number.isFinite(diceCount) || diceCount <= 0) {
+    // fixpass#1006 (ledger #10, Theme-1 die family): integer-and-positive —
+    // isInteger subsumes isFinite; a fractional face/count (1.5 → '1d1.5' junk
+    // vocabulary, #953 finding 3) is refused here. Integer path byte-identical.
+    if (!Number.isInteger(die) || die <= 0 || !Number.isInteger(diceCount) || diceCount <= 0) {
         console.error('attackCalc: Martial Arts dice count or value missing or corrupt — refusing the MA die swap + unarmed rows (F15/F17)');
         return;
     }

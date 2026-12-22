@@ -227,7 +227,11 @@ const MASS_CURE_WOUNDS = {
   concentration: false,
   casting_time: '1 action',
   level: 5,
-  attack_type: 'ranged',
+  // attack_type SYNCED TO DISK at #1014: the disk row LOST the stamp at #1010
+  // (markers-only delete — the 5e field-absent convention); the stale inline
+  // 'ranged' fixture never pinned behavior (the pure-heal forwarder arm
+  // consumes the row before any stamp reader — #1010 proved the disk shape
+  // flows green through the hub tests).
   heal_at_slot_level: { 5: '3d8 + MOD', 6: '4d8 + MOD', 7: '5d8 + MOD', 8: '6d8 + MOD', 9: '7d8 + MOD' },
   area_of_effect: { type: 'sphere', size: 30 },
   school: 'Conjuration',

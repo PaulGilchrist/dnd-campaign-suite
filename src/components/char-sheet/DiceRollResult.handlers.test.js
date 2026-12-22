@@ -385,6 +385,10 @@ describe('createDiceRollHandlers - handleBardicInspiration', () => {
         ['a missing die', undefined],
         ['an empty-string die', ''],
         ['a zero die', '0'],
+        // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+        // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+        // isFinite (the finite-and-positive contract admitted it before).
+        ['a FRACTIONAL die (1.5)', 1.5],
     ])('refuses on %s — loud refusal, no roll, no writes, no dispatch', async (_label, dieProp) => {
         randomSpy = vi.spyOn(Math, 'random');
         props.bardicInspirationDie = dieProp;
@@ -500,6 +504,10 @@ describe('createDiceRollHandlers - handleBardicInspirationDefense', () => {
         ['a missing die', undefined],
         ['an empty-string die', ''],
         ['a zero die', '0'],
+        // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+        // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+        // isFinite (the finite-and-positive contract admitted it before).
+        ['a FRACTIONAL die (1.5)', 1.5],
     ])('refuses on %s — loud refusal, no roll, no writes, no dispatch', async (_label, dieProp) => {
         randomSpy = vi.spyOn(Math, 'random');
         props.bardicInspirationDefenseDieSize = dieProp;
@@ -582,6 +590,12 @@ describe('createDiceRollHandlers - handleBardicInspirationOffense', () => {
         ['a zero direct prop and a zero autoDamage stamp',
             { bardicInspirationOffenseDieSize: 0, autoDamage: { bardicInspirationOffenseDieSize: 0 } },
             { bardicInspirationOffenseDieSize: 0, autoDamageDieSize: 0 }],
+        // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+        // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+        // isFinite (the finite-and-positive contract admitted it before).
+        ['a FRACTIONAL direct prop and a FRACTIONAL autoDamage stamp',
+            { bardicInspirationOffenseDieSize: 1.5, autoDamage: { bardicInspirationOffenseDieSize: 1.5 } },
+            { bardicInspirationOffenseDieSize: 1.5, autoDamageDieSize: 1.5 }],
     ])('refuses on %s — loud refusal, no roll, no writes, no dispatch', async (_label, override, errPayload) => {
         randomSpy = vi.spyOn(Math, 'random');
         Object.assign(props, override);

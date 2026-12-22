@@ -2,8 +2,10 @@
 // CANONICAL UNIT HOME for the Cunning Strike pure utils (cunningStrikeUtils.js):
 // validateCunningStrikeOption full gate matrices (Charger push player-relative
 // gate vs Trip absolute gate, lenient pass-through branches, unknown/off-scale
-// sizes, unrecognised sizeLimit passthrough, the requires tool-prerequisite
-// branch and its ordering before the size gates), getCombatContextSync cs-cache
+// sizes, the Class A/C #1018 missing-player-size loud abstention — no
+// fabricated Medium, unrecognised sizeLimit passthrough, the requires
+// tool-prerequisite branch and its ordering before the size gates),
+// getCombatContextSync cs-cache
 // contract, and applyCunningStrikeCost accumulator + log composition. The
 // resolveRoundStamp stamp-shape contract is pinned consumer-side by
 // steps/attackRollRiders.test.js (object form — single-shape law, the legacy
@@ -72,12 +74,39 @@ describe('validateCunningStrikeOption — Charger push size gate', () => {
         });
     });
 
-    it('charger missing size field → defaults Medium and still gates vs Huge', () => {
-        stampCreatures([{ name: 'Fire Giant 1', size: 'Huge' }]);
-        expect(validateCunningStrikeOption(pushOption, 'Fire Giant 1', { name: 'EvasiveFighter' }, context)).toEqual({
-            valid: false,
-            reason: 'Target is Huge (too large for Charger push — only up to Large allowed when player is Medium).',
-        });
+    // Class A/C #1018 (charter no-fallback law): the player-size leg of the
+    // Charger push gate validates FIRST. The old `|| 'Medium'` tail FABRICATED
+    // a Medium size for a sheet whose size was unreadable, so the gate compared
+    // against a Large boundary the sheet never earned (and its refusal reason
+    // named a size the sheet never carried). A missing size now abstains the
+    // gate LOUDLY (console.error names the seam + the character) BEFORE the
+    // target lookup — zero work, zero fabrication. Abstain (no size violation
+    // determined → the option proceeds) is this file's one honest "size
+    // indeterminate" face — the same one the off-scale player-size pin below
+    // takes. Differential proof the fabrication is dead: the fabricated-Medium
+    // face REFUSED this Huge target ("only up to Large allowed when player is
+    // Medium") — the honest face determines nothing. Valid sizes stay
+    // byte-identical (the pins above are the positive control — every real race
+    // row in both rulesets carries a size).
+    it.each([
+        ['a missing size field', { name: 'EvasiveFighter' }],
+        ['a null size', { name: 'EvasiveFighter', size: null }],
+        ['an empty-string size', { name: 'EvasiveFighter', size: '' }],
+    ])('charger %s → refuses to fabricate Medium: loud error, no target lookup, gate abstains (no size violation)', (_label, playerShape) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            stampCreatures([{ name: 'Fire Giant 1', size: 'Huge' }]);
+            const lookupSpy = vi.fn(context);
+            expect(validateCunningStrikeOption(pushOption, 'Fire Giant 1', playerShape, lookupSpy)).toEqual({ valid: true });
+            // The gate abstained BEFORE the target lookup — zero work.
+            expect(lookupSpy).not.toHaveBeenCalled();
+            // One loud error naming the seam + the character.
+            expect(errSpy).toHaveBeenCalledTimes(1);
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('validateChargerPushSizeLimit'));
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('EvasiveFighter'));
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 
     it.each([

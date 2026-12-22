@@ -41,7 +41,9 @@ function infoPopup(name, description, auto) {
 // protectiveFieldHandler precedent.)
 function resolveValidatedPsionicDie(resolvedDie, playerName) {
     const dieSize = Number(resolvedDie);
-    if (!Number.isFinite(dieSize) || dieSize <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(dieSize) || dieSize <= 0) {
         console.error('[psionicStrikeHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:', playerName, resolvedDie);
         return null;
     }
@@ -436,6 +438,7 @@ async function commitPsionicStrike({ action, playerName, campaignName, targetNam
             description,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — Force damage dealt + Psionic Energy spent (committed use); charges the reaction
     };
 }
 

@@ -1799,6 +1799,7 @@ describe('reactionDamageHandler', () => {
                     description: 'Enemy must make a CON saving throw (DC 15).',
                     automation: { ...SAVE_AUTO, resourceCost: 'focus_point' },
                 },
+                resolved: true, // ledger #21 Design I — save prompt armed (committed use); resolution-leg pin
             });
         });
 
@@ -1914,6 +1915,7 @@ describe('reactionDamageHandler', () => {
                     description: 'Enemy must make a CON saving throw (DC 15).',
                     automation: SAVE_AUTO,
                 },
+                resolved: true, // ledger #21 Design I — save prompt armed (committed use); resolution-leg pin
             });
             expect(addEntry.mock.calls).toEqual([[
                 'test-campaign', {

@@ -337,6 +337,7 @@ async function activateBeguilingDefenses2024(action, playerStats, campaignName, 
             damageType: 'Psychic',
             targetName,
         },
+        resolved: true, // ledger #21 Design I — heal applied + retaliation save armed + use spent (committed use); charges the reaction
     };
 }
 
@@ -417,5 +418,6 @@ async function activateBeguilingDefenses5e(action, playerStats, campaignName) {
             saveDc,
             targetName: charmerName,
         },
+        resolved: true, // ledger #21 Design I — reflection save armed + use spent (committed use); charges the reaction
     };
 }

@@ -95,6 +95,7 @@ describe('handleUnbreakableMajesty — deactivation', () => {
         description: 'Unbreakable Majesty ended.',
         automation: action.automation,
       },
+      resolved: true, // ledger #21 Design I — toggle COMMITTED (flag cleared); charges the reaction
     });
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
       'Paladin', 'unbreakableMajestyActive', null, campaignName
@@ -142,6 +143,7 @@ describe('handleUnbreakableMajesty — activation', () => {
           description: 'Test Reaction activated. For 1_minute, the first attack per turn that hits you forces the attacker to make a CHA save (DC 13) or the attack misses. Ends if you are Incapacitated.',
           automation: action.automation,
         },
+        resolved: true, // ledger #21 Design I — activation COMMITTED (flag + DC + expiration); charges the reaction
       });
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Paladin', 'unbreakableMajestyActive', true, campaignName

@@ -231,6 +231,10 @@ describe('agileStrikeHandler.handle', () => {
       ['missing', undefined],
       ['a corrupt 0', 0],
       ['a non-numeric string', 'abc'],
+      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+      // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+      // isFinite (the finite-and-positive contract admitted it before).
+      ['a FRACTIONAL die (1.5)', 1.5],
     ])('refuses loudly with zero writes when bardicDie is %s', async (_label, bardicDie) => {
       const automation = { type: 'agile_strike' };
       if (bardicDie !== undefined) automation.bardicDie = bardicDie;

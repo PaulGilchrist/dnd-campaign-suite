@@ -167,7 +167,7 @@ describe('spellCalc2024-automation', () => {
       expect(result.spells.find(s => s.name === 'Shield')).toEqual({ ...shield, prepared: 'Always' });
     });
 
-    // ── Automation: cantrip_spellcasting_ability (CLA-212 LightBearer) ──
+    // ── Automation: cantrip_spellcasting_ability (CLA-212 Light Bearer) ──
 
     // CLA-212: production always has Light in the spells DB, so the full-spell-detail
     // remap always runs for the granted cantrip — the fixture must include Light
@@ -181,7 +181,7 @@ describe('spellCalc2024-automation', () => {
         ],
         spells: ['Fire Bolt'],
         automation: {
-          passives: [{ type: 'cantrip_spellcasting_ability', name: 'LightBearer', cantripName: 'Light', spellcastingAbility: 'Charisma' }],
+          passives: [{ type: 'cantrip_spellcasting_ability', name: 'Light Bearer', cantripName: 'Light', spellcastingAbility: 'Charisma' }],
         },
       });
 
@@ -204,7 +204,7 @@ describe('spellCalc2024-automation', () => {
         proficiency: 3,
         spells: ['Light', 'Bless'],
         automation: {
-          passives: [{ type: 'cantrip_spellcasting_ability', name: 'LightBearer', cantripName: 'Light', spellcastingAbility: 'Charisma' }],
+          passives: [{ type: 'cantrip_spellcasting_ability', name: 'Light Bearer', cantripName: 'Light', spellcastingAbility: 'Charisma' }],
         },
       });
 
@@ -219,7 +219,7 @@ describe('spellCalc2024-automation', () => {
     // CLA-212: a zero-caster host (no class spellcasting table, spells: []) used to get
     // null from ensureSpellAbilitiesContainer before applyAutomationSpellGrants could
     // stamp the Light row — no Spells section rendered at all.
-    it('CLA-212: zero-caster host (Rogue Assassin, spells: []) gets a slotless container and the LightBearer Light row with Charisma header math', () => {
+    it('CLA-212: zero-caster host (Rogue Assassin, spells: []) gets a slotless container and the Light Bearer Light row with Charisma header math', () => {
       const stats = makePlayerStats({
         level: 20,
         proficiency: 6,
@@ -237,7 +237,7 @@ describe('spellCalc2024-automation', () => {
         ],
         spells: [],
         automation: {
-          passives: [{ type: 'cantrip_spellcasting_ability', name: 'LightBearer', cantripName: 'Light', spellcastingAbility: 'Charisma' }],
+          passives: [{ type: 'cantrip_spellcasting_ability', name: 'Light Bearer', cantripName: 'Light', spellcastingAbility: 'Charisma' }],
         },
       });
 

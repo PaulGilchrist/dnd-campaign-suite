@@ -845,6 +845,7 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
             description: `${targetName} must make a ${saveType} saving throw (DC ${saveDc}).`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — save prompt armed (committed use); charges the reaction
     };
 }
 
@@ -1426,6 +1427,7 @@ async function handleThoughtShield(action, playerStats, campaignName) {
             name: action.name,
             description: `${warlockName} reflects ${reflectedDamage} psychic damage back to ${attackerCreatureName}!`,
         },
+        resolved: true, // ledger #21 Design I — reflect damage applied (committed use); charges the reaction
     };
 }
 

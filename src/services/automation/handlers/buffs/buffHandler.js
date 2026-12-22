@@ -1038,7 +1038,9 @@ function resolvePsychicWhispersMaxTargets(auto, playerStats) {
 // extraction idiom just below.)
 function resolveValidatedPsionicDie(resolvedDie, playerName) {
     const dieSize = Number(resolvedDie);
-    if (!Number.isFinite(dieSize) || dieSize <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(dieSize) || dieSize <= 0) {
         console.error('[buffHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:', playerName, resolvedDie);
         return null;
     }

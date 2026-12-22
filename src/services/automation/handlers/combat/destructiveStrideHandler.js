@@ -21,7 +21,9 @@ const USED_KEY = '_Destructive_Stride_usedRound';
 // every monk level). The callers refuse LOUDLY on null.
 function resolveStrideDie(rawDie) {
     const dieSize = Number(rawDie);
-    if (Number.isFinite(dieSize) && dieSize > 0) return dieSize;
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (Number.isInteger(dieSize) && dieSize > 0) return dieSize;
     return null;
 }
 

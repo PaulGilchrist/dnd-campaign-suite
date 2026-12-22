@@ -329,6 +329,10 @@ describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () =>
       ['the die is absent', { level: 10, focus_points: 2 }],
       ['the die is 0', { level: 10, focus_points: 2, martial_arts_die: 0 }],
       ['the die is a non-numeric string', { level: 10, focus_points: 2, martial_arts_die: 'abc' }],
+      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+      // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+      // isFinite (the finite-and-positive contract admitted it before).
+      ['the die is a FRACTIONAL 1.5', { level: 10, focus_points: 2, martial_arts_die: 1.5 }],
     ])('refuses loudly with zero writes when %s', async (_label, classLevelEntry) => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:test-campaign': 2,

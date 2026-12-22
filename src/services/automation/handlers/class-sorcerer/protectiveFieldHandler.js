@@ -19,7 +19,9 @@ import { findLastAttack } from '../../common/damageRollback.js';
 // is never raised, the confirmPsychicWhispers precedent.)
 function resolveValidatedPsionicDie(resolvedDie, playerName) {
     const dieSize = Number(resolvedDie);
-    if (!Number.isFinite(dieSize) || dieSize <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(dieSize) || dieSize <= 0) {
         console.error('[protectiveFieldHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:', playerName, resolvedDie);
         return null;
     }
@@ -197,5 +199,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description: `${featureName}: Reduce damage by <strong>${reduction}</strong> (Rolled ${psionicDieSize} for ${dieValue} + INT ${intMod}). Psionic Energy: ${currentUses - 1}/${defaultMax}.${defenderName ? ` Damage to ${defenderName} reduced.` : ''}`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — damage reduced + heal + Psionic Energy spent (committed use); charges the reaction
     };
 }

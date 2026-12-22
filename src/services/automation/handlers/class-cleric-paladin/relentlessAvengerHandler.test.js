@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-21: 2026-12-21
 // Unit lane for the Relentless Avenger handler (paladin Oath of Vengeance reaction).
-// Pins the full contract of handle(): the ability_use log entry (exact description,
-// with ' against <target>' suffix or bare when no target), the campaign targetEffects
-// append (exact new-effect shape, duration passthrough vs 'until_end_of_current_turn'
-// default, preserved ordering of stored effects), the target's activeConditions stamp of
-// 'speed_zero' and its already-applied guard (no second write when speed_zero is live),
-// and the automation_info popup payload for both branches.
+// Pins the full contract of handle(): the ability_use log entry stamped ONLY on the
+// committed face (exact ' used against <target>' description — #925/#1017 log-honesty
+// canon: the no-target face commits nothing and logs NO row, the sentinelGuardian
+// mirror), the campaign targetEffects append (exact new-effect shape, duration
+// passthrough vs 'until_end_of_current_turn' default, preserved ordering of stored
+// effects), the target's activeConditions stamp of 'speed_zero' and its already-applied
+// guard (no second write when speed_zero is live), and the automation_info popup
+// payload for both branches.
 // The automationInfoBuilder display defaults and collector typing registrations for this
 // automation type are covered in their own suites (core-handlers.test.js,
 // automationCollector.types.test.js) — canonical there, not duplicated here.
@@ -85,18 +87,16 @@ function conditionWrites() {
 
 describe('relentlessAvengerHandler', () => {
     describe('no target', () => {
-        it('logs ability use and returns info popup without writing any state', async () => {
+        it('logs NO ability_use row (no commit) and returns info popup without writing any state', async () => {
             getCombatContext.mockResolvedValue(null);
 
             const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
 
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-                type: 'ability_use',
-                characterName: 'TestPaladin',
-                abilityName: 'Relentless Avenger',
-                description: 'Relentless Avenger used',
-            });
+            // Class-D log honesty (#925 canon, #1017): the no-target face commits
+            // nothing (no effect, no spend) — the use row is stamped only on the
+            // committed face below (the sentinelGuardianHandler mirror). The
+            // popup is the face's user-visible surface; the row must NOT fire.
+            expect(addEntry).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(result).toEqual({
                 type: 'popup',

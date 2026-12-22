@@ -65,7 +65,20 @@ function validateTripSizeLimit(option, targetName, getCombatContextSync) {
 
 function validateChargerPushSizeLimit(option, targetName, playerStats, getCombatContextSync) {
     if (option.sizeLimit !== 'one_size_larger' || !targetName) return null;
-    const playerSize = playerStats.size || 'Medium';
+    // No-fallback law (charter Class A/C — fixpass#1018): validate-first — a
+    // missing player size abstains the gate LOUDLY here, never fabricating
+    // 'Medium' (index 2) into the relative comparison. The old `|| 'Medium'`
+    // tail let a corrupt sheet gate against a Large boundary it never earned,
+    // and its refusal reason named a size the sheet never carried. Abstain
+    // (null — no size violation determined) is this file's one honest "size
+    // indeterminate" face, the same one an off-scale player size takes below;
+    // every race row in both rulesets carries a size, so this is purely
+    // corrupt-data defense. Valid sizes are byte-identical.
+    if (!playerStats?.size) {
+        console.error(`[cunningStrikeUtils] validateChargerPushSizeLimit: no player size for ${playerStats?.name} (playerStats.size missing) — refusing to fabricate 'Medium' into the Charger push size gate; the gate abstains and cannot determine a size violation.`);
+        return null;
+    }
+    const playerSize = playerStats.size;
     const combatContext = getCombatContextSync(targetName);
     if (!combatContext) return null;
     const playerSizeIndex = SIZE_ORDER.indexOf(playerSize);

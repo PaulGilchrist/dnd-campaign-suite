@@ -146,6 +146,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — damage reduced + heal applied + latch stamped (committed use); charges the reaction
     };
 
     addEntry(campaignName, {

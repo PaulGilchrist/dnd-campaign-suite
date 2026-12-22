@@ -216,7 +216,9 @@ function logHomingNatOneMiss(characterName, campaignName) {
 // returns before the roll, the spend, the hit-mark, and every log row.
 function resolveValidatedPsionicDie(resolvedDie, characterName) {
     const dieSize = Number(resolvedDie);
-    if (!Number.isFinite(dieSize) || dieSize <= 0) {
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(dieSize) || dieSize <= 0) {
         console.error('[hitResolution] psionic energy die is missing or corrupt — refusing to fabricate a die:', characterName, resolvedDie);
         return null;
     }

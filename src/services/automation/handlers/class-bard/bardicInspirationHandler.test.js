@@ -276,6 +276,10 @@ describe('bardicInspirationHandler.handle', () => {
       { name: 'class_levels is empty', rawDie: undefined, mutate: (stats) => { stats.class.class_levels = []; } },
       { name: 'the flat bardic_die is a corrupt 0', rawDie: 0, mutate: (stats) => { stats.class.class_levels = [{ level: 3, bardic_die: 0 }]; } },
       { name: 'the 5e class_specific die is non-numeric', rawDie: 'abc', mutate: (stats) => { stats.class.class_levels = [{ level: 3, class_specific: { bardic_inspiration_die: 'abc' } }]; } },
+      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+      // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+      // isFinite (the finite-and-positive contract admitted it before).
+      { name: 'the flat bardic_die is a FRACTIONAL 1.5', rawDie: 1.5, mutate: (stats) => { stats.class.class_levels = [{ level: 3, bardic_die: 1.5 }]; } },
     ])('refuses loudly with zero writes when $name', async ({ rawDie, mutate }) => {
       mutate(playerStats);
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

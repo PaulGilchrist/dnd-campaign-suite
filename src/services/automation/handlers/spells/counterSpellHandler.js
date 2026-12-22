@@ -242,5 +242,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description: `${attackerName}'s '${spellName}' is being countered — ${attackerName} must make a CON saving throw (DC ${saveDc}).`,
             automation: auto,
         },
+        // ledger #21 Design I: the counter COMMITTED (latch stamped, save prompt
+        // armed, log row written) — the resolution marker charges the reaction at
+        // CharReactions' result seam. The 8 infoPopup refusals above stay
+        // unmarked ("a refused press spends nothing" → no charge by default).
+        resolved: true,
     };
 }

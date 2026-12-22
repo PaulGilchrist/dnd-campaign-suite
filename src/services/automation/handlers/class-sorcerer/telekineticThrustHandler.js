@@ -120,14 +120,19 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             };
         }
         await setRuntimeValue(playerStats.name, 'telekineticThrustUses', gate.thrustUses - 1, campaignName);
-    }
 
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerStats.name,
-        abilityName: action.name,
-        description: `${action.name} used${targetName ? ` against ${targetName}` : ''}`,
-    }).catch((e) => { console.error("[telekineticThrustHandler:log-error]", e); });
+        // Class-D log honesty (#925 canon, #1017): the use row is stamped only
+        // once the handler commits — the spend above is the commit. The
+        // no-options "ready" face below commits NOTHING (no spend, no effect,
+        // no write) and writes no row; the target-less face above already
+        // returned with the W13=A refusal row before any spend.
+        await addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: playerStats.name,
+            abilityName: action.name,
+            description: `${action.name} used against ${targetName}`,
+        }).catch((e) => { console.error("[telekineticThrustHandler:log-error]", e); });
+    }
 
     const saveDc = buildSaveDc(auto, playerStats);
 
@@ -224,6 +229,7 @@ export async function applyTelekineticThrust({ action, playerStats, campaignName
             description: buildResultMessage({ targetName, option: chosenOption, saveDc, saveType, success }),
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — use spent upstream + save resolved + effect applied (committed use); charges the reaction
     };
 }
 

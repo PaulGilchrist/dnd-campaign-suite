@@ -264,4 +264,43 @@ describe('resolveHit — Homing Strikes (CLA-320 Soul Blades)', () => {
             guard.mockRestore();
         }
     });
+
+    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
+    // finite-and-positive contract ADMITTED FRACTIONAL dice (1.5 → '1d1.5' junk
+    // vocabulary). isInteger subsumes isFinite — a FRACTIONAL energy_die_type is
+    // refused at the REAL resolver (getPsionicEnergyDieSize, unmocked here) → the
+    // token survives verbatim → this consumer gate refuses it. Zero writes, the
+    // miss stands, nothing attempted. The integer path is byte-identical (the d12
+    // conversion pin above).
+    it('fixpass#1006: a FRACTIONAL energy_die_type (1.5) refuses the homing attempt — zero writes, stays a miss', async () => {
+        randomSpy.mockReturnValue(0.99);
+        const corruptPlayerStats = {
+            name: characterName,
+            level: 17,
+            class: {
+                name: 'Rogue',
+                major: { name: 'Soulknife' },
+                class_levels: [{ level: 17, energy: { energy_die_type: 1.5 } }],
+            },
+            _trackedResources: { psionicEnergy: { max: 12 } },
+        };
+        const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await callResolveHit(8, { playerStats: corruptPlayerStats });
+
+            expect(guard).toHaveBeenCalledWith(
+                '[hitResolution] psionic energy die is missing or corrupt — refusing to fabricate a die:',
+                characterName,
+                'psionic_energy_die',
+            );
+            expect(result.hit).toBe(false);
+            expect(result.homingStrikesAttempted).toBe(false);
+            expect(result.homingStrikesUsed).toBe(false);
+            expect(energyWrites()).toHaveLength(0);
+            expect(randomSpy).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            guard.mockRestore();
+        }
+    });
 });

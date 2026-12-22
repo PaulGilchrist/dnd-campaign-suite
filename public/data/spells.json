@@ -1097,9 +1097,6 @@
         "concentration": true,
         "casting_time": "1 bonus action",
         "level": 2,
-        "damage": {
-            "damage_type": "Radiant"
-        },
         "school": "Evocation",
         "classes": [
             "Paladin"
@@ -2112,9 +2109,6 @@
         "casting_time": "1 action",
         "level": 5,
         "attack_type": "melee",
-        "damage": {
-            "damage_type": "Poison"
-        },
         "dc": {
             "dc_type": "CON",
             "dc_success": "other",
@@ -2415,9 +2409,9 @@
         "index": "crusaders-mantle",
         "name": "Crusader's Mantle",
         "description": [
-            "Holy power radiates from you in luminous eddies, inspiring your allies. Until the spell ends, each target of your choice that you can see within range - you included - deals an extra 1d4 radiant damage to a target whenever it hits with a weapon attack. The extra damage increases by 1d4 when you reach 7th level (2d4) and again when you reach 9th level (3d4)."
+            "Holy power radiates from you in an aura with a 30-foot radius, awakening boldness in friendly creatures. Until the spell ends, the aura moves with you, centered on you. While in the aura, each nonhostile creature in the aura (including you) deals an extra 1d4 radiant damage when it hits with a weapon attack."
         ],
-        "range": "30 feet",
+        "range": "Self",
         "components": [
             "V",
             "S",
@@ -2427,7 +2421,7 @@
         "ritual": false,
         "duration": "Up to 1 minute",
         "concentration": true,
-        "casting_time": "1 bonus action",
+        "casting_time": "1 action",
         "level": 3,
         "damage": {
             "damage_type": "Radiant",
@@ -4446,6 +4440,10 @@
         "dc": {
             "dc_type": "DEX",
             "dc_success": "half"
+        },
+        "area_of_effect": {
+            "type": "sphere",
+            "size": 5
         }
     },
     {
@@ -7014,7 +7012,6 @@
         "concentration": false,
         "casting_time": "1 action",
         "level": 5,
-        "attack_type": "ranged",
         "heal_at_slot_level": {
             "5": "3d8 + MOD",
             "6": "4d8 + MOD",
@@ -9779,9 +9776,6 @@
         "concentration": true,
         "casting_time": "1 action",
         "level": 3,
-        "damage": {
-            "damage_type": "Poison"
-        },
         "dc": {
             "dc_type": "CON",
             "dc_success": "none",
@@ -10128,9 +10122,6 @@
         "concentration": false,
         "casting_time": "1 action",
         "level": 5,
-        "damage": {
-            "damage_type": "Psychic"
-        },
         "school": "Divination",
         "classes": [
             "Wizard"

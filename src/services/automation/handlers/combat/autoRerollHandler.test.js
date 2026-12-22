@@ -742,6 +742,10 @@ describe('autoRerollHandler', () => {
             ['a legacy non-numeric die string', 'd8'],
             ['an undefined die', undefined],
             ['a zero die', 0],
+            // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
+            // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
+            // isFinite (the finite-and-positive contract admitted it before).
+            ['a FRACTIONAL die (1.5)', 1.5],
         ])('refuses on a corrupt psionic die (%s) — zero writes, no roll, no log row', async (_label, dieFace) => {
             mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
             vi.mocked(evaluateAutoExpression).mockReturnValue(dieFace);

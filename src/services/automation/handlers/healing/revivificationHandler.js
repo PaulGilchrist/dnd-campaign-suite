@@ -162,5 +162,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description: `${playerName} uses Revivification to save ${target.name}, setting their Hit Points to ${healAmount} and expending 1 Rage.`,
             automation: auto,
         },
+        resolved: true, // ledger #21 Design I — Rage spent + the death→life crossing committed; charges the reaction
     };
 }

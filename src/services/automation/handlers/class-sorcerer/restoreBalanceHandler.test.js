@@ -110,9 +110,10 @@ describe('restoreBalanceHandler.handle', () => {
 
         const result = await handle(action, makePlayerStats(), campaignName);
 
-        expect(result).toEqual(
-            armedPopup(`${ARMED_PREFIX}2/3.`)
-        );
+        expect(result).toEqual({
+            ...armedPopup(`${ARMED_PREFIX}2/3.`),
+            resolved: true, // ledger #21 Design I — uses spent + breaker armed (committed use); resolution-leg pin
+        });
         expect(callOrder).toEqual([
             'getRuntimeValue',
             'isRestoreBalanceArmed',
@@ -164,7 +165,10 @@ describe('restoreBalanceHandler.handle', () => {
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['TestSorcerer', 'restoreBalanceUses', expectedWrite, campaignName],
             ]);
-            expect(result).toEqual(armedPopup(`${ARMED_PREFIX}${expectedCounts}.`));
+            expect(result).toEqual({
+                ...armedPopup(`${ARMED_PREFIX}${expectedCounts}.`),
+                resolved: true, // ledger #21 Design I — uses spent + breaker armed (committed use); resolution-leg pin
+            });
         }
     );
 

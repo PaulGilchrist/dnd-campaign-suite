@@ -88,8 +88,14 @@ describe('#19 DATA wave — magic-items RAW bonus integrity (Data-Authority corr
     const robe = rowByIndex('robe_of_the_archmagi');
     // DMG p.194 "War Mage": "Your spell save DC and spell attack bonus each increase by 2."
     expect(typeof robe.bonuses.spell_save_dc_bonus).toBe('number');
+    // ABSENCE GUARD (fixpass #1005, 2026-12-21 — ledger #33 ac_bonus adjudication):
+    // the deleted bonuses.ac_bonus: 'Dexterity modifier (when not wearing armor)'
+    // contradicted the book — DMG p.194 grants "base Armor Class is 15 plus your
+    // Dexterity modifier" (a base-AC FORMULA, not an additive bonus field). The
+    // field was DELETED from the catalog (markers-only, cold disk); the audit now
+    // pins its ABSENCE (same idiom as #999's staff_of_the_magi guard).
+    expect(Object.prototype.hasOwnProperty.call(robe.bonuses, 'ac_bonus')).toBe(false);
     expect(robe.bonuses).toStrictEqual({
-      ac_bonus: 'Dexterity modifier (when not wearing armor)',
       spell_attack_bonus: 2,
       spell_save_dc_bonus: 2,
     });

@@ -413,7 +413,9 @@ async function gateMonkHealCommit({ action, playerStats, campaignName, targetNam
 // rules-true baseline. The caller refuses LOUDLY on null.
 function resolveMonkHealDie(martialArtsDieRaw) {
     const die = Number(martialArtsDieRaw);
-    if (!Number.isFinite(die) || die <= 0) return null;
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(die) || die <= 0) return null;
     return die;
 }
 

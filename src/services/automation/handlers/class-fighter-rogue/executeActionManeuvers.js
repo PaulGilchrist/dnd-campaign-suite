@@ -958,6 +958,7 @@ async function executeParryReaction(maneuver, playerStats, campaignName, superio
             description,
         },
         logEntries: [logEntry],
+        resolved: true, // ledger #21 Design I — die spent + latch stamped + damage reduced (committed use); charges the reaction
     };
 }
 

@@ -35,7 +35,9 @@ function resolveHealingStrikeFormula(handOfHealingAuto, playerStats) {
         const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
         const rawDie = classLevel?.martial_arts_die;
         const die = Number(rawDie);
-        if (rawDie === undefined || !Number.isFinite(die) || die <= 0) {
+        // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+        // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+        if (rawDie === undefined || !Number.isInteger(die) || die <= 0) {
             return { resolved: null, wisBonus: 0, dieRefusal: true, rawDie };
         }
         martialArtsDie = die;

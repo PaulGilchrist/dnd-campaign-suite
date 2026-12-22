@@ -71,6 +71,7 @@ describe('shieldHandler', () => {
                     description: 'Shield expired',
                     automation: { type: 'shield' },
                 }),
+                resolved: true, // ledger #21 Design I — toggle COMMITTED (buff state written); charges the reaction
             });
         });
     });
