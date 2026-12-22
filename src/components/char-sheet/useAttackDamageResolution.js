@@ -22,9 +22,15 @@ import { buildPipelineForAction } from '../../services/combat/steps/index.js';
 import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 // #763 follow-on (2, owner ruling 2026-12-19 Q3 — Precision Attack): the
 // mode-selected d20 face the popup displays and recomputes (a react-only
-// leaf — static-safe). The persisted-record helper (follow-on 1) is resolved
-// dynamically inside the seam — see resolveMissManeuverStandalone.
+// leaf — static-safe). The persisted-record helper (follow-on 1) is a static
+// import of its OWN useRuntimeState-only leaf (persistConvertedAttackHit.js —
+// extracted from CharSheet.handlers.js, 2026-12-22 INEFFECTIVE_DYNAMIC_IMPORT
+// cleanup): the #788 module-graph fence holds (CharSheet.handlers.js's heavy
+// damage/heal graph stays out of this module's static graph — the partially-
+// mocked *.test.js files never meet the registry through this lane) and the
+// seam's former dynamic import — which never split a chunk anyway — is gone.
 import { computeFinalRoll } from './DiceRollResult.computed.js';
+import { persistConvertedAttackHit } from './persistConvertedAttackHit.js';
 // B4-8 (owner ruling 2026-12-20 — standalone-pause-subclass-census): the
 // synthesis-family pause continuations (divineFury / damageTypeChoice) compose
 // the rolled bonus onto the base formula and land it through the seam's own
@@ -779,11 +785,8 @@ async function handlePrecisionAttackMiss({ popupHtml, result, campaignName, curr
 // keeps the standing miss, its honest hit:false record, and the stashed
 // pipeline exactly as today. The helper re-reads the records itself (attacker
 // + hit===false guards) and takes the ORIGINAL miss popup — its own
-// hit===false entry guard is what qualifies the lane. DYNAMIC import:
-// CharSheet.handlers.js carries the damage/heal service graph this module's
-// graph stays out of (the #788 module-graph fence — a static import drags
-// the registry into the partially-mocked test files); CharSheet.jsx
-// statically imports it and is mounted whenever the popup is on screen.
+// hit===false entry guard is what qualifies the lane. persistConvertedAttackHit
+// is a STATIC import of the useRuntimeState-only leaf (see the import block).
 async function resolveHookLanePrecisionConversion({ popupHtmlData, result, campaignName, currentFormula, currentTotal, currentRolls, playerStats, resumeRef, setModalState, setPopupHtml, resumeAttackPipeline }) {
     const conversion = await handlePrecisionAttackMiss({
         popupHtml: popupHtmlData, result, campaignName,
@@ -792,7 +795,6 @@ async function resolveHookLanePrecisionConversion({ popupHtmlData, result, campa
         resumeAttackPipeline: async () => {},
     });
     if (conversion?.hit === true) {
-        const { persistConvertedAttackHit } = await import('./CharSheet.handlers.js');
         persistConvertedAttackHit(playerStats.name, campaignName, popupHtmlData, 'Precision Attack');
         await resumeAttackPipeline();
     }
@@ -845,19 +847,14 @@ export async function resolveMissManeuverStandalone({ maneuver, popupHtml, playe
     // persistence stamped before the popup existed — otherwise the "after you
     // hit" riders (Stunning Strike gate, cunningStrike sneak dice) deny a
     // legitimate converted hit. The landed Stroke of Luck / Boon of Combat
-    // Prowess call shape (CharSheet.handlers.js:151/:185). Gate on the honest
+    // Prowess call shape (CharSheet.handlers.js persistConvertedAttackHit sites). Gate on the honest
     // arithmetic: only a FLIPPED popup (conversion.hit === true) is a
     // converted hit — a failed conversion or a loud refusal keeps the standing
     // miss and its honest record. The helper re-reads the records itself
     // (attacker + hit===false guards) and takes the ORIGINAL miss popup — its
     // own hit===false entry guard is what qualifies the lane.
-    // DYNAMIC import: CharSheet.handlers.js carries the damage/heal service
-    // graph (applyDamage → sleepService → the automation registry) that this
-    // module's graph stays out of; CharSheet.jsx — its static importer — is
-    // mounted whenever the miss popup is on screen, so this resolves from the
-    // module cache at the one moment the seam needs it.
+    // (Static leaf import — see the import block.)
     if (conversion?.hit === true) {
-        const { persistConvertedAttackHit } = await import('./CharSheet.handlers.js');
         persistConvertedAttackHit(playerStats.name, campaignName, popupHtml, 'Precision Attack');
     }
     return conversion;

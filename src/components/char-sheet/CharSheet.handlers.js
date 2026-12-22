@@ -4,6 +4,14 @@ import { applyHealingToTarget } from '../../services/rules/combat/applyHealing.j
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js'
 import { executeEmpoweredReroll } from '../../services/rules/spells/empoweredSpellService.js'
 import { getManeuversForRules } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js'
+// INEFFECTIVE_DYNAMIC_IMPORT cleanup (2026-12-22): these four were function-local
+// `await import()` calls behind the #788 graph-drag fence — all four already ride
+// this file's static graph (refusalLog via logService.js below; combatSuperiorityUtils
+// via the combatSuperiorityHandler barrel), so the dynamic form never split a chunk.
+import { logFeatureRefusal } from '../../services/automation/common/refusalLog.js'
+import { infoPopup } from '../../services/automation/common/infoPopup.js'
+import { checkSuperiorityDice, rollManeuverDie, expendSuperiorityDie, buildNoDiceRemainingPopup } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js'
+import { evaluateAutoExpression } from '../../services/combat/automation/automationExpressions.js'
 import { loadCombatSummary } from '../../services/encounters/combatData.js'
 import * as storageService from '../../services/ui/storage.js'
 import { addEntry } from '../../services/ui/logService.js'
@@ -11,6 +19,7 @@ import { isProficientSkillOrToolCheck } from '../../services/rules/psiBolsteredK
 import { markBoonOfCombatProwessUsed } from '../../services/rules/features/boonOfCombatProwess.js'
 import { clearInitiativeArrival } from '../../services/combat/creaturePresence.js'
 import { computeFinalRoll } from './DiceRollResult.computed.js'
+import { persistConvertedAttackHit } from './persistConvertedAttackHit.js'
 
 export function handleReroll(playerStats, campaignName, conditionEffects, rerollInfo) {
     if (!playerStats) return;
@@ -89,50 +98,6 @@ function applyIndomitableReroll(playerStats, campaignName, rerollBonus, rollDeta
         description: `${playerStats.name} used Indomitable to reroll a failed saving throw${rerollBonus ? ` (+${rerollBonus})` : ''}. Uses used: ${current + 1}/${max}.${rollDetail}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[CharSheet] Error logging Indomitable reroll:', e); });
-}
-
-// Miss→hit conversions (FT-007 Boon of Combat Prowess, Stroke of Luck attack
-// face) apply damage AS A HIT — Done dispatches dice-roll-done {hit:true} —
-// but roll-time persistence (attackPostProcessing.storeCampaignLastAttack /
-// storeLastAttackRoll) stamped hit:false before the popup existed. Without
-// this rewrite every "after you hit a creature" rider (Stunning Strike gate,
-// hit-condition riders) reads the stale flag and denies a legitimate hit —
-// Homing Strikes has no such split because its bonus folds into finalHit
-// BEFORE the store. Mirror the merged re-read/write lane handlePlainDamage /
-// monsterJinx use: read the record, spread hit:true + a missConverted marker
-// (targetAc/d20 stay honest — the marker explains the flag), one write each.
-// Only attack popups (hit === false) qualify — check/save D20 tests carry no
-// hit field and must never launder a stale last-attack record.
-// convertedNat20 (2024 Stroke of Luck attack face — the d20 face becomes a 20
-// = natural 20 = critical hit): also stamp the crit side so riders/consumers
-// see the crit the popup announces; the convertedNat20 marker sits beside
-// missConverted and explains the honest-original d20/total fields. The Boon
-// twin ("hit instead", not a 20) and 5e stroke ("turn the miss into a hit")
-// never pass it and stay byte-unchanged.
-// #763 follow-on (1, owner ruling 2026-12-19 Q3): EXPORTED — the Precision
-// Attack standalone conversion lane (useAttackDamageResolution.js
-// resolveMissManeuverStandalone) calls it on a FLIPPED conversion so a
-// converted precision hit fixes its stale hit:false last-attack records too
-// (the Stunning Strike / cunningStrike sneak-dice gates stop denying a
-// legitimate converted hit — the same denial the two lanes above fix).
-export function persistConvertedAttackHit(playerName, campaignName, popupHtml, convertedBy, convertedNat20 = false) {
-    if (popupHtml?.hit !== false) return;
-    const conversion = { hit: true, missConverted: true, convertedBy };
-    if (convertedNat20) Object.assign(conversion, { convertedNat20: true, isCrit: true, isNatural20: true });
-    const lastAttack = getRuntimeValue('campaign', 'lastAttack', campaignName);
-    if (lastAttack && lastAttack.attackerName === playerName && lastAttack.hit === false) {
-        setRuntimeValue('campaign', 'lastAttack', {
-            ...lastAttack,
-            ...conversion,
-        }, campaignName);
-    }
-    const lastAttackRoll = getRuntimeValue(playerName, 'lastAttackRoll', campaignName);
-    if (lastAttackRoll && lastAttackRoll.attackerName === playerName && lastAttackRoll.hit === false) {
-        setRuntimeValue(playerName, 'lastAttackRoll', {
-            ...lastAttackRoll,
-            ...conversion,
-        }, campaignName);
-    }
 }
 
 // QA 2026-11-06: one shape for "miss→hit converted" log copy — both
@@ -405,7 +370,6 @@ async function settleRerollDelta({ combatSummary, damageDifference, targetName, 
         const punctureDamageTypes = damageTypes?.length ? damageTypes : (popupHtml?.damageType ? [popupHtml.damageType] : null);
         if (!punctureDamageTypes) {
             console.error('[CharSheet] Refusing Piercer Puncture reroll delta — neither the puncture payload nor the popup carries a damage type (never fabricate):', targetName);
-            const { logFeatureRefusal } = await import('../../services/automation/common/refusalLog.js');
             logFeatureRefusal(campaignName, { featureName: 'Piercer - Puncture', characterName: playerName, reason: 'damage_type_missing', why: `the damage type of the reroll against ${targetName} could not be resolved` });
             setPopupHtml({ type: 'automation_info', name: 'Piercer - Puncture', description: `<b>Piercer - Puncture</b><br/>The reroll delta against ${targetName} could not be applied — the damage type could not be resolved. Nothing applied.` });
             return false;
@@ -552,7 +516,6 @@ export async function handleSavageAttackerChoice({ playerStats, campaignName, ch
             const rerollDamageTypes = damageTypes?.length ? damageTypes : (popupHtml?.damageType ? [popupHtml.damageType] : null);
             if (!rerollDamageTypes) {
                 console.error('[CharSheet] Refusing Savage Attacker reroll delta — neither the choice payload nor the popup carries a damage type (never fabricate):', targetName);
-                const { logFeatureRefusal } = await import('../../services/automation/common/refusalLog.js');
                 logFeatureRefusal(campaignName, { featureName: 'Savage Attacker', characterName: playerName, reason: 'damage_type_missing', why: `the damage type of the reroll against ${targetName} could not be resolved` });
                 setPopupHtml({ type: 'automation_info', name: 'Savage Attacker', description: `<b>Savage Attacker</b><br/>The reroll delta against ${targetName} could not be applied — the damage type could not be resolved. Nothing applied.` });
                 return null;
@@ -608,9 +571,8 @@ export async function handleTacticalMind(playerStats, campaignName, popupHtml, s
     // the hand-rolled 'attempted … — refused:' ability_use rows are GONE — each
     // refusal path logs one fleet <feature-slug>_refused row via logFeatureRefusal
     // (twin: tacticalMindHandler.js's three paths) alongside its byte-identical
-    // popup. Dynamic import keeps the edit inside this function (the #788
-    // precedent at handleDarkOnesLuck below).
-    const { logFeatureRefusal } = await import('../../services/automation/common/refusalLog.js');
+    // popup (static import — the #788 dynamic-import fence is retired, see the
+    // import block).
     const showRefusalPopup = (reason) => {
         if (setPopupHtml) {
             setPopupHtml({
@@ -710,11 +672,8 @@ export async function handleDarkOnesLuck(playerStats, campaignName, popupHtml) {
         // handler's own zero-uses face (loud since W13=G12c). Mirror it: one
         // '<feature>_refused' row with the same reason/why shape (per-ruleset
         // rest name — the #586 conditional idiom the handler keys on) + the
-        // handler's infoPopup return contract. ZERO writes. Dynamic imports
-        // keep the edit inside this function (the #788 precedent at
-        // handleSuperiorityManeuver).
-        const { logFeatureRefusal } = await import('../../services/automation/common/refusalLog.js');
-        const { infoPopup } = await import('../../services/automation/common/infoPopup.js');
+        // handler's infoPopup return contract. ZERO writes. (Static imports —
+        // the #788 dynamic-import fence is retired, see the import block.)
         const restName = playerStats.rules === '2024' ? 'a Long Rest' : 'a Short or Long Rest';
         logFeatureRefusal(campaignName, {
             featureName: "Dark One's Own Luck",
@@ -804,9 +763,6 @@ export async function handleSuperiorityManeuver({ playerStats, campaignName, set
         // stays offered").
         const face = resolvePopupLogFace(popupHtml);
         if (face == null) return null;
-
-        const { checkSuperiorityDice, rollManeuverDie, expendSuperiorityDie, buildNoDiceRemainingPopup } =
-            await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
 
         const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
         if (!hasDiceRemaining) {
@@ -925,17 +881,16 @@ export async function handlePsiBolsteredKnack({ playerStats, campaignName, popup
     // here — the outcome is undetermined until the GM declares (the sheet
     // check carries no DC; the energy spends only if the boosted total
     // succeeds). The DECLARE leg below carries the rolled dieValue and runs
-    // the spend + log. Dynamic import per the #788 graph-drag precedent (the
-    // same one handleSuperiorityManeuver's canonical utils ride).
+    // the spend + log. (Static import — the #788 graph-drag fence is retired;
+    // see the import block.)
     if (dieValue === undefined) {
         // B6-7: the base gate sits BEFORE the canonical roll — a dice-less
         // popup refuses (the helper already console.error'd) with Math.random
-        // never called, nothing imported, nothing written; the falsy return is
+        // never called, nothing written; the falsy return is
         // the lane's refusal contract (B6-8: "falsy result = refusal — no row,
         // nothing expended, offer stays").
         const baseTotal = psiKnackBaseTotal(popupHtml);
         if (baseTotal == null) return undefined;
-        const { evaluateAutoExpression } = await import('../../services/combat/automation/automationExpressions.js');
         const psionicDieSize = evaluateAutoExpression('psionic_energy_die', playerStats);
         const rolledDie = Math.floor(Math.random() * psionicDieSize) + 1;
         return { dieValue: rolledDie, dieSize: psionicDieSize, newTotal: baseTotal + rolledDie };

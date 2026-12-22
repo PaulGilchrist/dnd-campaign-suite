@@ -164,7 +164,7 @@ function AttackResultPopup({ popupHtml, onClose, campaignName, attackerName, pla
   // stays a miss; a converted hit (honest arithmetic vs the popup's
   // authoritative AC) flips the popup to HIT, where the existing Done-commit
   // lane applies damage — the Stroke of Luck / Boon of Combat Prowess
-  // precedent (CharSheet.handlers.js persistConvertedAttackHit "apply damage
+  // precedent (persistConvertedAttackHit.js "apply damage
   // AS A HIT"). Self-contained like the BI Defense lane above: the component
   // owns the bookkeeping callback, the host wires nothing new.
   const handleMissManeuver = useCallback(async (maneuver) => {
