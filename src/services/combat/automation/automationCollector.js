@@ -19,18 +19,56 @@ const SPECIAL_AUTOMATIONS = [
     {
         matches: auto => auto?.type === 'projected_ward',
         collect: (feature, auto, result) => {
+            // No-fallback law (charter Class A — fixpass#1111-residual S47
+            // face [c], the #1108 damage_aura collector-guard sibling idiom —
+            // turnStartEffects.js's landed validate-first refusal): the retired
+            // `|| 30` tails (the outer row + the nested automation leg)
+            // fabricated a 30-ft projection range for a row that declared none.
+            // The census: BOTH disk rows (classes.json + 2024/classes.json
+            // Projected Ward) author range 30, so the tails are corrupt-only.
+            // Validate-first: a row with no positive finite numeric range
+            // refuses LOUDLY with the row DROPPED (zero fabricated writes; the
+            // reaction simply does not appear) — console-only per
+            // refusalLog.js:7-8 (a collector seam is not a table event). The
+            // disk rows author a NUMBER, so strict typeof + finiteness (the
+            // searing resolveRowUsesCap ROW-face discipline — no pinned
+            // coercion face exists for the ROW range).
+            if (typeof auto.range !== 'number' || !Number.isFinite(auto.range) || auto.range <= 0) {
+                console.error('[automationCollector] Refusing projected_ward collection — row carries no usable range (never fabricate):', feature.name, auto.range)
+                return
+            }
+            // No-fallback law (charter Class A — fixpass#1118 S49 face [c],
+            // completing the #1116 face-[c] entry): the retired
+            // `wardTrigger || 'ally_damage_taken'` + `casting_time || '1 reaction'`
+            // tails re-fabricated values for a corrupt row INSIDE the already-
+            // guarded entry. Census: BOTH disk rows (classes.json +
+            // 2024/classes.json Projected Ward) author wardTrigger
+            // 'ally_damage_taken' and casting_time '1 reaction', so the tails
+            // are corrupt-only. Same landed idiom: declared values ride
+            // verbatim; a missing/empty/non-string face refuses LOUDLY with the
+            // row DROPPED (zero fabricated writes), console-only per
+            // refusalLog.js:7-8. String-face discipline mirrors the builder
+            // seam (typeof string + non-blank).
+            if (typeof auto.wardTrigger !== 'string' || auto.wardTrigger.trim() === '') {
+                console.error('[automationCollector] Refusing projected_ward collection — row carries no usable wardTrigger (never fabricate):', feature.name, auto.wardTrigger)
+                return
+            }
+            if (typeof auto.casting_time !== 'string' || auto.casting_time.trim() === '') {
+                console.error('[automationCollector] Refusing projected_ward collection — row carries no usable casting_time (never fabricate):', feature.name, auto.casting_time)
+                return
+            }
             result.reactions.push({
                 type: 'projected_ward',
                 name: feature.name,
-                range: auto.range || 30,
+                range: auto.range,
                 reaction: true,
                 automation: {
                     type: 'projected_ward',
                     name: feature.name,
-                    range: auto.range || 30,
+                    range: auto.range,
                     reaction: true,
-                    wardTrigger: auto.wardTrigger || 'ally_damage_taken',
-                    casting_time: auto.casting_time || '1 reaction',
+                    wardTrigger: auto.wardTrigger,
+                    casting_time: auto.casting_time,
                     hasAutomation: true,
                 },
             })

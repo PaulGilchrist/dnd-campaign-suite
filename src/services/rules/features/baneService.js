@@ -13,15 +13,32 @@ export async function triggerBaneSpell(spell, metaCtx, playerStats, campaignName
         throw new Error('slot level is required for bane');
     }
     const slotLevel = metaCtx?.slotLevel || spell.level;
-    const auto = spell.automation || {};
-    const maxTargets = auto.maxTargets || 3;
 
+    // Class A #1125 (S53 — the #1111 upstream-masker twin): the retired
+    // `spell.range || '30 feet'` tail is DELETED — it laundered a fabricated
+    // range onto the automation leg BEFORE baneHandler's #1115 chain guard
+    // (resolveBaneRange: automation.range → spell.range, validate-first) could
+    // see a corrupt row. The service forwards the disk row's face honestly; a
+    // row without a top-level range dispatches with automation.range ABSENT and
+    // the handler chain refuses loudly (zero writes). Disk census (2026-12-22):
+    // BOTH rulesets author top-level range '30 feet' on the Bane row (no
+    // automation block), so the healthy lane is byte-identical.
+    //
+    // Class A #1131 (S46 — the #1125 §5.7-adjacent maxTargets tail): the
+    // retired `auto.maxTargets || 3` tail is DELETED together with its whole
+    // synthesized field — census: ZERO consumers. baneHandler computes its
+    // OWN RAW upcast ladder (Math.max(3, 3 + (slotLevel - 1))) from the
+    // guarded slot level and never reads automation.maxTargets; the handler's
+    // bane_target_selection popup is VESTIGIAL (zero renderer consumers —
+    // baneHandler.test.js pin) and triggerSpells.js DISCARDS the service
+    // return; the disk rows author NO automation block (both rulesets), so the
+    // tail fired on EVERY cast, fabricating a 3 onto a dead field. The picker
+    // cap lives in the GATE lane (spellGates gateBless/gateBane) — never here.
     const action = {
         name: 'Bane',
         automation: {
             type: 'bane',
-            range: spell.range || '30 feet',
-            maxTargets: maxTargets,
+            range: spell.range,
         },
         spell,
         spellSlotLevel: slotLevel,

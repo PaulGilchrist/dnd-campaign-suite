@@ -270,7 +270,10 @@ describe('Pending-trigger OA press — HIT can reach the damage stage', () => {
     });
 
     it('damageless melee row honestly forwards formula null (no fabricated damage stage)', async () => {
-        playerStats = statsWithAttacks([{ name: 'Rusty Nail', type: 'Action', range: 5, hitBonus: 6 }]);
+        // Class A #1098 flip: the row carries its OWN damageType (the OA press
+        // seams refuse a typeless row loudly — pinned below); the damage-less
+        // face this test pins is the formula-null transport, unchanged.
+        playerStats = statsWithAttacks([{ name: 'Rusty Nail', type: 'Action', range: 5, hitBonus: 6, damageType: 'Piercing' }]);
         renderSheet();
         clickOa();
 

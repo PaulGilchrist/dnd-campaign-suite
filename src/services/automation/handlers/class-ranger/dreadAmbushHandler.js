@@ -1,6 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, canRollExpression } from '../../../dice/diceRoller.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { loadCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
@@ -10,20 +10,49 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 const DREAD_AMBUSH_USED_THIS_TURN_KEY = 'dreadAmbushUsedThisTurn';
 const DREAD_AMBUSH_USES_KEY = 'dreadAmbushUses';
 
-// Resolve damage expression with scaling
-function resolveDreadAmbushDamageExpr(auto, playerStats) {
-    let damageExpr = auto.damageExpression || '2d6';
-    if (!auto.scaling) return damageExpr;
-    const entries = Object.entries(auto.scaling)
-        .map(([k, v]) => ({ level: parseInt(k, 10), expr: String(v) }))
-        .filter(e => !isNaN(e.level))
-        .sort((a, b) => a.level - b.level);
-    for (const entry of entries) {
-        if (playerStats.level >= entry.level) {
-            damageExpr = entry.expr;
+// No-fallback law (charter Class A — fixpass#1111-residual S47 face [a], the
+// #1107 resolveConfirmRowFaces sibling shape): the handler's three fabrication
+// tails — `auto.damageType || 'Psychic'`, `auto.damageExpression || '2d6'` and
+// the `damageRoll?.total || 0` roll tail — are GONE. The census: the sole disk
+// row (2024/classes.json Dread Ambush — the only ruleset that authors this
+// feature) DECLARES damageType "Psychic", damageExpression "2d6" and scaling
+// { "11": "2d8" }, so every tail only ever fired on a corrupt row — and
+// #1111's builder fix (the dread_ambush_damage face) now passes the honest
+// damageType null through, which the `|| 'Psychic'` tail re-fabricated. ONE
+// validate-first resolver for the row faces: { ok: false, reason, why } for the
+// first corrupt face (the caller's loud refusal — console.error + refusal row +
+// popup, ZERO writes, fires BEFORE the combat read and every spend, W13=A), or
+// { ok: true, damageType, damageExpr } on a healthy row. The canRollExpression
+// gate refuses junk dice BEFORE the roll (the #1111 face-[e] leg); the residual
+// null-roll face refuses AFTER the roll with NOTHING SPENT (the caller's
+// damage_roll_unrollable guard). The scaling leg resolves the row's OWN authored
+// expressions by level — the honest base is the row's declared expression, never
+// a fabricated default. Out-of-line for the eslint complexity budget (the §45
+// hoist precedent this file's own checkAmbushUses family follows).
+function resolveDreadAmbushRowFaces(auto, playerStats) {
+    const damageType = typeof auto.damageType === 'string' && auto.damageType.trim() !== '' ? auto.damageType : null;
+    if (!damageType) {
+        return { ok: false, reason: 'damage_type_missing', why: "the automation row's damage type could not be resolved" };
+    }
+    let damageExpr = auto.damageExpression;
+    if (auto.scaling) {
+        const entries = Object.entries(auto.scaling)
+            .map(([k, v]) => ({ level: parseInt(k, 10), expr: String(v) }))
+            .filter(e => !isNaN(e.level))
+            .sort((a, b) => a.level - b.level);
+        for (const entry of entries) {
+            if (playerStats.level >= entry.level) {
+                damageExpr = entry.expr;
+            }
         }
     }
-    return damageExpr;
+    if (typeof damageExpr !== 'string' || damageExpr.trim() === '') {
+        return { ok: false, reason: 'damage_expression_missing', why: "the automation row's damage expression could not be resolved" };
+    }
+    if (!canRollExpression(damageExpr)) {
+        return { ok: false, reason: 'dice_base_unrollable', why: "the automation row's damage expression carries no rollable dice" };
+    }
+    return { ok: true, damageType, damageExpr };
 }
 
 function ambushRefusal(featureName, description, auto) {
@@ -135,24 +164,45 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const roundRefusal = checkAmbushOncePerTurn(auto, playerName, featureName, campaignName);
     if (roundRefusal) return roundRefusal;
 
+    // No-fallback law (charter Class A — S47 face [a]): the row-face validation
+    // fires BEFORE the combat read and every spend (the #1107 handle-lane
+    // range-guard placement — searingVengeanceHandler's resolveAutomationRangeFeet
+    // family): a corrupt row refuses loudly naming the defect, ZERO writes,
+    // nothing rolled. The landed data-hole sibling idiom: console.error +
+    // refusal row + popup.
+    const rowFaces = resolveDreadAmbushRowFaces(auto, playerStats);
+    if (!rowFaces.ok) {
+        console.error(`[dreadAmbushHandler] Refusing — automation row data hole (${rowFaces.reason}, never fabricate):`, auto);
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: rowFaces.reason, why: rowFaces.why });
+        return ambushRefusal(featureName, `${featureName} refused: ${rowFaces.why}. Nothing spent.`, auto);
+    }
+
     // Get last attack
     const attackResult = await findLastAttack(campaignName);
     const gateRefusal = checkAmbushAttackGates(featureName, attackResult.attackEvent, playerName, auto, campaignName);
     if (gateRefusal) return gateRefusal;
 
-    // Resolve damage expression with scaling
-    const damageExpr = resolveDreadAmbushDamageExpr(auto, playerStats);
-
     const targetName = attackResult.targetName;
-    const damageType = auto.damageType || 'Psychic';
 
-    // Roll and apply damage
-    const damageRoll = rollExpression(damageExpr);
-    const damageTotal = damageRoll?.total || 0;
+    // Roll and apply damage — No-fallback law (charter Class A — S47 face [a],
+    // the #1111 face-[e] sibling): the retired `damageRoll?.total || 0` tail
+    // fabricated a 0-damage roll whenever rollExpression returned null for an
+    // unrollable expression. The canRoll gate in resolveDreadAmbushRowFaces
+    // refuses junk BEFORE the roll; this guard is the residual face (an
+    // expression that canRoll-passes whose roll still returns null) — it refuses
+    // with NOTHING SPENT (no damage, no uses decrement, no latch, no ability_use
+    // row; W13=A: every refusal site sits before its resource spend).
+    const damageRoll = rollExpression(rowFaces.damageExpr);
+    if (!damageRoll) {
+        console.error("[dreadAmbushHandler] Refusing — the automation row's damage expression could not be rolled (never fabricate):", auto);
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'damage_roll_unrollable', why: "the automation row's damage expression could not be rolled" });
+        return ambushRefusal(featureName, `${featureName} refused: the automation row's damage expression could not be rolled. Nothing spent.`, auto);
+    }
+    const damageTotal = damageRoll.total;
 
     const combatSummary = await loadCombatSummary(campaignName);
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
-    applyDamageToTarget(combatSummary, targetName, damageTotal, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+    applyDamageToTarget(combatSummary, targetName, damageTotal, [rowFaces.damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
 
     // Decrement uses
     if (auto.uses_expression) {
@@ -165,16 +215,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         await setRuntimeValue(playerName, DREAD_AMBUSH_USED_THIS_TURN_KEY, { round: currentRound, activeCreature: playerName }, campaignName);
     }
 
-    // Log to campaign log
+    // Log to campaign log — the row's damageType byte and formula ride the
+    // validate-first-proven ROW-SOURCED faces (the retired `|| 'Psychic'` /
+    // `|| '2d6'` fabrications are gone; the #1107 roll-row honesty lesson).
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} used ${featureName} to deal ${damageTotal} ${damageType} damage to ${targetName} (rolled ${damageExpr}).`,
+        description: `${playerName} used ${featureName} to deal ${damageTotal} ${rowFaces.damageType} damage to ${targetName} (rolled ${rowFaces.damageExpr}).`,
         targetName,
-        damageType,
+        damageType: rowFaces.damageType,
         damageTotal,
-        formula: damageExpr,
+        formula: rowFaces.damageExpr,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[dreadAmbushHandler] Error:", e); });
 
@@ -184,7 +236,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             type: 'automation_info',
             name: featureName,
             targetName,
-            description: `${featureName}: Dealt <strong>${damageTotal}</strong> ${damageType} damage to ${targetName}. (Rolled ${damageExpr}.)`,
+            description: `${featureName}: Dealt <strong>${damageTotal}</strong> ${rowFaces.damageType} damage to ${targetName}. (Rolled ${rowFaces.damageExpr}.)`,
             automation: auto,
         },
         resolved: true, // ledger #21 Design I — damage applied + uses/latch stamped (committed use); charges the reaction

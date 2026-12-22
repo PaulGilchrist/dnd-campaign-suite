@@ -31,6 +31,22 @@ function readLatchRound(storedLatch) {
   return Number(storedLatch == null ? 0 : storedLatch.round);
 }
 
+// Shared authored damageType resolver for the passive rider lanes (the
+// :55-56 house-bytes chain, minus the retired fabricated 'Slashing' tail —
+// Class A #1098 attack-lane family): the rider's OWN authored damageType wins,
+// else the attack row's authored damageType — both are authored fields, never
+// fabrications. Lowercased as authored (the formula-label bytes). null when
+// NEITHER is authored — a corrupt-only face (disk census 2026-12-22: every
+// damage_bonus row on the melee_weapon_hit / melee_heavy_weapon_hit triggers
+// authors damageType — Radiant Strikes 'Radiant', Heavy Weapon Mastery
+// 'same_as_weapon'; attack rows derive damage_type from equipment.json, zero
+// typeless), and the callers decline LOUD with zero contribution (the
+// #1241-family idiom of this file).
+function resolveRiderDamageType(a, attack) {
+  const authored = a.damageType || attack?.damageType;
+  return typeof authored === 'string' && authored.trim() !== '' ? authored.toLowerCase() : null;
+}
+
 function applyMeleeWeaponHitBonuses(ctx, acc) {
   const melee = (ctx.playerStats.automation.actions || []).filter(x => x.type === 'damage_bonus' && x.trigger === 'melee_weapon_hit');
   if (melee.length === 0 || ctx.isMeleeOrUnarmed !== true) return acc;
@@ -52,29 +68,16 @@ function applyMeleeWeaponHitBonuses(ctx, acc) {
       console.error(`[attackRollBonuses] melee weapon-hit rider "${a.name ?? a.damageExpression}" failed to roll dice expression "${a.damageExpression}" — zero contribution`);
       continue;
     }
-    // damageType chain mirrors applyHeavyWeaponHitBonusEntry :37 house bytes —
-    // a rolled-but-untyped row declines to the [slashing] fallback, never crashes.
-    const dt = (a.damageType || ctx.attack?.damageType || 'Slashing').toLowerCase();
-    acc.formula += ` + ${a.damageExpression} [${dt}]`; acc.total += r.total; acc.rolls = [...acc.rolls, ...r.rolls];
-  }
-  return acc;
-}
-
-function applyMonkWeaponHitBonuses(ctx, acc) {
-  const monks = (ctx.playerStats.automation.actions || []).filter(x => x.type === 'damage_bonus' && x.trigger === 'monk_weapon_or_unarmed_hit');
-  for (const a of monks) {
-    // #1241-family: disk passenger is 2024 Elemental Strike '1d6' (dice, rolls);
-    // the old `if (!r) continue;` swallowed flat/junk tokens at zero — now LOUD.
-    if (!riderExprIsDice(a.damageExpression)) {
-      console.error(`[attackRollBonuses] unrecognized monk weapon-hit rider "${a.name ?? a.damageExpression}" expression "${a.damageExpression}" — zero contribution`);
+    // damageType chain mirrors applyHeavyWeaponHitBonusEntry house bytes —
+    // the authored legs (the rider's own type, else the attack row's) via the
+    // shared resolver; the fabricated `|| 'Slashing'` tail is RETIRED (Class A
+    // — a corrupt typeless face declines LOUD with zero contribution, the
+    // #1241-family idiom, never launders a fabricated label).
+    const dt = resolveRiderDamageType(a, ctx.attack);
+    if (dt === null) {
+      console.error(`[attackRollBonuses] melee weapon-hit rider "${a.name ?? a.damageExpression}" carries no damageType and the attack row has none either — zero contribution`);
       continue;
     }
-    const r = rollExpression(a.damageExpression);
-    if (!r) {
-      console.error(`[attackRollBonuses] monk weapon-hit rider "${a.name ?? a.damageExpression}" failed to roll dice expression "${a.damageExpression}" — zero contribution`);
-      continue;
-    }
-    const dt = (getRuntimeValue(ctx.playerStats.name, '_Elemental_Attunement_option', ctx.campaignName) || 'fire').toLowerCase();
     acc.formula += ` + ${a.damageExpression} [${dt}]`; acc.total += r.total; acc.rolls = [...acc.rolls, ...r.rolls];
   }
   return acc;
@@ -100,6 +103,30 @@ function resolveHeavyBonus(r, evalResult) {
   return null;
 }
 
+// same_as_weapon LABEL resolver for the heavy-weapon rider (fixpass#1123 S54
+// — the #1102 face-9 determination was MIS-DETERMINED for this shape).
+// 'same_as_weapon' DECLARES "the weapon's type", and the formula label has
+// TWO AUTHORED legs: the rider's OWN name wins (the disk-canonical 2024 GWM
+// runtime row rides its benefit name 'Heavy Weapon Mastery' through the
+// damage_bonus builder's `name: feature.name` leg — the committed
+// silentZero-census + automationBonuses pins), else the attack row's OWN
+// authored damageType, lowercased (the borrowed weapon type — the
+// frenzyDamageLabel / natural20DamageLabel house resolution in this file;
+// the committed end-to-end pin is
+// useAttackDamageResolution.automationDamage.test.js). The face-9 census
+// conflated the benefit wrapper's name with the disk automation row's fields:
+// the row itself (2024/feats.json:1419-1425) authors NO name, so a nameless
+// same_as_weapon rider is HEALTHY on a typed attack row. The fabricated
+// `|| 'slashing'` tail stays RETIRED: null (NEITHER leg authored — nameless
+// rider + typeless attack row; corrupt-only: attack rows derive damage_type
+// from equipment.json, zero typeless) = the caller's loud zero-contribution
+// refusal.
+function heavyWeaponRiderLabel(a, ctx) {
+  if (typeof a.name === 'string' && a.name.trim() !== '') return a.name;
+  const attackType = ctx.attack?.damageType;
+  return typeof attackType === 'string' && attackType.trim() !== '' ? attackType.toLowerCase() : null;
+}
+
 function applyHeavyWeaponHitBonusEntry(ctx, a, acc) {
   const r = rollExpression(a.damageExpression);
   const evalResult = evaluateAutoExpression(a.damageExpression, ctx.playerStats);
@@ -112,8 +139,26 @@ function applyHeavyWeaponHitBonusEntry(ctx, a, acc) {
   // Honest zero (frenzy '0d6' legal-zero family, :81 cite): a finite 0 adds
   // nothing and no formula bytes — silent by design, NOT the flagged fork.
   if (bonusValue === 0) return;
-  const dt = (a.damageType || ctx.attack?.damageType || 'Slashing').toLowerCase();
-  const label = dt === 'same_as_weapon' ? (a.name || 'slashing') : dt;
+  // No-fallback law (charter Class A — same family as the melee-lane chain):
+  // the fabricated `|| 'Slashing'` chain tail is RETIRED — unresolvable →
+  // decline LOUD with zero contribution (#1241-family idiom).
+  const dt = resolveRiderDamageType(a, ctx.attack);
+  if (dt === null) {
+    console.error(`[attackRollBonuses] heavy weapon rider "${a.name ?? a.damageExpression}" carries no damageType and the attack row has none either — zero contribution`);
+    return;
+  }
+  // same_as_weapon LABEL leg — fixpass#1123 S54 corrects the #1102 face-9
+  // determination, which was MIS-DETERMINED for this shape (see
+  // heavyWeaponRiderLabel's census note): the healthy nameless face borrows
+  // the attack row's authored type; only NEITHER-leg-authored declines LOUD.
+  let label = dt;
+  if (dt === 'same_as_weapon') {
+    label = heavyWeaponRiderLabel(a, ctx);
+    if (label === null) {
+      console.error(`[attackRollBonuses] heavy weapon rider "${a.name ?? a.damageExpression}" declares same_as_weapon but carries no name and the attack row has no damageType — zero contribution`);
+      return;
+    }
+  }
   acc.formula += ` + ${display ?? a.damageExpression} [${label}]`;
   acc.total += bonusValue;
   if (rolled) acc.rolls = [...acc.rolls, ...rolled.rolls];
@@ -145,8 +190,18 @@ function frenzyTriggerActive(ctx) {
   return isStrengthAttack(ctx);
 }
 
+// No-fallback law (charter Class A — the #1098 attack-lane family): the
+// fabricated `|| 'Slashing'` tail is RETIRED. same_as_weapon resolves to the
+// attack row's OWN authored type (disk census: both Frenzy rows — classes.json
+// + 2024/classes.json — declare 'same_as_weapon'; attack rows derive
+// damage_type from equipment.json, zero typeless), so a typeless attack row is
+// corrupt-only: null = the caller's loud zero-contribution refusal (the latch
+// stays untouched — no dice, no bytes, no stamp).
 function frenzyDamageLabel(ctx, a) {
-  if (a.damageType === 'same_as_weapon') return (ctx.attack?.damageType || 'Slashing').toLowerCase();
+  if (a.damageType === 'same_as_weapon') {
+    const attackType = ctx.attack?.damageType;
+    return typeof attackType === 'string' && attackType.trim() !== '' ? attackType.toLowerCase() : null;
+  }
   return a.damageType.toLowerCase();
 }
 
@@ -202,12 +257,20 @@ function applyFrenzyBonuses(ctx, acc) {
       console.error(`[attackRollBonuses] unrecognized frenzy expression: "${a.damageExpression}" (resolves to "${resolvedExpr}") — frenzy is rage_damage_d6 dice-only: zero contribution, latch untouched`);
       continue;
     }
+    // Class A guard (the retired `|| 'Slashing'` tail in frenzyDamageLabel):
+    // resolve the label BEFORE the roll — a corrupt typeless attack row
+    // declines LOUD with zero contribution and the latch stays untouched.
+    const label = frenzyDamageLabel(ctx, a);
+    if (label === null) {
+      console.error(`[attackRollBonuses] frenzy rider "${a.name ?? a.damageExpression}" declares same_as_weapon but the attack row carries no damageType — zero contribution, latch untouched`);
+      continue;
+    }
     const r = rollExpression(resolvedExpr);
     if (!r) {
       console.error(`[attackRollBonuses] frenzy rider "${a.name ?? a.damageExpression}" failed to roll dice expression "${resolvedExpr}" — zero contribution, latch untouched`);
       continue;
     }
-    acc.formula += ` + ${resolvedExpr} [${frenzyDamageLabel(ctx, a)}]`;
+    acc.formula += ` + ${resolvedExpr} [${label}]`;
     acc.total += r.total;
     acc.rolls = [...acc.rolls, ...r.rolls];
     applied = true;
@@ -357,7 +420,14 @@ export function buildAutomationBonusesStep() {
     handler: async (ctx) => {
       let acc = { formula: ctx.formula, total: ctx.total, rolls: [...(ctx.rolls || [])] };
       acc = applyMeleeWeaponHitBonuses(ctx, acc);
-      acc = applyMonkWeaponHitBonuses(ctx, acc);
+      // fixpass#1126 S6 (Class A/E): the monk_weapon_or_unarmed_hit rider lane is
+      // RETIRED — its only disk passenger was the FABRICATED non-book level-10
+      // 'Elemental Strike' row (deleted; the 2024 PHB Warrior of the Elements grants
+      // nothing at level 10 — features land at 3/3/6/11/17), and its damage-type leg
+      // read the never-written '_Elemental_Attunement_option' key with a fabricated
+      // `|| 'fire'` tail (git -S: zero writers in all history). The remaining
+      // monk-trigger disk rows are save_only Stunning Strike (both rulesets) — never
+      // this lane.
       acc = applyHeavyWeaponHitBonuses(ctx, acc);
       acc = applyFrenzyBonuses(ctx, acc);
       const fury = applyDivineFuryBonuses(ctx, acc);
@@ -526,10 +596,18 @@ export function buildWeaponHitBonusesStep() {
 // shape 'same_as_attack'. Mirrors the frenzyDamageLabel byte-style:
 // same_as_* resolves to the attack's own type, explicit types lowercase as
 // authored; missing type = unauthored metadata -> honest zero extra (loud).
+// No-fallback law (charter Class A — the #1098 attack-lane family): the
+// fabricated `|| 'Slashing'` tail is RETIRED — same_as_attack with a typeless
+// attack row (corrupt-only: attack rows derive damage_type from
+// equipment.json, zero typeless) returns '' = the caller's loud zero-extra
+// refusal, the honest face.
 function natural20DamageLabel(ctx, a) {
   const raw = String(a.extraDamageType || '').trim();
   if (!raw) return '';
-  if (raw.toLowerCase() === 'same_as_attack') return (ctx.attack?.damageType || 'Slashing').toLowerCase();
+  if (raw.toLowerCase() === 'same_as_attack') {
+    const attackType = ctx.attack?.damageType;
+    return typeof attackType === 'string' && attackType.trim() !== '' ? attackType.toLowerCase() : '';
+  }
   return raw.toLowerCase();
 }
 
@@ -571,7 +649,7 @@ export function buildNatural20BonusesStep() {
         // damage type the rider contributes zero extra (no silent [name] label).
         const dt = natural20DamageLabel(ctx, a);
         if (!dt) {
-          console.error(`[natural20Bonuses] "${a.name}" missing extraDamageType — zero extra damage (#1035)`);
+          console.error(`[natural20Bonuses] "${a.name}" extraDamageType unresolvable (missing, or same_as_attack with a typeless attack row) — zero extra damage (#1035)`);
           continue;
         }
         const expr = resolveNatural20Expression(a, ctx.playerStats);

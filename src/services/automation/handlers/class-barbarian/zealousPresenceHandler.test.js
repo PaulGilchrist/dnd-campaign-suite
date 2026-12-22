@@ -67,6 +67,11 @@ function makeAction(overrides = {}) {
             effect: 'zealous_presence',
             targets: 10,
             duration: 'until_start_of_next_turn',
+            // Class A #1115 (S43) fixture migration (disk shape): the 2024
+            // Zealous Presence row authors range '60 ft' — the retired
+            // `|| '60_ft'` tail is gone; a block without a range refuses
+            // (corrupt pin below).
+            range: '60 ft',
             ...overrides,
         },
     };
@@ -448,6 +453,46 @@ describe('zealousPresenceHandler.handle', () => {
             [playerName, 'AllyNear', 60],
             [playerName, 'AllyFar', 60],
         ]);
+    });
+
+    // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
+    // retired `auto.range || '60_ft'` tail is DELETED — a missing/blank range
+    // refuses LOUD with the refusal popup + refusal row (the 2024 disk row
+    // authors '60 ft', so this face only ever fired on corrupt rows). The
+    // healthy control is the CLA-394 pin above (disk row range '60 ft' →
+    // byte-identical chooser gate). handle() gates ONLY (W10(a) zero-write
+    // picker-open leg) — the refusal costs nothing.
+    it.each([
+        { label: 'range is missing', overrides: { range: undefined } },
+        { label: 'range is blank', overrides: { range: '  ' } },
+    ])('refuses with zero writes when the $label (Class A #1115 — the fabricated 60-ft tail is DELETED)', async ({ overrides }) => {
+        mockRuntime({});
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await handle(makeAction(overrides), makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Zealous Presence',
+                description: "Zealous Presence refused: the automation block's range could not be resolved. Nothing spent.",
+                automation: makeAction(overrides).automation,
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[zealousPresenceHandler] Automation block carries no range — refusing the chooser with zero writes (never fabricate):',
+            makeAction(overrides).automation,
+        );
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            automationType: 'zealous_presence_refused',
+            reason: 'range_missing',
+        }));
+        // Zero writes + the chooser never opens: no spend, no combat read, no range gate.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(getCombatContext).not.toHaveBeenCalled();
+        expect(isWithinRange).not.toHaveBeenCalled();
+        errSpy.mockRestore();
     });
 });
 

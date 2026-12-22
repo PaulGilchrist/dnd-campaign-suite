@@ -9,7 +9,6 @@ import ChooserModalFooter from './ChooserModalFooter.jsx';
 import { CHOOSER_FOOTER_LABELS } from './chooserFooterLabels.js';
 import '../../CharSheet.css';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
-import { writeTargetEffectsBucket } from '../../../../services/combat/conditions/targetEffectsBucket.js'
 
 const RIDER_EFFECT_LABELS = [
     [opt => opt.effect === 'disadvantage_on_next_save', () => 'Disadvantage on next save'],
@@ -86,10 +85,10 @@ function RiderResultOverlay({ title, description, onClose }) {
                 </div>
                 {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery): supplier
                     descriptions carry intentional <b>/<strong> markup around GM-authored
-                    names (versatileTricksterHandler refusal, buildStalkersFlurryResult,
-                    applyRiderOption family) — the allowlist (sanitize.js:19) keeps the
-                    tags, strips hostile ones. Never return to a raw dangerouslySetInnerHTML
-                    here (GM-authored-data face). */}
+                    names (versatileTricksterHandler refusal, applyRiderOption family) —
+                    the allowlist (sanitize.js:19) keeps the tags, strips hostile ones.
+                    Never return to a raw dangerouslySetInnerHTML here (GM-authored-data
+                    face). */}
                 <div className="sp-body" dangerouslySetInnerHTML={{ __html: sanitizeHtml(description) }}>
                 </div>
                 <div className="sp-actions">
@@ -114,7 +113,8 @@ function buildVersatileTricksterDescription(primarySave, targetName) {
 }
 
 function VersatileTricksterFlow({ targets, vtApplied, vtResult, targetName, playerStats, campaignName, characters, onClose, setVtResult, setVtApplied }) {
-    // Same read-in-render pattern as StalkersFlurryFlow's stalkersFlurryOptions.
+    // Read-in-render off the runtime store: applyRiderOption stamps the Trip
+    // scan keys at apply entry (CLA-376) — re-read each render, no local mirror.
     const primarySave = getRuntimeValue(playerStats.name, 'versatileTricksterPrimarySave', campaignName);
 
     const handleVtTargetSelected = async (selectedTargetName) => {
@@ -152,62 +152,34 @@ function VersatileTricksterFlow({ targets, vtApplied, vtResult, targetName, play
     );
 }
 
-function StalkersFlurryFlow({ targets, sfApplied, sfResult, targetName, playerStats, campaignName, onClose, setSfResult, setSfApplied }) {
-    const stalkerOptions = getRuntimeValue(playerStats.name, 'stalkersFlurryOptions', campaignName);
-    const isSuddenStrike = stalkerOptions?.includes('Sudden Strike');
-
-    const applyMassFearRetarget = (selectedTargetName) => {
-        const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-        const massFearIndex = targetEffects.findIndex(te => te.effect === 'mass_fear');
-        if (massFearIndex === -1) return;
-        const updatedEffects = [...targetEffects];
-        updatedEffects[massFearIndex] = { ...updatedEffects[massFearIndex], target: selectedTargetName };
-        writeTargetEffectsBucket(updatedEffects, campaignName);
-    };
-
+// Sudden-Strike-only picker (fixpass#1109 S33, Class E): this flow renders only
+// off a stalkersFlurrySecondaryTargets stamp, and the sole writer
+// (attackRiderHandler stampStalkersFlurryTargets) runs behind
+// resolveStalkersFlurrySecondaryTargets' `effect === 'sudden_strike'` gate —
+// the only option carrying that effect is named 'Sudden Strike'
+// (public/data/2024/classes.json), so isSuddenStrike was always true here.
+// The Mass Fear OPTION stays live through applyRiderOption → resolveMassFear
+// (the #1100 condition-immunity-gated handler lane); the modal's Mass Fear
+// epicenter retarget sub-flow was production-dead and deleted.
+function StalkersFlurryFlow({ targets, targetName, playerStats, campaignName, onClose }) {
     const handleSfTargetSelected = async (selectedTargetName) => {
         setRuntimeValue(playerStats.name, 'stalkersFlurryChosenTarget', selectedTargetName, campaignName);
-        if (isSuddenStrike) {
-            setRuntimeValue(playerStats.name, 'pendingSuddenStrikeTarget', selectedTargetName, campaignName);
-            setRuntimeValue(playerStats.name, 'pendingSuddenStrike', true, campaignName);
-            onClose();
-            return;
-        }
-        applyMassFearRetarget(selectedTargetName);
-        setSfResult(buildStalkersFlurryResult(isSuddenStrike, selectedTargetName));
-        setSfApplied(true);
+        setRuntimeValue(playerStats.name, 'pendingSuddenStrikeTarget', selectedTargetName, campaignName);
+        setRuntimeValue(playerStats.name, 'pendingSuddenStrike', true, campaignName);
+        onClose();
     };
-
-    if (sfApplied && sfResult) {
-        return <RiderResultOverlay title="Stalker's Flurry" description={sfResult.payload.description} onClose={onClose} />;
-    }
     return (
         <SecondaryTargetModal
             title="Stalker's Flurry"
             targets={targets}
-            description={isSuddenStrike
-                ? `Sudden Strike: Choose a target within 5 ft of <b>${targetName}</b> for your bonus action attack:`
-                : `Mass Fear: Choose a target for the fear effect. The target and creatures within 10 ft will make a Wisdom save or be Frightened.`}
+            description={`Sudden Strike: Choose a target within 5 ft of <b>${targetName}</b> for your bonus action attack:`}
             onTargetSelected={handleSfTargetSelected}
             onSkip={onClose}
-            confirmLabel={isSuddenStrike ? CHOOSER_FOOTER_LABELS.attackTarget : CHOOSER_FOOTER_LABELS.applyFear}
+            confirmLabel={CHOOSER_FOOTER_LABELS.attackTarget}
             confirmIcon="fa-bolt"
             showSize={true}
         />
     );
-}
-
-function buildStalkersFlurryResult(isSuddenStrike, selectedTargetName) {
-    return {
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: "Stalker's Flurry",
-            description: isSuddenStrike
-                ? `Sudden Strike target set to <b>${selectedTargetName}</b>. You may now make a bonus action attack against this creature.`
-                : `Mass Fear epicenter set to <b>${selectedTargetName}</b>. ${selectedTargetName} and creatures within 10 ft must make a Wisdom save or be Frightened.`,
-        },
-    };
 }
 
 function AttackRiderModal({ action, playerStats, campaignName, targetName, characters, onClose }) {
@@ -220,8 +192,6 @@ function AttackRiderModal({ action, playerStats, campaignName, targetName, chara
     const [vtApplied, setVtApplied] = useState(false);
     const [vtResult, setVtResult] = useState(null);
     const [stalkersFlurryTargets, setStalkersFlurryTargets] = useState(null);
-    const [sfApplied, setSfApplied] = useState(false);
-    const [sfResult, setSfResult] = useState(null);
     // DG 2026-11-06: pressing Apply Effects dispatches applyRiderOption,
     // which PAYS the Cunning Strike cost (ability_use row + Sneak dice
     // deducted) before awaiting save prompts — those stack behind this
@@ -316,7 +286,7 @@ function AttackRiderModal({ action, playerStats, campaignName, targetName, chara
 
     // Stalker's Flurry secondary target selection
     if (stalkersFlurryTargets && stalkersFlurryTargets.length > 0) {
-        return <StalkersFlurryFlow targets={stalkersFlurryTargets} sfApplied={sfApplied} sfResult={sfResult} targetName={targetName} playerStats={playerStats} campaignName={campaignName} onClose={onClose} setSfResult={setSfResult} setSfApplied={setSfApplied} />;
+        return <StalkersFlurryFlow targets={stalkersFlurryTargets} targetName={targetName} playerStats={playerStats} campaignName={campaignName} onClose={onClose} />;
     }
 
     if (applied) {

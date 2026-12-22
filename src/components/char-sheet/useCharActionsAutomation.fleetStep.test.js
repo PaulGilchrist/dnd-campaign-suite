@@ -96,6 +96,17 @@ const secondWindRow = {
     name: 'Second Wind',
     automation: { type: 'temp_buff', effect: 'second_wind', casting_time: '1 action' },
 };
+// B2 (fixpass#1133) — CLA-405 falsifier: the EA row's POST-REROUTE disk shape
+// (2024/classes.json Warrior of the Elements lv3 — no action/casting_time
+// economy; the book grants a START-OF-YOUR-TURN activation, PHB 2024
+// pp.106-107). Fleet Step arms ONLY on Bonus Actions ("When you take a Bonus
+// Action other than Step of the Wind, you can also use Step of the Wind
+// immediately after that Bonus Action." — 2024 PHB Open Hand lv11), so the
+// EA row must NEVER arm a grant.
+const elementalAttunementRow = {
+    name: 'Elemental Attunement',
+    automation: { type: 'elemental_attunement', cost: { resource: 'focus_points', amount: 1 }, saveType: 'STR', saveDc: 'ability', saveAbility: 'WIS', duration: '10_minutes' },
+};
 
 // Fresh fixture per mount; key-based store stub. focusPoints is never read on these
 // rows (patient_defense/step_of_the_wind types skip the pre-spend, CLA-247/CLA-333).
@@ -156,6 +167,22 @@ describe('CLA-405 Fleet Step grant — feature-row automation lane', () => {
 
         // Positive leg: the 1-action row fully resolved past the dispatch seam,
         // so it genuinely reached the bonus-action guard and was skipped there.
+        expect(hooks.executeHandler).toHaveBeenCalledTimes(1);
+        expect(hooks.setPopupHtml).toHaveBeenCalledWith(EXECUTE_RESULT.payload);
+        expect(grantFleetStep).not.toHaveBeenCalled();
+        expect(runtimeSet).not.toHaveBeenCalled();
+    });
+
+    // B2 (fixpass#1133) — the CLA-405 book-wrong arming is DEAD: the pre-reroute
+    // EA row carried action:'bonus_action' + casting_time:'1 bonus action' and
+    // armed Fleet Step on every EA use; the re-route deleted both economy fields
+    // (start-of-turn activation), so the field-driven gate below can never match.
+    it('does NOT arm for the post-reroute Elemental Attunement row (CLA-405 — EA is a start-of-turn activation, NOT a Bonus Action)', async () => {
+        const { hooks } = createHarness();
+        await useCharActionsAutomation(hooks).handleAutomationAction(elementalAttunementRow);
+
+        // Positive leg: the row fully resolved past the dispatch seam, so it
+        // genuinely reached the bonus-action guard and was skipped there.
         expect(hooks.executeHandler).toHaveBeenCalledTimes(1);
         expect(hooks.setPopupHtml).toHaveBeenCalledWith(EXECUTE_RESULT.payload);
         expect(grantFleetStep).not.toHaveBeenCalled();

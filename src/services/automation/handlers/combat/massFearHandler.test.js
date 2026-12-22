@@ -1,6 +1,7 @@
 // @maintained-by-ai 2026-10-16
 // Lane: target selection (targetNames inclusion/exclusion, caster exclusion,
-// no-creature / caster-only popups) and range parsing + default range 10 for
+// no-creature / caster-only popups) and range parsing + corrupt-range refusal
+// (Class A #1115 — the fabricated '10_ft' tail is DELETED) for
 // resolveMassFear — the module's only export (the former handle() registry
 // wrapper was deleted as dead: zero production importers; mass_fear routes via
 // attackRiderHandler → resolveMassFear, pinned in attackRiderHandler.test.js;
@@ -87,7 +88,10 @@ describe('massFearHandler.resolveMassFear - no creatures', () => {
           campaignName,
           casterName: 'TestCaster',
           primaryTargetName: 'Goblin',
-          option: { saveDc: 13 },
+          // Class A #1115 (S43) fixture migration (disk shape): the 2024 Mass
+          // Fear option authors range '10_ft' — the retired `|| '10_ft'` tail
+          // is gone.
+          option: { saveDc: 13, range: '10_ft' },
           playerStats: makePlayerStats(),
       });
 
@@ -103,7 +107,7 @@ describe('massFearHandler.resolveMassFear - no creatures', () => {
           campaignName,
           casterName: 'TestCaster',
           primaryTargetName: 'Goblin',
-          option: { saveDc: 13 },
+          option: { saveDc: 13, range: '10_ft' },
           playerStats: makePlayerStats(),
       });
 
@@ -118,7 +122,7 @@ describe('massFearHandler.resolveMassFear - no creatures', () => {
           campaignName,
           casterName: 'TestCaster',
           primaryTargetName: 'Goblin',
-          option: { saveDc: 13, name: "Tasha's Hideous Laughter" },
+          option: { saveDc: 13, name: "Tasha's Hideous Laughter", range: '10_ft' },
           playerStats: makePlayerStats(),
       });
 
@@ -268,7 +272,9 @@ describe('massFearHandler.resolveMassFear - target selection', () => {
           campaignName,
           casterName: 'TestCaster',
           primaryTargetName: null,
-          option: { saveDc: 13, saveType: 'WIS' },
+          // Class A #1115 (S43) fixture migration (disk shape): the 2024 Mass
+          // Fear option authors range '10_ft'.
+          option: { saveDc: 13, saveType: 'WIS', range: '10_ft' },
           playerStats: makePlayerStats(),
       });
 
@@ -298,17 +304,21 @@ describe('massFearHandler.resolveMassFear - target selection', () => {
     expect(mockFn).toHaveBeenCalledWith('Goblin', 'Orc', 30);
   });
 
-  it('defaults range to 10 when not specified', async () => {
+  // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
+  // retired `option.range || '10_ft'` tail is DELETED — a missing range
+  // refuses LOUD with the refusal popup + refusal row (the 2024 Mass Fear
+  // option authors '10_ft', so this face only ever fired on corrupt rows).
+  // The healthy control is the '30_ft' parse pin above (disk-authored range).
+  it('refuses with zero writes when option.range is missing (Class A #1115 — the fabricated 10-ft radius is DELETED)', async () => {
     const cs = makeCombatSummary([
       { name: 'TestCaster', type: 'player' },
       { name: 'Goblin', type: 'monster' },
       { name: 'Orc', type: 'monster' },
     ]);
     damageUtils.getCombatContext.mockResolvedValue(cs);
-    const mockFn = vi.fn().mockResolvedValue(true);
-    rangeCheck.isWithinRange.mockImplementation(mockFn);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await resolveMassFear({
+    const result = await resolveMassFear({
           campaignName,
           casterName: 'TestCaster',
           primaryTargetName: 'Goblin',
@@ -316,6 +326,24 @@ describe('massFearHandler.resolveMassFear - target selection', () => {
           playerStats: makePlayerStats(),
       });
 
-    expect(mockFn).toHaveBeenCalledWith('Goblin', 'Orc', 10);
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Mass Fear',
+        description: "Mass Fear refused: the option's range could not be resolved. Nothing spent.",
+      },
+    });
+    expect(errSpy).toHaveBeenCalledWith(
+      '[massFearHandler] Option carries no range — refusing with zero writes (never fabricate):',
+      { saveDc: 13, saveType: 'WIS' },
+    );
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      automationType: 'mass_fear_refused',
+      reason: 'range_missing',
+    }));
+    // Zero writes: the range gate never runs.
+    expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+    errSpy.mockRestore();
   });
 });

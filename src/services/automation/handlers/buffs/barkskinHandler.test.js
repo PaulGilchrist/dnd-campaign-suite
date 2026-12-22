@@ -105,27 +105,52 @@ describe('barkskinHandler.handle', () => {
         expect(result.payload.attackerPos).toBeNull();
     });
 
-    it('resolves range from the spell (Touch default — the book range) and rides the authored duration through; a MISSING duration is LOUD null (no fabricated "Up to 1 hour")', async () => {
-        // Missing spell: range defaults to the book's 'Touch' (⇒ 8 ft via the
-        // real rangeToFeet — a rules-known constant). Duration has NO default:
-        // the B5-13 no-fallback law — the fabricated 'Up to 1 hour' is
-        // edition-wrong for the 2024 row ('1 hour'), so a missing byte is
+    it('rides the authored range/duration through; a MISSING range REFUSES (Class A #1110 — the retired Touch default is DELETED) and a MISSING duration is LOUD null (no fabricated "Up to 1 hour")', async () => {
+        // Class A #1110 (S35 — the #1092 range-guard fleet twin): the bare/corrupt
+        // face (no range) REFUSES — the retired `|| 'Touch'` tail fabricated the
+        // book range onto the picker; the row is the sole author (owner lineage
+        // #1092 S16: a book-true default is still a fabrication). Duration has
+        // NO default: the B5-13 no-fallback law — the fabricated 'Up to 1 hour'
+        // is edition-wrong for the 2024 row ('1 hour'), so a missing byte is
         // LOUD and rides as null (honest absence in the payload; the popup
         // lane is metadata-only for this field — the picker reads
         // creatureTargets).
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        // Corrupt face: no range → refusal popup + loud console.error + refusal
+        // row, ZERO writes (the picker never opens).
         const bare = await handle({ name: 'Barkskin', automation: { type: 'barkskin' } }, makePlayerStats(), campaignName, null);
-        expect(bare.payload.range).toBe('Touch');
-        expect(bare.payload.duration).toBeNull();
-        expect(bare.payload.rangeFt).toBe(8);
-        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[barkskin]'));
-        errSpy.mockRestore();
+        expect(bare).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Barkskin',
+                description: "Barkskin refused: the spell row's range could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[barkskinHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
+            undefined,
+        );
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            automationType: 'barkskin_refused',
+            reason: 'range_missing',
+        }));
+
+        // Healthy control: range authored but duration missing → duration rides
+        // as LOUD null (the MA-1215 leg), range rides verbatim. (Literal action
+        // — makeAction's spell spread would keep the default duration.)
+        const noDuration = await handle({ name: 'Barkskin', spell: { range: 'Touch' }, automation: { type: 'barkskin' } }, makePlayerStats(), campaignName, null);
+        expect(noDuration.payload.range).toBe('Touch');
+        expect(noDuration.payload.duration).toBeNull();
+        expect(noDuration.payload.rangeFt).toBe(8);
 
         // Explicit spell: the authored range/duration ride through, '60 feet' ⇒ 60 ft.
         const explicit = await handle(makeAction({ spell: { range: '60 feet', duration: '8 hours' } }), makePlayerStats(), campaignName, null);
         expect(explicit.payload.range).toBe('60 feet');
         expect(explicit.payload.duration).toBe('8 hours');
         expect(explicit.payload.rangeFt).toBe(60);
+        errSpy.mockRestore();
     });
 
     it('resolves attackerPos when mapName is provided, null when unresolved', async () => {

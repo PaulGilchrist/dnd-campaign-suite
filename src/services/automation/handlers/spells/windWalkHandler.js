@@ -44,17 +44,19 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 const WIND_WALK_BUFF_NAME = 'Wind Walk';
 const WIND_WALK_EFFECT = 'wind_walk';
 // Rules-known defaults ONLY (AGENTS.md Code Simplicity 'No fallbacks'): the
-// prose on BOTH rows authors "up to ten", '30 feet' and 300 fly speed. A disk
+// prose on BOTH rows authors "up to ten" and 300 fly speed. A disk
 // hole logs LOUD and falls to the prose value, never a guess. Class A #1078
 // carved the DURATION out of this family: the retired
 // `spell.duration || WIND_WALK_DURATION` ('8 hours') tail was a SILENT
 // fabrication (it never even logged) laundering a made-up duration into the
 // picker popup, the {4800,'rest'} backstop clock, the buff row and the WW2
 // machine anchor — duration is now validate-first (resolveWindWalkDuration
-// below), never a prose fallback.
+// below), never a prose fallback. Class A #1115 (S43) carved the RANGE out
+// too: the retired `spell.range || WIND_WALK_RANGE` ('30 feet') tail was the
+// same SILENT fabrication on the picker payload — range is now validate-first
+// (resolveWindWalkRange below), never a prose fallback.
 const WIND_WALK_MAX_TARGETS = 10;
 const WIND_WALK_FLY_SPEED = 300;
-const WIND_WALK_RANGE = '30 feet';
 // WW2 W1: BOTH rows' prose authors the resistance in the SAME expressible
 // grammar — 2024 verbatim ("Resistance to Bludgeoning, Piercing, and
 // Slashing damage"), 5e "resistance to damage from nonmagical weapons"
@@ -131,6 +133,42 @@ function refuseMissingWindWalkDuration(action, playerStats, campaignName) {
     };
 }
 
+// Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2, spell-row
+// shape): the validated range face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The disk Wind Walk rows (BOTH rulesets)
+// author top-level range '30 feet', so a row without one is corrupt: the
+// retired `spell.range || WIND_WALK_RANGE` tail silently fabricated the range
+// onto the picker popup. Owner adjudication lineage (#1092 S16,
+// 2026-12-22): the row is the sole author — the handler must never author ANY
+// range (a book-true default is still a fabrication; the corrupt-only face
+// refuses). (applyWindWalk does NOT consume range — the range face lives on
+// handle()/the picker only.)
+function resolveWindWalkRange(spell) {
+    const range = spell?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
+function refuseMissingWindWalkRange(action, playerStats, campaignName) {
+    console.error('[windWalkHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: WIND_WALK_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the spell row's range could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${WIND_WALK_BUFF_NAME} refused: the spell row's range could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 // Picker-popup shape on the cast-service lane (greaterInvisibilityHandler /
 // trueSeeingHandler twins). The LIVE target chooser is the gated confirm lane
 // (spellGates gateWindWalk → CreatureSelectionModal, maxTargets from the disk
@@ -145,13 +183,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const duration = resolveWindWalkDuration(spell);
     if (!duration) return refuseMissingWindWalkDuration(action, playerStats, campaignName);
 
+    // Class A #1115 (S43): validate-first — a corrupt/missing range refuses
+    // here (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup as a fabricated '30 feet'.
+    const range = resolveWindWalkRange(spell);
+    if (!range) return refuseMissingWindWalkRange(action, playerStats, campaignName);
+
     let maxTargets = auto.maxTargets;
     if (!Number.isFinite(maxTargets)) {
         console.error(`[wind-walk] disk hole: automation carries no numeric maxTargets — prose value ${WIND_WALK_MAX_TARGETS} applied`);
         maxTargets = WIND_WALK_MAX_TARGETS;
     }
 
-    const range = spell.range || WIND_WALK_RANGE;
     const rangeFt = rangeToFeet(range);
     const positions = _mapName ? await resolveMapPositions(campaignName, _mapName, playerStats.name) : null;
     const attackerPos = positions?.attackerPos || null;

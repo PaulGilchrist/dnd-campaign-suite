@@ -23,6 +23,7 @@ import {
 } from './combatSuperiorityUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 function resolveManeuverTargetName(targetInfo) {
     const target = (targetInfo || {}).target;
@@ -396,7 +397,31 @@ async function applyDamageBonusRider({ maneuver, targetName, dieValue, playerSta
     if (!lastAttack?.hit) return '';
     const cs = await getCombatContext(campaignName);
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
-    const dmgType = lastAttack.damageType || maneuver.damageType || 'force';
+    // No-fallback law (charter Class A — the #1098/#1106/#1112 attack-lane
+    // family, MN-012): the retired `|| 'force'` tail was a SILENT fabrication
+    // on a game-value path — the applyDamageToTarget type array AND the
+    // 'takes N force damage' claim (popup + log row alike) were invented from
+    // nothing. RAW: the maneuver's die rides the ATTACK's damage roll ("Add
+    // the Superiority Die to the attack's damage roll" — 2024/maneuvers.json
+    // Menacing Attack), so lastAttack.damageType is the authored source
+    // (census 2026-12-22: the attack pipeline stamps damageType beside the
+    // roll); the maneuver-row leg stays an authored-field read (maneuvers.json
+    // census: zero damageType rows — never a fabrication). Validate-first,
+    // first non-empty string wins (the #1106 runSweepingAttack chain shape).
+    // A typeless HIT row is corrupt-only → refuse LOUDLY BEFORE the damage
+    // application: no fabricated type, zero writes, zero claims — the
+    // maneuver's other clauses (save, condition) are unaffected. Console-only,
+    // NO W13=A refusal row: this lane spends the die at handle time
+    // ('frightened' ∉ PICKER_EFFECTS), so the refusal row's hardcoded
+    // "Nothing spent." would be a FALSE claim, and refusalLog.js routes
+    // fabricate-ban guards console-only — the runDamageReduction NaN guard is
+    // this lane's precedent (mid-maneuver description fragment: loud error +
+    // skip + zero writes).
+    const dmgType = [lastAttack.damageType, maneuver.damageType].find((t) => typeof t === 'string' && t.trim() !== '');
+    if (!dmgType) {
+        console.error(`[MN-012] Refusing damage-bonus rider "${maneuver.name}" — neither lastAttack nor the maneuver row carries a damageType (never fabricate):`, targetName);
+        return '';
+    }
     const applyResult = await applyDamageToTarget(cs, targetName, dieValue, [dmgType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
     // fixpass#669 (INTERCEPT-BLIND face class — the #667 template): the old
     // `applyResult && applyResult.finalDamage > 0` read the DECOY `finalDamage: 0`
@@ -667,7 +692,33 @@ async function runRiposte({ maneuver, auto, description, targetName, dieValue, s
 async function runSweepingAttack({ maneuver, auto, dieDescription, dieValue, expendedDie, targetName, playerStats, campaignName }) {
     const cs = await getCombatContext(campaignName);
     const lastAttack = (await getRuntimeValue('campaign', 'lastAttack', campaignName)) || {};
-    const damageType = lastAttack.damageType || maneuver.damageType || (console.error('[MN-018] Sweeping Attack: no original attack damageType in lastAttack'), 'Slashing');
+    // No-fallback law (charter Class A — the #1045/#1098 attack-lane family,
+    // MN-018): RAW (2024/maneuvers.json Sweeping Attack) sources the type from
+    // the ORIGINAL attack ("The damage type is the same as the original
+    // attack") — lastAttack.damageType is the authored source (census
+    // 2026-12-22: the attack pipeline stamps damageType beside the roll;
+    // every equipment.json weapon declares damage_type). The maneuver row
+    // itself authors no damageType (maneuvers.json census: zero) — the second
+    // leg stays an authored-field read, never a fabrication. The retired tail
+    // `(console.error(...), 'Slashing')` was LOUD-BUT-FABRICATING: it logged
+    // the defect and then still fabricated a type into the stash + chooser
+    // payload + confirm-leg damage. Validate-first: an unresolvable pair is
+    // corrupt-only — refuse LOUDLY with the press-facing idiom (console.error
+    // + refusal row + popup), ZERO fabricated writes (no stash, no chooser,
+    // no damage; the die is unspent — 'secondary_damage' ∈ PICKER_EFFECTS).
+    const damageType = [lastAttack.damageType, maneuver.damageType].find((t) => typeof t === 'string' && t.trim() !== '');
+    if (!damageType) {
+        console.error('[MN-018] Refusing Sweeping Attack — neither lastAttack nor the maneuver row carries a damageType (never fabricate):', targetName);
+        logFeatureRefusal(campaignName, { featureName: maneuver.name, characterName: playerStats.name, reason: 'damage_type_missing', why: "the original attack's damage type could not be resolved" });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: maneuver.name,
+                description: `${maneuver.name}: the original attack's damage type could not be resolved — no secondary damage. Nothing spent.`,
+            },
+        };
+    }
     const attackBonus = lastAttack.bonus || 0;
     const originalTotal = lastAttack.total ?? attackBonus;
     const originalD20Roll = lastAttack.d20Roll ?? (originalTotal - attackBonus);

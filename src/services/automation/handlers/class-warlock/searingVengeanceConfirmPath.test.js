@@ -377,11 +377,11 @@ describe('confirmSearingVengeance - confirm path', () => {
       // Blinded clause names each target's outcome — the immunity-gated target
       // is never claimed Blinded, and the gated-in target is named.
       expect(result.payload.description).toBe(
-        'TestWarlock unleashes Searing Vengeance! Ally regains 25 HP. 2 creatures take 10 radiant damage (5, 5); Blinded until end of the current turn: Orc. Immune to Blinded: Goblin.'
+        'TestWarlock unleashes Searing Vengeance! Ally regains 25 HP. 2 creatures take 10 Radiant damage (5, 5); Blinded until end of the current turn: Orc. Immune to Blinded: Goblin.'
       );
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'ability_use',
-        description: 'Searing Vengeance used on Ally — healed for 25 HP. 2 creatures take 10 radiant damage; Blinded until end of the current turn: Orc. Immune to Blinded: Goblin.',
+        description: 'Searing Vengeance used on Ally — healed for 25 HP. 2 creatures take 10 Radiant damage; Blinded until end of the current turn: Orc. Immune to Blinded: Goblin.',
       }));
     });
 
@@ -395,11 +395,11 @@ describe('confirmSearingVengeance - confirm path', () => {
       const result = await runConfirm({ payload: { selectedTargets: ['Goblin', 'Orc'] } });
 
       expect(result.payload.description).toBe(
-        'TestWarlock unleashes Searing Vengeance! Ally regains 25 HP. 2 creatures take 10 radiant damage (5, 5); immune to Blinded: Goblin, Orc.'
+        'TestWarlock unleashes Searing Vengeance! Ally regains 25 HP. 2 creatures take 10 Radiant damage (5, 5); immune to Blinded: Goblin, Orc.'
       );
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'ability_use',
-        description: 'Searing Vengeance used on Ally — healed for 25 HP. 2 creatures take 10 radiant damage; immune to Blinded: Goblin, Orc.',
+        description: 'Searing Vengeance used on Ally — healed for 25 HP. 2 creatures take 10 Radiant damage; immune to Blinded: Goblin, Orc.',
       }));
       // the damage still resolves for BOTH targets; zero condition faces for both
       expect(applyDamage.applyDamageToTarget).toHaveBeenCalledTimes(2);
@@ -437,20 +437,96 @@ describe('confirmSearingVengeance - confirm path', () => {
       const result = await runConfirm();
 
       expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('0 radiant damage');
+      expect(result.payload.description).toContain('0 Radiant damage');
       // rolls: [] omits the parenthesised display entirely (handler :257)
       expect(result.payload.description).not.toContain('(');
     });
 
-    it('uses default damageType when automation.damageType is not set', async () => {
-      await runConfirm({ automation: { damageExpression: '2d8 + CHA modifier', usesMax: 1 } });
+    // No-fallback law (charter Class A — the #1074 spell-face sibling, the
+    // confirm-lane face; fixpass#1095): the retired
+    // `automation.damageType || 'Radiant'` tail fabricated the burst's damage
+    // type for a corrupt/missing automation row (the disk row — 2024/
+    // classes.json, the ONLY ruleset that authors this feature — sources
+    // damageType "Radiant", so the tail only ever fired on a corrupt row),
+    // laundering it into the engine application, the roll row, and every copy
+    // word. Validate-first refusal, ZERO writes — the guardianOfFaith
+    // data-hole sibling shape (press-facing: console.error + refusal row +
+    // popup). The old "uses default damageType" pin blessed the fabrication
+    // and is flipped into this guard census.
+    it.each([
+      { label: 'missing', automation: { damageExpression: '2d8 + CHA modifier', usesMax: 1 } },
+      { label: 'null', automation: { damageExpression: '2d8 + CHA modifier', damageType: null, usesMax: 1 } },
+      { label: 'an empty string', automation: { damageExpression: '2d8 + CHA modifier', damageType: '', usesMax: 1 } },
+      { label: 'a non-string', automation: { damageExpression: '2d8 + CHA modifier', damageType: 42, usesMax: 1 } },
+    ])('refuses loudly with zero writes when automation.damageType is $label (never fabricated Radiant)', async ({ automation }) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await runConfirm({ automation });
 
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'roll',
-          damageType: 'Radiant',
-        })
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Searing Vengeance',
+            description: "Searing Vengeance refused: the automation row's damage type could not be resolved. Nothing spent.",
+            automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[searingVengeance] Refusing confirm — automation row carries no damageType (never fabricate):',
+          automation,
+        );
+        // W13=A refusal row (the guardianOfFaith data-hole sibling idiom) —
+        // exactly one call, the refusal row itself.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'searing_vengeance_refused',
+          reason: 'damage_type_missing',
+          description: "Searing Vengeance refused: the automation row's damage type could not be resolved Nothing spent.",
+        }));
+        // ZERO writes: no use spend, no heal, no damage, no expiration — and
+        // the guard sits before the combat read (fail fast).
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // Copy honesty (Class D — the #1090 interpolation shape): the burst's
+    // damage type is ROW-SOURCED — the engine application, the roll row's
+    // byte AND copy word, and both summary rows all state the automation
+    // row's damageType, never an author-remembered "Radiant". A divergent
+    // fixture row proves the copy follows the data (the disk row happens to
+    // author 'Radiant'; a 'Fire' row must render 'Fire' everywhere).
+    it('states the row-sourced damageType in the engine types, the roll row, and the summary copy', async () => {
+      const result = await runConfirm({ automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Fire', usesMax: 1 } });
+
+      // the engine applies the row's type …
+      expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
+        expect.anything(), 'Goblin', 10, ['Fire'],
+        { campaignName, characters: [], ignoreResistance: false, attackerName: 'TestWarlock' }
+      );
+      // … the roll row carries the row's byte and word …
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'roll',
+        targetName: 'Goblin',
+        damageType: 'Fire',
+        description: 'Searing Vengeance dealt 10 Fire damage to Goblin.',
+      }));
+      // … the ability_use summary and the popup state it too.
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        description: 'Searing Vengeance used on Ally — healed for 25 HP. 1 creatures take 10 Fire damage and are Blinded until end of the current turn.',
+      }));
+      expect(result.payload.description).toBe(
+        'TestWarlock unleashes Searing Vengeance! Ally regains 25 HP. 1 creatures take 10 Fire damage (5, 5) and are Blinded until end of the current turn.'
       );
     });
 
@@ -466,6 +542,324 @@ describe('confirmSearingVengeance - confirm path', () => {
       });
 
       expect(diceRoller.rollExpression).toHaveBeenCalledWith(expectedExpression);
+    });
+  });
+
+  // ── Row data holes: the residual tail family (fixpass#1107, charter Class A) ───
+  // The retired `automation.damageExpression || '2d8 + CHA modifier'` tail,
+  // the `diceBase ... || '2d8'` strip tail, and the `automation.usesMax || 1`
+  // cap tail each fabricated a game value for a corrupt/missing row (the disk
+  // row — 2024/classes.json, the ONLY row that authors this feature — sources
+  // all three: "2d8 + CHA modifier" decomposing to dice base "2d8", usesMax
+  // 1). ONE validate-first guard (resolveConfirmRowFaces — the §45 hoist
+  // precedent) for the family: loud console.error + refusal row + popup, ZERO
+  // writes, BEFORE the combat read and the use spend — the landed damageType
+  // data-hole sibling idiom. No pre-existing pin blessed any of the three
+  // tails (every quad row authors all three faces), so nothing is flipped —
+  // this census is new.
+  describe('confirm row data holes (residual tail family)', () => {
+    it.each([
+      { label: 'missing', automation: { damageType: 'Radiant', usesMax: 1 } },
+      { label: 'null', automation: { damageExpression: null, damageType: 'Radiant', usesMax: 1 } },
+      { label: 'an empty string', automation: { damageExpression: '', damageType: 'Radiant', usesMax: 1 } },
+      { label: 'a whitespace-only string', automation: { damageExpression: '   ', damageType: 'Radiant', usesMax: 1 } },
+      { label: 'a non-string', automation: { damageExpression: 42, damageType: 'Radiant', usesMax: 1 } },
+    ])('refuses loudly with zero writes when automation.damageExpression is $label (never fabricated "2d8 + CHA modifier")', async ({ automation }) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await runConfirm({ automation });
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Searing Vengeance',
+            description: "Searing Vengeance refused: the automation row's damage expression could not be resolved. Nothing spent.",
+            automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[searingVengeance] Refusing confirm — automation row data hole (damage_expression_missing, never fabricate):',
+          automation,
+        );
+        // W13=A refusal row — exactly one call, the refusal row itself.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'searing_vengeance_refused',
+          reason: 'damage_expression_missing',
+          description: "Searing Vengeance refused: the automation row's damage expression could not be resolved Nothing spent.",
+        }));
+        // ZERO writes + fail fast: the guard sits before the combat read and spend.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it.each([
+      { label: 'is only the CHA modifier', damageExpression: 'CHA modifier' },
+      { label: 'is a leading-plus CHA modifier', damageExpression: ' + CHA modifier' },
+    ])('refuses loudly with zero writes when the damage expression $label (never fabricated "2d8")', async ({ damageExpression }) => {
+      const automation = { damageExpression, damageType: 'Radiant', usesMax: 1 };
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await runConfirm({ automation });
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Searing Vengeance',
+            description: "Searing Vengeance refused: the automation row's damage expression carries no dice base. Nothing spent.",
+            automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[searingVengeance] Refusing confirm — automation row data hole (dice_base_unresolvable, never fabricate):',
+          automation,
+        );
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'searing_vengeance_refused',
+          reason: 'dice_base_unresolvable',
+          description: "Searing Vengeance refused: the automation row's damage expression carries no dice base Nothing spent.",
+        }));
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it.each([
+      { label: 'missing', automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant' } },
+      { label: 'zero (the retired tail GRANTED a use from a zero cap)', automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant', usesMax: 0 } },
+      { label: 'a non-numeric string (the retired tail rode it into the spend as NaN)', automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant', usesMax: 'abc' } },
+      { label: 'a literal NaN', automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant', usesMax: NaN } },
+    ])('refuses loudly with zero writes when automation.usesMax is $label (never fabricated a single use)', async ({ automation }) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await runConfirm({ automation });
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Searing Vengeance',
+            description: "Searing Vengeance refused: the automation row's uses cap could not be resolved. Nothing spent.",
+            automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[searingVengeance] Refusing confirm — automation row data hole (uses_cap_invalid, never fabricate):',
+          automation,
+        );
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'searing_vengeance_refused',
+          reason: 'uses_cap_invalid',
+          description: "Searing Vengeance refused: the automation row's uses cap could not be resolved Nothing spent.",
+        }));
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // Healthy byte-identity controls (the disk row's authored values flow
+    // through unchanged):
+    it('spends the row-authored uses cap when the bucket is absent — the first-use face (disk-row control)', async () => {
+      // The bucket has never been written (null — the pre-first-spend truth):
+      // the row's authored usesMax (1, "Once per Long Rest") is the only honest
+      // source. Byte-identical to the historical healthy path (`1 || 1` → 1 →
+      // spend 0); the retired tail only ever fabricated on a CORRUPT cap.
+      mockRuntimeValues({ searingVengeanceUses: null, activeConditions: [] });
+
+      await runConfirm();
+
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('TestWarlock', 'searingVengeanceUses', 0, campaignName);
+    });
+
+    it('the roll row formula byte carries the row-authored damage expression unchanged (disk-row control)', async () => {
+      await runConfirm({
+        playerStats: { ...DEFAULT_PLAYER_STATS, abilities: [{ name: 'Charisma', bonus: 5 }] },
+      });
+
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'roll',
+        targetName: 'Goblin',
+        formula: '2d8 + CHA modifier',
+      }));
+      // the dice base decomposes out of the row's expression, never the retired
+      // `|| '2d8'` fabrication: the roll rides the row's "2d8" + the CHA bonus.
+      expect(diceRoller.rollExpression).toHaveBeenCalledWith('2d8+5');
+    });
+  });
+
+  // ── fixpass#1111 faces [e]+[f]: the unrollable-dice + exhaustion censuses ───
+  // Face [e]: the retired `damageResult?.total || 0` tail fabricated a
+  // 0-damage roll + "dealt 0 Radiant damage" claims whenever rollExpression
+  // returned NULL for an unrollable expression ("banana+5" passed the retired
+  // non-empty dice-base check). TWO compose: (1) the engine's OWN
+  // canRollExpression predicate in resolveConfirmRowFaces refuses junk at
+  // confirm with a clear reason (the diceRoller mock is an importOriginal
+  // spread — canRollExpression is REAL in this lane); (2) the roll rides
+  // BEFORE the spend (resolveBurstSpendReadiness) and a residual null roll
+  // refuses with NOTHING SPENT. Face [f]: the confirm lane's MISSING `<= 0`
+  // spend gate — a stored bucket of 0 (genuine exhaustion landing between
+  // modal-open and confirm: the shared runtime store is multi-writer) spent
+  // to -1; the handle-lane exhaustion gate's twin.
+  describe('confirm unrollable dice + exhaustion gates (fixpass#1111)', () => {
+    it.each([
+      { label: 'junk dice', damageExpression: 'banana+5 + CHA modifier' },
+      { label: 'a bare word', damageExpression: 'banana' },
+    ])('refuses loudly with zero writes when the dice base is $label (never fabricated a 0-damage roll)', async ({ damageExpression }) => {
+      const automation = { damageExpression, damageType: 'Radiant', usesMax: 1 };
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await runConfirm({ automation });
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Searing Vengeance',
+            description: "Searing Vengeance refused: the automation row's damage expression carries no rollable dice. Nothing spent.",
+            automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[searingVengeance] Refusing confirm — automation row data hole (dice_base_unrollable, never fabricate):',
+          automation,
+        );
+        // W13=A refusal row — exactly one call, the refusal row itself.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'searing_vengeance_refused',
+          reason: 'dice_base_unrollable',
+          description: "Searing Vengeance refused: the automation row's damage expression carries no rollable dice Nothing spent.",
+        }));
+        // ZERO writes + fail fast: the guard sits before the combat read, the
+        // spend, and the roll itself.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // The residual null-roll face: a dice base that canRoll-PASSES — 'junk
+    // plus 2' rides the engine's plus-chain constant leg — whose
+    // CHA-composed expression still rolls NULL refuses with NOTHING SPENT
+    // (the retired `|| 0` tail fabricated the 0-damage roll + claim here).
+    // The roll rides before the spend, so the refusal is honest: zero writes.
+    it('refuses loudly with zero writes when the roll returns null for a canRoll-passing dice base', async () => {
+      diceRoller.rollExpression.mockReturnValue(null);
+      const automation = { damageExpression: 'junk plus 2 + CHA modifier', damageType: 'Radiant', usesMax: 1 };
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await runConfirm({ automation });
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Searing Vengeance',
+            description: "Searing Vengeance refused: the automation row's damage expression could not be rolled. Nothing spent.",
+            automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          "[searingVengeance] Refusing confirm — the automation row's damage expression could not be rolled (never fabricate):",
+          automation,
+        );
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'searing_vengeance_refused',
+          reason: 'damage_roll_unrollable',
+          description: "Searing Vengeance refused: the automation row's damage expression could not be rolled Nothing spent.",
+        }));
+        // The roll WAS attempted (the canRoll gate let the base through) —
+        // but ZERO writes: the refusal sits before the spend, the heal, and
+        // the damage.
+        expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it.each([
+      ['a stored bucket of 0 (genuine exhaustion between modal-open and confirm)', 0],
+      ['a negative bucket', -2],
+    ])('refuses with the W13 exhaustion row and zero writes for %s (never spent to -1)', async (_label, corrupt) => {
+      mockRuntimeValues({ searingVengeanceUses: corrupt, activeConditions: [] });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await runConfirm();
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Searing Vengeance',
+            description: 'Searing Vengeance has no uses remaining. Must finish a Long Rest to regain.',
+            automation: DEFAULT_AUTOMATION,
+          },
+        });
+        // W13=A exhaustion row — the handle-lane gate's twin. NO console.error:
+        // a legitimate rules refusal is NOT a data hole (the handle gate's
+        // byte shape).
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'searing_vengeance_refused',
+          reason: 'no_uses_remaining',
+          description: 'Searing Vengeance refused: no uses remaining (must finish a Long Rest to regain). Nothing spent.',
+        }));
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+        // ZERO writes: no spend (the -1 fabrication is gone), no heal, no
+        // damage, no expiration — and nothing rolled (the resolver gates the
+        // exhaustion face BEFORE the roll).
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 
@@ -512,7 +906,7 @@ describe('confirmSearingVengeance - confirm path', () => {
 
     // full-string popup composition incl. count + rollDisplay
     expect(result.payload.description).toBe(
-      'TestWarlock unleashes Searing Vengeance! Ally regains 25 HP. 2 creatures take 10 radiant damage (5, 5) and are Blinded until end of the current turn.'
+      'TestWarlock unleashes Searing Vengeance! Ally regains 25 HP. 2 creatures take 10 Radiant damage (5, 5) and are Blinded until end of the current turn.'
     );
   });
 

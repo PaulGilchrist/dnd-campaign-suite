@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-23
-// #1241-family silent-zero sweep (fix#241 census): the six flagged rider branches of
+// #1241-family silent-zero sweep (fix#241 census): the five flagged rider branches of
 // attackRollBonuses.js now decline UNRECOGNIZED shapes LOUD with zero contribution
 // instead of vanishing at rollExpression-null. Mirrors the fix#241 frenzy lane shape
 // (pre-roll shape gate + loud decline + decline-without-crash) at each own lane; the
@@ -17,7 +17,10 @@
 //       resourceType 'spell_slot', casting_time '1 action' → OPT-IN exemption:
 //       honest zero, quiet BY DESIGN (auto-rolling would fabricate free smite per hit;
 //       loud here would be false-positive spam on every paladin attack).
-//   2024/classes.json Elemental Strike monk_weapon_or_unarmed_hit '1d6'   → silent dice apply
+//   (RETIRED fixpass#1126 S6: 2024/classes.json 'Elemental Strike'
+//       monk_weapon_or_unarmed_hit '1d6' — FABRICATED non-book level-10 row deleted
+//       + the dead '_Elemental_Attunement_option' monk lane deleted with it; the
+//       remaining monk-trigger disk rows are save_only Stunning Strike, both rulesets)
 //   2024/feats.json   Heavy Weapon Mastery melee_heavy_weapon_hit 'proficiency_bonus' → eval→finite
 //   2024/classes.json Divine Fury first_hit_while_raging '1d6 + barbarian_level / 2'
 //       feature text: "extra damage equal to 1d6 plus half your Barbarian level
@@ -137,30 +140,10 @@ describe('#1241-family silent-zero sweep — unrecognized shapes decline LOUD, z
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  // ── site 2: applyMonkWeaponHitBonuses — shape-gate + roll-null loud ───────────
-  it('monk lane flat token → console.error, zero bytes, no roll', async () => {
-    const r = await buildAutomationBonusesStep().handler(withActions([rider({ trigger: 'monk_weapon_or_unarmed_hit', damageExpression: 'elemental_bonus' })]));
-    expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-    expect(rollExpression).not.toHaveBeenCalled();
-    expect(errSpy).toHaveBeenCalledTimes(1);
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('unrecognized monk weapon-hit rider'));
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('zero contribution'));
-  });
-
-  it('monk lane roll-null (dice-shaped, roller fails) → LOUD, zero bytes (attunement never consulted)', async () => {
-    const c = withActions([rider({ trigger: 'monk_weapon_or_unarmed_hit', damageExpression: '1d6' })]);
-    rollExpression.mockReturnValueOnce(null);
-    const r = await buildAutomationBonusesStep().handler(c);
-    expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-    expect(errSpy).toHaveBeenCalledTimes(1);
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('failed to roll dice expression "1d6"'));
-  });
-
-  it('monk canonical Elemental Strike 1d6 applies silently [fire] default (disk 2024/classes.json)', async () => {
-    const r = await buildAutomationBonusesStep().handler(withActions([rider({ trigger: 'monk_weapon_or_unarmed_hit', damageExpression: '1d6' })]));
-    expect(r.data).toEqual({ formula: '1d8+3 + 1d6 [fire]', total: 15, rolls: [8, 3, 4] });
-    expect(errSpy).not.toHaveBeenCalled();
-  });
+  // ── site 2 RETIRED (fixpass#1126 S6, Class A/E): applyMonkWeaponHitBonuses
+  // deleted — its only disk passenger was the fabricated non-book level-10
+  // 'Elemental Strike' row, and its damage-type leg read the never-written
+  // '_Elemental_Attunement_option' key with a fabricated `|| 'fire'` tail.
 
   // ── site 3: applyHeavyWeaponHitBonusEntry — NaN-on-string map ─────────────────
   it('heavy dice-string from eval re-rolls honestly: + 4d6 [name] with rolls carried', async () => {

@@ -25,12 +25,13 @@ vi.mock('../../services/automation/handlers/class-other/elfishLineageHandler.js'
 }));
 vi.mock('../../services/automation/handlers/class-other/fiendishLegacyHandler.js', () => ({
   stampFiendishLegacyRuntime: vi.fn(),
+  stampFiendishLegacyAbilityRuntime: vi.fn(),
 }));
 
 import { useCharacterWizard } from './useCharacterWizard.js';
 import * as campaignService from '../../services/campaign/campaignService.js';
 import { stampElfishLineageRuntime } from '../../services/automation/handlers/class-other/elfishLineageHandler.js';
-import { stampFiendishLegacyRuntime } from '../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
+import { stampFiendishLegacyRuntime, stampFiendishLegacyAbilityRuntime } from '../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
 
 const originalConsoleError = console.error;
 
@@ -250,5 +251,79 @@ describe('useCharacterWizard', () => {
 
     expect(console.error).toHaveBeenCalledWith('Error updating character:', expect.any(Error));
     expectErrorDialog(result, 'Failed to update character: Not Found');
+  });
+
+  // ── B1 — 2024 Tiefling Fiendish-Legacy ability choice (wizard stamp lane) ──
+  // The ability-choice step (WizardStepSubrace — 2024 PHB: "choose the ability
+  // when you select the legacy") collects the book's choice into
+  // formData.fiendishLegacyAbility; BOTH completion lanes stamp it into the
+  // runtime key the sheet-chooser modal lane writes
+  // (confirmFiendishLegacy). 2024-only: the 2014 Tiefling's Infernal Legacy
+  // fixes Charisma with NO choice. These pins own the CALL wiring — the
+  // key/value + membership-validation internals are
+  // fiendishLegacyHandler.test.js (owned there, not restated here).
+  it('create lane: a 2024 Tiefling with the legacy + ability chosen stamps the ability runtime key', async () => {
+    const { result } = renderWizard('test-campaign');
+    campaignService.createCharacter.mockResolvedValue({ character: { name: 'TieflingTest' } });
+    global.fetch
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ files: ['TieflingTest.json'] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ name: 'TieflingTest' }) });
+
+    await act(async () => {
+      await result.current.handleWizardComplete({
+        name: 'TieflingTest',
+        rules: '2024',
+        race: { name: 'Tiefling', subrace: { name: 'Infernal' } },
+        fiendishLegacyAbility: 'Charisma',
+      });
+    });
+
+    expect(stampFiendishLegacyAbilityRuntime).toHaveBeenCalledWith('TieflingTest', 'Charisma', 'test-campaign');
+  });
+
+  it('edit lane: the ability stamps INDEPENDENTLY of the subrace-change gate (unchanged legacy, first-time choice)', async () => {
+    const { result } = renderWizard('test-campaign');
+
+    act(() => {
+      result.current.handleEditCharacter({ name: 'TieflingTest', rules: '2024', race: { name: 'Tiefling', subrace: { name: 'Infernal' } } });
+    });
+    await act(async () => {
+      await result.current.handleEditWizardComplete({
+        name: 'TieflingTest',
+        rules: '2024',
+        race: { name: 'Tiefling', subrace: { name: 'Infernal' } },
+        fiendishLegacyAbility: 'Wisdom',
+      });
+    });
+
+    // The legacy itself did NOT change — the CLA-139 legacy stamp stays silent…
+    expect(stampFiendishLegacyRuntime).not.toHaveBeenCalled();
+    // …but the ability choice lands (independent of the change gate).
+    expect(stampFiendishLegacyAbilityRuntime).toHaveBeenCalledWith('TieflingTest', 'Wisdom', 'test-campaign');
+  });
+
+  it.each([
+    ['5e ruleset — the 2014 Tiefling fixes Charisma (no choice exists)', { rules: '5e' }],
+    ['no ability chosen', { fiendishLegacyAbility: undefined }],
+    ['no legacy (subrace) chosen', { race: { name: 'Tiefling', subrace: { name: '' } } }],
+    ['non-Tiefling race', { race: { name: 'Elf', subrace: { name: 'Drow' } } }],
+  ])('stamps nothing: %s', async (_label, overrides) => {
+    const { result } = renderWizard('test-campaign');
+    const characterData = {
+      name: 'SomeChar',
+      rules: '2024',
+      race: { name: 'Tiefling', subrace: { name: 'Infernal' } },
+      fiendishLegacyAbility: 'Charisma',
+      ...overrides,
+    };
+
+    act(() => {
+      result.current.handleEditCharacter(characterData);
+    });
+    await act(async () => {
+      await result.current.handleEditWizardComplete(characterData);
+    });
+
+    expect(stampFiendishLegacyAbilityRuntime).not.toHaveBeenCalled();
   });
 });

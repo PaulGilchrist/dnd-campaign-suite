@@ -46,6 +46,7 @@ export function defaultBeforeEach(imports) {
     const {
         getRuntimeValue,
         rollExpression,
+        canRollExpression,
         getCurrentCombatRound,
         evaluateAutoExpression,
         findLastAttack,
@@ -54,6 +55,9 @@ export function defaultBeforeEach(imports) {
 
     vi.clearAllMocks();
     rollExpression.mockReturnValue({ total: 7, rolls: [4, 3] });
+    // The row-face resolver's canRoll gate (S47 face [a]) — the healthy face is
+    // rollable; the unrollable-refusal test overrides this to false.
+    canRollExpression.mockReturnValue(true);
     getCurrentCombatRound.mockReturnValue(defaultCombatRound());
     evaluateAutoExpression.mockReturnValue(2);
     findLastAttack.mockResolvedValue(makeHitAttack());

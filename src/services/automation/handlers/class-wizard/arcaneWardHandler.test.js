@@ -86,7 +86,12 @@ function combatContext(wizardName, targetName) {
 }
 
 function projectedWardAction(name = 'Arcane Ward') {
-    return { name, automation: { type: 'projected_ward' } };
+    // Disk shape (fixpass#1118 S49 face [d] no-legacy migration): BOTH disk
+    // rows (classes.json + 2024/classes.json Projected Ward) author range 30
+    // numeric — the handler's retired `auto.range ?? 30` press tail is gone,
+    // so fixtures carry the declared face like the collector-guarded
+    // production rows.
+    return { name, automation: { type: 'projected_ward', range: 30 } };
 }
 
 describe('arcaneWardHandler handle()', () => {
@@ -250,7 +255,9 @@ describe('arcaneWardHandler handle()', () => {
                 expect(result.type).toBe('popup');
                 expect(result.payload.type).toBe('automation_info');
                 expect(result.payload.automationType).toBe('projected_ward');
-                // default range of 30 is applied when the automation omits one
+                // The row DECLARES range 30 (disk shape) — the declared value
+                // rides verbatim into the range check (the retired `?? 30`
+                // fabrication is gone; S49 face [d]).
                 expect(isWithinRange).toHaveBeenCalledWith('TestWizard', 'Goblin', 30);
                 expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'currentHitPoints', expectedTargetHp, campaignName);
                 if (expectedWardHp !== null) {
@@ -353,7 +360,7 @@ describe('arcaneWardHandler handle()', () => {
                         name: 'Arcane Ward',
                         automationType: 'projected_ward',
                         description: 'Arcane Ward could not absorb — its stored HP is invalid. No damage was absorbed and no HP was restored.',
-                        automation: { type: 'projected_ward' },
+                        automation: { type: 'projected_ward', range: 30 },
                     },
                 });
                 expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
@@ -398,7 +405,7 @@ describe('arcaneWardHandler handle()', () => {
                         name: 'Arcane Ward',
                         automationType: 'projected_ward',
                         description: 'Arcane Ward could not absorb — its stored HP is invalid. No damage was absorbed and no HP was restored.',
-                        automation: { type: 'projected_ward' },
+                        automation: { type: 'projected_ward', range: 30 },
                     },
                 });
                 expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
@@ -483,7 +490,7 @@ describe('arcaneWardHandler handle()', () => {
                         name: 'Arcane Ward',
                         automationType: 'projected_ward',
                         description: 'Arcane Ward could not absorb — its recorded damage is invalid. No damage was absorbed and no HP was restored.',
-                        automation: { type: 'projected_ward' },
+                        automation: { type: 'projected_ward', range: 30 },
                     },
                 });
                 expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
@@ -554,6 +561,77 @@ describe('arcaneWardHandler handle()', () => {
                     ['Goblin', 'projectedWardDamage', null, campaignName],
                 ]);
                 expect(consoleErrorSpy).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+    });
+
+    // No-fallback law (charter Class A — fixpass#1118 S49 face [d], the
+    // #1107 resolveAutomationRangeFeet family + the #1116 face-[c]
+    // collector-guard sibling): the retired `auto.range ?? 30` press tail is
+    // FLIPPED — a row whose range is not a positive finite number refuses
+    // LOUDLY at projectWardAbsorption entry (console.error + range_invalid
+    // refusal row + popup), BEFORE the ward-bucket reads, the combat reads
+    // and every write. Census: BOTH disk rows author range 30 numeric and the
+    // collector lane now drops range-less rows before they become reaction
+    // rows — every face below is corrupt-only on a direct feed. Validation
+    // mirrors the collector guard face-for-face. The healthy control is the
+    // migrated projectedWardAction default (range: 30, disk shape) exercised
+    // by the absorption battery above (isWithinRange pinned at the DECLARED
+    // 30).
+    describe('projected ward corrupt row range', () => {
+        it.each([
+            ['range absent', { type: 'projected_ward' }],
+            ['range zero', { type: 'projected_ward', range: 0 }],
+            ['range negative', { type: 'projected_ward', range: -5 }],
+            ['range a string', { type: 'projected_ward', range: '30_ft' }],
+            ['range NaN', { type: 'projected_ward', range: NaN }],
+        ])('refuses loudly with zero writes when the row carries %s — the retired `?? 30` fabrication is gone', async (_label, automation) => {
+            // Ward active + healthy buckets + a damage record present: the
+            // RANGE guard is the sole defect and must fire FIRST.
+            setMocks(
+                wardRuntime('Goblin', 8, 13, { rawDamage: 7 }, 5, 10),
+                combatContext('TestWizard', 'Goblin'),
+                { name: 'Goblin' },
+            );
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    { name: 'Projected Ward', automation },
+                    makeWizardStats('TestWizard', 6, 3),
+                    campaignName,
+                );
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Projected Ward',
+                        automationType: 'projected_ward',
+                        description: "Projected Ward refused: the automation row's projection range could not be resolved. Nothing spent.",
+                        automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[arcaneWardHandler] Refusing ward projection — automation row carries no usable range (never fabricate):',
+                    automation,
+                );
+                // Validate-first: the guard fires before the range check.
+                expect(isWithinRange).not.toHaveBeenCalled();
+                // ZERO writes: no target-HP restore, no ward write, no
+                // damage-record consumption.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                // Exactly one log row — the fleet refusal row (the guard
+                // precedes the ability_use/ward_absorbed rows).
+                expect(addEntry).toHaveBeenCalledTimes(1);
+                expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                    type: 'automation',
+                    automationType: 'projected_ward_refused',
+                    reason: 'range_invalid',
+                    description: "Projected Ward refused: the automation row's projection range could not be resolved Nothing spent.",
+                }));
             } finally {
                 consoleErrorSpy.mockRestore();
             }

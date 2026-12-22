@@ -15,7 +15,9 @@
 // re-verified against monsters.json) and the modal proof that the marked row
 // is alive — sixteen bare chips in authored order, At-Will casts repeating
 // with the row's DC 22 + save axis stamped on the log, and the Fire Bolt
-// spell-attack cantrip refusing honestly on the cantrip-ladder gap.
+// spell-attack cantrip RESOLVING through the attack seam on the S22
+// character-level ladder (fixpass #1097: the pre-fix honest refusal on the
+// cantrip-ladder gap MIGRATED with the fix — no-legacy, the gap is closed).
 // Cite-skip owners (NOT restated here): Fire Bolt legendary-cast lane →
 // ma1853-archlich-cast-cantrip; Dread Word DC 22 chip lane →
 // ma1855-archlich-dread-word; 1/Day spend + spell-named refusal bytes →
@@ -28,7 +30,11 @@
 // .jsx and scorching-ray.test.jsx (the "+14" bytes live in the row lock here).
 // Mock hygiene (unicorn ma1634 twin bisect): sanitize, conditionEffects,
 // damageUtils, rangeValidation, mapsService, abilityLookup purged — the
-// advisory record-only lane rolls nothing.
+// advisory record-only lane rolls nothing. S22 (fixpass #1097): the Fire Bolt
+// leg now ROLLS through the attack seam, so rollAttack is hoisted for capture
+// (ma1853 ROLLERS precedent); the real spatial/condition/resistance modules
+// are neutral for this row pair (mapName null → neutral spatial state; Bandit
+// carries no resistances; rangeToFeet('120 feet') → 120).
 import { readFileSync } from 'node:fs';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -67,19 +73,24 @@ vi.mock('../../services/ui/dataLoader.js', () => ({
   loadSpells: vi.fn((ruleset) => Promise.resolve(ruleset === '2024' ? [] : spells5e.filter(s => CHIP_NAMES.includes(s.name)))),
 }));
 
-vi.mock('../../hooks/combat/useLoggedDiceRoll.js', () => ({
-  default: vi.fn(() => ({
-    popupHtml: null,
-    setPopupHtml: vi.fn(),
-    rollAttack: vi.fn(),
-    rollDamage: vi.fn(),
-    rollAbilityCheck: vi.fn(),
-    rollSavingThrow: vi.fn(),
-    rollSkillCheck: vi.fn(),
-    rollInitiative: vi.fn(),
-    quickRollPlayerSave: vi.fn(),
-  })),
-}));
+const ROLLERS = vi.hoisted(() => ({ rollAttack: null }));
+vi.mock('../../hooks/combat/useLoggedDiceRoll.js', () => {
+  const rollAttack = vi.fn();
+  ROLLERS.rollAttack = rollAttack;
+  return {
+    default: vi.fn(() => ({
+      popupHtml: null,
+      setPopupHtml: vi.fn(),
+      rollAttack,
+      rollDamage: vi.fn(),
+      rollAbilityCheck: vi.fn(),
+      rollSavingThrow: vi.fn(),
+      rollSkillCheck: vi.fn(),
+      rollInitiative: vi.fn(),
+      quickRollPlayerSave: vi.fn(),
+    })),
+  };
+});
 
 const runtime = vi.hoisted(() => {
   const store = {};
@@ -151,7 +162,7 @@ describe('MA-1850 MonsterCardModal Archlich Spellcasting chips', () => {
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
   });
 
-  it('sixteen bare chips render in authored order (exact-name match subsumes the no-/Day-counter check); At-Will Fly repeats ungated stamping row DC 22 with zero uses-store writes; Hold Monster records DC 22 WIS (§336 row-local axis); Fire Bolt routes the spell-attack seam and refuses honestly pre-spend on the cantrip-ladder data gap — Spellcasting-row lane, legendary-cast lane owned by ma1853', async () => {
+  it('sixteen bare chips render in authored order (exact-name match subsumes the no-/Day-counter check); At-Will Fly repeats ungated stamping row DC 22 with zero uses-store writes; Hold Monster records DC 22 WIS (§336 row-local axis); Fire Bolt routes the spell-attack seam and resolves on the S22 character-level ladder base rung (+14 / 1d10 Fire, zero refusal, zero spend) — Spellcasting-row lane, legendary-cast lane owned by ma1853', async () => {
     renderArchlich();
     expect(spellLinks().map(el => el.textContent.trim())).toEqual(CHIP_NAMES);
 
@@ -166,12 +177,65 @@ describe('MA-1850 MonsterCardModal Archlich Spellcasting chips', () => {
     await waitFor(() => expect(abilityUseEntries('Hold Monster').length).toBe(1));
     expect(abilityUseEntries('Hold Monster')[0].description).toMatch(/spell save DC 22, WIS/);
 
+    // S22 (fixpass #1097): the cantrip-ladder gap is CLOSED — Fire Bolt
+    // resolves through the attack seam on the character ladder's base rung
+    // (a clauseless cantrip casts at its level-1 rung; the "(level N
+    // version)" convention arms higher rungs — the scaled-rung end-to-end
+    // face is pinned in the describe below).
     await act(async () => { fireEvent.click(linkByText('Fire Bolt')); });
-    await waitFor(() => expect(refusalEntries('Fire Bolt').length).toBe(1));
-    expect(refusalEntries('Fire Bolt')[0].description).toMatch(/no damage formula in spells\.json/);
-    expect(refusalEntries('Fire Bolt')[0].description).toMatch(/Zero spend/);
-    expect(abilityUseEntries('Fire Bolt').length).toBe(0);
+    await waitFor(() => expect(ROLLERS.rollAttack).toHaveBeenCalled());
+    expect(refusalEntries('Fire Bolt').length).toBe(0);
+    expect(abilityUseEntries('Fire Bolt').length).toBe(1);
+    expect(abilityUseEntries('Fire Bolt')[0].description).toMatch(/level 0 ranged spell attack \+14 vs Bandit, formula 1d10/);
+    const fireBoltRoll = ROLLERS.rollAttack.mock.calls.find(c => c[0] === 'Fire Bolt');
+    expect(fireBoltRoll[1]).toBe(14);
+    expect(fireBoltRoll[2].autoDamageFormula).toBe('1d10');
+    expect(fireBoltRoll[2].damageType).toBe('Fire');
+    expect(fireBoltRoll[2].isSpellDamage).toBe(true);
+    expect(fireBoltRoll[2].targetName).toBe('Bandit');
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`] ?? null).toBeNull();
     expect(refusalEntries('Fly').length + refusalEntries('Hold Monster').length).toBe(0);
+  });
+});
+
+// ── S22 scaled-rung end-to-end (fixpass #1097) ─────────────────────────────
+// The "(level N version)" authored-upcast convention (MA-0087) reads the
+// CHARACTER ladder: a cantrip row authored with a version clause resolves at
+// its book rung through the same attack seam — the only in-lane mechanism by
+// which a GM arms a higher cantrip tier (the app has no monster caster-level
+// source; the MA-1853 legendary lane authors its own dice instead).
+
+const SCALED_CANTRIP_ROW = {
+  name: 'Spellcasting',
+  description: 'The apprentice casts one cantrip. <strong>Cantrips (at will):</strong> <em>Fire Bolt</em> (level 5 version).',
+  save_dc: 13,
+  save_type: 'Intelligence',
+  spell_attack_bonus: 7,
+};
+
+describe('S22 scaled-rung end-to-end (fixpass #1097)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
+  });
+
+  it('Fire Bolt (level 5 version) resolves 2d10 through the attack seam — the character-ladder rung the slot ladder never carried', async () => {
+    const m = makeMonster({ name: 'Cantrip Apprentice', actions: [SCALED_CANTRIP_ROW] });
+    const creatures = [
+      { name: 'Cantrip Apprentice 1', type: 'npc', monsterType: 'humanoid', targetName: 'Bandit', ac: 12, currentHp: 9, maxHp: 9, conditions: [] },
+      { name: 'Bandit', type: 'player', ac: 12, currentHp: 11, maxHp: 11, conditions: [], computedStats: {} },
+    ];
+    render(<MonsterCardModal {...makeProps(m, { creatureName: 'Cantrip Apprentice 1', creatures })} />);
+    await act(async () => { fireEvent.click(linkByText('Fire Bolt')); });
+    await waitFor(() => expect(ROLLERS.rollAttack).toHaveBeenCalled());
+    expect(refusalEntries('Fire Bolt').length).toBe(0);
+    const roll = ROLLERS.rollAttack.mock.calls.find(c => c[0] === 'Fire Bolt');
+    expect(roll[1]).toBe(7);
+    expect(roll[2].autoDamageFormula).toBe('2d10');
+    expect(roll[2].damageType).toBe('Fire');
+    expect(roll[2].isSpellDamage).toBe(true);
+    expect(roll[2].targetName).toBe('Bandit');
+    const cast = abilityUseEntries('Fire Bolt')[0];
+    expect(cast.description).toMatch(/level 5 ranged spell attack \+7 vs Bandit, formula 2d10/);
   });
 });

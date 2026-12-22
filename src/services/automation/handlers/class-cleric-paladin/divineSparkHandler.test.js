@@ -5,6 +5,11 @@
 // never logs an activation row — refusal rows are its only commits. Coverage:
 // charge-pool derivation, no-charge gate ordering, no-legal-target refusals
 // (zero spend), full modal payload schema, WIS/damage-type derivation.
+// Class A #1098 (the #1098 automation-row Radiant family): the damageTypes
+// validate-first guard is pinned in the derivation suite below — a typeless/
+// empty/blank-element pair refuses loudly (refusal row + popup, no modal, no
+// spend); makeAction's default automation DECLARES the disk pair so the
+// gate-order tests exercise their OWN face on a healthy row.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -56,6 +61,12 @@ function makeAction(automation = {}) {
     name: 'Divine Spark',
     automation: {
       type: 'divine_spark',
+      // The disk row (2024/classes.json Divine Spark) DECLARES the pair —
+      // the fixture mirrors it so the gate-order tests below exercise their
+      // OWN face (charge/target/NaN) on a healthy row. Class A #1098: the
+      // handler validate-firsts damageTypes (a typeless row refuses), so a
+      // typeless fixture would short-circuit every gate-order pin.
+      damageTypes: ['Necrotic', 'Radiant'],
       ...automation,
     },
   };
@@ -387,11 +398,13 @@ describe('divineSparkHandler.handle', () => {
   });
 
   describe('damageTypes/saveType derivation', () => {
+    // Healthy faces: a declared pair passes through verbatim; the saveType
+    // default rides a DECLARED pair (the `|| 'CON'` leg is a separate face —
+    // outside the damage-type fence).
     it.each`
-      label                                    | automation                                          | expectedDamageTypes          | expectedSaveType
-      ${'passes through auto values'}          | ${{ damageTypes: ['Fire', 'Cold'], saveType: 'WIS' }} | ${['Fire', 'Cold']}          | ${'WIS'}
-      ${'falls back to defaults when null'}    | ${{ damageTypes: null, saveType: null }}              | ${['Necrotic', 'Radiant']} | ${'CON'}
-      ${'preserves empty damageTypes array'}  | ${{ damageTypes: [] }}                                | ${[]}                        | ${'CON'}
+      label                                     | automation                                              | expectedDamageTypes          | expectedSaveType
+      ${'passes through auto values'}           | ${{ damageTypes: ['Fire', 'Cold'], saveType: 'WIS' }}   | ${['Fire', 'Cold']}          | ${'WIS'}
+      ${'defaults saveType on a declared pair'} | ${{ damageTypes: ['Necrotic', 'Radiant'], saveType: null }} | ${['Necrotic', 'Radiant']} | ${'CON'}
     `('$label', async ({ automation, expectedDamageTypes, expectedSaveType }) => {
       useRuntimeState.getRuntimeValue.mockReturnValue(2);
       targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ally' } });
@@ -400,6 +413,50 @@ describe('divineSparkHandler.handle', () => {
 
       expect(result.payload.damageTypes).toEqual(expectedDamageTypes);
       expect(result.payload.saveType).toBe(expectedSaveType);
+    });
+
+    // Class A #1098 (the #1098 automation-row Radiant family, the
+    // searingVengeanceHandler data-hole twin): a typeless / empty /
+    // blank-element damageTypes pair is corrupt-only (the sole disk row —
+    // 2024/classes.json Divine Spark — declares ["Necrotic", "Radiant"]).
+    // The retired `|| ['Necrotic', 'Radiant']` tail fabricated the pair —
+    // and the modal's own `damageTypes[0] || 'Radiant'` (DivineSparkModal.
+    // jsx:63) would fabricate the choice face on top. The guard refuses
+    // LOUDLY before any read/fetch, ZERO fabricated writes (no modal, no
+    // spend — the refusal row is the only commit).
+    it.each([
+      ['null', null],
+      ['an empty array', []],
+      ['a blank element', ['Necrotic', '']],
+    ])('refuses the press when damageTypes is %s — refusal row + popup, no modal, no spend', async (_label, damageTypes) => {
+      useRuntimeState.getRuntimeValue.mockReturnValue(2);
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction({ damageTypes });
+
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Divine Spark',
+            automationType: 'divine_spark',
+            description: "Divine Spark refused — the automation row's damage types could not be resolved. Nothing spent.",
+            automation: action.automation,
+          },
+        });
+        // Zero fabricated writes: the refusal row is the only commit
+        // (divineSparkRefusal shape); the target seam and the charge bucket
+        // are never consulted (the guard precedes them).
+        expect(logService.addEntry.mock.calls).toEqual([refusalRow('damage_types_missing')]);
+        expect(targetResolver.resolveTarget.mock.calls).toEqual([]);
+        expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([]);
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('damageTypes');
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 });

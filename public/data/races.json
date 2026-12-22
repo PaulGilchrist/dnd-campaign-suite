@@ -1125,7 +1125,20 @@
                 "index": "infernal-legacy",
                 "name": "Infernal Legacy",
                 "description": "You know the thaumaturgy cantrip. When you reach 3rd level, you can cast the hellish rebuke spell as a 2nd-level spell once with this trait and regain the ability to do so when you finish a long rest. When you reach 5th level, you can cast the darkness spell once with this trait and regain the ability to do so when you finish a long rest. Charisma is your spellcasting ability for these spells.",
-                "proficiencies": []
+                "proficiencies": [],
+                "spells": [
+                    {
+                        "name": "Thaumaturgy"
+                    },
+                    {
+                        "name": "Hellish Rebuke",
+                        "min_character_level": 3
+                    },
+                    {
+                        "name": "Darkness",
+                        "min_character_level": 5
+                    }
+                ]
             }
         ],
         "subraces": [],

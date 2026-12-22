@@ -41,13 +41,16 @@ const PLAYER = 'Monk1';
 const CAMPAIGN = 'test-campaign';
 
 // Disk-true action row (public/data/2024/classes.json Elemental Attunement): the
-// description is the book-true feature text (PHB 2024 pp. 106-107).
+// description is the book-true feature text (PHB 2024 pp. 106-107). B2
+// (fixpass#1133) re-routed the row's hosting — the bonus-action economy fields
+// (action/casting_time) are GONE from the disk row (a start-of-turn activation,
+// the Superior Defense precedent); this fixture mirrors the current disk shape.
 const BOOK_DESCRIPTION = 'At the start of your turn, you can expend 1 Focus Point to imbue yourself with elemental energy. The energy lasts for 10 minutes or until you have the Incapacitated condition. You gain the following benefits while this feature is active. <ul><li><b>Reach.</b> When you make an Unarmed Strike, your reach is 10 feet greater than normal, as elemental energy extends from you.</li><li><b>Elemental Strikes.</b> Whenever you hit with your Unarmed Strike, you can cause it to deal your choice of Acid, Cold, Fire, Lightning, or Thunder damage rather than its normal damage type. When you deal one of these types with it, you can also force the target to make a Strength saving throw. On a failed save, you can move the target up to 10 feet toward or away from you, as elemental energy swirls around it.</li></ul>';
 
 const baseAction = Object.freeze({
     name: 'Elemental Attunement',
     description: BOOK_DESCRIPTION,
-    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action', saveDc: 'ability', saveAbility: 'WIS' }),
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', saveDc: 'ability', saveAbility: 'WIS' }),
 });
 const basePlayerStats = Object.freeze({
     name: PLAYER,

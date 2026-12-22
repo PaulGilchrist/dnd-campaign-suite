@@ -224,11 +224,24 @@ describe('WizardFeatures', () => {
     it.each([
       ['a projected_ward reaction at 60 ft', { type: 'projected_ward', range: 60 }, 60],
       ['a reaction matched by name', { name: 'Projected Ward', range: 45 }, 45],
-      ['a projected_ward reaction without a range (defaults to 30 ft)', { type: 'projected_ward' }, 30],
     ])('renders the reaction badge for %s', (_label, reaction, range) => {
       const stats = wizardStats(5, { automation: { passives: [], reactions: [reaction] } });
       const section = renderWizard(stats);
       expect(section.textContent).toContain(`Projected Ward: Allies within ${range} ft. (Reaction)`);
+    });
+
+    // No-fallback law (charter Class A — fixpass#1118 S49 face [f]): the
+    // retired `|| 30` fabrication-blessing pin ("without a range defaults to
+    // 30 ft") is FLIPPED — a row that declares no range renders the badge
+    // WITHOUT the range clause (honest absence; the production lane's rows
+    // always carry the collector-validated range, so this face is hand-built
+    // rows only). The fabricated "30" must not appear anywhere.
+    it('renders the badge without a range clause when the row declares no range — the retired `|| 30` fabrication is gone', () => {
+      const stats = wizardStats(5, { automation: { passives: [], reactions: [{ type: 'projected_ward' }] } });
+      const section = renderWizard(stats);
+      expect(section.textContent).toContain('Projected Ward (Reaction)');
+      expect(section.textContent).not.toContain('Allies within');
+      expect(section.textContent).not.toContain('30 ft');
     });
 
     it.each([

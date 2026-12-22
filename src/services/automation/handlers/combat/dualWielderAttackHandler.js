@@ -13,6 +13,14 @@ import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 const USED_ROUND_KEY = '_DualWielder_UsedRound';
 const DW_ROW_NAME = 'Dual Wielder Extra Attack';
 
+// No-fallback law (charter Class A) — the #1045-family row validator (the
+// bonusActionAttackHandler.js:26-28 house idiom): a valid attack row's string
+// faces (damage type) must be present and non-blank; a corrupt/absent face
+// refuses, never fabricates a default.
+function isNonEmptyString(value) {
+    return typeof value === 'string' && value.trim() !== '';
+}
+
 function refusalPopup(action, reason) {
     return {
         type: 'popup',
@@ -80,6 +88,22 @@ async function checkGates(action, playerStats, campaignName) {
     if (!dwRow) {
         return { reason: 'You must be wielding two melee weapons (the second lacking the Two-Handed property, at least one Light).' };
     }
+    // No-fallback law (charter Class A — the #1045/#1098 attack-lane family,
+    // the bonusActionAttackHandler weapon-row guard's twin): every attack row
+    // the builders author carries damageType (equipment.json census
+    // 2026-12-22: every weapon declares damage_type; the DW off-hand row
+    // derives it at attackCalc2024 buildDualWielderAttack), so a typeless DW
+    // row is corrupt-only. The retired `|| 'Slashing'` payload tail would have
+    // fabricated a type into the attack payload (resistance resolution +
+    // damage log/popup). Validate-first LOUD refusal BEFORE any write — the
+    // once-per-turn latch stamp and the ability_use entry below never run;
+    // the refusal rides this lane's native shape (dual_wielder_refused row +
+    // popup — a corrupt row is not a uses-exhausted row, but the lane's one
+    // refusal channel is honest for it).
+    if (!isNonEmptyString(dwRow.damageType)) {
+        console.error('[dualWielderAttackHandler] Refusing — the Dual Wielder row carries no damageType (a fabricated damage type is forbidden):', playerStats.name, dwRow);
+        return { reason: 'its Dual Wielder attack row carries no damage type.' };
+    }
 
     const target = getTargetFromAttacker(csFresh, playerName);
     if (!target?.name) {
@@ -123,7 +147,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 range: dwRow.range ?? 5,
                 hitBonus: dwRow.hitBonus ?? (playerStats.proficiency || 0),
                 damage: dwRow.damage,
-                damageType: dwRow.damageType || 'Slashing',
+                // Validated at checkGates' Gate 3 (Class A — a typeless DW row
+                // refuses before any write; never a fabricated default here).
+                damageType: dwRow.damageType,
                 autoDamageFormula: dwRow.damage,
                 autoDamageName: `${DW_ROW_NAME} (${dwRow.weaponName || 'Off-Hand'})`,
             },

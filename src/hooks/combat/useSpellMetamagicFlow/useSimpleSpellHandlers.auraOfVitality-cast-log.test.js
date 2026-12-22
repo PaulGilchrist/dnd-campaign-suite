@@ -64,13 +64,23 @@ function setup() {
     return { run: applies.auraOfVitality, getTargets: confirmTargets.auraOfVitality };
 }
 
-// Fixture mirrors 2024/spells.json Aura of Vitality (lv3, Self, concentration).
+// Fixture mirrors 2024/spells.json Aura of Vitality (lv3, Self, concentration)
+// — INCLUDING the disk automation block (type/healExpression/range). Class A
+// #1110 fixture migration: the spec's `|| { type: 'aura_of_vitality' }` synth
+// tail is DELETED (bare disk forward — the row is the sole author), so the
+// fixture carries the disk shape it claims to mirror.
 // First candidate is the Ogre — the filed bug stamped it as the cast target
 // while the picker healed FixtureFighter5e.
 function makePending(overrides = {}) {
     return {
         spellName: 'Aura of Vitality',
-        spell: { name: 'Aura of Vitality', level: 3, casting_time: '1 Action', range: 'Self' },
+        spell: {
+            name: 'Aura of Vitality',
+            level: 3,
+            casting_time: '1 Action',
+            range: 'Self',
+            automation: { type: 'aura_of_vitality', healExpression: '2d6', range: '30-foot emanation' },
+        },
         spellLevel: 3,
         castingTime: '1 Action',
         range: 'Self',
@@ -97,7 +107,10 @@ describe('Aura of Vitality confirm lane — picker selection is the cast-log tar
 
             expect(applyAuraOfVitalityEffect).toHaveBeenCalledTimes(1);
             const [spellData, stats, campaignName, , result] = applyAuraOfVitalityEffect.mock.calls[0];
-            expect(spellData).toEqual({ name: 'Aura of Vitality', spell: pending.spell, automation: pending.spell.automation || { type: 'aura_of_vitality' }, spellSlotLevel: 3 });
+            // Class A #1110: bare DISK automation forward — the spec's
+            // `|| { type: 'aura_of_vitality' }` tail is DELETED (the row is the
+            // sole author; the handler's #1077 guards refuse a corrupt row loud).
+            expect(spellData).toEqual({ name: 'Aura of Vitality', spell: pending.spell, automation: pending.spell.automation, spellSlotLevel: 3 });
             expect(stats.name).toBe('ElderPaladin');
             expect(campaignName).toBe('test-campaign');
             expect(result).toEqual(selection);

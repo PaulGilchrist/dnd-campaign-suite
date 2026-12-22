@@ -45,6 +45,43 @@ function refuseMissingLongstriderDuration(action, playerStats, campaignName) {
     };
 }
 
+// Class A #1110 (S35 — the #1092 range-guard fleet twin, VERBATIM shape): the
+// validated range face (null = corrupt/missing — the caller refuses loudly,
+// never fabricates). The disk Longstrider rows (BOTH rulesets) author range
+// 'Touch' top-level, and every dispatch lane threads the sheet row
+// (action.spell.range), so a row without one is corrupt: the retired
+// `spell.range || 'Touch'` tail silently fabricated the range onto the picker
+// popup. Owner adjudication lineage (#1092 S16, 2026-12-22): the row is the
+// sole author — the handler must never author ANY range (a book-true default
+// is still a fabrication; the corrupt-only face refuses).
+function resolveLongstriderRange(spell) {
+    const range = spell?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal shared by handle() (validate-first
+// guard + loud console.error + logFeatureRefusal + popup, ZERO writes) — the
+// #1092 refuseMissingDeathWardRange twin. Returns the refusal popup for the
+// caller. (applyLongstrider does NOT consume range — the buff row carries no
+// range field — so the range face lives on handle()/the picker only.)
+function refuseMissingLongstriderRange(action, playerStats, campaignName) {
+    console.error('[longstriderHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: LONGSTRIDER_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the spell row's range could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${LONGSTRIDER_BUFF_NAME} refused: the spell row's range could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
 
@@ -54,7 +91,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const duration = resolveLongstriderDuration(spell);
     if (!duration) return refuseMissingLongstriderDuration(action, playerStats, campaignName);
 
-    const rangeFt = rangeToFeet(spell.range || 'Touch');
+    // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
+    // here (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup as a fabricated 'Touch'.
+    const range = resolveLongstriderRange(spell);
+    if (!range) return refuseMissingLongstriderRange(action, playerStats, campaignName);
+
+    const rangeFt = rangeToFeet(range);
 
     const positions = _mapName ? await resolveMapPositions(campaignName, _mapName, playerStats.name) : null;
     const attackerPos = positions?.attackerPos || null;
@@ -79,7 +122,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             type: 'longstrider_target_selection',
             name: action.name,
             creatureTargets,
-            range: spell.range || 'Touch',
+            range,
             rangeFt,
             duration,
             attackerPos,

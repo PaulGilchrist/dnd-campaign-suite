@@ -10,12 +10,16 @@
 //   #1948 .sp096  — PC 1/1-placeholder fix locks incl. applyResult consumption
 //                          (mock returns {actualHeal,newHp} there; this lane keeps
 //                          the undefined-applyResult fallback path — no overlap).
-//   #1949 .test   — handle() orchestration only.
+//   #1949 .test   — RETIRED 2026-12-22 (S45 dead-registry-arm removal,
+//                   fixpass#1130): handle() orchestration pins deleted with
+//                   the face; see the seam map in regenerateHandler.active.
+//                   test.js.
 //
-// Export liveness re-verified 2026-10-16 (grep incl. string dispatch):
-//   applyRegenerateEffect — LIVE: index.js imports L14 + re-exports L647; sole
-//   production consumer is regenerateService.js confirmRegenerate L27 (the
-//   regenerate_target_selection popup confirm). isRegenerateActive — DELETED
+// Export liveness re-verified 2026-10-16 (grep incl. string dispatch);
+// handle leg RE-VERIFIED 2026-12-22 by fixpass#1130 S45:
+//   applyRegenerateEffect — LIVE: index.js imports + re-exports it; sole
+//   production consumer is regenerateService.js confirmRegenerate (the modal
+//   lane's target-selection confirm). isRegenerateActive — DELETED
 //   2026-12-14 (dead, per #1946 header); every live 'regenerateActive' reader
 //   (turnStartEffects, restRules short/long, useInitiativeEffects,
 //   clearExpirationEffects) reads the

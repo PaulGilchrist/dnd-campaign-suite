@@ -98,7 +98,11 @@ function makeAction(automation = {}) {
     // Class A #1078: the honest disk row — BOTH rulesets author the duration
     // (the retired `|| 'Concentration, up to 10 minutes'` tail fabricated it
     // for rows without one; the corrupt face now refuses — see the refusal pins).
-    spell: { duration: DEFAULT_DURATION },
+    // Class A #1110 fixture migration: the disk row ALSO authors range 'Touch'
+    // — the retired `|| 'Touch'` tail (picker AND buff-row faces) is gone; a
+    // row without a range is corrupt and both guards refuse it (see the refusal
+    // pins). The buff row carries the validated range (pass-through).
+    spell: { range: 'Touch', duration: DEFAULT_DURATION },
     automation: { type: 'protection_from_evil_and_good', ...automation },
   };
 }
@@ -208,6 +212,37 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
         automationType: 'protection_from_evil_and_good_refused',
         reason: 'duration_missing',
+      }));
+      errSpy.mockRestore();
+    });
+
+    // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
+    // `spell.range || 'Touch'` tail is DELETED — a row with duration but no
+    // range refuses LOUD with the refusal popup + refusal row (the disk rows
+    // author 'Touch' on BOTH rulesets, so this face only ever fired on corrupt
+    // rows). Healthy control: the picker tests above pin the authored range
+    // riding verbatim.
+    it('refuses with zero writes when the spell row carries no range', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const action = { name: SPELL_NAME, spell: { duration: 'Up to 10 minutes' }, automation: { type: 'protection_from_evil_and_good' } };
+      const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: SPELL_NAME,
+          description: `${SPELL_NAME} refused: the spell row's range could not be resolved. Nothing spent.`,
+        },
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        '[protectionFromEvilAndGoodHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
+        action.spell,
+      );
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'protection_from_evil_and_good_refused',
+        reason: 'range_missing',
       }));
       errSpy.mockRestore();
     });
@@ -481,7 +516,10 @@ describe('protectionFromEvilAndGoodHandler', () => {
     it('uses spell.duration and spell.casting_time from action.spell', async () => {
       const action = {
         name: SPELL_NAME,
-        spell: { duration: 'Up to 1 hour', casting_time: '1 bonus action' },
+        // Class A #1110 fixture migration: the disk row authors range 'Touch' —
+        // the apply guard validates-first (the retired `|| 'Touch'` buff-row
+        // tail is DELETED), so the fixture carries the disk shape.
+        spell: { range: 'Touch', duration: 'Up to 1 hour', casting_time: '1 bonus action' },
         automation: { type: 'protection_from_evil_and_good' },
       };
 
@@ -536,6 +574,39 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
         automationType: 'protection_from_evil_and_good_refused',
         reason: 'duration_missing',
+      }));
+      errSpy.mockRestore();
+    });
+
+    // Class A #1110 (S35 — the #1092 range-guard fleet twin): the APPLY face
+    // refuses LOUD with ZERO writes on a range-less row — range rides the
+    // activation buff row, so the fabricated 'Touch' must never launder into
+    // the store (the retired `|| 'Touch'` buff-row tail is DELETED; the
+    // validated face threads through activateProtection as a pass-through).
+    it('refuses with zero writes when the spell row carries no range', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await applyProtectionFromEvilAndGood(
+        { name: SPELL_NAME, spell: { duration: 'Up to 10 minutes' }, automation: { type: 'protection_from_evil_and_good' } },
+        makePlayerStats(),
+        CAMPAIGN_NAME,
+        null,
+        TARGET_NAME
+      );
+
+      expect(result.payload.description).toBe(`${SPELL_NAME} refused: the spell row's range could not be resolved. Nothing spent.`);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[protectionFromEvilAndGoodHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
+        { duration: 'Up to 10 minutes' },
+      );
+      expect(runtimeState.setRuntimeObject).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // The ONLY log row is the refusal row (no ability_use cast row).
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'protection_from_evil_and_good_refused',
+        reason: 'range_missing',
       }));
       errSpy.mockRestore();
     });

@@ -267,36 +267,66 @@ describe('illusorySelfHandler', () => {
             expect(result.payload.description).toContain('Uses remaining: 0 / 1');
         });
 
-        it('defaults maxUses to 1 when automation.uses is absent, and refuses with a logged row when spent', async () => {
+        // No-fallback law (charter Class A — fixpass#1118 S49 face [a]): the
+        // retired `auto.uses || 1` fabrication-blessing pin ("defaults maxUses
+        // to 1 when automation.uses is absent") is FLIPPED — a row whose uses
+        // face is not a positive finite number refuses LOUDLY at handle()
+        // entry (console.error + uses_invalid refusal row + popup), BEFORE the
+        // combat read, with ZERO writes. The builder now passes the honest
+        // `uses: null` for a corrupt row (#1111 resolveUsesFace) — the tail
+        // laundered it back into a fabricated single use. Disk census: the
+        // sole disk row (2024/classes.json Illusory Self) DECLARES uses 1, so
+        // every face below is corrupt-only. The healthy control is the
+        // makeAction default (uses: 1, disk shape) exercised by every
+        // happy-path test above/below.
+        it.each([
+            ['absent', undefined],
+            ['null (the builder\'s honest absence for a corrupt row)', null],
+            ['zero', 0],
+            ['negative', -1],
+            ['a non-numeric string', 'abc'],
+        ])('refuses loudly with zero writes when the automation row uses is %s — the retired `|| 1` fabrication is gone', async (_label, uses) => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),
                 attackerName: 'Goblin',
             });
             mockCurrentUses(1);
-            const action = makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit' } });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses } });
 
-            const result = await handle(action, makePlayerStats(), campaignName, 'test-map');
+                const result = await handle(action, makePlayerStats(), campaignName, 'test-map');
 
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Illusory Self',
-                    description: 'Illusory Self has no uses remaining. Recharges on a Short or Long Rest.',
-                    automation: action.automation,
-                },
-            });
-            expect(damageRollback.rollbackDamage).not.toHaveBeenCalled();
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            // W13=G12c promotion (G11-a list): exactly one refusal row, zero
-            // game-state writes.
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'automation',
-                automationType: 'illusory_self_refused',
-                reason: 'no_uses_remaining',
-                description: 'Illusory Self refused: no uses remaining (recharges on a Short or Long Rest). Nothing spent.',
-            }));
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Illusory Self',
+                        description: "Illusory Self refused: the automation row's use count could not be resolved. Nothing spent.",
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[illusorySelf] Refusing — automation row carries no usable uses count (never fabricate):',
+                    action.automation,
+                );
+                // Validate-first: the guard fires BEFORE the combat read.
+                expect(damageRollback.findAttackRollAgainstTarget).not.toHaveBeenCalled();
+                // Zero writes: no use counter, no slot spend, no rollback.
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expect(damageRollback.rollbackDamage).not.toHaveBeenCalled();
+                // Exactly one refusal row (the fleet <slug>_refused shape).
+                expect(addEntry).toHaveBeenCalledTimes(1);
+                expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                    type: 'automation',
+                    automationType: 'illusory_self_refused',
+                    reason: 'uses_invalid',
+                    description: "Illusory Self refused: the automation row's use count could not be resolved Nothing spent.",
+                }));
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
 
         it('shows correct remaining uses with maxUses greater than 1', async () => {

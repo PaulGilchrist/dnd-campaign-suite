@@ -190,6 +190,7 @@ import { useRuntimeValue, getRuntimeValue } from '../../hooks/runtime/useRuntime
 import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
 import { chargeSlot } from '../../services/combat/chargeEconomy.js';
 import { executeHandler } from '../../services/automation/index.js';
+import { addEntry } from '../../services/ui/logService.js';
 
 const campaignName = 'test-campaign';
 
@@ -327,6 +328,48 @@ describe('CharReactions - #24 reaction charge seam split', () => {
             });
             expect(chargeSlot).toHaveBeenCalledTimes(1);
             expect(chargeSlot).toHaveBeenCalledWith(REACTION_CHARGE_ARGS);
+        });
+
+        // Class A corrupt-face refusal pin (#1098 attack-lane family — the
+        // searingVengeanceHandler data-hole twin): a reaction attack_roll
+        // payload whose attack carries no damageType is corrupt (every reaction
+        // handler's payload derives from sheet rows — equipment.json census) —
+        // refuse LOUDLY with the press-facing data-hole shape (console.error +
+        // refusal row + popup) BEFORE the charge: #24 "no charge unless the
+        // use committed" — a corrupt payload commits nothing, so it charges
+        // NOTHING. The retired `|| 'Slashing'` tail would have fabricated a
+        // type into the roll options.
+        it('attack_roll with a typeless payload attack charges NOTHING and refuses loudly (row + popup)', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const rollAttackSpy = vi.fn();
+            useLoggedDiceRoll.mockReturnValue({ rollAttack: rollAttackSpy, rollDamage: vi.fn() });
+            executeHandler.mockResolvedValue({
+                type: 'attack_roll',
+                payload: {
+                    attack: { name: 'Reactive Strike', hitBonus: 5, damage: '1d6' },
+                    targetName: 'Goblin 1',
+                },
+            });
+
+            render(<CharReactions {...createProps('Reactive Strike')} />);
+            fireEvent.click(screen.getByText('Reactive Strike:'));
+
+            await waitFor(() => {
+                expect(mockSetPopupHtml).toHaveBeenCalledTimes(1);
+            });
+            expect(chargeSlot).not.toHaveBeenCalled();
+            expect(rollAttackSpy).not.toHaveBeenCalled();
+            expect(mockSetPopupHtml).toHaveBeenCalledWith({
+                type: 'automation_info',
+                name: 'Reactive Strike',
+                description: 'Reactive Strike refused: the attack row carries no damage type. Nothing spent.',
+            });
+            const refusal = addEntry.mock.calls
+                .map(c => c[1]).find(e => e.automationType === 'reactive_strike_refused');
+            expect(refusal).toBeTruthy();
+            expect(errSpy).toHaveBeenCalledTimes(1);
+            expect(String(errSpy.mock.calls[0][0])).toContain('no damageType');
+            errSpy.mockRestore();
         });
 
         it('popup automation_info WITH the resolution marker charges at resolve (ledger #21 Design I)', async () => {

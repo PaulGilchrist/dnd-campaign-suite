@@ -3,6 +3,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const PROJECTED_WARD_DAMAGE_KEY = 'projectedWardDamage';
 
@@ -75,8 +76,45 @@ function remainingDamageText(remainingDamage, targetName) {
     return remainingDamage > 0 ? ` ${targetName} takes ${remainingDamage} remaining damage.` : ' All damage absorbed.';
 }
 
+// No-fallback law (charter Class A — fixpass#1118 S49 face [d], the #1107
+// resolveAutomationRangeFeet family + the #1116 face-[c] collector-guard
+// sibling): the retired `auto.range ?? 30` press tail fabricated a 30-ft
+// projection range for a row that declared none. Census: BOTH disk rows
+// (classes.json + 2024/classes.json Projected Ward) author range 30 numeric,
+// and the collector lane now refuses range-less rows before they ever become
+// reaction rows — the tail was reachable only from direct-feed lanes (the
+// handler's own tests fed range-less rows) — so it is corrupt-only here.
+// Validation mirrors the collector guard face-for-face (strict typeof +
+// finiteness + positive — the disk rows author a NUMBER). Predicate hoisted
+// to the file's isCorruptWardBucket/isCorruptProjectedDamage lane to hold
+// projectWardAbsorption at the eslint complexity ceiling.
+function isCorruptProjectionRange(range) {
+    return typeof range !== 'number' || !Number.isFinite(range) || range <= 0;
+}
+
 // Projected Ward: find the most recent damage event on a creature within range
 async function projectWardAbsorption({ action, auto, playerName, campaignName }) {
+    // No-fallback law (charter Class A — fixpass#1118 S49 face [d]): the row's
+    // range face is validated at lane ENTRY — BEFORE the ward-bucket reads,
+    // the combat reads and every write (the resolveDreadAmbushRowFaces /
+    // searing "before any combat read" placement canon). A corrupt row refuses
+    // loudly naming the defect: console.error + refusal row + popup, ZERO
+    // writes (no target-HP restore, no ward write, no record consumption).
+    if (isCorruptProjectionRange(auto.range)) {
+        console.error('[arcaneWardHandler] Refusing ward projection — automation row carries no usable range (never fabricate):', auto);
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'range_invalid', why: "the automation row's projection range could not be resolved" });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} refused: the automation row's projection range could not be resolved. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
+
     const wardHp = Number(getRuntimeValue(playerName, ARCAN_WARD_KEY, campaignName) ?? 0);
     const maxHp = Number(getRuntimeValue(playerName, ARCAN_WARD_MAX_KEY, campaignName) ?? 0);
     // Validate-first guard (NaN-GATE family — the fixpass⚠#362-filed projected-
@@ -133,7 +171,9 @@ async function projectWardAbsorption({ action, auto, playerName, campaignName })
         };
     }
 
-    const wardRange = auto.range ?? 30;
+    // The validated row range (S49 face [d] — the retired `?? 30` fabrication
+    // is gone; the entry guard above refuses a corrupt face before here).
+    const wardRange = auto.range;
     const inRange = await isWithinRange(playerName, targetName, wardRange);
     if (!inRange) {
         return {

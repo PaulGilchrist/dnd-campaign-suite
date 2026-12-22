@@ -4,6 +4,8 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 async function collectFearTargets(cs, casterName, primaryTargetName, primaryTarget, range) {
     const targets = [];
@@ -17,13 +19,52 @@ async function collectFearTargets(cs, casterName, primaryTargetName, primaryTarg
     return targets;
 }
 
-function buildMassFearConfig(option, playerStats) {
+// Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2,
+// OPTION-object shape): the validated range face (null = corrupt/missing —
+// the caller refuses loudly, never fabricates). The 2024 Mass Fear option
+// (the only authored row: 2024/classes.json Gloom Stalker → Stalker's Flurry
+// → Mass Fear) authors range '10_ft', so an option without one is corrupt:
+// the retired `option.range || '10_ft'` tail silently fabricated the 10-ft
+// radius onto the fear-target collection. The ROW is the sole author (#1092
+// S16 lineage — a book-true default is still a fabrication; the corrupt-only
+// face refuses).
+function resolveMassFearRange(option) {
+    const range = option?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
+function refuseMissingMassFearRange(option, playerStats, campaignName) {
+    const abilityName = option?.name || 'Mass Fear';
+    console.error('[massFearHandler] Option carries no range — refusing with zero writes (never fabricate):', option);
+    logFeatureRefusal(campaignName, {
+        featureName: abilityName,
+        characterName: playerStats?.name,
+        reason: 'range_missing',
+        why: "the option's range could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: abilityName,
+            description: `${abilityName} refused: the option's range could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
+function buildMassFearConfig(option, playerStats, rangeText) {
     // ?? not ||: an authored numeric saveDc: 0 must ride through to the
     // buildSaveDc below as 0 (savePrompt.js contract — #495 idiom).
     const auto = { ...option, saveDc: option.saveDc ?? 'ability', saveAbility: option.saveAbility || 'WIS' };
     const saveType = option.saveType || 'WIS';
     const dc = buildSaveDc(auto, playerStats);
-    const range = parseInt((option.range || '10_ft').replace(/_ft$/, ''), 10);
+    // Class A #1115 (S43): rangeText is the validate-firsted row range — the
+    // caller (resolveMassFear) refuses a corrupt/missing option.range BEFORE
+    // this builder runs, so the retired `|| '10_ft'` fabrication tail is gone.
+    const range = parseInt(rangeText.replace(/_ft$/, ''), 10);
     const condition = option.condition || 'frightened';
     const conditionLabel = condition.charAt(0).toUpperCase() + condition.slice(1);
     const abilityName = option.name || 'Mass Fear';
@@ -51,8 +92,14 @@ function applyFearCondition(campaignName, casterName, targetName, condition) {
     ], campaignName, rounds: 2 });
 }
 
-export async function resolveMassFear({ campaignName, casterName, primaryTargetName, option, playerStats }) {
-    const { saveType, dc, range, condition, conditionLabel, abilityName } = buildMassFearConfig(option, playerStats);
+export async function resolveMassFear({ campaignName, casterName, primaryTargetName, option, playerStats, characters }) {
+    // Class A #1115 (S43): validate-first — a corrupt/missing option range
+    // refuses here (loud + refusal row + popup, zero writes), never laundered
+    // into the fear-target collection as a fabricated '10_ft' radius.
+    const rangeText = resolveMassFearRange(option);
+    if (!rangeText) return refuseMissingMassFearRange(option, playerStats, campaignName);
+
+    const { saveType, dc, range, condition, conditionLabel, abilityName } = buildMassFearConfig(option, playerStats, rangeText);
 
     const cs = await getCombatContext(campaignName);
     if (!cs?.creatures || cs.creatures.length === 0) {
@@ -87,6 +134,40 @@ export async function resolveMassFear({ campaignName, casterName, primaryTargetN
 
     for (const target of targets) {
         const targetName = target.name;
+
+        // Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34 — S8/#1100):
+        // the 2024 GENERAL condition-immunity rule (2024 PHB p.28) — a 2024
+        // creature immune to a condition AUTOMATICALLY SUCCEEDS on effects
+        // imposing it. Mass Fear's frightened application (the only authored
+        // row: 2024/classes.json Gloom Stalker → Stalker's Flurry → Mass Fear,
+        // condition: "frightened") is gated PER TARGET before any prompt or
+        // write — all-or-nothing per #34(iv): no save prompt, no "uses Mass
+        // Fear!" announcement, no activeConditions write, no expiration. The
+        // #1037/#1040/#1064/#1073 idiom verbatim: the oracle reads the target
+        // by name; the roster rides the threaded `characters` (the
+        // attackRiderHandler mass_fear delegation forwards it — #1068's
+        // dispatcher-face 5th param + #1064's modal-face 6th arg land here).
+        // The auto-success counts as SAVED (the family's own claim: "...
+        // automatically succeeds on the saving throw"), keeping the summary
+        // shape byte-identical. A caller without a roster (the stalkersFlurry
+        // pipeline face — its #34(i) pipeline-ctx threading is owner-scale
+        // face (c)) degrades through the oracle's pinned roster-miss face:
+        // consulted as undefined → NOT immune → the save lane proceeds.
+        if (await isConditionImmune2024({ name: targetName }, characters, condition)) {
+            addEntry(campaignName, {
+                type: 'save_result',
+                name: abilityName,
+                characterName: casterName,
+                targetName,
+                saveDc: dc,
+                saveType,
+                success: true,
+                description: `${targetName} automatically succeeds on the save against ${abilityName} (immune to the ${conditionLabel} condition).`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[massFear] Error:', e); });
+            saved++;
+            continue;
+        }
 
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,

@@ -36,7 +36,8 @@
 //
 // NOT owned here (removed as duplicates / do not re-add): the out-of-range
 // gate pin — .disadvantage.test.js keeps the strictly-stronger copy (exact
-// refusal text, rangeToFeet/isWithinRange arg pins, '30_ft' default,
+// refusal text, rangeToFeet/isWithinRange arg pins, the disk-authored '30 ft'
+// gate input — Class A #1122: the '30_ft' default leg is DELETED,
 // zero-write economy, refusal row shape; the weaker duplicate it flagged in
 // this file was already purged and stays purged), the Improved Warding Flare
 // tempHp math/tail copy (.disadvantage), exhaustion + no-combat-context
@@ -153,12 +154,16 @@ const FROZEN_NOW = 1735689600000;
 
 // The BASE automation doubles as the expected `automation` echo inside every
 // full-shape popup (production passes the auto object through untouched).
+// MIRRORED from the 2024 disk row (Class A #1122: it now authors range
+// '30 ft' — the book's figure in BOTH editions; the retired gate '30_ft'
+// fabrication tail is DELETED).
 const BASE_AUTOMATION = {
   type: 'reaction_debuff',
   trigger: 'attack_roll_within_30ft',
   effect: 'disadvantage_on_attack_roll',
   uses_expression: 'WIS modifier_min_1',
   recharge: 'long_rest',
+  range: '30 ft',
   casting_time: '1 reaction',
 };
 
@@ -256,7 +261,7 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
     targetResolver.resolveTarget.mockResolvedValue(null);
     targetResolver.resolveMapPositions.mockResolvedValue(undefined);
     rangeCheck.isWithinRange.mockResolvedValue(true);
-    // '30_ft' → 30: the range-gate ARGS and the omitted-range default leg are
+    // The disk-authored '30 ft' → 30 (mock return): the range-gate ARGS are
     // pinned by .disadvantage.test.js (the range-gate owner), not here.
     rangeValidation.rangeToFeet.mockReturnValue(30);
     expirations.addExpiration.mockReturnValue(undefined);

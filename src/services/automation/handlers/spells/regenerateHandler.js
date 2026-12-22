@@ -1,5 +1,4 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
@@ -7,45 +6,25 @@ import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
-const REGEN_NAME = 'Regenerate';
 const REGEN_EFFECT_KEY = 'regenerate';
 
-function isRegenerateSpell(spell) {
-    return (spell.name || '') === REGEN_NAME;
-}
-
-export async function handle(action, playerStats, campaignName, _mapName) {
-    const spell = action.spell || {};
-
-    if (!isRegenerateSpell(spell)) {
-        return null;
-    }
-
-    const combatSummary = await getCombatContext(campaignName);
-    if (!combatSummary) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: 'No combat context found. Cannot apply Regenerate.',
-            },
-        };
-    }
-
-    const creatureTargets = combatSummary.creatures.map(c => c.name);
-
-    return {
-        type: 'popup',
-        payload: {
-            type: 'regenerate_target_selection',
-            name: action.name,
-            creatureTargets,
-            range: spell.range || 'Touch',
-            automation: action.automation || {},
-        },
-    };
-}
+// S45 dead-registry-arm removal (fixpass#1130, Class E — 2026-12-22): the
+// `handle` export + its `isRegenerateSpell` gate + the `REGEN_NAME` constant
+// + the getCombatContext import were DELETED here. Trace at the 100%-sure bar:
+// handle was reachable ONLY via executeHandler → resolveHandler →
+// HANDLER_MAP['regenerate'] (automation/index.js:606, deleted with this pass);
+// NO production producer ever fed automation.type 'regenerate' — both ruleset
+// Regenerate rows carry type 'healing_start_of_turn' (spells.json:8536 /
+// 2024/spells.json:10949), the SERVICE_HANDLED_SPELLS shield (triggerSpells.js:64,
+// gate :509) routes disk casts to the handleRegenerate chain arm →
+// helpers.applyRegenerateSpell, the modal lane enters via confirmRegenerate →
+// applyRegenerateEffect DIRECTLY (useSimpleSpellHandlers.js:210 runRegenerate),
+// and the former only dispatch edge (regenerateService.triggerRegenerate) was
+// excised by the #1398 dead-export census. The 'regenerate_target_selection'
+// popup handle composed has ZERO component consumers. Pinned by the then-#1949
+// lane (regenerateHandler.test.js, deleted with the faces); the seam map in
+// regenerateHandler.active.test.js records the retirement. applyRegenerateEffect
+// stays — the LIVE modal-lane face (regenerateService.js:23).
 
 function resolveInitialHealExpression(spell) {
     const healAtSlotLevel = spell.heal_at_slot_level;

@@ -105,7 +105,11 @@ describe('spareTheDyingHandler', () => {
             getRuntimeValue.mockImplementation(() => undefined)
 
             const result = await handle(
-                { name: 'Spare the Dying', spell: {} },
+                // Class A #1115 fixture migration (disk shape): the row
+                // authors top-level range — '15 feet' (2024 row; the 5e row
+                // authors 'Touch'). The retired `|| '15 feet'` tail is gone;
+                // a rangeless row now refuses (corrupt pin below).
+                { name: 'Spare the Dying', spell: { range: '15 feet' } },
                 playerStats,
                 campaignName,
                 null
@@ -131,7 +135,7 @@ describe('spareTheDyingHandler', () => {
             }))
 
             const result = await handle(
-                { name: 'Spare the Dying', spell: {} },
+                { name: 'Spare the Dying', spell: { range: '15 feet' } },
                 playerStats,
                 campaignName,
                 null
@@ -146,7 +150,7 @@ describe('spareTheDyingHandler', () => {
             getCombatContext.mockResolvedValue(null)
 
             const result = await handle(
-                { name: 'Spare the Dying', spell: {} },
+                { name: 'Spare the Dying', spell: { range: '15 feet' } },
                 playerStats,
                 campaignName,
                 null
@@ -154,6 +158,48 @@ describe('spareTheDyingHandler', () => {
 
             expect(result.type).toBe('popup')
             expect(result.payload.description).toContain('No combat context found')
+        })
+
+        // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2):
+        // the retired `spell.range || '15 feet'` tail is DELETED — a
+        // missing/blank range refuses LOUD with the refusal popup + refusal
+        // row (BOTH disk rows author top-level range — 'Touch' 5e / '15 feet'
+        // 2024 — so this face only ever fired on corrupt rows; the retired
+        // tail was even BOOK-WRONG on the 5e row, whose authored range is
+        // 'Touch'). Healthy control: the full-popup pin above (disk row range
+        // '15 feet' → byte-identical payload).
+        it.each([
+            { label: 'range is missing', spell: { automation: { type: 'spare_the_dying' } } },
+            { label: 'range is blank', spell: { range: '  ' } },
+        ])('refuses with zero writes when the $label (Class A #1115 — the fabricated 15-feet tail is DELETED)', async ({ spell }) => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+            const result = await handle(
+                { name: 'Spare the Dying', spell },
+                playerStats,
+                campaignName,
+                null
+            )
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Spare the Dying',
+                    description: "Spare the Dying refused: the spell row's range could not be resolved. Nothing spent.",
+                },
+            })
+            expect(errSpy).toHaveBeenCalledWith(
+                '[spareTheDyingHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):',
+                spell,
+            )
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'spare_the_dying_refused',
+                reason: 'range_missing',
+            }))
+            // Zero writes: the picker never opens — no death-save stamps.
+            expect(setRuntimeValue).not.toHaveBeenCalled()
+            errSpy.mockRestore()
         })
     })
 

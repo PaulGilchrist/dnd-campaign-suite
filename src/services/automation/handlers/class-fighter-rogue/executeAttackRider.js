@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
@@ -49,14 +50,50 @@ export async function applyManeuveringAllyGrant(allyName, casterName, targetName
     return { halfSpeed, description };
 }
 
-async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campaignName, dieValue, dieDescription, description }) {
+// No-fallback law (charter Class A — the #1098/#1106 attack-lane family): the
+// three `maneuver.damageType || 'force'` tails this lane used to carry are
+// RETIRED — 'force' was a SILENT fabrication on a game-value path (the
+// secondary_damage targetEffect write, the applyDamageToTarget type array, and
+// the log claim). Disk census (2026-12-22): the maneuver rows that can reach
+// this lane (maneuvers.json) author NO damageType, and the disk
+// 'same_as_weapon' rows (classes.json/feats.json) feed the combat-pipeline
+// Brutal Strike lane (brutalStrikeSelection → attackRollBonuses), not this
+// executor. The read is the maneuver row's OWN authored type; the
+// 'same_as_weapon' token resolves against the attack row (the
+// frenzyDamageLabel precedent — attackRollBonuses.js) or refuses.
+// Unresolvable → refuse LOUDLY, ZERO fabricated writes (no effect bucket, no
+// damage, no claim).
+function resolveBrutalStrikeDamageType(maneuver, attackInfo) {
+    const authored = maneuver.damageType;
+    if (typeof authored !== 'string' || authored.trim() === '') return null;
+    if (authored === 'same_as_weapon') {
+        const attackType = attackInfo?.damageType;
+        return typeof attackType === 'string' && attackType.trim() !== '' ? attackType : null;
+    }
+    return authored;
+}
+
+async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campaignName, dieValue, dieDescription, description, attackInfo }) {
+    const damageType = resolveBrutalStrikeDamageType(maneuver, attackInfo);
+    if (!damageType) {
+        console.error(`[BrutalStrike] Refusing rider "${maneuver.name}" — no resolvable damageType (never fabricate):`, { authored: maneuver.damageType, attackDamageType: attackInfo?.damageType });
+        logFeatureRefusal(campaignName, { featureName: maneuver.name, characterName: playerStats.name, reason: 'damage_type_missing', why: "the rider's damage type could not be resolved" });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: maneuver.name,
+                description: `${maneuver.name}: the rider's damage type could not be resolved — no secondary damage.`,
+            },
+        };
+    }
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const newEffect = {
         target: targetName,
         source: maneuver.name,
         effect: 'secondary_damage',
         value: dieValue,
-        damageType: maneuver.damageType || 'force',
+        damageType,
         duration: 'instant',
         saveType: null,
         saveDc: null,
@@ -74,7 +111,7 @@ async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campa
         // the resistance-adjusted description leg below was dead in production.
         // `?.` keeps the null-refusal contract (engine returns null when the
         // target/damage is refused — no throw on the null leg).
-        const result = await applyDamageToTarget(cs, targetName, dieValue, [maneuver.damageType || 'force'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
+        const result = await applyDamageToTarget(cs, targetName, dieValue, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
         // fixpass#667 (INTERCEPT-BLIND face class — the #628/#646 family law):
         // the old `result?.finalDamage > 0` read the DECOY `finalDamage: 0`
         // the synchronous interceptors' spread stamps onto an INTERCEPTED row
@@ -93,7 +130,7 @@ async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campa
     // applied amount below the die. One honest claim sentence, derived once
     // from the applied value, feeds BOTH lanes: nothing applied ⇒ no claim.
     const damageClaim = finalDamage > 0
-        ? ` ${targetName} takes ${finalDamage} ${maneuver.damageType || 'force'} damage.`
+        ? ` ${targetName} takes ${finalDamage} ${damageType} damage.`
         : '';
     description += damageClaim;
 
@@ -121,8 +158,15 @@ async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campa
 // into pendingSweepingAttack (CLA-326 shape) so the confirm applies real damage.
 // MN-018: carry the REAL original attack roll/damage onto the sweep —
 // prefer the live attackInfo, then the stashed lastAttack, then the maneuver.
+// No-fallback law (charter Class A — the #1106 executeManeuver twin + the
+// #1098 attack-lane family): the retired tail `(console.error(...), 'Slashing')`
+// was LOUD-BUT-FABRICATING — it logged the defect and then still fabricated a
+// type into the stash + chooser payload + confirm-leg damage. Validate-first:
+// the authored legs only, first non-empty string wins; null = the caller's
+// loud refusal (never fabricate).
 function resolveOriginalAttackRoll(attackInfo, lastAttack, maneuver) {
-    const damageType = attackInfo?.damageType || lastAttack?.damageType || maneuver.damageType || (console.error('[MN-018] Sweeping Attack: no original attack damageType'), 'Slashing');
+    const damageType = [attackInfo?.damageType, lastAttack?.damageType, maneuver.damageType]
+        .find((t) => typeof t === 'string' && t.trim() !== '');
     const attackBonus = lastAttack?.bonus || 0;
     const originalTotal = lastAttack?.total ?? attackBonus;
     const originalD20Roll = lastAttack?.d20Roll ?? (originalTotal - attackBonus);
@@ -133,6 +177,25 @@ async function resolveSweepingAttack({ maneuver, auto, targetName, playerStats, 
     const cs = await getCombatContext(campaignName);
     const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
     const { damageType, attackBonus, originalTotal, originalD20Roll } = resolveOriginalAttackRoll(attackInfo, lastAttack, maneuver);
+    // #1106 twin guard (Class C — the executeManeuver.js runSweepingAttack
+    // shape, pinned in executeManeuver.mn018.test.js): an unresolvable triple
+    // is corrupt-only (the attack pipeline stamps damageType beside the roll;
+    // the maneuvers.json census authors zero damageType) — refuse LOUDLY with
+    // the press-facing idiom, ZERO fabricated writes (no stash, no chooser, no
+    // damage; the die is unspent — 'secondary_damage' spend defers to the
+    // picker confirm).
+    if (!damageType) {
+        console.error('[MN-018] Refusing Sweeping Attack — neither the attack context, lastAttack, nor the maneuver row carries a damageType (never fabricate):', targetName);
+        logFeatureRefusal(campaignName, { featureName: maneuver.name, characterName: playerStats.name, reason: 'damage_type_missing', why: "the original attack's damage type could not be resolved" });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: maneuver.name,
+                description: `${maneuver.name}: the original attack's damage type could not be resolved — no secondary damage. Nothing spent.`,
+            },
+        };
+    }
 
     const candidates = (cs?.creatures || []).filter(c =>
         c.name !== targetName && c.name !== playerStats.name
@@ -325,7 +388,7 @@ export async function executeAttackRiderManeuver(action, playerStats, campaignNa
 
     // Handle attack_rider maneuvers with options (Brutal Strike)
     if (isBrutalStrikeRider(maneuver)) {
-        return applyBrutalStrikeRider({ maneuver, targetName, playerStats, campaignName, dieValue, dieDescription, description });
+        return applyBrutalStrikeRider({ maneuver, targetName, playerStats, campaignName, dieValue, dieDescription, description, attackInfo });
     }
 
     description = await applyManeuverSaveOutcome({ description, maneuver, auto, targetName, playerStats, campaignName });

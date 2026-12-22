@@ -355,10 +355,11 @@ pass — the complete fix is a SEMANTICS/CODE call, not a data edit:
 
 ### Scoped verification (NEVER the full suite)
 
-- Direct + siblings + flow consumers + dispatch barrel: **27 test files / 370
-  tests — ALL PASS** (`npx vitest run`, three scoped batches: 10/146 handlers+
-  services, 15/183 hooks+flow+expireStaleEffects, 2/41 automation-barrel +
-  triggerSpells).
+- Direct + siblings + flow consumers + dispatch barrel + charSummaryCalc
+  consumer tests: **30 test files / 382 tests — ALL PASS**
+  (`npx vitest run`, four scoped batches: 10/146 handlers+services, 15/183
+  hooks+flow+expireStaleEffects, 2/41 automation-barrel + triggerSpells,
+  3/12 charSummaryCalc stoneSkin/PfE consumers).
 - eslint on all 22 touched source+test files: **CLEAN (exit 0, zero warnings)**.
 
 ### Follow-ons surfaced (report, do not touch)

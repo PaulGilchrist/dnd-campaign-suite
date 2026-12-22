@@ -30,6 +30,15 @@ const INTERACTIVE_HANDLER_TYPES = new Set([
     'stride_of_the_elements',
     'elemental_epitome',
     'destructive_stride',
+    // B2 (fixpass#1133 — EA fu1 row-economy re-route): the Special Actions
+    // "Elemental Attunement:" row dispatches elementalAttunementHandler,
+    // which opens the book-true self-imbue modal (1 FP spend + attunement
+    // flag + the 10-minute clock). The row is a START-OF-YOUR-TURN activation
+    // (PHB 2024 pp.106-107), NOT a bonus action — its hosting left the
+    // bonus-action economy with this re-route (the Superior Defense
+    // precedent; the modal host is pinned by
+    // CharSpecialActions.elementalAttunement.test.jsx).
+    'elemental_attunement',
     'combat_stance',
     'damage_type_choice',
     'wild_magic_surge',

@@ -34,7 +34,11 @@ function makePlayerStats(overrides = {}) {
 function makeAction(automation = {}) {
   return {
     name: 'Remove Curse',
-    automation: { type: 'remove_curse', ...automation },
+    // Class A #1110 fixture migration: the disk remove_curse automation block
+    // authors range 'Touch' (BOTH rulesets) — the retired `auto.range ||
+    // 'Touch'` tail is gone; a block without a range is corrupt and the
+    // handle() guard refuses it (see the refusal pins).
+    automation: { type: 'remove_curse', range: 'Touch', ...automation },
   };
 }
 
@@ -212,13 +216,33 @@ describe('removeCurseHandler.handle', () => {
       expect(result.payload.range).toBe('30 ft');
     });
 
-    it('should default range to Touch when not specified', async () => {
+    it('should REFUSE with zero writes when the automation block carries no range (Class A #1110 — the retired Touch default is DELETED)', async () => {
       getCombatContext.mockResolvedValue(makeCombatContext());
       getRuntimeValue.mockImplementation(() => []);
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      // The corrupt face: a block without a range refuses loudly (popup +
+      // refusal row + console.error) — the row is the sole author (owner
+      // lineage #1092 S16; a book-true default is still a fabrication).
+      const result = await handle({ name: 'Remove Curse', automation: { type: 'remove_curse' } }, makePlayerStats(), campaignName, null);
 
-      expect(result.payload.range).toBe('Touch');
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Remove Curse',
+          description: "Remove Curse refused: the automation block's range could not be resolved. Nothing spent.",
+        },
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        '[removeCurseHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):',
+        { type: 'remove_curse' },
+      );
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        automationType: 'remove_curse_refused',
+        reason: 'range_missing',
+      }));
+      errSpy.mockRestore();
     });
 
     it('should pass automation object in payload', async () => {
@@ -230,13 +254,23 @@ describe('removeCurseHandler.handle', () => {
       expect(result.payload.automation.custom).toBe(true);
     });
 
-    it('should use empty automation object when action has no automation property', async () => {
+    it('should REFUSE with zero writes when the action carries no automation object (Class A #1110 — the retired Touch default is DELETED)', async () => {
       getCombatContext.mockResolvedValue(makeCombatContext());
       getRuntimeValue.mockImplementation(() => []);
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
+      // The corrupt face: no automation block at all → auto {} → no range →
+      // refusal (the picker never opens; zero writes).
       const result = await handle({ name: 'Remove Curse' }, makePlayerStats(), campaignName, null);
 
-      expect(result.payload.automation).toEqual({});
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.description).toContain('range could not be resolved');
+      expect(errSpy).toHaveBeenCalledWith(
+        '[removeCurseHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):',
+        undefined,
+      );
+      errSpy.mockRestore();
     });
 
     it('should return only self target when no other creatures exist', async () => {

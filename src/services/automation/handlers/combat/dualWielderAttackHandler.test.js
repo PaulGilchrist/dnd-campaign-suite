@@ -194,6 +194,36 @@ describe('dualWielderAttackHandler (FT-104)', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
+    it('refuses loudly when the dual-wielder row carries no damageType — zero writes (no latch, no ability_use row), refusal row + popup', async () => {
+        // Class A corrupt-face refusal pin (#1098 attack-lane family, the
+        // bonusActionAttackHandler weapon-row guard's twin): every attack row
+        // the builders author carries damageType (equipment.json census), so a
+        // typeless DW row is corrupt-only. The retired `|| 'Slashing'` payload
+        // tail would have fabricated a type into the attack payload; the
+        // validate-first gate refuses BEFORE the once-per-turn latch stamp and
+        // the ability_use row (zero fabricated writes).
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const stats = makePlayerStats({
+            attacks: [
+                { name: 'Scimitar', type: 'Action', weaponType: 'melee', hitBonus: 9, damage: '1d6+6', damageType: 'Slashing', range: 5, properties: ['Light', 'Finesse'] },
+                { name: 'Dual Wielder Extra Attack', type: 'Bonus Action', weaponType: 'melee', weaponName: 'Shortsword', hitBonus: 6, damage: '1d6', range: 5, properties: ['Light', 'Finesse'] },
+            ],
+        });
+
+        const result = await handle(makeAction(), stats, CAMPAIGN_NAME);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toMatch(/no damage type/);
+        const refusal = vi.mocked(addEntry).mock.calls.map(c => c[1]).find(e => e.automationType === 'dual_wielder_refused');
+        expect(refusal).toBeTruthy();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        const abilityUse = vi.mocked(addEntry).mock.calls.map(c => c[1]).find(e => e.type === 'ability_use');
+        expect(abilityUse).toBeFalsy();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('no damageType');
+        errSpy.mockRestore();
+    });
+
     it('refuses outside combat context', async () => {
         vi.mocked(getCombatContext).mockResolvedValue(null);
 

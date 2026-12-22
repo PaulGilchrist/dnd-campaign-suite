@@ -409,4 +409,50 @@ describe('inspiringSmiteHandler.handle', () => {
         .filter(([, key]) => key === 'channelDivinityCharges')).toEqual([]);
     });
   });
+
+  // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
+  // retired `auto.range || '30 ft'` tail is DELETED — a missing/blank range
+  // refuses LOUD at the TOP of the lane (before the cast-token write, the 2d8
+  // roll and the modal dispatch): loud console.error + logFeatureRefusal row +
+  // popup, ZERO writes. The 2024 disk row authors '30 ft', so this face only
+  // ever fired on corrupt rows. Healthy control: the 'uses automation.range
+  // when provided' pin (disk range → byte-identical gate).
+  describe('corrupt automation range guard (Class A #1115)', () => {
+    it.each([
+      ['range is missing', { range: undefined }],
+      ['range is blank', { range: '  ' }],
+    ])('refuses loudly with zero writes when the %s — the fabricated 30-ft tail is DELETED', async (_label, automationOverride) => {
+      mockRuntime({});
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction({ automation: automationOverride });
+
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Inspiring Smite',
+            description: "Inspiring Smite refused: the automation block's range could not be resolved. Nothing spent.",
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[inspiringSmiteHandler] Refusing Inspiring Smite — automation block carries no range; corrupt row, zero writes (never fabricate):',
+          action.automation,
+        );
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          automationType: 'inspiring_smite_refused',
+          reason: 'range_missing',
+        }));
+        // Zero writes: the guard sits BEFORE the castToken latch write too.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // No modal event dispatched.
+        expect(getPendingEvent()).toBeUndefined();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+  });
 });

@@ -143,7 +143,7 @@ describe('protectionFromEnergyHandler', () => {
       expect(result.payload.description).toContain('Protection from Energy');
     });
 
-    it('uses automation damageTypes when present, falling back to the five default types', async () => {
+    it('uses automation damageTypes when present; refuses a row without a usable face (Class A #1125 — the fabricated five-type tail is DELETED)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(makeCombatContext([TARGET_NAME]));
 
       const customTypes = ['Fire', 'Cold'];
@@ -155,9 +155,46 @@ describe('protectionFromEnergyHandler', () => {
       );
       expect(withCustom.payload.damageTypes).toEqual(customTypes);
 
-      const bare = await handle({ name: 'Protection from Energy' }, makePlayerStats(), CAMPAIGN_NAME, null);
-      expect(bare.payload.damageTypes).toEqual(DEFAULT_DAMAGE_TYPES);
-      expect(bare.payload.automation).toEqual({});
+      // Class A #1125 (S53 — the #1089 duration-guard twin on the chooser face):
+      // the retired `|| ['Acid','Cold','Fire','Lightning','Thunder']` tail
+      // FABRICATED the chooser's option set for a row without damageTypes — the
+      // disk rows (BOTH rulesets) author the five types, so the face is
+      // corrupt-only. PRE-SPEND picker lane → the #1089 refusal shape (loud
+      // console.error + logFeatureRefusal + popup, zero writes, no combat
+      // context consulted). The fabricated-default pin is FLIPPED (never
+      // delete-to-pass).
+      const corruptFaces = [
+        ['automation absent', undefined],
+        ['automation empty', {}],
+        ['damageTypes empty array', { damageTypes: [] }],
+        ['damageTypes non-array', { damageTypes: 'Fire' }],
+        ['damageTypes blank entry', { damageTypes: ['Fire', ''] }],
+      ];
+      for (const [label, automation] of corruptFaces) {
+        logService.addEntry.mockClear();
+        damageUtils.getCombatContext.mockClear();
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const refused = await handle({ name: 'Protection from Energy', automation }, makePlayerStats(), CAMPAIGN_NAME, null);
+
+        expect(refused.type, label).toBe('popup');
+        expect(refused.payload.type, label).toBe('automation_info');
+        expect(refused.payload.description, label).toBe("Protection from Energy refused: the spell row's damageTypes could not be resolved. Nothing spent.");
+        expect(errSpy, label).toHaveBeenCalledWith(
+          '[protectionFromEnergyHandler] Spell row carries no usable damageTypes — refusing the picker with zero writes (never fabricate a choice):',
+          { name: 'Protection from Energy', automation },
+        );
+        expect(logService.addEntry, label).toHaveBeenCalledWith(
+          CAMPAIGN_NAME,
+          expect.objectContaining({
+            type: 'automation',
+            automationType: 'protection_from_energy_refused',
+            reason: 'damage_types_missing',
+          })
+        );
+        expect(damageUtils.getCombatContext, label).not.toHaveBeenCalled();
+        errSpy.mockRestore();
+      }
     });
   });
 

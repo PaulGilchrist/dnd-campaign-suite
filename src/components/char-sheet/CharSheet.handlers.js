@@ -383,17 +383,38 @@ export async function handleEmpoweredSpell(playerStats, campaignName, characters
 // a LOWER reroll = refund of over-applied damage owed back through the HEAL lane —
 // the damage lane loud-refuses negatives (applyDamage.js:985 fix#143), so refunds
 // mirror the canonical rollback idiom damageRollback.js:76/:323 (applyHealingToTarget).
-// Zero stays a verbatim no-op (fix#143 zero-preserved contract).
-function settleRerollDelta({ combatSummary, damageDifference, targetName, damageTypes, popupHtml, campaignName, characters, playerName }) {
+// Zero stays a verbatim no-op (fix#143 zero-preserved contract). Returns false when
+// the positive-delta leg refuses (unresolvable damage type) — the caller aborts
+// before the use-flag stamp / claim row / popup rewrite.
+async function settleRerollDelta({ combatSummary, damageDifference, targetName, damageTypes, popupHtml, campaignName, characters, playerName, setPopupHtml }) {
     if (damageDifference > 0) {
         // Length check, NOT `||`: the upstream builder emits `[]` (truthy) for a
         // popup with no damageType — `||` dispatched it verbatim, and
         // applyDamageToTarget throws on an empty array ('damageTypes is
-        // required'). Fallback = popup type, then the lane default.
-        applyDamageToTarget(combatSummary, targetName, damageDifference, damageTypes?.length ? damageTypes : [popupHtml?.damageType || 'Piercing'], { campaignName, characters, ignoreResistance: false, attackerName: playerName });
+        // required'). Fallback = the popup's own authored type. No-fallback
+        // law (charter Class A — the #1045/#1098 attack-lane family, the
+        // handleSavageAttackerChoice twin below): the retired `|| 'Piercing'`
+        // lane default is GONE. Both legs are authored (the puncture builder
+        // stamps `damageTypes: [damageType]` from the popup's own type —
+        // DiceRollResult.handlers.js:240; the popup type derives from the
+        // attack row's damageType — equipment.json census: zero typeless), so
+        // an unresolvable pair is corrupt-only: refuse LOUDLY with this file's
+        // refusal idiom (logFeatureRefusal row + popup — the Savage Attacker
+        // precedent), ZERO fabricated writes (no delta damage, no use-flag
+        // stamp, no "Piercer - Puncture" claim row, no popup rewrite).
+        const punctureDamageTypes = damageTypes?.length ? damageTypes : (popupHtml?.damageType ? [popupHtml.damageType] : null);
+        if (!punctureDamageTypes) {
+            console.error('[CharSheet] Refusing Piercer Puncture reroll delta — neither the puncture payload nor the popup carries a damage type (never fabricate):', targetName);
+            const { logFeatureRefusal } = await import('../../services/automation/common/refusalLog.js');
+            logFeatureRefusal(campaignName, { featureName: 'Piercer - Puncture', characterName: playerName, reason: 'damage_type_missing', why: `the damage type of the reroll against ${targetName} could not be resolved` });
+            setPopupHtml({ type: 'automation_info', name: 'Piercer - Puncture', description: `<b>Piercer - Puncture</b><br/>The reroll delta against ${targetName} could not be applied — the damage type could not be resolved. Nothing applied.` });
+            return false;
+        }
+        applyDamageToTarget(combatSummary, targetName, damageDifference, punctureDamageTypes, { campaignName, characters, ignoreResistance: false, attackerName: playerName });
     } else if (damageDifference < 0) {
         applyHealingToTarget(combatSummary, targetName, -damageDifference, campaignName);
     }
+    return true;
 }
 
 export async function handlePuncture({ playerStats, campaignName, characters, popupHtml, setPopupHtml, punctureData }) {
@@ -411,7 +432,11 @@ export async function handlePuncture({ playerStats, campaignName, characters, po
 
     const damageDifference = newRolls.reduce((sum, r) => sum + r, 0) + (popupHtml?.modifier || 0) - rawDamage;
 
-    settleRerollDelta({ combatSummary, damageDifference, targetName, damageTypes, popupHtml, campaignName, characters, playerName });
+    // The settle leg owns the damage-type refusal (settleRerollDelta guard): an
+    // unresolvable type aborts the whole puncture BEFORE the use-flag stamp /
+    // claim row / popup rewrite — zero fabricated writes.
+    const settled = await settleRerollDelta({ combatSummary, damageDifference, targetName, damageTypes, popupHtml, campaignName, characters, playerName, setPopupHtml });
+    if (!settled) return null;
 
     await setRuntimeValue(playerName, usedKey, true, campaignName);
     
@@ -512,9 +537,27 @@ export async function handleSavageAttackerChoice({ playerStats, campaignName, ch
         const damageDifference = newTotal - originalTotal;
         if (damageDifference > 0) {
             // Same length-check leg as settleRerollDelta: the builder's `[]`
-            // no-type shape is truthy, so `||` never fell back. Popup type,
-            // then the lane default (weapon damage = Slashing).
-            applyDamageToTarget(combatSummary, targetName, damageDifference, damageTypes?.length ? damageTypes : [popupHtml?.damageType || 'Slashing'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+            // no-type shape is truthy, so the fallback only fires on an
+            // ABSENT/empty types array — then the popup's own authored type.
+            // No-fallback law (charter Class A — the #1045/#1098 attack-lane
+            // family): the retired `|| 'Slashing'` lane default is GONE. Both
+            // legs are authored (the choice builder stamps `damageTypes:
+            // [damageType]` from the popup's own type — DiceRollResult.handlers
+            // .js; the popup type derives from the attack row's damageType —
+            // equipment.json census: zero typeless), so an unresolvable pair
+            // is corrupt-only: refuse LOUDLY with this file's refusal idiom
+            // (logFeatureRefusal row + popup — the handleTacticalMind
+            // precedent), ZERO fabricated writes (no delta damage, no
+            // "kept reroll" claim row, no popup rewrite).
+            const rerollDamageTypes = damageTypes?.length ? damageTypes : (popupHtml?.damageType ? [popupHtml.damageType] : null);
+            if (!rerollDamageTypes) {
+                console.error('[CharSheet] Refusing Savage Attacker reroll delta — neither the choice payload nor the popup carries a damage type (never fabricate):', targetName);
+                const { logFeatureRefusal } = await import('../../services/automation/common/refusalLog.js');
+                logFeatureRefusal(campaignName, { featureName: 'Savage Attacker', characterName: playerName, reason: 'damage_type_missing', why: `the damage type of the reroll against ${targetName} could not be resolved` });
+                setPopupHtml({ type: 'automation_info', name: 'Savage Attacker', description: `<b>Savage Attacker</b><br/>The reroll delta against ${targetName} could not be applied — the damage type could not be resolved. Nothing applied.` });
+                return null;
+            }
+            applyDamageToTarget(combatSummary, targetName, damageDifference, rerollDamageTypes, { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
         }
 
         await addEntry(campaignName, {

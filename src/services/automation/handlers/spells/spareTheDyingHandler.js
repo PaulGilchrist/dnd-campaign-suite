@@ -3,6 +3,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { isSpareTheDyingTarget } from '../../../../hooks/combat/spellGateHelpers.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // SP-110: Spare the Dying stabilizes — the target STAYS at 0 Hit Points and
 // gains 3 successful death saves (the app's canonical Stable model,
@@ -10,10 +11,53 @@ import { isSpareTheDyingTarget } from '../../../../hooks/combat/spellGateHelpers
 // PCs via the runtime store, monsters via combatSummary currentHp (pitfall 29);
 // undead and constructs are immune. Shared predicate with gateSpareTheDying.
 
+// Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2, spell-row
+// shape): the validated range face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The disk Spare the Dying rows author
+// top-level range on BOTH rulesets ('Touch' 5e / '15 feet' 2024), so a row
+// without one is corrupt: the retired `spell.range || '15 feet'` tail silently
+// fabricated a range onto the picker popup — and on the 5e row it was even
+// BOOK-WRONG (the 5e row's authored range is 'Touch', not '15 feet'; a
+// book-true literal is still a fabrication, #1092 S16 lineage). The row is
+// the sole author — the handler must never author ANY range; the corrupt-only
+// face refuses. (applySpareTheDying does NOT consume range — the range face
+// lives on handle()/the picker only.)
+function resolveSpareTheDyingRange(spell) {
+    const range = spell?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
+function refuseMissingSpareTheDyingRange(action, playerStats, campaignName) {
+    console.error('[spareTheDyingHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name || 'Spare the Dying',
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the spell row's range could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name || 'Spare the Dying'} refused: the spell row's range could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
 
-    const rangeFt = rangeToFeet(spell.range || '15 feet');
+    // Class A #1115 (S43): validate-first — a corrupt/missing range refuses
+    // here (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup as a fabricated range.
+    const range = resolveSpareTheDyingRange(spell);
+    if (!range) return refuseMissingSpareTheDyingRange(action, playerStats, campaignName);
+
+    const rangeFt = rangeToFeet(range);
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) {
@@ -64,7 +108,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description: 'Select a creature with 0 HP to make stable.',
             automation: spell.automation || {},
             targets: creatureTargets,
-            range: spell.range || '15 feet',
+            range,
             rangeFt,
         },
     };

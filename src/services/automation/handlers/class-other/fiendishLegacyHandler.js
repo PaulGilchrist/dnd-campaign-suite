@@ -11,8 +11,24 @@ const LEGACY_ABILITY_KEY = '_fiendishLegacyAbility';
 // trait (choose the ability when you select the legacy)." The ability is the
 // PLAYER's choice at legacy selection — never a per-legacy constant (the
 // races.json:880 options carry no spellcastingAbility field, and this roster
-// must not invent one).
-const LEGACY_SPELLCASTING_ABILITIES = ['Intelligence', 'Wisdom', 'Charisma'];
+// must not invent one). EXPORTED: the wizard's ability-choice step
+// (WizardStepSubrace) presents this exact validated set as its UI vocabulary —
+// one source for the book's choices, never a second hand-copied list.
+export const LEGACY_SPELLCASTING_ABILITIES = ['Intelligence', 'Wisdom', 'Charisma'];
+
+// B1 wizard/validation gate: does this RAW race row carry the Fiendish Legacy
+// trait? The gate reads the wizard's racesData feed (the active ruleset's
+// races.json — the 5e Tiefling row carries no automation, so the gate is
+// inherently 2024-only). Array-shaped automation faces are tolerated the way
+// the collector tolerates them (automationCollector.js:160) — the disk row is
+// object-shaped today; one predicate serves the step UI and the step-4
+// validator so the gate can never drift between them.
+export function raceHasFiendishLegacy(race) {
+    return (race?.traits || []).some(trait => {
+        const automations = Array.isArray(trait?.automation) ? trait.automation : [trait?.automation];
+        return automations.some(auto => auto?.type === 'fiendish_legacy');
+    });
+}
 
 // Data mirrors races.json:880 Fiendish Legacy trait options (races are 2024).
 const FIENDISH_LEGACIES = [
@@ -39,9 +55,11 @@ export function resolveFiendishLegacy(playerStats, campaignName) {
 // The subrace name IS the legacy option name — exact match, no stripping.
 // The spellcasting ability is NOT stamped here: the book makes it the PLAYER's
 // choice ("choose the ability when you select the legacy"), collected by the
-// FiendishLegacyModal selection lane via confirmFiendishLegacy. setRuntimeObject
-// merges per key, so a previously chosen ability survives a legacy change and a
-// never-chosen one stays honestly absent — this seam never fabricates it.
+// FiendishLegacyModal selection lane via confirmFiendishLegacy AND by the
+// wizard's ability-choice step via stampFiendishLegacyAbilityRuntime (below).
+// setRuntimeObject merges per key, so a previously chosen ability survives a
+// legacy change and a never-chosen one stays honestly absent — this seam never
+// fabricates it.
 export function stampFiendishLegacyRuntime(characterName, subraceName, campaignName) {
     const legacyData = FIENDISH_LEGACIES.find(l => l.name === subraceName);
     if (!legacyData) {
@@ -54,6 +72,21 @@ export function stampFiendishLegacyRuntime(characterName, subraceName, campaignN
         [LEGACY_LEVEL3_KEY]: legacyData.level3Spell,
         [LEGACY_LEVEL5_KEY]: legacyData.level5Spell,
     }, campaignName);
+}
+
+// B1 wizard seam: the wizard's ability-choice step (WizardStepSubrace — 2024 PHB:
+// "choose the ability when you select the legacy") collected the player's book
+// choice. Stamp it into the SAME runtime key the sheet-chooser modal lane writes
+// (confirmFiendishLegacy) — one canonical channel for the choice, read by
+// spellCalc2024's fiendish-legacy lane. Validate-first (no-fallback law): a
+// value outside the book's choice set refuses LOUDLY with zero writes — never
+// fabricate, never default to Charisma.
+export function stampFiendishLegacyAbilityRuntime(characterName, ability, campaignName) {
+    if (!LEGACY_SPELLCASTING_ABILITIES.includes(ability)) {
+        console.error('[fiendishLegacyHandler] cannot stamp Fiendish Legacy ability — not one of the book choices (Intelligence/Wisdom/Charisma):', ability);
+        return;
+    }
+    setRuntimeObject(characterName, { [LEGACY_ABILITY_KEY]: ability }, campaignName);
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {

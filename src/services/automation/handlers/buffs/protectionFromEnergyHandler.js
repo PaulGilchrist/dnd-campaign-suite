@@ -25,6 +25,45 @@ function resolveProtectionFromEnergyDuration(auto) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
+// Class A #1125 (S53 — the #1089 duration-guard twin on the damageTypes CHOOSER
+// face): the validated chooser option set (null = corrupt/missing — the caller
+// refuses loudly, never fabricates a choice). The disk Protection from Energy
+// rows (BOTH rulesets — 5e spells.json 'Protection From Energy' + 2024
+// spells.json 'Protection from Energy') author damageTypes
+// ['Acid','Cold','Fire','Lightning','Thunder'] on the protection_from_energy
+// automation, so a row without a usable face is corrupt-only: the retired
+// `|| ['Acid','Cold','Fire','Lightning','Thunder']` tail FABRICATED the
+// chooser's option set (the payload's damageTypes IS the picker's menu — a
+// book-true literal is still a fabrication, the Death Ward lesson).
+function resolveProtectionFromEnergyDamageTypes(auto) {
+    const damageTypes = auto?.damageTypes;
+    if (!Array.isArray(damageTypes) || damageTypes.length === 0) return null;
+    return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
+}
+
+// §45-hoist: the missing-damageTypes refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the
+// refuseMissingProtectionFromEnergyDuration twin (#1062 idiom). PRE-SPEND
+// picker lane (handle() is the target-selection stage — nothing is spent here),
+// so the W13=A refusal row is true. Returns the refusal popup for the caller.
+function refuseMissingProtectionFromEnergyDamageTypes(action, playerStats, campaignName) {
+    console.error('[protectionFromEnergyHandler] Spell row carries no usable damageTypes — refusing the picker with zero writes (never fabricate a choice):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'damage_types_missing',
+        why: "the spell row's damageTypes could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the spell row's damageTypes could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 // §45-hoist: the missing-duration refusal (validate-first guard + loud
 // console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
 // (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
@@ -48,7 +87,13 @@ function refuseMissingProtectionFromEnergyDuration(action, playerStats, campaign
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
-    const damageTypes = auto.damageTypes || ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
+
+    // Class A #1125 (S53): validate-first — a corrupt/missing damageTypes face
+    // refuses here (loud + refusal row + popup, zero writes), so the retired
+    // five-type literal never launders onto the target-selection payload as a
+    // fabricated chooser menu (the #1089 duration-face idiom).
+    const damageTypes = resolveProtectionFromEnergyDamageTypes(auto);
+    if (!damageTypes) return refuseMissingProtectionFromEnergyDamageTypes(action, playerStats, campaignName);
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) {

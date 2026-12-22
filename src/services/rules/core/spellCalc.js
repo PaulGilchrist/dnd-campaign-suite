@@ -172,12 +172,16 @@ function buildFallbackSpellAbilities(playerStats, allSpells) {
 // sole-carrier precedent (5e.js:98-108: a name check where the disk carries no
 // face is a carrier, not a fallback). The retired hardcode's values are
 // unchanged (High Elf / Forest Gnome Intelligence); Dark Elf / Earth Genasi
-// follow the Drow Magic / Merge With Stone book text.
+// follow the Drow Magic / Merge With Stone book text. #1121 adds the RACE-LEVEL
+// key 'Tiefling' (PHB Infernal Legacy: "Charisma is your spellcasting ability
+// for these spells") — race-level traits resolve their container ability by
+// race name, subrace traits by subrace name.
 const RACE_SPELLCASTING_ABILITIES = {
     'Dark Elf': 'Charisma',
     'Earth Genasi': 'Constitution',
     'Forest Gnome': 'Intelligence',
     'High Elf': 'Intelligence',
+    'Tiefling': 'Charisma',
 };
 
 // Resolve the subrace's book-true container ability; a missing entry (a future
@@ -199,10 +203,10 @@ function ensureRaceGrantContainer(spellAbilities, subraceName, context) {
     return newSpellcastingContainer(resolveSubraceSpellcastingAbility(subraceName, context));
 }
 
-// #1032 (F-993-A / ledger #36) — the DATA-DRIVEN subrace grant lane: the
-// structured faces on the subrace's racial_traits (Ruling 5.5(2); the SAME
-// reader the extraction + validation lanes consume — getPreSelectedSpells.js /
-// spellValidation.js) drive grants for EVERY subrace, never subrace-name
+// #1032 (F-993-A / ledger #36) — the DATA-DRIVEN grant lane: the structured
+// faces on a trait's disk row (Ruling 5.5(2); the SAME reader the extraction +
+// validation lanes consume — getPreSelectedSpells.js / spellValidation.js)
+// drive grants for EVERY race trait carrying one, never race/subrace-name
 // branches. Definite grants stamp always-prepared and bump the tracked
 // known-counters, bucketed cantrip vs spell by the disk catalog level
 // (subraceSpellGrants.js stores no spell level by design — the catalog is the
@@ -211,42 +215,53 @@ function ensureRaceGrantContainer(spellAbilities, subraceName, context) {
 // cantrips_known by its disk `choose` count — never a stamped row (the player
 // picks; the pick lands via the wizard selection lane). min_character_level
 // gates the ladder rows at the character level.
+// One trait's structured face → the (possibly newly created) container.
+// abilityName resolves the race-grant container's book-true spellcasting
+// ability (RACE_SPELLCASTING_ABILITIES) when the character has no casting of
+// their own: the RACE name for race-level traits, the SUBRACE name for subrace
+// racial_traits.
+function applyTraitSpellGrants(spellAbilities, trait, context, abilityName, { playerStats, allSpells }) {
+    const { grants, choiceCount } = readSubraceSpellGrants(trait, context);
+    for (const grant of grants) {
+        if (grant.minCharacterLevel !== null) {
+            // The 2024 twin's precedent (spellCalc2024.js:214-217): a missing
+            // character level refuses the gated row LOUD — never granting it
+            // ungated would fabricate a wider grant than the disk states
+            // (the reader's own no-fallback law).
+            if (playerStats.level == null) {
+                console.error(`[spellCalc] character level missing — skipping gated grant "${grant.name}" (never granting it ungated)`);
+                continue;
+            }
+            if (playerStats.level < grant.minCharacterLevel) continue;
+        }
+        spellAbilities = ensureRaceGrantContainer(spellAbilities, abilityName, context);
+        stampAlwaysPrepared(spellAbilities, grant.name);
+        const spellDetail = allSpells.find(spell => spell.name === grant.name);
+        if (!spellDetail) {
+            console.error(`[spellCalc] grant '${grant.name}' absent from catalog — row lands name-only, uncounted`);
+            continue;
+        }
+        if (spellDetail.level === 0) {
+            bumpCounterIfTracked(spellAbilities, 'cantrips_known', 1, abilityName);
+        } else {
+            bumpCounterIfTracked(spellAbilities, 'spells_known', 1, abilityName);
+        }
+    }
+    if (choiceCount > 0) {
+        spellAbilities = ensureRaceGrantContainer(spellAbilities, abilityName, context);
+        bumpCounterIfTracked(spellAbilities, 'cantrips_known', choiceCount, abilityName);
+    }
+    return spellAbilities;
+}
+
+// The SUBRACE leg: every subrace racial_traits row with a structured face.
 function applySubraceSpellGrants(spellAbilities, playerStats, allSpells) {
     const subrace = playerStats.race.subrace;
     if (!subrace || !Array.isArray(subrace.racial_traits)) return spellAbilities;
     const subraceName = subrace.name || 'unnamed subrace';
     for (const trait of subrace.racial_traits) {
         const context = `${playerStats.race.name || 'unknown race'} / ${subraceName} / ${trait?.name || 'unnamed trait'}`;
-        const { grants, choiceCount } = readSubraceSpellGrants(trait, context);
-        for (const grant of grants) {
-            if (grant.minCharacterLevel !== null) {
-                // The 2024 twin's precedent (spellCalc2024.js:214-217): a missing
-                // character level refuses the gated row LOUD — never granting it
-                // ungated would fabricate a wider grant than the disk states
-                // (the reader's own no-fallback law).
-                if (playerStats.level == null) {
-                    console.error(`[spellCalc] character level missing — skipping gated subrace grant "${grant.name}" (never granting it ungated)`);
-                    continue;
-                }
-                if (playerStats.level < grant.minCharacterLevel) continue;
-            }
-            spellAbilities = ensureRaceGrantContainer(spellAbilities, subraceName, context);
-            stampAlwaysPrepared(spellAbilities, grant.name);
-            const spellDetail = allSpells.find(spell => spell.name === grant.name);
-            if (!spellDetail) {
-                console.error(`[spellCalc] subrace grant '${grant.name}' absent from catalog — row lands name-only, uncounted`);
-                continue;
-            }
-            if (spellDetail.level === 0) {
-                bumpCounterIfTracked(spellAbilities, 'cantrips_known', 1, subraceName);
-            } else {
-                bumpCounterIfTracked(spellAbilities, 'spells_known', 1, subraceName);
-            }
-        }
-        if (choiceCount > 0) {
-            spellAbilities = ensureRaceGrantContainer(spellAbilities, subraceName, context);
-            bumpCounterIfTracked(spellAbilities, 'cantrips_known', choiceCount, subraceName);
-        }
+        spellAbilities = applyTraitSpellGrants(spellAbilities, trait, context, subraceName, { playerStats, allSpells });
     }
     return spellAbilities;
 }
@@ -254,30 +269,25 @@ function applySubraceSpellGrants(spellAbilities, playerStats, allSpells) {
 // Race traits that grant spellcasting or always-prepared spells. Returns the
 // (possibly newly created) spellAbilities container.
 //
-// Tiefling is a race-LEVEL carrier: the 5e disk row carries NO structured
-// spells face for Infernal Legacy (prose-only — never parsed, Ruling 5.5(2)),
-// so the name check is its SOLE carrier (the getResistances sole-carrier
-// precedent, 5e.js:98-108) — not a fallback alongside a field read. Follow-on
-// (data-authority): a structured spells face on the disk row would retire it.
+// #1121: race-LEVEL traits join the data-driven lane — the 5e Tiefling Infernal
+// Legacy disk row now carries the structured spells face (Thaumaturgy /
+// Hellish Rebuke @3 / Darkness @5, the book-true PHB ladder), so the
+// race-name carrier it replaced is RETIRED (the gated.md data-authority item):
+// race-level traits and subrace racial_traits both ride the same reader the
+// extraction + validation lanes consume, for EVERY race, never name branches.
+// A name-only race stub (no traits face) attributes nothing — the #1032
+// mechanism-shift regression guard applies at the race level too.
 //
 // #1032 (F-993-A / ledger #36): every SUBRACE grant is now DATA-DRIVEN —
 // applySubraceSpellGrants reads the structured faces through the same reader
 // the extraction + validation lanes consume; the retired High Elf / Forest
 // Gnome name branches produced byte-identical behavior from the disk faces.
 function applyRaceSpellTraits(spellAbilities, playerStats, allSpells) {
-    if (playerStats.race.name === 'Tiefling') {
-        if (!spellAbilities) {
-            spellAbilities = newSpellcastingContainer('Charisma');
-        }
-        // Tieflings get the "Thaumaturgy" cantrip
-        stampAlwaysPrepared(spellAbilities, 'Thaumaturgy');
-        bumpCounterIfTracked(spellAbilities, 'cantrips_known', 1, 'Tiefling');
-        // Tieflings get the hellish rebuke spell at level 3
-        if (playerStats.level > 2) {
-            stampAlwaysPrepared(spellAbilities, 'Hellish Rebuke');
-            bumpCounterIfTracked(spellAbilities, 'spells_known', 1, 'Tiefling');
-        }
-        return spellAbilities;
+    const raceName = playerStats.race.name || 'unknown race';
+    const raceTraits = Array.isArray(playerStats.race.traits) ? playerStats.race.traits : [];
+    for (const trait of raceTraits) {
+        const context = `${raceName} / ${trait?.name || 'unnamed trait'}`;
+        spellAbilities = applyTraitSpellGrants(spellAbilities, trait, context, raceName, { playerStats, allSpells });
     }
     return applySubraceSpellGrants(spellAbilities, playerStats, allSpells);
 }

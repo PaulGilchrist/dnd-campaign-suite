@@ -28,6 +28,15 @@ const diskSubrace = (raceName, subraceName) => {
   return subrace;
 };
 
+// Disk race rows by name (fix#120 idiom). #1121: the race-level trait lane is
+// data-driven too — Tiefling fixtures feed the REAL disk race shape (traits
+// with the structured Infernal Legacy spells face), never a name-only stub.
+const diskRace = (name) => {
+  const race = racesDisk.find(r => r.name === name);
+  if (!race) throw new Error(`test fixture names a race absent from disk races.json: ${name}`);
+  return race;
+};
+
 const ABILITIES = [
   { name: 'Intelligence', bonus: 4 },
   { name: 'Wisdom', bonus: 3 },
@@ -154,27 +163,37 @@ describe('spellCalc', () => {
       expect(castWith('Constitution')).toMatchObject({ modifier: -1, toHit: 2, saveDc: 10 });
     });
 
-    it('stacks Tiefling traits with a level-3 gate on Hellish Rebuke', () => {
+    it('#1121: Tiefling Infernal Legacy ladder goes live from the disk face — Thaumaturgy / Hellish Rebuke @3 / Darkness @5', () => {
+      // The race-level data-driven lane reads the disk Infernal Legacy `spells`
+      // face (the retired race-name carrier's successor): min_character_level
+      // gates the ladder rows at the character level; the catalog level buckets
+      // the counters (level 0 → cantrips_known, above → spells_known).
+      const catalog = [diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke'), diskSpell('Darkness')];
       const tieflingAt = (level) => {
-        const stats = makePlayerStats({ level, race: { name: 'Tiefling', subrace: null } });
+        const stats = makePlayerStats({ level, race: diskRace('Tiefling') });
         setSpellcasting(stats, spellcasting());
-        return getSpellAbilities([], stats);
+        return getSpellAbilities(catalog, stats);
       };
-      // Level 3 boundary: both traits granted, stamped Always on top of class
-      // casting. Catalog-less rows sort alphabetically (localeCompare fallback).
+      // Level 2: only the cantrip (both ladder rows gated).
+      const lvl2 = tieflingAt(2);
+      expect(lvl2.cantrips_known).toBe(4); // 3 class + Thaumaturgy
+      expect(lvl2.spells_known).toBe(0);
+      expect(names(lvl2)).toEqual(['Thaumaturgy']);
+
+      // Level 3 boundary: + Hellish Rebuke (leveled → spells_known).
       const lvl3 = tieflingAt(3);
       expect(lvl3.cantrips_known).toBe(4);
-      expect(lvl3.spells).toEqual([
-        { name: 'Hellish Rebuke', prepared: 'Always' },
-        { name: 'Thaumaturgy', prepared: 'Always' },
-      ]);
       expect(lvl3.spells_known).toBe(1);
+      expect(lvl3.spells.map(s => [s.name, s.prepared])).toEqual([
+        ['Thaumaturgy', 'Always'],
+        ['Hellish Rebuke', 'Always'],
+      ]);
 
-      // Below level 3: only Thaumaturgy.
-      const lvl2 = tieflingAt(2);
-      expect(lvl2.cantrips_known).toBe(4);
-      expect(names(lvl2)).toEqual(['Thaumaturgy']);
-      expect(lvl2.spells_known).toBe(0);
+      // Level 5: + Darkness — the full book ladder (PHB 2014 Tiefling; the
+      // retired carrier never granted this rung, the disk face does).
+      const lvl5 = tieflingAt(5);
+      expect(lvl5.spells_known).toBe(2);
+      expect(names(lvl5)).toEqual(['Thaumaturgy', 'Hellish Rebuke', 'Darkness']);
     });
 
     it('grants High Elf cantrip count and Forest Gnome Minor Illusion while casting', () => {
@@ -194,17 +213,23 @@ describe('spellCalc', () => {
     });
 
     it('creates a race-only spellcasting container for non-caster classes', () => {
-      // Tiefling Barbarian: Charisma container with its trait spells.
-      const tiefling = getSpellAbilities([], makePlayerStats({
-        class: { name: 'Barbarian', spell_casting_ability: null },
-        race: { name: 'Tiefling', subrace: null },
-      }));
+      // Tiefling Barbarian: Charisma container with its trait spells (disk
+      // Infernal Legacy face; the level-5 default grants the full ladder —
+      // the retired carrier stopped at Hellish Rebuke).
+      const tiefling = getSpellAbilities(
+        [diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke'), diskSpell('Darkness')],
+        makePlayerStats({
+          class: { name: 'Barbarian', spell_casting_ability: null },
+          race: diskRace('Tiefling'),
+        })
+      );
       expect(tiefling.spellCastingAbility).toBe('Charisma');
       expect(tiefling.cantrips_known).toBe(1);
-      expect(tiefling.spells_known).toBe(1);
-      expect(tiefling.spells).toEqual([
-        { name: 'Hellish Rebuke', prepared: 'Always' },
-        { name: 'Thaumaturgy', prepared: 'Always' },
+      expect(tiefling.spells_known).toBe(2);
+      expect(tiefling.spells.map(s => [s.name, s.prepared])).toEqual([
+        ['Thaumaturgy', 'Always'],
+        ['Hellish Rebuke', 'Always'],
+        ['Darkness', 'Always'],
       ]);
       // Container ability resolves through the ability rows: CHA +2, prof +3.
       expect(tiefling).toMatchObject({ modifier: 2, toHit: 5, saveDc: 13 });
@@ -326,9 +351,11 @@ describe('spellCalc', () => {
 
       it('Wizard host: Tiefling lv3 spells_known loud-skips absent key, lv2 silent, never NaN; cantrips track', () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const tiefling = { name: 'Tiefling', subrace: null };
+        // #1121: disk race row (the data-driven lane resolves the grants through
+        // the catalog — the bump only fires on a catalog-resolved row).
+        const catalog = [diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke'), diskSpell('Darkness')];
 
-        const lv3 = getSpellAbilities([], diskHost('Wizard', 3, tiefling, 'Intelligence'));
+        const lv3 = getSpellAbilities(catalog, diskHost('Wizard', 3, diskRace('Tiefling'), 'Intelligence'));
         expect(Number.isNaN(lv3.spells_known), 'lv3 spells_known must never be NaN').toBe(false);
         expect(lv3.spells_known, 'untracked host keeps the key absent').toBeUndefined();
         expect(errSpy.mock.calls.some(c => String(c[0]).includes("lineage counter 'spells_known' absent"))).toBe(true);
@@ -340,7 +367,7 @@ describe('spellCalc', () => {
 
         // lv2: no leveled grant gated in — absent-key arm stays silent.
         errSpy.mockClear();
-        const lv2 = getSpellAbilities([], diskHost('Wizard', 2, tiefling, 'Intelligence'));
+        const lv2 = getSpellAbilities(catalog, diskHost('Wizard', 2, diskRace('Tiefling'), 'Intelligence'));
         expect(Number.isNaN(lv2.spells_known)).toBe(false);
         expect(lv2.spells_known).toBeUndefined();
         expect(errSpy.mock.calls.some(c => String(c[0]).includes("lineage counter 'spells_known' absent"))).toBe(false);
@@ -349,7 +376,8 @@ describe('spellCalc', () => {
 
       it('Paladin host: both counters absent — Tiefling bumps skip loud; class-list rule canonicalises spells_known to null', () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const result = getSpellAbilities([], diskHost('Paladin', 3, { name: 'Tiefling', subrace: null }, 'Charisma'));
+        const catalog = [diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke'), diskSpell('Darkness')];
+        const result = getSpellAbilities(catalog, diskHost('Paladin', 3, diskRace('Tiefling'), 'Charisma'));
         expect(Number.isNaN(result.cantrips_known)).toBe(false);
         expect(result.cantrips_known).toBeUndefined();
         expect(Number.isNaN(result.spells_known)).toBe(false);
@@ -607,29 +635,30 @@ describe('spellCalc', () => {
     });
 
     it('#1348 multi-source caster: feat rows and race trait rows union without duplicates', () => {
-      // Tiefling Fighter at level 5 with two feat-persisted spells: race stamps
-      // Thaumaturgy/Hellish Rebuke on top of the fallback rows (stampAlwaysPrepared
-      // dedupes by name); the union sorts level-then-name with unique names.
-      const allSpells = [diskSpell('Fire Bolt'), diskSpell('Magic Missile'), diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke')];
+      // Tiefling Fighter at level 5 with two feat-persisted spells: the disk
+      // Infernal Legacy face stamps Thaumaturgy/Hellish Rebuke/Darkness on top
+      // of the fallback rows (stampAlwaysPrepared dedupes by name); the union
+      // sorts level-then-name with unique names.
+      const allSpells = [diskSpell('Fire Bolt'), diskSpell('Magic Missile'), diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke'), diskSpell('Darkness')];
       const result = getSpellAbilities(allSpells, makePlayerStats({
         class: { name: 'Fighter', spell_casting_ability: null },
-        race: { name: 'Tiefling', subrace: null },
+        race: diskRace('Tiefling'),
         spells: ['Magic Missile', 'Fire Bolt'],
       }));
-      expect(names(result)).toEqual(['Fire Bolt', 'Thaumaturgy', 'Hellish Rebuke', 'Magic Missile']);
-      expect(new Set(names(result)).size).toBe(4);
+      expect(names(result)).toEqual(['Fire Bolt', 'Thaumaturgy', 'Hellish Rebuke', 'Magic Missile', 'Darkness']);
+      expect(new Set(names(result)).size).toBe(5);
       expect(result.cantrips_known).toBe(2); // 1 feat cantrip + 1 Tiefling grant
-      expect(result.spells_known).toBe(2); // 1 feat spell + 1 Tiefling lv3 grant
+      expect(result.spells_known).toBe(3); // 1 feat spell + Tiefling lv3 + lv5 grants
       expect(result.spell_slots_level_1).toBe(3); // persisted highest is lv1
 
       // Overlapping name across sources: a single stamped row, never a second push.
-      const overlap = getSpellAbilities([diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke')], makePlayerStats({
+      const overlap = getSpellAbilities([diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke'), diskSpell('Darkness')], makePlayerStats({
         class: { name: 'Fighter', spell_casting_ability: null },
-        race: { name: 'Tiefling', subrace: null },
+        race: diskRace('Tiefling'),
         spells: ['Thaumaturgy'],
       }));
-      expect(names(overlap)).toEqual(['Thaumaturgy', 'Hellish Rebuke']);
-      expect(new Set(names(overlap)).size).toBe(2);
+      expect(names(overlap)).toEqual(['Thaumaturgy', 'Hellish Rebuke', 'Darkness']);
+      expect(new Set(names(overlap)).size).toBe(3);
       expect(overlap.spells[0].prepared).toBe('Always');
     });
 

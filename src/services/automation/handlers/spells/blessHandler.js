@@ -3,6 +3,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // PP169/#398 Wave 19 (a) + B4-6 (owner ruling 2026-12-20 — "extend the stamp
 // to those lanes"): the cast-event source extended to the FEATURE-ACTION
@@ -34,6 +35,47 @@ function stampFeatureActionSpellCast(spellName, playerStats, campaignName) {
     }, campaignName);
 }
 
+// Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2,
+// TWO-SOURCE chain shape): the validated range face (null = corrupt/missing —
+// the caller refuses loudly, never fabricates). The disk Bless rows author
+// top-level range '30 feet' on BOTH rulesets and carry NO automation block,
+// so the row's top-level range is the disk-authoring source; the automation
+// leg rides the dispatch lane's synth (blessService.triggerBlessSpell stamps
+// automation.range off the row). The chain legs stay (automation first, then
+// the row); the retired `|| '30 feet'` fabrication tail is gone — a chain
+// with neither leg is corrupt and refuses (#1092 S16 lineage: the row is the
+// sole author, and a book-true default is still a fabrication).
+function resolveBlessRange(auto, spell) {
+    const autoRange = auto?.range;
+    if (typeof autoRange === 'string' && autoRange.trim() !== '') return autoRange;
+    const spellRange = spell?.range;
+    if (typeof spellRange === 'string' && spellRange.trim() !== '') return spellRange;
+    return null;
+}
+
+// §45-hoist: the missing-range refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
+// Fires BEFORE the B4-6 cast-event stamp below (a blocked cast is not a cast
+// — the stamp rides the proceeding face only) and before any write.
+function refuseMissingBlessRange(action, playerStats, campaignName) {
+    console.error('[blessHandler] Range chain (automation.range, spell.range) carries no range — refusing the cast with zero writes (never fabricate):', action);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name || 'Bless',
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the range could not be resolved from the automation block or the spell row",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name || 'Bless'} refused: the range could not be resolved from the automation block or the spell row. Nothing spent.`,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
     const spell = action.spell || {};
@@ -51,7 +93,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
     const slotLevel = action.spellSlotLevel || spell.level;
 
-    const rangeFt = rangeToFeet(auto.range || spell.range || '30 feet');
+    // Class A #1115 (S43): validate-first — a corrupt range chain refuses
+    // here (loud + refusal row + popup, zero writes, no B4-6 stamp), never
+    // laundered onto the target-selection payload as a fabricated '30 feet'.
+    const range = resolveBlessRange(auto, spell);
+    if (!range) return refuseMissingBlessRange(action, playerStats, campaignName);
+
+    const rangeFt = rangeToFeet(range);
     const maxTargets = Math.max(3, 3 + (slotLevel - 1));
 
     const positions = _mapName ? await resolveMapPositions(campaignName, _mapName, playerStats.name) : null;
@@ -82,7 +130,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             type: 'bless_target_selection',
             name: action.name,
             creatureTargets,
-            range: auto.range || spell.range || '30 feet',
+            range,
             rangeFt,
             maxTargets,
             slotLevel,

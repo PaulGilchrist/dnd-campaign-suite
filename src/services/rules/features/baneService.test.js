@@ -70,23 +70,24 @@ describe('triggerBaneSpell', () => {
         }
     );
 
+    // Class A #1131 (S46): the synthesized maxTargets field is retired (census:
+    // zero consumers — baneHandler computes its own RAW upcast ladder from the
+    // guarded slot level and never reads automation.maxTargets; the target-
+    // selection popup is vestigial; triggerSpells.js discards the service
+    // return). The envelope carries ONLY type + range; a row's
+    // automation.maxTargets no longer rides.
     it.each([
         ['standard spell', makeSpell(), {
             name: 'Bane',
-            automation: { type: 'bane', range: '30 feet', maxTargets: 3 },
+            automation: { type: 'bane', range: '30 feet' },
             spellSlotLevel: 1,
         }],
-        ['automation overrides flow (maxTargets, range)', makeSpell({
+        ['automation.maxTargets no longer rides the envelope (#1131 retire)', makeSpell({
             range: '60 feet',
             automation: { type: 'bane', maxTargets: 6 },
         }), {
             name: 'Bane',
-            automation: { type: 'bane', range: '60 feet', maxTargets: 6 },
-            spellSlotLevel: 1,
-        }],
-        ['sparse spell defaults automation/range/maxTargets (spell carries its disk level)', { name: 'Bane', level: 1 }, {
-            name: 'Bane',
-            automation: { type: 'bane', range: '30 feet', maxTargets: 3 },
+            automation: { type: 'bane', range: '60 feet' },
             spellSlotLevel: 1,
         }],
     ])('builds the exact executeHandler envelope: %s', async (_label, spell, expectedAction) => {
@@ -101,7 +102,29 @@ describe('triggerBaneSpell', () => {
             CAMPAIGN_NAME,
             MAP_NAME,
         );
+        expect(executeHandler.mock.calls[0][0].automation).not.toHaveProperty('maxTargets');
         expect(result).toBe(handlerResult);
+    });
+
+    // Class A #1125 (S53 — the #1111 upstream-masker twin): the retired
+    // `spell.range || '30 feet'` tail is DELETED — it laundered a fabricated
+    // range onto the automation leg BEFORE baneHandler's #1115 chain guard
+    // could see the corrupt row. The service forwards the disk row's face
+    // honestly; a rangeless row dispatches with automation.range ABSENT and the
+    // handler chain refuses loudly (zero writes). Disk census: BOTH rulesets
+    // author top-level range '30 feet' on the Bane row (no automation block) —
+    // the healthy lane is byte-identical.
+    it('forwards an honest absent range for a rangeless row (the fabricated 30-feet tail is DELETED)', async () => {
+        executeHandler.mockResolvedValue(null);
+
+        await triggerBaneSpell({ name: 'Bane', level: 1 }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
+
+        const action = executeHandler.mock.calls[0][0];
+        expect(action.automation).toEqual({ type: 'bane' });
+        expect(action.automation).not.toHaveProperty('maxTargets');
+        expect(action.automation.range).toBeUndefined();
+        expect(action.spellSlotLevel).toBe(1);
+        expect(action.spell).toEqual({ name: 'Bane', level: 1 });
     });
 
     // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch

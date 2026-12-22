@@ -1,17 +1,22 @@
 /**
  * Ruling 5.5(2) (owner-adjudicated 2026-12-21): canonical read of the STRUCTURED
- * spell-grant faces on 5e subrace `racial_traits` rows (public/data/races.json) —
- * the Genasi damage_resistance precedent (damageResistanceTypes.js): a structured
+ * spell-grant faces on 5e race rows (public/data/races.json) — the Genasi
+ * damage_resistance precedent (damageResistanceTypes.js): a structured
  * field code reads, never a prose tokenizer; the trait `description` prose stays
  * human copy and is never parsed for grants.
  *
- * Disk faces (one per concept — the 2026-12-21 census found exactly these):
+ * Disk faces (one per concept — the 2026-12-21 census found the subrace faces;
+ * #1121 added the first race-level face):
  *  - `trait.spells`: [{ name, min_character_level? }] — DEFINITE grants.
- *    Dark Elf "Drow Magic" (Dancing Lights; Faerie Fire at character 3; Darkness
- *    at 5), Earth Genasi "Merge With Stone" (Pass Without Trace), Forest Gnome
- *    "Natural Illusionist" (Minor Illusion). min_character_level gates the ladder
- *    rows. Spell LEVEL is never stored here — the spell catalog is the single
- *    source and each lane buckets by its own disk/catalog level.
+ *    Race-level: Tiefling "Infernal Legacy" (Thaumaturgy; Hellish Rebuke at
+ *    character 3; Darkness at 5 — #1121, the book-true PHB ladder; the retired
+ *    race-name carrier in spellCalc.js read this face). Subrace racial_traits:
+ *    Dark Elf "Drow Magic" (Dancing Lights; Faerie Fire at character 3;
+ *    Darkness at 5), Earth Genasi "Merge With Stone" (Pass Without Trace),
+ *    Forest Gnome "Natural Illusionist" (Minor Illusion). min_character_level
+ *    gates the ladder rows. Spell LEVEL is never stored here — the spell
+ *    catalog is the single source and each lane buckets by its own
+ *    disk/catalog level.
  *  - `trait.trait_specific.spell_options`: { choose, from: [name...] } — the
  *    player's CHOICE menu (High Elf Cantrip). A menu is never a stamped grant:
  *    the validation lane admits the whole menu to the allowed set;

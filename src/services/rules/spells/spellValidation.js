@@ -86,6 +86,12 @@ async function extractRaceSpells(raceData, version = '5e', subraceName = '') {
   for (const trait of raceData.traits || []) {
     const lane = lineageOptionLane(trait.automation);
     if (!lane) {
+      // S55: the race-level STRUCTURED spell faces (Ruling 5.5(2) — the 5e
+      // Tiefling "Infernal Legacy" `spells` face is the first race-level row,
+      // #1121) enter the allowed set through the SAME canonical reader the
+      // subrace path consumes below; the trait prose is still parsed
+      // (unconditional-grant copy — the two arms dedupe by canonical name).
+      await collectTraitSpellGrants(trait, raceTraitContext(raceData, trait), result, version);
       await extractSpellsFromDescription(joinDescription(trait.description), result, version);
       continue;
     }
@@ -106,12 +112,8 @@ async function extractRaceSpells(raceData, version = '5e', subraceName = '') {
     : null;
   if (subrace) {
     // Ruling 5.5(2): the chosen subrace's racial_traits carry the STRUCTURED
-    // spell faces (Genasi damage_resistance precedent — the field is canonical,
-    // the description prose is human copy and is never parsed for grants here).
-    // Definite grants AND the High Elf choice menu both enter the allowed set;
-    // a trait with neither face attributes nothing. Level-agnostic, mirroring
-    // the #47 lineage lane above (its level3/level5 fields collect ungated —
-    // the pre-selection lane owns the character-level gate).
+    // spell faces (the field is canonical; the trait description prose is
+    // human copy and is never parsed for grants here).
     await collectSubraceTraitSpellGrants(subrace, result, version);
     await extractSpellsFromDescription(joinDescription(subrace.description), result, version);
   }
@@ -119,22 +121,42 @@ async function extractRaceSpells(raceData, version = '5e', subraceName = '') {
   return result;
 }
 
-// Ruling 5.5(2): the chosen subrace's structured racial_traits spell faces → the
-// allowed set. recordEmCapture catalog-validates every name (disk level buckets
-// cantrips); the shape read + loud refusals live in
-// race-rules/subraceSpellGrants.js (the damageResistanceTypes.js idiom). A
-// subrace without a racial_traits array (the 5e Dragonborn rows, every 2024
-// subrace) attributes nothing — honest absence, silence correct.
+// Ruling 5.5(2): one trait's structured spell faces → the allowed set, through
+// the canonical readSubraceSpellGrants reader (race-rules/subraceSpellGrants.js
+// — the damageResistanceTypes.js idiom; the shape read + loud refusals live
+// there). Definite grants AND the choice menu both enter the allowed set;
+// recordEmCapture catalog-validates every name (disk level buckets cantrips).
+// Level-agnostic, mirroring the #47 lineage lane in extractRaceSpells (its
+// level3/level5 fields collect ungated — the pre-selection lane owns the
+// character-level gate). A trait with neither face attributes nothing — honest
+// absence, silence correct — and the spell catalog is never loaded for it.
+// Shared by the race-level traits (S55) and the chosen subrace's
+// racial_traits (Ruling 5.5(2)).
+async function collectTraitSpellGrants(trait, context, result, version) {
+  const { grants, choicePool } = readSubraceSpellGrants(trait, context);
+  const names = [...grants.map((grant) => grant.name), ...choicePool];
+  if (names.length === 0) return;
+  const catalog = await getSpellCatalogIndex(version);
+  for (const name of names) {
+    recordEmCapture(catalog, name, result, version);
+  }
+}
+
+// The race-level context label for the structured-face reader's loud refusals
+// (hoisted out of extractRaceSpells to keep it under the complexity cap —
+// playbook §5, the recordCantripCapture idiom).
+function raceTraitContext(raceData, trait) {
+  return `${raceData.name || 'unknown race'} / ${trait?.name || 'unnamed trait'}`;
+}
+
+// Ruling 5.5(2): the chosen subrace's structured racial_traits spell faces →
+// the allowed set. A subrace without a racial_traits array (the 5e Dragonborn
+// rows, every 2024 subrace) attributes nothing — honest absence, silence
+// correct.
 async function collectSubraceTraitSpellGrants(subrace, result, version) {
   if (!Array.isArray(subrace.racial_traits)) return;
-  let catalog = null;
   for (const trait of subrace.racial_traits) {
-    const context = `${subrace.name || 'unknown'} subrace / ${trait?.name || 'unnamed trait'}`;
-    const { grants, choicePool } = readSubraceSpellGrants(trait, context);
-    for (const name of [...grants.map((grant) => grant.name), ...choicePool]) {
-      catalog = catalog || await getSpellCatalogIndex(version);
-      recordEmCapture(catalog, name, result, version);
-    }
+    await collectTraitSpellGrants(trait, `${subrace.name || 'unknown'} subrace / ${trait?.name || 'unnamed trait'}`, result, version);
   }
 }
 

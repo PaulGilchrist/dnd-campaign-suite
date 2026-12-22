@@ -2881,6 +2881,7 @@
               "effect": "disadvantage_on_attack_roll",
               "uses_expression": "WIS modifier_min_1",
               "recharge": "long_rest",
+              "range": "30 ft",
               "casting_time": "1 reaction"
             }
           },
@@ -6714,7 +6715,6 @@
             "level": 3,
             "automation": {
               "type": "elemental_attunement",
-              "action": "bonus_action",
               "cost": {
                 "resource": "focus_points",
                 "amount": 1
@@ -6722,8 +6722,7 @@
               "saveType": "STR",
               "saveDc": "ability",
               "saveAbility": "WIS",
-              "duration": "10_minutes",
-              "casting_time": "1 bonus action"
+              "duration": "10_minutes"
             }
           },
           {
@@ -6755,21 +6754,6 @@
                   "teleportDistance": "30 ft"
                 }
               ]
-            }
-          },
-          {
-            "name": "Elemental Strike",
-            "description": "When you hit a creature with an Unarmed Strike or Monk weapon, you can deal an extra 1d6 damage of a type you chose with Elemental Attunement. At level 11, this increases to 2d6. At level 17, this increases to 3d6.",
-            "level": 10,
-            "automation": {
-              "type": "damage_bonus",
-              "trigger": "monk_weapon_or_unarmed_hit",
-              "damageExpression": "1d6",
-              "scaling": {
-                "11": "2d6",
-                "17": "3d6"
-              },
-              "casting_time": "passive"
             }
           },
           {

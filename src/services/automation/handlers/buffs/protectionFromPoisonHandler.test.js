@@ -170,15 +170,24 @@ describe('protectionFromPoisonHandler', () => {
             expect(result.payload.automation).toEqual({ duration: '1 hour', range: '30 feet' });
         });
 
-        it('defaults range and automation when action has no automation object', async () => {
+        it('REFUSES with zero writes when the action carries no automation object (Class A #1110 — the retired Touch default is DELETED)', async () => {
             combatData.getCombatSummary.mockReturnValue({
                 creatures: [{ name: 'Ally1' }],
             });
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
+            // The corrupt face: no automation block at all → auto {} → no
+            // range → refusal (the picker never opens; zero writes).
             const result = await handle({ name: SPELL_NAME }, makePlayerStats(), CAMPAIGN_NAME, null);
 
-            expect(result.payload.range).toBe('Touch');
-            expect(result.payload.automation).toEqual({});
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toContain('range could not be resolved');
+            expect(errSpy).toHaveBeenCalledWith(
+                '[protectionFromPoisonHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):',
+                undefined,
+            );
+            errSpy.mockRestore();
         });
     });
 

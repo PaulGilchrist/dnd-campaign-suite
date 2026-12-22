@@ -111,6 +111,11 @@ function makeAction(overrides = {}) {
         automation: {
             type: 'beguiling_defenses',
             saveDc: 15,
+            // Disk shape (fixpass#1118 S49 face [b] no-legacy migration): BOTH
+            // disk rows (classes.json + 2024/classes.json Beguiling Defenses)
+            // DECLARE uses 1 — the retired `auto.uses || 1` handler tail is
+            // gone, so fixtures carry the declared face like production rows.
+            uses: 1,
             ...overrides.automation,
         },
         ...overrides,

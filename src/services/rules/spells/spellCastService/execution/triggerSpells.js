@@ -575,7 +575,23 @@ async function handleEnhanceAbility({ spell, metaCtx, playerStats, campaignName,
         const action = {
             name: spell.name,
             spell: spell,
-            automation: spell.automation || { type: 'enhance_ability', range: 'Touch' },
+            // Class A #1115 (S43 — X3 census): the retired `|| { type:
+            // 'enhance_ability', range: 'Touch' }` synth FABRICATED a range
+            // onto the automation-free 5e row (the disk 5e Enhance Ability row
+            // carries NO automation block; the 2024 row authors
+            // {type:'enhance_ability', range:'Touch'} itself). Census: the
+            // synth's ONLY consumer was enhanceAbilityHandler.handle's popup
+            // `automation` payload field — the automation_info renderer
+            // (CharSheet.modals renderPopup) reads name+description only, and
+            // the confirm lane (useTwoStageHandlers handleEnhanceAbilityConfirm)
+            // builds its OWN action off the gate pending (row-sourced range via
+            // spellGates resolveGateRange) — the synth never reaches it. The
+            // fabricated field is INERT (zero game-value consumers): a
+            // book-true literal is still a fabrication (#1092 S16 lineage), so
+            // it goes — guarded absence ({type} only, the dispatch key the synth
+            // exists for). The 2024 lane is byte-identical (the row's own
+            // automation passes through verbatim).
+            automation: spell.automation || { type: 'enhance_ability' },
             metaCtx,
         };
         const enhanceResult = await executeHandler(action, playerStats, campaignName, mapName, characters);

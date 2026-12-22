@@ -19,6 +19,10 @@
 // in attackPostProcessing.js). The fixture stamps it because Fire Bolt IS a
 // cantrip; the leveled-spell / unstamped-weapon exclusion legs are pinned in
 // the ledger-#8 describe at the bottom of this file.
+// fixpass#1114 (S9 F1) BOOK edition gate: processPotentCantrip ALSO requires
+// playerStats.rules === '2024' (the attack-roll-miss half is a 2024 ADDITION;
+// 2014 grants SAVE-only). The default fixture carries rules: '2024'; the 2014
+// refusal leg is pinned in the S9-F1 describe at the bottom of this file.
 // Family map: generic potent dispatch (flag false / hit / no formula / auto-miss
 // without saveDc gates, stored-vs-fresh half totals, popup reach) AND the
 // positive fold of an UNMARKED formula all run the REAL processPotentCantrip
@@ -76,7 +80,10 @@ const FOLDED = '4d10 + 5 [Empowered Evocation]';
 function makeContext(overrides = {}) {
   return {
     name: 'Fire Bolt',
-    playerStats: { name: 'DivinationWizard', abilities: [{ name: 'Intelligence', bonus: 5 }] },
+    // fixpass#1114 (S9 F1): the BOOK edition gate requires rules '2024' for the
+    // miss half (2024 ADDITION; 2014 = SAVE-only) — the default fixture is the
+    // 2024 holder; the 2014 refusal leg is pinned in the S9-F1 describe below.
+    playerStats: { name: 'DivinationWizard', rules: '2024', abilities: [{ name: 'Intelligence', bonus: 5 }] },
     autoDamageFormula: FOLDED,
     autoDamageRollResult: { total: 29, rolls: [8, 6, 6, 4], modifier: 5 },
     autoDamageSchool: 'Evocation',
@@ -253,6 +260,38 @@ describe('processPotentCantrip — ledger #8 BOOK scope gate (cantrips-only)', (
       logEntry,
       setPopupHtml,
       context,
+    });
+    expect(logEntry).not.toHaveBeenCalled();
+    expect(setPopupHtml).not.toHaveBeenCalled();
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
+  });
+});
+
+// fixpass#1114 (S9 F1): the BOOK EDITION gate — the attack-roll-miss half is a
+// 2024 ADDITION. 2014 PHB Evoker lv6 grants the SAVE-success half only (the
+// edition-blind handleNpcSaveDamage save lane); a 2014 (rules '5e') holder of
+// the passive takes NO miss half — book-true refusal, no fabricated benefit.
+// The 2024 positive arm is the migrated default fixture above (rules: '2024').
+describe('processPotentCantrip — S9 F1 BOOK edition gate (miss half is 2024-only)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('takes no miss half for a 2014 (rules 5e) holder — the 2014 grant is SAVE-only', async () => {
+    const logEntry = vi.fn();
+    const setPopupHtml = vi.fn();
+    await processPotentCantrip({
+      hit: false,
+      isAutoMiss: false,
+      targetName: 'NPC 1',
+      characterName: 'DivinationWizard',
+      campaignName: 'test-campaign',
+      characters: [],
+      logEntry,
+      setPopupHtml,
+      context: makeContext({
+        playerStats: { name: 'DivinationWizard', rules: '5e', abilities: [{ name: 'Intelligence', bonus: 5 }] },
+      }),
     });
     expect(logEntry).not.toHaveBeenCalled();
     expect(setPopupHtml).not.toHaveBeenCalled();

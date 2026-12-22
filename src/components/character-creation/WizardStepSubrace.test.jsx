@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import WizardStepSubrace from './WizardStepSubrace.jsx';
 import races5e from '../../../public/data/races.json';
 import races2024 from '../../../public/data/2024/races.json';
+import { LEGACY_SPELLCASTING_ABILITIES } from '../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
 
 // Disk anchors — verbatim public/data/races.json and public/data/2024/races.json
 // (re-verified 2026-11-28; trait-key census re-verified 2026-12-21 for F-993-D).
@@ -167,5 +168,65 @@ describe('WizardStepSubrace', () => {
     renderStep({ formData: unselected('Dragonborn'), errors: { subrace: 'Subrace is required' } });
     expect(screen.getByText('Subrace is required')).toBeInTheDocument();
     expect(screen.getByRole('combobox')).toHaveClass('error');
+  });
+
+  // ── B1 — 2024 Tiefling Fiendish-Legacy ability choice ──
+  // 2024 PHB: "Intelligence, Wisdom, or Charisma is your spellcasting ability
+  // for the spells you cast with this trait (choose the ability when you select
+  // the legacy)." The radio group renders for the legacy race ONCE the legacy
+  // (subrace) is chosen — the gate is the handler's shared predicate (the race
+  // row's fiendish_legacy trait; racesData is the active ruleset's feed, so the
+  // 5e lane never renders it — the 2014 book fixes Charisma with no choice).
+  // The vocabulary is the handler's exported validated set (ONE source — the
+  // step never hand-copies a list).
+  describe('B1 Fiendish-Legacy ability choice', () => {
+    const tiefling2024 = (subraceName, ability) => ({
+      race: { name: 'Tiefling', subrace: { name: subraceName } },
+      fiendishLegacyAbility: ability,
+    });
+
+    it('renders the book choices as radios once the legacy is chosen; the current choice is checked; picking reports the field', () => {
+      const { onInputChange } = renderStep({
+        formData: tiefling2024('Infernal', 'Wisdom'),
+        racesData: races2024,
+        ruleset: '2024',
+      });
+      expect(screen.getByText('Fiendish Legacy Spellcasting Ability *')).toBeInTheDocument();
+      expect(screen.getByText(/choose the ability when you select the legacy/)).toBeInTheDocument();
+      expect(screen.getAllByRole('radio')).toHaveLength(LEGACY_SPELLCASTING_ABILITIES.length);
+      expect(screen.getByRole('radio', { name: 'Wisdom' })).toBeChecked();
+      expect(screen.getByRole('radio', { name: 'Intelligence' })).not.toBeChecked();
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Charisma' }));
+      expect(onInputChange).toHaveBeenCalledWith('fiendishLegacyAbility', 'Charisma');
+    });
+
+    it('renders no radio group before the legacy is chosen', () => {
+      renderStep({ formData: tiefling2024('', undefined), racesData: races2024, ruleset: '2024' });
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    });
+
+    it('never renders on a non-legacy race (2024 Goliath) nor on the 5e lane (5e Tiefling carries no subraces)', () => {
+      const { unmount } = render(<WizardStepSubrace {...makeProps({
+        formData: { race: { name: 'Goliath', subrace: { name: 'Cloud Giant' } } },
+        racesData: races2024,
+        ruleset: '2024',
+      })} />);
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+      unmount();
+
+      renderStep({ formData: { race: { name: 'Tiefling' } }, racesData: races5e, ruleset: '5e' });
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    });
+
+    it('prints the validation error when the choice is missing', () => {
+      renderStep({
+        formData: tiefling2024('Infernal', undefined),
+        errors: { fiendishLegacyAbility: 'Choose a spellcasting ability for your Fiendish Legacy spells (Intelligence, Wisdom, or Charisma)' },
+        racesData: races2024,
+        ruleset: '2024',
+      });
+      expect(screen.getByText(/Choose a spellcasting ability/)).toBeInTheDocument();
+    });
   });
 });

@@ -254,3 +254,151 @@ describe('spellCalc2024-lineage', () => {
     expect(errSpy.mock.calls.some(c => String(c[0]).includes('character level missing'))).toBe(true);
   });
 });
+
+// ── B1 — 2024 Tiefling Fiendish-Legacy ability choice ─────────────────────
+// 2024 PHB: "Intelligence, Wisdom, or Charisma is your spellcasting ability for
+// the spells you cast with this trait (choose the ability when you select the
+// legacy)." The chosen ability is RUNTIME state (_fiendishLegacyAbility — the
+// sheet-chooser modal lane + the wizard stamp lanes write it); the disk options
+// correctly carry NO per-legacy constant. Per-spell stamps (CLA-212 carry
+// pattern — remapSpellRow carries them, cast resolution reads them ahead of the
+// container at spellCastService/execution/index.js:1143) carry the choice to
+// the legacy's grants AND to the host's Otherworldly Presence cantrip — the
+// book: "the spell uses the same spellcasting ability you use for your Fiendish
+// Legacy trait." The container ability stays the CLASS's (the book scopes the
+// choice to the trait's spells — a Tiefling Cleric's Wisdom must survive).
+const { LEGACY_SPELLCASTING_ABILITIES } = await import('../../../services/automation/handlers/class-other/fiendishLegacyHandler.js');
+
+// The Tiefling's Otherworldly Presence trait, straight off the disk race row.
+function otherworldlyPresenceTrait() {
+  const { race } = lineageTrait('Tiefling');
+  return race.traits.find(t => t.name === 'Otherworldly Presence');
+}
+
+// Collector-shaped passive row (info-builder normalization —
+// automationInfoBuilder/core-handlers.js cantrip_spellcasting_ability:
+// `spellcastingAbility || ''`). The disk face authors NO fixed ability for the
+// DERIVED face (the retired 'Charisma' hardcode contradicted the book's
+// derivation rule) — the row carries '' like every normalized face.
+function otherworldlyPresencePassive() {
+  const trait = otherworldlyPresenceTrait();
+  const auto = trait.automation;
+  return {
+    type: 'cantrip_spellcasting_ability',
+    name: trait.name,
+    cantripName: auto.cantripName,
+    spellcastingAbility: auto.spellcastingAbility || '',
+  };
+}
+
+// Zero-caster host: the 2024 Fighter disk row — lv1-2 carry no spellcasting
+// table and the lv3+ rows are Eldritch-Knight-gated, so a major-less Fighter
+// host resolves to the lineage SLOTLESS container; the CLASS-level
+// spell_casting_ability field still stamps the container headline (ALL 12 2024
+// class rows author it — the 5e-caveat twin). Read from disk, never transcribed.
+const FIGHTER_2024 = classes.find(c => c.name === 'Fighter');
+function tieflingZeroCasterStats(level, automation) {
+  return {
+    name: 'TestCharacter',
+    level,
+    proficiency: 2,
+    class: { name: 'Fighter', class_levels: FIGHTER_2024.class_levels, spell_casting_ability: FIGHTER_2024.spell_casting_ability },
+    abilities: makeAbilities(),
+    spells: [],
+    automation,
+  };
+}
+
+// The three legacies (subrace name IS the legacy option name — ruling 5.5(1)),
+// read from the disk race row + its automation options.
+const TIEFLING_LEGACY_ROWS = lineageTrait('Tiefling').race.subraces.map(subrace => ({
+  subrace: subrace.name,
+  option: lineageTrait('Tiefling').trait.automation.options.find(o => o.name === subrace.name),
+}));
+
+describe('B1 — 2024 Tiefling Fiendish-Legacy ability choice', () => {
+  it.each(TIEFLING_LEGACY_ROWS)('$subrace: every book choice stamps the legacy rows + Thaumaturgy on caster AND zero-caster hosts', ({ subrace, option }) => {
+    for (const ability of LEGACY_SPELLCASTING_ABILITIES) {
+      getRuntimeValue.mockImplementation((_name, key) => (key === '_fiendishLegacyAbility' ? ability : null));
+      const automation = {
+        ...lineageAutomation('Tiefling'),
+        passives: [otherworldlyPresencePassive()],
+      };
+      const raceArg = { name: 'Tiefling', subrace: { name: subrace } };
+
+      // Caster host: the CLASS container ability survives untouched (the book
+      // scopes the choice to the trait's spells), every legacy grant + the
+      // Otherworldly Presence cantrip carry the choice.
+      const caster = getSpellAbilities(spellsDb, wizardStats(5, automation), { campaignName: 'test-campaign', race: raceArg });
+      expect(caster.spellCastingAbility).toBe('Intelligence');
+      for (const name of expectedLadder(option, 5)) {
+        expect(caster.spells.find(s => s.name === name).spellCastingAbility, `${ability} on ${name}`).toBe(ability);
+      }
+      expect(caster.spells.find(s => s.name === 'Thaumaturgy').spellCastingAbility).toBe(ability);
+
+      // Zero-caster host: identical row stamps; the container HEADLINE stays the
+      // class field — the owner-pending precedence surface, pinned honestly
+      // (cast resolution honours the ROW stamp; the headline math is the
+      // 2024 twin of the 5e class-spell_casting_ability interaction).
+      const zero = getSpellAbilities(spellsDb, tieflingZeroCasterStats(5, automation), { campaignName: 'test-campaign', race: raceArg });
+      expect(zero.spellCastingAbility).toBe(FIGHTER_2024.spell_casting_ability);
+      for (const name of expectedLadder(option, 5)) {
+        expect(zero.spells.find(s => s.name === name).spellCastingAbility, `${ability} on ${name}`).toBe(ability);
+      }
+      expect(zero.spells.find(s => s.name === 'Thaumaturgy').spellCastingAbility).toBe(ability);
+    }
+  });
+
+  it('no choice made → no stamp anywhere (honestly absent — the retired Charisma hardcode is NOT re-fabricated)', () => {
+    getRuntimeValue.mockReturnValue(null);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const automation = {
+      ...lineageAutomation('Tiefling'),
+      passives: [otherworldlyPresencePassive()],
+    };
+    const raceArg = { name: 'Tiefling', subrace: { name: 'Infernal' } };
+    const infernal = TIEFLING_LEGACY_ROWS.find(r => r.subrace === 'Infernal').option;
+
+    // Zero-caster host: tracked counters (no loud-skip arm) — the cleanest
+    // honest-absence subject. Rows land, carry NO ability stamp; the container
+    // headline is the class field; silence is correct (absence is honest, not
+    // a failure — the choice is enforced at the selection lanes).
+    const zero = getSpellAbilities(spellsDb, tieflingZeroCasterStats(5, automation), { campaignName: 'test-campaign', race: raceArg });
+    expect(zero.spells.map(s => s.name).sort()).toEqual([...expectedLadder(infernal, 5), 'Thaumaturgy'].sort());
+    expect(zero.spellCastingAbility).toBe(FIGHTER_2024.spell_casting_ability);
+    for (const name of [...expectedLadder(infernal, 5), 'Thaumaturgy']) {
+      expect(zero.spells.find(s => s.name === name).spellCastingAbility, `${name} unstamped`).toBeUndefined();
+    }
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('Thaumaturgy follows the legacy even when the legacy resolves via the sheet-chooser runtime selection', () => {
+    getRuntimeValue.mockImplementation((_name, key) => {
+      if (key === '_fiendishLegacySelection') return 'Chthonic';
+      if (key === '_fiendishLegacyAbility') return 'Wisdom';
+      return null;
+    });
+    const automation = {
+      ...lineageAutomation('Tiefling'),
+      passives: [otherworldlyPresencePassive()],
+    };
+    const result = getSpellAbilities(spellsDb, wizardStats(5, automation), { campaignName: 'test-campaign', race: { name: 'Tiefling', subrace: null } });
+    const chthonic = TIEFLING_LEGACY_ROWS.find(r => r.subrace === 'Chthonic').option;
+    for (const name of expectedLadder(chthonic, 5)) {
+      expect(result.spells.find(s => s.name === name).spellCastingAbility).toBe('Wisdom');
+    }
+    expect(result.spells.find(s => s.name === 'Thaumaturgy').spellCastingAbility).toBe('Wisdom');
+  });
+
+  it('disk anchors: the DERIVED face carries NO fixed ability; the FIXED Light Bearer face keeps its own (contrast — untouched)', () => {
+    // B1 data edit evidence: the 2024 PHB Otherworldly Presence text DERIVES the
+    // ability from the Fiendish Legacy choice — the disk face authors no
+    // constant. The Aasimar Light Bearer ("Charisma is your spellcasting ability
+    // for it") is a FIXED face — its disk ability is book-true and untouched.
+    expect(otherworldlyPresenceTrait().automation.spellcastingAbility).toBeUndefined();
+    const aasimar = races.find(r => r.name === 'Aasimar');
+    const lightBearer = aasimar.traits.find(t => t.name === 'Light Bearer');
+    expect(lightBearer.automation.spellcastingAbility).toBe('Charisma');
+  });
+});

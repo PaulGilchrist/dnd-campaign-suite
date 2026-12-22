@@ -126,54 +126,10 @@ describe('useAttackDamageResolution - automation damage trigger dispatch', () =>
         vi.restoreAllMocks();
     });
 
-    describe('monk weapon / unarmed strike rider (monk_weapon_or_unarmed_hit)', () => {
-        const monkAttack = {
-            name: 'Unarmed Strike', damage: '1d6', damageType: 'bludgeoning',
-            weaponType: 'unarmed', properties: [],
-        };
-
-        it.each([
-            {
-                label: 'defaults to fire when no Elemental Attunement is set',
-                attunement: null,
-                expected: { formula: '1d6 [bludgeoning] + 1d6 [fire]', total: 12, rolls: [6, 6] },
-            },
-            {
-                label: 'uses the attuned Cold type when set',
-                attunement: 'Cold',
-                expected: { formula: '1d6 [bludgeoning] + 1d6 [cold]', total: 12, rolls: [6, 6] },
-            },
-            {
-                label: 'absent rider never touches the formula (trigger discrimination)',
-                absentAction: true,
-                expected: { formula: '1d6 [bludgeoning]', total: 6, rolls: [6] },
-            },
-        ])('$label', async ({ attunement, absentAction, expected }) => {
-            if (attunement) {
-                getRuntimeValue.mockImplementation((_name, key) =>
-                    key === '_Elemental_Attunement_option' ? attunement : null);
-            }
-            const actions = absentAction ? [] : [
-                { type: 'damage_bonus', trigger: 'monk_weapon_or_unarmed_hit', damageExpression: '1d6', damageType: 'fire' },
-            ];
-            const { hook, rollDamage, setModalState } = UseAttackDamageResolution({ ...mockPlayerStats, automation: { actions, passives: [] } });
-
-            await hook.resolveAttackDamage(monkAttack);
-            await Promise.resolve();
-
-            expect(rollDamage).toHaveBeenCalledTimes(1);
-            expect(rollDamage).toHaveBeenCalledWith({
-                name: 'Unarmed Strike',
-                formula: expected.formula,
-                total: expected.total,
-                rolls: expected.rolls,
-                modifier: 0,
-                context: expect.any(Object),
-            });
-            // fire-by-default is a single-type rider — never opens the type-choice modal
-            expect(setModalState).not.toHaveBeenCalledWith(expect.objectContaining({ damageTypeChoice: expect.anything() }));
-        });
-    });
+    // fixpass#1126 S6: the monk weapon / unarmed strike rider describe retired with
+    // the lane — its fixture pinned the fabricated '[fire]' default of the dead
+    // '_Elemental_Attunement_option' read in attackRollBonuses.js (the disk row it
+    // mirrored was the fabricated non-book level-10 'Elemental Strike', deleted).
 
     describe('GWM heavy weapon rider (melee_heavy_weapon_hit)', () => {
         const heavyAttack = {

@@ -36,7 +36,7 @@ import { cloneDeep } from 'lodash';
 import spells5e from '../../../../../../public/data/spells.json';
 import spells2024 from '../../../../../../public/data/2024/spells.json';
 
-import { handleGenericAutomation, SERVICE_HANDLED_SPELLS } from './triggerSpells.js';
+import { handleGenericAutomation, handleEnhanceAbility, SERVICE_HANDLED_SPELLS } from './triggerSpells.js';
 
 /* existence-census-first: REAL disk rows or throw. */
 const barkskin5e = spells5e.find(s => s.name === 'Barkskin' && s.automation?.type);
@@ -161,4 +161,49 @@ describe('handleGenericAutomation — gate truth table + result shaping (direct 
     }
   });
 
+});
+
+// ── handleEnhanceAbility synth (Class A #1115 — S43 X3 census) ──
+// The synth's fabricated `range: 'Touch'` field is DELETED (guarded absence —
+// a book-true literal is still a fabrication, #1092 S16 lineage). The synth
+// exists ONLY to carry the dispatch key for the automation-free 5e row: its
+// ONLY consumer was enhanceAbilityHandler.handle's popup `automation` payload
+// field — the automation_info renderer (CharSheet.modals renderPopup) reads
+// name+description only — and the confirm lane
+// (useTwoStageHandlers handleEnhanceAbilityConfirm) builds its OWN action off
+// the gate pending (row-sourced range via spellGates resolveGateRange). The
+// 2024 row's own automation (which authors range 'Touch' itself) passes
+// through byte-identical — the disk is the sole author on that lane.
+describe('handleEnhanceAbility — bare synth (Class A #1115 — the fabricated Touch tail is DELETED)', () => {
+  const enhanceAbility5e = spells5e.find(s => s.name === 'Enhance Ability' && !s.automation);
+  const enhanceAbility2024 = spells2024.find(s => s.name === 'Enhance Ability' && s.automation?.type === 'enhance_ability');
+  for (const [label, row] of [
+    ['Enhance Ability no-automation 5e', enhanceAbility5e],
+    ['Enhance Ability enhance_ability 2024', enhanceAbility2024],
+  ]) {
+    if (!row) throw new Error(`disk drift: ${label} missing from public/data/ disk JSON`);
+  }
+
+  it('dispatches the automation-free 5e row with the BARE synth — no fabricated range field', async () => {
+    const executeHandler = recorder(null);
+    const result = await handleEnhanceAbility({
+      spell: enhanceAbility5e, metaCtx: {}, playerStats,
+      campaignName: 'test-campaign', mapName: 'test-map', characters, executeHandler,
+    });
+    expect(result).toStrictEqual({ handled: true });
+    expect(executeHandler).toHaveBeenCalledTimes(1);
+    const action = executeHandler.mock.calls[0][0];
+    expect(action.automation).toStrictEqual({ type: 'enhance_ability' });
+    expect(action.automation.range).toBeUndefined();
+  });
+
+  it("passes the 2024 row's own automation through byte-identical (disk range rides the row, never the synth)", async () => {
+    const executeHandler = recorder(null);
+    await handleEnhanceAbility({
+      spell: enhanceAbility2024, metaCtx: {}, playerStats,
+      campaignName: 'test-campaign', mapName: 'test-map', characters, executeHandler,
+    });
+    const action = executeHandler.mock.calls[0][0];
+    expect(action.automation).toStrictEqual(enhanceAbility2024.automation);
+  });
 });

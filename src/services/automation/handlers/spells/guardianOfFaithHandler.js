@@ -138,6 +138,32 @@ function isValidGuardianRecord(guardian) {
     return isAuthoredText(guardian.damageType) && isAuthoredText(guardian.saveType) && isAuthoredText(guardian.dcSuccess);
 }
 
+// The success-consequence faces (Class D copy honesty — the #1074
+// validate-first family's copy siblings, fixpass#1095): the record/row's
+// ROW-SOURCED dcSuccess decides what a successful save pays, and
+// computeDamageAfterSave's OWN bounded arms own that semantics ('half'
+// halves, 'full' pays full per MA-0367, every other value zeroes per
+// MA-0218 'none' semantics — applyDamage.js). The copy states the outcome
+// the lane will actually produce, never an author-remembered default. BOTH
+// rulesets' disk rows author 'half' (quoted above) — the uniform faces stay
+// byte-identical to the historical copy; the divergent faces state the
+// engine's real outcome (#1090's 'none' fixture test pins the no-damage
+// save-success row; no production row sources a non-'half' value, so the
+// divergent faces are future-proofing, not a live lie).
+function describePromptSuccessFace(dcSuccess) {
+    if (dcSuccess === 'half') return '(half on a success)';
+    if (dcSuccess === 'full') return '(full damage on a success)';
+    return '(no damage on a success)';
+}
+
+// The summons-copy twin of describePromptSuccessFace — the same engine arms
+// in the summons row's own framing (the cast lane's face: buffFaces.dcSuccess).
+function describeSummonsSuccessFace(dcSuccess) {
+    if (dcSuccess === 'half') return 'or half as much on a successful one';
+    if (dcSuccess === 'full') return 'or full damage on a successful one';
+    return 'or no damage on a successful one';
+}
+
 function dropQueuedGuardianExpiry(casterName, campaignName) {
     const expirations = getRuntimeValue(casterName, KEY, campaignName);
     if (!Array.isArray(expirations) || !expirations.length) return;
@@ -339,7 +365,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         characterName: playerStats.name,
         summonName: GUARDIAN_BUFF_NAME,
         summonSource: 'spell',
-        description: `${playerStats.name} casts ${GUARDIAN_BUFF_NAME} (slot level ${buffRow.slotLevel}) — a Large spectral guardian hovers within 30 feet (${markerName}). Any creature hostile to ${playerStats.name} that comes within ${GUARDIAN_RADIUS_FT} feet for the first time on a turn (engine seam: at its turn start) makes a ${buffFaces.saveType} saving throw (DC ${saveDc}), taking ${damage} ${buffFaces.damageType} damage on a failed save, or half as much on a successful one. The guardian vanishes when it has dealt a total of ${GUARDIAN_POOL_TOTAL} damage${clock ? `; ${clock.rounds} rounds armed (authored ${durationText} at 1 round = 6 seconds, swept early by a rest)` : ''}.`,
+        description: `${playerStats.name} casts ${GUARDIAN_BUFF_NAME} (slot level ${buffRow.slotLevel}) — a Large spectral guardian hovers within 30 feet (${markerName}). Any creature hostile to ${playerStats.name} that comes within ${GUARDIAN_RADIUS_FT} feet for the first time on a turn (engine seam: at its turn start) makes a ${buffFaces.saveType} saving throw (DC ${saveDc}), taking ${damage} ${buffFaces.damageType} damage on a failed save, ${describeSummonsSuccessFace(buffFaces.dcSuccess)}. The guardian vanishes when it has dealt a total of ${GUARDIAN_POOL_TOTAL} damage${clock ? `; ${clock.rounds} rounds armed (authored ${durationText} at 1 round = 6 seconds, swept early by a rest)` : ''}.`,
         summonedCreatures: [markerName],
         timestamp: Date.now(),
     }).catch((e) => { console.error('[guardianOfFaithHandler:cast-log-error]', e); });
@@ -539,7 +565,7 @@ export async function applyGuardianOfFaithTurnStart(activeName, campaignName, ch
             // Class A #1076-fu1: bare read — guardianForVictim's validate-first
             // guard proved radiusFt finite (and markerName authored) before the
             // prompt is armed (the retired `|| GUARDIAN_RADIUS_FT` fabrication).
-            description: `${activeName} starts its turn within ${guardian.radiusFt} feet of ${holder.name}'s Guardian of Faith — ${guardian.saveType} saving throw (DC ${guardian.saveDc}) for ${guardian.damage} ${guardian.damageType} (half on a success); ${GUARDIAN_POOL_TOTAL}-damage pool has ${guardian.poolRemaining} left.`,
+            description: `${activeName} starts its turn within ${guardian.radiusFt} feet of ${holder.name}'s Guardian of Faith — ${guardian.saveType} saving throw (DC ${guardian.saveDc}) for ${guardian.damage} ${guardian.damageType} ${describePromptSuccessFace(guardian.dcSuccess)}; ${GUARDIAN_POOL_TOTAL}-damage pool has ${guardian.poolRemaining} left.`,
             promptId,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[guardianOfFaithHandler:prompt-log-error]', e); });

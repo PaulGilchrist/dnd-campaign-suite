@@ -47,8 +47,60 @@ function refuseMissingProtectionFromPoisonDuration(action, playerStats, campaign
     };
 }
 
+// Class A #1110 (S35 — the #1092 range-guard fleet twin, auto-block shape): the
+// validated range face (null = corrupt/missing — the caller refuses loudly,
+// never fabricates). The disk rows (BOTH rulesets) author range 'Touch' on the
+// protection_from_poison automation, and every dispatch lane threads a proven
+// range, so a block without one is corrupt: the retired `auto.range || 'Touch'`
+// tail silently fabricated the range onto the picker. Owner adjudication lineage
+// (#1092 S16, 2026-12-22): the row is the sole author — the handler must never
+// author ANY range (a book-true default is still a fabrication; the corrupt-only
+// face refuses).
+function resolveProtectionFromPoisonRange(auto) {
+    const range = auto?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal shared by handle() (validate-first guard
+// + loud console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
+// (applyProtectionFromPoison does NOT consume range — the buff/te rows carry no
+// range field — so the range face lives on handle()/the picker only.)
+function refuseMissingProtectionFromPoisonRange(action, playerStats, campaignName) {
+    console.error('[protectionFromPoisonHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):', action.automation);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name || SPELL_NAME,
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the automation block's range could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name || SPELL_NAME} refused: the automation block's range could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
+
+    // Class A #1110 (S35 — the #1092 range-guard fleet twin, auto-block shape):
+    // validate-first — a corrupt/missing range refuses here (loud + refusal row
+    // + popup, zero writes), never laundered onto the picker as a fabricated
+    // 'Touch'. The disk Protection from Poison rows (BOTH rulesets) author
+    // range 'Touch' on the protection_from_poison automation block, and every
+    // dispatch lane threads a proven range (the generic lane passes the disk
+    // block; the confirm lane's synth stamps the gate's row-sourced
+    // pending.range), so a block without one is corrupt. Owner adjudication
+    // lineage (#1092 S16, 2026-12-22): the row is the sole author — the handler
+    // must never author ANY range (a book-true default is still a fabrication;
+    // the corrupt-only face refuses). The retired `auto.range || 'Touch'` tail
+    // is DELETED.
+    const range = resolveProtectionFromPoisonRange(auto);
+    if (!range) return refuseMissingProtectionFromPoisonRange(action, playerStats, campaignName);
 
     const combatSummary = getCombatSummary(campaignName);
     if (!combatSummary) {
@@ -74,7 +126,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             type: 'protection_from_poison_target_selection',
             name: SPELL_NAME,
             creatureTargets: allCreatureNames,
-            range: auto.range || 'Touch',
+            range,
             automation: auto,
         },
     };

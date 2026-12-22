@@ -14,12 +14,15 @@
 //     it now additionally pins applyHealingToTarget untouched).
 //   - #1933 handoff legs, re-aimed 2026-12-17 (run2#1971): the consumer legs
 //     now length-check (`damageTypes?.length ? damageTypes : [popupHtml's
-//     damageType, else the lane default]`), so BOTH the absent shape and the
+//     damageType]` — the `|| 'Piercing'`/`|| 'Slashing'` lane defaults are
+//     RETIRED, Class A #1098: an unresolvable pair refuses loudly), so BOTH
+//     the absent shape and the
 //     builder's `[]` no-type shape (DiceRollResult.handlers.js `damageType ?
 //     [damageType] : []`) fire the fallback — the old `||` never did ([] is
 //     truthy) and dispatched [] into applyDamageToTarget, which throws
 //     'damageTypes is required' on an empty array. One it.each per consumer
-//     branch (settleRerollDelta via puncture, handleSavageAttackerChoice).
+//     branch (settleRerollDelta via puncture, handleSavageAttackerChoice),
+//     plus the Class A corrupt-face refusal pin per branch.
 //   - ADDED the natural-20 refusal arm of Tactical Mind's fail-gate
 //     (handlers.js:450 `success === true || d20 === 20` — second leg was
 //     unexercised; refusal tier is this lane's ownership per featureRiders).
@@ -306,6 +309,71 @@ describe('handlePuncture', () => {
     expect(applyDamageToTarget).toHaveBeenCalledWith(cs, 'Zombie 1', 3, expected, punctureOptions([]));
   });
 
+  // Class A corrupt-face refusal pin (#1098 attack-lane family — the
+  // settleRerollDelta twin of the keep-reroll refusal pin below): neither the
+  // puncture payload's damageTypes NOR the popup carries a damage type —
+  // corrupt-only (the puncture builder stamps damageTypes from the popup's
+  // own type — DiceRollResult.handlers.js; the popup type derives from the
+  // attack row — equipment.json census: zero typeless). The retired
+  // `|| 'Piercing'` lane default would have fabricated a type into the
+  // delta's resistance resolution; the guard refuses LOUDLY with this file's
+  // refusal idiom (logFeatureRefusal row + popup), ZERO fabricated writes
+  // (no delta damage, no use-flag stamp, no "Piercer - Puncture" claim row,
+  // no popup rewrite).
+  it.each([
+    { label: 'omitted damageTypes', damageTypes: undefined },
+    { label: 'empty damageTypes array (builder no-type shape)', damageTypes: [] },
+  ])('settleRerollDelta with an unresolvable damage type refuses loudly ($label) — no delta damage, no flag, refusal row + popup', async ({ damageTypes }) => {
+    const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    const { getCombatContext } = await import('../../services/rules/combat/damageUtils.js');
+    const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
+    const { applyHealingToTarget } = await import('../../services/rules/combat/applyHealing.js');
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    getRuntimeValue.mockReturnValue(null);
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Zombie 1' }] });
+
+    const setPopupHtml = vi.fn();
+    // newRolls 13 + modifier 0 − rawDamage 10 = +3 (positive delta reaches
+    // the damage dispatch where the types argument is chosen).
+    const result = await handlePuncture({
+      playerStats: mockPlayerStats,
+      campaignName: mockCampaignName,
+      characters: [],
+      popupHtml: { modifier: 0 },
+      setPopupHtml,
+      punctureData: {
+        rawDamage: 10,
+        targetName: 'Zombie 1',
+        damageTypes,
+        originalRolls: [4, 6],
+        newRolls: [7, 6],
+        rerolledIndex: 0,
+        originalValue: 4,
+        newValue: 7,
+      },
+    });
+
+    expect(result).toBeNull();
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
+    expect(applyHealingToTarget).not.toHaveBeenCalled();
+    // Zero fabricated writes: no use-flag stamp, no claim row.
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    const claimEntry = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use');
+    expect(claimEntry).toBeFalsy();
+    const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'piercer_puncture_refused');
+    expect(refusal).toBeTruthy();
+    expect(setPopupHtml).toHaveBeenCalledWith({
+      type: 'automation_info',
+      name: 'Piercer - Puncture',
+      description: '<b>Piercer - Puncture</b><br/>The reroll delta against Zombie 1 could not be applied — the damage type could not be resolved. Nothing applied.',
+    });
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(String(errSpy.mock.calls[0][0])).toContain('damage type');
+    errSpy.mockRestore();
+  });
+
   it('gates a second same-turn puncture after the flag is written', async () => {
     const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
     const { getCombatContext } = await import('../../services/rules/combat/damageUtils.js');
@@ -564,6 +632,57 @@ describe('handleSavageAttacker', () => {
     });
 
     expect(applyDamageToTarget).toHaveBeenCalledWith(cs, 'Orc', 2, expected, punctureOptions([]));
+  });
+
+  // Class A corrupt-face refusal pin (#1098 attack-lane family): neither the
+  // choice payload's damageTypes NOR the popup carries a damage type — a
+  // corrupt-only face (the builder stamps damageTypes from the popup's own
+  // type; the popup type derives from the attack row — equipment.json census:
+  // zero typeless). The retired `|| 'Slashing'` lane default would have
+  // fabricated a type into the delta's resistance resolution; the guard
+  // refuses LOUDLY with this file's refusal idiom (logFeatureRefusal row +
+  // popup), ZERO fabricated writes (no delta damage, no "kept reroll" claim,
+  // no popup rewrite).
+  it('keep-reroll with an unresolvable damage type refuses loudly — no delta damage, refusal row + popup', async () => {
+    const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
+    const { getCombatContext } = await import('../../services/rules/combat/damageUtils.js');
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const cs = { creatures: [{ name: 'Orc' }] };
+    getCombatContext.mockResolvedValue(cs);
+    const setPopupHtml = vi.fn();
+
+    const result = await handleSavageAttackerChoice({
+      playerStats: mockPlayerStats,
+      campaignName: mockCampaignName,
+      characters: [],
+      popupHtml: { modifier: 0, finalDamage: 10, targetCurrentHp: 22 },
+      setPopupHtml,
+      choiceData: {
+        keep: 'reroll',
+        originalRolls: [4, 6],
+        newRolls: [6, 6],
+        rawDamage: 10,
+        modifier: 0,
+        targetName: 'Orc',
+      }
+    });
+
+    expect(result).toBeNull();
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
+    const keptRerollEntry = addEntry.mock.calls.map(c => c[1]).find(e => e.description?.includes('kept Savage Attacker reroll'));
+    expect(keptRerollEntry).toBeFalsy();
+    const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'savage_attacker_refused');
+    expect(refusal).toBeTruthy();
+    expect(setPopupHtml).toHaveBeenCalledWith({
+      type: 'automation_info',
+      name: 'Savage Attacker',
+      description: '<b>Savage Attacker</b><br/>The reroll delta against Orc could not be applied — the damage type could not be resolved. Nothing applied.',
+    });
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(String(errSpy.mock.calls[0][0])).toContain('damage type');
+    errSpy.mockRestore();
   });
 
   // FT-069: rawDamage carries the rider-inflated adjustedTotal (d10 2 +

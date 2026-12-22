@@ -22,6 +22,35 @@ function infoPopup(action, auto, description) {
     };
 }
 
+// Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2,
+// feature-automation shape): the validated range face (null = corrupt/missing
+// — the caller refuses loudly, never fabricates). The 2024 Zealous Presence
+// row authors range '60 ft', so a block without one is corrupt: the retired
+// `auto.range || '60_ft'` tail silently fabricated the range onto the
+// target-collection gate. The ROW is the sole author (#1092 S16 lineage — a
+// book-true default is still a fabrication; the corrupt-only face refuses).
+function resolveZealousPresenceRange(auto) {
+    const range = auto?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
+// handle() gates ONLY (W10(a) zero-write picker-open leg), so the refusal
+// costs nothing — the picker never opens and the confirm spend is never
+// reached.
+function refuseMissingZealousPresenceRange(action, playerStats, campaignName) {
+    console.error('[zealousPresenceHandler] Automation block carries no range — refusing the chooser with zero writes (never fabricate):', action.automation);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the automation block's range could not be resolved",
+    });
+    return infoPopup(action, action.automation, `${action.name} refused: the automation block's range could not be resolved. Nothing spent.`);
+}
+
 // Handle uses and rage expenditure (same pattern as saveAttackHandler.js).
 // Returns an info-popup when exhausted, or null when a use was consumed.
 // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): the
@@ -129,8 +158,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // CLA-394: Gather creature targets from combat context (exclude self),
     // range-gated to "within 60 feet" (CLA-378 recipe — gridless resolves
     // lenient, but the gate is consulted).
+    // Class A #1115 (S43): validate-first — a corrupt/missing range refuses
+    // here (loud + refusal row + popup, zero writes), never laundered onto
+    // the target-collection gate as a fabricated '60_ft'.
+    const range = resolveZealousPresenceRange(auto);
+    if (!range) return refuseMissingZealousPresenceRange(action, playerStats, campaignName);
+
     const combatSummary = await getCombatContext(campaignName);
-    const rangeFt = rangeToFeet(auto.range || '60_ft');
+    const rangeFt = rangeToFeet(range);
     const creatureTargets = [];
     if (combatSummary?.creatures) {
         for (const c of combatSummary.creatures) {

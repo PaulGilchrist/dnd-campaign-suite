@@ -16,6 +16,11 @@
 //   (ruling 5.5(1) — the subrace name IS the legacy name, no suffix strip), one
 //   merged write (legacy identity + grants ONLY — the ability is the player's
 //   choice, never stamped by this seam), unknown-subrace console.error guard.
+// - B1 wizard ability-choice seam: stampFiendishLegacyAbilityRuntime() (the
+//   wizard's ability choice lands in the SAME key confirmFiendishLegacy writes;
+//   membership validated against the exported book set, loud zero-write refusal)
+//   + LEGACY_SPELLCASTING_ABILITIES (the exported vocabulary the wizard step
+//   presents) + raceHasFiendishLegacy() (the step/validation gate predicate).
 // - the five getters: API-contract pins (exact key delegation tables). No
 //   production caller today — kept as the handler-lane getter contract
 //   (same convention as elfish/gnomish/stonecunning).
@@ -35,6 +40,9 @@ import {
     confirmFiendishLegacy,
     resolveFiendishLegacy,
     stampFiendishLegacyRuntime,
+    stampFiendishLegacyAbilityRuntime,
+    raceHasFiendishLegacy,
+    LEGACY_SPELLCASTING_ABILITIES,
     getFiendishLegacySelection,
     getFiendishLegacyAbility,
     getFiendishLegacyCantrip,
@@ -247,6 +255,63 @@ describe('stampFiendishLegacyRuntime (CLA-139 wizard seam)', () => {
         expect(setRuntimeObject).not.toHaveBeenCalled();
         expect(errorSpy).toHaveBeenCalled();
         errorSpy.mockRestore();
+    });
+});
+
+// ── B1 — 2024 Tiefling Fiendish-Legacy ability choice ──
+// 2024 PHB: "Intelligence, Wisdom, or Charisma is your spellcasting ability for
+// the spells you cast with this trait (choose the ability when you select the
+// legacy)." The wizard's ability-choice step (WizardStepSubrace) collected the
+// player's book choice; stampFiendishLegacyAbilityRuntime stamps it into the
+// SAME runtime key confirmFiendishLegacy writes — one canonical channel.
+describe('stampFiendishLegacyAbilityRuntime (B1 wizard ability-choice seam)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it.each(['Intelligence', 'Wisdom', 'Charisma'])('stamps the book choice %s into the ability key verbatim', (ability) => {
+        stampFiendishLegacyAbilityRuntime('TieflingTest', ability, campaignName);
+
+        expect(setRuntimeObject).toHaveBeenCalledTimes(1);
+        expect(setRuntimeObject).toHaveBeenCalledWith('TieflingTest', {
+            '_fiendishLegacyAbility': ability,
+        }, campaignName);
+    });
+
+    it.each(['Strength', 'Dexterity', 'CHA', '', undefined])('refuses LOUDLY with zero writes for non-book ability %s (no-fallback law — never fabricate, never default)', (ability) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        stampFiendishLegacyAbilityRuntime('TieflingTest', ability, campaignName);
+
+        expect(setRuntimeObject).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalled();
+        errorSpy.mockRestore();
+    });
+
+    it('the exported vocabulary IS the book set — the wizard step presents exactly what this seam validates (one source, no second hand-copied list)', () => {
+        expect(LEGACY_SPELLCASTING_ABILITIES).toEqual(['Intelligence', 'Wisdom', 'Charisma']);
+    });
+});
+
+describe('raceHasFiendishLegacy (B1 step/validation gate)', () => {
+    // The gate reads RAW race rows (the wizard's racesData feed — the active
+    // ruleset's races.json). The 2024 Tiefling is the only disk row carrying
+    // the trait (data census); the 5e Tiefling row carries NO automation —
+    // the gate is inherently ruleset-scoped (the 2014 book fixes Charisma).
+    it('true for the 2024 Tiefling row shape, false for the 5e row shape and everything else', () => {
+        expect(raceHasFiendishLegacy({
+            name: 'Tiefling',
+            traits: [{ name: 'Fiendish Legacy', automation: { type: 'fiendish_legacy', options: [] } }],
+        })).toBe(true);
+        expect(raceHasFiendishLegacy({ name: 'Tiefling', traits: [{ name: 'Infernal Legacy', automation: null }] })).toBe(false);
+        expect(raceHasFiendishLegacy({ name: 'Goliath', traits: [] })).toBe(false);
+        expect(raceHasFiendishLegacy(undefined)).toBe(false);
+        expect(raceHasFiendishLegacy({})).toBe(false);
+    });
+
+    it('tolerates array-shaped automation faces (the collector tolerance — automationCollector.js:160)', () => {
+        expect(raceHasFiendishLegacy({
+            traits: [{ automation: [{ type: 'temp_buff' }, { type: 'fiendish_legacy' }] }],
+        })).toBe(true);
     });
 });
 

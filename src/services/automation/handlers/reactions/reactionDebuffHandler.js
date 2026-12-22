@@ -155,8 +155,49 @@ function areCreaturesPositioned(playerCreature, targetCreature) {
         targetCreature?.gridX != null && targetCreature?.gridY != null;
 }
 
+// Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2,
+// reaction-automation shape): the validated range face (null = corrupt/missing
+// — the caller refuses loudly, never fabricates). The 2024 Branches of the
+// Tree row authors range '30 ft', so a block without one is corrupt: the
+// retired `auto.range || '30_ft'` tail inside gateBranchesInRange fabricated
+// the range onto the out-of-range gate. The ROW is the sole author (#1092 S16
+// lineage — a book-true default is still a fabrication; the corrupt-only face
+// refuses). (The wardingFlareRangeGate '30_ft' tail is a SEPARATE face — its
+// 2024 row authors NO range, so that tail is load-bearing on the healthy lane
+// and was reported, not forced.)
+function resolveBranchesRange(auto) {
+    const range = auto?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// Class A #1125 (S53 — the #1115 range-guard twin on the teleportRange face):
+// the validated teleport-distance face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The sole disk producer (2024/classes.json
+// Path of the World Tree — Branches of the Tree, the only teleport_and_slow row
+// in either ruleset) authors teleportRange '5 ft', so a missing/blank/
+// unparseable/non-positive face is corrupt-only: the retired
+// `rangeToFeet(auto.teleportRange || '5 ft') || 5` DOUBLE tail fabricated the
+// teleport distance onto the failed-save write (the te marker value + the
+// token-move maxFeet + the advisory copy) — a book-true literal is still a
+// fabrication (#1092 S16 lineage). Out-of-line for the eslint complexity budget
+// (§45 hoist precedent — this file's own resolveBranchesRange/
+// resolveBardicInspirationDie siblings); string discipline mirrors
+// resolveBranchesRange (typeof string + non-blank), parseability via the real
+// rangeToFeet + positive-finite finiteness (Infinity 'sight' faces refuse).
+function resolveTeleportRangeFeet(auto) {
+    const text = typeof auto?.teleportRange === 'string' && auto.teleportRange.trim() !== '' ? auto.teleportRange : null;
+    if (text == null) return null;
+    const feet = rangeToFeet(text);
+    if (feet == null || !Number.isFinite(feet) || feet <= 0) return null;
+    return feet;
+}
+
 async function gateBranchesInRange({ featureName, auto, playerName, activeCreatureName, campaignName, _mapName }) {
-    const rangeFt = rangeToFeet(auto.range || '30_ft');
+    // Class A #1115 (S43): the retired `|| '30_ft'` fabrication tail is gone —
+    // the sole caller (handleTeleportAndSlow) validate-firsts auto.range
+    // before this gate, so the read below only ever sees the row's authored
+    // range.
+    const rangeFt = rangeToFeet(auto.range);
     const activeMapName = getRuntimeValue('__map__', 'activeMapName');
 
     if (!activeMapName || !_mapName) return null;
@@ -315,6 +356,30 @@ async function handleTeleportAndSlow(action, playerStats, campaignName, _mapName
         return refuse(`${featureName} has already been used this round — a Reaction can only be taken once per round. It re-arms when the next round begins.`, 'reaction_spent');
     }
 
+    // Class A #1115 (S43): validate-first, BEFORE the gate call so the
+    // gate's refusal row stays purely the out_of_range face: loud
+    // console.error + this lane's refuse face (branches_of_the_tree_refused
+    // row with the machine reason 'range_missing' + popup), ZERO writes (the
+    // latch stamp below never runs).
+    const rangeText = resolveBranchesRange(auto);
+    if (!rangeText) {
+        console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — automation block carries no range; corrupt row, zero writes (never fabricate):', auto);
+        return refuse(`${featureName} could not be used — its automation block carries no range. Nothing was spent.`, 'range_missing');
+    }
+
+    // Class A #1125 (S53): validate-first via resolveTeleportRangeFeet (see
+    // the resolver for the full census), same placement law as the range guard
+    // above (before the gate, so the gate's refusal row stays purely the
+    // out_of_range face). PRE-SPEND (the latch stamp + save prompt below never
+    // run — "Nothing was spent." is true), the lane's branchesRefuse shape with
+    // the machine reason 'teleport_range_missing' (a distinct face from
+    // 'range_missing' — the PP33 direction-split law mints per-face tokens).
+    const teleportRangeFt = resolveTeleportRangeFeet(auto);
+    if (teleportRangeFt == null) {
+        console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — automation block carries no usable teleportRange; corrupt row, zero writes (never fabricate):', auto);
+        return refuse(`${featureName} could not be used — its automation block carries no usable teleport range. Nothing was spent.`, 'teleport_range_missing');
+    }
+
     const outOfRange = await gateBranchesInRange({ featureName, auto, playerName, activeCreatureName, campaignName, _mapName });
     if (outOfRange) {
         addEntry(campaignName, {
@@ -332,7 +397,8 @@ async function handleTeleportAndSlow(action, playerStats, campaignName, _mapName
     const strMod = getAbilityModifier(playerStats.abilities, 'STR');
     const prof = playerStats.proficiency || 0;
     const saveDc = 8 + strMod + prof;
-    const teleportRangeFt = rangeToFeet(auto.teleportRange || '5 ft') || 5;
+    // teleportRangeFt: validated at the lane entry (Class A #1125 — above),
+    // never re-fabricated here (the retired double tail is deleted).
 
     const { promptId } = createSaveListener(campaignName, {
         targetName: activeCreatureName,
@@ -589,6 +655,20 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
     return applied(result);
 }
 
+// Class A #1122 (S52 — the #1115 branchesOfTheTree twin, warding-flare
+// face): the validated range face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The 2024 Warding Flare row now authors
+// range '30 ft' (the book's figure in BOTH editions: 2014 "within 30 feet
+// of you", 2024 "within 30 feet of yourself"), so a block without one is
+// corrupt: the retired `auto.range || '30_ft'` tail inside
+// wardingFlareRangeGate fabricated the range onto the out-of-range gate.
+// The ROW is the sole author (#1092 S16 lineage — a book-true default is
+// still a fabrication; the corrupt-only face refuses).
+function resolveWardingFlareRange(auto) {
+    const range = auto?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
 // CLA-383: attacks resolve atomically (no pre-roll reaction seam), so a
 // post-roll second-d20 simulation never touches the real attack roll and
 // re-fired unlimited times on one resolved attack. Adjudicate instead like
@@ -596,7 +676,10 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
 // gate the trigger, spend one use, and write te disadvantage_next_attack so
 // the attacker's next attack roll resolves with forcedMode:'disadvantage'.
 async function wardingFlareRangeGate({ auto, playerName, attackAttackerName, featureName, campaignName, _mapName }) {
-    const rangeFt = rangeToFeet(auto.range || '30_ft');
+    // Class A #1122 (S52): the retired `|| '30_ft'` fabrication tail is gone —
+    // the sole caller (handleWardingFlare) validate-firsts auto.range before
+    // this gate, so the read below only ever sees the row's authored range.
+    const rangeFt = rangeToFeet(auto.range);
     if (!_mapName) return null;
     const positions = await resolveMapPositions(campaignName, _mapName, playerName);
     if (!(positions?.attackerPos && positions?.targetPos)) return null;
@@ -607,13 +690,17 @@ async function wardingFlareRangeGate({ auto, playerName, attackAttackerName, fea
 
 async function handleWardingFlare({ action, auto, playerName, featureName, campaignName, _mapName, combatSummary }) {
     const refusalTag = featureName.toLowerCase().replace(/\s+/g, '_') + '_refused';
-    const refuse = (description) => {
+    // Class A #1122 (S52): the optional `reason` parameter rides the #1115
+    // twin's machine-token shape (branchesRefuse) — every EXISTING refusal
+    // call site passes description only, so their rows stay byte-identical.
+    const refuse = (description, reason) => {
         addEntry(campaignName, {
             type: 'automation',
             characterName: playerName,
             automationType: refusalTag,
             name: featureName,
             description,
+            ...(reason ? { reason } : {}),
             timestamp: Date.now(),
         }).catch((e) => { console.error("[reactionDebuff] Error:", e); });
         return refused(infoPopup(action.name, description, auto));
@@ -637,6 +724,18 @@ async function handleWardingFlare({ action, auto, playerName, featureName, campa
 
     const flareDefenderName = attackEvent.targetName;
     const currentRound = combatSummary.round || 1;
+
+    // Class A #1122 (S52): validate-first, BEFORE the gate call so the
+    // gate's refusal row stays purely the out_of_range face: loud
+    // console.error + this lane's refuse face (warding_flare_refused row
+    // with the machine reason 'range_missing' + popup), ZERO writes (the
+    // te/latch/spend below never runs). The 2024 disk row authors '30 ft',
+    // so a block without one is corrupt.
+    const rangeText = resolveWardingFlareRange(auto);
+    if (!rangeText) {
+        console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — automation block carries no range; corrupt row, zero writes (never fabricate):', auto);
+        return refuse(`${featureName} could not be used — its automation block carries no range. Nothing was spent.`, 'range_missing');
+    }
 
     const rangeRefusal = await wardingFlareRangeGate({ auto, playerName, attackAttackerName, featureName, campaignName, _mapName });
     if (rangeRefusal) return refuse(rangeRefusal);

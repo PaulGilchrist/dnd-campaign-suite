@@ -192,6 +192,39 @@ describe('hasteHandler.handle', () => {
         }));
         errSpy.mockRestore();
     });
+
+    // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
+    // retired `spell.range || '30 feet'` tail is DELETED — a missing/blank
+    // range refuses LOUD with the refusal popup + refusal row (both disk rows
+    // author top-level '30 feet', so this face only ever fired on corrupt
+    // rows). The healthy controls are the full-payload pin above + the custom
+    // verbatim pin (disk row range '60 feet').
+    it.each([
+        { label: 'range is missing', action: { name: 'Haste', spell: { duration: 'Concentration, up to 1 minute' } } },
+        { label: 'range is blank', action: { name: 'Haste', spell: { range: '  ', duration: 'Concentration, up to 1 minute' } } },
+    ])('refuses with zero writes when the $label (Class A #1115 — the fabricated 30-feet tail is DELETED)', async ({ action }) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await handle(action, makePlayerStats(), CAMPAIGN, null, []);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Haste',
+                description: "Haste refused: the spell row's range could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[hasteHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):',
+            action.spell,
+        );
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            automationType: 'haste_refused',
+            reason: 'range_missing',
+        }));
+        errSpy.mockRestore();
+    });
 });
 
 // ─── applyHaste ───

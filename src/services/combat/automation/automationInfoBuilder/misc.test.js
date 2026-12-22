@@ -44,9 +44,14 @@ describe('miscHandlers – aggregation contract', () => {
         // instead of a silent shadow. Never breaks on legitimate handler additions.
         expect(new Set(allKeys).size).toBe(allKeys.length)
         // Liveness floor (family pattern: automationInfoBuilder.test.js's ≥240):
-        // currently 55 core + 6 class-feature + 5 elemental + 2 utility. Catches
+        // currently 55 core + 4 class-feature + 5 elemental + 2 utility. Catches
         // accidental wholesale removal from a unit map (which the merge-equality
         // test above cannot, since it reads the same shrunken sources).
-        expect(allKeys.length).toBeGreaterThanOrEqual(68)
+        // Floor 68 → 66 (fixpass#1130 S45, 2026-12-22): the class-feature count
+        // dropped 6 → 4 because the production-dead 'arcane_ward' +
+        // 'projected_ward' builder entries were DELETED (dead-builder removal —
+        // the count drop IS the fix, not an accidental removal; evidence: the
+        // deletion comment in class-feature-handlers.js).
+        expect(allKeys.length).toBeGreaterThanOrEqual(66)
     })
 })

@@ -438,6 +438,23 @@ export async function processPotentCantrip({ hit, isAutoMiss, targetName, charac
     const potentPlayerStats = context?.playerStats;
     const hasPotentCantripFlag = hasPotentCantrip(potentPlayerStats);
     if (!hasPotentCantripFlag) return;
+    // fixpass#1114 (S9 F1) — BOOK EDITION gate: the attack-roll-miss half is a
+    // 2024 ADDITION. 2014 PHB Evoker lv6 grants the SAVE-success half ONLY
+    // ("When a creature succeeds on a saving throw against your cantrip, the
+    // creature takes half the cantrip's damage (if any) but suffers no
+    // additional effect from the cantrip" — classes.json Evoker lv6 row); 2024
+    // PHB Evoker lv3 ADDS the miss trigger ("When you cast a cantrip at a
+    // creature and you miss with the attack roll or the target succeeds on a
+    // saving throw against the cantrip..." — PHB 2024 p.174 / SRD 5.2.1,
+    // web-verified 2026-12-22; matches the 2024 classes.json row). The sibling
+    // SAVE lane (handleNpcSaveDamage.js applyPotentCantripHalfDamage) stays
+    // EDITION-BLIND because BOTH editions grant the save half; the sibling miss
+    // seam (handleAutoMiss.js) gates identically. Strict '2024' equality — no
+    // fabricated default (classFeatures.js:18 precedent): playerStats.rules is
+    // always stamped in production (rules.js applyRulesType), and a
+    // missing/corrupt field DECLINES the non-book benefit instead of inventing
+    // an edition (no-fallback law — the 2014 direction is the book-true one).
+    if (potentPlayerStats.rules !== '2024') return;
     // fixpass#1033 (ledger #8) — BOOK scope gate: Potent Cantrip is CANTRIPS-ONLY
     // in both editions (2024 PHB Evoker lv3: "When you cast a cantrip at a creature
     // and you miss with the attack roll or the target succeeds on a saving throw

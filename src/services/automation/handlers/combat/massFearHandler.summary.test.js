@@ -172,7 +172,9 @@ describe('massFearHandler.resolveMassFear - buildSaveDc auto object & condition 
   it('passes option.saveAbility through when saveDc is "ability"', async () => {
     damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
 
-    await resolve({ saveDc: 'ability', saveAbility: 'CON' });
+    // Class A #1115 (S43) fixture migration (disk shape): the 2024 Mass Fear
+    // option authors range '10_ft' — the retired `|| '10_ft'` tail is gone.
+    await resolve({ saveDc: 'ability', saveAbility: 'CON', range: '10_ft' });
 
     expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
       expect.objectContaining({ saveDc: 'ability', saveAbility: 'CON' }),
@@ -183,7 +185,7 @@ describe('massFearHandler.resolveMassFear - buildSaveDc auto object & condition 
   it('defaults saveAbility to WIS when saveDc is "ability"', async () => {
     damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
 
-    await resolve({ saveDc: 'ability' });
+    await resolve({ saveDc: 'ability', range: '10_ft' });
 
     expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
       expect.objectContaining({ saveDc: 'ability', saveAbility: 'WIS' }),
@@ -194,7 +196,7 @@ describe('massFearHandler.resolveMassFear - buildSaveDc auto object & condition 
   it('defaults saveDc to "ability" when omitted, keeping option.saveAbility', async () => {
     damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
 
-    await resolve({ saveAbility: 'CON' });
+    await resolve({ saveAbility: 'CON', range: '10_ft' });
 
     expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
       expect.objectContaining({ saveDc: 'ability', saveAbility: 'CON' }),
@@ -205,7 +207,7 @@ describe('massFearHandler.resolveMassFear - buildSaveDc auto object & condition 
   it('capitalizes custom condition label in target log description', async () => {
     damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
 
-    await resolve({ saveType: 'WIS', condition: 'charmed' });
+    await resolve({ saveType: 'WIS', condition: 'charmed', range: '10_ft' });
 
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'ability_use',
@@ -217,7 +219,7 @@ describe('massFearHandler.resolveMassFear - buildSaveDc auto object & condition 
   });
 });
 
-describe('massFearHandler.resolveMassFear - range fallback & single-target config', () => {
+describe('massFearHandler.resolveMassFear - range refusal & single-target config', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     savePrompt.buildSaveDc.mockReturnValue(13);
@@ -230,17 +232,44 @@ describe('massFearHandler.resolveMassFear - range fallback & single-target confi
     expirations.addExpiration.mockReturnValue(undefined);
   });
 
-  it('falls back to range 10 when option.range is an empty string', async () => {
+  // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
+  // retired `option.range || '10_ft'` tail is DELETED — a blank/missing range
+  // refuses LOUD with the refusal popup + refusal row (the 2024 Mass Fear
+  // option authors '10_ft', so this face only ever fired on corrupt rows).
+  it.each([
+    { label: 'range is an empty string', option: { range: '' } },
+    { label: 'range is missing', option: {} },
+  ])('refuses with zero writes when the $label (Class A #1115 — the fabricated 10-ft radius is DELETED)', async ({ option }) => {
     damageUtils.getCombatContext.mockResolvedValue(casterAnd(
       { name: 'Goblin', type: 'monster' },
       { name: 'Orc', type: 'monster' },
     ));
     rangeCheck.isWithinRange.mockResolvedValue(true);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await resolve({ range: '' });
+    const result = await resolve(option);
 
-    // '' || '10_ft' → parseInt('10', 10) = 10
-    expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Goblin', 'Orc', 10);
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Mass Fear',
+        description: "Mass Fear refused: the option's range could not be resolved. Nothing spent.",
+      },
+    });
+    expect(errSpy).toHaveBeenCalledWith(
+      '[massFearHandler] Option carries no range — refusing with zero writes (never fabricate):',
+      option,
+    );
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      automationType: 'mass_fear_refused',
+      reason: 'range_missing',
+    }));
+    // Zero writes: no save prompts, no range gate, no condition writes.
+    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+    expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    errSpy.mockRestore();
   });
 
   it('sends exact defaulted config to a single primary target', async () => {
@@ -248,7 +277,10 @@ describe('massFearHandler.resolveMassFear - range fallback & single-target confi
       { name: 'Goblin', type: 'monster' },
     ]));
 
-    await resolve({});
+    // Class A #1115 (S43) fixture migration (disk shape): the 2024 Mass Fear
+    // option authors range '10_ft' — the pin's subject is the DEFAULTED save
+    // config, the range leg is incidental.
+    await resolve({ range: '10_ft' });
 
     expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
     expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {

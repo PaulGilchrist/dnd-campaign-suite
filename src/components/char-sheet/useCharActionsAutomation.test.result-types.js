@@ -24,7 +24,7 @@
 // no vi.mock needed — no test here invokes divineInterventionHandler or
 // spellCastService callbacks (unmocked jsdom load proven: #546/#549 + siblings).
 // No timers in this lane.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import useCharActionsAutomation from './useCharActionsAutomation.js';
 import { createHooks, setupBeforeEach, campaignName } from './useCharActionsAutomation.test.setup.js';
 
@@ -117,8 +117,11 @@ describe('useCharActionsAutomation — handler result types', () => {
 
     describe('dispatchAttackRollResult', () => {
         // dispatchAttackRollResult: autoDamageFormula || null, autoDamageName || name,
-        // damageType || 'Slashing' — exact full-args pin (isOpportunityAttack fixed;
-        // forcedMode folds the attacker-own-condition face — prop absent → undefined,
+        // the row's OWN damageType (Class A #1098 attack-lane family — the
+        // retired `|| 'Slashing'` fabrication tail is gone; a typeless payload
+        // attack refuses loudly, pinned below) — exact full-args pin
+        // (isOpportunityAttack fixed; forcedMode folds the
+        // attacker-own-condition face — prop absent → undefined,
         // byte-identical to the pre-fix shape; the folded faces are pinned below).
         it.each([
             {
@@ -128,7 +131,7 @@ describe('useCharActionsAutomation — handler result types', () => {
             },
             {
                 label: 'missing autoDamage fields fall back to defaults',
-                attack: { name: 'Test Attack', hitBonus: 6 },
+                attack: { name: 'Test Attack', hitBonus: 6, damageType: 'Slashing' },
                 expectedOpts: { targetName: 'Enemy', forcedMode: undefined, isOpportunityAttack: false, autoDamageFormula: null, autoDamageName: 'Test Attack', damageType: 'Slashing' },
             },
         ])('attack_roll result — $label', async ({ attack, expectedOpts }) => {
@@ -146,13 +149,15 @@ describe('useCharActionsAutomation — handler result types', () => {
         // a blinded attacker's automation attack rolls at disadvantage (RAW:
         // conditions apply to ALL attack rolls). The pre-fix `forcedMode:
         // undefined` pin skipped it; the exact pins above (prop absent) stay
-        // byte-identical with the fold (absent → undefined).
+        // byte-identical with the fold (absent → undefined). The fixtures carry
+        // the row's OWN damageType (Class A #1098 flip — the dispatch seam
+        // refuses a typeless payload attack, pinned below).
         it.each([
             { mode: 'disadvantage', label: 'blinded attacker folds to disadvantage', expected: 'disadvantage' },
             { mode: 'normal', label: "normal folds to undefined (byte-identical to the pre-fix shape)", expected: undefined },
         ])('attack_roll result — $label', async ({ mode, expected }) => {
             const hooks = createHooks({ conditionAttackMode: mode });
-            hooks.executeHandler.mockResolvedValue({ type: 'attack_roll', payload: { attack: { name: 'Test Attack', hitBonus: 6 }, targetName: 'Enemy' } });
+            hooks.executeHandler.mockResolvedValue({ type: 'attack_roll', payload: { attack: { name: 'Test Attack', hitBonus: 6, damageType: 'Slashing' }, targetName: 'Enemy' } });
             const { handleAutomationAction } = useCharActionsAutomation(hooks);
 
             await handleAutomationAction({ name: 'TestAction', automation: {} });
@@ -161,6 +166,25 @@ describe('useCharActionsAutomation — handler result types', () => {
                 targetName: 'Enemy', forcedMode: expected, isOpportunityAttack: false,
                 autoDamageFormula: null, autoDamageName: 'Test Attack', damageType: 'Slashing',
             });
+        });
+
+        // Class A corrupt-face refusal pin (#1098 attack-lane family): a
+        // typeless payload attack is corrupt (every builder row carries
+        // damageType — equipment.json census) — the dispatch seam refuses
+        // LOUDLY before the roll instead of fabricating 'Slashing' into the
+        // options bag. Zero fabricated writes.
+        it('attack_roll result with a typeless payload attack refuses loudly — no rollAttack, console.error', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const hooks = createHooks();
+            hooks.executeHandler.mockResolvedValue({ type: 'attack_roll', payload: { attack: { name: 'Test Attack', hitBonus: 6 }, targetName: 'Enemy' } });
+            const { handleAutomationAction } = useCharActionsAutomation(hooks);
+
+            await handleAutomationAction({ name: 'TestAction', automation: {} });
+
+            expect(hooks.rollAttack).not.toHaveBeenCalled();
+            expect(errSpy).toHaveBeenCalledTimes(1);
+            expect(String(errSpy.mock.calls[0][0])).toContain('no damageType');
+            errSpy.mockRestore();
         });
     });
 

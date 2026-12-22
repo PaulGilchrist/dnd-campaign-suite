@@ -143,6 +143,37 @@ describe('greaterInvisibilityHandler.handle', () => {
         errSpy.mockRestore();
     });
 
+    // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
+    // `spell.range || 'Touch'` tail is DELETED — a row with duration but no
+    // range refuses LOUD with the refusal popup + refusal row (the disk rows
+    // author 'Touch' on BOTH rulesets, so this face only ever fired on corrupt
+    // rows). Healthy control: the picker tests above pin the authored range
+    // riding verbatim.
+    it('refuses with zero writes when the spell row carries no range', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const action = { name: 'Greater Invisibility', spell: { duration: 'Concentration, up to 1 minute' }, automation: {} };
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Greater Invisibility',
+                description: "Greater Invisibility refused: the spell row's range could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[greaterInvisibilityHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
+            action.spell,
+        );
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            automationType: 'greater_invisibility_refused',
+            reason: 'range_missing',
+        }));
+        errSpy.mockRestore();
+    });
+
     it('returns empty creature list when no combat summary', async () => {
         combatData.getCombatSummary.mockReturnValue(null);
 

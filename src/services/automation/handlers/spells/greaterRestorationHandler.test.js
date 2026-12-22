@@ -34,7 +34,11 @@ function makePlayerStats(overrides = {}) {
 function makeAction(automation = {}) {
   return {
     name: 'Greater Restoration',
-    automation: { type: 'greater_restoration', ...automation },
+    // Class A #1110 fixture migration: the disk greater_restoration automation
+    // block authors range 'Touch' (BOTH rulesets) — the retired `auto.range ||
+    // 'Touch'` tail is gone; a block without a range is corrupt and the
+    // handle() guard refuses it (see the refusal pins).
+    automation: { type: 'greater_restoration', range: 'Touch', ...automation },
   };
 }
 
@@ -73,18 +77,38 @@ describe('greaterRestorationHandler.handle', () => {
     expect(result.payload.creatureTargets).toEqual(['Goblin', 'Orc']);
   });
 
-  it('should pass through range from config and default range/automation when absent', async () => {
+  it('should pass through range from config; REFUSE with zero writes when the range or the automation is absent (Class A #1110 — the retired Touch default is DELETED)', async () => {
     getCombatContext.mockResolvedValue(makeCombatContext());
 
     const withRange = await handle(makeAction({ range: '30 ft' }), makePlayerStats(), campaignName, null);
     expect(withRange.payload.range).toBe('30 ft');
 
-    const defaultRange = await handle(makeAction({}), makePlayerStats(), campaignName, null);
-    expect(defaultRange.payload.range).toBe('Touch');
+    // The corrupt faces: a block without a range, and no automation block at
+    // all, both refuse loudly (popup + refusal row + console.error) — the row
+    // is the sole author (owner lineage #1092 S16; a book-true default is
+    // still a fabrication).
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const defaultRange = await handle({ name: 'Greater Restoration', automation: { type: 'greater_restoration' } }, makePlayerStats(), campaignName, null);
+    expect(defaultRange).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Greater Restoration',
+        description: "Greater Restoration refused: the automation block's range could not be resolved. Nothing spent.",
+      },
+    });
 
     const noAutomation = await handle({ name: 'Greater Restoration' }, makePlayerStats(), campaignName, null);
-    expect(noAutomation.payload.range).toBe('Touch');
-    expect(noAutomation.payload.automation).toEqual({});
+    expect(noAutomation.type).toBe('popup');
+    expect(noAutomation.payload.type).toBe('automation_info');
+    expect(noAutomation.payload.description).toContain('range could not be resolved');
+    expect(errSpy).toHaveBeenCalledTimes(2);
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      automationType: 'greater_restoration_refused',
+      reason: 'range_missing',
+    }));
+    errSpy.mockRestore();
   });
 });
 

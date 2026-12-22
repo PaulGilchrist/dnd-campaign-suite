@@ -6,10 +6,20 @@
 // its exports, so it stays self-contained and needs no churn when consumers change.
 // Class A #1086 (owner adjudication 2026-12-22 — the #1062-fu3 pinned contract is RETIRED): the
 // handler NEVER authors a duration — the disk row is the sole author (the retired `|| '8 hours'`
-// literal was also BOOK-INCORRECT for this spell: Death Ward is Concentration, up to 1 minute).
+// literal was a Class A silent fabrication, removed on that ground — #1092/S16 book-verification
+// CORRECTION: '8 hours' is in fact BOOK-TRUE for Death Ward in BOTH editions [2014 SRD + 2024 SRD
+// 5.2.1: 8 hours, non-concentration, identical to Mage Armor], so the literal was never a
+// book-error, only a fabrication).
 // A missing/empty/non-string row duration REFUSES loudly (console.error + refusal row + popup,
 // ZERO writes) at BOTH faces; the former "defaults to 8 hours" fabrication pins are flipped to
 // refusal.
+// S34/#1105 (Class C follow-on, SP-074 mageArmor twin): applyDeathWard ARMS the owner-duration-law
+// expiration clock in the same pass as the buff stamp — '8 hours' ⇒ FINITE 4800 rounds +
+// until:'rest' (≥1h <24h ladder rung: a short OR long rest drains it, an initiative roll never
+// does); sub-minute "N rounds" stays finite no-marker; unparseable ⇒ NO clock (designed-immortal).
+// The 0-HP intercept (deathWardService.checkDeathWard) stays the ONLY early consumer — the armed
+// clock's remove_active_buff leg is an idempotent name filter against a consumed buff (coexistence
+// pinned below + in the real-queue regression).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyDeathWard, isDeathWardActive } from './deathWardHandler.js';
@@ -18,6 +28,7 @@ import * as logService from '../../../../services/ui/logService.js';
 import * as rangeValidation from '../../../../services/rules/combat/rangeValidation.js';
 import * as targetResolver from '../../common/targetResolver.js';
 import * as combatData from '../../../../services/encounters/combatData.js';
+import * as expirations from '../../../rules/effects/expirations.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -38,6 +49,13 @@ vi.mock('../../common/targetResolver.js', () => ({
 
 vi.mock('../../../../services/encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(),
+    // Read by the real-queue seam regression below (real addExpiration
+    // anchors appliedRound at the current round).
+    getCurrentCombatRound: vi.fn(() => 1),
+}));
+
+vi.mock('../../../rules/effects/expirations.js', () => ({
+    addExpiration: vi.fn(),
 }));
 
 const PLAYER_NAME = 'Cleric1';
@@ -148,16 +166,36 @@ describe('deathWardHandler.handle', () => {
         errSpy.mockRestore();
     });
 
-    // The range face (`spell.range || 'Touch'`) is a SEPARATE #1062-gated
-    // matter — NOT ruled by #1086 (duration only): a duration-bearing row
-    // without a range still defaults to Touch.
-    it('defaults the range to Touch for a duration-bearing row without one', async () => {
+    // Class A #1092 (S16 — FLIPPED pin, the #1086 duration sibling): the
+    // retired `|| 'Touch'` tail fabricated the range for exactly this row;
+    // owner adjudication 2026-12-22: a duration-bearing row WITHOUT a range is
+    // corrupt-only and REFUSES loudly (console.error + refusal row + popup,
+    // ZERO writes) — the picker never carries a fabricated 'Touch'.
+    it('refuses with zero writes when a duration-bearing row carries no range', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
         const result = await handle(
             { name: 'Death Ward', spell: { duration: '1 hour' } },
             makePlayerStats(), CAMPAIGN_NAME, null, [],
         );
-        expect(result.payload.range).toBe('Touch');
-        expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('Touch');
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Death Ward',
+                description: "Death Ward refused: the spell row's range could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[deathWardHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
+            { duration: '1 hour' },
+        );
+        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+            automationType: 'death_ward_refused',
+            reason: 'range_missing',
+        }));
+        errSpy.mockRestore();
     });
 
     it('returns empty creatureTargets when combat summary is missing or has no creatures', async () => {
@@ -203,6 +241,7 @@ describe('deathWardHandler.applyDeathWard', () => {
             expect(result).toBeNull();
         }
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
     it('adds a death_ward buff to the target and returns automation_info popup', async () => {
@@ -255,6 +294,12 @@ describe('deathWardHandler.applyDeathWard', () => {
 
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ranger1', 'activeBuffs', expect.any(Array), CAMPAIGN_NAME);
+        // SP-074 D3 twin: the already-buffed target registers NO second clock
+        // in the same pass (mageArmorHandler mid-mixed-list twin).
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        expect(expirations.addExpiration).toHaveBeenCalledWith(
+            expect.objectContaining({ targetName: 'Ranger1' }),
+        );
         expect(logService.addEntry).toHaveBeenCalledTimes(2);
         expect(result.payload.description).toContain('2 targets');
         expect(result.payload.description).toContain('Fighter1, Ranger1');
@@ -291,6 +336,51 @@ describe('deathWardHandler.applyDeathWard', () => {
         );
     });
 
+    // S34/#1105 (SP-074 D3 twin — mageArmorHandler's exact armed-row pin):
+    // ONE addExpiration clock registered in the same pass as the buff stamp.
+    // Owner duration law: '8 hours' ⇒ 4800 rounds (8×600 at 1 round = 6 s) +
+    // until:'rest' (≥1 h <24 h ladder rung).
+    it('SP-074 D3 twin: registers ONE owner-law addExpiration clock (4800 + until:rest) per stamped target', async () => {
+        emptyBuffs();
+
+        await applyDeathWard(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter1']);
+
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        expect(expirations.addExpiration).toHaveBeenCalledWith({
+            attackerName: PLAYER_NAME,
+            targetName: 'Fighter1',
+            effects: [{ type: 'remove_active_buff', buffName: 'Death Ward' }],
+            campaignName: CAMPAIGN_NAME,
+            rounds: 4800,
+            until: 'rest',
+        });
+    });
+
+    // mageArmorHandler passthrough twin: the handler delegates the clock class
+    // to the owner-law parsers instead of hardcoding '8 hours'.
+    it('spell duration flows to the armed row: ≥1min ⇒ parser finite+ladder class / sub-minute ⇒ finite no-marker / unparseable ⇒ NO clock (designed-immortal)', async () => {
+        emptyBuffs();
+
+        // Passthrough proof: a non-default spell duration reaches the clock —
+        // the exact 100/'combat' encoding is zoneDurationClock.test.js's pin;
+        // here it proves the handler delegates instead of hardcoding.
+        await applyDeathWard(makeAction({ spell: { duration: '10 minutes' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter1']);
+        expect(expirations.addExpiration.mock.calls[0][0].rounds).toBe(100);
+        expect(expirations.addExpiration.mock.calls[0][0].until).toBe('combat');
+
+        // Sub-minute "N rounds" stays a FINITE no-marker clock (owner law).
+        await applyDeathWard(makeAction({ spell: { duration: '2 rounds' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter2']);
+        expect(expirations.addExpiration.mock.calls[1][0].rounds).toBe(2);
+        expect(expirations.addExpiration.mock.calls[1][0].until).toBeNull();
+
+        // Unparseable ⇒ NO clock armed (designed-immortal dead-hold ruling,
+        // backlog :367 / fixpass#30): the no-arm shape writes NOTHING. The
+        // buff itself still lands (manual removal or the 0-HP intercept ends it).
+        await applyDeathWard(makeAction({ spell: { duration: 'special' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter3']);
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Fighter3', 'activeBuffs', [expect.objectContaining({ name: 'Death Ward', duration: 'special' })], CAMPAIGN_NAME);
+    });
+
     // Class A #1086 (the #1062 idiom — the apply face refuses LOUD with ZERO
     // writes when the spell row carries no duration; the retired
     // `|| '8 hours'` tail launders the fabrication into the buff row).
@@ -305,6 +395,8 @@ describe('deathWardHandler.applyDeathWard', () => {
             undefined,
         );
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // The refused cast arms NO expiry clock (mageArmorHandler refusal twin).
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
         // The ONLY log row is the refusal row (no ability_use cast row).
         expect(logService.addEntry).toHaveBeenCalledTimes(1);
         expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
@@ -347,5 +439,116 @@ describe('deathWardHandler.isDeathWardActive', () => {
 
             expect(isDeathWardActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
         }
+    });
+});
+
+// S34/#1105 DURATION POLICY regression (barkskinHandler producer→consumer
+// twin; the queue SEMANTICS of the class ladder itself are canonically owned
+// by rules/effects/expirationQueue.test.js — this proves the PRODUCED Death
+// Ward stamp rides the real consumer): '8 hours' ⇒ 4800 rounds, class 'rest'
+// matures exactly at appliedRound + 4800, SURVIVES a new initiative roll, and
+// drains at BOTH rest seams (universal elapsed-time ladder, lane C).
+describe('deathWard owner-law finite+marker clock (duration-law regression)', () => {
+    it('matures at appliedRound + 4800 (not before), SURVIVES newCombat, and drains at the short- AND long-rest seams', async () => {
+        vi.clearAllMocks();
+        const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
+        // Fresh array PER READ (a shared mockReturnValue([]) instance would
+        // let the handler's buffs.push bleed into the queue's own read).
+        runtimeState.getRuntimeValue.mockImplementation(() => []);
+
+        await applyDeathWard(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter1']);
+
+        const args = expirations.addExpiration.mock.calls[0][0];
+        expect(args.rounds).toBe(4800);
+        expect(args.until).toBe('rest');
+
+        // Producer args feed the real queue (runtime store mocked;
+        // getCurrentCombatRound mock anchors appliedRound at 1).
+        queue.addExpiration(args);
+        const armed = runtimeState.setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2];
+        expect(armed).toHaveLength(1);
+        expect(armed[0]).toMatchObject({
+            target: 'Fighter1', appliedRound: 1, expiryRounds: 4800, until: 'rest', expireOnCreatureName: null,
+        });
+
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // 1 + 4800 = 4801 is the maturity seam: round 4800 is still armed.
+        expect(queue.processExpirationList(armed, 4800, PLAYER_NAME, CAMPAIGN_NAME, 'Fighter1'))
+            .toEqual({ processed: armed, expiredCount: 0, changed: false });
+        expect(spy).not.toHaveBeenCalled();
+
+        // The round seam matures the finite clock exactly at 4801.
+        const matured = queue.processExpirationList(armed, 4801, PLAYER_NAME, CAMPAIGN_NAME, 'Fighter1');
+        expect(matured.expiredCount).toBe(1);
+        expect(matured.changed).toBe(true);
+        expect(matured.processed).toEqual([]);
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
+
+        runtimeState.getRuntimeValue.mockImplementation((name, key) =>
+            (name === PLAYER_NAME && key === 'pendingExpirations' ? armed : []));
+        // Drain matrix (universal elapsed-time ladder, lane C): 'rest' class
+        // SURVIVES a new initiative roll / board clear, drains at a rest.
+        expect(queue.entryDrainsAtSweepSeam(armed[0], 'newCombat')).toBe(false);
+        expect(queue.entryDrainsAtSweepSeam(armed[0], 'shortRest')).toBe(true);
+        expect(queue.entryDrainsAtSweepSeam(armed[0], 'longRest')).toBe(true);
+        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME })).toBe(0);
+        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME, seam: 'shortRest' })).toBe(1);
+        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME, seam: 'longRest' })).toBe(1);
+        expect(runtimeState.setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2]).toEqual([]);
+    });
+
+    // Coexistence with the 0-HP intercept (deathWardService.checkDeathWard —
+    // the ONLY early consumer; its consume-the-buff leg stays pinned in
+    // deathWardService.test.js): the clock NEVER eats the buff before its
+    // seam, the maturing remove_active_buff leg consumes the stamp by name,
+    // and a lingering clock over an ALREADY-consumed buff is the idempotent
+    // same-list write (no throw, no resurrection).
+    it('coexists with the 0-HP intercept: no early eat, seam consumes the stamp, consumed-buff leg is benign', async () => {
+        vi.clearAllMocks();
+        const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
+        runtimeState.getRuntimeValue.mockImplementation(() => []);
+
+        await applyDeathWard(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter1']);
+        const args = expirations.addExpiration.mock.calls[0][0];
+        queue.addExpiration(args);
+        const armed = runtimeState.setRuntimeValue.mock.calls
+            .filter(c => c[1] === 'pendingExpirations')
+            .at(-1)[2];
+
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        // Live stamp on the target (the buff is alive at the ceiling).
+        const LIVE_STAMP = { name: 'Death Ward', effect: 'death_ward', duration: '8 hours', sourceCharacter: PLAYER_NAME };
+        runtimeState.getRuntimeValue.mockImplementation((name, key) =>
+            (name === 'Fighter1' && key === 'activeBuffs' ? [LIVE_STAMP] : []));
+        runtimeState.setRuntimeValue.mockClear();
+
+        // Round 4800: still armed — the clock does NOT eat the buff early.
+        expect(queue.processExpirationList(armed, 4800, PLAYER_NAME, CAMPAIGN_NAME, 'Fighter1'))
+            .toEqual({ processed: armed, expiredCount: 0, changed: false });
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+
+        // Round 4801 = appliedRound + 4800: the ceiling seam fires — the
+        // remove_active_buff leg consumes the stamp by name.
+        const matured = queue.processExpirationList(armed, 4801, PLAYER_NAME, CAMPAIGN_NAME, 'Fighter1');
+        expect(matured.expiredCount).toBe(1);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Fighter1', 'activeBuffs', [], CAMPAIGN_NAME);
+        expect(spy).not.toHaveBeenCalled();
+
+        // Intercept-consumed state (the buff already gone — the 0-HP intercept
+        // lane): the lingering clock's leg writes the same empty list back —
+        // harmless, nothing resurrected.
+        runtimeState.getRuntimeValue.mockImplementation(() => []);
+        runtimeState.setRuntimeValue.mockClear();
+        const afterConsumed = queue.processExpirationList(armed, 4801, PLAYER_NAME, CAMPAIGN_NAME, 'Fighter1');
+        expect(afterConsumed.expiredCount).toBe(1);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Fighter1', 'activeBuffs', [], CAMPAIGN_NAME);
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
     });
 });

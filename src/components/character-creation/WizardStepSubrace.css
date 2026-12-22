@@ -168,3 +168,34 @@
 [data-theme="light"] .wizard-step-subrace .detail-card-header h3 {
   color: var(--color-band-heading);
 }
+
+/* B1 — 2024 Tiefling Fiendish Legacy ability choice (book: "choose the ability
+   when you select the legacy"). Scoped to this step; no inline styles. */
+.wizard-step-subrace .fiendish-legacy-ability-note {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+}
+
+.wizard-step-subrace .fiendish-legacy-ability-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.wizard-step-subrace .fiendish-legacy-ability-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--color-text);
+}
+
+.wizard-step-subrace .fiendish-legacy-ability-option:has(input:checked) {
+  border-color: var(--color-primary);
+}

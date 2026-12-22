@@ -43,6 +43,42 @@ function refuseMissingHasteDuration(action, playerStats, campaignName) {
     };
 }
 
+// Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2, spell-row
+// shape): the validated range face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The disk Haste rows (BOTH rulesets)
+// author top-level range '30 feet', so a row without one is corrupt: the
+// retired `spell.range || '30 feet'` tail silently fabricated the range onto
+// the picker popup. Owner adjudication lineage (#1092 S16, 2026-12-22): the
+// row is the sole author — the handler must never author ANY range (a
+// book-true default is still a fabrication; the corrupt-only face refuses).
+// (applyHaste does NOT consume range — the range face lives on handle()/the
+// picker only.)
+function resolveHasteRange(spell) {
+    const range = spell?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
+function refuseMissingHasteRange(action, playerStats, campaignName) {
+    console.error('[hasteHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: HASTE_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the spell row's range could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${HASTE_BUFF_NAME} refused: the spell row's range could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName, _characters) {
     const spell = action.spell || {};
 
@@ -52,7 +88,13 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
     const duration = resolveHasteDuration(spell);
     if (!duration) return refuseMissingHasteDuration(action, playerStats, campaignName);
 
-    const rangeFt = rangeToFeet(spell.range || '30 feet');
+    // Class A #1115 (S43): validate-first — a corrupt/missing range refuses
+    // here (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup as a fabricated '30 feet'.
+    const range = resolveHasteRange(spell);
+    if (!range) return refuseMissingHasteRange(action, playerStats, campaignName);
+
+    const rangeFt = rangeToFeet(range);
 
     const positions = _mapName ? await resolveMapPositions(campaignName, _mapName, playerStats.name) : null;
     const attackerPos = positions?.attackerPos || null;
@@ -68,7 +110,7 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
             type: 'haste_target_selection',
             name: action.name,
             creatureTargets,
-            range: spell.range || '30 feet',
+            range,
             rangeFt,
             duration,
             attackerPos,

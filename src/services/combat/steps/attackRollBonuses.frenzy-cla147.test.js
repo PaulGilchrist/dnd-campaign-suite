@@ -144,6 +144,27 @@ describe('CLA-147 Frenzy — single rider owner (attackRollBonuses)', () => {
     expect(addExpiration).not.toHaveBeenCalled();
   });
 
+  // Class A corrupt-face refusal pin (#1098 attack-lane family — the
+  // frenzyDamageLabel `|| 'Slashing'` tail): same_as_weapon resolves to the
+  // attack row's OWN type (disk census: both Frenzy rows declare
+  // 'same_as_weapon'; attack rows derive damage_type from equipment.json,
+  // zero typeless) — a typeless attack row is corrupt-only: decline LOUD with
+  // zero contribution, latch untouched (no dice, no bytes, no stamp). The
+  // retired tail would have fabricated '[slashing]' here.
+  it('same_as_weapon frenzy with a typeless attack row declines loud — zero contribution, latch untouched', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await buildAutomationBonusesStep().handler(laneCtx({ attack: { name: 'Longsword', abilityName: 'Strength' } }));
+
+    expect(r.data.formula).toBe('1d8+5 plus 4'); // zero rider appended
+    expect(r.data.rolls).toEqual([8]);
+    expect(r.data.total).toBe(13);
+    expect(rollExpression).not.toHaveBeenCalled(); // declined BEFORE the roll
+    expect(setRuntimeValue).not.toHaveBeenCalled(); // latch untouched
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(String(errSpy.mock.calls[0][0])).toContain('no damageType');
+    errSpy.mockRestore();
+  });
+
   it('armed latch + rider already carried in formula: byte-identical pass-through, zero rolls, zero writes', async () => {
     // Post-application state: latch stamped this round AND the incoming formula already
     // carries the rider group (the pre-fix double-application fingerprint input).

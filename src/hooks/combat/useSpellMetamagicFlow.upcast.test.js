@@ -200,6 +200,7 @@ function gate(spellOverrides, pendingKey) {
   act(() => {
     result.current.gateMetamagic({
       casting_time: '1 action',
+      range: '30 feet',
       ...spellOverrides,
     });
   });

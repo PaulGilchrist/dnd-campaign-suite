@@ -17,11 +17,15 @@
 // item-7 kit_stabilize (PP133 R1): no interactive lane file either — predicate bytes live
 // HERE (the kitStabilizeHandler.* lanes pin registry dispatch, not clickability).
 //
-// Registration census (audited 2026-10-19; +1 PP133 R1 kit_stabilize 2026-12-16):
-// INTERACTIVE_HANDLER_TYPES holds 51 types; 47 dispatch through HANDLER_MAP
-// (src/services/automation/index.js:299), and 4 are authored to dispatch through
-// CharSpecialActions' row-click branches instead (animal_aspect :316, brew_poison :333,
-// memorize_spell :335, shapechange_form_change :337) — authored asymmetry, pinned below.
+// Registration census (audited 2026-10-19; +1 PP133 R1 kit_stabilize 2026-12-16;
+// +1 B2 elemental_attunement 2026-12-22 fixpass#1133 — the EA fu1 row-economy
+// re-route: the row's hosting left the bonus-action economy for the
+// specialActions lane, so its type joins the interactive set):
+// INTERACTIVE_HANDLER_TYPES holds 52 types; 48 dispatch through HANDLER_MAP
+// (src/services/automation/index.js:313 — elemental_attunement registered :476),
+// and 4 are authored to dispatch through
+// CharSpecialActions' row-click branches instead (animal_aspect :360, brew_poison :377,
+// memorize_spell :379, shapechange_form_change :381) — authored asymmetry, pinned below.
 // Interactive-but-undispatched: none (would be a SOURCE BUG).
 // Both registries are module-private (not exported), so the census is pinned through the
 // observable predicate only — no hardcoded oracle beyond the consulted bytes themselves.
@@ -66,6 +70,7 @@ describe('isInteractiveAutomation — framework: interactive faces', () => {
             { type: 'mage_hand_control', range: '30_ft', action: 'bonus_action', casting_time: '1 bonus action' },
         ])],
         ['item-7 kit_stabilize bare type (PP133 R1 — no separate lane; predicate bytes live here)', makeFeature({ type: 'kit_stabilize' })],
+        ['B2 elemental_attunement bare type (fixpass#1133 EA fu1 re-route — specialActions hosting; the modal host lane is pinned by CharSpecialActions.elementalAttunement.test.jsx)', makeFeature({ type: 'elemental_attunement' })],
     ])('returns true — %s', (_label, feature) => {
         expect(isInteractiveAutomation(feature), _label).toBe(true)
     })
@@ -86,7 +91,7 @@ describe('isInteractiveAutomation — framework: interactive faces', () => {
     })
 
     // Authored registration asymmetry, pinned honestly: these 4 interactive types have NO
-    // HANDLER_MAP entry — their row clicks dispatch through CharSpecialActions.jsx:316-337
+    // HANDLER_MAP entry — their row clicks dispatch through CharSpecialActions.jsx:360-381
     // row branches (memorize_spell even bypasses handlers entirely: open-short-rest event).
     it.each([
         'animal_aspect',

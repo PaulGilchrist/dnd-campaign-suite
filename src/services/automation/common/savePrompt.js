@@ -588,13 +588,17 @@ export function logSaveDismissed(campaignName, { casterName, abilityName, target
 // pendingPrompts row on the result lane therefore stranded on
 // "Waiting for save roll..." with NO exit (the #816/#744 stranding face).
 //
-// The landed #816 shape (ElementalAttunementModal, byte-frozen reference)
-// detects the echo per producer and exits honestly through the FILE'S OWN
-// refusal path: refuse-drain (refusal row + per-prompt log row) + the
-// clearedExternally terminal Cancel-only face (the zero-progress doctrine
-// gates Retry off) + the once-per-face synchronous claim gate. The parse +
-// match below is the shared half of that shape — one canonical detector for
-// the fleet; each producer keeps its own exit vocabulary.
+// The landed #816 shape detects the echo per producer and exits honestly
+// through the FILE'S OWN refusal path: refuse-drain (refusal row + per-prompt
+// log row) + the clearedExternally terminal Cancel-only face (the
+// zero-progress doctrine gates Retry off) + the once-per-face synchronous
+// claim gate. The parse + match below is the shared half of that shape — one
+// canonical detector for the fleet; each producer keeps its own exit
+// vocabulary. The ORIGINAL #816 site is no longer a reference for it: #816
+// first landed as ElementalAttunementModal's LOCAL copy, but fixpass#1058
+// rewrote that modal into the book-true self-imbue activation (no save
+// prompt, no retire lane — the local copy is gone), so this shared seam and
+// its live producers ARE the fleet's canonical shape.
 //
 // Falsifier law (the #816 pin): a NORMAL resolve/dismiss can never
 // false-positive here. SavePromptModal's submitResultAndClear dispatches
@@ -632,9 +636,10 @@ export function findPendingSavePromptByKeySuffix(pendingPrompts, keySuffix) {
 // (AreaEffectSaveFlow.utils.js) with a `refused` flag: each face renders an
 // honest "Save refused — no effect" line (checking `refused` ahead of
 // `dismissed`/`success`) and the row counts toward the all-resolved gate so
-// the modal drains instead of stranding. Mirrors the landed #816 row shape
-// (ElementalAttunementModal's local refusedNoEffectResult — the frozen
-// reference keeps its own).
+// the modal drains instead of stranding. The #816 row shape, now the fleet's
+// canonical factory: ElementalAttunementModal's original local copy was
+// deleted with its fabricated save lane (fixpass#1058) — the queue-draining
+// faces import this shared export instead of keeping local twins.
 export function refusedNoEffectResult(targetName) {
     return { targetName, success: true, refused: true, roll: null, total: 0, saveBonus: 0 };
 }

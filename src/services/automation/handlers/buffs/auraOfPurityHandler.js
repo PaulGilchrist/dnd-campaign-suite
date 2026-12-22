@@ -9,6 +9,45 @@ import storage from '../../../ui/storage.js';
 const AURA_OF_PURITY_BUFF_NAME = 'Aura of Purity';
 const SAVE_ADVANTAGE_CONDITIONS_KEY = 'auraOfPuritySaveAdvantageConditions';
 
+// Class A #1131 (S46 — the #1089 duration-guard / #1125 damageTypes-guard
+// twins on the Aura of Purity automation faces): the validated faces (null =
+// corrupt/missing — the caller refuses loudly, never fabricates). The disk 2024
+// Aura of Purity row (the spell is 2024-only — no 5e row exists) authors BOTH
+// faces on the aura_of_purity automation: resistanceTypes ['poison'] + the
+// 7-condition saveAdvantageConditions list. A row missing either is
+// corrupt-only: the retired `|| ['Poison']` tail FABRICATED the resistance
+// grant onto the buff row (applyDamage.addBuffResistances folds it into live
+// damage resistance), and the retired `|| []` tail silently half-applied the
+// spell — the condition save-advantage leg (conditionSaveService
+// rollConditionSave) vanished with zero signal. A book-true default is still a
+// fabrication (the Death Ward lesson); `|| []` fabricated the ABSENCE of a
+// book leg. Empty arrays are equally corrupt (the disk authoring is
+// non-empty; the consumers fold [] as "no effect" — a silent no-op leg).
+function resolveAuraOfPurityResistanceTypes(auto) {
+    const resistanceTypes = auto?.resistanceTypes;
+    if (!Array.isArray(resistanceTypes) || resistanceTypes.length === 0) return null;
+    return resistanceTypes.every(t => typeof t === 'string' && t.trim() !== '') ? resistanceTypes : null;
+}
+
+function resolveAuraOfPuritySaveAdvantageConditions(auto) {
+    const saveAdvantageConditions = auto?.saveAdvantageConditions;
+    if (!Array.isArray(saveAdvantageConditions) || saveAdvantageConditions.length === 0) return null;
+    return saveAdvantageConditions.every(c => typeof c === 'string' && c.trim() !== '') ? saveAdvantageConditions : null;
+}
+
+// §45-hoist: the corrupt-automation refusal shared by both faces (validate-first
+// guard + loud console.error naming the defect + the corrupt row + honest null
+// refusal). applyAuraOfPurity runs POST-SPEND on the gated confirm lane
+// (useConfirmableFlow createConfirmHandler consumes the slot via
+// prepareSpellCast BEFORE applyFn), so the refusal stays CONSOLE-ONLY —
+// refusalLog.js:7-8 keeps data-hole guards off the W13=A rows ("Nothing
+// spent." would be a false claim post-spend). Zero writes on refusal: no buff
+// row, no conditions key, no te, no clock, no concentration, no log.
+function refuseMissingAuraOfPurityFace(action, why) {
+    console.error(`[auraOfPurityHandler] applyAuraOfPurity: refusing the apply — ${why}; corrupt cast row ${JSON.stringify(action)} (developer/data issue — console-only per family law). No buff, no conditions key, no writes.`);
+    return null;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const combatSummary = await getCombatSummary(campaignName);
     if (!combatSummary) {
@@ -43,8 +82,16 @@ export async function applyAuraOfPurity(action, playerStats, campaignName, mapNa
 
     const auto = action.automation || {};
     const casterName = playerStats.name;
-    const resistanceTypes = auto.resistanceTypes || ['Poison'];
-    const saveAdvantageConditions = auto.saveAdvantageConditions || [];
+
+    // Class A #1131: validate-first — both automation faces refuse corrupt rows
+    // here (BEFORE any per-target write), so neither the fabricated ['Poison']
+    // resistance nor the silently-dropped condition-advantage leg can launder
+    // onto the buff row / the auraOfPuritySaveAdvantageConditions key.
+    const resistanceTypes = resolveAuraOfPurityResistanceTypes(auto);
+    if (!resistanceTypes) return refuseMissingAuraOfPurityFace(action, 'the automation carries no usable resistanceTypes');
+    const saveAdvantageConditions = resolveAuraOfPuritySaveAdvantageConditions(auto);
+    if (!saveAdvantageConditions) return refuseMissingAuraOfPurityFace(action, 'the automation carries no usable saveAdvantageConditions');
+
     const appliedTargets = [];
 
     for (const targetName of targetNames) {
@@ -81,10 +128,11 @@ export async function applyAuraOfPurity(action, playerStats, campaignName, mapNa
 
         appliedTargets.push(targetName);
 
-        const resistanceDesc = resistanceTypes.length > 0 ? `Resistance to ${resistanceTypes.join(' and ')} damage` : 'Resistance to Poison damage';
-        const saveAdvDesc = saveAdvantageConditions.length > 0
-            ? ` Advantage on saves vs ${saveAdvantageConditions.join(', ')} conditions`
-            : '';
+        // Class A #1131: the guard above guarantees both faces non-empty —
+        // the retired `: 'Resistance to Poison damage'` / `: ''` empty-leg
+        // branches were dead the moment the fabrication tails went.
+        const resistanceDesc = `Resistance to ${resistanceTypes.join(' and ')} damage`;
+        const saveAdvDesc = ` Advantage on saves vs ${saveAdvantageConditions.join(', ')} conditions`;
 
         await addEntry(campaignName, {
             type: 'spell_effect',

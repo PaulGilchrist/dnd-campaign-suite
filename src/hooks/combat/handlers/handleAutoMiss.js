@@ -91,6 +91,16 @@ function buildAutoMissLastAttack({ characterName, name, formula, context }) {
     };
 }
 
+// fixpass#1114 (S9 F1) — BOOK EDITION gate: the attack-roll-miss half is a
+// 2024 ADDITION (2014 PHB Evoker lv6 = SAVE-success half only; 2024 PHB
+// Evoker lv3 adds the miss trigger — full ruling record at processPotentCantrip
+// in attackPostProcessing.js). The sibling SAVE lane (handleNpcSaveDamage.js)
+// stays edition-blind because BOTH editions grant the save half. Strict '2024'
+// equality — no fabricated default (classFeatures.js:18 precedent).
+function hasPotentMissGrant(playerStats) {
+    return hasPotentCantrip(playerStats) && playerStats?.rules === '2024';
+}
+
 export function createAutoMissHandler(deps) {
     const { characterName, campaignName, setPopupHtml, logEntry } = deps;
 
@@ -99,7 +109,7 @@ export function createAutoMissHandler(deps) {
         const targetName = context?.targetName;
         const rangeReason = context?.rangeReason;
         const isCantripFlag = context?.isCantrip || false;
-        const hasPotentFlag = hasPotentCantrip(context?.playerStats);
+        const hasPotentFlag = hasPotentMissGrant(context?.playerStats);
 
         if (hasPotentFlag && isCantripFlag) {
             const handled = await handlePotentCantripHalfDamage({ deps, name, formula, context });

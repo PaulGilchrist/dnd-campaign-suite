@@ -113,7 +113,11 @@ describe('handleNpcSaveDamage - player targets', () => {
     const potentCantripCtx = {
         ...secondaryCtx,
         isCantrip: true,
-        playerStats: { automation: { passives: [{ type: 'potent_cantrip' }] } },
+        // fixpass#1114 (S9 F1): the SAVE face is edition-blind — both editions
+        // grant the save half (2014 PHB Evoker lv6 / 2024 PHB Evoker lv3); the
+        // 2014 marker pins the 2014 save face (the miss face is the
+        // edition-gated one, attackPostProcessing.js processPotentCantrip).
+        playerStats: { rules: '5e', automation: { passives: [{ type: 'potent_cantrip' }] } },
     };
 
     beforeEach(() => {

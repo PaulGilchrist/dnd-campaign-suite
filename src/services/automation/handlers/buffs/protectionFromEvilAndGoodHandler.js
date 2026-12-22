@@ -48,6 +48,46 @@ function refuseMissingProtectionDuration(action, playerStats, campaignName) {
     };
 }
 
+// Class A #1110 (S35 — the #1092 range-guard fleet twin, VERBATIM shape): the
+// validated range face (null = corrupt/missing — the caller refuses loudly,
+// never fabricates). The disk rows (BOTH rulesets) author range 'Touch'
+// top-level, and every dispatch lane threads the sheet row (action.spell.range),
+// so a row without one is corrupt: the retired `spell.range || 'Touch'` tail
+// silently fabricated the range onto the picker popup AND (via
+// activateProtection) the activation buff row. Owner adjudication lineage
+// (#1092 S16, 2026-12-22): the row is the sole author — the handler must never
+// author ANY range (a book-true default is still a fabrication; the corrupt-only
+// face refuses).
+function resolveProtectionRange(spell) {
+    const range = spell?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal shared by handle() AND
+// applyProtectionFromEvilAndGood() (validate-first guard + loud console.error +
+// logFeatureRefusal + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
+// twin. Returns the refusal popup for the caller. Unlike the duration face's
+// picker-only leg, range ALSO rides the activation buff row (:146 family) — so
+// the guard covers BOTH entry points and the validated face threads into
+// activateProtection as a bare pass-through (the #1074 faces idiom).
+function refuseMissingProtectionRange(action, playerStats, campaignName) {
+    console.error('[protectionFromEvilAndGoodHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: SPELL_NAME,
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the spell row's range could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${SPELL_NAME} refused: the spell row's range could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
     const casterName = playerStats.name;
@@ -58,7 +98,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const duration = resolveProtectionDuration(spell);
     if (!duration) return refuseMissingProtectionDuration(action, playerStats, campaignName);
 
-    const rangeFt = rangeToFeet(spell.range || 'Touch');
+    // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
+    // here (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup as a fabricated 'Touch'.
+    const range = resolveProtectionRange(spell);
+    if (!range) return refuseMissingProtectionRange(action, playerStats, campaignName);
+
+    const rangeFt = rangeToFeet(range);
 
     const positions = _mapName ? await resolveMapPositions(campaignName, _mapName, casterName) : null;
     const attackerPos = positions?.attackerPos || null;
@@ -78,7 +124,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             type: 'protectionFromEvilAndGood_target_selection',
             name: action.name,
             creatureTargets,
-            range: spell.range || 'Touch',
+            range,
             rangeFt,
             duration,
             attackerPos,
@@ -101,6 +147,13 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
     const duration = resolveProtectionDuration(spell);
     if (!duration) return refuseMissingProtectionDuration(action, playerStats, campaignName);
 
+    // Class A #1110 (S35): validate-first — the fabricated range never launders
+    // into the activation buff row (range rides the buff row — the #1092 twin;
+    // zero writes on refusal). The validated face threads into activateProtection
+    // as a bare pass-through (the #1074 faces idiom).
+    const range = resolveProtectionRange(spell);
+    if (!range) return refuseMissingProtectionRange(action, playerStats, campaignName);
+
     const combatSummary = getCombatSummary(campaignName);
 
     // Check if already active on this target
@@ -108,7 +161,7 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
     const wasAlreadyActive = activeBuffs.some(b => b.name === SPELL_NAME && b.effect === 'protection_from_evil_and_good');
 
     if (!wasAlreadyActive) {
-        await activateProtection({ spell, duration, casterName, targetName, combatSummary, campaignName });
+        await activateProtection({ spell, duration, range, casterName, targetName, combatSummary, campaignName });
     } else {
         await deactivateProtection({ casterName, targetName, combatSummary, campaignName, duration });
     }
@@ -130,7 +183,10 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
 // Object-param shape (the guardianOfFaithHandler buildGuardianBuffRow /
 // armorOfAgathys maybeDealAgathysCold idiom) — the Class A #1078 duration
 // pass-through pushed the positional count past the eslint max-params cap.
-async function activateProtection({ spell, duration, casterName, targetName, combatSummary, campaignName }) {
+// Class A #1110: `range` joins the pass-through set — the caller's
+// validate-first-proven face (the retired `spell.range || 'Touch'` buff-row
+// fabrication; the #1074 faces idiom).
+async function activateProtection({ spell, duration, range, casterName, targetName, combatSummary, campaignName }) {
     // SP-094: activeBuffs + warded types land in ONE merged store write so they
     // persist together (§5 single-write discipline — no racing per-key POSTs).
     const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
@@ -143,7 +199,9 @@ async function activateProtection({ spell, duration, casterName, targetName, com
         // fabrication; the #1074 faces idiom).
         duration,
         casting_time: spell.casting_time || '1 action',
-        range: spell.range || 'Touch',
+        // Class A #1110: bare pass-through of the caller's validate-first-
+        // proven range (the retired `|| 'Touch'` buff-row fabrication).
+        range,
     }, casterName);
     setRuntimeObject(targetName, {
         activeBuffs: newBuffs,

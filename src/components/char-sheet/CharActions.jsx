@@ -610,19 +610,19 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
         handleActionSpellDamageClick: resolveSpellDamage,
         handleSpellAttackClick,
     } = useActionSpellMetamagic({
+        // Call shape = the hook's destructured contract EXACTLY (#1113 S37,
+        // Class E): the dead handleDamageClick / exhaustionPenalty /
+        // buildCtxSync / popupHtml pass-throughs were deleted — the hook
+        // destructures neither nor rest-spreads, so it silently dropped them.
         playerStats,
         campaignName,
         mapName,
-        exhaustionPenalty,
         cannotAct,
-        popupHtml,
         setPopupHtml,
         rollAttack,
         rollDamage,
         buildCtx,
-        buildCtxSync,
         handleAttackClick,
-        handleDamageClick: resolveAttackDamage,
         setModalState,
         characters,
     });

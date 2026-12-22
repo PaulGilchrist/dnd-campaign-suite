@@ -351,47 +351,93 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
             });
         });
 
-        describe('default values', () => {
-            it.each([
-                ['tempHpExpression', 'warlock level + CHA modifier', 1],
-                ['allyTempHpExpression', 'floor(warlock level / 2) + CHA modifier', 2],
-            ])('uses default %s (%j) when automation field is missing', async (fieldName, expectedExpr, callNum) => {
-                evaluateAutoExpression
-                    .mockReturnValueOnce(5)
-                    .mockReturnValueOnce(4);
-
-                const automationFields = {
-                    tempHpExpression: '10',
-                    allyTempHpExpression: '2',
-                    maxAllies: 5,
-                    range: '60_ft',
-                };
-                delete automationFields[fieldName];
+        // Class A #1125 (S53 — the #1115 range-guard twin on the expression +
+        // maxAllies faces): the retired `|| 'warlock level + CHA modifier'`,
+        // `|| 'floor(warlock level / 2) + CHA modifier'` and `|| 5` tails are
+        // DELETED — the sole disk producer (2024/classes.json Celestial Patron
+        // — Celestial Resilience; the 5e Warlock subclasses are
+        // Fiend/Archfey/Great Old One) authors ALL faces, so a missing face is
+        // corrupt-only. The SELF face refuses the whole grant (loud
+        // console.error, zero writes); the ALLY face degrades the leg PER LEG
+        // (self stands, no ally fields, zero side effects) — the #1115 landed
+        // canon. The fabricated-default pins below are FLIPPED to the refusal
+        // faces (never delete-to-pass).
+        describe('row-face refusals — the fabricated defaults are DELETED', () => {
+            it('refuses the grant when tempHpExpression is missing (the fabricated self expression is DELETED)', async () => {
+                const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
                 const stats = makeCelestialStats({
                     specialActions: [
                         {
                             name: 'Celestial Resilience',
-                            automation: automationFields,
+                            automation: {
+                                allyTempHpExpression: '2',
+                                maxAllies: 5,
+                                range: '60_ft',
+                            },
                         },
                     ],
                 });
 
-                await grantCelestialResilience(stats, CAMPAIGN, 'magical_cunning', MAP);
+                const result = await grantCelestialResilience(stats, CAMPAIGN, 'magical_cunning', MAP);
 
-                expect(evaluateAutoExpression).toHaveBeenNthCalledWith(
-                    callNum,
-                    expectedExpr,
-                    expect.any(Object),
+                expect(result).toBe(null);
+                expect(setTempHp).not.toHaveBeenCalled();
+                expect(evaluateAutoExpression).not.toHaveBeenCalled();
+                expect(errSpy).toHaveBeenCalledWith(
+                    '[celestialResilienceHandler] Refusing the grant — automation block carries no tempHpExpression; corrupt row, zero writes (never fabricate):',
+                    { allyTempHpExpression: '2', maxAllies: 5, range: '60_ft' },
                 );
+                errSpy.mockRestore();
             });
 
-            it('uses default maxAllies when missing', async () => {
+            it('refuses the ALLY leg when allyTempHpExpression is missing (self stands; the fabricated ally expression is DELETED)', async () => {
+                evaluateAutoExpression.mockReturnValue(5);
+                const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+                const stats = makeCelestialStats({
+                    specialActions: [
+                        {
+                            name: 'Celestial Resilience',
+                            automation: {
+                                tempHpExpression: '10',
+                                maxAllies: 5,
+                                range: '60_ft',
+                            },
+                        },
+                    ],
+                });
+
+                const result = await grantCelestialResilience(stats, CAMPAIGN, 'magical_cunning', MAP);
+
+                // The self grant (expression present) rides through; the ally leg
+                // degrades honestly — no ally fields, no range consultation.
+                expect(result.selfTempHp).toBe(5);
+                expect(setTempHp).toHaveBeenCalledWith('TestHero', 5, CAMPAIGN);
+                expect(result.allyTempHp).toBeUndefined();
+                expect(result.maxAllies).toBeUndefined();
+                expect(result.allies).toBeUndefined();
+                expect(evaluateAutoExpression).toHaveBeenCalledTimes(1);
+                expect(evaluateAutoExpression).toHaveBeenCalledWith('10', expect.any(Object));
+                expect(rangeToFeet).not.toHaveBeenCalled();
+                expect(loadMapData).not.toHaveBeenCalled();
+                expect(isWithinRange).not.toHaveBeenCalled();
+                expect(errSpy).toHaveBeenCalledWith(
+                    '[celestialResilienceHandler] Refusing the ALLY grant leg — automation block carries no allyTempHpExpression; corrupt row, zero ally writes (never fabricate):',
+                    { tempHpExpression: '10', maxAllies: 5, range: '60_ft' },
+                );
+                errSpy.mockRestore();
+            });
+
+            it('refuses the ALLY leg when maxAllies is missing (the fabricated 5-cap is DELETED)', async () => {
                 evaluateAutoExpression
                     .mockReturnValueOnce(5)
                     .mockReturnValueOnce(2);
-                loadMapData.mockResolvedValue({ players: [] });
+                const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
+                // The fixture isolates the maxAllies corrupt axis — the
+                // expression + range axes stay healthy (the guards fire in lane
+                // order: expression → range → maxAllies).
                 const stats = makeCelestialStats({
                     specialActions: [
                         {
@@ -407,26 +453,70 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
 
                 const result = await grantCelestialResilience(stats, CAMPAIGN, 'magical_cunning', MAP);
 
-                expect(result.maxAllies).toBe(5);
+                expect(result.selfTempHp).toBe(5);
+                expect(result.allyTempHp).toBeUndefined();
+                expect(result.maxAllies).toBeUndefined();
+                expect(result.allies).toBeUndefined();
+                // No side effects: the guard sits BEFORE the range collection.
+                expect(rangeToFeet).not.toHaveBeenCalled();
+                expect(loadMapData).not.toHaveBeenCalled();
+                expect(isWithinRange).not.toHaveBeenCalled();
+                expect(errSpy).toHaveBeenCalledWith(
+                    '[celestialResilienceHandler] Refusing the ALLY grant leg — automation block carries no usable maxAllies; corrupt row, zero ally writes (never fabricate):',
+                    { tempHpExpression: '10', allyTempHpExpression: '2', range: '60_ft' },
+                );
+                errSpy.mockRestore();
             });
 
-            it('uses default range when missing', async () => {
+            // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2):
+            // the retired `auto.range || '60_ft'` tail is DELETED — a corrupt/
+            // missing range degrades the ALLY leg PER LEG: loud console.error +
+            // NO ally writes (result.allyTempHp/maxAllies/allies stay unset —
+            // handle() renders the self-only popup, never the ally modal). The
+            // self grant is range-INDEPENDENT (the feature's temp HP on Magical
+            // Cunning/rest has no range clause) and rides through untouched. No
+            // logFeatureRefusal row: the feature did NOT refuse (the self temp
+            // HP was granted — a "Nothing spent." row would be false); this is
+            // the file's developer-guard canon (console-only, zero fabricated
+            // writes).
+            it('refuses the ALLY grant leg when automation range is missing (Class A #1115 — the fabricated 60_ft tail is DELETED)', async () => {
                 evaluateAutoExpression.mockReturnValue(5);
+                const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
+                // Class A #1125 fixture migration (no-legacy): the fixture
+                // isolates the RANGE corrupt axis — allyTempHpExpression is now
+                // DECLARED (the #1125 expression guard fires BEFORE the range
+                // guard, so a fixture missing it would refuse on the expression
+                // axis instead). The disk row authors every face; the healthy
+                // axes stay healthy.
                 const stats = makeCelestialStats({
                     specialActions: [
                         {
                             name: 'Celestial Resilience',
                             automation: {
                                 tempHpExpression: '10',
+                                allyTempHpExpression: '2',
                             },
                         },
                     ],
                 });
 
-                await grantCelestialResilience(stats, CAMPAIGN, 'magical_cunning', MAP);
+                const result = await grantCelestialResilience(stats, CAMPAIGN, 'magical_cunning', MAP);
 
-                expect(rangeToFeet).toHaveBeenCalledWith('60_ft');
+                // The self grant (range-independent) rides through; the ally leg
+                // degrades honestly — no ally fields, no range consultation.
+                expect(result.selfTempHp).toBe(5);
+                expect(setTempHp).toHaveBeenCalledWith('TestHero', 5, CAMPAIGN);
+                expect(result.allyTempHp).toBeUndefined();
+                expect(result.maxAllies).toBeUndefined();
+                expect(result.allies).toBeUndefined();
+                expect(rangeToFeet).not.toHaveBeenCalled();
+                expect(loadMapData).not.toHaveBeenCalled();
+                expect(errSpy).toHaveBeenCalledWith(
+                    '[celestialResilienceHandler] Refusing the ALLY grant leg — automation block carries no range; corrupt row, zero ally writes (never fabricate):',
+                    { tempHpExpression: '10', allyTempHpExpression: '2' },
+                );
+                errSpy.mockRestore();
             });
         });
     });

@@ -1,8 +1,10 @@
 // @maintained-by-ai 2026-11-28
 // attackRollDamageSteps-automationBonuses lane: CANON for attackRollBonuses.js
 // steps[10] automationBonuses + steps[11] weaponHitBonuses generic guards (no other
-// file in the repo touches melee_weapon_hit, monk_weapon_or_unarmed_hit,
-// melee_heavy_weapon_hit, _Elemental_Attunement_option, or first_hit_while_raging).
+// file in the repo touches melee_weapon_hit, melee_heavy_weapon_hit, or
+// first_hit_while_raging; the monk_weapon_or_unarmed_hit / _Elemental_Attunement_option
+// lane retired with the fabricated non-book level-10 'Elemental Strike' row,
+// fixpass#1126 S6 — the remaining monk-trigger disk rows are save_only Stunning Strike).
 // Exact bytes hand-derived from the deterministic diceRoller stub (#829/#815: NdM →
 // each die floor(M/2)+1); full-acc pins, never a loop-oracle (#1007/#710);
 // campaign-keyed store bytes (#1021); near-miss co-located (#948); falsifiable
@@ -177,28 +179,39 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
 
-      // Elemental attunement (:49): option normalizes lowercase; missing option falls back to fire.
-      it('monk hit attunes to "Lightning" option → +1d6 [lightning]', async () => {
-        gvImpl((_, p) => p === '_Elemental_Attunement_option' ? 'Lightning' : null);
+      // Class A corrupt-face refusal pin (#1098 attack-lane family — the :57
+      // chain): a type-missing rider AND a typeless attack row is a
+      // corrupt-only face (disk census: every melee_weapon_hit row that
+      // reaches this lane authors damageType — Radiant Strikes 'Radiant';
+      // attack rows derive damage_type from equipment.json) — decline LOUD
+      // with zero contribution. The retired `|| 'Slashing'` tail laundered a
+      // fabricated label into the formula for this face.
+      it('melee hit with a type-missing rider + typeless attack declines loud with zero contribution', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const r = await steps[10].handler(makeCtx({
           isMeleeOrUnarmed: true,
-          playerStats: { name: 'TestChar', automation: { actions: [{ type: 'damage_bonus', trigger: 'monk_weapon_or_unarmed_hit', damageExpression: '1d6', damageType: '' }] } },
+          attack: { weaponType: 'melee' },
+          playerStats: { name: 'TestChar', automation: { actions: [{ type: 'damage_bonus', trigger: 'melee_weapon_hit', damageExpression: '1d8' }] } },
           formula: '1d8+3', total: 11, rolls: [8, 3],
         }));
-        expect(r.data).toEqual({ formula: '1d8+3 + 1d6 [lightning]', total: 15, rolls: [8, 3, 4] });
-      });
-      it('monk hit with no attunement stored defaults to [fire]', async () => {
-        const r = await steps[10].handler(makeCtx({
-          isMeleeOrUnarmed: true,
-          playerStats: { name: 'TestChar', automation: { actions: [{ type: 'damage_bonus', trigger: 'monk_weapon_or_unarmed_hit', damageExpression: '1d6', damageType: '' }] } },
-          formula: '1d8+3', total: 11, rolls: [8, 3],
-        }));
-        expect(r.data).toEqual({ formula: '1d8+3 + 1d6 [fire]', total: 15, rolls: [8, 3, 4] });
+        expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('zero contribution');
       });
 
-      // Heavy weapon (:108 fallback chain): explicit type + no-type fallback in one
-      // call, distinguishable by dice (1d6 vs 1d8).
-      it('heavy hit appends explicit [slashing] and falls back to [slashing] when type missing', async () => {
+      // fixpass#1126 S6: the monk_weapon_or_unarmed_hit pins retired with the lane —
+      // the fabricated non-book level-10 'Elemental Strike' row is deleted from
+      // 2024/classes.json and its '_Elemental_Attunement_option' read (fabricated
+      // `|| 'fire'` default; zero writers in all git history) is gone from
+      // attackRollBonuses.js.
+
+      // Heavy weapon (:115 chain): explicit type appends; the no-type rider
+      // declines LOUD with zero contribution — Class A flip (#1098 attack-lane
+      // family): the retired `|| 'Slashing'` fallback tail fabricated a label
+      // for the corrupt rider; the authored chain (rider type, else the
+      // attack row's) is unchanged. Distinguishable by dice (1d6 vs 1d8).
+      it('heavy hit appends explicit [slashing]; a type-missing rider declines loud with zero contribution', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const r = await steps[10].handler(makeCtx({
           isMeleeOrUnarmed: true,
           attack: { properties: ['Heavy'] },
@@ -208,7 +221,51 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
           ] } },
           formula: '1d8+3', total: 11, rolls: [8, 3],
         }));
-        expect(r.data).toEqual({ formula: '1d8+3 + 1d6 [slashing] + 1d8 [slashing]', total: 20, rolls: [8, 3, 4, 5] });
+        expect(r.data).toEqual({ formula: '1d8+3 + 1d6 [slashing]', total: 15, rolls: [8, 3, 4] });
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('zero contribution');
+      });
+
+      // Class A corrupt-face refusal pin (the same_as_weapon LABEL leg — the
+      // #1102 face-9 determination corrected by fixpass#1123 S54): a
+      // same_as_weapon row with NO name declines ONLY when the attack row ALSO
+      // carries no damageType — NEITHER authored leg exists (attack rows derive
+      // damage_type from equipment.json, zero typeless) = corrupt-only: decline
+      // LOUD with zero contribution; the fabricated '[slashing]' tail never
+      // launders a label again. The healthy nameless face (typed attack row →
+      // borrowed weapon type) is pinned directly below.
+      it('heavy same_as_weapon rider with no name AND a typeless attack row declines loud with zero contribution', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const r = await steps[10].handler(makeCtx({
+          isMeleeOrUnarmed: true,
+          attack: { properties: ['Heavy'] },
+          playerStats: { name: 'TestChar', automation: { actions: [{ type: 'damage_bonus', trigger: 'melee_heavy_weapon_hit', damageExpression: '1d8', damageType: 'same_as_weapon' }] } },
+          formula: '1d8+3', total: 11, rolls: [8, 3],
+        }));
+        expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+      });
+
+      // fixpass#1123 S54 healthy-face pin (the resolver-level falsifier of the
+      // face-9 mis-determination): same_as_weapon DECLARES the weapon's type —
+      // a nameless rider on a TYPED attack row is HEALTHY: the label leg
+      // borrows the attack row's OWN authored damageType (the
+      // frenzyDamageLabel/natural20DamageLabel house resolution), never a
+      // fabricated label and never a zero contribution. End-to-end twin:
+      // useAttackDamageResolution.automationDamage.test.js (Greataxe 'Slashing'
+      // → '+ 1d4 [slashing]'); disk-canonical NAMED-row byte-identity twin:
+      // the proficiency_bonus pin below + attackRollBonuses-silentZero-census.
+      it('heavy same_as_weapon rider with no name on a typed attack borrows the weapon type', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const r = await steps[10].handler(makeCtx({
+          isMeleeOrUnarmed: true,
+          attack: { properties: ['Heavy'], damageType: 'Slashing' },
+          playerStats: { name: 'TestChar', automation: { actions: [{ type: 'damage_bonus', trigger: 'melee_heavy_weapon_hit', damageExpression: '1d8', damageType: 'same_as_weapon' }] } },
+          formula: '1d8+3', total: 11, rolls: [8, 3],
+        }));
+        expect(r.data).toEqual({ formula: '1d8+3 + 1d8 [slashing]', total: 16, rolls: [8, 3, 5] });
+        expect(errSpy).not.toHaveBeenCalled();
       });
 
       // ── #1241-family silent-zero sweep legs (fold-host mock specialization; the

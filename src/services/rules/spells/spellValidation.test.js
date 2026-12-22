@@ -186,6 +186,34 @@ describe('spellValidation', () => {
       expect(consoleDebug).not.toHaveBeenCalled();
     });
 
+    // B1 — 2024 Tiefling Fiendish-Legacy lane (the LINEAGE_OPTION_SPELL_FIELDS
+    // contract-revisit evidence): the chosen legacy's ladder + the Otherworldly
+    // Presence Thaumaturgy prose ALL enter the allowed set — the wizard's
+    // validation lane never false-warns the book-granted race spells. The chosen
+    // spellcasting ability is NOT a spell token: the contract at :48 keeps
+    // reading only cantrip/level3Spell/level5Spell, unchanged by B1 (the data
+    // edit removed a fabricated ability field from the DERIVED cantrip face —
+    // a face this lane never reads for grants; its prose is untouched).
+    it('B1: 2024 Tiefling Infernal — legacy ladder + Thaumaturgy all allowed, zero false warnings on a non-caster', async () => {
+      const formData = { class: { name: 'Fighter' }, race: { name: 'Tiefling', subrace: { name: 'Infernal' } } };
+      const sources = await getSpellSources(formData, '2024');
+
+      // the chosen legacy's option-lane fields (cantrip / level3 / level5, disk-level
+      // bucketed) + the Otherworldly Presence prose cantrip (case-fold catalog rescue)
+      expect(sources.race.spells).toStrictEqual(['Hellish Rebuke', 'Darkness']);
+      expect(sources.race.cantrips).toStrictEqual(['Fire Bolt', 'Thaumaturgy']);
+      // rival legacies excluded (Abyssal / Chthonic grants absent)
+      expect(sources.race.cantrips).not.toContain('Poison Spray');
+      expect(sources.race.cantrips).not.toContain('Chill Touch');
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(consoleDebug).not.toHaveBeenCalled();
+
+      // end-to-end: selecting all four book grants on a non-caster host warns nothing
+      const validation = await validateSpells(formData, ['Fire Bolt', 'Hellish Rebuke', 'Darkness', 'Thaumaturgy'], spells2024, '2024');
+      expect(validation.warnings).toEqual([]);
+      expect(validation.valid).toBe(true);
+    });
+
     it('<em> grants OUTSIDE the old hardcoded list extract via the catalog, level-bucketed (STRUCT fixture)', async () => {
       // Pre-fix discriminator: 'Cure Wounds' (level 1) and 'Fire Bolt' (level 0) sit in
       // NEITHER old hardcoded arm list and were silently missed; '<em>light</em>' is
@@ -515,6 +543,16 @@ describe('spellValidation', () => {
       ['Earth Genasi cannot reach the Dark Elf cantrip', { race: { name: 'Genasi', subrace: { name: 'Earth Genasi' } } }, ['Dancing Lights'], [OUTSIDE_ONE]],
       ['Elf without a subrace attributes no subrace grants', { race: { name: 'Elf' } }, ['Dancing Lights'], [OUTSIDE_ONE]],
       ['Elf with an unknown subrace attributes nothing', { race: { name: 'Elf', subrace: { name: 'Nonexistent' } } }, ['Dancing Lights'], [OUTSIDE_ONE]],
+      // S55: the race-level Infernal Legacy face — the 5e Tiefling's structured
+      // `spells` array (#1121, the first race-level row) now enters the allowed
+      // set. Both picks are off the Cleric disk list (Hellish Rebuke =
+      // Warlock-only; Darkness = Sorcerer/Warlock/Wizard), so each row is
+      // falsifiable by the grant lane alone. Thaumaturgy is deliberately absent
+      // from these rows: it sits ON the Cleric disk list, so it is not
+      // grant-lane falsifiable through this class (the sources-level pin below
+      // carries it).
+      ['Tiefling own level-1 grant', { race: { name: 'Tiefling' } }, ['Hellish Rebuke'], []],
+      ['Tiefling own level-5 grant', { race: { name: 'Tiefling' } }, ['Darkness'], []],
     ])('5e Cleric %s', async (_label, extra, selection, expected) => {
       const result = await validateSpells(
         { class: { name: 'Cleric' }, ...extra },
@@ -537,12 +575,43 @@ describe('spellValidation', () => {
         { name: 'Gnome', spells: [], cantrips: ['Minor Illusion'] }],
       ['High Elf (the 14-entry menu, disk order)', { race: { name: 'Elf', subrace: { name: 'High Elf' } } },
         { name: 'Elf', spells: [], cantrips: ['Light', 'Mage Hand', 'Mending', 'Message', 'Minor Illusion', 'Acid Splash', 'Prestidigitation', 'Ray of Frost', 'Shocking Grasp', 'True Strike', 'Chill Touch', 'Dancing Lights', 'Fire Bolt', 'Poison Spray'] }],
+      // S55: the race-level Infernal Legacy face — the Tiefling row carries NO
+      // subrace (the face rides the race row's traits); disk face order buckets
+      // Thaumaturgy (level 0) to cantrips and the two ladder spells to spells.
+      ['Tiefling (the race-level Infernal Legacy face)', { race: { name: 'Tiefling' } },
+        { name: 'Tiefling', spells: ['Hellish Rebuke', 'Darkness'], cantrips: ['Thaumaturgy'] }],
     ])('5e getSpellSources race source — %s', async (_label, extra, expectedRace) => {
       const sources = await getSpellSources(
         { class: { name: 'Fighter' }, ...extra },
         '5e',
       );
       expect(sources.race).toStrictEqual(expectedRace);
+    });
+
+    // S55: the validation-lane race-grant allow-set gap, end to end. The
+    // reproduction: a 5e TIEFLING WIZARD — the class the gap was surfaced
+    // through (Hellish Rebuke is Warlock-only on disk, so it was never
+    // class-allowed and the race grant was invisible to the allow set) —
+    // selecting the book-granted Infernal Legacy ladder. All three race grants
+    // warn nothing; a non-grant spell on the same character STILL warns (the
+    // race face does not widen to everything).
+    it('S55: 5e Tiefling race-level grants — the wizard reproduction is clean, non-grants still warn', async () => {
+      const wizard = await validateSpells(
+        { class: { name: 'Wizard' }, race: { name: 'Tiefling' } },
+        ['Hellish Rebuke', 'Darkness', 'Thaumaturgy'],
+        spells5e,
+        '5e',
+      );
+      expect(wizard).toStrictEqual({ warnings: [], valid: true });
+
+      const fighter = await validateSpells(
+        { class: { name: 'Fighter' }, race: { name: 'Tiefling' } },
+        ['Cure Wounds'], // disk 5e: Bard/Cleric/Druid/Paladin/Ranger — off Fighter, not a race grant
+        spells5e,
+        '5e',
+      );
+      expect(fighter.warnings).toStrictEqual([{ message: OUTSIDE_ONE, type: 'warning' }]);
+      expect(fighter.valid).toBe(false);
     });
 
     it('#1530: the thaumaturgy case trail is FIXED — titled allowed, lowercase refused', async () => {

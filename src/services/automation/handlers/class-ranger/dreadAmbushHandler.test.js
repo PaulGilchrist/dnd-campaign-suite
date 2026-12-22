@@ -1,8 +1,10 @@
 // @maintained-by-ai 2026-12-13
 // Sole owner of dreadAmbushHandler.handle() runtime composition (5e Ranger): uses gate
-// (incl. unrecorded-uses → evaluated-max init), oncePerTurn gate, findLastAttack attack
-// gates, level scaling resolution, damage apply, uses decrement, log entry, and
-// full-string popup/log description pins.
+// (incl. unrecorded-uses → evaluated-max init), oncePerTurn gate, row-face validation
+// (S47 face [a] — damageType/damageExpression/canRoll validate-first refusals + the
+// null-roll refusal with nothing spent), findLastAttack attack gates, level scaling
+// resolution, damage apply, uses decrement, log entry, and full-string popup/log
+// description pins.
 // Distinct lanes, do not absorb here: dread_ambush_speed / dreadAmbushSpeedActive turn-start
 // latch (turnStartEffects*.test.js), dread_ambush_initiative (rules-playerStats-initiative),
 // dread_ambush_damage info-builder metadata (automationInfoBuilder/reaction.test.js),
@@ -22,6 +24,7 @@ vi.mock('../../../ui/logService.js', () => ({
 
 vi.mock('../../../dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
+    canRollExpression: vi.fn(),
 }));
 
 vi.mock('../../../combat/automation/automationService.js', () => ({
@@ -44,7 +47,7 @@ vi.mock('../../../rules/combat/applyDamage.js', () => ({
 const { getRuntimeValue, setRuntimeValue } = await import('../../../../hooks/runtime/useRuntimeState.js');
 const { evaluateAutoExpression } = await import('../../../combat/automation/automationService.js');
 const { addEntry } = await import('../../../ui/logService.js');
-const { rollExpression } = await import('../../../dice/diceRoller.js');
+const { rollExpression, canRollExpression } = await import('../../../dice/diceRoller.js');
 
 const { findLastAttack } = await import('../../common/damageRollback.js');
 const { loadCombatSummary, getCurrentCombatRound } = await import('../../../encounters/combatData.js');
@@ -68,6 +71,7 @@ describe('dreadAmbushHandler', () => {
             getRuntimeValue,
             setRuntimeValue,
             rollExpression,
+            canRollExpression,
             getCurrentCombatRound,
             evaluateAutoExpression,
             findLastAttack,
@@ -80,9 +84,13 @@ describe('dreadAmbushHandler', () => {
     });
 
     it('commits a full round trip: rolls, damages the last-attack target, decrements uses, logs, and returns the success popup', async () => {
-        // Nameless action pins the 'Dread Ambush' feature-name default; automation without
-        // damageType pins the Psychic fallback default.
-        const automation = { type: 'dread_ambush', damageExpression: '2d6', uses_expression: '1' };
+        // Nameless action pins the 'Dread Ambush' feature-name default. The
+        // automation carries the DISK-SHAPE damageType (S47 face [a] — the
+        // retired `|| 'Psychic'` fabrication-blessing pin is flipped: the healthy
+        // control DECLARES the disk row's 'Psychic' (2024/classes.json Dread
+        // Ambush); a typeless row now refuses — pinned by the dedicated
+        // damage_type_missing test below).
+        const automation = { type: 'dread_ambush', damageExpression: '2d6', damageType: 'Psychic', uses_expression: '1' };
         const action = { automation };
 
         const result = await handle(action, makePlayerStats(), campaignName, null);
@@ -159,30 +167,123 @@ describe('dreadAmbushHandler', () => {
         });
     });
 
-    it('reports 0 damage when the roll fails', async () => {
+    it('refuses an unrollable roll with nothing spent — the fabricated 0-damage claim is gone (S47 face [a], the #1111 face-[e] sibling)', async () => {
+        // No-fallback law (charter Class A — S47 face [a]): the retired
+        // `damageRoll?.total || 0` tail fabricated a 0-damage roll + "Dealt 0
+        // Psychic damage" claim whenever rollExpression returned null for an
+        // unrollable expression. The null face now refuses loudly with NOTHING
+        // SPENT (W13=A): no damage, no uses decrement, no latch, no ability_use
+        // row — the refusal row is the only row. The canRoll gate passed (the
+        // default mock leg) — this is the residual null-roll face, the exact
+        // twin of searingVengeanceHandler's resolveBurstSpendReadiness refusal.
         rollExpression.mockReturnValue(null);
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const action = makeAction();
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+        const result = await handle(action, makePlayerStats(), campaignName, null);
 
-        expect(applyDamageToTarget).toHaveBeenCalledWith(
-            {}, 'Goblin', 0, ['Psychic'],
-            { campaignName, characters: [], ignoreResistance: false, attackerName: playerName },
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Dread Ambush',
+                description: "Dread Ambush refused: the automation row's damage expression could not be rolled. Nothing spent.",
+                automation: action.automation,
+            },
+        });
+        expect(rollExpression).toHaveBeenCalledWith('2d6');
+        expect(consoleSpy).toHaveBeenCalledTimes(1);
+        expect(consoleSpy).toHaveBeenCalledWith(
+            "[dreadAmbushHandler] Refusing — the automation row's damage expression could not be rolled (never fabricate):",
+            action.automation,
         );
-        expect(result.payload.description).toBe(
-            'Dread Ambush: Dealt <strong>0</strong> Psychic damage to Goblin. (Rolled 2d6.)',
-        );
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'dread_ambush_refused',
+            reason: 'damage_roll_unrollable',
+            characterName: playerName,
+            abilityName: 'Dread Ambush',
+            description: "Dread Ambush refused: the automation row's damage expression could not be rolled Nothing spent.",
+        }));
+
+        consoleSpy.mockRestore();
     });
 
+    // S47 face [a]: the retired "absent damageExpression falls back to 2d6"
+    // leg is GONE — the `|| '2d6'` fabrication-blessing pin is flipped into the
+    // damage_expression_missing refusal below. Every scaling leg here DECLARES
+    // the disk-shape base expression (2024/classes.json Dread Ambush authors
+    // damageExpression "2d6" + scaling { "11": "2d8" }).
     it.each([
-        ['absent damageExpression falls back to 2d6', { type: 'dread_ambush' }, 5, '2d6'],
         ['base expression below all thresholds', { damageExpression: '2d6', scaling: { '5': '3d6', '11': '4d6' } }, 2, '2d6'],
         ['exact threshold level (>=)', { damageExpression: '2d6', scaling: { '5': '3d6' } }, 5, '3d6'],
         ['highest met threshold wins', { damageExpression: '2d6', scaling: { '5': '3d6', '11': '4d6', '17': '6d6' } }, 18, '6d6'],
         ['non-numeric scaling keys are skipped', { damageExpression: '2d6', scaling: { foo: '99d6', '5': '3d6' } }, 10, '3d6'],
     ])('resolves damage expression: %s', async (_label, automation, level, expected) => {
-        await handle({ automation }, makePlayerStats({ level }), campaignName, null);
+        await handle({ automation: { damageType: 'Psychic', ...automation } }, makePlayerStats({ level }), campaignName, null);
 
         expect(rollExpression).toHaveBeenCalledWith(expected);
+    });
+
+    // S47 face [a] corrupt-face refusals (the #1107 resolveConfirmRowFaces
+    // sibling shape): a typeless row, an expressionless row and an unrollable
+    // expression each refuse LOUDLY (console.error naming the defect + refusal
+    // row + popup) with ZERO writes — BEFORE the combat read (findLastAttack is
+    // never reached), nothing rolled, nothing spent.
+    it.each([
+        [
+            'damage_type_missing',
+            { type: 'dread_ambush', damageExpression: '2d6' },
+            "the automation row's damage type could not be resolved",
+        ],
+        [
+            'damage_expression_missing',
+            { type: 'dread_ambush', damageType: 'Psychic' },
+            "the automation row's damage expression could not be resolved",
+        ],
+        [
+            'dice_base_unrollable',
+            { type: 'dread_ambush', damageType: 'Psychic', damageExpression: 'banana+5' },
+            "the automation row's damage expression carries no rollable dice",
+        ],
+    ])('refuses a corrupt row (%s): loud refusal, zero writes, before the combat read', async (reason, automation, why) => {
+        if (reason === 'dice_base_unrollable') canRollExpression.mockReturnValue(false);
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await handle({ automation }, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Dread Ambush',
+                description: `Dread Ambush refused: ${why}. Nothing spent.`,
+                automation,
+            },
+        });
+        expect(consoleSpy).toHaveBeenCalledTimes(1);
+        expect(consoleSpy).toHaveBeenCalledWith(
+            `[dreadAmbushHandler] Refusing — automation row data hole (${reason}, never fabricate):`,
+            automation,
+        );
+        expect(findLastAttack).not.toHaveBeenCalled();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'dread_ambush_refused',
+            reason,
+            characterName: playerName,
+            abilityName: 'Dread Ambush',
+            description: `Dread Ambush refused: ${why} Nothing spent.`,
+        }));
+
+        consoleSpy.mockRestore();
     });
 
     it.each([
@@ -327,7 +428,9 @@ describe('dreadAmbushHandler', () => {
         getRuntimeValue.mockImplementation((_p, key) =>
             key === 'dreadAmbushUsedThisTurn' ? { round: 1, activeCreature: playerName } : key === 'characters' ? [] : undefined);
         getCurrentCombatRound.mockReturnValue(2);
-        const automation = { type: 'dread_ambush', damageExpression: '2d6', oncePerTurn: true };
+        // Disk-shape fixture (S47 face [a]): the row declares the disk row's
+        // damageType — a typeless row refuses at the row-face gate (pinned above).
+        const automation = { type: 'dread_ambush', damageExpression: '2d6', damageType: 'Psychic', oncePerTurn: true };
 
         const result = await handle({ automation }, makePlayerStats(), campaignName, null);
 

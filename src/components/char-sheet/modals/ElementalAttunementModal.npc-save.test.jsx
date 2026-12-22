@@ -84,7 +84,7 @@ const BOOK_DESCRIPTION = 'At the start of your turn, you can expend 1 Focus Poin
 const baseAction = Object.freeze({
     name: 'Elemental Attunement',
     description: BOOK_DESCRIPTION,
-    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action', saveDc: 'ability', saveAbility: 'WIS' }),
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', saveDc: 'ability', saveAbility: 'WIS' }),
 });
 const basePlayerStats = Object.freeze({
     name: PLAYER,

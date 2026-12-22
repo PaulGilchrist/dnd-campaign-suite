@@ -416,10 +416,30 @@ function resolveEmpoweredEvocationIntMod(playerStats) {
     return hasEmpoweredEvoc ? getEmpoweredEvocationIntModifier(playerStats) : 0;
 }
 
+// The first-key (lowest slot level) damage formula — the canonical extraction
+// shared by buildSpellDamageRoll and handle()'s corrupt-row guard (single
+// source of truth; the septet's "uses the lowest listed slot level" semantics
+// live here).
+function firstSlotDamageFormula(spellData) {
+    const slotDmg = spellData?.damage?.damage_at_slot_level;
+    return slotDmg ? slotDmg[Object.keys(slotDmg)[0]] : null;
+}
+
+// No-fallback law (charter Class A — the searingVengeanceHandler
+// resolveAutomationDamageType / guardianOfFaithHandler isAuthoredText family):
+// the spell row's authored damage type, null when absent/corrupt — the caller
+// refuses loudly, never fabricates. Census (2026-12-22): both rulesets author
+// the type on every formula-bearing row except Prismatic Spray (seven rays,
+// seven types — no single type exists), so a formula-bearing row without one
+// is corrupt-only.
+function resolveSpellDamageType(spellData) {
+    const damageType = spellData?.damage?.damage_type;
+    return typeof damageType === 'string' && damageType.trim() !== '' ? damageType : null;
+}
+
 function buildSpellDamageRoll(spellName, spellData, playerStats) {
     if (!spellData?.damage) return null;
-    const slotDmg = spellData.damage.damage_at_slot_level;
-    const formula = slotDmg?.[Object.keys(slotDmg)[0]];
+    const formula = firstSlotDamageFormula(spellData);
     if (!formula) return null;
 
     const empEvocIntMod = resolveEmpoweredEvocationIntMod(playerStats);
@@ -448,7 +468,11 @@ function buildSpellDamageRoll(spellName, spellData, playerStats) {
             rolls: result.rolls,
             modifier: result.modifier,
             contextConfig: {
-                damageType: spellData.damage.damage_type || 'Radiant',
+                // Validated at handle()'s corrupt-row guard (Class A — the
+                // retired `|| 'Radiant'` tail fabricated a type into the roll
+                // payload for rows that lack one); never a fabricated default
+                // here.
+                damageType: spellData.damage.damage_type,
                 attackerName: playerStats.name,
             },
         },
@@ -529,6 +553,37 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     const spellData = await lookupSpellData(playerStats, spellName);
+
+    // No-fallback law (charter Class A — the searingVengeance/guardianOfFaith
+    // `|| 'Radiant'` family): a spell row carrying a damage formula but no
+    // damage_type is corrupt — the retired `damage_type || 'Radiant'` tail in
+    // buildSpellDamageRoll laundered a fabricated type into the roll payload's
+    // contextConfig.damageType (downstream resistance resolution). Census
+    // (2026-12-22): of 735 spell rows across both rulesets, every
+    // formula-bearing row authors the type except Prismatic Spray (seven rays,
+    // seven types — no single type exists). Corrupt-only: refuse loudly BEFORE
+    // the roll with the press-facing refusal shape (popup + refusal row, the
+    // searingVengeance confirm-lane precedent), zero fabricated writes — no
+    // dice, no free-cast stamp.
+    if (firstSlotDamageFormula(spellData) && !resolveSpellDamageType(spellData)) {
+        console.error('[spellCastHandler] Refusing free cast — spell row carries a damage formula but no damage_type (never fabricate):', spellName);
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerStats.name,
+            reason: 'damage_type_missing',
+            why: `the damage type of spell '${spellName}' could not be resolved`,
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} refused: the damage type of spell '${spellName}' could not be resolved. Nothing rolled.`,
+                automation: auto,
+            },
+        };
+    }
+
     const damageRoll = buildSpellDamageRoll(spellName, spellData, playerStats);
     if (damageRoll) return damageRoll;
 

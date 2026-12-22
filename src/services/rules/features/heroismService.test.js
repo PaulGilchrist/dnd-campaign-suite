@@ -16,7 +16,10 @@
  * 'spellcasting_ability_modifier'). resolveHeroismTempHpAmount's ladder:
  * known expression → modifier, unknown expression → 0 (never-executed else
  * branch pinned in the 'expr 2d4' row), missing modifier → 0 via the ||
- * coercion, negative modifier stamped faithfully (downstream clamps).
+ * coercion, negative modifier stamped faithfully (downstream clamps). Class A
+ * #1131: a MISSING expression refuses with zero writes — the retired
+ * `|| 'spellcasting_ability_modifier'` tail fabricated the grant onto corrupt
+ * rows (the 'Class A #1131' refusal pin owns that face).
  *
  * DELEGATIONS (owned elsewhere — not re-pinned here):
  *  - Per-turn grant + replace-bigger temp-HP math:
@@ -211,6 +214,29 @@ describe('heroismService', () => {
             expect(addExpiration.mock.calls).toEqual([]);
             expect(addEntry).toHaveBeenCalledWith(CAM, expect.objectContaining({ reason: 'duration_missing' }));
         });
+
+        // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
+        // `spell.range || 'Touch'` tail is DELETED — a row with duration but no
+        // range refuses LOUD with the refusal popup + refusal row (the disk rows
+        // author 'Touch' on BOTH rulesets, so this face only ever fired on
+        // corrupt rows). Healthy control: the picker test above pins the authored
+        // range riding verbatim.
+        it('handle: Class A #1110 — a row with duration but no range REFUSES before any work, zero writes', () => {
+            const corrupt = action();
+            delete corrupt.spell.range;
+
+            const result = handle(corrupt, STATS(), CAM, MAP);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Heroism');
+            expect(result.payload.description).toContain("range could not be resolved");
+            expect(getCombatSummary.mock.calls).toEqual([]);
+            expect(getRuntimeValue.mock.calls).toEqual([]);
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addExpiration.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledWith(CAM, expect.objectContaining({ reason: 'range_missing' }));
+        });
     });
 
     describe('applyHeroism', () => {
@@ -313,7 +339,6 @@ describe('heroismService', () => {
             { label: 'mod -1 stamped faithfully — downstream clamps (#1324)', stats: STATS({ spellAbilities: { modifier: -1, saveDc: 8 } }), act: action(), amount: -1 },
             { label: 'spellAbilities absent — ?. || 0 coercion', stats: STATS({ spellAbilities: undefined }), act: action(), amount: 0 },
             { label: 'expr 2d4 — unknown-expression else branch, 0, no dice rolled', stats: STATS(), act: action({ tempHpExpression: '2d4' }), amount: 0 },
-            { label: 'tempHpExpression absent — default expression resolves mod', stats: STATS(), act: action({ tempHpExpression: undefined }), amount: 3 },
         ])('temp-HP producer ladder: $label', async ({ stats, act, amount }) => {
             strictStore({
                 'Fighter.activeBuffs': [],
@@ -329,6 +354,35 @@ describe('heroismService', () => {
                 ['campaign', 'targetEffects', [teHeroism('Fighter')], CAM],
             ]);
             expect(addEntry.mock.calls).toEqual([[CAM, logEntry('Fighter', amount)]]);
+        });
+
+        // Class A #1131 (S46 — the #1082 duration-guard twin on the
+        // tempHpExpression face): the retired `|| 'spellcasting_ability_modifier'`
+        // tail FABRICATED the temp-HP grant onto a corrupt row (amount 3 = the
+        // caster's modifier, laundered onto the buff row + per-turn queue + log).
+        // A missing expression now REFUSES before any work — console-only per the
+        // post-spend confirm-lane law (refusalLog.js:7-8: applyHeroism runs after
+        // prepareSpellCast consumed the slot, so a "Nothing spent." W13=A row
+        // would be a false claim). strictStore({}) deny-by-default: any leaked
+        // read throws.
+        it('applyHeroism: Class A #1131 — a row with duration but no tempHpExpression REFUSES before any work, zero writes (the retired default-expression tail is DELETED)', async () => {
+            const corrupt = action();
+            delete corrupt.spell.automation.tempHpExpression;
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await applyHeroism(corrupt, STATS(), CAM, MAP, ['Fighter']);
+
+            expect(result).toBeNull();
+            expect(getCombatSummary.mock.calls).toEqual([]);
+            expect(getRuntimeValue.mock.calls).toEqual([]);
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addExpiration.mock.calls).toEqual([]);
+            expect(addConcentration.mock.calls).toEqual([]);
+            expect(addEntry.mock.calls).toEqual([]);
+            expect(consoleSpy).toHaveBeenCalledWith(
+                '[heroismService] Spell row carries no tempHpExpression — refusing the cast with zero writes (never fabricate the temp-HP grant):',
+                corrupt.spell
+            );
         });
 
         it('multiple targets — per-target writes in order, cumulative te, batch popup', async () => {

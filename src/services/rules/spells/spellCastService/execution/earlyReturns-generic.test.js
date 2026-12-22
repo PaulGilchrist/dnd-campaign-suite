@@ -282,7 +282,7 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
 
   /* ---------------------------------------------------------------- */
   /*  Disk census — routing contract + zero-bypass in one sweep.      */
-  /*  Counts pinned as of the 2026-12-20 disk state.                  */
+  /*  Counts pinned as of the 2026-12-22 disk state.                  */
   /* ---------------------------------------------------------------- */
 
   it('routes EVERY disk row of BOTH rulesets exactly per its disk bytes (exact consumed/declined lists) and NEVER bypasses the post-cast block — surge + riderSaves exactly once per cast (#1470 CLOSED, fix#121(a))', async () => {
@@ -306,11 +306,31 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
     // rulesets — Symbol left the consumed counts (5e 43->42, 2024 78->77)
     // WITHOUT joining the declined lists: a row with no automation.type is
     // counted in neither bucket (the :349 screen gates declinedNames on it).
+    // Fixpass #1092's Class B data correction (landed 2026-12-22) ADDED the
+    // {type:'death_ward'} automation block to the 2024 'Death Ward' row —
+    // the row carried no automation before, so it counted in neither bucket
+    // and cast through the plain no-automation face. With the block on disk
+    // the screen routes it through the generic lane (death_ward is registered
+    // in HANDLER_MAP, automation/index.js:331): 2024 consumed 77->78. #1092's
+    // module-based sibling enumeration never reached this DATA-consuming pin —
+    // fixpass #1120 completes its migration (no-legacy law: fixtures move
+    // WITH the data change, never left as regression-protectors of the old
+    // disk shape).
+    // Fixpass #1129's S44 Class B data correction (landed 2026-12-22) then
+    // ADDED the {type:'circle_of_power'} automation block to the 2024 'Circle
+    // of Power' row (PHB'24 p.250, aura-of-purity mirror; the row carried no
+    // automation before, so it counted in neither bucket) — circle_of_power
+    // is registered in HANDLER_MAP (automation/index.js:513): 2024 consumed
+    // 78->79. #1129's own census scan looked for pins READING that row, but
+    // this census consumes EVERY row generically — a generic full-file census
+    // is data-consuming by construction. #1133's out-of-fence sentinel run
+    // caught the stale pin ("expected 79 to be 78"); fixpass #1135 migrates
+    // it (no-legacy law: fixtures move WITH the data change).
     const DECLINED_5E = ['Color Spray', 'Dominate Monster', 'Entangle', "Irresistible Dance", 'Regenerate', "Resilient Sphere", 'Sleep'].sort();
     const DECLINED_2024 = ['Arms of Hadar', 'Color Spray', 'Entangle', "Otiluke's Resilient Sphere", "Otto's Irresistible Dance", 'Regenerate', 'Sleep'].sort();
     const EXPECTED = [
       { rules: undefined, rows: spells5e, consumed: 42, declined: DECLINED_5E },
-      { rules: '2024', rows: spells2024, consumed: 77, declined: DECLINED_2024 },
+      { rules: '2024', rows: spells2024, consumed: 79, declined: DECLINED_2024 },
     ];
 
     // Row-level anomalies collect into `violations` and fail once at the end

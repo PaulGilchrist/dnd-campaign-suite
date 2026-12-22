@@ -12,7 +12,6 @@ export const CHOOSER_FOOTER_LABELS = {
     applyEffects: 'Apply Effects',
     tripSecondaryTarget: 'Trip Secondary Target',
     attackTarget: 'Attack Target',
-    applyFear: 'Apply Fear',
     cancel: 'Cancel',
     skipNoConsumeUse: 'Skip (do not consume use)',
     // DG paid-cost latch: once Apply has dispatched (cost committed), Cancel

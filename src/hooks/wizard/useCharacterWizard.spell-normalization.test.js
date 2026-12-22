@@ -22,6 +22,7 @@ vi.mock('../../services/automation/handlers/class-other/elfishLineageHandler.js'
 }));
 vi.mock('../../services/automation/handlers/class-other/fiendishLegacyHandler.js', () => ({
   stampFiendishLegacyRuntime: vi.fn(),
+  stampFiendishLegacyAbilityRuntime: vi.fn(),
 }));
 // The boundary normalizer's ONLY dependency: the cached master-list loader.
 vi.mock('../../services/ui/dataLoader.js', () => ({

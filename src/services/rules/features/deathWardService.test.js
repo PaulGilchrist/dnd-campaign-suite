@@ -1,10 +1,18 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-22
 // Unit tests for the Death Ward zero-HP interceptor consumed via applyDamage's
 // ZERO_HP_INTERCEPTORS table. The cast/arming lane (buff application, target-selection
 // popup, isDeathWardActive) is owned by src/services/automation/handlers/buffs/
 // deathWardHandler.test.js — this file covers only consume-on-certain-death here.
 // Disk canon (public/data/spells.json + data/2024): level 4, Touch, NOT concentration,
-// duration "8 hours" — combat-scoped per duration policy; no clock is stored or read.
+// duration "8 hours" — owner duration law (AGENTS.md restated 2026-11-29): the
+// casting lane (deathWardHandler.applyDeathWard, SP-074 mageArmor twin — S34/#1105)
+// arms the expiration clock {rounds: 4800, until:'rest'} at buff application. NO
+// clock is stored or read HERE — the 0-HP intercept reads activeBuffs only and
+// consumes the buff early (the armed clock's remove_active_buff leg is an
+// idempotent name filter against the consumed buff; the coexistence is pinned in
+// deathWardHandler.test.js). (The pre-#1105 "combat-scoped per duration policy;
+// no clock is stored or read" annotation predated the 2026-11-29 ladder
+// restatement — it described the then-gap, not a contract; migrated 2026-12-22.)
 // Registry key 'death_ward' is defined in src/services/combat/conditions/
 // targetEffectDefinitions.js. Deterministic: only stable service boundaries are mocked
 // (runtime store, log service). Writes are 4-arg setRuntimeValue without skipSync —

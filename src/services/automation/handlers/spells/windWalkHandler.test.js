@@ -152,6 +152,41 @@ describe('windWalkHandler (lane WW1)', () => {
       }));
       spy.mockRestore();
     });
+
+    // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
+    // retired silent `spell.range || WIND_WALK_RANGE` ('30 feet') tail is
+    // DELETED — a missing/blank/non-string range refuses LOUD with the refusal
+    // popup + refusal row (both disk rows author top-level '30 feet', so this
+    // face only ever fired on corrupt rows). The healthy control is the
+    // full-payload pin above (disk SPELL_ROW range '30 feet' → byte-identical
+    // picker payload).
+    it.each([
+      { label: 'range is missing', action: { name: 'Wind Walk', spell: { duration: '8 hours' }, automation: AUTO_5E } },
+      { label: 'range is blank', action: { name: 'Wind Walk', spell: { range: '  ', duration: '8 hours' }, automation: AUTO_5E } },
+      { label: 'range is a non-string', action: { name: 'Wind Walk', spell: { range: 30, duration: '8 hours' }, automation: AUTO_5E } },
+    ])('refuses with zero writes when the $label (Class A #1115 — the fabricated 30-feet tail is DELETED)', async ({ action }) => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(action, casterStats, CAMPAIGN_NAME, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Wind Walk',
+          description: "Wind Walk refused: the spell row's range could not be resolved. Nothing spent.",
+        },
+      });
+      expect(spy).toHaveBeenCalledWith(
+        '[windWalkHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):',
+        action.spell,
+      );
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'wind_walk_refused',
+        reason: 'range_missing',
+      }));
+      spy.mockRestore();
+    });
   });
 
   describe('applyWindWalk — form stamps + {4800,rest} law clock', () => {

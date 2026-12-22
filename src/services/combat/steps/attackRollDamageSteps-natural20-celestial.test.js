@@ -299,9 +299,11 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
       });
 
       // #1035 same_as_attack arm: resolves to the attack's own damage type
-      // (byte-style mirrors frenzyDamageLabel :133-136 — attack-less ctx falls
-      // back to 'Slashing', the same default the frenzy rider uses).
-      it('extraDamageType=same_as_attack resolves the attack type; attack-less ctx falls back to [slashing] (exact acc)', async () => {
+      // (byte-style mirrors frenzyDamageLabel). Class A flip (#1098
+      // attack-lane family): the typeless-attack leg now declines LOUD with
+      // zero extra — the retired `|| 'Slashing'` fallback fabricated a label
+      // for the corrupt face, and this test was its SOLE falsifier.
+      it('extraDamageType=same_as_attack resolves the attack type; a typeless attack row declines loud with zero extra', async () => {
         const act = {
           name: 'Mirror Strike',
           type: 'damage_bonus',
@@ -319,11 +321,14 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
         const r = await steps[12].handler(makeCtx({ ...base, attack: { damageType: 'Piercing' } }));
         expect(r.data).toEqual({ formula: '1d8+3 + 2d8 [piercing]', total: 21, rolls: [8, 3, 5, 5] });
         expect(rollExpression).toHaveBeenCalledWith('2d8');
-        // SOLE falsifier of the `|| 'Slashing'` fallback byte (family-wide): the
-        // other same_as_attack legs all pass an explicit attack damageType.
+        // Corrupt-face refusal pin: makeCtx default attack:{} (typeless) —
+        // loud console.error naming the row, ZERO extra (ctx bytes intact).
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const r2 = await steps[12].handler(makeCtx(base)); // makeCtx default attack:{}
-        expect(r2.data).toEqual({ formula: '1d8+3 + 2d8 [slashing]', total: 21, rolls: [8, 3, 5, 5] });
+        expect(r2.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('Mirror Strike');
       });
 
       // #1035 missing arm: no extraDamageType = unauthored row — ZERO extra,

@@ -11,6 +11,7 @@ import { executeManeuver } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
+import { addEntry } from '../../../ui/logService.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -178,5 +179,44 @@ describe('executeManeuver — MN-018 Sweeping Attack chooser + stash', () => {
         expect(result.modalName).toBeUndefined();
         const stash = setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
         expect(stash).toBeFalsy();
+    });
+
+    // Class A corrupt-face refusal pin (#1098 attack-lane family, MN-018):
+    // lastAttack carries NO damageType and the maneuver row authors none —
+    // corrupt-only (the attack pipeline stamps damageType beside the roll;
+    // maneuvers.json census: zero damageType authoring). The retired tail
+    // `(console.error(...), 'Slashing')` was LOUD-BUT-FABRICATING — it logged
+    // the defect and then still fabricated a type into the stash + chooser
+    // payload. The guard refuses LOUDLY (console.error + refusal row +
+    // popup), ZERO fabricated writes (no stash, no chooser, no damage; the
+    // die stays unspent — 'secondary_damage' ∈ PICKER_EFFECTS, spend-on-
+    // confirm).
+    it('refuses loudly when neither lastAttack nor the maneuver row carries a damageType — no stash, no chooser, no spend', async () => {
+        getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'superiorityDice') return 4;
+            if (key === 'BattleMasterManeuvers_selection') return ['Sweeping Attack'];
+            if (key === 'lastAttack') return { hit: true, targetName: 'Thug 1', d20Roll: 15, bonus: 7, total: 22 };
+            return undefined;
+        });
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await executeManeuver(
+            { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
+            stats(), CAMPAIGN, 'Sweeping Attack'
+        );
+
+        expect(result.type).toBe('popup');
+        expect(result.modalName).toBeUndefined();
+        expect(result.payload.description).toContain('damage type could not be resolved');
+        const stash = setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
+        expect(stash).toBeFalsy();
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), CAMPAIGN);
+        // The W13=A refusal row landed (logFeatureRefusal → the mocked addEntry).
+        const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'sweeping_attack_refused');
+        expect(refusal).toBeTruthy();
+        expect(refusal.reason).toBe('damage_type_missing');
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('damageType');
+        errSpy.mockRestore();
     });
 });

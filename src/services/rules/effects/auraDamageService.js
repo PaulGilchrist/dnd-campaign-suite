@@ -44,7 +44,18 @@ export async function applyAuraDamage(activeName, playerStats, campaignName, cha
         return;
     }
 
-    if (typeof damageValue !== 'number' || !(damageValue > 0)) return;
+    // No-fallback law (charter Class A — fixpass#1111 face [d], the #1052
+    // damageType guard directly below's sibling): this fail-closed return was
+    // SILENT while the damageType guard below is loud — the asymmetry was the
+    // defect. The sole production caller (turnStartEffects Inner Radiance
+    // tick) validates damageValue > 0 loudly BEFORE calling, so every face
+    // reaching this guard is a corrupt caller: loud console.error + honest
+    // refusal, ZERO writes (no damage, no persist, no broadcast), console-only
+    // per refusalLog.js:7-8.
+    if (typeof damageValue !== 'number' || !(damageValue > 0)) {
+        console.error('[auraDamage] Refusing aura damage — options carry no positive numeric damageValue (never fabricate):', activeName, options);
+        return;
+    }
 
     // No-fallback law (charter Class A — fixpass#1052, the #1045 follow-on #5
     // sibling face): the `damageType = 'Radiant'` default-parameter fabrication

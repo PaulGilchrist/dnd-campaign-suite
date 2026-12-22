@@ -44,12 +44,15 @@ const L = CHOOSER_FOOTER_LABELS;
 
 describe('chooserFooterLabels — canonical bytes', () => {
   it('pins every chooser-face label byte-identical to the pre-refactor modals', () => {
+    // applyFear ('Apply Fear') deleted 2026-12-22 (#1113 S41, Class E): its sole
+    // production consumer — AttackRiderModal's Mass Fear epicenter confirm — was
+    // production-dead and deleted by #1109; the zero-consumer entry went with it.
+    // This toEqual is exact: re-adding any key fails here (deliberate re-bless).
     expect(L).toEqual({
       applyEffect: 'Apply Effect',
       applyEffects: 'Apply Effects',
       tripSecondaryTarget: 'Trip Secondary Target',
       attackTarget: 'Attack Target',
-      applyFear: 'Apply Fear',
       cancel: 'Cancel',
       skipNoConsumeUse: 'Skip (do not consume use)',
       paidCostCommittedTitle: 'Cost already committed — resolve the effect instead',
@@ -155,7 +158,7 @@ describe('chooser faces render their footers through the shared API', () => {
     expect(screen.getByRole('button', { name: L.tripSecondaryTarget })).toBeInTheDocument();
   });
 
-  it("Stalker's Flurry picker faces: Attack Target / Apply Fear confirms", async () => {
+  it("Stalker's Flurry picker face: Attack Target confirm", async () => {
     getRuntimeValue.mockImplementation((charName, key) => {
       if (key === 'stalkersFlurrySecondaryTargets') return [{ label: 'Creature A', value: 'Creature A' }];
       if (key === 'stalkersFlurryOptions') return ['Sudden Strike'];

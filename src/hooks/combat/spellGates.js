@@ -9,24 +9,75 @@ import { checkAnyArmor } from '../../services/rules/core/speedUtils.js';
 import { deriveMagicMissileDarts } from '../../services/rules/core/spellDamageUtils.js';
 import { loadEquipment } from '../../services/ui/dataLoader.js';
 import { addEntry } from '../../services/ui/logService.js';
+import { logFeatureRefusal } from '../../services/automation/common/refusalLog.js';
 
 // ── Spell gate handlers ──────────────────────────────────────────────────────
 // All gates take a single options object:
 // { spell, campaignName, cfSetPending, playerStats, metaCtx, characters, isSorcerer, setPopupHtml }
 
-function gateForesight({ spell, campaignName, cfSetPending, playerStats }) {
+// ── Class A #1110 (S35 — the #1092 range-guard fleet twin, gate-lane shape) ──
+// The validated range face (null = corrupt/missing — the gate refuses loudly,
+// never fabricates). Every production cast row threads the sheet row (the sole
+// gateMetamagic caller passes its `spell`), and ALL 735 disk spell rows (BOTH
+// rulesets — public/data/spells.json 341 + public/data/2024/spells.json 394)
+// author a non-empty top-level `range`, so a gated row without one is corrupt:
+// the retired `spell.range || '<literal>'` tails silently fabricated the book
+// range onto the picker popup. Owner adjudication lineage (#1092 S16,
+// 2026-12-22): the row is the sole author — no lane may author ANY range (a
+// book-true default is still a fabrication; the corrupt-only face refuses).
+function resolveGateRange(spell) {
+  const range = spell?.range;
+  return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist (the refuseNoHumanoidTarget shared-refusal precedent in this file):
+// the missing-range refusal shared by every gated range face (validate-first
+// guard + loud console.error + logFeatureRefusal + popup, ZERO writes) — the
+// #1092 refuseMissingDeathWardRange twin, gate-lane wiring: the SP-080/SP-125
+// refuse-honestly-unpaid family (gateRevivify/gateAnimalFriendship — popup +
+// one <slug>_refused audit row, refuse-must-log law). Returns true (handled):
+// the cast STOPS before every payment lane — the slot is only spent at picker
+// confirm, which never opens. (The gate-map fall-through `return false` is the
+// NO-TARGET face only — a corrupt row never falls through to the slot-spending
+// generic lane.)
+function refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml) {
+  const spellName = spell?.name || 'Unknown spell';
+  console.error(`[spellGates] ${spellName}: refusing the cast — the spell row carries no range; corrupt row, zero writes (never fabricate):`, spell);
+  logFeatureRefusal(campaignName, {
+    featureName: spellName,
+    characterName: playerStats?.name,
+    reason: 'range_missing',
+    why: "the spell row's range could not be resolved",
+  });
+  if (setPopupHtml) {
+    setPopupHtml({
+      type: 'automation_info',
+      name: spellName,
+      description: `${spellName} refused: the spell row's range could not be resolved. Nothing spent.`,
+    });
+  }
+  return true;
+}
+
+function gateForesight({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { includeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
-    cfSetPending('foresight', makePending('foresight', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('foresight', makePending('foresight', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateSanctuary({ spell, campaignName, cfSetPending, playerStats }) {
+function gateSanctuary({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { includeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
-    cfSetPending('sanctuary', makePending('sanctuary', spell, { range: spell.range || '30 feet', creatureTargets }));
+    cfSetPending('sanctuary', makePending('sanctuary', spell, { range, creatureTargets }));
     return true;
   }
   return false;
@@ -42,51 +93,66 @@ function gateSanctuary({ spell, campaignName, cfSetPending, playerStats }) {
 // metaCtx. An armed initiative target keeps the verified paid lane byte-identical
 // (wardingBondHandler resolves the armed target via its documented fallback).
 // No candidates at all → the unpaid refusal gate in gateMetamagic catches it.
-function gateWardingBond({ spell, campaignName, cfSetPending, playerStats, characters }) {
+function gateWardingBond({ spell, campaignName, cfSetPending, playerStats, characters, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const cs = getCombatSummary(campaignName);
   const armed = cs?.creatures ? getTargetFromAttacker(cs, playerStats.name)?.name : null;
   if (armed) return false;
   const creatureTargets = getCreatureTargets(playerStats.name, campaignName, characters || [])
     .filter(name => name !== playerStats.name);
   if (creatureTargets.length > 0) {
-    cfSetPending('wardingBond', makePending('wardingBond', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('wardingBond', makePending('wardingBond', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateProtectionFromEvilAndGood({ spell, campaignName, cfSetPending, playerStats }) {
+function gateProtectionFromEvilAndGood({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { includeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
-    cfSetPending('protectionFromEvilAndGood', makePending('protectionFromEvilAndGood', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('protectionFromEvilAndGood', makePending('protectionFromEvilAndGood', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateProtectionFromPoison({ spell, campaignName, cfSetPending, playerStats }) {
+function gateProtectionFromPoison({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { includeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
-    cfSetPending('protectionFromPoison', makePending('protectionFromPoison', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('protectionFromPoison', makePending('protectionFromPoison', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateStoneSkin({ spell, campaignName, cfSetPending }) {
+function gateStoneSkin({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('stoneSkin', makePending('stoneSkin', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('stoneSkin', makePending('stoneSkin', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateHoldMonster({ spell, campaignName, cfSetPending, playerStats }) {
+function gateHoldMonster({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { excludeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
     cfSetPending('holdMonster', makePending('holdMonster', spell, {
-      range: spell.range || '90 feet',
+      range,
       creatureTargets,
       maxTargets: extractMaxTargets(spell),
     }));
@@ -128,10 +194,13 @@ function refuseNoHumanoidTarget({ spell, playerStats, campaignName, setPopupHtml
 }
 
 async function gateHoldPerson({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const targets = await resolveHumanoids(campaignName, playerStats.name);
   if (targets.length > 0) {
     cfSetPending('holdPerson', makePending('holdPerson', spell, {
-      range: spell.range || '60 feet',
+      range,
       creatureTargets: targets,
       maxTargets: extractMaxTargets(spell),
     }));
@@ -140,11 +209,14 @@ async function gateHoldPerson({ spell, campaignName, cfSetPending, playerStats, 
   return refuseNoHumanoidTarget({ spell, playerStats, campaignName, setPopupHtml, popupType: 'holdPerson', refusedType: 'hold_person_refused' });
 }
 
-function gatePolymorph({ spell, campaignName, cfSetPending, characters }) {
+function gatePolymorph({ spell, campaignName, cfSetPending, characters, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     cfSetPending('polymorph', makePending('polymorph', spell, {
-      range: spell.range || '60 feet',
+      range,
       creatureTargets,
       maxTargets: 1,
       characters,
@@ -154,12 +226,15 @@ function gatePolymorph({ spell, campaignName, cfSetPending, characters }) {
   return false;
 }
 
-function gateShapechange({ spell, campaignName, cfSetPending, playerStats, characters, isSorcerer }) {
+function gateShapechange({ spell, campaignName, cfSetPending, playerStats, characters, isSorcerer, setPopupHtml }) {
   if (!isSorcerer) return false;
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { includeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
     cfSetPending('shapechange', makePending('shapechange', spell, {
-      range: spell.range || 'Self',
+      range,
       creatureTargets,
       maxTargets: 1,
       characters,
@@ -169,7 +244,10 @@ function gateShapechange({ spell, campaignName, cfSetPending, playerStats, chara
   return false;
 }
 
-function gateAnimalShapes({ spell, campaignName, cfSetPending, playerStats, characters }) {
+function gateAnimalShapes({ spell, campaignName, cfSetPending, playerStats, characters, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const allies = getAllyList(playerStats.name);
   const cs = getCombatSummary(campaignName);
   if (!cs?.creatures) {
@@ -180,7 +258,7 @@ function gateAnimalShapes({ spell, campaignName, cfSetPending, playerStats, char
     ?.map(c => c.name) || [];
   if (creatureTargets.length > 0) {
     cfSetPending('animalShapes', makePending('animalShapes', spell, {
-      range: spell.range || '30 feet',
+      range,
       creatureTargets,
       maxCR: 4,
       characters,
@@ -190,11 +268,14 @@ function gateAnimalShapes({ spell, campaignName, cfSetPending, playerStats, char
   return false;
 }
 
-function gateTruePolymorph({ spell, campaignName, cfSetPending }) {
+function gateTruePolymorph({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     cfSetPending('truePolymorph', makePending('truePolymorph', spell, {
-      range: spell.range || '30 feet',
+      range,
       creatureTargets,
     }));
     return true;
@@ -203,10 +284,13 @@ function gateTruePolymorph({ spell, campaignName, cfSetPending }) {
 }
 
 async function gateCharmPerson({ spell, campaignName, cfSetPending, playerStats, characters, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const targets = await resolveHumanoids(campaignName, playerStats.name);
   if (targets.length > 0) {
     cfSetPending('charmPerson', makePending('charmPerson', spell, {
-      range: spell.range || '30 feet',
+      range,
       creatureTargets: targets,
       maxTargets: extractMaxTargets(spell),
       characters,
@@ -216,11 +300,14 @@ async function gateCharmPerson({ spell, campaignName, cfSetPending, playerStats,
   return refuseNoHumanoidTarget({ spell, playerStats, campaignName, setPopupHtml, popupType: 'charmPerson', refusedType: 'charm_person_refused' });
 }
 
-function gateCharmMonster({ spell, campaignName, cfSetPending, playerStats, characters }) {
+function gateCharmMonster({ spell, campaignName, cfSetPending, playerStats, characters, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { excludeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
     cfSetPending('charmMonster', makePending('charmMonster', spell, {
-      range: spell.range || '30 feet',
+      range,
       creatureTargets,
       maxTargets: extractMaxTargets(spell),
       characters,
@@ -230,11 +317,14 @@ function gateCharmMonster({ spell, campaignName, cfSetPending, playerStats, char
   return false;
 }
 
-function gateBanishment({ spell, campaignName, cfSetPending, playerStats }) {
+function gateBanishment({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { excludeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
     cfSetPending('banishment', makePending('banishment', spell, {
-      range: spell.range || '30 feet',
+      range,
       creatureTargets,
       maxTargets: extractMaxTargets(spell),
     }));
@@ -243,11 +333,14 @@ function gateBanishment({ spell, campaignName, cfSetPending, playerStats }) {
   return false;
 }
 
-function gatePrismaticSpray({ spell, campaignName, cfSetPending, playerStats }) {
+function gatePrismaticSpray({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { excludeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
     cfSetPending('prismatic_spray', makePending('prismatic_spray', spell, {
-      range: spell.range || 'Self',
+      range,
       creatureTargets,
       maxTargets: null,
     }));
@@ -256,68 +349,89 @@ function gatePrismaticSpray({ spell, campaignName, cfSetPending, playerStats }) 
   return false;
 }
 
-function gateLesserRestoration({ spell, campaignName, cfSetPending }) {
+function gateLesserRestoration({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('lesserRestoration', makePending('lesserRestoration', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('lesserRestoration', makePending('lesserRestoration', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateGreaterRestoration({ spell, campaignName, cfSetPending }) {
+function gateGreaterRestoration({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('greaterRestoration', makePending('greaterRestoration', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('greaterRestoration', makePending('greaterRestoration', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateRemoveCurse({ spell, campaignName, cfSetPending }) {
+function gateRemoveCurse({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('removeCurse', makePending('removeCurse', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('removeCurse', makePending('removeCurse', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateAid({ spell, campaignName, cfSetPending }) {
+function gateAid({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('aid', makePending('aid', spell, { range: spell.range || '30 feet', maxTargets: 3, creatureTargets }));
+    cfSetPending('aid', makePending('aid', spell, { range, maxTargets: 3, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateBane({ spell, campaignName, cfSetPending }) {
+function gateBane({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     // SP-011: upcast-aware cap (RAW +1 target per slot above 1st) — Banishment/
     // Hold Person extractMaxTargets precedent replaces the static lv1 hardcode.
-    cfSetPending('bane', makePending('bane', spell, { range: spell.range || '30 feet', maxTargets: extractMaxTargets(spell) || 3, creatureTargets }));
+    cfSetPending('bane', makePending('bane', spell, { range, maxTargets: extractMaxTargets(spell) || 3, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateBless({ spell, campaignName, cfSetPending }) {
+function gateBless({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('bless', makePending('bless', spell, { range: spell.range || '30 feet', maxTargets: 3, creatureTargets }));
+    cfSetPending('bless', makePending('bless', spell, { range, maxTargets: 3, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateHolyAura({ spell, campaignName, cfSetPending }) {
+function gateHolyAura({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     cfSetPending('holyAura', makePending('holyAura', spell, {
       spellLevel: 8,
-      range: spell.range || 'Self',
+      range,
       creatureTargets,
     }));
     return true;
@@ -325,12 +439,15 @@ function gateHolyAura({ spell, campaignName, cfSetPending }) {
   return false;
 }
 
-function gateFaerieFire({ spell, campaignName, cfSetPending, playerStats }) {
+function gateFaerieFire({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { excludeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
     cfSetPending('faerieFire', makePending('faerieFire', spell, {
       spellLevel: spell.level || 1,
-      range: spell.range || '60 feet',
+      range,
       creatureTargets,
     }));
     return true;
@@ -338,82 +455,109 @@ function gateFaerieFire({ spell, campaignName, cfSetPending, playerStats }) {
   return false;
 }
 
-function gateSlow({ spell, campaignName, cfSetPending }) {
+function gateSlow({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('slow', makePending('slow', spell, { range: spell.range || '50 feet', creatureTargets }));
+    cfSetPending('slow', makePending('slow', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateHaste({ spell, campaignName, cfSetPending }) {
+function gateHaste({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('haste', makePending('haste', spell, { range: spell.range || '30 feet', creatureTargets }));
+    cfSetPending('haste', makePending('haste', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateEnhanceAbility({ spell, campaignName, cfSetPending, playerStats }) {
+function gateEnhanceAbility({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { includeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
-    cfSetPending('enhanceAbility', makePending('enhanceAbility', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('enhanceAbility', makePending('enhanceAbility', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateBarkskin({ spell, campaignName, cfSetPending }) {
+function gateBarkskin({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('barkskin', makePending('barkskin', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('barkskin', makePending('barkskin', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateInvisibility({ spell, campaignName, cfSetPending }) {
+function gateInvisibility({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('invisibility', makePending('invisibility', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('invisibility', makePending('invisibility', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateGreaterInvisibility({ spell, campaignName, cfSetPending }) {
+function gateGreaterInvisibility({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('greaterInvisibility', makePending('greaterInvisibility', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('greaterInvisibility', makePending('greaterInvisibility', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateFeignDeath({ spell, campaignName, cfSetPending }) {
+function gateFeignDeath({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('feignDeath', makePending('feignDeath', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('feignDeath', makePending('feignDeath', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateHeal({ spell, campaignName, cfSetPending }) {
+function gateHeal({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('heal', makePending('heal', spell, { range: spell.range || '60 feet', creatureTargets }));
+    cfSetPending('heal', makePending('heal', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateLongstrider({ spell, campaignName, cfSetPending }) {
+function gateLongstrider({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('longstrider', makePending('longstrider', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('longstrider', makePending('longstrider', spell, { range, creatureTargets }));
     return true;
   }
   return false;
@@ -425,10 +569,13 @@ function gateLongstrider({ spell, campaignName, cfSetPending }) {
 // useSimpleSpellHandlers SIMPLE_SPECS → applyTrueSeeing (buff + {600,'rest'}
 // ladder clock); without this gate the paid generic lane casts with zero
 // effect (row has no damage/dc — today's census).
-function gateTrueSeeing({ spell, campaignName, cfSetPending, playerStats }) {
+function gateTrueSeeing({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { includeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
-    cfSetPending('trueSeeing', makePending('trueSeeing', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('trueSeeing', makePending('trueSeeing', spell, { range, creatureTargets }));
     return true;
   }
   return false;
@@ -440,10 +587,13 @@ function gateTrueSeeing({ spell, campaignName, cfSetPending, playerStats }) {
 // confirm runner lands in useSimpleSpellHandlers SIMPLE_SPECS → applyWindWalk
 // (per-target gaseous buff/te + {4800,'rest'} ladder clock derived off the
 // disk '8 hours' duration).
-function gateWindWalk({ spell, campaignName, cfSetPending, playerStats }) {
+function gateWindWalk({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { includeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
-    cfSetPending('windWalk', makePending('windWalk', spell, { range: spell.range || '30 feet', maxTargets: extractMaxTargets(spell) || 10, creatureTargets }));
+    cfSetPending('windWalk', makePending('windWalk', spell, { range, maxTargets: extractMaxTargets(spell) || 10, creatureTargets }));
     return true;
   }
   return false;
@@ -454,10 +604,13 @@ function gateWindWalk({ spell, campaignName, cfSetPending, playerStats }) {
 // (pitfall 29). Returns true even when no valid target exists (refusal popup)
 // so the cast never falls through to the generic path — mirrors gateRevivify.
 function gateSpareTheDying({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { cs, creatureTargets } = getCsAndTargets(campaignName, { excludeCaster: true, casterName: playerStats.name });
   const dyingTargets = creatureTargets.filter(name => isSpareTheDyingTarget(cs, name));
   if (dyingTargets.length > 0) {
-    cfSetPending('spareTheDying', makePending('spareTheDying', spell, { range: spell.range || '15 feet', creatureTargets: dyingTargets }));
+    cfSetPending('spareTheDying', makePending('spareTheDying', spell, { range, creatureTargets: dyingTargets }));
     return true;
   }
   if (setPopupHtml) {
@@ -471,22 +624,28 @@ function gateSpareTheDying({ spell, campaignName, cfSetPending, playerStats, set
   return true;
 }
 
-function gatePassWithoutTrace({ spell, campaignName, cfSetPending }) {
+function gatePassWithoutTrace({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('passWithoutTrace', makePending('passWithoutTrace', spell, { range: spell.range || 'Self', creatureTargets }));
+    cfSetPending('passWithoutTrace', makePending('passWithoutTrace', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateBeaconOfHope({ spell, campaignName, cfSetPending, characters }) {
+function gateBeaconOfHope({ spell, campaignName, cfSetPending, characters, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   let { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length === 0 && characters.length > 0) {
     creatureTargets = characters.map(c => c.name);
   }
   if (creatureTargets.length > 0) {
-    cfSetPending('beaconOfHope', makePending('beaconOfHope', spell, { range: spell.range || '30 feet', creatureTargets }));
+    cfSetPending('beaconOfHope', makePending('beaconOfHope', spell, { range, creatureTargets }));
     return true;
   }
   return false;
@@ -498,7 +657,10 @@ function gateBeaconOfHope({ spell, campaignName, cfSetPending, characters }) {
 // rulesets author maxTargets: 12), and a disk hole logs LOUD falling to the
 // prose "Up to twelve other creatures" value (windWalkHandler.handle disk-hole
 // idiom) — never a silent guess.
-function gateHeroesFeast({ spell, campaignName, cfSetPending }) {
+function gateHeroesFeast({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     let maxTargets = extractMaxTargets(spell);
@@ -508,7 +670,7 @@ function gateHeroesFeast({ spell, campaignName, cfSetPending }) {
       maxTargets = 12;
     }
     cfSetPending('heroesFeast', makePending('heroesFeast', spell, {
-      range: spell.range || 'Self',
+      range,
       maxTargets,
       creatureTargets,
     }));
@@ -537,7 +699,7 @@ async function logMageArmorRefusals(refusedNames, spellName, campaignName) {
   }
 }
 
-async function resolveMageArmorTargets({ spell, campaignName, cfSetPending, characters, setPopupHtml, creatureTargets }) {
+async function resolveMageArmorTargets({ spell, campaignName, cfSetPending, characters, setPopupHtml, creatureTargets, range }) {
   const allEquipment = await loadEquipment();
   const refused = [];
   const eligible = creatureTargets.filter(name => {
@@ -553,7 +715,7 @@ async function resolveMageArmorTargets({ spell, campaignName, cfSetPending, char
     await logMageArmorRefusals(refused, spell.name || 'Mage Armor', campaignName);
   }
   if (eligible.length > 0) {
-    cfSetPending('mageArmor', makePending('mageArmor', spell, { range: spell.range || 'Touch', creatureTargets: eligible }));
+    cfSetPending('mageArmor', makePending('mageArmor', spell, { range, creatureTargets: eligible }));
     return;
   }
   if (setPopupHtml) {
@@ -571,20 +733,75 @@ async function resolveMageArmorTargets({ spell, campaignName, cfSetPending, char
 // truthy and swallow it. The armor catalog filter (loadEquipment) then resolves the
 // picker async (gateHoldPerson precedent — the awaited slot spend only happens at
 // picker confirm, so nothing burns before eligibility is known).
-function gateMageArmor({ spell, campaignName, cfSetPending, characters, setPopupHtml }) {
+function gateMageArmor({ spell, campaignName, cfSetPending, characters, setPopupHtml, playerStats}) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length === 0) return false;
-  resolveMageArmorTargets({ spell, campaignName, cfSetPending, characters, setPopupHtml, creatureTargets });
+  resolveMageArmorTargets({ spell, campaignName, cfSetPending, characters, setPopupHtml, creatureTargets, range });
   return true;
 }
 
-function gateProtectionFromEnergy({ spell, campaignName, cfSetPending }) {
+// Class A #1131 (S46 — the #1125 damageTypes-chooser twin, gate-lane shape):
+// the validated chooser menu (null = corrupt/missing — the gate refuses loudly,
+// never fabricates a menu). The disk Protection from Energy rows (BOTH rulesets
+// — 5e spells.json 'Protection From Energy' + 2024 spells.json 'Protection from
+// Energy') author damageTypes ['Acid','Cold','Fire','Lightning','Thunder'] on
+// the protection_from_energy automation, and THIS pending's damageTypes IS the
+// primary production chooser menu (TargetSpellPopups renders it; the SP-093
+// two-stage lane threads it onto applyProtectionFromEnergy — #1125's handler
+// guard never covered this lane: the gate pending bypasses handle()). So a row
+// without a usable face is corrupt-only: the retired
+// `spell.automation?.damageTypes || ['Acid','Cold','Fire','Lightning','Thunder']`
+// tail FABRICATED the picker's option set (a book-true default is still a
+// fabrication — the Death Ward lesson).
+function resolveGateProtectionFromEnergyDamageTypes(spell) {
+  const damageTypes = spell?.automation?.damageTypes;
+  if (!Array.isArray(damageTypes) || damageTypes.length === 0) return null;
+  return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
+}
+
+// §45-hoist (the refuseMissingGateRange twin above): the missing-damageTypes
+// refusal (validate-first guard + loud console.error + logFeatureRefusal +
+// popup, ZERO writes) — PRE-SPEND picker lane (the gate runs before pending
+// arms; SP-093 spends the slot at type-select confirm, which never opens), so
+// the W13=A refusal row is true. Returns true (handled): the cast STOPS before
+// cfSetPending — the same no-fallthrough law as the corrupt-range face (a
+// corrupt row never falls through to the slot-spending generic lane).
+function refuseMissingGateProtectionFromEnergyDamageTypes(spell, playerStats, campaignName, setPopupHtml) {
+  const spellName = spell?.name || 'Protection from Energy';
+  console.error(`[spellGates] ${spellName}: refusing the cast — the spell row's automation carries no usable damageTypes; corrupt row, zero writes (never fabricate the chooser menu):`, spell);
+  logFeatureRefusal(campaignName, {
+    featureName: spellName,
+    characterName: playerStats?.name,
+    reason: 'damage_types_missing',
+    why: "the spell row's damageTypes could not be resolved",
+  });
+  if (setPopupHtml) {
+    setPopupHtml({
+      type: 'automation_info',
+      name: spellName,
+      description: `${spellName} refused: the spell row's damageTypes could not be resolved. Nothing spent.`,
+    });
+  }
+  return true;
+}
+
+function gateProtectionFromEnergy({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
+  // Class A #1131 (S46): validate-first — corrupt damageTypes refuses unpaid
+  // (never fabricate the chooser menu; #1125 handler twin, gate lane).
+  const damageTypes = resolveGateProtectionFromEnergyDamageTypes(spell);
+  if (!damageTypes) return refuseMissingGateProtectionFromEnergyDamageTypes(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     cfSetPending('protectionFromEnergy', makePending('protectionFromEnergy', spell, {
-      range: spell.range || 'Touch',
+      range,
       creatureTargets,
-      damageTypes: spell.automation?.damageTypes || ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'],
+      damageTypes,
     }));
     return true;
   }
@@ -600,12 +817,15 @@ function gateProtectionFromEnergy({ spell, campaignName, cfSetPending }) {
 // completes the cast at target-select). The ruleset signal is the caster's
 // `rules` field — rules-ABSENT defaults to 5e (the app-wide canonical:
 // rules-helpers.js:8 getRulesType, the #695/B5-7 precedent).
-function gateResistance({ spell, campaignName, cfSetPending, playerStats }) {
+function gateResistance({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     const is2024 = (playerStats?.rules || '5e') === '2024';
     cfSetPending('resistance', makePending('resistance', spell, {
-      range: spell.range || 'Touch',
+      range,
       creatureTargets,
       effectMode: is2024 ? 'damage_reduction' : 'save_bonus',
       ...(is2024 ? {
@@ -652,47 +872,62 @@ function gateMagicMissile({ spell, campaignName, cfSetPending }) {
   return false;
 }
 
-function gateGlobe({ spell, campaignName, cfSetPending }) {
+function gateGlobe({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('globe', makePending('globe', spell, { range: spell.range || 'Self', creatureTargets }));
+    cfSetPending('globe', makePending('globe', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateAntimagicField({ spell, campaignName, cfSetPending }) {
+function gateAntimagicField({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('antimagicField', makePending('antimagicField', spell, { range: spell.range || 'Self (10-foot radius)', creatureTargets }));
+    cfSetPending('antimagicField', makePending('antimagicField', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateForcecage({ spell, campaignName, cfSetPending }) {
+function gateForcecage({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('forcecage', makePending('forcecage', spell, { range: spell.range || '100 feet', creatureTargets }));
+    cfSetPending('forcecage', makePending('forcecage', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateStinkingCloud({ spell, campaignName, cfSetPending }) {
+function gateStinkingCloud({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('stinkingCloud', makePending('stinkingCloud', spell, { range: spell.range || '90 feet', creatureTargets }));
+    cfSetPending('stinkingCloud', makePending('stinkingCloud', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateConfusion({ spell, campaignName, cfSetPending, metaCtx }) {
+function gateConfusion({ spell, campaignName, cfSetPending, metaCtx, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     cfSetPending('confusion', makePending('confusion', spell, {
-      range: spell.range || '90 feet',
+      range,
       creatureTargets,
       spellSaveDc: metaCtx?.spellSaveDc,
       metamagicHeighten: metaCtx?.metamagicHeighten,
@@ -702,20 +937,26 @@ function gateConfusion({ spell, campaignName, cfSetPending, metaCtx }) {
   return false;
 }
 
-function gateWeb({ spell, campaignName, cfSetPending }) {
+function gateWeb({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('web', makePending('web', spell, { range: spell.range || '60 feet', creatureTargets }));
+    cfSetPending('web', makePending('web', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateSleetStorm({ spell, campaignName, cfSetPending, metaCtx }) {
+function gateSleetStorm({ spell, campaignName, cfSetPending, metaCtx, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     cfSetPending('sleetStorm', makePending('sleetStorm', spell, {
-      range: spell.range || '150 feet',
+      range,
       creatureTargets,
       spellSaveDc: metaCtx?.spellSaveDc,
     }));
@@ -734,10 +975,13 @@ function gateSleetStorm({ spell, campaignName, cfSetPending, metaCtx }) {
 // await (bug-animal-friendship-no-beast-cast-silent-noop) the floating Promise
 // made even a resolved false a swallowed cast with zero feedback.
 async function gateAnimalFriendship({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const beastTargets = await resolveBeasts(campaignName);
   if (beastTargets.length > 0) {
     cfSetPending('animalFriendship', makePending('animalFriendship', spell, {
-      range: spell.range || '30 feet',
+      range,
       rangeFt: 30,
       creatureTargets: beastTargets,
       // SP-002: upcast threads through the picker cap — "one additional Beast per
@@ -767,28 +1011,37 @@ async function gateAnimalFriendship({ spell, campaignName, cfSetPending, playerS
   return true;
 }
 
-function gateRegenerate({ spell, campaignName, cfSetPending }) {
+function gateRegenerate({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('regenerate', makePending('regenerate', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('regenerate', makePending('regenerate', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateHealingWord({ spell, campaignName, cfSetPending }) {
+function gateHealingWord({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('healingWord', makePending('healingWord', spell, { range: spell.range || '60 feet', creatureTargets }));
+    cfSetPending('healingWord', makePending('healingWord', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateCureWounds({ spell, campaignName, cfSetPending }) {
+function gateCureWounds({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('cureWounds', makePending('cureWounds', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('cureWounds', makePending('cureWounds', spell, { range, creatureTargets }));
     return true;
   }
   return false;
@@ -802,10 +1055,13 @@ function gateCureWounds({ spell, campaignName, cfSetPending }) {
 // Returns true even when no dead creature exists (refusal popup) so the cast
 // never falls through to the generic path that would spend the slot + diamond.
 function gateRevivify({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { cs, creatureTargets } = getCsAndTargets(campaignName, { excludeCaster: true, casterName: playerStats.name });
   const deadTargets = creatureTargets.filter(name => isCreatureDead(cs, name));
   if (deadTargets.length > 0) {
-    cfSetPending('revivify', makePending('revivify', spell, { range: spell.range || 'Touch', creatureTargets: deadTargets }));
+    cfSetPending('revivify', makePending('revivify', spell, { range, creatureTargets: deadTargets }));
     return true;
   }
   if (setPopupHtml) {
@@ -836,6 +1092,9 @@ function gateRevivify({ spell, campaignName, cfSetPending, playerStats, setPopup
 }
 
 async function gateAuraOfLife({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   // SP-008: aura is a 30-ft Emanation over the party — picker cap = party
   // membership (selected allies chip, lenient party fallback), no numeric
   // cap, gridless-lenient (no distance gate). The summary cache can be cold
@@ -843,7 +1102,7 @@ async function gateAuraOfLife({ spell, campaignName, cfSetPending, playerStats, 
   const cs = getCombatSummary(campaignName) || await loadCombatSummary(campaignName);
   const creatureTargets = resolveAuraOfLifeParty(campaignName, playerStats.name, cs?.creatures || []);
   if (creatureTargets.length > 0) {
-    cfSetPending('auraOfLife', makePending('auraOfLife', spell, { range: spell.range || '30 feet', creatureTargets }));
+    cfSetPending('auraOfLife', makePending('auraOfLife', spell, { range, creatureTargets }));
     return true;
   }
   // Owner ruling 2026-12-18 (W17a — async-gate refusal drop): the no-party
@@ -871,39 +1130,51 @@ async function gateAuraOfLife({ spell, campaignName, cfSetPending, playerStats, 
   return true;
 }
 
-function gateAuraOfPurity({ spell, campaignName, cfSetPending }) {
+function gateAuraOfPurity({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('auraOfPurity', makePending('auraOfPurity', spell, { range: spell.range || '30 feet', creatureTargets }));
+    cfSetPending('auraOfPurity', makePending('auraOfPurity', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateCircleOfPower({ spell, campaignName, cfSetPending }) {
+function gateCircleOfPower({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('circleOfPower', makePending('circleOfPower', spell, { range: spell.range || '30 feet', creatureTargets }));
+    cfSetPending('circleOfPower', makePending('circleOfPower', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateCompulsion({ spell, campaignName, cfSetPending }) {
+function gateCompulsion({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('compulsion', makePending('compulsion', spell, { range: spell.range || '30 feet', creatureTargets }));
+    cfSetPending('compulsion', makePending('compulsion', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateAuraOfVitality({ spell, campaignName, cfSetPending, metaCtx }) {
+function gateAuraOfVitality({ spell, campaignName, cfSetPending, metaCtx, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     const extra = metaCtx?.freeCastUsed ? { isFreeCast: true } : {};
     cfSetPending('auraOfVitality', makePending('auraOfVitality', spell, {
-      range: spell.range || '30 feet',
+      range,
       creatureTargets,
       ...extra,
     }));
@@ -912,19 +1183,25 @@ function gateAuraOfVitality({ spell, campaignName, cfSetPending, metaCtx }) {
   return false;
 }
 
-function gateDeathWard({ spell, campaignName, cfSetPending }) {
+function gateDeathWard({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('deathWard', makePending('deathWard', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('deathWard', makePending('deathWard', spell, { range, creatureTargets }));
     return true;
   }
   return false;
 }
 
-function gateHeroism({ spell, campaignName, cfSetPending }) {
+function gateHeroism({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('heroism', makePending('heroism', spell, { range: spell.range || 'Touch', creatureTargets }));
+    cfSetPending('heroism', makePending('heroism', spell, { range, creatureTargets }));
     return true;
   }
   return false;
@@ -933,11 +1210,14 @@ function gateHeroism({ spell, campaignName, cfSetPending }) {
 // CLA-107: thread the HexAbilityModal chooser selection through the target
 // picker onto pending (gateConfusion:504 metaCtx-forwarding precedent) so the
 // chosen ability survives confirm → runHex → executeSpellCast.
-function gateHex({ spell, campaignName, cfSetPending, playerStats, metaCtx }) {
+function gateHex({ spell, campaignName, cfSetPending, playerStats, metaCtx, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { excludeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
     cfSetPending('hex', makePending('hex', spell, {
-      range: spell.range || '90 feet',
+      range,
       creatureTargets,
       maxTargets: 1,
       hexAbility: metaCtx?.hexAbility || null,

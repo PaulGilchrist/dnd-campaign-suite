@@ -230,18 +230,21 @@ describe('radianceOfDawnHandler.handle', () => {
     });
   });
 
-  it('coerces a missing saveDc to the ability DC (saveAbility passes through) and defaults CON/empty-damage/Radiant/10ft', async () => {
+  it('coerces a missing saveDc to the ability DC (saveAbility passes through) and defaults CON/empty-damage/10ft', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
     seedSummary([makeCreature('Goblin')]);
     // Asymmetric scores make the DC discriminating: 13 (8 + WIS 2 + prof 3) is
     // only reachable if saveDc was coerced to 'ability' AND saveAbility 'WIS'
     // reached buildSaveDc — a dropped coercion falls to the error-path 10, a
     // clobbered saveAbility (CON −2) to 9. The arithmetic itself is owned by
-    // savePrompt.test.js; this pins the handler's wiring only.
+    // savePrompt.test.js; this pins the handler's wiring only. The row
+    // DECLARES damageType (as both disk rows do) — the retired
+    // `damageType: undefined → 'Radiant'` default leg is a REFUSAL now
+    // (Class A #1098, pinned below).
     const stats = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: 2 }, { name: 'Constitution', bonus: -2 }] });
 
     const result = await handle(
-      makeAction({ saveDc: undefined, saveType: undefined, damage: undefined, damageType: undefined, shape: 'burst_20ft' }),
+      makeAction({ saveDc: undefined, saveType: undefined, damage: undefined, shape: 'burst_20ft' }),
       stats, campaignName, null,
     );
 
@@ -253,6 +256,46 @@ describe('radianceOfDawnHandler.handle', () => {
       damageType: 'Radiant',
       rangeFeet: 10,
     });
+  });
+
+  // Class A #1098 (the #1098 automation-row Radiant family, handle-leg face):
+  // a typeless automation row is corrupt-only (BOTH disk rows author
+  // damageType "Radiant" — classes.json:2777 5e + 2024/classes.json:2859).
+  // The retired `|| 'Radiant'` modal-payload default would have fabricated
+  // the type into the picker; the guard refuses LOUDLY with the press-facing
+  // idiom (console.error + refusal row + popup), ZERO fabricated writes
+  // (no modal, no spend — the W10(a) open leg stays zero-write).
+  it('refuses the modal open with a refusal row + popup when the row carries no damageType', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    seedSummary([makeCreature('Goblin')]);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const action = makeAction({ damageType: undefined });
+
+    const result = await handle(action, makePlayerStats(), campaignName, null);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Radiance of the Dawn',
+        description: "Radiance of the Dawn refused: the automation row's damage type could not be resolved. Nothing spent.",
+        automation: action.automation,
+      },
+    });
+    // Zero fabricated writes: no charge spend, no combat read, no roll.
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+    expect(combatData.loadCombatSummary.mock.calls).toEqual([]);
+    expect(diceRoller.rollExpression.mock.calls).toEqual([]);
+    expect(logService.addEntry.mock.calls).toEqual([[campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'radiance_of_the_dawn_refused',
+      reason: 'damage_type_missing',
+      characterName: 'TestCleric',
+      abilityName: 'Radiance of the Dawn',
+    })]]);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(String(errSpy.mock.calls[0][0])).toContain('damageType');
+    errSpy.mockRestore();
   });
 
   it('opens the modal with empty creatureTargets when no combat is active', async () => {
@@ -373,6 +416,45 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
     expect(dispatchSpy.mock.calls).toEqual([]);
     // W10(a): a refusal before the spend leg writes no charge.
     expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+  });
+
+  // Class A #1098 (the #1098 automation-row Radiant family, confirm-leg
+  // face): a typeless automation row is corrupt-only — the guard fires
+  // BEFORE the roll AND BEFORE the charge spend: zero fabricated writes
+  // (no roll, no charge decrement, no damage, no save prompts, no log rows
+  // beyond the refusal row).
+  it('refuses the confirm with a refusal row + popup when the row carries no damageType — no roll, no spend, no damage', async () => {
+    seedSummary([makeCreature('Goblin')]);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const action = makeAction({ damageType: undefined });
+
+    const result = await confirmRadianceOfDawn(action, makePlayerStats(), campaignName, ['Goblin']);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Radiance of the Dawn',
+        description: "Radiance of the Dawn refused: the automation row's damage type could not be resolved. Nothing spent.",
+        automation: action.automation,
+      },
+    });
+    expect(diceRoller.rollExpression.mock.calls).toEqual([]);
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+    expect(applyDamage.applyDamageToTarget.mock.calls).toEqual([]);
+    expect(pendingSaveRegistry.registerPendingSavePrompt.mock.calls).toEqual([]);
+    expect(fetch.mock.calls).toEqual([]);
+    expect(storage.set.mock.calls).toEqual([]);
+    expect(logService.addEntry.mock.calls).toEqual([[campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'radiance_of_the_dawn_refused',
+      reason: 'damage_type_missing',
+      characterName: 'TestCleric',
+      abilityName: 'Radiance of the Dawn',
+    })]]);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(String(errSpy.mock.calls[0][0])).toContain('damageType');
+    errSpy.mockRestore();
   });
 
   // ── W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit) ──

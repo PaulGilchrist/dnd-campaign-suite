@@ -44,7 +44,15 @@ describe('falseLifeService.triggerFalseLife', () => {
         const [action, stats, campaign, map] = executeHandler.mock.calls[0];
         expect(action).toEqual({
             name: 'False Life',
-            automation: { type: 'false_life', tempHpExpression: '2d4+4' },
+            // Class A #1099 (orchestrator adjudication 2026-12-22): the automation
+            // block carries ONLY the routing type — the retired hardcoded
+            // tempHpExpression synthesis ('2d4+4', the 2024 value fabricated for
+            // BOTH editions) is removed; falseLifeHandler resolves temp HP
+            // validate-first from the disk heal ladder (complete 1-9 ladders on
+            // both editions) or an authored face, and refuses loudly on a
+            // ladder-gap row. toEqual is exhaustive: any re-added expression face
+            // fails here.
+            automation: { type: 'false_life' },
             spell,
             spellSlotLevel: expectedSlot,
         });
@@ -63,6 +71,19 @@ describe('falseLifeService.triggerFalseLife', () => {
             .rejects.toThrow('slot level is required for false life');
         expect(errorSpy).toHaveBeenCalledWith('[falseLifeService] triggerFalseLife: slot level is missing (metaCtx.slotLevel and spell.level)');
         expect(executeHandler).not.toHaveBeenCalled();
+    });
+
+    // Class A #1099: the handler's honest refusal for a ladder-gap row (null —
+    // loud console.error at the handler) passes through verbatim: the service
+    // never fabricates a substitute result, and adds no noise of its own.
+    it('forwards the handler null refusal verbatim — no fabricated substitute on the refusal face', async () => {
+        executeHandler.mockResolvedValue(null);
+
+        const result = await triggerFalseLife({ name: 'False Life', level: 1 }, {}, playerStats, campaignName, mapName);
+
+        expect(result).toBeNull();
+        expect(executeHandler).toHaveBeenCalledTimes(1);
+        expect(errorSpy).not.toHaveBeenCalled();
     });
 
     it('logs exact [falseLife] prefix with the identical Error and returns null when executeHandler rejects', async () => {

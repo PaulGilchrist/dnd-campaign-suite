@@ -4,7 +4,7 @@ import * as campaignService from '../../services/campaign/campaignService.js';
 import { characterFileName, normalizeCharacterName } from '../../services/campaign/characterFileName.js';
 import { normalizeCharacterSpellList } from '../../services/character/spellNameNormalization.js';
 import { stampElfishLineageRuntime } from '../../services/automation/handlers/class-other/elfishLineageHandler.js';
-import { stampFiendishLegacyRuntime } from '../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
+import { stampFiendishLegacyRuntime, stampFiendishLegacyAbilityRuntime } from '../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
 import { endMageArmorOnDonning } from '../../services/rules/features/mageArmorService.js';
 import DeleteConfirmModal from '../../components/common/DeleteConfirmModal.jsx';
 
@@ -20,6 +20,25 @@ function stampLineageRuntime(originalCharacter, characterData, campaignName) {
   if (characterData.race?.name === 'Tiefling') {
     stampFiendishLegacyRuntime(characterData.name, newSubraceName, campaignName);
   }
+}
+
+// B1 — 2024 PHB Fiendish Legacy: "choose the ability when you select the
+// legacy." The wizard's ability-choice step (WizardStepSubrace) collected the
+// player's book choice into formData.fiendishLegacyAbility; stamp it into the
+// runtime key the sheet-chooser modal lane writes (confirmFiendishLegacy) —
+// the engine's single canonical channel (spellCalc2024's fiendish-legacy lane
+// reads it). 2024-only: the 2014 Tiefling's Infernal Legacy fixes Charisma
+// with NO choice (S3's RACE_SPELLCASTING_ABILITIES carrier on the 5e side).
+// The handler validates membership (no-fallback law) — this seam never
+// fabricates. Idempotent: re-stamping the same choice is a no-op merge, so a
+// legacy change keeps the chosen ability (the merged-write semantics the
+// handler documents).
+function stampFiendishLegacyAbility(characterData, campaignName) {
+  if (characterData.rules !== '2024') return;
+  if (characterData.race?.name !== 'Tiefling') return;
+  if (!characterData.race?.subrace?.name) return;
+  if (!characterData.fiendishLegacyAbility) return;
+  stampFiendishLegacyAbilityRuntime(characterData.name, characterData.fiendishLegacyAbility, campaignName);
 }
 
 export function useCharacterWizard(campaignName) {
@@ -156,6 +175,10 @@ export function useCharacterWizard(campaignName) {
       // names, so this is a byte-identical no-op on the create lane.
       const payload = await normalizeCharacterSpellList({ ...characterData, name: normalizeCharacterName(characterData.name) });
       const result = await campaignService.createCharacter(campaignName, payload);
+      // B1: the create lane stamps the Fiendish-Legacy ability choice the same
+      // way the edit lane does (the character file carries the record; the
+      // runtime key is the engine channel).
+      stampFiendishLegacyAbility(payload, campaignName);
       callbacksRef.current.setActiveCharacter(cloneDeep(result.character));
       setShowCharacterWizard(false);
       callbacksRef.current.setCharacters(await refetchCharacters());
@@ -242,6 +265,10 @@ export function useCharacterWizard(campaignName) {
       // to equipped[] ends Mage Armor before any consumer re-reads the sheet (§39).
       await endMageArmorOnDonning(originalCharacter, savedData, campaignName);
       stampLineageRuntime(originalCharacter, savedData, campaignName);
+      // B1: the ability choice is stamped independently of the subrace-change
+      // gate above — a first-time choice (or a re-confirmation) must land even
+      // when the legacy itself did not change.
+      stampFiendishLegacyAbility(savedData, campaignName);
       callbacksRef.current.setActiveCharacter(cloneDeep(savedWithStamp));
       setShowEditCharacterWizard(false);
       setEditingCharacter(null);

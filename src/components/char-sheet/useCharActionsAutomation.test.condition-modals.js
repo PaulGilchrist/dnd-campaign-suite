@@ -13,6 +13,11 @@
 //   - popup/roll/attack_roll/notify result dispatch:          .result-types.js
 //   - telepathicSpeech confirm producer chain:                .telepathic-speech.js
 //   - handleDivineInterventionCast half:                      .divine-intervention.js
+// B2 (fixpass#1133 — EA fu1 row-economy re-route): the 'elementalAttunement'
+// route DIED with the modalMap entry — the EA row is a start-of-turn
+// activation hosted by CharSpecialActions now; its open/commit/close hosting
+// is pinned by CharSpecialActions.elementalAttunement.test.jsx. No compat
+// branch kept.
 import { describe, it, expect } from 'vitest';
 import useCharActionsAutomation from './useCharActionsAutomation.js';
 import { createHooks, setupBeforeEach } from './useCharActionsAutomation.test.setup.js';
@@ -40,7 +45,6 @@ describe('useCharActionsAutomation', () => {
             ['shieldBash', 'shieldBashModal'],
             ['quiveringPalm', 'quiveringPalmModal'],
             ['aoeCondition', 'aoeConditionModal'],
-            ['elementalAttunement', 'elementalAttunementModal'],
             ['hypnoticPatternShake', 'hypnoticPatternShakeModal'], // bespoke arrow fn, identical passthrough semantics
             ['sleepShake', 'sleepShakeModal'], // Q5-C sleep-shake door (2026-11-29), simpleModal passthrough
             ['moonlightStepResource', 'moonlightStepResourceModal'],

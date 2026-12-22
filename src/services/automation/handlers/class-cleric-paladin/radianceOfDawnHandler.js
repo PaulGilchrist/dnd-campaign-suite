@@ -24,6 +24,20 @@ function resolveRadianceSaveDc(auto, playerStats) {
     return buildSaveDc({ ...auto, saveDc: auto.saveDc ?? 'ability' }, playerStats);
 }
 
+// No-fallback law (charter Class A — the #1098 automation-row Radiant family,
+// the searingVengeanceHandler resolveAutomationDamageType twin): the retired
+// `|| 'Radiant'` tails (handle's modal payload + confirm's damage resolution)
+// laundered a fabricated type for a typeless automation row. BOTH disk rows
+// author the type (classes.json:2777 5e + 2024/classes.json:2859 — each
+// declares damageType "Radiant"), so a typeless row is corrupt-only.
+// Validate-first: null = corrupt/missing — the callers refuse loudly, never
+// fabricate (out-of-line to keep both seams inside the eslint complexity
+// budget — the #1102 hoist precedent).
+function resolveRadianceDamageType(auto) {
+    const damageType = auto?.damageType;
+    return typeof damageType === 'string' && damageType.trim() !== '' ? damageType : null;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -67,6 +81,26 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
+    // No-fallback law (charter Class A — the #1098 automation-row Radiant
+    // family, handle-leg face; the searingVengeanceHandler data-hole twin): a
+    // typeless automation row is corrupt-only — refuse LOUDLY with the
+    // press-facing idiom (console.error + refusal row + popup), ZERO
+    // fabricated writes (no modal, no spend).
+    const damageType = resolveRadianceDamageType(auto);
+    if (!damageType) {
+        console.error('[radianceOfDawnHandler] Refusing modal open — automation row carries no damageType (never fabricate):', action.name);
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'damage_type_missing', why: "the automation row's damage type could not be resolved" });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} refused: the automation row's damage type could not be resolved. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
+
     // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): the charge
     // is NOT spent here — handle() only GATES. The picker opening and a
     // cancelled pick (onSkip) must waste NOTHING; the decrement lives in
@@ -98,7 +132,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             saveType: auto.saveType || 'CON',
             rangeFeet,
             damageExpression: auto.damage || '',
-            damageType: auto.damageType || 'Radiant',
+            damageType,
         },
     };
 }
@@ -304,7 +338,25 @@ export async function confirmRadianceOfDawn(action, playerStats, campaignName, s
     const featureName = action.name;
     const saveType = auto.saveType || 'CON';
     const damageExpression = auto.damage || '';
-    const damageType = auto.damageType || 'Radiant';
+    // No-fallback law (charter Class A — the #1098 automation-row Radiant
+    // family, confirm-leg face): a typeless automation row is corrupt-only —
+    // refuse LOUDLY BEFORE the roll and BEFORE the charge spend (zero
+    // fabricated writes: no charge decrement, no damage, no save prompts, no
+    // log rows beyond the refusal row).
+    const damageType = resolveRadianceDamageType(auto);
+    if (!damageType) {
+        console.error('[radianceOfDawnHandler] Refusing confirm — automation row carries no damageType (never fabricate):', featureName);
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'damage_type_missing', why: "the automation row's damage type could not be resolved" });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} refused: the automation row's damage type could not be resolved. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     // Resolve variable damage expressions (e.g. "2d10 + cleric level" -> "2d10+8")
     const clericLevel = playerStats.level || 1;

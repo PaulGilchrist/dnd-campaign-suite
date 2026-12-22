@@ -187,7 +187,7 @@ const basePlayerStats = {
         { name: 'Opportunity Attack', description: 'Can attack creature that moves out of your reach' },
     ],
     attacks: [
-        { name: 'Longsword', type: 'Action', range: 5, hitBonus: 6 },
+        { name: 'Longsword', type: 'Action', range: 5, hitBonus: 6, damageType: 'Slashing' },
     ],
     spellAbilities: { modifier: 3, toHit: 6, saveDc: 13, spells: [] },
     abilities: [{ name: 'Strength', bonus: 3 }, { name: 'Wisdom', bonus: 2 }],
@@ -261,6 +261,37 @@ describe('Triggered OA press (live marker) — no double-charge, no self-deny', 
             description: `${DEFENDER} makes an opportunity attack against ${MOVER}, who left ${DEFENDER}'s reach.`,
         }));
         expect(pendingOas.clearPendingOa).toHaveBeenCalledWith(CAMPAIGN, DEFENDER);
+    });
+
+    it('refuses loudly when the OA row carries no damageType — no roll, marker unconsumed, refusal popup + row', async () => {
+        // Class A corrupt-face refusal pin (#1098 attack-lane family, the
+        // marker-lane twin of the OA press guard): a typeless OA row is corrupt
+        // (equipment.json census: every weapon declares damage_type) — the
+        // lane refuses LOUDLY through its native refusal shape BEFORE the
+        // resolution row / marker clear / roll (refused presses consume
+        // nothing — the marker stays for retry). The retired `|| 'Slashing'`
+        // tail would have fabricated a type into the roll options.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(<CharReactions
+            playerStats={{ ...basePlayerStats, attacks: [{ name: 'Rusty Nail', type: 'Action', range: 5, hitBonus: 6 }] }}
+            campaignName={CAMPAIGN}
+            cannotAct={false}
+            mapName={null}
+            characters={[]}
+        />);
+        clickOa();
+
+        await waitFor(() => expect(_getMockSetPopupHtml()).toHaveBeenCalledTimes(1));
+        expect(rollAttackSpy).not.toHaveBeenCalled();
+        expect(pendingOas.clearPendingOa).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'automation',
+            name: 'Opportunity Attack',
+            description: `TestFighter's opportunity attack against EvasiveFighter was refused — the Rusty Nail row carries no damage type. The marker stays for retry.`,
+        }));
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('no damageType');
+        errSpy.mockRestore();
     });
 
     it('same-tab double-click rolls the one charged reaction EXACTLY once', async () => {

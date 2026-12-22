@@ -172,13 +172,13 @@ describe('mageArmorHandler.handle', () => {
         errSpy.mockRestore();
     });
 
-    // The range face (`spell.range || 'Touch'`) is a SEPARATE #1062-gated
-    // matter — NOT ruled by #1086 (duration only): a duration-bearing row
-    // without a range still defaults to Touch.
-    it('defaults the range to Touch for a duration-bearing row without one', async () => {
-        combatData.getCombatContext.mockReturnValue({
-            creatures: [{ name: 'Ally1', type: 'player' }],
-        });
+    // Class A #1092 (S16 — FLIPPED pin, the #1086 duration sibling): the
+    // retired `|| 'Touch'` tail fabricated the range for exactly this row;
+    // owner adjudication 2026-12-22: a duration-bearing row WITHOUT a range is
+    // corrupt-only and REFUSES loudly (console.error + refusal row + popup,
+    // ZERO writes) — the picker never carries a fabricated 'Touch'.
+    it('refuses with zero writes when a duration-bearing row carries no range', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const result = await handle(
             { name: 'Mage Armor', spell: { duration: '1 hour' } },
@@ -186,8 +186,24 @@ describe('mageArmorHandler.handle', () => {
             CAMPAIGN_NAME,
             null,
         );
-        expect(result.payload.range).toBe('Touch');
-        expect(rangeValidation.rangeToFeet).toHaveBeenLastCalledWith('Touch');
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Mage Armor',
+                description: "Mage Armor refused: the spell row's range could not be resolved. Nothing spent.",
+            },
+        });
+        expect(errSpy).toHaveBeenCalledWith(
+            '[mageArmorHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
+            { duration: '1 hour' },
+        );
+        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+            automationType: 'mage_armor_refused',
+            reason: 'range_missing',
+        }));
+        errSpy.mockRestore();
     });
 
     it('includes attackerPos when mapName is provided', async () => {

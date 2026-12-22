@@ -3,8 +3,9 @@
 // lastAttack SET (the ONLY place in this cluster that arms lastAttack through
 // executeManeuver): hit-landing exact-call pin, the miss guard, the no-target
 // guard, the actionType guard (bonus-action maneuver must never land damage
-// immediately even with a landed lastAttack), the damageType fallback chain
-// (lastAttack → maneuver → 'force'), and the finalDamage=0 text suppression.
+// immediately even with a landed lastAttack), the damageType validate-first
+// refusal chain (lastAttack → maneuver; unresolvable = loud refusal, NEVER
+// 'force' — S42/#1119), and the finalDamage=0 text suppression.
 // NOT duplicated here: chooser/stash canon (executeManeuver.mn018), the
 // utils-copy hit/miss (combatSuperiorityUtils.sweeping), RUNNER_STEPS texts
 // (combatSuperiorityHandlerManeuver-attack — its lane never SETS lastAttack),
@@ -92,7 +93,12 @@ describe('executeManeuver — MN-012 pending-prompt rider die lands in damage', 
         });
     });
 
+    // Byte-identity control (S42/#1119): a TYPED lastAttack rides the
+    // validate-first chain UNCHANGED — the exact type flows into the damage
+    // call AND the popup + log claims, and NO loud refusal fires on the
+    // healthy face (the refusal is corrupt-only).
     it('applies the superiority die via awaited applyDamageToTarget on a hit attack_rider', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const result = await executeManeuver(
             { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
             makePlayerStats(),
@@ -110,6 +116,9 @@ describe('executeManeuver — MN-012 pending-prompt rider die lands in damage', 
         expect(result.payload.description).toContain('Added 4 to the damage roll');
         expect(result.payload.description).toContain('Goblin takes 4 slashing damage');
         expect(result.logEntries[0].description).toContain('Added 4 to the damage roll');
+        expect(errSpy).not.toHaveBeenCalled();
+
+        errSpy.mockRestore();
     });
 
     it('does NOT apply die damage when last attack missed', async () => {
@@ -156,24 +165,51 @@ describe('executeManeuver — MN-012 pending-prompt rider die lands in damage', 
         expect(result.payload.description).not.toContain('takes');
     });
 
-    it('falls back to force damage when neither lastAttack nor maneuver declares a damageType', async () => {
+    // S42/#1119 (charter Class A — the #1098/#1106/#1112 attack-lane family,
+    // MN-012): the retired `|| 'force'` tail was a SILENT fabrication on a
+    // game-value path — it applied the die as ['force'] and claimed 'takes 4
+    // force damage' in the popup AND the log row. A typeless lastAttack is
+    // corrupt-only (the attack pipeline stamps damageType beside the roll;
+    // maneuvers.json census: zero damageType rows). The validate-first chain
+    // refuses LOUDLY: zero fabricated damage (applyDamageToTarget never
+    // called), zero 'force' claims — and the maneuver's OTHER clauses still
+    // run (console-only, no W13=A refusal row: the die is ALREADY SPENT at
+    // handle time on this lane — 'frightened' ∉ PICKER_EFFECTS — so the
+    // refusal row's hardcoded "Nothing spent." would be a false claim;
+    // refusalLog.js keeps fabricate-ban guards console-only, the
+    // runDamageReduction NaN-guard precedent of this very file).
+    it('refuses loudly when neither lastAttack nor the maneuver row carries a damageType — no damage, no "force" claim, other clauses survive', async () => {
         getRuntimeValue.mockImplementation((name, key) => {
             if (key === 'superiorityDice') return 4;
             if (key === 'lastAttack') return { hit: true };
             return undefined;
         });
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const result = await executeManeuver(
             { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
             makePlayerStats(),
             'test-campaign',
-            // Menacing Attack declares no damageType in this mock — chain ends at 'force'
+            // Menacing Attack declares no damageType in this mock — the chain
+            // finds nothing and the lane refuses (never fabricates 'force').
             'Menacing Attack'
         );
 
-        const call = applyDamageToTarget.mock.calls[0];
-        expect(call[3]).toEqual(['force']);
-        expect(result.payload.description).toContain('Goblin takes 4 force damage');
+        // ZERO fabricated damage — the corrupt face never reaches the engine.
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        // LOUD refusal — one console.error naming the missing damageType.
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('damageType');
+        expect(String(errSpy.mock.calls[0][0])).toContain('Menacing Attack');
+        // No 'force' claim anywhere — popup AND log row alike.
+        expect(result.payload.description).not.toContain('force');
+        expect(result.payload.description).not.toContain('takes');
+        expect(result.logEntries[0].description).not.toContain('force');
+        expect(result.logEntries[0].description).not.toContain('takes');
+        // The maneuver's other clauses still land (mid-maneuver fragment lane).
+        expect(result.payload.description).toContain('Added 4 to the damage roll');
+        expect(result.payload.description).toContain('Frightened');
+        errSpy.mockRestore();
     });
 
     it('suppresses the damage sentence when finalDamage is 0', async () => {

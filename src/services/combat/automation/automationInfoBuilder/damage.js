@@ -148,9 +148,28 @@ export const damageHandlers = {
             name: feature.name,
             damageType: auto.damageType || '',
             damageExpression: auto.damageExpression || '',
-            range: auto.range || '10_ft',
-            duration: auto.duration || '1_minute',
-            recharge: auto.recharge || 'long_rest',
+            // No-fallback law (charter Class A — fixpass#1111 face [c]): the
+            // retired `|| '10_ft'` / `|| '1_minute'` tails fabricated an aura
+            // range/duration for a row that omitted it. The sole disk
+            // damage_aura row (2024/races.json Inner Radiance) DECLARES both
+            // (range "10_ft", duration "1_minute"), so the tails are
+            // corrupt-only — honest absence via this builder's own `|| ''`
+            // idiom (the damageType/damageExpression legs above); the
+            // turn-start collector + consumer guards (#1106/#1108) are the
+            // downstream loud faces on the raw-row lane.
+            range: auto.range || '',
+            duration: auto.duration || '',
+            // No-fallback law (charter Class A — fixpass#1111-residual S47
+            // face [b], the #1111 face-[c] report-comment residue): the
+            // `|| 'long_rest'` tail was the SAME corrupt-only shape as the
+            // range/duration legs above — the sole disk damage_aura row
+            // (2024/races.json Inner Radiance) DECLARES recharge "long_rest",
+            // and the census found NO consumer of the info-lane recharge field
+            // (the turn-start aura lane — turnStartEffects.js → auraDamageService
+            // — reads the RAW row; no component reads it) — inert metadata.
+            // Honest absence via this builder's own `|| ''` idiom; the declared
+            // 'long_rest' rides verbatim.
+            recharge: auto.recharge || '',
             hasAutomation: true
         }
     },

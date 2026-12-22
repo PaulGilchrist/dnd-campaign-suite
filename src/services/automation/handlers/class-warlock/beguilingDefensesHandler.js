@@ -9,14 +9,32 @@ import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { addCondition } from '../../../combat/conditions/conditionSaveService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const USES_KEY = 'beguilingDefensesUses';
 const PACT_SLOT_KEY = 'warlockPactMagic';
 
+// No-fallback law (charter Class A — fixpass#1118 S49 face [b], the
+// illusorySelfHandler resolveRowUses / searing resolveRowUsesCap sibling): the
+// retired `auto.uses || 1` tail at the gate re-fabricated the honest null the
+// builder now passes for a corrupt row (#1111 face-[b] resolveUsesFace masker
+// retirement — the builder seam passes `uses: null` through and THIS handler
+// tail laundered it back into a fabricated single use). Census: BOTH disk rows
+// (public/data/classes.json + public/data/2024/classes.json Beguiling
+// Defenses — the only two rulesets that author this feature) DECLARE uses 1,
+// so the tail is corrupt-only. Strict typeof + finiteness + >= 1 (the searing
+// resolveRowUsesCap ROW-face discipline — no pinned coercion face exists for
+// the ROW uses).
+function resolveRowUses(automation) {
+    const uses = automation?.uses;
+    return typeof uses === 'number' && Number.isFinite(uses) && uses >= 1 ? uses : null;
+}
+
 // Uses gate (1 per Long Rest): a Pact Magic slot can restore a use.
-// Returns { popup } to refuse, or { currentUses, maxUses } to proceed.
-async function gateBeguilingUses(auto, playerName, featureName, campaignName) {
-    const maxUses = auto.uses || 1;
+// maxUses is the validate-first-proven ROW face resolved at handle() entry
+// (the S49 face-[b] guard — the gate never re-derives it). Returns { popup }
+// to refuse, or { currentUses, maxUses } to proceed.
+async function gateBeguilingUses(auto, maxUses, playerName, featureName, campaignName) {
     const currentUses = Number(getRuntimeValue(playerName, USES_KEY, campaignName) ?? 0);
 
     // Validate-first guard (fixpass#842 census NaN-GATE TIER-2 FENCE W lane 6 —
@@ -245,6 +263,23 @@ function buildBeguilingCharmHandler({ promptId, campaignName, playerName, charme
 }
 
 export async function handle(action, playerStats, campaignName, _mapName, _characters) {
+    const auto = action.automation;
+    const playerName = playerStats.name;
+    const featureName = action.name || 'Beguiling Defenses';
+
+    // No-fallback law (charter Class A — fixpass#1118 S49 face [b]): the row's
+    // uses face is validated at handle() ENTRY — BEFORE the combat read and
+    // every spend (the resolveDreadAmbushRowFaces placement canon; both
+    // activations read combat state first). A corrupt row refuses loudly
+    // naming the defect: console.error + refusal row + popup, ZERO writes
+    // (no heal, no save prompt, no slot spend).
+    const maxUses = resolveRowUses(auto);
+    if (maxUses == null) {
+        console.error('[beguilingDefensesHandler] Refusing — automation row carries no usable uses count (never fabricate):', auto);
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'uses_invalid', why: "the automation row's use count could not be resolved" });
+        return infoPopup(featureName, `${featureName} refused: the automation row's use count could not be resolved. Nothing spent.`, auto);
+    }
+
     // B2-9(b) ruleset gate (owner ruling 2026-12-20): this handler implemented
     // the 2024 behavior ONLY. The two editions' Beguiling Defenses are
     // different reactions:
@@ -258,13 +293,13 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
     // Rules absent → '5e' (rulesFactory.js:27 app-wide canonical; #695/B5-7).
     const is2024 = (playerStats.rules || '5e') === '2024';
     if (is2024) {
-        return activateBeguilingDefenses2024(action, playerStats, campaignName, _characters);
+        return activateBeguilingDefenses2024(action, playerStats, campaignName, _characters, maxUses);
     }
-    return activateBeguilingDefenses5e(action, playerStats, campaignName);
+    return activateBeguilingDefenses5e(action, playerStats, campaignName, maxUses);
 }
 
 // The 2024 activation — the pre-B2-9 flow, unchanged bytes.
-async function activateBeguilingDefenses2024(action, playerStats, campaignName, _characters) {
+async function activateBeguilingDefenses2024(action, playerStats, campaignName, _characters, maxUses) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const featureName = action.name || 'Beguiling Defenses';
@@ -281,10 +316,11 @@ async function activateBeguilingDefenses2024(action, playerStats, campaignName, 
     const halfDamage = Math.floor(totalDamage / 2);
     const damageTypesLabel = (attackEvent.damageTypes || []).length > 0 ? attackEvent.damageTypes.join(', ') : 'unknown';
 
-    // 2. Check uses remaining (1 per Long Rest)
-    const useGate = await gateBeguilingUses(auto, playerName, featureName, campaignName);
+    // 2. Check uses remaining (1 per Long Rest) — shared gate; maxUses is the
+    // validate-first-proven row face from handle() entry.
+    const useGate = await gateBeguilingUses(auto, maxUses, playerName, featureName, campaignName);
     if (useGate.popup) return useGate.popup;
-    const { currentUses, maxUses } = useGate;
+    const { currentUses } = useGate;
 
     // 3. Increment use counter
     await setRuntimeValue(playerName, USES_KEY, currentUses + 1, campaignName);
@@ -343,7 +379,7 @@ async function activateBeguilingDefenses2024(action, playerStats, campaignName, 
 
 // The 5e activation — the 2014 charm reflection built per the B2-9 ruling
 // (book cites + resolution lane: buildBeguilingCharmHandler above).
-async function activateBeguilingDefenses5e(action, playerStats, campaignName) {
+async function activateBeguilingDefenses5e(action, playerStats, campaignName, maxUses) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const featureName = action.name || 'Beguiling Defenses';
@@ -367,10 +403,11 @@ async function activateBeguilingDefenses5e(action, playerStats, campaignName) {
         return infoPopup(featureName, `${featureName} could not be used — the charm attempt against you carries no identifiable creature. Nothing was spent.`, auto);
     }
 
-    // 2. Check uses remaining (1 per Long Rest) — shared gate.
-    const useGate = await gateBeguilingUses(auto, playerName, featureName, campaignName);
+    // 2. Check uses remaining (1 per Long Rest) — shared gate; maxUses is the
+    // validate-first-proven row face from handle() entry.
+    const useGate = await gateBeguilingUses(auto, maxUses, playerName, featureName, campaignName);
     if (useGate.popup) return useGate.popup;
-    const { currentUses, maxUses } = useGate;
+    const { currentUses } = useGate;
 
     // 3. Increment use counter — shared.
     await setRuntimeValue(playerName, USES_KEY, currentUses + 1, campaignName);

@@ -173,8 +173,11 @@ describe('versatileTricksterHandler', () => {
             });
             // fixpass#328: the success-face description prefix honors the
             // same hoisted name the popup name field shows — exact bytes.
+            // fixpass#1095: the save-type word is the lane's row-sourced
+            // 'DEX' in the savePrompt.js:137 raw-code idiom ("DEX save" —
+            // never the author-remembered prose "Dexterity save").
             expect(result.payload.description).toBe(
-                'MyFeature: Trip attempted on Goblin but Goblin succeeded its Dexterity save (DC 16) — no trip.'
+                'MyFeature: Trip attempted on Goblin but Goblin succeeded its DEX save (DC 16) — no trip.'
             );
             // Source stamps the descriptor row (the log's characterName leg is
             // pinned by the full log lines in the success/fail-face tests).
@@ -262,7 +265,7 @@ describe('versatileTricksterHandler', () => {
                     type: 'automation_info',
                     name: 'Versatile Trickster',
                     automationType: 'versatile_trickster',
-                    description: 'Versatile Trickster: Trip attempted on Ogre but Ogre succeeded its Dexterity save (DC 16) — no trip.',
+                    description: 'Versatile Trickster: Trip attempted on Ogre but Ogre succeeded its DEX save (DC 16) — no trip.',
                     automation: { type: 'versatile_trickster' },
                 },
             });
@@ -270,9 +273,12 @@ describe('versatileTricksterHandler', () => {
             // DG 2026-11-06 improve: the success popup must state the save
             // succeeded and no condition landed — never the old
             // self-contradictory "also applied … no effect" pairing.
+            // fixpass#1095: the save-type word states the lane's row-sourced
+            // 'DEX' (raw-code idiom) — the prose "Dexterity save" is gone.
             expect(result.payload.description).toContain(
-                'succeeded its Dexterity save'
+                'succeeded its DEX save'
             );
+            expect(result.payload.description).not.toContain('Dexterity save');
             expect(result.payload.description).not.toMatch(
                 /also applied.*no effect/
             );
@@ -404,7 +410,7 @@ describe('versatileTricksterHandler', () => {
                 );
 
                 expect(result.payload.description).toBe(
-                    `Versatile Trickster: Trip attempted on ${target} but ${target} succeeded its Dexterity save (DC 16) — no trip.`
+                    `Versatile Trickster: Trip attempted on ${target} but ${target} succeeded its DEX save (DC 16) — no trip.`
                 );
                 expect(setRuntimeValue).toHaveBeenCalledTimes(1);
                 expect(setRuntimeValue).toHaveBeenCalledWith(
@@ -513,7 +519,7 @@ describe('versatileTricksterHandler', () => {
                     ],
                 ]);
                 expect(result.payload.description).toBe(
-                    'Versatile Trickster: Trip also applied to Thug 2 — failed its Dexterity save (DC 16) and gained the Prone condition.'
+                    'Versatile Trickster: Trip also applied to Thug 2 — failed its DEX save (DC 16) and gained the Prone condition.'
                 );
                 expect(addEntry).toHaveBeenCalledWith('test-campaign', {
                     type: 'ability_use',
@@ -626,9 +632,13 @@ describe('versatileTricksterHandler', () => {
 
                 expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
                 expect(createSaveListener).toHaveBeenCalledTimes(1);
+                // fixpass#1095: the save-type word states the lane's
+                // row-sourced 'DEX' (raw-code idiom) — the prose "Dexterity
+                // save" never reappears in the popup copy.
                 expect(result.payload.description).toContain(
-                    'succeeded its Dexterity save'
+                    'succeeded its DEX save'
                 );
+                expect(result.payload.description).not.toContain('Dexterity save');
             });
         });
     });

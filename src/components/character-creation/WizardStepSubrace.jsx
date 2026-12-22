@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { sanitizeHtml } from '../../services/ui/sanitize.js';
+import { raceHasFiendishLegacy, LEGACY_SPELLCASTING_ABILITIES } from '../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
 import './WizardStepSubrace.css';
 
 function getSubraceTraits(selectedSubrace, ruleset) {
@@ -85,6 +86,45 @@ function SubraceDetailCard({ subrace, traits, expanded, onToggle }) {
   );
 }
 
+// B1 — 2024 PHB Fiendish Legacy (Tiefling): "Intelligence, Wisdom, or
+// Charisma is your spellcasting ability for the spells you cast with this
+// trait (choose the ability when you select the legacy)." The choice rides
+// the legacy selection: it renders once the legacy (subrace) is chosen, from
+// the handler's exported validated set (one source — never a second
+// hand-copied list), and persists through formData.fiendishLegacyAbility →
+// the runtime _fiendishLegacyAbility key (useCharacterWizard stamp lane).
+// Data-driven gate: the race row's fiendish_legacy trait (2024 races.json —
+// racesData is the active ruleset's feed; the 5e Tiefling row carries no
+// automation, so the group never renders on the 5e lane, whose book fixes
+// Charisma with no choice).
+function FiendishLegacyAbilityChoice({ race, formData, errors, onInputChange }) {
+  if (!raceHasFiendishLegacy(race)) return null;
+  return (
+    <div className="form-group fiendish-legacy-ability">
+      <label>Fiendish Legacy Spellcasting Ability *</label>
+      <p className="fiendish-legacy-ability-note">
+        Intelligence, Wisdom, or Charisma is your spellcasting ability for the spells you cast with
+        your Fiendish Legacy — choose the ability when you select the legacy.
+      </p>
+      <div className="fiendish-legacy-ability-options">
+        {LEGACY_SPELLCASTING_ABILITIES.map((abilityName) => (
+          <label key={abilityName} className="fiendish-legacy-ability-option">
+            <input
+              type="radio"
+              name="fiendishLegacyAbility"
+              value={abilityName}
+              checked={formData.fiendishLegacyAbility === abilityName}
+              onChange={() => onInputChange('fiendishLegacyAbility', abilityName)}
+            />
+            {abilityName}
+          </label>
+        ))}
+      </div>
+      {errors.fiendishLegacyAbility && <span className="error-message">{errors.fiendishLegacyAbility}</span>}
+    </div>
+  );
+}
+
 function WizardStepSubrace({ stepNumber, formData, errors, racesData, ruleset, onInputChange }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -132,12 +172,20 @@ function WizardStepSubrace({ stepNumber, formData, errors, racesData, ruleset, o
           </div>
 
           {selectedSubrace && (
-            <SubraceDetailCard
-              subrace={selectedSubrace}
-              traits={subraceTraits}
-              expanded={expanded}
-              onToggle={() => setExpanded(!expanded)}
-            />
+            <>
+              <FiendishLegacyAbilityChoice
+                race={selectedRace}
+                formData={formData}
+                errors={errors}
+                onInputChange={onInputChange}
+              />
+              <SubraceDetailCard
+                subrace={selectedSubrace}
+                traits={subraceTraits}
+                expanded={expanded}
+                onToggle={() => setExpanded(!expanded)}
+              />
+            </>
           )}
         </>
       )}

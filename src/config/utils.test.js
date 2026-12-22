@@ -249,6 +249,43 @@ describe('character-creation/utils', () => {
       }
     });
 
+    // B1 — 2024 Tiefling Fiendish-Legacy ability choice: "choose the ability
+    // when you select the legacy." Data-driven gate via the handler's shared
+    // predicate (the race row's fiendish_legacy trait) — the SAME predicate
+    // WizardStepSubrace gates its radio group on (one source, no drift).
+    const TIEFLING_ROW_2024 = {
+      name: 'Tiefling',
+      subraces: [{ name: 'Abyssal' }, { name: 'Chthonic' }, { name: 'Infernal' }],
+      traits: [{ name: 'Fiendish Legacy', automation: { type: 'fiendish_legacy', options: [] } }],
+    };
+    const ABILITY_CHOICE_ERROR = 'Choose a spellcasting ability for your Fiendish Legacy spells (Intelligence, Wisdom, or Charisma)';
+
+    it('step 4 requires the Fiendish-Legacy ability once the legacy is chosen — and never for a non-legacy race face', async () => {
+      const context = stepContext({ racesData: [TIEFLING_ROW_2024] });
+      const legacyChosen = { race: { name: 'Tiefling', subrace: { name: 'Infernal' } } };
+
+      // Legacy chosen, ability missing → blocked.
+      await expect(utils.validateStep(4, legacyChosen, context))
+        .resolves.toEqual({ fiendishLegacyAbility: ABILITY_CHOICE_ERROR });
+      // Ability chosen → clean.
+      await expect(utils.validateStep(4, { ...legacyChosen, fiendishLegacyAbility: 'Charisma' }, context))
+        .resolves.toEqual({});
+      // Legacy not chosen yet → the subrace gate owns the error (the ability is not demanded).
+      await expect(utils.validateStep(4, { race: { name: 'Tiefling', subrace: { name: '' } } }, context))
+        .resolves.toEqual({ subrace: 'Subrace is required' });
+      // Non-legacy race with a subrace → no ability gate (the 2024 Elf row carries no fiendish_legacy trait).
+      const elfContext = stepContext({ racesData: [{ name: 'Elf', subraces: [{ name: 'Drow' }], traits: [] }] });
+      await expect(utils.validateStep(4, { race: { name: 'Elf', subrace: { name: 'Drow' } } }, elfContext))
+        .resolves.toEqual({});
+      // The GATE reads the trait face, never the race NAME: a Tiefling-named row
+      // whose traits carry no fiendish_legacy automation (the 5e row shape) never gates.
+      const tieflingNoLegacyContext = stepContext({
+        racesData: [{ name: 'Tiefling', subraces: [{ name: 'Infernal' }], traits: [{ name: 'Infernal Legacy', automation: null }] }],
+      });
+      await expect(utils.validateStep(4, { race: { name: 'Tiefling', subrace: { name: 'Infernal' } } }, tieflingNoLegacyContext))
+        .resolves.toEqual({});
+    });
+
     it('step 5 requires a background only for the 2024 ruleset', async () => {
       await expect(utils.validateStep(5, validBasics, stepContext({ ruleset: '2024' })))
         .resolves.toEqual({ background: 'Background is required' });

@@ -64,9 +64,44 @@ async function buildCreatureTargets(playerName, campaignName, mapName, rangeFt) 
     return creatureTargets;
 }
 
+// Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2,
+// feature-automation shape): the validated range face (null = corrupt/missing
+// — the caller refuses loudly, never fabricates). The 2024 Inspiring Smite
+// row authors range '30 ft', so a block without one is corrupt: the retired
+// `auto.range || '30 ft'` tail silently fabricated the range onto the
+// ally-collection gate. The ROW is the sole author (#1092 S16 lineage — a
+// book-true default is still a fabrication; the corrupt-only face refuses).
+function resolveInspiringSmiteRange(auto) {
+    const range = auto?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
+
+    // Class A #1115 (S43): validate-first at the top of the lane — before the
+    // cast-token write, the 2d8 roll and the modal dispatch: loud
+    // console.error + logFeatureRefusal + popup, ZERO writes.
+    const range = resolveInspiringSmiteRange(auto);
+    if (!range) {
+        console.error('[inspiringSmiteHandler] Refusing ' + action.name + ' — automation block carries no range; corrupt row, zero writes (never fabricate):', auto);
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerName,
+            reason: 'range_missing',
+            why: "the automation block's range could not be resolved",
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} refused: the automation block's range could not be resolved. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     // Check Channel Divinity charges
     const { currentCharges } = resolveChannelDivinityCharges(playerStats);
@@ -172,8 +207,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    // Build target list using allies within range
-    const rangeFt = rangeToFeet(auto.range || '30 ft');
+    // Build target list using allies within range (Class A #1115: the range
+    // was validate-firsted at the top of handle() — the read below only ever
+    // sees the row's authored range).
+    const rangeFt = rangeToFeet(range);
     const creatureTargets = await buildCreatureTargets(playerName, campaignName, _mapName, rangeFt);
 
     // Dispatch CustomEvent to show modal

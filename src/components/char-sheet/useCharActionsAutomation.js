@@ -234,9 +234,22 @@ function dispatchRollResult(payload, rollDamage) {
 
 function dispatchAttackRollResult(payload, rollAttack, conditionAttackMode) {
     const { attack, targetName } = payload;
+    // No-fallback law (charter Class A — the #1045/#1098 attack-lane family,
+    // the dispatch-seam twin): every handler emitting an attack_roll payload
+    // derives its attack from sheet attack rows (equipment.json census
+    // 2026-12-22: every weapon declares damage_type; unarmed rows stamp
+    // 'Bludgeoning') or guards its own row (bonusActionAttackHandler #1045),
+    // so a typeless payload attack is corrupt-only. The retired
+    // `|| 'Slashing'` tail fabricated a type into the roll options (campaign
+    // lastAttack stamp + damage resolution + log/popup). Refuse LOUDLY before
+    // the roll — zero fabricated writes.
+    if (typeof attack?.damageType !== 'string' || attack.damageType.trim() === '') {
+        console.error('[useCharActionsAutomation] Refusing attack_roll dispatch — the payload attack carries no damageType (never fabricate):', attack?.name ?? '(no attack)');
+        return;
+    }
     const autoDamageFormula = attack?.autoDamageFormula || null;
     const autoDamageName = attack?.autoDamageName || attack?.name;
-    const damageType = attack?.damageType || 'Slashing';
+    const damageType = attack.damageType;
     // W-COND-OA #30 sibling (owner ruling 2026-12-20 — #884's CharReactions
     // OA-roll fold): the attacker-own-condition face FOLDS here
     // (foldConditionAttackMode — a blinded attacker's automation attack rolls
@@ -374,7 +387,11 @@ export default function useCharActionsAutomation({
             // CLA-384: warpingImplosion chooser was unregistered — modal result silently dropped
             warpingImplosion: simpleModal('warpingImplosionModal'),
             aoeCondition: simpleModal('aoeConditionModal'),
-            elementalAttunement: simpleModal('elementalAttunementModal'),
+            // B2 (fixpass#1133 — EA fu1 row-economy re-route): the
+            // 'elementalAttunement' entry DIED with the move — the EA row is
+            // a start-of-turn activation hosted by CharSpecialActions now
+            // (its modal dispatches through that lane's MODAL_DISPATCH), so
+            // this CharActions-tree lane never routes it. No compat branch.
             elementalBurst: simpleModal('elementalBurstModal'),
             divineSpark: simpleModal('divineSparkModal'),
             divineIntervention: (payload) => setModalState({ divineInterventionAction: action, divineInterventionModal: payload }),

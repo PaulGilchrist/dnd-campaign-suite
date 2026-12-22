@@ -12,7 +12,6 @@ import SilenceModal from './modals/SilenceModal.jsx';
 import MassSuggestionModal from './modals/shared/MassSuggestionModal.jsx';
 import CalmEmotionsModal from './modals/shared/CalmEmotionsModal.jsx';
 import CommandModal from './CommandModal.jsx';
-import ElementalAttunementModal from './modals/ElementalAttunementModal.jsx';
 import ElementalBurstModal from './modals/ElementalBurstModal.jsx';
 import DivineSparkModal from './modals/divine/DivineSparkModal.jsx';
 import DivineInterventionModal from './modals/divine/DivineInterventionModal.jsx';
@@ -342,13 +341,12 @@ function ArcaneFeatureModals({ mergedModalState, setModalState }) {
 function DivineSparkFeatureModals({ mergedModalState, setModalState, playerStats, campaignName, characters, handleDivineInterventionCast }) {
     return (
         <>
-            {mergedModalState.elementalAttunementModal && (
-                <ElementalAttunementModal
-                    {...mergedModalState.elementalAttunementModal}
-                    characters={characters}
-                    onClose={() => setModalState({ elementalAttunementModal: null })}
-                />
-            )}
+            {/* B2 (fixpass#1133 — EA fu1 row-economy re-route): the
+                ElementalAttunementModal host MOVED to the CharSpecialActions
+                lane — the EA row is a start-of-turn activation (PHB 2024
+                pp.106-107), not a bonus action, so its hosting re-routed
+                bonus_action → specialActions (Superior Defense precedent).
+                The CharActions-tree modalMap entry died with the move. */}
             {mergedModalState.elementalBurstModal && (
                 <ElementalBurstModal
                     {...mergedModalState.elementalBurstModal}

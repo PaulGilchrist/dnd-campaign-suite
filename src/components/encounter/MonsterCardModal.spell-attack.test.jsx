@@ -23,8 +23,13 @@
 // negatives — spellcasting.test.jsx disk-lock its; spellCastLevelFromSpellcasting
 // + upcast formula — MonsterCardHelpers.ma1202 "(level 7 version) … MA-0033
 // upcast lane" and spellcasting-barlgura "(level 6 version) resolves to slot
-// 6"; prose-bonus fallback + Fire Bolt refusal — ma1850-archlich
-// "Spellcasting-row lane"; generic press template, At-Will ungating, and
+// 6"; prose-bonus resolution — this file's Ancient Silver +15 pin (the
+// authored spell_attack_bonus law → scorching-ray.test.jsx); Fire Bolt
+// cantrip ladder — ma1850-archlich "Spellcasting-row lane" (#1097 migrated
+// the pre-fix honest refusal: Fire Bolt now RESOLVES through the attack seam
+// on the S22 character-level ladder — MonsterCardHelpers.s22-
+// cantrip-character-ladder.test.js documents the resolved lane); generic
+// press template, At-Will ungating, and
 // no-armed-target refusal — scorching-ray.test.jsx modal lanes.
 import { readFileSync } from 'node:fs';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
@@ -231,6 +236,40 @@ describe('attack-seam cast log — concentration face (owned here)', () => {
     const entry = castEntry('Witch Bolt');
     expect(entry.description).toBe(
       'Adult Black Dragon 1 casts Witch Bolt via Spellcasting — level 1 ranged spell attack +9 vs DivinationWizard, formula 2d12. Concentration (Concentration, up to 1 minute). Delayed/miss-splash dice are GM-enforced for monsters.'
+    );
+  });
+});
+
+// fixpass#1098 FACE [c] (melee synth control): no disk monster Spellcasting
+// row casts a melee attack_type damage spell (census 2026-12-22 — the only
+// melee attack_type spell in any Spellcasting row is Plane Shift, which
+// carries no damage), so the row-sourced attack_type
+// interpolation in the cast log gets a synth row (WITCH_BOLT_ROW pattern —
+// real 5e Inflict Wounds bytes: melee/Necrotic/3d10@lv1, no dc) against the
+// real adult-black row's authored +9. The ranged byte-identity controls are
+// the three disk pins above (all still log "ranged spell attack" unchanged).
+const INFLICT_ROW = {
+  ...ADULT_BLACK_ROW,
+  description: 'The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17, +9 to hit with spell attacks):<br><strong>At Will:</strong> <em>Inflict Wounds</em>',
+};
+
+describe('attack-seam cast log — melee attack_type face (fixpass#1098 FACE [c], owned here)', () => {
+  it('a melee attack_type spell (real 5e Inflict Wounds bytes, lv1 3d10 Necrotic) logs "melee spell attack" — the row-sourced attack_type, never the hard-coded "ranged"', async () => {
+    renderCaster(MONSTER_NAME, 'DivinationWizard', INFLICT_ROW, 'Adult Black Dragon');
+    expect(linkByText('Inflict Wounds')).toBeTruthy();
+    await press('Inflict Wounds');
+
+    await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
+    const [name, bonus, options] = rollAttack.mock.calls[0];
+    expect(name).toBe('Inflict Wounds');
+    expect(bonus).toBe(9);
+    expect(options.autoDamageFormula).toBe('3d10');
+    expect(options.damageType).toBe('Necrotic');
+    expect(rollSavingThrow).not.toHaveBeenCalled();
+
+    const entry = castEntry('Inflict Wounds');
+    expect(entry.description).toBe(
+      'Adult Black Dragon 1 casts Inflict Wounds via Spellcasting — level 1 melee spell attack +9 vs DivinationWizard, formula 3d10. Delayed/miss-splash dice are GM-enforced for monsters.'
     );
   });
 });

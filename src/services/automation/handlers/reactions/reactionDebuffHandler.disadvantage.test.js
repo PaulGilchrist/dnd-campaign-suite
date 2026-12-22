@@ -7,13 +7,21 @@
 // Family nine-lane seam map lives in reactionDebuffHandler.attacksVsAlly.test.js
 // header. This lane owns (CANONICAL for the octet — .wardingFlare.test.js
 // explicitly delegates the out-of-range pin here):
-//  - wardingFlareRangeGate out-of-range refusal: exact copy, the '30_ft' gate
-//    input when the production automation omits a range field (2024 classes.json
-//    Warding Flare has none), rangeToFeet/isWithinRange exact-arg censuses, the
-//    full-shape warding_flare_refused row under the FROZEN clock, and the
+//  - wardingFlareRangeGate out-of-range refusal: exact copy, the disk-authored
+//    '30 ft' gate input (the 2024 classes.json Warding Flare row authors range
+//    as of Class A #1122 — the retired '30_ft' fabrication tail is DELETED, so
+//    this is also the healthy byte-identity control: the row's range flows
+//    through the gate unchanged), rangeToFeet/isWithinRange exact-arg censuses,
+//    the full-shape warding_flare_refused row under the FROZEN clock, and the
 //    zero-side-effect economy — full-array zero-commit/dice/heal/expiration
 //    censuses plus the gate-ORDER zero-read pin (the refusal short-circuits
 //    BEFORE the latch and targetEffects reads).
+//  - corrupt-range refusal (Class A #1122, the #1115 branchesOfTheTree twin):
+//    missing/blank range → lane-entry refusal BEFORE the gate with the machine
+//    reason 'range_missing' + popup + loud console.error, ZERO writes,
+//    rangeToFeet never called (the fabricated 30_ft tail is DELETED — this
+//    face only ever fires on corrupt rows now that the disk row authors
+//    '30 ft').
 //  - applyImprovedWardingFlare tail: feature found in characterAdvancement OR
 //    specialActions (it.each; amount ARG-DERIVED as 2×WF_FACE + WIS over the
 //    canonical rollDie 2d6 lane) writes ['Ally_Paladin','tempHp',N,campaignName]
@@ -152,16 +160,19 @@ const WIS_MOD = 4;
 const WF_FACE = 4; // default d6 face; 2d6 + WIS = 12 (ARG-DERIVED below)
 const HEAL_BASE_HP = 157;
 
-// Production shape from 2024 classes.json Light Domain — deliberately NO
-// range field: the gate's '30_ft' default is pinned on the refusal leg. It
-// also doubles as the expected `automation` echo inside every full-shape
-// popup (production passes the auto object through untouched).
+// Production shape from 2024 classes.json Light Domain — MIRRORED (Class A
+// #1122: the disk row now authors range '30 ft', the book's figure in BOTH
+// editions; the retired gate '30_ft' fabrication tail is DELETED, so the
+// fixture carries the row's range like the healthy lane does). It also
+// doubles as the expected `automation` echo inside every full-shape popup
+// (production passes the auto object through untouched).
 const BASE_AUTOMATION = {
   type: 'reaction_debuff',
   trigger: 'attack_roll_within_30ft',
   effect: 'disadvantage_on_attack_roll',
   uses_expression: 'WIS modifier_min_1',
   recharge: 'long_rest',
+  range: '30 ft',
   casting_time: '1 reaction',
 };
 
@@ -294,7 +305,8 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
     // has no token on the map) — an honest live state, not a source bug.
     targetResolver.resolveMapPositions.mockResolvedValue(undefined);
     rangeCheck.isWithinRange.mockResolvedValue(true);
-    // '30_ft' → 30: the INPUT-side default pin lives on the refusal leg.
+    // The disk-authored '30 ft' → 30 (mock return); the gate INPUT arg pin
+    // lives on the refusal leg.
     rangeValidation.rangeToFeet.mockReturnValue(30);
     expirations.addExpiration.mockReturnValue(undefined);
     // Seed pins (fix#169): faces present so any stray roll surfaces in the
@@ -332,9 +344,11 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
       payload: { type: 'automation_info', name: 'Warding Flare', description: OUT_OF_RANGE, automation: BASE_AUTOMATION },
     });
 
-    // Production automation omits range → the gate INPUT defaults to '30_ft';
-    // distance is checked player→attacker with the converted feet.
-    expect(rangeValidation.rangeToFeet.mock.calls).toEqual([['30_ft']]);
+    // Class A #1122 healthy byte-identity control: the disk row's authored
+    // '30 ft' flows through the gate UNCHANGED (the retired '30_ft'
+    // fabrication tail is DELETED — the row is the sole author); distance is
+    // checked player→attacker with the converted feet.
+    expect(rangeValidation.rangeToFeet.mock.calls).toEqual([['30 ft']]);
     expect(rangeCheck.isWithinRange.mock.calls).toEqual([[PLAYER, ATTACKER, 30]]);
     // Positions were consulted once with the FULL 3-arg shape (fixpass#420
     // arg census — the former 2-arg call made this refusal unreachable
@@ -366,6 +380,70 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
         timestamp: FROZEN_NOW,
       }],
     ]);
+  });
+
+  // Class A #1122 (S52 — the #1115 branchesOfTheTree twin, warding-flare
+  // face): the retired `auto.range || '30_ft'` tail inside
+  // wardingFlareRangeGate is DELETED — a missing/blank range refuses at the
+  // lane entry, BEFORE the gate (the gate's refusal row stays purely the
+  // out_of_range face above). The 2024 disk row authors '30 ft'
+  // (BASE_AUTOMATION mirrors it byte-for-byte), so this face only ever
+  // fires on corrupt rows.
+  it.each([
+    { label: 'range is missing', range: undefined },
+    { label: 'range is blank', range: '  ' },
+  ])('refuses with zero writes when the $label (Class A #1122 — the fabricated 30_ft tail is DELETED)', async ({ range }) => {
+    setupAttack();
+    const corruptAuto = { ...BASE_AUTOMATION, range };
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await handle({ name: 'Warding Flare', automation: corruptAuto }, makeCleric(), campaignName, mapName);
+
+    // Refusal envelope: full popup, defect-naming copy, corrupt auto echoed.
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Warding Flare',
+        description: 'Warding Flare could not be used — its automation block carries no range. Nothing was spent.',
+        automation: corruptAuto,
+      },
+    });
+    expect(errSpy).toHaveBeenCalledWith(
+      '[reactionDebuffHandler] Refusing Warding Flare — automation block carries no range; corrupt row, zero writes (never fabricate):',
+      corruptAuto,
+    );
+    // The lane's refusal row fires with the machine reason 'range_missing'
+    // (NOT the out_of_range face above — that row stays purely the gate's).
+    expect(logService.addEntry.mock.calls).toEqual([
+      [campaignName, {
+        type: 'automation',
+        characterName: PLAYER,
+        automationType: 'warding_flare_refused',
+        name: 'Warding Flare',
+        description: 'Warding Flare could not be used — its automation block carries no range. Nothing was spent.',
+        reason: 'range_missing',
+        timestamp: FROZEN_NOW,
+      }],
+    ]);
+    // Zero writes: no range gate (rangeToFeet never called — the fabricated
+    // input is gone), no positions lookup, no te, no latch, no spend, no
+    // expiration, no dice, no heal.
+    expect(rangeValidation.rangeToFeet).not.toHaveBeenCalled();
+    expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+    expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+    expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
+    expect(expirations.addExpiration.mock.calls).toEqual([]);
+    expect(diceRoller.rollD20.mock.calls).toEqual([]);
+    expect(diceRoller.rollDie.mock.calls).toEqual([]);
+    expect(applyHealing.applyHealingToTarget.mock.calls).toEqual([]);
+    // Gate ORDER: one identity read of lastAttack, and the ONLY store read is
+    // the front-door uses budget — the refusal short-circuits BEFORE the
+    // latch and targetEffects reads.
+    expect(damageRollback.findLastAttack.mock.calls).toEqual([[campaignName]]);
+    expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([[PLAYER, 'wardingFlareUses']]);
+    errSpy.mockRestore();
   });
 
   // 2d6 order is unobservable through a sum, so distinct Once-chained faces

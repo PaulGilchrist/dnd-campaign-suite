@@ -120,7 +120,7 @@ const basePlayerStats = {
         { name: 'Opportunity Attack', description: 'Can attack creature that moves out of your reach' },
     ],
     attacks: [
-        { name: 'Longsword', type: 'Action', range: 5, hitBonus: 6 },
+        { name: 'Longsword', type: 'Action', range: 5, hitBonus: 6, damageType: 'Slashing' },
     ],
     spellAbilities: {
         modifier: 3,
@@ -147,17 +147,18 @@ function createProps(overrides = {}) {
     };
 }
 
-// FULL-shape roll options for a damageless melee row (Longsword fixture
-// carries no damage trio): the free-press contract is
-// buildOpportunityAttackRollOptions(attackRoll, null) byte-for-byte. The
-// damage-trio transport itself is pinned by
+// FULL-shape roll options for a damageless melee row (the fixture carries no
+// damage dice — formula null; the row's OWN damageType rides through — Class
+// A #1098: a typeless row refuses loudly at the press seam, pinned below):
+// the free-press contract is buildOpportunityAttackRollOptions(attackRoll,
+// null) byte-for-byte. The damage-trio transport itself is pinned by
 // CharReactions.opportunityAttackDamage.test.jsx.
-const oaOptions = (weapon) => ({
+const oaOptions = (weapon, damageType) => ({
     forcedMode: undefined,
     isOpportunityAttack: true,
     autoDamageFormula: null,
     autoDamageName: weapon,
-    damageType: 'Slashing',
+    damageType,
 });
 
 // Drain the click's promise chain (all-async, timer-free) so negative
@@ -235,7 +236,7 @@ describe('CharReactions - Opportunity Attack click lane', () => {
         fireEvent.click(screen.getByText('Opportunity Attack:'));
 
         await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
-        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword'));
+        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword', 'Slashing'));
         expect(mockSetPopupHtml).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
     });
@@ -244,22 +245,24 @@ describe('CharReactions - Opportunity Attack click lane', () => {
     // MELEE_REACH_FEET; fall back to attacks[0] when no melee row exists.
     // Distinct hitBonuses (7 vs 6 vs 9) prove the ROLL CARRIES THE CHOSEN
     // ROW'S OWN bonus, and the non-Action melee row proves the type filter.
-    // [label, attacks, expected: [name, hitBonus]]
+    // Rows carry their OWN damageType (Class A #1098 — a typeless row refuses
+    // loudly at the press seam, pinned below).
+    // [label, attacks, expected: [name, hitBonus, damageType]]
     it.each([
         ['only a ranged attack exists', [
-            { name: 'Ranged Bolt', type: 'Action', range: 120, hitBonus: 7 },
-        ], ['Ranged Bolt', 7]],
+            { name: 'Ranged Bolt', type: 'Action', range: 120, hitBonus: 7, damageType: 'Piercing' },
+        ], ['Ranged Bolt', 7, 'Piercing']],
         ['a melee row of another type and a ranged row outrank the melee Action', [
-            { name: 'Ranged Bolt', type: 'Action', range: 120, hitBonus: 7 },
-            { name: 'Longsword', type: 'Action', range: 5, hitBonus: 6 },
-            { name: 'Reaction Jab', type: 'Reaction', range: 5, hitBonus: 9 },
-        ], ['Longsword', 6]],
-    ])('picks %s as the OA weapon', async (_label, attacks, [expectedWeapon, expectedBonus]) => {
+            { name: 'Ranged Bolt', type: 'Action', range: 120, hitBonus: 7, damageType: 'Piercing' },
+            { name: 'Longsword', type: 'Action', range: 5, hitBonus: 6, damageType: 'Slashing' },
+            { name: 'Reaction Jab', type: 'Reaction', range: 5, hitBonus: 9, damageType: 'Bludgeoning' },
+        ], ['Longsword', 6, 'Slashing']],
+    ])('picks %s as the OA weapon', async (_label, attacks, [expectedWeapon, expectedBonus, expectedType]) => {
         render(<CharReactions {...createProps({ playerStats: { ...basePlayerStats, attacks } })} />);
         fireEvent.click(screen.getByText('Opportunity Attack:'));
 
         await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
-        expect(rollAttack).toHaveBeenCalledWith(expectedWeapon, expectedBonus, oaOptions(expectedWeapon));
+        expect(rollAttack).toHaveBeenCalledWith(expectedWeapon, expectedBonus, oaOptions(expectedWeapon, expectedType));
     });
 
     it('does nothing when the character has no attacks', async () => {
@@ -270,6 +273,34 @@ describe('CharReactions - Opportunity Attack click lane', () => {
         expect(rollAttack).not.toHaveBeenCalled();
         expect(mockSetPopupHtml).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    // Class A corrupt-face refusal pin (#1098 attack-lane family): a typeless
+    // OA row is corrupt (every builder row carries damageType — equipment.json
+    // census) — the press seam refuses LOUDLY through the lane's native
+    // refusal shape BEFORE any write (no Speedy row, no charge, no roll). The
+    // retired `|| 'Slashing'` tail would have fabricated a type into the roll
+    // options (campaign lastAttack stamp + damage resolution).
+    it('refuses loudly when the OA row carries no damageType — no roll, no charge, refusal popup + row', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(<CharReactions {...createProps({ playerStats: { ...basePlayerStats, attacks: [{ name: 'Rusty Nail', type: 'Action', range: 5, hitBonus: 6 }] } })} />);
+        fireEvent.click(screen.getByText('Opportunity Attack:'));
+
+        await waitFor(() => expect(mockSetPopupHtml).toHaveBeenCalledTimes(1));
+        expect(rollAttack).not.toHaveBeenCalled();
+        expect(mockSetPopupHtml).toHaveBeenCalledWith(
+            '<b>Opportunity Attack</b><br/>TestFighter\'s Rusty Nail row carries no damage type — the attack cannot roll.'
+        );
+        expect(addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'automation',
+            creatureName: PLAYER,
+            name: 'Opportunity Attack',
+            description: "TestFighter's opportunity attack was refused — the Rusty Nail row carries no damage type. Nothing spent.",
+            timestamp: expect.any(Number),
+        });
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('no damageType');
+        errSpy.mockRestore();
     });
 
     // Protected-target refusals (CLA-353): gated on the per-character
@@ -360,7 +391,7 @@ describe('CharReactions - Opportunity Attack click lane', () => {
         fireEvent.click(screen.getByText('Opportunity Attack:'));
 
         await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
-        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword'));
+        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword', 'Slashing'));
         expect(mockSetPopupHtml).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
     });
@@ -419,7 +450,7 @@ describe('CharReactions - Opportunity Attack click lane', () => {
         fireEvent.click(screen.getByText('Opportunity Attack:'));
 
         await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
-        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword'));
+        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword', 'Slashing'));
         expect(mockSetPopupHtml).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
     });
@@ -448,7 +479,7 @@ describe('CharReactions - Opportunity Attack click lane', () => {
         fireEvent.click(screen.getByText('Opportunity Attack:'));
 
         await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
-        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword'));
+        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword', 'Slashing'));
         expect(mockSetPopupHtml).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
     });

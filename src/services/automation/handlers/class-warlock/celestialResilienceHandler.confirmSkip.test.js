@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-10-15
 // Lane: confirm/skip seam of celestialResilienceHandler.js only.
 // grant.test.js owns grantCelestialResilience (patron gate, self temp HP, ally
-// collection, grant-side defaults); handle.test.js owns handle (null-map popup,
+// collection, grant-side row-face refusals — Class A #1125 retired the
+// fabricated defaults); handle.test.js owns handle (null-map popup,
 // modal routing, handle-side addEntry rejection). useCharActionsModalHandlers.buffs.test.js
 // owns the caller seam with these functions mocked out.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -110,11 +111,20 @@ describe('celestialResilienceHandler - confirmCelestialResilience / skipCelestia
             );
         });
 
+        // Class A #1125 (S53 — the confirm-leg twin of the grant-side ally
+        // guard): the retired `|| 'floor(warlock level / 2) + CHA modifier'`
+        // tail is DELETED — the sole disk producer (2024/classes.json Celestial
+        // Patron — Celestial Resilience) authors allyTempHpExpression, so a
+        // missing feature row / missing expression is corrupt-only (the
+        // feature-not-found face leaves `auto` undefined). The confirm refuses
+        // LOUDLY with zero setTempHp writes — the fabricated-default pin below
+        // is FLIPPED (never delete-to-pass).
         it.each([
             [null, 'null automation'],
             [undefined, 'missing automation'],
-        ])('uses default ally temp HP expression when automation is %s (%s)', async (automationValue) => {
+        ])('refuses the confirm when automation is %s (%s) — zero grants, loud console.error', async (automationValue) => {
             evaluateAutoExpression.mockReturnValue(4);
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const stats = makeCelestialStats({
                 specialActions: [
@@ -125,20 +135,23 @@ describe('celestialResilienceHandler - confirmCelestialResilience / skipCelestia
                 ],
             });
 
-            await confirmCelestialResilience(
+            const result = await confirmCelestialResilience(
                 makeAction(),
                 stats,
                 CAMPAIGN,
                 ['Ally1'],
             );
 
-            // confirm reads the expression from playerStats feature, with its own fallback
-            expect(evaluateAutoExpression).toHaveBeenCalledTimes(1);
-            expect(evaluateAutoExpression).toHaveBeenCalledWith(
-                'floor(warlock level / 2) + CHA modifier',
-                expect.any(Object),
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe('Celestial Resilience could not grant temporary hit points — its automation block carries no ally temp HP expression. Nothing was granted.');
+            expect(evaluateAutoExpression).not.toHaveBeenCalled();
+            expect(setTempHp).not.toHaveBeenCalled();
+            expect(errSpy).toHaveBeenCalledWith(
+                '[celestialResilienceHandler] Refusing the ally grant confirmation — automation block carries no allyTempHpExpression; corrupt row, zero writes (never fabricate):',
+                automationValue,
             );
-            expect(setTempHp).toHaveBeenCalledWith('Ally1', 4, CAMPAIGN);
+            errSpy.mockRestore();
         });
 
         it('grants before logging: survives addEntry rejection without throwing', async () => {

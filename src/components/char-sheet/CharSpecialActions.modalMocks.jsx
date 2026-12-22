@@ -27,7 +27,15 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
     // clickable via the grid lane (CharSpecialActions.uncovered.edge-cases
     // .test.jsx). Real INTERACTIVE_HANDLER_TYPES membership is pinned by
     // automationService.interactive.test.js.
-    'kit_stabilize'];
+    'kit_stabilize',
+    // B2 (fixpass#1133): mirrors the real service — the Special Actions
+    // "Elemental Attunement:" row (EA fu1 re-route: start-of-turn activation,
+    // NOT a bonus action) dispatches elementalAttunementHandler → opens the
+    // book-true activation modal via dispatchModalResult
+    // (CharSpecialActions.elementalAttunement.test.jsx). Real
+    // INTERACTIVE_HANDLER_TYPES membership is pinned by
+    // automationService.interactive.test.js.
+    'elemental_attunement'];
     if (auto.type === 'passive_rule') {
       const interactiveEffects = ['abjuration_savant', 'divination_savant', 'evocation_savant', 'illusion_savant', 'bonus_healing'];
       return interactiveEffects.includes(auto.effect);

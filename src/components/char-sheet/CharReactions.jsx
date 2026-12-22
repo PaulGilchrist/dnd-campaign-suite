@@ -33,6 +33,7 @@ import { getCombatContext, getTargetFromAttacker } from '../../services/rules/co
 import { useRuntimeValue, getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { executeHandler, confirmSearingVengeance, skipSearingVengeance } from '../../services/automation/index.js'
 import { createSaveListener } from '../../services/automation/common/savePrompt.js'
+import { logFeatureRefusal } from '../../services/automation/common/refusalLog.js'
 import { addEntry } from '../../services/ui/logService.js'
 import { addExpiration } from '../../services/rules/effects/expirations.js'
 import { twistDurationToExpiry } from '../../services/automation/handlers/class-ranger/beguilingTwistHandler.js'
@@ -662,14 +663,48 @@ function pickOpportunityAttackRoll(playerStats) {
     return meleeAttacks.length > 0 ? meleeAttacks[0] : playerStats.attacks[0];
 }
 
+// No-fallback law (charter Class A) — the #1045-family row validator (the
+// bonusActionAttackHandler.js house idiom): a valid attack row's string faces
+// (damage type) must be present and non-blank; a corrupt/absent face refuses,
+// never fabricates a default.
+function isNonEmptyString(value) {
+    return typeof value === 'string' && value.trim() !== '';
+}
+
+// Class A corrupt-face helpers for the reaction attack_roll lane (hoisted —
+// handleAutomationReaction's complexity budget). A typeless payload attack is
+// corrupt-only: every reaction handler's attack payload derives from sheet
+// attack rows (equipment.json census: every weapon declares damage_type;
+// unarmed rows stamp 'Bludgeoning'). The refuse helper is the landed
+// searingVengeanceHandler data-hole shape — loud console.error + refusal row +
+// popup, ZERO writes (no charge, no roll).
+function isTypelessAttackPayload(attack) {
+    return !isNonEmptyString(attack?.damageType);
+}
+
+function refuseCorruptReactionAttack({ campaignName, reaction, playerStats, attack, setPopupHtml }) {
+    console.error('[CharReactions] Refusing reaction attack roll — the payload attack carries no damageType (never fabricate):', attack?.name);
+    logFeatureRefusal(campaignName, {
+        featureName: reaction.name,
+        characterName: playerStats.name,
+        reason: 'damage_type_missing',
+        why: `the attack row of '${reaction.name}' carries no damage type`,
+    });
+    setPopupHtml({ type: 'automation_info', name: reaction.name, description: `${reaction.name} refused: the attack row carries no damage type. Nothing spent.` });
+}
+
 /** An opportunity attack is a FULL melee weapon attack (bug-sheet-oa-hit-deals-
  *  no-damage): the damage stage in useLoggedDiceRoll is gated on exactly the
  *  autoDamageFormula trio, so both sheet OA press lanes must forward the chosen
  *  attack row's damage fields — same derivation as the attack_roll automation
- *  lane (result.payload `attack.damage || null` / `attack.name` /
- *  `attack.damageType || 'Slashing'`) and the fields the normal attack-row lane
- *  transports. A row with no authored damage honestly keeps formula null (no
- *  damage stage — the pre-fix face for that degenerate row).
+ *  lane (result.payload `attack.damage || null` / `attack.name` / the row's
+ *  OWN `attack.damageType`, validate-first-guarded at the OA press seams —
+ *  the retired `|| 'Slashing'` fabrication tail is gone, Class A) and the
+ *  fields the normal attack-row lane transports. A row with no authored damage
+ *  honestly keeps formula null (no damage stage — the pre-fix face for that
+ *  degenerate row). A row with no authored damageType is corrupt (equipment.
+ *  json census: every weapon declares damage_type) — the OA press seams
+ *  refuse it loudly BEFORE any write.
  *  When the defender holds the 2024 Speedy feat (Agile Movement) the press
  *  rolls with FORCED Disadvantage (bug-speedy-oa-disadvantage-inert) — the
  *  honest RAW face, visible as `mode:'disadvantage'` on the roll ledger and
@@ -682,7 +717,7 @@ function buildOpportunityAttackRollOptions(attackRoll, speedyTargetName = null) 
         isOpportunityAttack: true,
         autoDamageFormula: attackRoll.damage || null,
         autoDamageName: attackRoll.name,
-        damageType: attackRoll.damageType || 'Slashing',
+        damageType: attackRoll.damageType,
     };
 }
 
@@ -853,6 +888,23 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         }
         const attackRoll = pickOpportunityAttackRoll(playerStats);
         if (attackRoll) {
+            // No-fallback law (charter Class A — the #1045/#1098 attack-lane
+            // family): the OA row's damageType is authored (equipment.json
+            // census: every weapon declares damage_type; unarmed rows stamp
+            // 'Bludgeoning'), so a typeless row is corrupt-only — refuse
+            // LOUDLY through the lane's native refusal shape BEFORE any write
+            // (no Speedy row, no charge, no roll). The retired `|| 'Slashing'`
+            // tail in buildOpportunityAttackRollOptions would have fabricated
+            // a type into the roll options (campaign lastAttack stamp + damage
+            // resolution). Zero fabricated writes.
+            if (!isNonEmptyString(attackRoll.damageType)) {
+                console.error('[CharReactions] Refusing opportunity attack — the attack row carries no damageType (never fabricate):', attackRoll.name);
+                showOpportunityAttackRefusal({
+                    html: `<b>Opportunity Attack</b><br/>${playerStats.name}'s ${attackRoll.name} row carries no damage type — the attack cannot roll.`,
+                    log: `${playerStats.name}'s opportunity attack was refused — the ${attackRoll.name} row carries no damage type. Nothing spent.`,
+                });
+                return;
+            }
             // Speedy OA target (Agile Movement): the OA still fires — RAW it
             // rolls with Disadvantage; ledger names the rule (audit honesty).
             const speedy = oaTargetHasSpeedyDisadvantage(targetName, characters);
@@ -912,6 +964,21 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
             oaResolvedRef.current = null;
             return;
         }
+        // No-fallback law (charter Class A — the #1045/#1098 attack-lane
+        // family, the marker-lane twin of the OA press guard): a typeless OA
+        // row is corrupt-only — refuse LOUDLY through this lane's native
+        // refusal shape (latch released for retry, marker UNCONSUMED — the
+        // lane's refused-presses-consume-nothing law) BEFORE the resolution
+        // row / marker clear / roll. Zero fabricated writes.
+        if (!isNonEmptyString(attackRoll.damageType)) {
+            console.error('[CharReactions] Refusing triggered opportunity attack — the attack row carries no damageType (never fabricate):', attackRoll.name);
+            oaResolvedRef.current = null;
+            showOpportunityAttackRefusal({
+                html: `<b>Opportunity Attack</b><br/>${playerStats.name}'s ${attackRoll.name} row carries no damage type — the attack cannot roll.`,
+                log: `${playerStats.name}'s opportunity attack against ${marker.mover} was refused — the ${attackRoll.name} row carries no damage type. The marker stays for retry.`,
+            });
+            return;
+        }
         // Speedy mover (Agile Movement): the marked-mover OA rolls with FORCED
         // Disadvantage — the marker already pinned the mover (bug-speedy-
         // oa-disadvantage-inert).
@@ -959,14 +1026,27 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         }
 
         if (result.type === 'attack_roll') {
+            const { attack, targetName } = result.payload;
+            // No-fallback law (charter Class A — the searingVengeanceHandler
+            // data-hole twin, "automation row carries no damageType"): refuse
+            // LOUDLY with the press-facing data-hole shape (console.error +
+            // refusal row + popup — the landed searingVengeance/spellCastHandler
+            // idiom, hoisted helpers above) BEFORE the charge — #24 "no charge
+            // unless the use committed": a corrupt payload commits nothing, so
+            // it charges nothing. The retired `|| 'Slashing'` tail would have
+            // fabricated a type into the roll options (campaign lastAttack
+            // stamp + damage resolution).
+            if (isTypelessAttackPayload(attack)) {
+                refuseCorruptReactionAttack({ campaignName, reaction, playerStats, attack, setPopupHtml });
+                return;
+            }
             // #24: picker-less — the roll IS the reaction firing; charge at
             // resolve (the Stand/OA idiom — same click as today's dispatch
             // charge), then roll.
             chargeReactionSlot();
-            const { attack, targetName } = result.payload;
             const autoDamageFormula = attack.damage || null;
             const autoDamageName = attack.name;
-            const damageType = attack.damageType || 'Slashing';
+            const damageType = attack.damageType;
             // W-COND-OA #30 (owner ruling 2026-12-20): the attacker-own-condition
             // face FOLDS on the OA roll lane too (foldConditionAttackMode — a
             // blinded attacker's OA rolls at disadvantage, RAW: conditions apply

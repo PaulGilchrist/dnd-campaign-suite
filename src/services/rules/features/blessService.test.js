@@ -84,9 +84,12 @@ describe('triggerBlessSpell — gate + envelope forwarder', () => {
 
             expect(executeHandler).toHaveBeenCalledTimes(1);
             // Exact envelope: no extra keys may leak in (e.g. a future {...metaCtx} spread).
+            // Class A #1131: the synthesized maxTargets field is retired — the
+            // envelope carries ONLY type + range (zero-consumer census on the
+            // service source).
             expect(executeHandler.mock.calls[0][0]).toEqual({
                 name: 'Bless',
-                automation: { type: 'bless', range: DISK_BLESS.range, maxTargets: 3 },
+                automation: { type: 'bless', range: DISK_BLESS.range },
                 spell: { ...spell, name },
                 spellSlotLevel: DISK_BLESS.level,
             });
@@ -123,14 +126,31 @@ describe('triggerBlessSpell — gate + envelope forwarder', () => {
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    it('uses spell.range and automation.maxTargets, defaulting to disk values 30 feet / 3', async () => {
+    it('forwards spell.range honestly; the synthesized maxTargets field is GONE (#1131 census: zero consumers)', async () => {
         executeHandler.mockResolvedValue(null);
 
+        // A hand-built row carrying an automation block (the disk rows author
+        // none): the envelope forwards ONLY type + range — the row's
+        // automation.maxTargets no longer rides (the field is retired dead:
+        // blessHandler computes its own RAW upcast ladder from the guarded
+        // slot level and never reads it, the target-selection popup is
+        // vestigial, and triggerSpells.js discards the service return).
         await triggerBlessSpell({ ...DISK_BLESS, range: '60 feet', automation: { maxTargets: 6 } }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
-        expect(executeHandler.mock.calls[0][0].automation).toEqual({ type: 'bless', range: '60 feet', maxTargets: 6 });
+        expect(executeHandler.mock.calls[0][0].automation).toEqual({ type: 'bless', range: '60 feet' });
+        expect(executeHandler.mock.calls[0][0].automation).not.toHaveProperty('maxTargets');
 
+        // Class A #1125 (S53 — the #1111 upstream-masker twin): the retired
+        // `spell.range || '30 feet'` tail is DELETED — it laundered a fabricated
+        // range onto the automation leg BEFORE blessHandler's #1115 chain guard
+        // could see the corrupt row. The service forwards the disk row's face
+        // honestly; a rangeless row dispatches with automation.range ABSENT and
+        // the handler chain refuses loudly (zero writes). Disk census: BOTH
+        // rulesets author top-level range '30 feet' on the Bless row (no
+        // automation block) — the healthy lane is byte-identical.
         await triggerBlessSpell({ name: 'Bless', level: 1 }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
-        expect(executeHandler.mock.calls[1][0].automation).toEqual({ type: 'bless', range: '30 feet', maxTargets: 3 });
+        expect(executeHandler.mock.calls[1][0].automation).toEqual({ type: 'bless' });
+        expect(executeHandler.mock.calls[1][0].automation.range).toBeUndefined();
+        expect(executeHandler.mock.calls[1][0].automation).not.toHaveProperty('maxTargets');
     });
 
     it('returns the handler result unchanged; on throw returns null with the exact console.error', async () => {

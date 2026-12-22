@@ -232,9 +232,17 @@ function expandPushOrProneOptions(auto, options) {
 }
 
 async function markAndApplySingleRiderOption({ action, auto, options, playerStats, campaignName, targetName, _mapName, characters }) {
-    if (auto.oncePerTurn) {
-        const usedKey = oncePerTurnUsedKey(action);
-        await markOncePerTurn(action.name, usedKey, playerStats, campaignName);
+    // #21 law (refusals do not charge) + Class D honesty (#925 canon, #1017):
+    // the commit-face use row and the oncePerTurn latch burn ride a REAL
+    // commitment only — a null-target commit (applyRiderEffect's "No target
+    // selected" refusal face) stamps no "used" row and leaves the latch
+    // intact, so the rider stays re-offerable.
+    if (targetName) {
+        logRiderUse(campaignName, playerStats, action, targetName);
+        if (auto.oncePerTurn) {
+            const usedKey = oncePerTurnUsedKey(action);
+            await markOncePerTurn(action.name, usedKey, playerStats, campaignName);
+        }
     }
     const chosen = options[0];
     return applyRiderEffect({ action, playerStats, campaignName, targetName, option: chosen, characters });
@@ -284,7 +292,11 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
     // Class-D log honesty (#925 canon, #1017): the use row is stamped only once
     // the handler commits — on the single-option face below (latch burn +
     // effect apply). The skip (refusal), modal (routing-only), and ready faces
-    // commit nothing and write no row.
+    // commit nothing and write no row. The null-target face joins the refusal
+    // class there (#21: refusals do not charge): no target ⇒ no "used" row and
+    // the oncePerTurn latch stays intact — both charges are gated on the
+    // commitment inside markAndApplySingleRiderOption (applyRiderOption gates
+    // its own charges the same way).
 
     const skip = await gateHandleOncePerTurn(action, auto, playerStats, campaignName);
     if (skip) return skip;
@@ -304,7 +316,6 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
 
     // Single option — apply immediately
     if (options.length === 1) {
-        logRiderUse(campaignName, playerStats, action, targetName);
         return markAndApplySingleRiderOption({ action, auto, options, playerStats, campaignName, targetName, _mapName, characters });
     }
 
@@ -421,8 +432,18 @@ export async function applyRiderOption(action, playerStats, campaignName, target
         return riderNotice(action.name, auto, `<b>${invalid.chosen.name}</b> cannot be used: ${invalid.validation.reason}`);
     }
 
-    // Mark oncePerTurn as used
-    await markRiderOncePerTurnUsed(action, auto, playerStats, campaignName);
+    // #21 law (refusals do not charge) — this file's own FT-106 refusal
+    // contract verbatim ("zero spend, latch left unmarked so the rider can be
+    // re-offered"): the latch burn and the Sneak-dice cost spend ride a REAL
+    // commitment only. A null-target commit applies nothing — every
+    // applyRiderEffect leg below returns its "No target selected" refusal —
+    // so neither charge runs, no spend row is stamped, and the rider stays
+    // re-offerable for a valid target.
+    const committed = !!targetName;
+    if (committed) {
+        // Mark oncePerTurn as used
+        await markRiderOncePerTurnUsed(action, auto, playerStats, campaignName);
+    }
 
     // Calculate total cost for Cunning Strike (Sneak Attack dice to forgo)
     const totalCostD6 = chosenOptions.reduce((sum, opt) => {
@@ -431,7 +452,7 @@ export async function applyRiderOption(action, playerStats, campaignName, target
     }, 0);
 
     // Deduct Sneak Attack dice if Cunning Strike cost is specified
-    if (totalCostD6 > 0) {
+    if (committed && totalCostD6 > 0) {
         await applyCunningStrikeCost({
     playerStats,
     campaignName,
@@ -476,8 +497,19 @@ export async function applyRiderOption(action, playerStats, campaignName, target
 
 function buildRiderApplySummary({ action, auto, targetName, chosenOptions, totalCostD6 }) {
     const effectDescriptions = chosenOptions.map(opt => describeRiderOption(opt, targetName));
+    // Class D honesty (fixpass#1100 item 1 — #1096's null-target refusal family):
+    // with no target every applyRiderEffect leg refused ("No target selected —
+    // effect noted for manual application"), #1096 gates the Sneak-dice spend on
+    // the commitment, and the oncePerTurn latch survives — nothing applied,
+    // nothing spent. The composed summary must make the SAME honest claim as the
+    // per-leg refusal notice (same face class → same claim): no "Applied to …"
+    // and no Forgoing-Nd6 spend note that didn't occur. The committed face below
+    // is byte-unchanged — there the spend DID occur, so its note is honest.
+    if (!targetName) {
+        return riderNotice(action.name, auto, `No target selected — effects noted for manual application:<br/>• ${effectDescriptions.join('<br/>• ')}`);
+    }
     const costNote = totalCostD6 > 0 ? `<br/><em>(Forgoing ${totalCostD6}d6 Sneak Attack damage dice)</em>` : '';
-    return riderNotice(action.name, auto, `Applied to ${targetName || 'target'}:<br/>• ${effectDescriptions.join('<br/>• ')}${costNote}`);
+    return riderNotice(action.name, auto, `Applied to ${targetName}:<br/>• ${effectDescriptions.join('<br/>• ')}${costNote}`);
 }
 
 function hasVersatileTrickster(playerStats) {
@@ -908,7 +940,11 @@ async function applyRiderEffect({ action, playerStats, campaignName, targetName,
         return riderNotice(action.name, auto, `Sudden Strike enabled. Make a bonus action attack against a different creature within 5 ft of ${targetName}.`);
     }
 
-    // Handle mass_fear: resolve saves directly
+    // Handle mass_fear: resolve saves directly. The #34(i) per-target
+    // frightened gate lives INSIDE massFearHandler (S8/#1100) — this delegation
+    // forwards the roster (`characters`: #1068's dispatcher-face 5th param +
+    // #1064's modal-face 6th arg, landed here via applyRiderEffect) so the gate
+    // can consult it per target.
     if (option.effect === 'mass_fear') {
         stripPsychicVeil(playerStats, campaignName);
         return resolveMassFear({
@@ -917,6 +953,7 @@ async function applyRiderEffect({ action, playerStats, campaignName, targetName,
     primaryTargetName: targetName,
     option,
     playerStats,
+    characters,
 });
     }
 
@@ -939,8 +976,9 @@ async function applyRiderEffect({ action, playerStats, campaignName, targetName,
     // the MODAL face rides #1064's AttackRiderModal prop (handleApply →
     // applyRiderOption). The mass_fear delegation above stays ahead of the gate —
     // its per-target frightened saves resolve inside massFearHandler (a separate
-    // lane); the non-condition options impose no condition, so a condition
-    // immunity never suppresses them.
+    // lane — which now carries its OWN #34(i) per-target frightened gate,
+    // S8/#1100; the delegation forwards `characters` to it); the non-condition
+    // options impose no condition, so a condition immunity never suppresses them.
     if (await isRiderConditionImmune(option, targetName, characters)) {
         return buildRiderConditionImmunityResult({ action, auto, playerStats, campaignName, targetName, option, saveOutcome });
     }

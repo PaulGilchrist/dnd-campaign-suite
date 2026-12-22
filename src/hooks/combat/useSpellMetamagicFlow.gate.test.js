@@ -378,17 +378,23 @@ describe('useSpellMetamagicFlow — Animal Shapes gate', () => {
 // ── Damage-type payloads ───────────────────────────────────────────────────────
 
 describe('useSpellMetamagicFlow — damage-type payloads', () => {
-  const PFE_DEFAULT = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
-  const damageTypeCases = [
-    { label: 'Protection from Energy prefers the spell automation damageTypes', spell: { name: 'Protection from Energy', level: 3, automation: { damageTypes: ['Psychic'] } }, pendingKey: 'pendingProtectionFromEnergy', expected: ['Psychic'] },
-    { label: 'Protection from Energy falls back to the 5-type default list', spell: { name: 'Protection from Energy', level: 3, automation: null }, pendingKey: 'pendingProtectionFromEnergy', expected: PFE_DEFAULT },
-  ];
+  it('arms damageTypes from the spell automation', () => {
+    const pending = gate({ name: 'Protection from Energy', level: 3, automation: { damageTypes: ['Psychic'] } }, 'pendingProtectionFromEnergy');
+    expect(pending?.damageTypes).toEqual(['Psychic']);
+  });
 
-  it('arms damageTypes: spell automation wins, else the gate default list', () => {
-    for (const { label, spell, pendingKey, expected } of damageTypeCases) {
-      const pending = gate(spell, pendingKey);
-      expect(pending?.damageTypes, label).toEqual(expected);
-    }
+  // Class A #1131 (S46 — the #1125 gate-lane twin): the retired 5-type default
+  // list FABRICATED the chooser menu onto a corrupt row. A row without a
+  // usable automation.damageTypes now REFUSES unpaid — no pending, one W13=A
+  // refusal row (the gate lane is PRE-SPEND: SP-093 spends the slot at
+  // type-select confirm, which never opens).
+  it('Class A #1131: a corrupt row (no automation damageTypes) REFUSES unpaid — no pending, damage_types_missing refusal row', () => {
+    const api = gate({ name: 'Protection from Energy', level: 3, automation: null });
+    expect(api.pendingProtectionFromEnergy).toBeFalsy();
+    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
+      automationType: 'protection_from_energy_refused',
+      reason: 'damage_types_missing',
+    }));
   });
 });
 

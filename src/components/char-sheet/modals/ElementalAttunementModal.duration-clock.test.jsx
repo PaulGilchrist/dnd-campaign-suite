@@ -117,7 +117,7 @@ const CAMPAIGN = 'test-campaign';
 // Disk-true action row: featureCategorizationUtils buildItemSummary carries
 // {name, description, automation} with the JSON automation object VERBATIM,
 // so the modal sees automation.duration === '10_minutes' exactly as authored.
-const DISK_AUTOMATION = Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action', saveDc: 'ability', saveAbility: 'WIS' });
+const DISK_AUTOMATION = Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', saveDc: 'ability', saveAbility: 'WIS' });
 const baseAction = Object.freeze({ name: 'Elemental Attunement', automation: DISK_AUTOMATION });
 const basePlayerStats = Object.freeze({
     name: PLAYER,

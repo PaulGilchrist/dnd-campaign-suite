@@ -41,9 +41,30 @@ function showResultPopup(payload, showPopup) {
     showPopup(buildResultPopupHtml(payload));
 }
 
+// No-fallback law (charter Class A) — the #1045-family row validator (the
+// bonusActionAttackHandler.js house idiom, hoisted for the complexity budget):
+// a valid attack row's damageType must be a present, non-blank string; a
+// corrupt/absent face refuses, never fabricates a default.
+function hasAuthoredDamageType(attack) {
+    return typeof attack?.damageType === 'string' && attack.damageType.trim() !== '';
+}
+
 function dispatchAttackRollResult(result, rollAttack, conditionAttackMode, extraOptions) {
     if (result?.type !== 'attack_roll' || !rollAttack) return;
     const { attack, targetName } = result.payload;
+    // No-fallback law (charter Class A — the #1045/#1098 attack-lane family,
+    // the dispatch-seam twin of bonusActionAttackHandler's weapon-row guard):
+    // every maneuver payload attack derives from a sheet attack row (the
+    // equipment.json census 2026-12-22: every weapon declares damage_type;
+    // unarmed rows stamp 'Bludgeoning' in both rulesets), so a typeless
+    // payload attack is corrupt-only. The retired `|| 'Slashing'` tail
+    // fabricated a type into the roll options (campaign lastAttack stamp +
+    // damage resolution + log/popup). Refuse LOUDLY before the roll — zero
+    // fabricated writes.
+    if (!hasAuthoredDamageType(attack)) {
+        console.error('[useCombatSuperiorityModal] Refusing attack-roll dispatch — the maneuver payload attack carries no damageType (never fabricate):', attack);
+        return;
+    }
     const superiorityDieValue = result.context?.superiorityDieValue || 0;
     const totalHitBonus = attack.hitBonus + superiorityDieValue;
     const baseFormula = result.context?.baseDamageFormula || attack.damageFormula;
@@ -60,7 +81,7 @@ function dispatchAttackRollResult(result, rollAttack, conditionAttackMode, extra
         isOpportunityAttack: true,
         autoDamageFormula: combinedFormula,
         autoDamageName: `${attack.name} (Riposte)`,
-        damageType: attack.damageType || 'Slashing',
+        damageType: attack.damageType,
         autoDamageRollResult: null,
         superiorityDieValue,
         ...extraOptions,
@@ -70,6 +91,21 @@ function dispatchAttackRollResult(result, rollAttack, conditionAttackMode, extra
 async function rollPrecisionAttackDamage(playerStats, campaignName, rollDamage) {
     const la = await getRuntimeValue('campaign', 'lastAttack', campaignName);
     if (!la?.damageFormula) return;
+    // No-fallback law (charter Class A — the #1045/#1098 attack-lane family,
+    // the saveProcessing applySaveOutcome damage-branch twin): a lastAttack
+    // record carrying a damage formula but no damageType is corrupt — every
+    // production writer stamps the pair together (census 2026-12-22: the
+    // attack pipeline stamps damageType + autoDamageFormula from the same
+    // context; the spell-save/NPC-save/aoe writers stamp `damageType ||
+    // null` beside `damageFormula || null`, and every disk row that authors
+    // damage authors its type). The retired `|| 'Slashing'` tail fabricated a
+    // type into the damage-roll context (resistance resolution + log/popup).
+    // Decline the auto roll LOUDLY — the lane's own die-economy bail shape
+    // above (the missing-formula bail). Zero fabricated writes.
+    if (!hasAuthoredDamageType(la)) {
+        console.error('[useCombatSuperiorityModal] Refusing Precision Attack auto damage — lastAttack carries a damageFormula with no damageType (never fabricate):', la.attackName || la.damageName);
+        return;
+    }
     const damageResult = rollExpression(la.damageFormula);
     if (!damageResult) return;
     rollDamage({
@@ -79,7 +115,7 @@ async function rollPrecisionAttackDamage(playerStats, campaignName, rollDamage) 
         rolls: damageResult.rolls,
         modifier: damageResult.modifier,
         context: {
-            damageType: la.damageType || 'Slashing',
+            damageType: la.damageType,
             targetName: la.targetName,
             attackerName: playerStats.name,
         },

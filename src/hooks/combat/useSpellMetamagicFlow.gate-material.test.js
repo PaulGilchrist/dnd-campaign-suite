@@ -112,7 +112,11 @@ describe('useSpellMetamagicFlow — material component gating (hook wiring)', ()
     },
     {
       label: 'exact-name reagent carried (Greater Restoration + Diamond Dust)',
-      spell: { name: 'Greater Restoration', level: 5 },
+      // Class A #1110 fixture migration: the disk Greater Restoration row
+      // authors range 'Touch' — a gated row without one is corrupt and the
+      // gate-lane range guard refuses it unpaid, so the fixture carries the
+      // disk shape (the material-gate pass face this test owns is unchanged).
+      spell: { name: 'Greater Restoration', level: 5, range: 'Touch' },
       backpack: ['Diamond Dust (100 gp)'],
     },
   ])('gate passes — $label', ({ spell, backpack }) => {

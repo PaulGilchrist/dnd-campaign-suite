@@ -9,7 +9,7 @@
 // crossbow turn-start rows → automationCollector.turnStartEffects.test.js,
 // great_weapon_fighting feat-shape → automationInfoBuilder/damage.test.js.
 // Fixtures are synthetic shapes pinning dispatch machinery, not disk content from public/data.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { collectAutomationFromFeatures, collectTurnStartEffects } from './automationCollector.js'
 import { makePlayerStats, makeFeature } from './automationService.test-utils.js'
 
@@ -50,8 +50,13 @@ describe('collectAutomationFromFeatures – special pre-router row shapes', () =
             expected: { type: 'spell_breaker', name: 'Test Feature', spellLevel: 3, alwaysPreparedSpells: ['dispel_magic'], bonusActionSpells: ['counterspell'], dispelAbilityCheckBonus: 'proficiency_bonus', slotRetentionSpells: ['counterspell', 'dispel_magic'] },
         },
         {
-            name: 'projected_ward defaults',
-            automation: { type: 'projected_ward' },
+            // S47 face [c] healthy control: the DISK-SHAPE row (both rulesets
+            // author range 30 numeric + wardTrigger 'ally_damage_taken' +
+            // casting_time '1 reaction') rides verbatim — the retired `|| 30`
+            // fabrication is gone, so a declared value is no longer
+            // indistinguishable from a fabricated default.
+            name: 'projected_ward disk-shape row rides verbatim',
+            automation: { type: 'projected_ward', wardTrigger: 'ally_damage_taken', range: 30, reaction: true, casting_time: '1 reaction' },
             bucket: 'reactions',
             expected: {
                 type: 'projected_ward',
@@ -92,6 +97,69 @@ describe('collectAutomationFromFeatures – special pre-router row shapes', () =
     ])('$name', ({ automation, bucket, expected }) => {
         const result = collectAutomationFromFeatures([makeFeature(automation)], ps)
         expect(result[bucket]).toEqual([expected])
+    })
+
+    // No-fallback law (charter Class A — fixpass#1111-residual S47 face [c],
+    // the #1108 damage_aura collector-guard sibling idiom): the retired
+    // `|| 30` fabrication-blessing pin ("projected_ward defaults") is FLIPPED —
+    // a row with no usable range refuses LOUDLY with the row DROPPED (zero
+    // fabricated writes; the reaction simply does not appear), console-only per
+    // refusalLog.js:7-8. The disk rows author a positive finite numeric range,
+    // so every face below is corrupt-only (the searing resolveRowUsesCap
+    // ROW-face discipline: strict typeof + finiteness + positive).
+    it.each([
+        ['range absent', { type: 'projected_ward' }, undefined],
+        ['range zero', { type: 'projected_ward', range: 0 }, 0],
+        ['range negative', { type: 'projected_ward', range: -5 }, -5],
+        ['range a string', { type: 'projected_ward', range: '30_ft' }, '30_ft'],
+        ['range NaN', { type: 'projected_ward', range: NaN }, NaN],
+    ])('projected_ward corrupt face (%s): loud refusal + the row drops, zero fabricated writes', (_label, automation, observedRange) => {
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+        const result = collectAutomationFromFeatures([makeFeature(automation)], ps)
+
+        expect(result.reactions).toEqual([])
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+            '[automationCollector] Refusing projected_ward collection — row carries no usable range (never fabricate):',
+            'Test Feature',
+            observedRange,
+        )
+
+        consoleErrorSpy.mockRestore()
+    })
+
+    // No-fallback law (charter Class A — fixpass#1118 S49 face [c], completing
+    // the #1116 face-[c] entry): the retired `wardTrigger || 'ally_damage_taken'`
+    // + `casting_time || '1 reaction'` tails are FLIPPED — each corrupt face
+    // (with a VALID range, so the range guard stays the first-fire and the
+    // existing corrupt battery's single-error pin is untouched) refuses LOUDLY
+    // with the row DROPPED, console-only per refusalLog.js:7-8. Census: BOTH
+    // disk rows author wardTrigger 'ally_damage_taken' + casting_time '1
+    // reaction', so every face below is corrupt-only. The healthy byte-identity
+    // controls are the disk-shape + custom-values rows above (all faces
+    // declared — declared values ride verbatim).
+    it.each([
+        ['wardTrigger absent', { type: 'projected_ward', range: 30 }, undefined, 'wardTrigger'],
+        ['wardTrigger empty', { type: 'projected_ward', range: 30, wardTrigger: '' }, '', 'wardTrigger'],
+        ['wardTrigger a number', { type: 'projected_ward', range: 30, wardTrigger: 42 }, 42, 'wardTrigger'],
+        ['casting_time absent', { type: 'projected_ward', range: 30, wardTrigger: 'ally_damage_taken' }, undefined, 'casting_time'],
+        ['casting_time empty', { type: 'projected_ward', range: 30, wardTrigger: 'ally_damage_taken', casting_time: '' }, '', 'casting_time'],
+        ['casting_time a number', { type: 'projected_ward', range: 30, wardTrigger: 'ally_damage_taken', casting_time: 42 }, 42, 'casting_time'],
+    ])('projected_ward corrupt face (%s): loud refusal + the row drops, zero fabricated writes', (_label, automation, observedValue, field) => {
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+        const result = collectAutomationFromFeatures([makeFeature(automation)], ps)
+
+        expect(result.reactions).toEqual([])
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+            `[automationCollector] Refusing projected_ward collection — row carries no usable ${field} (never fabricate):`,
+            'Test Feature',
+            observedValue,
+        )
+
+        consoleErrorSpy.mockRestore()
     })
 })
 

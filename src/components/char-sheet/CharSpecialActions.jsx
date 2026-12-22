@@ -30,6 +30,12 @@ import CharSpecialActionsModals from './CharSpecialActionsModals.jsx';
 // for this lane's Riposte face — the seam routes the pause's wired payload into the
 // local damageSeamModalState bag; the whole-config spread fulfills the modal.
 import TacticalMasterModal from './modals/TacticalMasterModal.jsx';
+// B2 (fixpass#1133 — EA fu1 row-economy re-route): the Elemental Attunement
+// activation modal is hosted by THIS lane — the row is a start-of-turn
+// activation (PHB 2024 pp.106-107), not a bonus action, so its hosting left
+// the bonus-action economy (CharActionModals.SecondaryModals) for the
+// specialActions lane (the Superior Defense precedent).
+import ElementalAttunementModal from './modals/ElementalAttunementModal.jsx';
 import { handle as runShapechangeHandler } from '../../services/automation/handlers/spells/shapechangeHandler.js';
 import './CharSpecialActions.css';
 
@@ -55,6 +61,10 @@ const MODAL_DISPATCH = {
     moonlightStepFallback: (payload, d) => d.setMoonlightStepFallback(payload),
     elementalAffinity: (payload, d) => d.setElementalAffinityModal(payload),
     wildMagicSurge: (payload, d) => d.setWildMagicSurgeModal(payload),
+    // B2 (fixpass#1133 — EA fu1 row-economy re-route): the EA row lives HERE
+    // (start-of-turn activation, not a bonus action — Superior Defense
+    // precedent); the handler's modal result hosts in this lane's local bag.
+    elementalAttunement: (payload, d) => d.setElementalAttunementModal(payload),
     strideOfTheElements: (payload, d) => d.setStrideModal(payload),
     elementalEpitome: (payload, d) => d.setEpitomeModal(payload),
     destructiveStride: (payload, d) => d.setDestructiveStrideModal(payload),
@@ -847,6 +857,19 @@ function useSpecialActionsDamageSeam({ playerStats, campaignName, characters, se
     return { rollAttack, rollDamage, damageSeamModalState };
 }
 
+// B2 (fixpass#1133 — EA fu1 row-economy re-route): the Warrior of the Elements
+// modal family's state bag. Hoisted OUT of the CharSpecialActions body for the
+// max-statements ceiling (the #38 fleet hoist-out discipline — the same reason
+// useSpecialActionsDamageSeam is module-level). The EA entry is the new member:
+// the start-of-turn activation modal hosted by this lane (the row left the
+// bonus-action economy — MODAL_DISPATCH's elementalAttunement entry).
+function useWarriorOfTheElementsModals() {
+    const [strideModal, setStrideModal] = useState(null);
+    const [epitomeModal, setEpitomeModal] = useState(null);
+    const [elementalAttunementModal, setElementalAttunementModal] = useState(null);
+    return { strideModal, setStrideModal, epitomeModal, setEpitomeModal, elementalAttunementModal, setElementalAttunementModal };
+}
+
 function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, mapName, conditionAttackMode }) {
     const [teleportModal, setTeleportModal] = useState(null);
     const [moonlightStepFallback, setMoonlightStepFallback] = useState(null);
@@ -862,8 +885,11 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
     const [aspectOfTheWildsModal, setAspectOfTheWildsModal] = useState(null);
     const [elementalAffinityModal, setElementalAffinityModal] = useState(null);
     const [wildMagicSurgeModal, setWildMagicSurgeModal] = useState(null);
-    const [strideModal, setStrideModal] = useState(null);
-    const [epitomeModal, setEpitomeModal] = useState(null);
+    const {
+        strideModal, setStrideModal,
+        epitomeModal, setEpitomeModal,
+        elementalAttunementModal, setElementalAttunementModal,
+    } = useWarriorOfTheElementsModals();
     const [destructiveStrideModal, setDestructiveStrideModal] = useState(null);
     const [destructiveStrideTargetModal, setDestructiveStrideTargetModal] = useState(null);
     const [quiveringPalmModal, setQuiveringPalmModal] = useState(null);
@@ -985,7 +1011,7 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
                 setCombatSuperiorityModal, setWeaponKindMasteryModal, setWeaponMasteryChoiceModal,
                 setResourcePoolModal, setNaturalRecoveryModal, setCircleOfTheLandSpellsModal,
                 setMoonlightStepFallback, setElementalAffinityModal, setWildMagicSurgeModal,
-                setStrideModal, setEpitomeModal, setDestructiveStrideModal, setDestructiveStrideTargetModal,
+                setStrideModal, setEpitomeModal, setElementalAttunementModal, setDestructiveStrideModal, setDestructiveStrideTargetModal,
                 setQuiveringPalmModal, setStepsOfTheFeyTauntModal, setMistyWandererModal,
                 setTwinklingConstellationModal, setHurlThroughHellModal, setClairvoyantCombatantModal,
                 setPortentModal, setCelestialResilienceModal, setFiendishResilienceModal,
@@ -995,7 +1021,7 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
         } else if (result.type === 'popup') {
             setPopupHtml(buildAutomationPopupHtml(result.payload, action));
         }
-    }, [playerStats, campaignName, cannotAct, mapName, characters, setCombatSuperiorityModal, setPopupHtml, handleReplenishingMealClick, handleBolsteringTreatsClick, handleBrewPoisonClick, handleShapeShiftClick, setFeyReinforcementsModal, setGnomishLineageModal]);
+    }, [playerStats, campaignName, cannotAct, mapName, characters, setCombatSuperiorityModal, setPopupHtml, handleReplenishingMealClick, handleBolsteringTreatsClick, handleBrewPoisonClick, handleShapeShiftClick, setFeyReinforcementsModal, setGnomishLineageModal, setStrideModal, setEpitomeModal, setElementalAttunementModal]);
     const {
         handleStrideConfirm,
         handleMoonlightStepFallbackConfirm,
@@ -1106,6 +1132,19 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
                     // resumeAttackPipeline). Whole-config spread = the owner ruling
                     // 2026-12-19 (:1121) fulfillment idiom.
                     <TacticalMasterModal {...damageSeamModalState.tacticalMasterPending} />
+                )}
+                {elementalAttunementModal && (
+                    // B2 (fixpass#1133 — EA fu1 row-economy re-route): the
+                    // book-true activation modal hosted by the specialActions
+                    // lane (the row left the bonus-action economy —
+                    // start-of-turn activation, PHB 2024 pp.106-107). The
+                    // commit lane is the modal's own (1 FP spend + attunement
+                    // flag + the {rounds:100,'combat'} clock); Activate/Cancel
+                    // both ride onClose.
+                    <ElementalAttunementModal
+                        {...elementalAttunementModal}
+                        onClose={() => setElementalAttunementModal(null)}
+                    />
                 )}
                 {uniqueActions.map((specialAction, index) => {
                 const isInteractive = isInteractiveAutomation(specialAction);

@@ -36,7 +36,7 @@
 //   protection custom + requiresShield, shield vacuous casting_time,
 //   interception full-custom + damageBonus-prof → cut, citing owners above
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { reactionHandlers } from './reaction.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 
@@ -138,8 +138,21 @@ const BARE = {
         saveType: 'WIS',
         saveDc: null,
         saveAbility: 'CHA',
-        damageType: 'Psychic',
-        uses: 1,
+        // Class A #1108 (the #1098 automation-row family, the #1106
+        // searing_vengeance builder-face sibling in reaction.js): the retired
+        // `|| 'Psychic'` fabrication is gone — the bare feature declares no
+        // damageType, so the envelope carries the honest null absence. The
+        // disk rows' declared 'Psychic' (classes.json + 2024/classes.json)
+        // passes through verbatim (pinned in the full-custom table below);
+        // the loud face is pinned by the dedicated test below.
+        damageType: null,
+        // Class A #1111-residual S47 face [d] (the #1111 face-[b] searing
+        // masker idiom): the retired `|| 1` fabrication is gone — the bare
+        // feature declares no uses, so the envelope carries the honest null
+        // absence. BOTH disk rows' declared uses 1 pass through verbatim
+        // (full-custom table below); the loud face is pinned by the dedicated
+        // test below.
+        uses: null,
         recharge: 'long_rest',
         pactMagicRecharge: false,
         casting_time: '1 reaction',
@@ -150,14 +163,29 @@ const BARE = {
         name: NAME,
         healExpression: '',
         damageExpression: '',
-        damageType: 'Radiant',
-        range: '30_ft',
+        // Class A #1098 (the #1098 automation-row Radiant family, the B3-7
+        // starry.js builder-face twin): the retired `|| 'Radiant'` fabrication
+        // is gone — the bare feature declares no damageType, so the envelope
+        // carries the honest null absence (this file's saveDc null idiom).
+        // The disk row's declared 'Radiant' passes through verbatim (pinned
+        // in the full-custom table below); the loud face is pinned by the
+        // dedicated test below.
+        damageType: null,
+        // Class A #1111 face [b] (the upstream builder MASKER): the retired
+        // `|| '30_ft'` / `|| '60_ft'` / `?? 1` tails and the usesMax mirror
+        // are gone — the bare feature declares none of the four, so the
+        // envelope carries the honest null absences; #1107's handler guards
+        // (resolveAutomationRangeFeet / resolveRowUsesCap) are the loud
+        // honest faces at press. The disk row's declared values pass through
+        // verbatim (full-custom table below); the loud faces are pinned by
+        // the dedicated test below.
+        range: null,
         condition: 'blinded',
         conditionDuration: 'until_end_of_current_turn',
         trigger: 'death_save_by_ally_or_self',
-        allyRange: '60_ft',
-        uses: 1,
-        usesMax: 1,
+        allyRange: null,
+        uses: null,
+        usesMax: null,
         recharge: 'long_rest',
         casting_time: '1 reaction',
         hasAutomation: true
@@ -166,7 +194,13 @@ const BARE = {
         type: 'illusory_self',
         name: NAME,
         trigger: 'attack_hit',
-        uses: 1,
+        // Class A #1111-residual S47 face [d] (the #1111 face-[b] searing
+        // masker idiom): the retired `|| 1` fabrication is gone — the bare
+        // feature declares no uses, so the envelope carries the honest null
+        // absence. The sole disk row's (2024/classes.json Illusory Self)
+        // declared uses 1 passes through verbatim (full-custom table below);
+        // the loud face is pinned by the dedicated test below.
+        uses: null,
         recharge: 'short_or_long_rest',
         spellSlotRestore: null,
         casting_time: '1 reaction',
@@ -214,8 +248,22 @@ const BARE = {
         type: 'dread_ambush_damage',
         name: NAME,
         trigger: '',
-        damageExpression: '2d6',
-        damageType: 'Psychic',
+        // Class A #1111-residual S47 face [a] family completion (the Class C
+        // identical-instance extension): the retired `resolveScaledExpr(...,
+        // '2d6')` masker fabrication is gone — the bare feature declares no
+        // damageExpression, so the envelope carries the honest null absence.
+        // The sole disk row's (2024/classes.json Dread Ambush) declared '2d6'
+        // passes through verbatim (scaling table below); the loud face is
+        // pinned by the dedicated test below.
+        damageExpression: null,
+        // Class A #1111 face [a] (the #1098 automation-row family, this
+        // file's own beguiling_defenses landed sibling): the retired
+        // `|| 'Psychic'` default-blessing pin is flipped — the bare feature
+        // declares no damageType, so the envelope carries the honest null
+        // absence. The disk row's declared 'Psychic' passes through verbatim
+        // (full-custom table below); the loud face is pinned by the dedicated
+        // test below.
+        damageType: null,
         oncePerTurn: false,
         uses_expression: '',
         usesMax: 1,
@@ -239,6 +287,19 @@ const BARE = {
 }
 
 describe('reactionHandlers', () => {
+    // Class A #1098: the searing_vengeance builder console.errors when the
+    // feature declares no damageType (the retired `|| 'Radiant'` default's
+    // loud face). Several arms here build typeless searing_vengeance rows —
+    // a per-test spy keeps the runs clean (the starry.test.js B3-7
+    // precedent); the dedicated test below asserts the calls themselves.
+    let consoleErrorSpy
+    beforeEach(() => {
+        consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+    afterEach(() => {
+        consoleErrorSpy.mockRestore()
+    })
+
     it('emits the exact default envelope for every self-owned handler (census)', () => {
         // Census (#952): a new reaction handler added to neither table fails here.
         expect(Object.keys(reactionHandlers).sort()).toEqual(
@@ -248,6 +309,283 @@ describe('reactionHandlers', () => {
         for (const [type, expected] of Object.entries(BARE)) {
             expect(reactionHandlers[type](makeFeature({ type }), BASE_STATS), type).toEqual(expected)
         }
+    })
+
+    // Class A #1098 (the #1098 automation-row Radiant family, the B3-7
+    // starry.js builder-face twin): the retired `|| 'Radiant'` default is
+    // GONE — missing/falsy is loud + honest, declared passes verbatim.
+    // #1111 face [b]: the fixtures declare the disk row's OTHER faces
+    // (range/allyRange/uses/usesMax) so the console.error counts isolate the
+    // damageType face — the four new builder guards each own their loud face
+    // in the dedicated test below.
+    it('searing_vengeance damageType: missing/falsy is loud + honest null, declared passes verbatim, never fabricated', () => {
+        const build = (auto) => reactionHandlers.searing_vengeance(makeFeature(auto, 'Searing Vengeance'), BASE_STATS)
+        const diskFaces = { range: '30_ft', allyRange: '60_ft', uses: 1, usesMax: 1 }
+
+        // Declared: verbatim pass-through, NO loud face (the production path —
+        // the sole disk row, 2024/classes.json Searing Vengeance, declares
+        // 'Radiant').
+        const declared = build({ type: 'searing_vengeance', damageType: 'Radiant', ...diskFaces })
+        expect(declared.damageType).toBe('Radiant')
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // Missing: loud console.error + the honest null absence.
+        const missing = build({ type: 'searing_vengeance', ...diskFaces })
+        expect(missing.damageType).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+
+        // Falsy '': loud + the honest null (the old || site collapsed it to
+        // the fabricated 'Radiant').
+        const empty = build({ type: 'searing_vengeance', damageType: '', ...diskFaces })
+        expect(empty.damageType).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(2)
+
+        // The fabricated default is gone from every corrupt shape.
+        for (const env of [missing, empty]) {
+            expect(env.damageType).not.toBe('Radiant')
+        }
+    })
+
+    // Class A #1111 face [b] (the upstream builder MASKER): the retired
+    // `|| '30_ft'` / `|| '60_ft'` / `?? 1` tails and the usesMax MIRROR are
+    // GONE — they fabricated game values AND masked corrupt rows BEFORE
+    // #1107's landed handler guards (resolveAutomationRangeFeet /
+    // resolveRowUsesCap fire only on honest absence — a masked row sailed
+    // through). Declared rides verbatim (?? keeps a declared 0 — #953);
+    // missing is loud + honest null. Corrupt-but-declared STRINGS ride
+    // verbatim (the handler's resolveAutomationRangeFeet is the loud parse
+    // face — the builder seam guards absence, the handler guards
+    // parseability); non-strings count as absent (this file's damageType
+    // string-face idiom).
+    it('searing_vengeance range/allyRange/uses/usesMax: declared verbatim, missing loud + honest null, the maskers gone', () => {
+        const build = (auto) => reactionHandlers.searing_vengeance(makeFeature(auto, 'Searing Vengeance'), BASE_STATS)
+        const diskRow = { type: 'searing_vengeance', damageType: 'Radiant', range: '30_ft', allyRange: '60_ft', uses: 1, usesMax: 1 }
+
+        // Declared (disk-row shape): every face verbatim, silent.
+        const declared = build(diskRow)
+        expect(declared.range).toBe('30_ft')
+        expect(declared.allyRange).toBe('60_ft')
+        expect(declared.uses).toBe(1)
+        expect(declared.usesMax).toBe(1)
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // Each face missing in turn: loud + the honest null (the old tails
+        // fabricated '30_ft' / '60_ft' / 1 / 1).
+        const noRange = build({ ...diskRow, range: undefined })
+        expect(noRange.range).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+        const noAllyRange = build({ ...diskRow, allyRange: undefined })
+        expect(noAllyRange.allyRange).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(2)
+        const noUses = build({ ...diskRow, uses: undefined })
+        expect(noUses.uses).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(3)
+        const noUsesMax = build({ ...diskRow, usesMax: undefined })
+        expect(noUsesMax.usesMax).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(4)
+
+        // Clear the accumulated missing-face calls — the faces below are all
+        // SILENT except the final non-string arm.
+        consoleErrorSpy.mockClear()
+
+        // The usesMax mirror is retired WITH the masker: the row's OWN
+        // usesMax declaration is the cap face — a divergent `uses` never
+        // overrides it (the mirror derived the cap from `uses`).
+        const divergent = build({ ...diskRow, uses: 2, usesMax: 3 })
+        expect(divergent.uses).toBe(2)
+        expect(divergent.usesMax).toBe(3)
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // A declared 0 rides (?? preserves 0 — #953); the handler's
+        // resolveRowUsesCap refuses a 0 cap (needs >= 1) — the honest face
+        // at press, never a fabricated single use.
+        const zeroCap = build({ ...diskRow, uses: 0, usesMax: 0 })
+        expect(zeroCap.uses).toBe(0)
+        expect(zeroCap.usesMax).toBe(0)
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // Corrupt-but-declared strings ride verbatim (the handler's
+        // resolveAutomationRangeFeet is the loud parse face) …
+        const unparseable = build({ ...diskRow, range: 'somewhere' })
+        expect(unparseable.range).toBe('somewhere')
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+        // … while a non-string counts as absent (loud + null — the
+        // damageType string-face idiom).
+        const numericRange = build({ ...diskRow, range: 60 })
+        expect(numericRange.range).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+    })
+
+    // Class A #1111 face [a] (the #1098 automation-row family, this file's
+    // own beguiling_defenses landed sibling): the retired `|| 'Psychic'`
+    // default is GONE — missing/falsy is loud + honest, declared passes
+    // verbatim. The sole disk row (2024/classes.json Dread Ambush — the only
+    // ruleset that authors this feature) declares 'Psychic'. The fixtures
+    // declare the disk row's OTHER faces (damageExpression "2d6" — S47 face
+    // [a] family completion added the loud damageExpression face) so the
+    // console.error counts isolate the damageType face.
+    it('dread_ambush_damage damageType: missing/falsy is loud + honest null, declared passes verbatim, never fabricated', () => {
+        const build = (auto) => reactionHandlers.dread_ambush_damage(makeFeature(auto, 'Dread Ambush'), BASE_STATS)
+        const diskFaces = { damageExpression: '2d6' }
+
+        // Declared: verbatim pass-through, NO loud face (the production path).
+        const declared = build({ type: 'dread_ambush_damage', damageType: 'Psychic', ...diskFaces })
+        expect(declared.damageType).toBe('Psychic')
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // Missing: loud console.error + the honest null absence.
+        const missing = build({ type: 'dread_ambush_damage', ...diskFaces })
+        expect(missing.damageType).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+
+        // Falsy '': loud + the honest null (the old || site collapsed it to
+        // the fabricated 'Psychic').
+        const empty = build({ type: 'dread_ambush_damage', damageType: '', ...diskFaces })
+        expect(empty.damageType).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(2)
+
+        // The fabricated default is gone from every corrupt shape.
+        for (const env of [missing, empty]) {
+            expect(env.damageType).not.toBe('Psychic')
+        }
+    })
+
+    // Class A #1111-residual S47 face [a] family completion (the Class C
+    // identical-instance extension — the #1111 face-[b] masker lesson): the
+    // retired `resolveScaledExpr(..., '2d6')` masker is GONE — it fabricated
+    // '2d6' for a row that declared no damageExpression AND masked the corrupt
+    // row BEFORE the handler's landed row-face guard (resolveDreadAmbushRowFaces
+    // — damage_expression_missing) could see it. The sole disk row DECLARES
+    // "2d6", so the fallback is corrupt-only: missing is loud + honest null,
+    // declared rides verbatim, scaling entries (the row's OWN authored
+    // expressions) still override by level.
+    it('dread_ambush_damage damageExpression: missing is loud + honest null, declared verbatim, the 2d6 masker gone', () => {
+        const build = (auto) => reactionHandlers.dread_ambush_damage(makeFeature(auto, 'Dread Ambush'), BASE_STATS)
+        const diskFaces = { damageType: 'Psychic' }
+
+        // Declared: verbatim pass-through, NO loud face (the production path —
+        // the sole disk row declares "2d6").
+        const declared = build({ type: 'dread_ambush_damage', damageExpression: '2d6', ...diskFaces })
+        expect(declared.damageExpression).toBe('2d6')
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // Missing: loud console.error + the honest null absence (the old
+        // masker fabricated '2d6' here).
+        const missing = build({ type: 'dread_ambush_damage', ...diskFaces })
+        expect(missing.damageExpression).toBeNull()
+        expect(missing.damageExpression).not.toBe('2d6')
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+
+        // Falsy '': loud + the honest null.
+        const empty = build({ type: 'dread_ambush_damage', damageExpression: '', ...diskFaces })
+        expect(empty.damageExpression).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(2)
+
+        // Scaling still overrides by level on a DECLARED base (the disk row's
+        // own authored scaling — not a fabrication face).
+        const scaled = reactionHandlers.dread_ambush_damage(
+            makeFeature({ type: 'dread_ambush_damage', damageExpression: '2d6', scaling: { 11: '2d8' }, ...diskFaces }, 'Dread Ambush'),
+            { ...BASE_STATS, level: 11 }
+        )
+        expect(scaled.damageExpression).toBe('2d8')
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(2)
+
+        // A scaling-only row at a level BELOW every threshold has no authored
+        // base — honest null + loud (the handler refuses damage_expression_missing).
+        const scalingOnly = reactionHandlers.dread_ambush_damage(
+            makeFeature({ type: 'dread_ambush_damage', scaling: { 11: '2d8' }, ...diskFaces }, 'Dread Ambush'),
+            BASE_STATS
+        )
+        expect(scalingOnly.damageExpression).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(3)
+    })
+
+    // Class A #1108 (the #1098 automation-row family, the #1106
+    // searing_vengeance builder-face sibling in THIS file): the retired
+    // `|| 'Psychic'` default is GONE — missing/falsy is loud + honest,
+    // declared passes verbatim (both disk rows declare 'Psychic'). The
+    // fixtures declare the disk rows' OTHER faces (uses 1 — S47 face [d]
+    // added the loud uses face) so the console.error counts isolate the
+    // damageType face.
+    it('beguiling_defenses damageType: missing/falsy is loud + honest null, declared passes verbatim, never fabricated', () => {
+        const build = (auto) => reactionHandlers.beguiling_defenses(makeFeature(auto, 'Beguiling Defenses'), BASE_STATS)
+        const diskFaces = { uses: 1 }
+
+        // Declared: verbatim pass-through, NO loud face (the production path —
+        // both disk rows, classes.json + 2024/classes.json, declare 'Psychic').
+        const declared = build({ type: 'beguiling_defenses', damageType: 'Psychic', ...diskFaces })
+        expect(declared.damageType).toBe('Psychic')
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // Missing: loud console.error + the honest null absence.
+        const missing = build({ type: 'beguiling_defenses', ...diskFaces })
+        expect(missing.damageType).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+
+        // Falsy '': loud + the honest null (the old || site collapsed it to
+        // the fabricated 'Psychic').
+        const empty = build({ type: 'beguiling_defenses', damageType: '', ...diskFaces })
+        expect(empty.damageType).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(2)
+
+        // The fabricated default is gone from every corrupt shape.
+        for (const env of [missing, empty]) {
+            expect(env.damageType).not.toBe('Psychic')
+        }
+    })
+
+    // Class A #1111-residual S47 face [d] (the #1111 face-[b] searing masker
+    // idiom): the retired `|| 1` tail is GONE — missing is loud + honest null,
+    // declared rides verbatim (?? keeps a declared 0 — #953). BOTH disk rows
+    // (classes.json + 2024/classes.json Beguiling Defenses) declare uses 1.
+    it('beguiling_defenses uses: declared verbatim, missing loud + honest null, never fabricated', () => {
+        const build = (auto) => reactionHandlers.beguiling_defenses(makeFeature(auto, 'Beguiling Defenses'), BASE_STATS)
+        const diskFaces = { damageType: 'Psychic' }
+
+        // Declared (disk-row shape): verbatim, silent.
+        const declared = build({ type: 'beguiling_defenses', uses: 1, ...diskFaces })
+        expect(declared.uses).toBe(1)
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // Missing: loud console.error + the honest null (the old tail
+        // fabricated 1 here).
+        const missing = build({ type: 'beguiling_defenses', ...diskFaces })
+        expect(missing.uses).toBeNull()
+        expect(missing.uses).not.toBe(1)
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+
+        // A declared 0 rides (?? preserves 0 — #953); the handler's uses gate
+        // is the honest face at press — never a fabricated single use.
+        const zero = build({ type: 'beguiling_defenses', uses: 0, ...diskFaces })
+        expect(zero.uses).toBe(0)
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+    })
+
+    // Class A #1111-residual S47 face [d] (the #1111 face-[b] searing masker
+    // idiom): the retired `|| 1` tail is GONE — missing is loud + honest null,
+    // declared rides verbatim (?? keeps a declared 0 — #953). The sole disk row
+    // (2024/classes.json Illusory Self — the only ruleset that authors this
+    // feature) declares uses 1.
+    it('illusory_self uses: declared verbatim, missing loud + honest null, never fabricated', () => {
+        const build = (auto) => reactionHandlers.illusory_self(makeFeature(auto, 'Illusory Self'), BASE_STATS)
+
+        // Declared (disk-row shape): verbatim, silent.
+        const declared = build({ type: 'illusory_self', uses: 1 })
+        expect(declared.uses).toBe(1)
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // Missing: loud console.error + the honest null (the old tail
+        // fabricated 1 here).
+        const missing = build({ type: 'illusory_self' })
+        expect(missing.uses).toBeNull()
+        expect(missing.uses).not.toBe(1)
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+
+        // A declared 0 rides (?? preserves 0 — #953); the handler's uses gate
+        // is the honest face at press — never a fabricated single use.
+        const zero = build({ type: 'illusory_self', uses: 0 })
+        expect(zero.uses).toBe(0)
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
     })
 
     it('copies every custom field verbatim into the exact envelope (#954: all values differ from defaults)', () => {
@@ -420,7 +758,11 @@ describe('reactionHandlers', () => {
                 }
             },
             {
-                // uses mirrors into usesMax (test 6 pins the uses:0 leg).
+                // Class A #1111 face [b]: the usesMax MIRROR is retired with
+                // the masker — the row's OWN usesMax declaration is the cap
+                // face (divergent from `uses` here, proving verbatim-per-face:
+                // uses 2, usesMax 3). The uses:0 ?? leg is pinned in the
+                // zero-value test below.
                 feature: makeFeature({
                     type: 'searing_vengeance',
                     healExpression: '2d8',
@@ -432,6 +774,7 @@ describe('reactionHandlers', () => {
                     trigger: 'ally_death',
                     allyRange: '30_ft',
                     uses: 2,
+                    usesMax: 3,
                     recharge: 'short_rest',
                     casting_time: 'immediate'
                 }, 'Searing Vengeance'),
@@ -447,7 +790,7 @@ describe('reactionHandlers', () => {
                     trigger: 'ally_death',
                     allyRange: '30_ft',
                     uses: 2,
-                    usesMax: 2,
+                    usesMax: 3,
                     recharge: 'short_rest',
                     casting_time: 'immediate'
                 }
@@ -653,17 +996,27 @@ describe('reactionHandlers', () => {
 
     it('zero-valued fields: ?? keeps 0, while || and !! sites coerce to defaults', () => {
         // searing_vengeance uses `??` — a declared 0 must survive (#953 leg).
+        // Class A #1111 face [b]: the usesMax MIRROR is retired with the
+        // masker — the row's own usesMax declaration is the cap face, so the
+        // undeclared face rides the honest null absence (BARE), while the
+        // declared uses: 0 still survives the ?? leg.
         expect(reactionHandlers.searing_vengeance(
             makeFeature({ type: 'searing_vengeance', uses: 0 }), BASE_STATS
-        )).toEqual({ ...BARE.searing_vengeance, uses: 0, usesMax: 0 })
+        )).toEqual({ ...BARE.searing_vengeance, uses: 0 })
 
-        // || sites fall back to 1 on zero — exact-equal-to-BARE falsifies a ?? refactor.
+        // Class A #1111-residual S47 face [d]: illusory_self +
+        // beguiling_defenses joined the ?? group WITH the masker retirements —
+        // a declared 0 rides the honest face (the handler's uses gate is the
+        // loud face at press), never the fabricated single use.
         expect(reactionHandlers.illusory_self(
             makeFeature({ type: 'illusory_self', uses: 0 }), BASE_STATS
-        )).toEqual(BARE.illusory_self)
+        )).toEqual({ ...BARE.illusory_self, uses: 0 })
         expect(reactionHandlers.beguiling_defenses(
             makeFeature({ type: 'beguiling_defenses', uses: 0 }), BASE_STATS
-        )).toEqual(BARE.beguiling_defenses)
+        )).toEqual({ ...BARE.beguiling_defenses, uses: 0 })
+
+        // || sites fall back to their default on zero — exact-equal-to-BARE
+        // falsifies a ?? refactor.
         expect(reactionHandlers.lucky_point(
             makeFeature({ type: 'lucky_point', cost: 0 }), BASE_STATS
         )).toEqual(BARE.lucky_point)

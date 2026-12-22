@@ -381,6 +381,112 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
     );
   });
 
+  // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
+  // retired `auto.range || '30_ft'` tail inside gateBranchesInRange is
+  // DELETED — a missing/blank range refuses at the lane entry, BEFORE the
+  // gate (the gate's refusal row stays purely the out_of_range face). The
+  // 2024 disk row authors '30 ft' (the fixture mirrors it byte-for-byte), so
+  // this face only ever fired on corrupt rows. Healthy control: the
+  // out-of-range pin above + the proceed pins (disk range → byte-identical
+  // gate).
+  it.each([
+    { label: 'range is missing', automation: { range: undefined } },
+    { label: 'range is blank', automation: { range: '  ' } },
+  ])('refuses with zero writes when the $label (Class A #1115 — the fabricated 30_ft tail is DELETED)', async ({ automation }) => {
+    combatData.getActiveCreatureName.mockReturnValue('Goblin');
+    useRuntimeState.getRuntimeValue.mockImplementation(ragingStore({
+      '__map__.activeMapName': 'test-map',
+    }));
+    combatData.getCombatSummary.mockReturnValue({
+      round: 1,
+      players: [{ name: 'Thulgar', gridX: 1, gridY: 1 }],
+      creatures: [{ name: 'Goblin', gridX: 10, gridY: 10 }],
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await handle(makeTeleportAction(automation), makeBarbarianStats(), campaignName, mapName);
+
+    expect(result.type).toBe('popup');
+    expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.description).toBe('Branches of the Tree could not be used — its automation block carries no range. Nothing was spent.');
+    expect(errSpy).toHaveBeenCalledWith(
+      '[reactionDebuffHandler] Refusing Branches of the Tree — automation block carries no range; corrupt row, zero writes (never fabricate):',
+      makeTeleportAction(automation).automation,
+    );
+    // The lane's refusal row fires with the machine reason 'range_missing'
+    // (NOT 'out_of_range' — that row stays purely the genuine gate's).
+    expect(logService.addEntry).toHaveBeenCalledWith(
+      campaignName,
+      expect.objectContaining({
+        type: 'automation',
+        automationType: 'branches_of_the_tree_refused',
+        reason: 'range_missing',
+      })
+    );
+    // Zero writes: no range gate, no save prompt, no latch stamp, no te.
+    expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+    expect(teWrites()).toHaveLength(0);
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  // Class A #1125 (S53 — the #1115 range-guard twin on the teleportRange face):
+  // the retired `rangeToFeet(auto.teleportRange || '5 ft') || 5` DOUBLE tail is
+  // DELETED — a missing/blank/unparseable/non-positive teleportRange refuses at
+  // the lane entry with the 'teleport_range_missing' reason (zero writes: no
+  // gate, no save prompt, no latch stamp, no te). The 2024 disk row authors
+  // '5 ft' (the fixture mirrors it byte-for-byte), so this face only ever fired
+  // on corrupt rows. Healthy control: the proceed pins below (disk teleportRange
+  // → byte-identical te value 5 + maxFeet 5).
+  it.each([
+    { label: 'teleportRange is missing', automation: { teleportRange: undefined }, feet: null },
+    { label: 'teleportRange is blank', automation: { teleportRange: '  ' }, feet: null },
+    { label: 'teleportRange is unparseable', automation: { teleportRange: 'abc' }, feet: null },
+    { label: 'teleportRange is zero', automation: { teleportRange: '0 ft' }, feet: 0 },
+  ])('refuses with zero writes when the $label (Class A #1125 — the fabricated 5-ft double tail is DELETED)', async ({ automation, feet }) => {
+    combatData.getActiveCreatureName.mockReturnValue('Goblin');
+    useRuntimeState.getRuntimeValue.mockImplementation(ragingStore({
+      '__map__.activeMapName': 'test-map',
+    }));
+    combatData.getCombatSummary.mockReturnValue({
+      round: 1,
+      players: [{ name: 'Thulgar', gridX: 1, gridY: 1 }],
+      creatures: [{ name: 'Goblin', gridX: 10, gridY: 10 }],
+    });
+    // The corrupt face refuses BEFORE the gate, so rangeToFeet is consulted
+    // exactly once — with the corrupt teleportRange text.
+    rangeValidation.rangeToFeet.mockReturnValue(feet);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await handle(makeTeleportAction(automation), makeBarbarianStats(), campaignName, mapName);
+
+    expect(result.type).toBe('popup');
+    expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.description).toBe('Branches of the Tree could not be used — its automation block carries no usable teleport range. Nothing was spent.');
+    expect(errSpy).toHaveBeenCalledWith(
+      '[reactionDebuffHandler] Refusing Branches of the Tree — automation block carries no usable teleportRange; corrupt row, zero writes (never fabricate):',
+      makeTeleportAction(automation).automation,
+    );
+    // The lane's refusal row fires with the machine reason 'teleport_range_missing'
+    // (NOT 'range_missing' — the trigger-scope face keeps its own token; the
+    // PP33 direction-split law mints per-face tokens).
+    expect(logService.addEntry).toHaveBeenCalledWith(
+      campaignName,
+      expect.objectContaining({
+        type: 'automation',
+        automationType: 'branches_of_the_tree_refused',
+        reason: 'teleport_range_missing',
+      })
+    );
+    // Zero writes: no range gate, no save prompt, no latch stamp, no te.
+    expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+    expect(teWrites()).toHaveLength(0);
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
   it('proceeds when one creature not on map (assumes in range)', async () => {
     combatData.getActiveCreatureName.mockReturnValue('Goblin');
     useRuntimeState.getRuntimeValue.mockImplementation(ragingStore({

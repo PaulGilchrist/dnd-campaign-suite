@@ -246,12 +246,30 @@ describe('applyAuraDamage — early-return gates', () => {
     }
   });
 
-  it.each([0, -5, NaN, undefined])('returns without damaging when damageValue is %p', async (damageValue) => {
+  // Class A #1111 face [d]: the silent fail-closed damageValue return was
+  // the asymmetry against the loud damageType guard directly below it — the
+  // loud face is now pinned (the #1052 sibling template lives in
+  // applyAuraDamage.test.js). The sole production caller (Inner Radiance
+  // tick) validates damageValue > 0 loudly BEFORE calling, so every face
+  // reaching the guard is a corrupt caller: loud refusal, zero writes.
+  it.each([0, -5, NaN, undefined])('refuses loudly with zero writes when damageValue is %p', async (damageValue) => {
     auraActiveOnly();
-    await damageEnemies([{ name: 'Orc' }], { damageValue });
+    getCombatSummary.mockReturnValue({ creatures: [{ name: 'Orc' }] });
+    const options = { activeKey: ACTIVE_KEY, damageValue, range: 10, damageType: 'Radiant' };
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await applyAuraDamage('Test', {}, 'Campaign', [], options);
 
-    expect(applyDamageToTarget).not.toHaveBeenCalled();
-    expect(window.dispatchEvent).not.toHaveBeenCalled();
+      expect(spy).toHaveBeenCalledWith(
+        '[auraDamage] Refusing aura damage — options carry no positive numeric damageValue (never fabricate):',
+        'Test',
+        options,
+      );
+      expect(applyDamageToTarget).not.toHaveBeenCalled();
+      expect(window.dispatchEvent).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

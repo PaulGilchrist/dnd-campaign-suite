@@ -1,20 +1,31 @@
 // @maintained-by-ai 2026-10-16
 // ── class-feature-handlers unit lane (#2096 — hidden module) ──────────────
 // Aggregated internally by misc.js into the facade DISPATCH (#2093 family
-// map; 251 types, zero collisions). THIS lane invokes these six handlers
+// map; ~250 types, zero collisions). THIS lane invokes these four handlers
 // directly — facade delegation for every registered type is already pinned
 // generically in automationInfoBuilder.test.js, so nothing is re-routed
 // through buildAttackInfo here. Successor sibling hidden-modules core-handlers
 // #2101/#2102 cover the co-resident coreHandlers map — distinct maps, distinct
 // types; do not blur the lanes.
 //
+// S45 dead-builder removal (fixpass#1130, Class E — 2026-12-22): the
+// 'arcane_ward' and 'projected_ward' builder entries were DELETED from
+// class-feature-handlers.js (production-unreachable — the collector's
+// SPECIAL_AUTOMATIONS intercept owns both ward row families before
+// buildAttackInfo; the arcane_ward builder was keyed on a direct type no disk
+// row carries). Their describes below were deleted WITH the faces — the live
+// ward rows stay pinned by the automationCollector.coverage/types lanes
+// (the SPECIAL_AUTOMATIONS homes), and the misc.test.js liveness floor counts
+// the post-deletion map size. Evidence: the deletion comment in
+// class-feature-handlers.js + the fixpass#1130 report.
+//
 // Disciplines:
 //   • Exact toEqual full-envelopes (toMatchObject banned class).
 //   • Hardcoded-field-probes: custom values cannot be shadowed by defaults.
 //   • Verbatim disk where feature-sourced: telekinetic_shove automation copied
 //     verbatim from public/data/2024/feats.json [63].benefits[2]; animal_aspect
-//     and projected_ward and arcane_ward_bonus_action verbatim from
-//     public/data/2024/classes.json (2014 projected_ward is identical).
+//     and arcane_ward_bonus_action verbatim from
+//     public/data/2024/classes.json.
 //   • Synthetic fixtures are labeled machinery-tests-only, not content.
 //   • Every branch of a filter/ternary is proven discriminating — the legacy
 //     "casting_time '1 bonus action' → bonus_action" row folded: it passed
@@ -107,48 +118,11 @@ describe('classFeatureHandlers – telekinetic_shove', () => {
     })
 })
 
-// ── arcane_ward ──────────────────────────────────────────────────────
-
-describe('classFeatureHandlers – arcane_ward', () => {
-    it.each([
-        ['computes defaults from wizard level and INT mod (expressions stay verbatim strings)',
-            {},
-            {
-                type: 'arcane_ward',
-                name: 'Test Feature',
-                wardHpExpression: '(2 * 5) + 1',
-                wardRestoreExpression: '2 * spell_slot_level',
-                wardTrigger: 'abjuration_spell_cast',
-                wardDuration: 'long_rest',
-                bonusActionRestore: false,
-                maxHp: 11,
-                hasAutomation: true
-            }],
-        ['custom fields pass through, defaults cannot override them',
-            {
-                wardHpExpression: 'custom_hp',
-                wardRestoreExpression: 'custom_restore',
-                wardTrigger: 'custom_trigger',
-                wardDuration: 'custom_duration',
-                bonusActionRestore: true
-            },
-            {
-                type: 'arcane_ward',
-                name: 'Test Feature',
-                wardHpExpression: 'custom_hp',
-                wardRestoreExpression: 'custom_restore',
-                wardTrigger: 'custom_trigger',
-                wardDuration: 'custom_duration',
-                bonusActionRestore: true,
-                maxHp: 11,
-                hasAutomation: true
-            }]
-    ])('%s', (_label, automation, expected) => {
-        const result = classFeatureHandlers.arcane_ward(
-            makeFeature({ type: 'arcane_ward', ...automation }), BASE_STATS)
-        expect(result).toEqual(expected)
-    })
-})
+// ── arcane_ward ── REMOVED with the builder entry (S45 dead-builder
+// removal, fixpass#1130 — the collector's SPECIAL_AUTOMATIONS intercept owns
+// the passive_rule+effect 'arcane_ward' rows before buildAttackInfo; the
+// builder was keyed on a direct type no disk row carries). Live row shapes:
+// automationCollector.coverage.test.js / automationCollector.types.test.js.
 
 // ── arcane_ward_bonus_action ─────────────────────────────────────────
 
@@ -170,25 +144,12 @@ describe('classFeatureHandlers – arcane_ward_bonus_action', () => {
     })
 })
 
-// ── projected_ward ───────────────────────────────────────────────────
-
-describe('classFeatureHandlers – projected_ward', () => {
-    it.each([
-        ['verbatim classes.json automation',
-            { wardTrigger: 'ally_damage_taken', range: 30, reaction: true, casting_time: '1 reaction' },
-            { type: 'projected_ward', name: 'Test Feature', range: 30, reaction: true, wardTrigger: 'ally_damage_taken', casting_time: '1 reaction', hasAutomation: true }],
-        ['custom values pass through',
-            { wardTrigger: 'self_damage_taken', range: 60, casting_time: '1 reaction, below 50% hp' },
-            { type: 'projected_ward', name: 'Test Feature', range: 60, reaction: true, wardTrigger: 'self_damage_taken', casting_time: '1 reaction, below 50% hp', hasAutomation: true }]
-    ])('envelope: %s', (_label, automation, expected) => {
-        // Row 1 verbatim from public/data/2024/classes.json Wizard lv6
-        // (public/data/classes.json lv6 is identical). reaction is always
-        // true — a custom wardTrigger/casting_time cannot suppress it.
-        const result = classFeatureHandlers.projected_ward(
-            makeFeature({ type: 'projected_ward', ...automation }), BASE_STATS)
-        expect(result).toEqual(expected)
-    })
-})
+// ── projected_ward ── REMOVED with the builder entry (S45 dead-builder
+// removal, fixpass#1130 — the collector intercepts EVERY projected_ward row
+// via SPECIAL_AUTOMATIONS before buildAttackInfo; the live reaction lane runs
+// collector → CharReactions → HANDLER_MAP['projected_ward'] runtime handler).
+// Live row shapes: automationCollector.coverage.test.js /
+// automationCollector.types.test.js.
 
 // ── animal_aspect ────────────────────────────────────────────────────
 

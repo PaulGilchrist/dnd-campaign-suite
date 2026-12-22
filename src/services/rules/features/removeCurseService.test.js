@@ -13,10 +13,14 @@
  *  - triggerRemoveCurse: name gate `(spell.name || '').toLowerCase() ===
  *    'remove curse'` (casefold-exact; trailing space NOT trimmed), the exact
  *    3-key envelope { name: 'Remove Curse' (canonical literal regardless of
- *    input case), automation: { type: 'remove_curse', range: spell.range ||
- *    'Touch' }, spell }, verbatim (action, playerStats, campaignName,
- *    mapName) forwarding, result-identity passthrough, and rejection →
- *    console.error + null.
+ *    input case), automation: { type: 'remove_curse', range: <VALIDATED> },
+ *    spell }, verbatim (action, playerStats, campaignName, mapName)
+ *    forwarding, result-identity passthrough, and rejection → console.error +
+ *    null. Class A #1110 (S35): the range face is VALIDATE-FIRST — the retired
+ *    `spell.range || 'Touch'` fold is DELETED; a corrupt/missing range refuses
+ *    loudly (console.error + logFeatureRefusal row + refusal popup in the
+ *    handler's envelope shape) with executeHandler NEVER called and zero
+ *    writes (owner lineage #1092 S16: the row is the sole author).
  *  - confirmRemoveCurse: unconditional 5-arg passthrough to
  *    applyRemoveCurseEffect (NO name gate), result-identity passthrough
  *    (the showPopupIfPayload consumer breaks on a wrap), rejection →
@@ -34,19 +38,26 @@
  *
  * Mock boundary: vi.mock of the automation barrel is correct (the barrel
  * re-exports 200+ handlers; this lane's contract IS the exact call tuple into
- * its two dependencies). No store/log fakes needed — the lane touches neither.
- * Zero-dice: this service never rolls. No timers: zero Date/timer bytes in
- * source (disk duration Instantaneous both rulesets).
+ * its two dependencies). The logService mock joins it with Class A #1110 —
+ * the refuse face writes ONE logFeatureRefusal row (refuse-must-log law), so
+ * the refusal pins assert the row shape. No store fakes needed — the lane
+ * touches no store. Zero-dice: this service never rolls. No timers: zero
+ * Date/timer bytes in source (disk duration Instantaneous both rulesets).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerRemoveCurse, confirmRemoveCurse } from './removeCurseService.js';
 import { executeHandler, applyRemoveCurseEffect } from '../../automation/index.js';
+import { addEntry } from '../../ui/logService.js';
 import spells5e from '../../../../public/data/spells.json';
 import spells2024 from '../../../../public/data/2024/spells.json';
 
 vi.mock('../../automation/index.js', () => ({
     executeHandler: vi.fn(),
     applyRemoveCurseEffect: vi.fn(),
+}));
+
+vi.mock('../../ui/logService.js', () => ({
+    addEntry: vi.fn(() => Promise.resolve()),
 }));
 
 const campaignName = 'TestCampaign';
@@ -77,7 +88,7 @@ describe('removeCurseService', () => {
         ])('%s spells.json: Remove Curse row matches the hardcoded gate/envelope literals', (_label, list) => {
             const rc = list.find(s => s.name === 'Remove Curse');
             expect(rc, 'Remove Curse row must exist on disk').toBeDefined();
-            expect(rc.range).toBe('Touch'); // hardcoded 'Touch' default = disk parity
+            expect(rc.range).toBe('Touch'); // the row AUTHORS 'Touch' — the service validates-first (Class A #1110: no hardcoded default)
             expect(rc.automation.type).toBe('remove_curse'); // envelope type literal
             // Rules verdict, verbatim: disk text ends CURSES + attunement only —
             // NO 'blessing' clause, so curse-only stripping is the correct behavior.
@@ -110,7 +121,10 @@ describe('removeCurseService', () => {
         it('happy: lowercase input folds gate; exact 3-key envelope with canonical name (metaCtx dropped); arg + result identities; input pure', async () => {
             const sentinel = { type: 'popup', payload: { type: 'automation_info', targets: [{ name: 'Goblin', hasCurse: true }] } };
             executeHandler.mockResolvedValue(sentinel);
-            const spell = { name: 'remove curse', level: 3 }; // lowercase folds into canonical-name literal
+            // Class A #1110 fixture migration: the disk row authors range 'Touch'
+            // — the service validates-first (the retired `|| 'Touch'` fold is
+            // DELETED), so the healthy fixture carries the disk shape.
+            const spell = { name: 'remove curse', level: 3, range: 'Touch' }; // lowercase folds into canonical-name literal
             const spellPurity = JSON.parse(JSON.stringify(spell));
 
             const result = await triggerRemoveCurse(spell, { targetName: 'Goblin', spellSaveDc: 15, slotLevel: 3 }, playerStats, campaignName, mapName);
@@ -128,22 +142,52 @@ describe('removeCurseService', () => {
             expect(errorSpy).not.toHaveBeenCalled();
         });
 
-        it.each([
-            ['non-falsy range passes through verbatim (no casefold)', 'Self', 'Self'],
-            ['falsy range "" folds to Touch (|| not ??)', '', 'Touch'],
-        ])('range coercion: %s → %s', async (_label, range, expected) => {
+        it('non-falsy range passes through verbatim (no casefold)', async () => {
             executeHandler.mockResolvedValue({ type: 'popup' });
 
-            await triggerRemoveCurse({ name: 'Remove Curse', level: 3, range }, {}, playerStats, campaignName, mapName);
+            await triggerRemoveCurse({ name: 'Remove Curse', level: 3, range: 'Self' }, {}, playerStats, campaignName, mapName);
 
-            expect(executeHandler.mock.calls[0][0]).toEqual(envelope(expect.anything(), expected));
+            expect(executeHandler.mock.calls[0][0]).toEqual(envelope(expect.anything(), 'Self'));
+        });
+
+        // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
+        // `|| 'Touch'` fold is DELETED — a falsy/missing range REFUSES loudly
+        // (console.error + refusal row + refusal popup in the handler's envelope
+        // shape); executeHandler is NEVER called and zero writes land (the row
+        // is the sole author — owner lineage #1092 S16: a book-true default is
+        // still a fabrication).
+        it.each([
+            ['falsy range ""', { name: 'Remove Curse', level: 3, range: '' }],
+            ['missing range', { name: 'Remove Curse', level: 3 }],
+        ])('a %s refuses with zero writes', async (_label, spell) => {
+            const result = await triggerRemoveCurse(spell, {}, playerStats, campaignName, mapName);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Remove Curse',
+                    description: "Remove Curse refused: the spell row's range could not be resolved. Nothing spent.",
+                },
+            });
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalledWith(
+                '[removeCurseService] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
+                spell,
+            );
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'remove_curse_refused',
+                reason: 'range_missing',
+            }));
         });
 
         it('executeHandler rejection: identical Error + exact prefix logged, null returned', async () => {
             const err = new Error('Handler failed');
             executeHandler.mockRejectedValue(err);
 
-            const result = await triggerRemoveCurse({ name: 'Remove Curse', level: 3 }, {}, playerStats, campaignName, mapName);
+            // Class A #1110 fixture migration: the disk row authors range 'Touch'
+            // (the service validates-first before the envelope).
+            const result = await triggerRemoveCurse({ name: 'Remove Curse', level: 3, range: 'Touch' }, {}, playerStats, campaignName, mapName);
 
             expect(result).toBeNull();
             expect(errorSpy).toHaveBeenCalledWith('[removeCurse] Failed to execute Remove Curse handler:', err);

@@ -5,6 +5,12 @@
 // payloads without touching app moving parts.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// Class A #1099 edition-lane pins lock the composed lane against the REAL disk
+// rows (imported, not hand-copied — zero drift): both editions ship complete
+// heal_at_slot_level ladders (verified read-only 2026-12-22).
+import spells5e from '../../../../../public/data/spells.json';
+import spells2024 from '../../../../../public/data/2024/spells.json';
+
 vi.mock('../../../dice/diceRoller.js', () => ({ rollExpression: vi.fn() }));
 vi.mock('../../../ui/logService.js', () => ({ addEntry: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('./tempHpService.js', () => ({ setTempHp: vi.fn() }));
@@ -46,15 +52,31 @@ describe('falseLifeHandler.handle', () => {
   });
 
   describe('temp HP expression selection', () => {
+    // Class A #1088-S4 (B5-13 no-fallback law — expression face): the retired
+    // `|| '2d4+4'` tail FABRICATED a temp-HP value onto a corrupt row — one
+    // whose automation block carried no tempHpExpression AND whose spell carried
+    // no heal_at_slot_level row for the paid slot. handle() now validates FIRST:
+    // such a row is CORRUPT → loud console.error + null refusal (console-only per
+    // the B3-1/A5 family shape), zero writes, no popup, no roll. The honest paid
+    // slot rides alongside (the service lane always stamps spellSlotLevel) — the
+    // defect under test is the missing expression, not a fabricated slot.
     it.each([undefined, null, {}])(
-      'uses default 2d4+4 when automation is %s',
+      'refuses a corrupt row with no temp-HP expression when automation is %s: null, loud, no roll, no temp HP, no log',
       async (automation) => {
-        // Class A #1077: the fixture authors an honest paid slot (the
-        // service lane always stamps spellSlotLevel) — the expression
-        // fallback under test is the automation face, not a fabricated slot.
-        await handle({ name: 'False Life', automation, spellSlotLevel: 1 }, makePlayerStats(), CAMPAIGN_NAME, null);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const result = await handle({ name: 'False Life', automation, spellSlotLevel: 1 }, makePlayerStats(), CAMPAIGN_NAME, null);
 
-        expect(diceRoller.rollExpression).toHaveBeenCalledWith('2d4+4');
+          expect(result).toBeNull();
+          expect(errSpy).toHaveBeenCalledTimes(1);
+          expect(errSpy.mock.calls[0][0]).toContain('falseLifeHandler');
+          expect(errSpy.mock.calls[0][0]).toContain('no temp-HP expression resolves');
+          expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+          expect(tempHpService.setTempHp).not.toHaveBeenCalled();
+          expect(logService.addEntry).not.toHaveBeenCalled();
+        } finally {
+          errSpy.mockRestore();
+        }
       }
     );
 
@@ -109,6 +131,83 @@ describe('falseLifeHandler.handle', () => {
       await handle(makeAction({ spell: null, spellSlotLevel: 1 }), makePlayerStats(), CAMPAIGN_NAME, null);
 
       expect(diceRoller.rollExpression).toHaveBeenCalledWith('2d4+4');
+    });
+  });
+
+  // Class A #1099 (B5-13 no-fallback law — orchestrator adjudication 2026-12-22):
+  // falseLifeService's hardcoded automation.tempHpExpression synthesis ('2d4+4' —
+  // the 2024 value fabricated for BOTH editions) is REMOVED; the service forwards
+  // the disk row only (the automation block carries just the routing type). These
+  // pins lock the COMPOSED lane against the REAL disk rows: both editions ship
+  // complete heal_at_slot_level ladders (5e '1d4 + 4' base +5/slot; 2024 '2d4 + 4'
+  // base +5/slot — book-true), so a healthy cast rolls its EDITION ladder
+  // byte-for-byte (the ladder leg wins — outputs identical before and after the
+  // removal), and a ladder-gap row refuses here (loud, zero writes) instead of
+  // rolling the wrong-edition fabricated value the retired synthesis guaranteed.
+  describe('Class A #1099 edition-lane pins (service synthesis removed)', () => {
+    const falseLife5e = spells5e.find((s) => s.name === 'False Life');
+    const falseLife2024 = spells2024.find((s) => s.name === 'False Life');
+
+    // The exact envelope falseLifeService now stamps — no tempHpExpression face.
+    const serviceEnvelope = (spell, spellSlotLevel) => ({
+      name: 'False Life',
+      automation: { type: 'false_life' },
+      spell,
+      spellSlotLevel,
+    });
+
+    it('5e healthy cast: the disk ladder wins byte-for-byte — rolls "1d4 + 4", never the retired 2024 synthesis', async () => {
+      const result = await handle(serviceEnvelope(falseLife5e, 1), makePlayerStats(), CAMPAIGN_NAME, null);
+
+      expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d4 + 4');
+      expect(result.payload.description).toContain('(rolled 1d4 + 4)');
+    });
+
+    it('2024 healthy cast: the disk ladder wins byte-for-byte — rolls "2d4 + 4" (the disk byte string, spaces and all)', async () => {
+      const result = await handle(serviceEnvelope(falseLife2024, 1), makePlayerStats(), CAMPAIGN_NAME, null);
+
+      expect(diceRoller.rollExpression).toHaveBeenCalledWith('2d4 + 4');
+      expect(result.payload.description).toContain('(rolled 2d4 + 4)');
+    });
+
+    it.each([
+      ['5e ladder trimmed of the paid slot', falseLife5e],
+      ['2024 ladder trimmed of the paid slot', falseLife2024],
+    ])('ladder-gap row (%s): refuses loudly — null, no roll (no wrong-edition fabrication), no temp HP, no log', async (_label, editionRow) => {
+      const slotLevel = 3;
+      const ladder = { ...editionRow.heal_at_slot_level };
+      delete ladder[String(slotLevel)];
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(serviceEnvelope({ ...editionRow, heal_at_slot_level: ladder }, slotLevel), makePlayerStats(), CAMPAIGN_NAME, null);
+
+        expect(result).toBeNull();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy.mock.calls[0][0]).toContain('falseLifeHandler');
+        expect(errSpy.mock.calls[0][0]).toContain('no temp-HP expression resolves');
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(tempHpService.setTempHp).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    it('ladder-free row (the retired synthesis lane): refuses loudly instead of rolling the fabricated 2024 value', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(serviceEnvelope({ level: 1 }, 1), makePlayerStats(), CAMPAIGN_NAME, null);
+
+        expect(result).toBeNull();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy.mock.calls[0][0]).toContain('falseLifeHandler');
+        expect(errSpy.mock.calls[0][0]).toContain('no temp-HP expression resolves');
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(tempHpService.setTempHp).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 
@@ -193,7 +292,11 @@ describe('falseLifeHandler.handle', () => {
     });
 
     it('includes automationType when auto.type is set', async () => {
-      const action = makeAction({ automation: { type: 'false_life' } });
+      // makeAction's automation override REPLACES the whole default block (the
+      // trailing ...overrides spread clobbers `automation`), so the fixture must
+      // carry the expression alongside the type — the handler no longer
+      // fabricates a '2d4+4' tail when the face is missing (Class A #1088-S4).
+      const action = makeAction({ automation: { type: 'false_life', tempHpExpression: '2d4+4' } });
       const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
 
       expect(result.payload.automationType).toBe('false_life');

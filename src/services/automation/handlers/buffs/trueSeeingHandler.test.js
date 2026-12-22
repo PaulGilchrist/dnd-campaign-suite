@@ -118,6 +118,37 @@ describe('trueSeeingHandler (lane GZ)', () => {
       }));
       errSpy.mockRestore();
     });
+
+    // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
+    // `spell.range || 'Touch'` tail is DELETED — a row with duration but no
+    // range refuses LOUD with the refusal popup + refusal row (the disk rows
+    // author 'Touch' on BOTH rulesets, so this face only ever fired on corrupt
+    // rows). Healthy control: the picker tests above pin the authored range
+    // riding verbatim.
+    it('refuses with zero writes when the spell row carries no range', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const action = { name: 'True Seeing', spell: { duration: '1 hour' } };
+      const result = await handle(action, { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'True Seeing',
+          description: "True Seeing refused: the spell row's range could not be resolved. Nothing spent.",
+        },
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        '[trueSeeingHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
+        action.spell,
+      );
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'true_seeing_refused',
+        reason: 'range_missing',
+      }));
+      errSpy.mockRestore();
+    });
   });
 
   describe('applyTrueSeeing — cast recipe', () => {

@@ -184,7 +184,7 @@ describe('auraOfPurityHandler', () => {
             useRuntimeState.getRuntimeValue.mockReturnValue(existingBuffs);
 
             await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity' } },
+                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
                 makePlayerStats(),
                 campaignName,
                 null,
@@ -208,7 +208,7 @@ describe('auraOfPurityHandler', () => {
             ]);
 
             await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity' } },
+                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
                 makePlayerStats(),
                 campaignName,
                 null,
@@ -226,7 +226,7 @@ describe('auraOfPurityHandler', () => {
             useRuntimeState.getRuntimeValue.mockReturnValue([]);
 
             await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity' } },
+                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
                 makePlayerStats(),
                 campaignName,
                 null,
@@ -244,7 +244,7 @@ describe('auraOfPurityHandler', () => {
 
             const conditions = ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned'];
             await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', saveAdvantageConditions: conditions } },
+                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: conditions } },
                 makePlayerStats(),
                 campaignName,
                 null,
@@ -255,12 +255,22 @@ describe('auraOfPurityHandler', () => {
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally2', 'auraOfPuritySaveAdvantageConditions', conditions, campaignName);
         });
 
-        it('applies defaults (Poison resistance, empty save advantage conditions) when automation omits them', async () => {
+        // Class A #1131 (S46 — the #1089/#1125 validate-first twins on the
+        // Aura of Purity automation faces): the retired `|| ['Poison']` /
+        // `|| []` tails FABRICATED the resistance grant + silently half-applied
+        // the spell (the condition save-advantage leg vanished with zero signal).
+        // The disk 2024 row authors BOTH faces, so corrupt rows now REFUSE —
+        // console-only per the post-spend confirm-lane law (refusalLog.js:7-8:
+        // applyAuraOfPurity runs after prepareSpellCast consumed the slot, so a
+        // "Nothing spent." W13=A row would be a false claim). Zero writes across
+        // every lane the apply touches.
+        it('Class A #1131: refuses with zero writes when the automation omits resistanceTypes or saveAdvantageConditions (the fabricated defaults are DELETED)', async () => {
             combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1', 'Ally2']));
             useRuntimeState.getRuntimeValue.mockImplementation(() => []);
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-            // automation present but fields missing
-            await applyAuraOfPurity(
+            // automation present but faces missing
+            const result1 = await applyAuraOfPurity(
                 { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity' } },
                 makePlayerStats(),
                 campaignName,
@@ -268,33 +278,35 @@ describe('auraOfPurityHandler', () => {
                 ['Ally1']
             );
             // automation entirely missing
-            await applyAuraOfPurity(
+            const result2 = await applyAuraOfPurity(
                 { name: 'Aura of Purity', spell: {} },
                 makePlayerStats(),
                 campaignName,
                 null,
                 ['Ally2']
             );
+            // faces authored as EMPTY arrays — the disk authors both faces
+            // non-empty; [] folds as "no effect" at the consumers (a silent
+            // no-op leg), so it is equally corrupt
+            const result3 = await applyAuraOfPurity(
+                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: [], saveAdvantageConditions: [] } },
+                makePlayerStats(),
+                campaignName,
+                null,
+                ['Ally1']
+            );
 
-            const buffWrites = useRuntimeState.setRuntimeValue.mock.calls.filter(
-                (call) => call[1] === 'activeBuffs'
-            );
-            expect(buffWrites).toHaveLength(2);
-            expect(buffWrites.map((call) => call[0])).toEqual(['Ally1', 'Ally2']);
-            for (const call of buffWrites) {
-                expect(call[2]).toEqual(
-                    expect.arrayContaining([
-                        expect.objectContaining({ resistanceTypes: ['Poison'] }),
-                    ])
-                );
-            }
-            const saveAdvWrites = useRuntimeState.setRuntimeValue.mock.calls.filter(
-                (call) => call[1] === 'auraOfPuritySaveAdvantageConditions'
-            );
-            expect(saveAdvWrites).toHaveLength(2);
-            for (const call of saveAdvWrites) {
-                expect(call[2]).toEqual([]);
-            }
+            expect(result1).toBeNull();
+            expect(result2).toBeNull();
+            expect(result3).toBeNull();
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(registerTargetEffect).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+            expect(storage.set).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalledTimes(3);
+            consoleSpy.mockRestore();
         });
 
         it('registers expiration for buff removal per target', async () => {
@@ -325,7 +337,7 @@ describe('auraOfPurityHandler', () => {
             useRuntimeState.getRuntimeValue.mockReturnValue([]);
 
             await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity' } },
+                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
                 makePlayerStats(),
                 campaignName,
                 null,
@@ -347,7 +359,7 @@ describe('auraOfPurityHandler', () => {
             useRuntimeState.getRuntimeValue.mockReturnValue([]);
 
             await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity' } },
+                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
                 makePlayerStats(),
                 campaignName,
                 null,

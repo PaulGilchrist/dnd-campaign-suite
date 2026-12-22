@@ -419,7 +419,12 @@ const SIMPLE_SPELL_SPECS = [
   // maxTargets: 10) → applyWindWalk — gaseous form buff/te + {4800,'rest'}
   // ladder clock derived off the disk '8 hours' byte. Log ONLY the chooser
   // selection (aid/trueSeeing toArray(sel) precedent).
-  { name: 'windWalk', key: 'WindWalk', run: applySpell(() => applyWindWalk, p => ({ automation: p.spell.automation || { type: 'wind_walk' } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // Class A #1110 (S35): bare DISK automation forward (#1092 deathWard/mageArmor
+  // shape) — the `|| { type: 'wind_walk' }` tail fabricated a block on corrupt
+  // rows; both disk rows author the wind_walk block and the handler carries its
+  // own loud disk-hole faces (maxTargets / duration), so the row is the sole
+  // author.
+  { name: 'windWalk', key: 'WindWalk', run: applySpell(() => applyWindWalk, p => ({ automation: p.spell.automation }), showPopupIfPresent), confirmTargets: (d, pending, sel) => toArray(sel) },
   // Object-transport lanes ({ targetName } payload, NOT array): the confirm
   // selection is sel.targetName — toArray(sel) would wrap the whole object.
   { name: 'spareTheDying', key: 'SpareTheDying', run: applySpell(() => applySpareTheDyingEffect, () => ({ automation: { type: 'spare_the_dying' } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => [sel.targetName] },
@@ -428,10 +433,28 @@ const SIMPLE_SPELL_SPECS = [
   // auraOfPurity precedent) — the old synth row dropped hpMaxIncreaseExpression
   // and slotLevel, forcing the handler to hardcode the math (both bytes are
   // authored on spells.json + 2024/spells.json heroes-feast).
-  { name: 'heroesFeast', key: 'HeroesFeast', run: consumeThenApply('Gem-Encrusted Bowl (1,000 gp)', applySpell(() => applyHeroesFeastEffect, p => ({ automation: p.spell.automation || { type: 'heroes_feast', range: p.range, maxTargets: p.maxTargets } }))), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // Class A #1110 (S35): the corrupt-row `|| { type: 'heroes_feast', … }` tail
+  // is DELETED (#1092 bare-disk-forward shape) — both disk rows author the full
+  // block and heroesFeastHandler carries its own MA-1215 loud missing-byte
+  // faces (hpMaxIncreaseExpression / slotLevel / maxTargets), so the row is the
+  // sole author.
+  { name: 'heroesFeast', key: 'HeroesFeast', run: consumeThenApply('Gem-Encrusted Bowl (1,000 gp)', applySpell(() => applyHeroesFeastEffect, p => ({ automation: p.spell.automation }))), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'auraOfLife', key: 'AuraOfLife', run: applySpell(() => applyAuraOfLifeEffect, () => ({ automation: { type: 'aura_of_life' } })), confirmTargets: (d, pending, sel) => toArray(sel) },
-  { name: 'auraOfPurity', key: 'AuraOfPurity', run: applySpell(() => applyAuraOfPurityEffect, p => ({ automation: p.spell.automation || { type: 'aura_of_purity' } })), confirmTargets: (d, pending, sel) => toArray(sel) },
-  { name: 'circleOfPower', key: 'CircleOfPower', run: applySpell(() => applyCircleOfPowerEffect, p => ({ automation: p.spell.automation || { type: 'circle_of_power', auraRange: 30 } }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // Class A #1110 (S35): bare DISK automation forward (#1092 shape) — the
+  // `|| { type: 'aura_of_purity' }` tail fabricated a block on corrupt rows;
+  // the 2024 disk row authors the aura_of_purity block (resistanceTypes /
+  // saveAdvantageConditions / auraRange), so the row is the sole author.
+  { name: 'auraOfPurity', key: 'AuraOfPurity', run: applySpell(() => applyAuraOfPurityEffect, p => ({ automation: p.spell.automation })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // Class A #1129 (S44): bare DISK automation forward (#1092/#1110 shape) — the
+  // `|| { type: 'circle_of_power', auraRange: 30 }` tail fabricated a block on
+  // corrupt rows AND fired on every healthy cast (the row authored NO automation);
+  // the 2024 disk row now authors the circle_of_power block (PHB'24 p.250: type /
+  // duration / auraRange 30), so the row is the sole author. The handler reads
+  // only auto.type (popup automationType echo — the popup face renders
+  // name+description only) + echoes auto; no mechanic byte rides the block
+  // (#1092 INERT precedent: no disk-hole guard needed — a corrupt row honestly
+  // surfaces undefined).
+  { name: 'circleOfPower', key: 'CircleOfPower', run: applySpell(() => applyCircleOfPowerEffect, p => ({ automation: p.spell.automation }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'compulsion', key: 'Compulsion', run: runCompulsion, confirmTargets: (d, pending, sel) => toArray(sel) },
   // SP-127 twins: fold the paid upcast level (same one-liner as aid) —
   // auraOfVitalityHandler.js:39 consumes spellSlotLevel so the fold is live;
@@ -441,13 +464,33 @@ const SIMPLE_SPELL_SPECS = [
   // allTargets default stamped targetName = candidates[0] (an Ogre!) plus the
   // full 16-creature candidate list while the hp_change row healed the picked
   // player (aid/trueSeeing/windWalk confirmTargets law).
-  { name: 'auraOfVitality', key: 'AuraOfVitality', run: applySpell(() => applyAuraOfVitalityEffect, p => ({ automation: p.spell.automation || { type: 'aura_of_vitality' }, spellSlotLevel: p.metaCtx?.slotLevel || p.spellLevel }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
-  { name: 'deathWard', key: 'DeathWard', run: applySpell(() => applyDeathWardEffect, p => ({ automation: p.spell.automation || { type: 'death_ward' }, spellSlotLevel: p.metaCtx?.slotLevel || p.spellLevel }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
-  { name: 'heroism', key: 'Heroism', run: applySpell(() => applyHeroism, p => ({ automation: p.spell.automation || { type: 'heroism' } }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // Class A #1110 (S35): the corrupt-row `|| { type: 'aura_of_vitality' }` tail
+  // is DELETED (#1092 bare-disk-forward shape) — the 2024 disk row authors the
+  // aura_of_vitality block and the handler's #1077 guards refuse a missing
+  // slot-level/heal-expression loudly (console-only, zero writes), so the row
+  // is the sole author. spellSlotLevel forwarding is UNTOUCHED (it is the
+  // spec's own leg, not the tail).
+  { name: 'auraOfVitality', key: 'AuraOfVitality', run: applySpell(() => applyAuraOfVitalityEffect, p => ({ automation: p.spell.automation, spellSlotLevel: p.metaCtx?.slotLevel || p.spellLevel }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // Class A #1092 (S16): bare DISK automation forward (windWalk/auraOfPurity
+  // precedent) — the `|| { type: 'death_ward' }` tail fabricated a block on
+  // corrupt rows; the field is INERT for applyDeathWard (it reads action.spell,
+  // never action.automation), so the honest shape is the bare disk forward.
+  { name: 'deathWard', key: 'DeathWard', run: applySpell(() => applyDeathWardEffect, p => ({ automation: p.spell.automation, spellSlotLevel: p.metaCtx?.slotLevel || p.spellLevel }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // Class A #1110 (S35): bare DISK automation forward (#1092 shape) — the
+  // `|| { type: 'heroism' }` tail fabricated a block on corrupt rows; the field
+  // is INERT for applyHeroism (it reads action.spell — the row's own automation
+  // block carries duration/tempHpExpression — and only ECHOES action.automation
+  // on the success popup), so the honest shape is the bare disk forward.
+  { name: 'heroism', key: 'Heroism', run: applySpell(() => applyHeroism, p => ({ automation: p.spell.automation }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'greaterRestoration', key: 'GreaterRestoration', run: consumeThenApply('Diamond Dust (100 gp)', applySpell(() => confirmGreaterRestoration, p => ({ automation: { type: 'greater_restoration', range: p.range } }))), confirmTargets: (d, pending, sel) => [sel.targetName] },
   { name: 'lesserRestoration', key: 'LesserRestoration', run: applySpell(() => applyLesserRestorationEffect, p => ({ automation: { type: 'lesser_restoration', range: p.range } })), confirmTargets: (d, pending, sel) => [sel.targetName] },
   { name: 'removeCurse', key: 'RemoveCurse', run: applySpell(() => confirmRemoveCurse, p => ({ automation: { type: 'remove_curse', range: p.range } }), showPopupIfPayload), confirmTargets: (d, pending, sel) => [sel.targetName] },
-  { name: 'mageArmor', key: 'MageArmor', run: applySpell(() => applyMageArmorEffect, p => ({ automation: { type: 'mage_armor', range: p.range } })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // Class A #1092 (S16): bare DISK automation forward — the unconditional
+  // `{ type: 'mage_armor', range: p.range }` synth ignored the disk row and
+  // fabricated a block; the field is INERT for applyMageArmor (it reads
+  // action.spell, never action.automation), so the honest shape is the bare
+  // disk forward (the row is the sole author).
+  { name: 'mageArmor', key: 'MageArmor', run: applySpell(() => applyMageArmorEffect, p => ({ automation: p.spell.automation })), confirmTargets: (d, pending, sel) => toArray(sel) },
   // SP-052: single-target confirm lane — log ONLY the radio selection (aid
   // toArray(sel) precedent). The allTargets default stamped every combatant with
   // creatureTargets[0] ("Bandit 1") as targetName no matter who was picked, so the

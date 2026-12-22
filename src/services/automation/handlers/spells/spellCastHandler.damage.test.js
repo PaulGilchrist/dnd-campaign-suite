@@ -22,7 +22,8 @@
 //   lane (this, #1966) — .damage: buildSpellDamageRoll + damage branch —
 //       roll payload strict table, Empowered Evocation fold + CLA-120
 //       idempotence, fix#1468(a) signed fold + #68 guard mirror (2026-12-14),
-//       first-key (lowest slot level) formula, Radiant default,
+//       first-key (lowest slot level) formula, corrupt-row refusal (formula
+//       without damage_type — fixpass#1098 FACE [a], never a Radiant default),
 //       known-spell short-circuit (fetch NOT called), damage-null→popup
 //       fallback (type only), delegation guards.
 //   #1967 .majesty       — isMantleOfMajestyCast (L464-466) + handleMantleOfMajesty
@@ -63,7 +64,7 @@
 //   "CLA-120 idempotent fold…", "fix#1468(a): negative INT modifier folds
 //   SIGNED…", "fix#1468(a) guard (#68 mirror): absent passives degrades
 //   loud…", "uses the lowest listed slot level…",
-//   "…or 0 / absent feature all skip the fold", "defaults damageType to Radiant…",
+//   "…or 0 / absent feature all skip the fold", "refuses corrupt damage rows…",
 //   "known-spell lookup short-circuits…", "popup-only fallback…",
 //   "spells with no damage never touch diceRoller…", "every earlier branch
 //   short-circuits…".
@@ -332,7 +333,16 @@ describe('spellCastHandler.damage - roll payload contract (buildSpellDamageRoll 
     expect(postCastRiderService.getEmpoweredEvocationIntModifier).not.toHaveBeenCalled();
   });
 
-  it('defaults damageType to Radiant when damage_type is absent', async () => {
+  // fixpass#1098 FACE [a] (charter Class A — the searingVengeance/guardianOfFaith
+  // `|| 'Radiant'` family): the retired `damage_type || 'Radiant'` tail
+  // fabricated a type into contextConfig.damageType for corrupt rows. Census
+  // (2026-12-22): every formula-bearing row in BOTH rulesets authors the type
+  // except Prismatic Spray (seven rays, seven types — no single type exists),
+  // so the face is corrupt-only. Flip the fabrication pin to the strongest
+  // form — loud refusal, zero fabricated writes; the healthy typed-row face
+  // stays pinned by the strict table above (damageType 'Fire' byte).
+  it('refuses corrupt damage rows loudly with zero fabricated writes — never fabricates Radiant when damage_type is absent', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockReturnValue();
     const ps = wizardWith([makeKnownSpell({
       name: 'Scorching Ray',
       damage: { damage_at_slot_level: { '1': '2d6' } },
@@ -341,7 +351,17 @@ describe('spellCastHandler.damage - roll payload contract (buildSpellDamageRoll 
 
     const result = await handle(makeAction({ spell: 'Scorching Ray' }), ps, campaignName, null);
 
-    expect(result.payload.contextConfig.damageType).toBe('Radiant');
+    expect(result.type).toBe('popup');
+    expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.description).toBe("Divine Smite refused: the damage type of spell 'Scorching Ray' could not be resolved. Nothing rolled.");
+    // Zero fabricated writes: no dice roll, no runtime stamp; the press-facing
+    // refusal row lands (the searingVengeance confirm-lane shape).
+    expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    const refusalRow = logService.addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'automation' && e.automationType === 'divine_smite_refused');
+    expect(refusalRow.reason).toBe('damage_type_missing');
+    expect(errorSpy).toHaveBeenCalledWith('[spellCastHandler] Refusing free cast — spell row carries a damage formula but no damage_type (never fabricate):', 'Scorching Ray');
+    errorSpy.mockRestore();
   });
 
   it('popup-only fallback when rollExpression fails — type pin, no roll, content owned by .popup lane', async () => {

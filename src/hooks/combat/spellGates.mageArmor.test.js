@@ -89,10 +89,28 @@ describe('SP-074 gateMageArmor — armor prerequisite gate', () => {
     expect(handled).toBe(true);
     expect(pending.spellName).toBe('Mage Armor');
     expect(pending.spellLevel).toBe(1);
-    expect(pending.range).toBe(spell.range || 'Touch');
+    // Class A #1110 (S35): the row is the sole author — the disk row authors
+    // range 'Touch' and the gate's retired `|| 'Touch'` default is DELETED
+    // (validate-first: a corrupt row refuses unpaid, pinned below).
+    expect(pending.range).toBe('Touch');
     expect(pending.creatureTargets).toEqual(ALL_NAMES);
     expect(setPopupHtml).not.toHaveBeenCalled();
     expect(refusals).toHaveLength(0);
+  });
+
+  it('Class A #1110: a corrupt row (no range) REFUSES unpaid — refusal popup + mage_armor_refused/range_missing row, no pending, no picker (the retired gate default is DELETED)', async () => {
+    const { handled, pending, setPopupHtml, refusals } = await gate({ spell: { ...MAGE_ARMOR_2024, range: undefined } });
+
+    expect(handled).toBe(true);
+    expect(pending).toBeUndefined();
+    expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'automation_info',
+      name: 'Mage Armor',
+      description: "Mage Armor refused: the spell row's range could not be resolved. Nothing spent.",
+    }));
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0][1].reason).toBe('range_missing');
+    expect(refusals[0][1].characterName).toBe(CASTER);
   });
 
   it.each([

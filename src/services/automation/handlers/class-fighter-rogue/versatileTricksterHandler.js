@@ -23,8 +23,11 @@ function buildTricksterPopup(action, auto, description) {
 // Success face says "attempted on" (same branch as the popup copy below,
 // 8d818b3bc) — the descriptor row was evicted, nothing landed
 // (bug-attack-rider-log-claims-applied-on-declined-or-saved).
-function buildTripAbilityUseDescription(tricksterName, secondaryTargetName, saveResult, saveDc) {
-    return `Trip ${saveResult.success ? 'attempted on' : 'applied to'} ${secondaryTargetName} (secondary target via ${tricksterName}) — ${secondaryTargetName} rolled ${saveResult.roll} on DEX save (DC ${saveDc}), ${saveResult.success ? 'succeeded — no effect' : 'failed — prone condition applied'}`;
+// fixpass#1095: the save-type word interpolates the lane's row-sourced
+// saveAbility (the savePrompt.js:137 raw-code idiom — "DEX save", never the
+// author-remembered prose "Dexterity save").
+function buildTripAbilityUseDescription(tricksterName, secondaryTargetName, saveResult, saveDc, saveType) {
+    return `Trip ${saveResult.success ? 'attempted on' : 'applied to'} ${secondaryTargetName} (secondary target via ${tricksterName}) — ${secondaryTargetName} rolled ${saveResult.roll} on ${saveType} save (DC ${saveDc}), ${saveResult.success ? 'succeeded — no effect' : 'failed — prone condition applied'}`;
 }
 
 // DG 2026-11-06 improve: a successful save grants nothing — evict the
@@ -157,13 +160,16 @@ export async function applyVersatileTrickster(action, playerStats, campaignName,
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: tricksterName,
-        description: buildTripAbilityUseDescription(tricksterName, secondaryTargetName, saveResult, saveDc),
+        description: buildTripAbilityUseDescription(tricksterName, secondaryTargetName, saveResult, saveDc, tripOption.saveAbility),
     }).catch((e) => { console.error("[versatileTricksterHandler:log-error]", e); });
 
     return buildTricksterPopup(action, auto, saveFailed
-        ? `${tricksterName}: Trip also applied to ${secondaryTargetName} — failed its Dexterity save (DC ${saveDc}) and gained the Prone condition.`
+        // fixpass#1095: the popup's save-type word interpolates the lane's
+        // row-sourced saveAbility (the savePrompt.js:137 raw-code idiom —
+        // "DEX save", never the author-remembered prose "Dexterity save").
+        ? `${tricksterName}: Trip also applied to ${secondaryTargetName} — failed its ${tripOption.saveAbility} save (DC ${saveDc}) and gained the Prone condition.`
         // DG 2026-11-06 improve: honest success copy — the old "Trip also
         // applied … no effect" contradicted itself in one sentence. A saved
         // trip attempts nothing that lands (see evictSavedTripDescriptor).
-        : `${tricksterName}: Trip attempted on ${secondaryTargetName} but ${secondaryTargetName} succeeded its Dexterity save (DC ${saveDc}) — no trip.`);
+        : `${tricksterName}: Trip attempted on ${secondaryTargetName} but ${secondaryTargetName} succeeded its ${tripOption.saveAbility} save (DC ${saveDc}) — no trip.`);
 }

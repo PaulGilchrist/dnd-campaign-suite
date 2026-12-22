@@ -69,7 +69,10 @@ function makeAction(automation = {}) {
     // row authors duration '1 hour' (the 5e file carries no Feign Death row);
     // the retired `|| '1 hour'` tail fabricated it for rows without one, and
     // the corrupt face now refuses (see the refusal pins).
-    spell: { duration: '1 hour' },
+    // Class A #1110 fixture migration: the disk row also authors range 'Touch'
+    // — the retired `|| 'Touch'` range tail is gone; a row without a range is
+    // corrupt and the handle() guard refuses it (see the refusal pins).
+    spell: { range: 'Touch', duration: '1 hour' },
     automation: {
       type: 'feign_death',
       ...automation,
@@ -152,6 +155,37 @@ describe('feignDeathHandler', () => {
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         automationType: 'feign_death_refused',
         reason: 'duration_missing',
+      }));
+      errSpy.mockRestore();
+    });
+
+    // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
+    // `spell.range || 'Touch'` tail is DELETED — a row with duration but no
+    // range refuses LOUD with the refusal popup + refusal row (the 2024 disk
+    // row authors 'Touch', so this face only ever fired on corrupt rows).
+    // Healthy control: the disk-row modal test above pins the authored range
+    // riding verbatim.
+    it('refuses with zero writes when the spell row carries no range', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const action = { name: 'Feign Death', spell: { duration: '1 hour' }, automation: { type: 'feign_death' } };
+      const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Feign Death',
+          description: "Feign Death refused: the spell row's range could not be resolved. Nothing spent.",
+        },
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        '[feignDeathHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
+        action.spell,
+      );
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        automationType: 'feign_death_refused',
+        reason: 'range_missing',
       }));
       errSpy.mockRestore();
     });

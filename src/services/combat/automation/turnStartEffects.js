@@ -52,12 +52,36 @@ const TURN_START_EFFECT_BUILDERS = {
     [typeKey('radiant_soul')]: buildSimple('radiant_soul_turn_start'),
     [typeKey('damage_aura')]: (feature, auto) => {
         if (feature.name !== 'Inner Radiance') return null
+        // No-fallback law (charter Class A — the #1098 automation-row Radiant
+        // family, collector-seam face; fixpass#1108 retired the builder's
+        // remaining two fabrication tails): the retired `|| 'Radiant'`,
+        // `|| 'proficiency_bonus'` and `|| '10_ft'` tails each fabricated an
+        // aura field for a row that omitted it. The sole disk damage_aura row
+        // (public/data/2024/races.json Inner Radiance) DECLARES all three
+        // (damageType "Radiant", damageExpression "proficiency_bonus", range
+        // "10_ft"), so a row omitting any field is corrupt-only. Validate-
+        // first: a corrupt row refuses LOUDLY with the row dropped (zero
+        // fabricated writes; the aura simply does not arm) — console-only per
+        // refusalLog.js:7-8 (a collector seam is not a table event; the
+        // downstream applyAuraDamage guard already refuses a typeless aura).
+        if (typeof auto.damageType !== 'string' || auto.damageType.trim() === '') {
+            console.error('[turnStartEffects] Refusing damage_aura collection — Inner Radiance row carries no damageType (never fabricate):', feature.name)
+            return null
+        }
+        if (typeof auto.damageExpression !== 'string' || auto.damageExpression.trim() === '') {
+            console.error('[turnStartEffects] Refusing damage_aura collection — Inner Radiance row carries no damageExpression (never fabricate):', feature.name)
+            return null
+        }
+        if (typeof auto.range !== 'string' || auto.range.trim() === '') {
+            console.error('[turnStartEffects] Refusing damage_aura collection — Inner Radiance row carries no range (never fabricate):', feature.name)
+            return null
+        }
         return {
             type: 'inner_radiance_turn_start',
             name: feature.name,
-            damageExpression: auto.damageExpression || 'proficiency_bonus',
-            damageType: auto.damageType || 'Radiant',
-            range: auto.range || '10_ft',
+            damageExpression: auto.damageExpression,
+            damageType: auto.damageType,
+            range: auto.range,
         }
     },
     [typeKey('temp_hp_buff')]: (feature, auto) => {

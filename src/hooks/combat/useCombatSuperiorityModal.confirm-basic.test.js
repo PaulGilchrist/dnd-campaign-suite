@@ -349,7 +349,7 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
 
     it('should keep the base damage formula without superiority suffix when the die value is zero', async () => {
       executeManeuver.mockResolvedValue(attackRollResult({
-        attack: { name: 'Counter', hitBonus: 5, damageFormula: '1d4 + 2' },
+        attack: { name: 'Counter', hitBonus: 5, damageFormula: '1d4 + 2', damageType: 'Slashing' },
         targetName: 'Bandit',
         dieValue: 0,
         baseDamageFormula: '1d4 + 2',
@@ -365,6 +365,27 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
           superiorityDieValue: 0,
         })
       );
+    });
+
+    // Class A corrupt-face refusal pin (#1098 attack-lane family): a maneuver
+    // payload attack without an authored damageType is corrupt (every builder
+    // row carries it — equipment.json census) — the dispatch seam refuses
+    // LOUDLY before the roll, zero fabricated writes (no roll, no 'Slashing'
+    // fabrication into the options bag).
+    it('should refuse the roll loudly when the payload attack carries no damageType', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      executeManeuver.mockResolvedValue(attackRollResult({
+        attack: { name: 'Counter', hitBonus: 5, damageFormula: '1d4 + 2' },
+        targetName: 'Bandit',
+        dieValue: 2,
+        baseDamageFormula: '1d4 + 2',
+      }));
+
+      await openAndConfirm(singleUseModal, [], 'Counter');
+
+      expect(mockRollAttack).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(String(errSpy.mock.calls[0][0])).toContain('no damageType');
     });
   });
 });

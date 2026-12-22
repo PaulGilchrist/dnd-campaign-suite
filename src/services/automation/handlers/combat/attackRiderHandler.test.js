@@ -21,8 +21,12 @@
 // attackRiderHandler.daze-expiry.test.js; repeat-save descriptors by
 // attackRiderHandler.repeat-save-descriptor.test.js; VT primarySave threading and
 // empty-scan VT suppression by attackRiderHandler.vt-primary-save.test.js;
-// mass-fear resolution internals by massFearHandler*.test.js. Deterministic,
-// fully mocked, turn-based.
+// mass-fear resolution internals by massFearHandler*.test.js; the #21 no-target
+// charge census (latch survival + zero spend on the refusal face + the committed
+// byte-identity controls) AND the fixpass#1100 multi-option refusal-summary
+// honesty pins (buildRiderApplySummary's composed claim + the Forgoing-Nd6
+// note) by attackRiderHandler.no-target-no-charge.test.js.
+// Deterministic, fully mocked, turn-based.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyRiderOption } from './attackRiderHandler.js';
@@ -349,12 +353,17 @@ describe('attackRiderHandler', () => {
             const stats = makePlayerStats();
             const result = await applyRiderOption(makeAction(), stats, 'campaign', 'Goblin', ['Mass Fear']);
 
+            // S8/#1100: the delegation forwards `characters` (undefined on this
+            // no-6th-arg call — the oracle's pinned roster-miss degrade keeps
+            // the gate inert; the threaded-roster forward is pinned in the
+            // #34(i) describe below).
             expect(resolveMassFear).toHaveBeenCalledWith({
                 campaignName: 'campaign',
                 casterName: 'TestHero',
                 primaryTargetName: 'Goblin',
                 option,
                 playerStats: stats,
+                characters: undefined,
             });
             expect(result).toBe(await vi.mocked(resolveMassFear).mock.results[0].value);
             // mass_fear never takes the default targetEffects write lane.
@@ -680,7 +689,7 @@ describe('attackRiderHandler', () => {
             expect(result.payload.description).toBe('Goblin was pushed 15 feet away.');
         });
 
-        it('mass_fear delegates to resolveMassFear ahead of the gate — its per-target frightened saves belong to the massFearHandler lane', async () => {
+        it('mass_fear delegates to resolveMassFear ahead of the handler gate — the roster threads through the delegation; the per-target frightened gate lives in the massFearHandler lane (S8/#1100)', async () => {
             mockTargetEffects();
             vi.mocked(isConditionImmune2024).mockResolvedValue(true);
             const option = { name: 'Mass Fear', effect: 'mass_fear', saveType: 'WIS', saveAbility: 'WIS', condition: 'frightened' };
@@ -689,10 +698,12 @@ describe('attackRiderHandler', () => {
             });
             await applyRiderOption(action, makePlayerStats(), 'campaign', 'Goblin', ['Mass Fear'], immuneRoster);
 
-            // The delegation short-circuits before the gate — the oracle is never
-            // consulted here; frightened immunity for Mass Fear's per-target saves
-            // is the massFearHandler lane's (out of this file's scope).
-            expect(resolveMassFear).toHaveBeenCalled();
+            // The delegation short-circuits before the HANDLER-level gate — the
+            // oracle is never consulted here; the roster threads through the
+            // delegation into the massFearHandler lane, which now carries its
+            // OWN #34(i) per-target frightened gate (S8/#1100 — owned by
+            // massFearHandler.saveResults.test.js).
+            expect(resolveMassFear).toHaveBeenCalledWith(expect.objectContaining({ characters: immuneRoster }));
             expect(isConditionImmune2024).not.toHaveBeenCalled();
         });
 

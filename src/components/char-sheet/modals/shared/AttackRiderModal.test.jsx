@@ -316,13 +316,18 @@ describe('AttackRiderModal', () => {
   });
 
   describe("Stalker's Flurry secondary targets", () => {
+    // Sudden-Strike-only picker (fixpass#1109 S33, Class E): the secondary-target
+    // stamp is written only behind attackRiderHandler's
+    // resolveStalkersFlurrySecondaryTargets `effect === 'sudden_strike'` gate, and
+    // the only option carrying that effect is named 'Sudden Strike'
+    // (2024/classes.json). The Mass Fear option resolves inline via
+    // applyRiderOption → resolveMassFear — never through this picker; the former
+    // "Mass Fear epicenter retarget" pin died with that production-dead face.
     const secondaryTargets = [{ label: 'Creature A', value: 'Creature A' }];
 
-    function mockFlurry(options) {
+    function mockFlurry() {
       getRuntimeValue.mockImplementation((char, key) => {
         if (key === 'stalkersFlurrySecondaryTargets') return secondaryTargets;
-        if (key === 'stalkersFlurryOptions') return options;
-        if (key === 'targetEffects' && char === 'campaign') return [{ effect: 'mass_fear', duration: '1_round' }, { effect: 'prone' }];
         return undefined;
       });
     }
@@ -333,7 +338,7 @@ describe('AttackRiderModal', () => {
     }
 
     it('Sudden Strike: persists the pending strike target and closes without a result screen', async () => {
-      mockFlurry(['Sudden Strike']);
+      mockFlurry();
       const onClose = vi.fn();
       render(<AttackRiderModal {...makeProps({ onClose })} />);
       chooseRadio('Burning Hands Goblin A');
@@ -344,29 +349,9 @@ describe('AttackRiderModal', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'stalkersFlurryChosenTarget', 'Creature A', 'test-campaign');
       expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'pendingSuddenStrikeTarget', 'Creature A', 'test-campaign');
       expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'pendingSuddenStrike', true, 'test-campaign');
-      // The Sudden Strike branch must not touch the campaign effect list.
+      // The picker must not touch the campaign effect list (no retarget lane
+      // exists — fixpass#1109 S33 deleted the Mass Fear retarget face).
       expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), expect.anything());
-    });
-
-    it('Mass Fear: retargets the campaign mass_fear effect and shows the result overlay', async () => {
-      mockFlurry(['Mass Fear']);
-      const onClose = vi.fn();
-      render(<AttackRiderModal {...makeProps({ onClose })} />);
-      chooseRadio('Burning Hands Goblin A');
-      clickApplySingle();
-      await waitFor(() => expect(screen.getByText("Stalker's Flurry")).toBeInTheDocument());
-      chooseCreatureAndConfirm('Apply Fear');
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
-      expect(screen.getByText(/Mass Fear epicenter set to/)).toBeInTheDocument();
-      // Full shipped shape: only the mass_fear row gains the retarget, the
-      // untouched rows and fields ride along byte-for-byte.
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
-        { effect: 'mass_fear', duration: '1_round', target: 'Creature A' },
-        { effect: 'prone' },
-      ], 'test-campaign');
-      expect(onClose).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-      expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -374,8 +359,8 @@ describe('AttackRiderModal', () => {
   // dangerouslySetInnerHTML surfaces — the instruction line (buildRiderLabelText's
   // `against <b>${targetName}</b>`, GM-authored targetName prop) and
   // RiderResultOverlay's sp-body (supplier descriptions with <b>/<strong>
-  // markup: versatileTricksterHandler refusal, buildStalkersFlurryResult,
-  // applyRiderOption family). Both sinks route through the real sanitizeHtml
+  // markup: versatileTricksterHandler refusal, applyRiderOption family). Both
+  // sinks route through the real sanitizeHtml
   // (src/services/ui/sanitize.js); sanitize.js runs UNMOCKED here, so the
   // allowlist contract is exercised live: the intentional tags survive, hostile
   // tags strip with their content.

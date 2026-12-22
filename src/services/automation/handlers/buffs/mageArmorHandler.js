@@ -71,6 +71,46 @@ function parseMageArmorDurationExpiry(duration) {
     return null;
 }
 
+// Class A #1092 (S16 — the #1086 duration sibling, VERBATIM shape): the
+// validated range face (null = corrupt/missing — the caller refuses loudly,
+// never fabricates). The disk Mage Armor rows (BOTH rulesets) author range
+// 'Touch' top-level, and every dispatch lane threads the sheet row
+// (action.spell.range — the generic picker dispatch passes `spell: <row>`, the
+// confirm lane's applySpell passes `spell: pending.spell`), so a row without
+// one is corrupt: the retired `spell.range || 'Touch'` tail silently
+// fabricated the range onto the picker popup. Owner adjudication 2026-12-22
+// (S16): the row is the sole author — the handler must never author ANY range.
+// (The book range IS Touch — 2014 SRD + 2024 SRD 5.2.1 verified — but a
+// fabricated default is still a fabrication; the corrupt-only face refuses.)
+function resolveMageArmorRange(spell) {
+    const range = spell?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal shared by handle() (validate-first
+// guard + loud console.error + logFeatureRefusal + popup, ZERO writes) — the
+// #1086 refuseMissingMageArmorDuration twin. Returns the refusal popup for the
+// caller. (applyMageArmor does NOT consume range — the buff row carries
+// baseAc/duration, no range — so the range face lives on handle()/the picker
+// only.)
+function refuseMissingMageArmorRange(action, playerStats, campaignName) {
+    console.error('[mageArmorHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: MAGE_ARMOR_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the spell row's range could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${MAGE_ARMOR_BUFF_NAME} refused: the spell row's range could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
 
@@ -80,7 +120,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const duration = resolveMageArmorDuration(spell);
     if (!duration) return refuseMissingMageArmorDuration(action, playerStats, campaignName);
 
-    const rangeFt = rangeToFeet(spell.range || 'Touch');
+    // Class A #1092 (S16): validate-first — a corrupt/missing range refuses
+    // here (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup as a fabricated 'Touch'.
+    const range = resolveMageArmorRange(spell);
+    if (!range) return refuseMissingMageArmorRange(action, playerStats, campaignName);
+
+    const rangeFt = rangeToFeet(range);
 
     const positions = _mapName ? await resolveMapPositions(campaignName, _mapName, playerStats.name) : null;
     const attackerPos = positions?.attackerPos || null;
@@ -107,7 +153,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             type: 'mage_armor_target_selection',
             name: action.name,
             creatureTargets,
-            range: spell.range || 'Touch',
+            range,
             rangeFt,
             duration,
             attackerPos,

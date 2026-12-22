@@ -385,7 +385,11 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
                 metamagicTwinTarget: 'Orc',
                 multiTarget: 'Orc',
                 isCantrip: true,
-                playerStats: { automation: { passives: [{ type: 'potent_cantrip' }] } },
+                // fixpass#1114 (S9 F1): the SAVE face is edition-blind — both
+                // editions grant the save half (2014 PHB Evoker lv6 / 2024 PHB
+                // Evoker lv3); the 2024 marker pins the 2024 save face (the
+                // miss face is the edition-gated one, attackPostProcessing.js).
+                playerStats: { rules: '2024', automation: { passives: [{ type: 'potent_cantrip' }] } },
             });
 
             // Potent cantrip on success: floor(adjustedTotal / 2) = 5 on both legs

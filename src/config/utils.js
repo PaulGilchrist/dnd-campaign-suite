@@ -4,6 +4,7 @@ import { loadValidationRules, getCachedPointBuyCosts } from '../services/ui/data
 import { computeRaceBuffs } from '../services/character/raceBuffService.js';
 import { getSkillLimits } from '../services/character/skillValidation/index.js';
 import { getFeatLimits, getPreSelectedFeats } from '../services/character/featValidation.js';
+import { raceHasFiendishLegacy } from '../services/automation/handlers/class-other/fiendishLegacyHandler.js';
 
 /**
  * Get point buy costs synchronously from the cached JSON data.
@@ -165,9 +166,20 @@ const validateRaceStep = (formData) => {
 const validateSubraceStep = (formData, context) => {
   const newErrors = {};
   if (!formData.race?.name) return newErrors;
-  const availableSubraces = context.racesData.find(race => race.name === formData.race.name)?.subraces || [];
+  const raceRow = context.racesData.find(race => race.name === formData.race.name);
+  const availableSubraces = raceRow?.subraces || [];
   if (availableSubraces.length > 0 && !formData.race.subrace?.name) {
     newErrors.subrace = 'Subrace is required';
+  }
+  // B1 — 2024 PHB Fiendish Legacy (Tiefling): "choose the ability when you
+  // select the legacy" — the legacy choice carries the player's
+  // spellcasting-ability choice (Intelligence/Wisdom/Charisma). Data-driven
+  // gate via the handler's shared predicate (the race row's fiendish_legacy
+  // trait — 2024 races.json only; racesData is the active ruleset's feed, and
+  // the 5e Tiefling row carries no automation). The step UI (WizardStepSubrace)
+  // gates its radio group on the SAME predicate — one source, no drift.
+  if (formData.race.subrace?.name && raceHasFiendishLegacy(raceRow) && !formData.fiendishLegacyAbility) {
+    newErrors.fiendishLegacyAbility = 'Choose a spellcasting ability for your Fiendish Legacy spells (Intelligence, Wisdom, or Charisma)';
   }
   return newErrors;
 };

@@ -24,6 +24,7 @@ vi.mock('../../services/automation/handlers/class-other/elfishLineageHandler.js'
 }));
 vi.mock('../../services/automation/handlers/class-other/fiendishLegacyHandler.js', () => ({
   stampFiendishLegacyRuntime: vi.fn(),
+  stampFiendishLegacyAbilityRuntime: vi.fn(),
 }));
 
 import { useCharacterWizard } from './useCharacterWizard.js';

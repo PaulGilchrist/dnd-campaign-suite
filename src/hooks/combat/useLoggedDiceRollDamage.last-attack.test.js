@@ -8,11 +8,14 @@
 // Kept here: the auto-miss stamp (handleAutoMiss, untested elsewhere),
 // early-return paths that must NOT stamp (sanctuary block, magic missile
 // immunity), and stamping when the target is absent from the combat summary.
+// fixpass#1114 (S9 F1): the handleAutoMiss potent-cantrip BOOK EDITION gate
+// legs are pinned here too (the handler-seam pins for the gate — see the
+// S9 F1 describe at the bottom of this file).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
-import { isMagicMissileImmune } from './loggedDiceRollUtils.js';
+import { isMagicMissileImmune, hasPotentCantrip } from './loggedDiceRollUtils.js';
 import { applyDamageToTarget } from '../../services/rules/combat/applyDamage.js';
 import { createLogDamageAndShow } from './useLoggedDiceRollDamage.js';
 
@@ -56,6 +59,9 @@ vi.mock('../../services/rules/combat/applyDamage.js', () => ({
 // All other dependencies are mocked with no-op functions so imports resolve.
 vi.mock('../../services/dice/diceRoller.js', () => ({
     formatDamageFormula: vi.fn((f) => f),
+    // fixpass#1114 (S9 F1): the handleAutoMiss potent leg rolls the formula
+    // (handlePotentCantripHalfDamage) — the 2024-arm pin needs it.
+    rollExpression: vi.fn(() => ({ total: 10, rolls: [5, 5], modifier: 0 })),
 }));
 
 vi.mock('../../services/ui/utils.js', () => ({
@@ -302,5 +308,58 @@ describe('useLoggedDiceRollDamage — lastAttack persistence (wrapper lane)', ()
             }, 'test-campaign'],
         ]);
         errSpy.mockRestore();
+    });
+
+    // -----------------------------------------------------------------------
+    // fixpass#1114 (S9 F1) — handleAutoMiss BOOK EDITION gate: the
+    // attack-roll-miss half is a 2024 ADDITION (2014 PHB Evoker lv6 grants
+    // the SAVE-success half only; the save face lives in the edition-blind
+    // handleNpcSaveDamage lane). Handler-seam pins for the gate (the edition
+    // legs of the run2#1778 handler-lane gap): a 2014 holder falls through
+    // to the plain auto-miss path; a 2024 holder takes the potent half.
+    // -----------------------------------------------------------------------
+    describe('handleAutoMiss — S9 F1 BOOK edition gate (miss half is 2024-only)', () => {
+        const potentContext = (rules) => ({
+            attackerName: 'TestFighter',
+            targetName: 'Goblin',
+            damageType: 'fire',
+            isAutoMiss: true,
+            isCantrip: true,
+            playerStats: { rules, automation: { passives: [{ type: 'potent_cantrip' }] } },
+        });
+
+        it('a 2014 (rules 5e) holder falls through to the plain auto-miss path — no miss half', async () => {
+            hasPotentCantrip.mockReturnValueOnce(true);
+            await createLogDamageAndShow(deps)(fireBolt(potentContext('5e')));
+
+            expect(deps.logEntry.mock.calls.some((call) => call[0].rollType === 'cantrip-miss-half-damage')).toBe(false);
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            // The plain auto-miss path stamps lastAttack — the gate refused the
+            // potent benefit, so the handler continued to the stamp.
+            expect(lastAttackWrites()).toHaveLength(1);
+        });
+
+        it('a 2024 holder takes the potent miss half and skips the lastAttack stamp', async () => {
+            hasPotentCantrip.mockReturnValueOnce(true);
+            await createLogDamageAndShow(deps)(fireBolt(potentContext('2024')));
+
+            const missLogs = deps.logEntry.mock.calls.filter((call) => call[0].rollType === 'cantrip-miss-half-damage');
+            expect(missLogs).toHaveLength(1);
+            expect(missLogs[0][0]).toEqual(expect.objectContaining({
+                name: 'Fire Bolt',
+                total: 5, // floor(10 / 2) — half of the rolled '1d10'
+                isPotentCantrip: true,
+            }));
+            expect(applyDamageToTarget).toHaveBeenCalledWith(
+                { creatures: [{ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 }] },
+                'Goblin',
+                5,
+                ['fire'],
+                expect.objectContaining({ attackerName: 'TestFighter' }),
+            );
+            // The potent leg returns true → handleAutoMiss short-circuits before
+            // the lastAttack stamp.
+            expect(lastAttackWrites()).toHaveLength(0);
+        });
     });
 });

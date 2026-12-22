@@ -2000,7 +2000,12 @@
             "shape": "emanation",
             "size": "30-foot"
         },
-        "status_effects": []
+        "status_effects": [],
+        "automation": {
+            "type": "circle_of_power",
+            "duration": "Concentration, up to 10 minutes",
+            "auraRange": 30
+        }
     },
     {
         "index": "clairvoyance",
@@ -3500,7 +3505,14 @@
         ],
         "subclasses": [],
         "area_of_effect": null,
-        "status_effects": []
+        "status_effects": [],
+        "automation": {
+            "type": "death_ward",
+            "target": "willing_creature",
+            "duration": "8 hours",
+            "casting_time": "1 action",
+            "range": "Touch"
+        }
     },
     {
         "index": "delayed-blast-fireball",

@@ -46,8 +46,33 @@ function divineSparkRefusal(action, playerStats, campaignName, reason, message) 
     };
 }
 
+// No-fallback law (charter Class A — the #1098 automation-row Radiant family,
+// the searingVengeanceHandler resolveAutomationDamageType twin): the validated
+// damage-type pair (null = corrupt/missing — the caller refuses loudly, never
+// fabricates; out-of-line to keep handle() inside the eslint complexity budget
+// — the #1102 hoist precedent). The sole disk row (2024/classes.json Divine
+// Spark — the ONLY ruleset that authors this feature) declares damageTypes
+// ["Necrotic", "Radiant"], so a typeless/empty/blank-element pair is
+// corrupt-only — never the fabricated `['Necrotic', 'Radiant']` default (the
+// modal's own `damageTypes[0] || 'Radiant'`, DivineSparkModal.jsx:63, would
+// fabricate the choice face on top of a fabricated pair).
+function resolveSparkDamageTypes(auto) {
+    const damageTypes = auto?.damageTypes;
+    if (!Array.isArray(damageTypes) || damageTypes.length === 0) return null;
+    return damageTypes.every((t) => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
+
+    // Validate-first: a corrupt damageTypes pair refuses LOUDLY before any
+    // read/fetch, ZERO fabricated writes (no modal, no spend).
+    const damageTypes = resolveSparkDamageTypes(auto);
+    if (!damageTypes) {
+        console.error('[divineSparkHandler] Refusing press — automation row carries no usable damageTypes (never fabricate):', action.name);
+        return divineSparkRefusal(action, playerStats, campaignName, 'damage_types_missing',
+            'Divine Spark refused — the automation row\'s damage types could not be resolved. Nothing spent.');
+    }
 
     const currentCharges = resolveSparkCharges(playerStats);
 
@@ -137,7 +162,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             channelDivinityCharges: currentCharges,
             healExpression: sparkFormula,
             damageExpression: sparkFormula,
-            damageTypes: auto.damageTypes || ['Necrotic', 'Radiant'],
+            damageTypes,
             saveType: auto.saveType || 'CON',
             wisModifier,
         },

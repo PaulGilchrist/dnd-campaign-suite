@@ -556,12 +556,27 @@ export function spellSaveLegOutcome(spell, formula, saveLegCondition) {
   };
 }
 
+// S22 (fixpass #1097, owner queue 2026-12-22): the 5e cantrip ladder is
+// authored under `damage_at_character_level` (spells.json — Fire Bolt
+// {1:'1d10',5:'2d10',11:'3d10',17:'4d10'}), the SAME ladder shape the 2024
+// twins author under `damage_at_slot_level`. The player lane has always read
+// the character ladder as canonical (spellDamageUtils.resolveSpellDamageAtLevel
+// — slot-first precedence, character fallback); the monster lane read ONLY the
+// slot ladder, so the 11 5e cantrip rows refused honestly pre-spend (MA-1850)
+// instead of resolving. Class C family extension: every slot-ladder read in
+// this family gains the character-ladder twin with IDENTICAL rung semantics —
+// exact key at the requested level (the MA-0087 "(level N version)"
+// authored-upcast convention), else the base rung (lowest key — what a
+// level-1 caster rolls, and the exact byte the 2024 twins resolve in this
+// lane today). The slot ladder stays FIRST: the player lane's precedence,
+// and no disk row carries both ladders (census #1094/#1097).
 export function spellHasDamage(spell) {
   if (!spell) return false;
   const damage = spell.damage;
   if (!damage) return false;
   if (damage.damage_dice) return true;
-  return Object.keys(damage.damage_at_slot_level || {}).length > 0;
+  return Object.keys(damage.damage_at_slot_level || {}).length > 0
+    || Object.keys(damage.damage_at_character_level || {}).length > 0;
 }
 
 export function spellDamageFormulaAtBaseLevel(spell) {
@@ -570,6 +585,7 @@ export function spellDamageFormulaAtBaseLevel(spell) {
   return damage.damage_dice
     || damage.damage_at_slot_level?.[String(spell.level)]
     || Object.values(damage.damage_at_slot_level || {})[0]
+    || Object.values(damage.damage_at_character_level || {})[0]
     || null;
 }
 
@@ -624,6 +640,12 @@ export function spellDamageFormulaAtLevel(spell, level) {
   if (!spellHasDamage(spell)) return null;
   const atLevel = spell.damage.damage_at_slot_level?.[String(level)];
   if (atLevel) return atLevel;
+  // S22: the character-ladder twin of the slot exact-key read above — the
+  // "(level N version)" convention resolves a cantrip at its authored book
+  // rung (Fire Bolt level 5 → '2d10'); a clauseless cantrip (castLevel 0)
+  // carries no rung and falls to the base rung via AtBaseLevel.
+  const atCharLevel = spell.damage.damage_at_character_level?.[String(level)];
+  if (atCharLevel) return atCharLevel;
   return spellDamageFormulaAtBaseLevel(spell);
 }
 

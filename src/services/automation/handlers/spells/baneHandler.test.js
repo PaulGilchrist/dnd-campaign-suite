@@ -35,10 +35,18 @@ vi.mock('../../common/targetResolver.js', () => ({
   resolveMapPositions: vi.fn(),
 }));
 
+// Class A #1115 (S43): the range-refusal leg writes ONE refusal row through
+// logFeatureRefusal → addEntry (the refuse-must-log law) — mocked per the
+// #1110 landed idiom (removeCurseHandler.test.js).
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn(() => Promise.resolve()),
+}));
+
 import { handle } from './baneHandler.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
+import { addEntry } from '../../../ui/logService.js';
 
 const campaignName = 'TestCampaign';
 const mapName = 'TestMap';
@@ -55,9 +63,14 @@ function makeAction(overrides = {}) {
   // Class A (#1072): the default spell carries Bane's disk-true level 1 — the
   // handler's slot guard refuses a slotless row (no fabrication tail anymore),
   // so the neutral fixture must be honest. Slotless refusal is pinned separately.
+  // Class A #1115 (S43) fixture migration (disk shape): the disk Bane rows
+  // author top-level range '30 feet' (BOTH rulesets; the rows carry NO
+  // automation block), so the neutral fixture carries the disk-authored range —
+  // the chain resolves on the row leg. The retired `|| '30 feet'` tail is
+  // gone; a rangeless row refuses (corrupt pins below).
   return {
     name: 'Bane',
-    spell: { level: 1 },
+    spell: { level: 1, range: '30 feet' },
     ...overrides,
     automation: { type: 'bane', ...overrides.automation },
   };
@@ -116,7 +129,7 @@ describe('baneHandler', () => {
     });
   });
 
-  it('pins the range fallback chain automation > spell > "30 feet" default', async () => {
+  it('pins the range chain automation > spell — and refuses a corrupt chain with neither leg (Class A #1115)', async () => {
     const automationResult = await handle(
       makeAction({ automation: { range: '60 feet' } }),
       makePlayerStats(),
@@ -135,12 +148,36 @@ describe('baneHandler', () => {
     expect(spellResult.payload.range).toBe('45 feet');
     expect(spellResult.payload.rangeFt).toBe(45);
 
-    const defaultResult = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-    expect(defaultResult.payload.range).toBe('30 feet');
-    expect(defaultResult.payload.rangeFt).toBe(30);
+    // The retired `|| '30 feet'` fabrication tail is GONE: a chain with
+    // neither leg refuses loudly (popup + refusal row + console.error, zero
+    // writes) — the row is the sole author (#1092 S16 lineage: a book-true
+    // default is still a fabrication).
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const corruptResult = await handle(
+      makeAction({ spell: { level: 1 } }),
+      makePlayerStats(),
+      campaignName,
+      mapName,
+    );
+    expect(corruptResult).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Bane',
+        description: "Bane refused: the range could not be resolved from the automation block or the spell row. Nothing spent.",
+      },
+    });
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0][0]).toContain('baneHandler');
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      automationType: 'bane_refused',
+      reason: 'range_missing',
+    }));
+    errorSpy.mockRestore();
 
-    // rangeToFeet seam is fed the resolved string, in order.
-    expect(rangeToFeet.mock.calls.map((c) => c[0])).toEqual(['60 feet', '45 feet', '30 feet']);
+    // rangeToFeet seam is fed the two resolved strings, in order — never a
+    // fabricated '30 feet'.
+    expect(rangeToFeet.mock.calls.map((c) => c[0])).toEqual(['60 feet', '45 feet']);
   });
 
   it('pins the slot-level chain spellSlotLevel > spell.level — and refuses a slotless row (Class A #1072)', async () => {
@@ -148,7 +185,7 @@ describe('baneHandler', () => {
     expect(result.payload.slotLevel).toBe(3);
     expect(result.payload.maxTargets).toBe(5);
 
-    result = await handle(makeAction({ spell: { level: 4 } }), makePlayerStats(), campaignName, mapName);
+    result = await handle(makeAction({ spell: { level: 4, range: '30 feet' } }), makePlayerStats(), campaignName, mapName);
     expect(result.payload.slotLevel).toBe(4);
     expect(result.payload.maxTargets).toBe(6);
 
@@ -218,7 +255,7 @@ describe('baneHandler', () => {
 
   // ── edge cases ─────────────────────────────────────────────
 
-  it('refuses a minimal slotless action (Class A #1072) and defaults automation/range on an honest row', async () => {
+  it('refuses a minimal slotless action (Class A #1072) and a rangeless row (Class A #1115), and rides the disk-authored range on an honest row', async () => {
     // The bare { name } action carries NO slot source — the retired `|| 1`
     // tail fabricated the base slot; now the cast refuses loudly.
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -226,9 +263,19 @@ describe('baneHandler', () => {
     expect(refused).toBeNull();
     expect(errorSpy).toHaveBeenCalledTimes(1);
 
-    // An honest row (disk-true level 1, no automation, no range) still defaults
-    // automation {} + range '30 feet' + null attackerPos.
-    const result = await handle({ name: 'Bane', spell: { level: 1 } }, makePlayerStats(), campaignName, mapName);
+    // A rangeless row (level present, but NO range on either chain leg)
+    // refuses on the range face — the retired `|| '30 feet'` tail is gone
+    // (Class A #1115: the row is the sole author; a book-true default is
+    // still a fabrication).
+    const rangeless = await handle({ name: 'Bane', spell: { level: 1 } }, makePlayerStats(), campaignName, mapName);
+    expect(rangeless.payload.type).toBe('automation_info');
+    expect(rangeless.payload.description).toContain('range could not be resolved');
+    expect(errorSpy).toHaveBeenCalledTimes(2);
+
+    // An honest row (disk-true level 1 + the disk-authored top-level range
+    // '30 feet', no automation) rides the row's range — automation {} + null
+    // attackerPos.
+    const result = await handle({ name: 'Bane', spell: { level: 1, range: '30 feet' } }, makePlayerStats(), campaignName, mapName);
     expect(result.payload).toEqual({
       type: 'bane_target_selection',
       name: 'Bane',

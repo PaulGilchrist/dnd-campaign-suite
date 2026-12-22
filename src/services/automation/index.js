@@ -11,7 +11,7 @@ import { handle as handleCondition } from './handlers/buffs/conditionHandler.js'
 import { handle as handleTelekineticShove } from './handlers/feats/telekineticShoveHandler.js';
 import { handle as handleSorcery } from './handlers/resources/sorceryHandler.js';
 import { handle as handleSpellCast } from './handlers/spells/spellCastHandler.js';
-import { handle as handleRegenerate, applyRegenerateEffect } from './handlers/spells/regenerateHandler.js';
+import { applyRegenerateEffect } from './handlers/spells/regenerateHandler.js';
 import { handle as handleAnimateDead } from './handlers/spells/animateDeadHandler.js';
 import { handle as handleCreateUndead } from './handlers/spells/createUndeadHandler.js';
 import { handle as handleSummonSpirit } from './handlers/spells/summonSpiritHandler.js';
@@ -603,7 +603,15 @@ const HANDLER_MAP = {
         barkskin: handleBarkskin,
         invisibility: handleInvisibility,
         greater_invisibility: handleGreaterInvisibility,
-        regenerate: handleRegenerate,
+        // S45 dead-arm removal (fixpass#1130, Class E — 2026-12-22): the
+        // `regenerate: handleRegenerate` entry was DELETED here together with
+        // the handler's handle() face. The arm was production-dead: zero
+        // producers feed automation.type 'regenerate' (disk rows carry
+        // 'healing_start_of_turn'; the SERVICE_HANDLED_SPELLS shield routes
+        // disk casts to the triggerSpells chain arm; the modal lane enters via
+        // confirmRegenerate → applyRegenerateEffect directly; the old
+        // triggerRegenerate dispatch edge was excised by the #1398 census).
+        // The applyRegenerateEffect re-export below stays (live modal lane).
         animate_dead: handleAnimateDead,
         create_undead: handleCreateUndead,
         summon_spirit: handleSummonSpirit,

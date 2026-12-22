@@ -12,16 +12,50 @@
 //                     hitPoints vs combatSummary 1/1 placeholder, honest zero-heal
 //                     message, monster-lane byte-identical. Lock-only; badge
 //                     stamp pins shed to #1947 (#1948's L11/L164 shed notes).
-//   #1949 .test     — main: handle() orchestration — spell-name match, combat
-//                     context popup fallback, regenerate_target_selection payload.
+//   #1949 .test     — RETIRED 2026-12-22 (S45 dead-registry-arm removal,
+//                     fixpass#1130, Class E): the handle() orchestration pins,
+//                     the HANDLER_MAP registration-wiring pin, and the
+//                     dormant-lane data pin died WITH the deleted faces
+//                     (registry arm 'regenerate' + handle()). The file was
+//                     deleted — evidence: the export census below, the
+//                     deletion comment in regenerateHandler.js, and the
+//                     fixpass#1130 report. The disk-row shape fact stays
+//                     pinned end-to-end by spellCastService.heal.test.js
+//                     (REAL disk rows → SERVICE_HANDLED shield → chain arm;
+//                     executeHandler asserted NOT called).
 //
-// Export liveness (repo-wide grep incl. string dispatch, RE-VERIFIED 2026-11-27):
-//   · handle                — LIVE: index.js imports at L14, registers
-//                         `regenerate: handleRegenerate` at L614. Owned by #1949.
-//   · applyRegenerateEffect — LIVE: index.js re-export L647; consumed by the
-//                         regenerate_target_selection popup confirm via
-//                         regenerateService.confirmRegenerate. Owned by
-//                         #1947 (+ #1948 fix locks).
+// Export liveness (repo-wide grep incl. string dispatch, RE-VERIFIED 2026-11-27;
+// handle leg RE-VERIFIED + UPDATED 2026-12-22 by fixpass#1130 S45):
+//   · handle                — DELETED 2026-12-22 (S45 dead-registry-arm
+//                         removal, fixpass#1130, Class E — 100%-sure bar):
+//                         the registry arm `regenerate: handleRegenerate`
+//                         (automation/index.js HANDLER_MAP) + the handle()
+//                         face + isRegenerateSpell + REGEN_NAME + the
+//                         getCombatContext import all deleted together. Trace:
+//                         handle was reachable ONLY via executeHandler →
+//                         resolveHandler → HANDLER_MAP['regenerate'], and NO
+//                         production producer ever fed automation.type
+//                         'regenerate' — both ruleset Regenerate rows carry
+//                         'healing_start_of_turn' (spells.json / 2024/
+//                         spells.json), the SERVICE_HANDLED_SPELLS shield
+//                         (triggerSpells.js, gate :509) routes disk casts to
+//                         the handleRegenerate chain arm →
+//                         helpers.applyRegenerateSpell, the modal lane enters
+//                         via confirmRegenerate → applyRegenerateEffect
+//                         DIRECTLY, the only hand-built type-'regenerate'
+//                         producer (useSimpleSpellHandlers runRegenerate) feeds
+//                         confirmRegenerate, and the former dispatch edge
+//                         (regenerateService.triggerRegenerate) was excised by
+//                         the #1398 census. The 'regenerate_target_selection'
+//                         popup handle composed has ZERO component consumers.
+//                         Its pin lane (#1949 regenerateHandler.test.js) was
+//                         deleted WITH the faces — see the #1949 lane note
+//                         above (never delete-to-pass: baseline was GREEN;
+//                         the deletion IS the fix).
+//   · applyRegenerateEffect — LIVE: index.js re-export; consumed by the modal
+//                         lane's target-selection confirm via
+//                         regenerateService.confirmRegenerate (runRegenerate).
+//                         Owned by #1947 (+ #1948 fix locks).
 //   · isRegenerateActive — DELETED 2026-12-14 (dead-export deletion tier,
 //                         owner-approved blanket; backlog "Proceed per recorded
 //                         rulings"). Was a DEAD EXPORT: zero production callers
@@ -59,7 +93,8 @@
 //     L247-265 (fix#356(a) one-authoritative-writer exact-HP arithmetic,
 //     stateful store, hpWrites toEqual [13]) + L284+ (flag-false zero-write leg).
 //   • turn seam, flat-1 fallback tick (cast lanes stamp the flag without a
-//     typed row — helpers.js:538, regenerateHandler.js:154):
+//     typed row — helpers.js:538, regenerateHandler.js applyRegenerateEffect's
+//     regenerateActive stamp):
 //     expirations_additional.test.js L262-267 (exactly one +1 census).
 //   • initiative seam: useInitiativeEffects.invisibilityRegen.test.js L140+
 //     (per-creature restore, other creatures' regen survives — owner ruling
@@ -86,16 +121,17 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(),
 }));
 
-import { handle, applyRegenerateEffect } from './regenerateHandler.js';
+import { applyRegenerateEffect } from './regenerateHandler.js';
 
 describe('regenerateHandler active-predicate lane', () => {
     // isRegenerateActive describe REMOVED — dead export, see header census.
     // Load guard only: pins the module still resolves under the mocked runtime
-    // seam and the exports index.js consumes (L614 registry + L647 re-export)
-    // remain callable surface — fails loudly if the import at index.js L14
-    // orphans or the module grows a load-time dependency on the runtime store.
+    // seam and the export index.js consumes (the applyRegenerateEffect
+    // re-export — the S45 pass retired the handle() face + its registry arm,
+    // see header census) remains callable surface — fails loudly if the import
+    // at index.js orphans or the module grows a load-time dependency on the
+    // runtime store.
     it('module loads with mocked runtime seams and exposes its live export surface', () => {
-        expect(typeof handle).toBe('function');
         expect(typeof applyRegenerateEffect).toBe('function');
     });
 });

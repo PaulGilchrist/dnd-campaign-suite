@@ -34,7 +34,11 @@ function makePlayerStats(overrides = {}) {
 function makeAction(automation = {}) {
   return {
     name: 'Lesser Restoration',
-    automation: { type: 'lesser_restoration', ...automation },
+    // Class A #1110 fixture migration: the disk lesser_restoration automation
+    // block authors range 'Touch' (BOTH rulesets) — the retired `auto.range ||
+    // 'Touch'` tail is gone; a block without a range is corrupt and the
+    // handle() guard refuses it (see the refusal pins).
+    automation: { type: 'lesser_restoration', range: 'Touch', ...automation },
   };
 }
 
@@ -146,15 +150,35 @@ describe('lesserRestorationHandler.handle', () => {
   });
 
   describe('payload configuration', () => {
-    it('should include range from automation config or default to Touch', async () => {
+    it('should include range from automation config; REFUSE with zero writes when the block carries no range (Class A #1110 — the retired Touch default is DELETED)', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       getRuntimeValue.mockReturnValue([]);
 
       const resultWithRange = await handle(makeAction({ range: '30 ft' }), makePlayerStats(), campaignName, null);
       expect(resultWithRange.payload.range).toBe('30 ft');
 
-      const resultDefaultRange = await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(resultDefaultRange.payload.range).toBe('Touch');
+      // The corrupt face: a block without a range refuses loudly (popup +
+      // refusal row + console.error) — the row is the sole author (owner
+      // lineage #1092 S16; a book-true default is still a fabrication).
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const resultDefaultRange = await handle({ name: 'Lesser Restoration', automation: { type: 'lesser_restoration' } }, makePlayerStats(), campaignName, null);
+      expect(resultDefaultRange).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Lesser Restoration',
+          description: "Lesser Restoration refused: the automation block's range could not be resolved. Nothing spent.",
+        },
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        '[lesserRestorationHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):',
+        { type: 'lesser_restoration' },
+      );
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        automationType: 'lesser_restoration_refused',
+        reason: 'range_missing',
+      }));
+      errSpy.mockRestore();
     });
   });
 });

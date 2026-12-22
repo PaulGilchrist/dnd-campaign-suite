@@ -5,10 +5,47 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const USES_KEY = 'illusorySelfUses';
 
+// No-fallback law (charter Class A — fixpass#1118 S49 face [a], the
+// resolveDreadAmbushRowFaces / searing resolveRowUsesCap sibling): the retired
+// `auto.uses || 1` tail at the uses gate re-fabricated the honest null the
+// builder now passes for a corrupt row (#1111 face-[b] resolveUsesFace masker
+// retirement — the builder seam passes `uses: null` through and THIS handler
+// tail laundered it back into a fabricated single use). Census: the sole disk
+// row that authors this feature (2024/classes.json Illusory Self lv10 — the
+// 2014 classes.json row carries NO automation) DECLARES uses 1, so the tail
+// is corrupt-only. Strict typeof + finiteness + >= 1 (the searing
+// resolveRowUsesCap ROW-face discipline — no pinned coercion face exists for
+// the ROW uses; a declared 0 would GRANT nothing but a `|| 1` tail would
+// fabricate a use from it).
+function resolveRowUses(automation) {
+    const uses = automation?.uses;
+    return typeof uses === 'number' && Number.isFinite(uses) && uses >= 1 ? uses : null;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const featureName = action.name || 'Illusory Self';
+
+    // No-fallback law (charter Class A — fixpass#1118 S49 face [a]): the row's
+    // uses face is validated at handle() ENTRY — BEFORE the combat read and
+    // every spend (the resolveDreadAmbushRowFaces placement canon). A corrupt
+    // row refuses loudly naming the defect: console.error + refusal row +
+    // popup, ZERO writes, nothing rolled back.
+    const maxUses = resolveRowUses(auto);
+    if (maxUses == null) {
+        console.error('[illusorySelf] Refusing — automation row carries no usable uses count (never fabricate):', auto);
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'uses_invalid', why: "the automation row's use count could not be resolved" });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} refused: the automation row's use count could not be resolved. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     // 1. Get the last attack roll against the player and the attacker name
     const { attackEvent, attackerName: storedAttackerName } = await findAttackRollAgainstTarget(playerName, campaignName);
@@ -47,8 +84,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const attackerName = storedAttackerName || 'Unknown creature';
 
-    // 2. Check uses remaining (1 per Short or Long Rest)
-    const maxUses = auto.uses || 1;
+    // 2. Check uses remaining (1 per Short or Long Rest) — maxUses is the
+    // validate-first-proven row face from handle() entry (the retired
+    // `auto.uses || 1` fabrication is gone; S49 face [a]).
     let currentUses = Number(getRuntimeValue(playerName, USES_KEY, campaignName) ?? 0);
 
     // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler

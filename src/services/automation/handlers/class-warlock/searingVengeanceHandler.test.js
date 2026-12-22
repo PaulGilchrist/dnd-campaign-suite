@@ -344,6 +344,186 @@ describe('searingVengeanceHandler.handle', () => {
       { name: 'Ally', type: 'player', currentHp: 30, maxHp: 50 },
     ]);
   });
+
+  // ── Row data holes: the residual tail family (fixpass#1107, charter Class A) ───
+  // The handle-lane faces: the `auto.usesMax || 1` cap tail (bucket-absent
+  // face) and the two range tails (`auto.allyRange ? … : 60` / `auto.range ?
+  // … : 30` caller ternaries + rangeToFeet's fabrication tails — the disk row
+  // (2024/classes.json, the ONLY row) authors usesMax 1, allyRange "60_ft",
+  // range "30_ft", so every tail only ever fired on a corrupt row).
+  // Validate-first: loud console.error + refusal row + popup, ZERO writes,
+  // BEFORE any combat read. The confirm-lane family guard is pinned in
+  // searingVengeanceConfirmPath.test.js. No pre-existing pin blessed any
+  // tail — this census is new.
+  describe('handle row data holes (residual tail family)', () => {
+    function makeRowWith(overrides, dropKeys = []) {
+      const automation = { ...makeAction().automation, ...overrides };
+      for (const key of dropKeys) delete automation[key];
+      return automation;
+    }
+
+    it.each([
+      ['missing', []],
+      ['zero (the retired tail GRANTED a use from a zero cap)', [0]],
+      ['a non-numeric string', ['abc']],
+      ['a literal NaN', [NaN]],
+    ])('refuses loudly with zero writes when automation.usesMax is %s (bucket absent)', async (_label, capArgs) => {
+      const automation = capArgs.length === 0
+        ? makeRowWith({}, ['usesMax'])
+        : makeRowWith({ usesMax: capArgs[0] });
+      mockRuntimeValues({ searingVengeanceUses: null }); // bucket absent — the cap face
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle({ name: 'Searing Vengeance', automation }, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Searing Vengeance',
+            description: "Searing Vengeance refused: the automation row's uses cap could not be resolved. Nothing spent.",
+            automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[searingVengeance] Refusing — automation row carries no usable uses cap (never fabricate):',
+          automation,
+        );
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'searing_vengeance_refused',
+          reason: 'uses_cap_invalid',
+          description: "Searing Vengeance refused: the automation row's uses cap could not be resolved Nothing spent.",
+        }));
+        // ZERO writes + fail fast before the combat read.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it.each([
+      ['missing', []],
+      ['an unparseable string', ['somewhere']],
+      ['a non-string', [60]],
+    ])('refuses loudly with zero writes when automation.allyRange is %s', async (_label, rangeArgs) => {
+      const automation = rangeArgs.length === 0
+        ? makeRowWith({}, ['allyRange'])
+        : makeRowWith({ allyRange: rangeArgs[0] });
+      mockRuntimeValues({ searingVengeanceUses: 1 });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle({ name: 'Searing Vengeance', automation }, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Searing Vengeance',
+            description: "Searing Vengeance refused: the automation row's ally range could not be resolved. Nothing spent.",
+            automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[searingVengeance] Refusing — automation row carries no parseable allyRange (never fabricate):',
+          automation,
+        );
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'searing_vengeance_refused',
+          reason: 'ally_range_unparseable',
+          description: "Searing Vengeance refused: the automation row's ally range could not be resolved Nothing spent.",
+        }));
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it.each([
+      ['missing', []],
+      ['an unparseable string', ['nearby']],
+      ['a non-string', [30]],
+    ])('refuses loudly with zero writes when automation.range is %s', async (_label, rangeArgs) => {
+      const automation = rangeArgs.length === 0
+        ? makeRowWith({}, ['range'])
+        : makeRowWith({ range: rangeArgs[0] });
+      mockRuntimeValues({ searingVengeanceUses: 1 });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle({ name: 'Searing Vengeance', automation }, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Searing Vengeance',
+            description: "Searing Vengeance refused: the automation row's burst range could not be resolved. Nothing spent.",
+            automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[searingVengeance] Refusing — automation row carries no parseable range (never fabricate):',
+          automation,
+        );
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'searing_vengeance_refused',
+          reason: 'range_unparseable',
+          description: "Searing Vengeance refused: the automation row's burst range could not be resolved Nothing spent.",
+        }));
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // Healthy byte-identity controls (the disk row's authored values flow
+    // through unchanged):
+    it('the disk row authored ranges flow through unchanged: 60 ft ally scan, 30 ft burst (byte-identity control)', async () => {
+      mockRuntimeValues({ searingVengeanceUses: 1 });
+      damageUtils.getCombatContext.mockResolvedValue({
+        creatures: [
+          { name: 'Ally', type: 'npc', currentHp: 0, maxHp: 50 },
+          { name: 'Goblin', type: 'npc', currentHp: 5, maxHp: 20 },
+        ],
+      });
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('modal');
+      expect(result.modalName).toBe('searingVengeance');
+      // the 0-HP scan rides the row's allyRange (60), the burst gate the row's range (30)
+      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('TestWarlock', 'Ally', 60);
+      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Ally', 'Goblin', 30);
+    });
+
+    it('the row-authored uses cap flows through when the bucket is absent — the modal opens, no write (byte-identity control)', async () => {
+      // First-use face: the bucket has never been written (null). The disk
+      // row's authored usesMax (1) is the only honest source — byte-identical
+      // to the historical healthy path; the retired `|| 1` tail only ever
+      // fabricated on a corrupt cap.
+      mockRuntimeValues({ searingVengeanceUses: null });
+      damageUtils.getCombatContext.mockResolvedValue({
+        creatures: [{ name: 'Ally', type: 'npc', currentHp: 0, maxHp: 50 }],
+      });
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('modal');
+      expect(result.modalName).toBe('searingVengeance');
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('confirmSearingVengeance/skip quad pins', () => {
@@ -395,7 +575,7 @@ describe('confirmSearingVengeance/skip quad pins', () => {
       type: 'ability_use',
       characterName: 'TestWarlock',
       abilityName: 'Searing Vengeance',
-      description: 'Searing Vengeance used on Ally — healed for 25 HP. 1 creatures take 12 radiant damage and are Blinded until end of the current turn.',
+      description: 'Searing Vengeance used on Ally — healed for 25 HP. 1 creatures take 12 Radiant damage and are Blinded until end of the current turn.',
     });
     // per-target condition log (sibling censuses pin writes and roll logs, not this)
     expect(addEntry).toHaveBeenCalledWith(campaignName, {

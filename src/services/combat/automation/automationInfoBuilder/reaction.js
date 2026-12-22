@@ -31,6 +31,68 @@ function resolveReactionSaveDc(auto, playerStats, prof) {
     return typeof saveDc === 'number' ? saveDc : saveDc || null
 }
 
+// No-fallback law (charter Class A — fixpass#1111 face [b], the upstream
+// builder MASKER): the retired `range || '30_ft'`, `allyRange || '60_ft'`,
+// the usesMax mirror `auto.uses ?? 1` and the identical `uses ?? 1` tail each
+// fabricated a game value AND masked a corrupt row BEFORE #1107's landed
+// handler guards could see it — resolveAutomationRangeFeet / resolveRowUsesCap
+// fire only on honest absence (a masked row sailed through). The sole disk row
+// (2024/classes.json Searing Vengeance — the ONLY ruleset that authors this
+// feature) declares range "30_ft", allyRange "60_ft", uses 1, usesMax 1, so
+// every tail is corrupt-only. Declared values ride verbatim (?? keeps a
+// declared 0 on the numeric faces — #953); missing → the honest null absence +
+// console-only loudness (refusalLog.js:7-8 — the builder seam never writes
+// refusal rows); #1107's handler guards become the loud honest face at press.
+// The usesMax mirror is retired WITH the masker: the row's OWN usesMax
+// declaration is the cap face resolveRowUsesCap consumes — deriving it from
+// `uses` overrode a divergent or missing row declaration. Out-of-line for the
+// eslint complexity budget (the §45 hoist precedent — this file's own
+// resolveReactionSaveDc sibling). String faces: a declared non-empty string
+// passes verbatim (a corrupt-but-declared string rides to the handler's parse
+// guards — the builder seam guards absence, the handler guards parseability);
+// missing/falsy/non-string → null (this file's damageType string-face idiom).
+function resolveSearingMaskerFaces(auto, featureName) {
+    const range = typeof auto.range === 'string' && auto.range.trim() !== '' ? auto.range : null
+    if (!range) {
+        console.error(`[searingVengeance] Builder: searing_vengeance feature "${featureName}" declares no automation.range — passing the honest absence through, refusing to fabricate a range`)
+    }
+    const allyRange = typeof auto.allyRange === 'string' && auto.allyRange.trim() !== '' ? auto.allyRange : null
+    if (!allyRange) {
+        console.error(`[searingVengeance] Builder: searing_vengeance feature "${featureName}" declares no automation.allyRange — passing the honest absence through, refusing to fabricate an ally range`)
+    }
+    const uses = auto.uses ?? null
+    if (uses == null) {
+        console.error(`[searingVengeance] Builder: searing_vengeance feature "${featureName}" declares no automation.uses — passing the honest absence through, refusing to fabricate a use count`)
+    }
+    const usesMax = auto.usesMax ?? null
+    if (usesMax == null) {
+        console.error(`[searingVengeance] Builder: searing_vengeance feature "${featureName}" declares no automation.usesMax — passing the honest absence through, refusing to fabricate a uses cap`)
+    }
+    return { range, allyRange, uses, usesMax }
+}
+
+// No-fallback law (charter Class A — fixpass#1111-residual S47 face [d], the
+// #1111 face-[b] searing masker idiom applied to the illusory_self +
+// beguiling_defenses handlers): the validated uses count for a row (null =
+// missing — the builder seam passes the honest absence through with
+// console-only loudness per refusalLog.js:7-8; the handler-side uses gate is
+// the loud honest face at press). Declared rides verbatim (?? keeps a declared
+// 0 — #953). NO usesMax mirror: neither feature's disk rows author usesMax,
+// and the cap must never be derived from `uses` (the #1111 usesMax mirror
+// lesson). Census: BOTH disk rows (classes.json + 2024/classes.json Beguiling
+// Defenses) and the sole disk row (2024/classes.json Illusory Self — the only
+// ruleset that authors it) DECLARE uses 1, so the retired `|| 1` tails are
+// corrupt-only. Out-of-line for the eslint complexity budget (the §45 hoist
+// precedent this file's own resolveSearingMaskerFaces follows — the
+// beguiling_defenses handler sat at the ceiling with the inline guard).
+function resolveUsesFace(auto, featureName, { logTag, typeLabel }) {
+    const uses = auto.uses ?? null
+    if (uses == null) {
+        console.error(`[${logTag}] Builder: ${typeLabel} feature "${featureName}" declares no automation.uses — passing the honest absence through, refusing to fabricate a use count`)
+    }
+    return uses
+}
+
 export const reactionHandlers = {
     'reaction_bonus': (feature, _playerStats) => {
         const auto = feature.automation
@@ -150,6 +212,24 @@ export const reactionHandlers = {
     'beguiling_defenses': (feature, playerStats) => {
         const auto = feature.automation
         const prof = playerStats.proficiency || 0
+        // No-fallback law (charter Class A — the #1098 automation-row Radiant
+        // family, the #1106 searing_vengeance builder-face sibling in THIS
+        // file): the retired `|| 'Psychic'` tail fabricated the retaliation
+        // type for a typeless row. BOTH disk rows (public/data/classes.json +
+        // public/data/2024/classes.json Beguiling Defenses — the only two
+        // rulesets that author this feature) declare damageType "Psychic", so
+        // a typeless row is corrupt-only. Loud console.error + the honest null
+        // absence passes through (this file's own saveDc null idiom —
+        // resolveReactionSaveDc) — never a fabricated type.
+        const damageType = typeof auto.damageType === 'string' && auto.damageType.trim() !== '' ? auto.damageType : null
+        if (!damageType) {
+            console.error(`[beguilingDefenses] Builder: beguiling_defenses feature "${feature.name}" declares no automation.damageType — passing the honest absence through, refusing to fabricate a damage type`)
+        }
+        // No-fallback law (charter Class A — fixpass#1111-residual S47 face [d],
+        // the #1111 face-[b] searing masker idiom): the retired `|| 1` tail is
+        // gone — see resolveUsesFace for the full census + the usesMax-mirror
+        // lesson (the disk rows DECLARE uses 1; the tail is corrupt-only).
+        const uses = resolveUsesFace(auto, feature.name, { logTag: 'beguilingDefenses', typeLabel: 'beguiling_defenses' })
         return {
             type: 'beguiling_defenses',
             name: feature.name,
@@ -164,8 +244,8 @@ export const reactionHandlers = {
                 ? getSaveDc(playerStats, auto.saveAbility || 'CHA', prof)
                 : (typeof auto.saveDc === 'number' ? auto.saveDc : auto.saveDc || null),
             saveAbility: auto.saveAbility || 'CHA',
-            damageType: auto.damageType || 'Psychic',
-            uses: auto.uses || 1,
+            damageType,
+            uses,
             recharge: auto.recharge || 'long_rest',
             pactMagicRecharge: auto.pactMagicRecharge || false,
             casting_time: auto.casting_time || '1 reaction',
@@ -175,19 +255,37 @@ export const reactionHandlers = {
 
     'searing_vengeance': (feature, _playerStats) => {
         const auto = feature.automation
-        const usesMax = auto.uses ?? 1
+        // No-fallback law (charter Class A — the #1098 automation-row Radiant
+        // family, the B3-7 starry.js builder-face twin): the retired
+        // `|| 'Radiant'` tail fabricated the burst type for a typeless row.
+        // The sole disk row (2024/classes.json Searing Vengeance — the ONLY
+        // ruleset that authors this feature) declares damageType "Radiant",
+        // so a typeless row is corrupt-only. Loud console.error + the honest
+        // null absence passes through (this file's own saveDc null idiom —
+        // resolveReactionSaveDc) — never a fabricated type.
+        const damageType = typeof auto.damageType === 'string' && auto.damageType.trim() !== '' ? auto.damageType : null
+        if (!damageType) {
+            console.error(`[searingVengeance] Builder: searing_vengeance feature "${feature.name}" declares no automation.damageType — passing the honest absence through, refusing to fabricate a damage type`)
+        }
+        // No-fallback law (charter Class A — fixpass#1111 face [b], the
+        // upstream builder MASKER): the four masker tails are gone — declared
+        // values ride verbatim, missing → the honest null absence + loud
+        // console-only face (resolveSearingMaskerFaces — see resolver for the
+        // full census; #1107's handler guards are the loud honest faces at
+        // press).
+        const { range, allyRange, uses, usesMax } = resolveSearingMaskerFaces(auto, feature.name)
         return {
             type: 'searing_vengeance',
             name: feature.name,
             healExpression: auto.healExpression || '',
             damageExpression: auto.damageExpression || '',
-            damageType: auto.damageType || 'Radiant',
-            range: auto.range || '30_ft',
+            damageType,
+            range,
             condition: auto.condition || 'blinded',
             conditionDuration: auto.conditionDuration || 'until_end_of_current_turn',
             trigger: auto.trigger || 'death_save_by_ally_or_self',
-            allyRange: auto.allyRange || '60_ft',
-            uses: auto.uses ?? 1,
+            allyRange,
+            uses,
             usesMax,
             recharge: auto.recharge || 'long_rest',
             casting_time: auto.casting_time || '1 reaction',
@@ -197,11 +295,16 @@ export const reactionHandlers = {
 
     'illusory_self': (feature, _playerStats) => {
         const auto = feature.automation
+        // No-fallback law (charter Class A — fixpass#1111-residual S47 face [d],
+        // the #1111 face-[b] searing masker idiom): the retired `|| 1` tail is
+        // gone — see resolveUsesFace for the full census + the usesMax-mirror
+        // lesson (the sole disk row DECLARES uses 1; the tail is corrupt-only).
+        const uses = resolveUsesFace(auto, feature.name, { logTag: 'illusorySelf', typeLabel: 'illusory_self' })
         return {
             type: 'illusory_self',
             name: feature.name,
             trigger: auto.trigger || 'attack_hit',
-            uses: auto.uses || 1,
+            uses,
             recharge: auto.recharge || 'short_or_long_rest',
             spellSlotRestore: auto.spellSlotRestore || null,
             casting_time: auto.casting_time || '1 reaction',
@@ -304,7 +407,38 @@ export const reactionHandlers = {
 
     'dread_ambush_damage': (feature, playerStats) => {
         const auto = feature.automation
-        const resolvedExpr = resolveScaledExpr(auto, playerStats, '2d6')
+        // No-fallback law (charter Class A — fixpass#1111 face [a], the #1098
+        // automation-row family, this file's own beguiling_defenses landed
+        // sibling): the retired `|| 'Psychic'` tail fabricated the strike type
+        // for a typeless row. The sole disk row (2024/classes.json Dread
+        // Ambush — the only ruleset that authors this feature) declares
+        // damageType "Psychic", so a typeless row is corrupt-only. Loud
+        // console.error + the honest null absence passes through (this file's
+        // saveDc null idiom — resolveReactionSaveDc) — never a fabricated
+        // type. DOWNSTREAM RESIDUAL — COMPLETED by fixpass#1111-residual S47
+        // face [a]: dreadAmbushHandler.js now validate-first guards the row
+        // faces (resolveDreadAmbushRowFaces) and refuses a typeless row loudly
+        // with nothing spent — the handler tail that re-fabricated the null is
+        // gone.
+        const damageType = typeof auto.damageType === 'string' && auto.damageType.trim() !== '' ? auto.damageType : null
+        if (!damageType) {
+            console.error(`[dreadAmbush] Builder: dread_ambush_damage feature "${feature.name}" declares no automation.damageType — passing the honest absence through, refusing to fabricate a damage type`)
+        }
+        // No-fallback law (charter Class A — fixpass#1111-residual S47 face [a]
+        // family completion, the Class C identical-instance extension): the
+        // `resolveScaledExpr(..., '2d6')` fallback leg was the SAME masker shape
+        // — it fabricated '2d6' for a row that declared no damageExpression AND
+        // masked the corrupt row BEFORE the handler's new row-face guard could
+        // see it (the #1111 masker lesson). The census: the sole disk row
+        // DECLARES damageExpression "2d6" (plus scaling { "11": "2d8" }), so
+        // the fallback is corrupt-only. Honest null absence + console-only
+        // loudness; scaling entries (the row's OWN authored expressions) still
+        // override by level. The handler's resolveDreadAmbushRowFaces is the
+        // loud honest face at press (damage_expression_missing).
+        const resolvedExpr = resolveScaledExpr(auto, playerStats, null)
+        if (resolvedExpr == null) {
+            console.error(`[dreadAmbush] Builder: dread_ambush_damage feature "${feature.name}" declares no automation.damageExpression — passing the honest absence through, refusing to fabricate a damage expression`)
+        }
         const usesMax = auto.uses_expression
             ? evaluateAutoExpression(auto.uses_expression, playerStats)
             : 1
@@ -313,7 +447,7 @@ export const reactionHandlers = {
             name: feature.name,
             trigger: auto.trigger || '',
             damageExpression: resolvedExpr,
-            damageType: auto.damageType || 'Psychic',
+            damageType,
             oncePerTurn: !!auto.oncePerTurn,
             uses_expression: auto.uses_expression || '',
             usesMax,

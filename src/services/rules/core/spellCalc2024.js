@@ -197,6 +197,31 @@ function applyLineageFeatureSpells(spellAbilities, feature, playerStats, playerS
     if (lineageData.spellcastingAbility) {
         spellAbilities.spellCastingAbility = lineageData.spellcastingAbility;
     }
+    // B1 — 2024 PHB Fiendish Legacy: "Intelligence, Wisdom, or Charisma is your
+    // spellcasting ability for the spells you cast with this trait (choose the
+    // ability when you select the legacy)." The chosen ability is runtime state
+    // (_fiendishLegacyAbility — written by the sheet-chooser modal lane
+    // (confirmFiendishLegacy) and the wizard's ability-choice step
+    // (stampFiendishLegacyAbilityRuntime)); the disk options carry NO per-legacy
+    // constant (the book makes it the PLAYER's choice — the disk correctly
+    // authors none). Stamp it PER-SPELL (CLA-212 carry pattern — remapSpellRow
+    // carries the stamp across the detail remap, and cast resolution reads it
+    // ahead of the container default at spellCastService/execution/index.js:1143
+    // + helpers.js:158) on the legacy's grants AND on the host's Otherworldly
+    // Presence cantrip — the book: "the spell uses the same spellcasting ability
+    // you use for your Fiendish Legacy trait." NEVER a container-level overwrite:
+    // the container ability belongs to the class (a Tiefling Cleric's Wisdom
+    // must survive for the class's own spells — the book scopes the choice to
+    // "the spells you cast with this trait"). No choice yet → no stamp anywhere
+    // (honestly absent — never fabricate Charisma).
+    const chosenAbility = feature.type === 'fiendish_legacy'
+        ? getRuntimeValue(playerStats?.name, '_fiendishLegacyAbility', playerSummary?.campaignName)
+        : null;
+    const stampLegacyAbility = (spellName) => {
+        if (!chosenAbility) return;
+        const row = spellAbilities.spells.find(s => s.name === spellName);
+        if (row) row.spellCastingAbility = chosenAbility;
+    };
     // Track cantrips and level spells for counters
     let cantripCount = 0;
     let levelSpellCount = 0;
@@ -206,6 +231,7 @@ function applyLineageFeatureSpells(spellAbilities, feature, playerStats, playerS
     if (cantripName) {
         cantripCount++;
         addAlwaysPrepared(spellAbilities, cantripName);
+        stampLegacyAbility(cantripName);
     }
     // Add level-gated ladder spells (level3Spell at lv3, level5Spell at lv5)
     Object.entries(lineageData).forEach(([key, spellName]) => {
@@ -218,7 +244,24 @@ function applyLineageFeatureSpells(spellAbilities, feature, playerStats, playerS
         if (playerStats.level < Number(gate[1])) return;
         levelSpellCount++;
         addAlwaysPrepared(spellAbilities, spellName);
+        stampLegacyAbility(spellName);
     });
+
+    // Otherworldly Presence follow-legacy stamp: the host's
+    // cantrip_spellcasting_ability cantrip row (the info row carries cantripName;
+    // the disk face authors NO fixed ability for the derived face — the retired
+    // 'Charisma' hardcode contradicted the book's derivation rule, and the
+    // Light Bearer's fixed face keeps its own disk ability untouched). The row
+    // is created by applyCantripAbilityOverride in the PASSIVES bucket, which
+    // runs BEFORE this specialActions grant (applyAutomationSpellGrants bucket
+    // order) — stamp-if-exists; a host without the passive has no row to stamp.
+    if (feature.type === 'fiendish_legacy' && chosenAbility) {
+        const otherworldlyPresence = (playerStats.automation?.passives || [])
+            .find(p => p.type === 'cantrip_spellcasting_ability');
+        if (otherworldlyPresence?.cantripName) {
+            stampLegacyAbility(otherworldlyPresence.cantripName);
+        }
+    }
 
     // #1268: tracked-counter bump only — absent keys skip loud (see bumpCounterIfTracked).
     bumpCounterIfTracked(spellAbilities, 'cantrips_known', cantripCount, lineageName);

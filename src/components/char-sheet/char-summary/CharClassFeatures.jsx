@@ -837,7 +837,17 @@ function computeProjectedWard(playerStats) {
     const reactions = playerStats.automation?.reactions ?? [];
     const match = (a) => a.type === 'projected_ward' || a.name === 'Projected Ward';
     const reaction = reactions.find(match);
-    return { hasProjectedWard: !!reaction, projectedWardRange: reaction?.range || 30 };
+    // No-fallback law (charter Class A — fixpass#1118 S49 face [f]): the
+    // retired `|| 30` tail fabricated the projection range for a row that
+    // declared none (the wizard test pinned "defaults to 30 ft" — a
+    // fabrication-blessing pin, flipped with this change). Census: the
+    // production lane (collectAutomationFromFeatures) GUARDS every
+    // projected_ward reaction row's range (positive finite number, or the row
+    // is dropped — #1116 face [c] + S49 face [c]), so the tail only ever
+    // fired on hand-built rows. Honest absence passes through (the
+    // reaction.js null idiom) and the badge renders the range clause only
+    // when the row declares a range.
+    return { hasProjectedWard: !!reaction, projectedWardRange: reaction?.range ?? null };
 }
 
 function parsePortentDice(portentDice) {
@@ -894,7 +904,11 @@ const WizardFeatures = function WizardFeatures({ playerStats, campaignName }) {
                    </div>
                )}
                {hasProjectedWard && (
-                  <div className="automation-badge">Projected Ward: Allies within {projectedWardRange} ft. (Reaction)</div>
+                   <div className="automation-badge">
+                       {projectedWardRange != null
+                           ? `Projected Ward: Allies within ${projectedWardRange} ft. (Reaction)`
+                           : 'Projected Ward (Reaction)'}
+                   </div>
                )}
                {thirdEyeBuff && (
                    <span className="automation-badge">The Third Eye: {THIRD_EYE_EFFECTS[thirdEyeBuff.effect] || 'Active'}</span>

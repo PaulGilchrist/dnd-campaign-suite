@@ -101,6 +101,11 @@ function makeAction(overrides = {}) {
         automation: {
             type: 'beguiling_defenses',
             saveDc: 15,
+            // Disk shape (fixpass#1118 S49 face [b] no-legacy migration): BOTH
+            // disk rows (classes.json + 2024/classes.json Beguiling Defenses)
+            // DECLARE uses 1 — the retired `auto.uses || 1` handler tail is
+            // gone, so fixtures carry the declared face like production rows.
+            uses: 1,
             ...overrides.automation,
         },
         ...overrides,
@@ -312,6 +317,62 @@ describe('beguilingDefensesHandler', () => {
             expect(result.type).toBe('popup');
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'beguilingDefensesUses', 1, campaignName);
         });
+
+        // No-fallback law (charter Class A — fixpass#1118 S49 face [b]): the
+        // retired `auto.uses || 1` gate tail re-fabricated the honest null the
+        // builder passes for a corrupt row (#1111 resolveUsesFace). A row whose
+        // uses face is not a positive finite number now refuses LOUDLY at
+        // handle() entry — console.error + uses_invalid refusal row + popup —
+        // BEFORE the combat read, with ZERO writes (no heal, no save prompt,
+        // no slot spend). Both disk rows DECLARE uses 1, so every face below is
+        // corrupt-only; the healthy control is the migrated makeAction default
+        // (uses: 1, disk shape). The guard sits in handle() so BOTH ruleset
+        // lanes share it (the 5e lane's pins ride the same entry).
+        it.each([
+            ['absent', undefined],
+            ['null (the builder\'s honest absence for a corrupt row)', null],
+            ['zero', 0],
+            ['negative', -1],
+            ['a non-numeric string', 'abc'],
+        ])('refuses loudly with zero writes when the automation row uses is %s — the retired `|| 1` fabrication is gone', async (_label, uses) => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = makeAction({ automation: { pactMagicRecharge: true, uses } });
+
+                const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Beguiling Defenses',
+                        description: "Beguiling Defenses refused: the automation row's use count could not be resolved. Nothing spent.",
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleError).toHaveBeenCalledTimes(1);
+                expect(consoleError).toHaveBeenCalledWith(
+                    '[beguilingDefensesHandler] Refusing — automation row carries no usable uses count (never fabricate):',
+                    action.automation,
+                );
+                // Validate-first: the guard fires BEFORE the combat read.
+                expect(findLastAttack).not.toHaveBeenCalled();
+                // Zero writes: no use counter, no Pact Magic slot spend, no
+                // heal, no save listener, no log row beyond the refusal.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(createSaveListener).not.toHaveBeenCalled();
+                expect(addEntry).toHaveBeenCalledTimes(1);
+                expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                    type: 'automation',
+                    automationType: 'beguiling_defenses_refused',
+                    reason: 'uses_invalid',
+                    description: "Beguiling Defenses refused: the automation row's use count could not be resolved Nothing spent.",
+                }));
+            } finally {
+                consoleError.mockRestore();
+            }
+        });
     });
 
     describe('healing', () => {
@@ -373,7 +434,10 @@ describe('beguilingDefensesHandler', () => {
         it('uses custom saveType from automation config', async () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
 
-            const action = makeAction({ automation: { saveType: 'CHA' } });
+            // Disk shape (S49 face [b] migration): makeAction's automation
+            // override REPLACES the merged default, so the override carries the
+            // declared uses face like every production row.
+            const action = makeAction({ automation: { uses: 1, saveType: 'CHA' } });
             await handle(action, makePlayerStats(), campaignName, null, []);
 
             expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({

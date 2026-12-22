@@ -146,6 +146,27 @@ describe('useCombatSuperiorityModal - Precision Attack', () => {
     );
   });
 
+  // Class A corrupt-face refusal pin (#1098 attack-lane family — the
+  // saveProcessing applySaveDamage twin): a lastAttack record carrying a
+  // damageFormula but NO damageType is corrupt (every production writer
+  // stamps the pair together) — the auto-damage leg declines LOUDLY instead
+  // of fabricating 'Slashing' into the damage-roll context. Zero fabricated
+  // writes: no rollDamage, no rollExpression.
+  it('declines the auto damage roll loudly when lastAttack carries damageFormula but no damageType', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rollDamage = vi.fn();
+    await openAndConfirmPrecision({
+      attack: { damageFormula: '2d6+3', damageName: 'Longsword', attackName: 'Longsword', targetName: 'Orc' },
+      rollDamage,
+    });
+
+    expect(rollDamage).not.toHaveBeenCalled();
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(String(errSpy.mock.calls[0][0])).toContain('no damageType');
+    errSpy.mockRestore();
+  });
+
   it('counts newTotal equal to targetAc as a hit', async () => {
     const rollDamage = vi.fn();
     await openAndConfirmPrecision({ roll: lastAttackRoll({ d20: 15, bonus: 1, targetAc: 20 }), dieValue: 4, rollDamage });

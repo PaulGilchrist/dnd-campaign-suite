@@ -161,6 +161,30 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(result.payload.description).toContain('DC 15 DEX save, 20 Radiant, 60-damage budget');
     });
 
+    // The summons copy's success clause is ROW-SOURCED too (Class D copy
+    // honesty — fixpass#1095, the same engine-arm twin of the save-prompt
+    // face pinned in the turn-start describe): a row whose dc_success is
+    // not 'half' gets the success outcome computeDamageAfterSave actually
+    // computes (MA-0218 'none' zeroes on success), never the hardcoded
+    // "half as much". The disk rows source 'half' — the byte-identical
+    // uniform face above — so this is a future-proofing pin.
+    it('the summons copy states the row-sourced dc_success success face (none)', async () => {
+      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [] });
+      const action = {
+        name: 'Guardian of Faith',
+        spell: {
+          name: 'Guardian of Faith', range: '30 feet', duration: '8 hours', concentration: false, level: 4,
+          damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } },
+          dc: { dc_type: 'DEX', dc_success: 'none' },
+        },
+      };
+
+      await handle(action, { name: PLAYER_NAME, spellAbilities: { saveDc: 15 }, proficiency: 3 }, CAMPAIGN_NAME, null);
+
+      const summonsRow = logPoster.addEntry.mock.calls.map(([, row]) => row).find(r => r.type === 'summons');
+      expect(summonsRow.description).toContain('taking 20 Radiant damage on a failed save, or no damage on a successful one.');
+    });
+
     it('MA-1215 data hole: unresolvable damage ladder refuses with a refusal row and zero state writes', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Guardian of Faith', spell: { name: 'Guardian of Faith', duration: '8 hours', level: 4 } };
@@ -381,6 +405,34 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
       const poolWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs');
       expect(poolWrite).toBeUndefined();
+    });
+
+    // The save-prompt row's success clause is ROW-SOURCED too (Class D copy
+    // honesty — fixpass#1095, the #1090 interpolation shape): it states the
+    // stored record's dcSuccess outcome through computeDamageAfterSave's OWN
+    // bounded arms ('full' pays full per MA-0367, every other value — 'none'
+    // included per MA-0218 — zeroes on success), never the author-remembered
+    // "(half on a success)". The disk rows source 'half' (both rulesets —
+    // the uniform face above stays byte-identical); no production row
+    // sources a non-'half' value, so these divergent faces are
+    // future-proofing pins. #1090's 'none' test below pins the matching
+    // no-damage save-success outcome row.
+    it.each([
+      { dcSuccess: 'none', face: '(no damage on a success)' },
+      { dcSuccess: 'full', face: '(full damage on a success)' },
+    ])('the save-prompt row states the dcSuccess "$dcSuccess" success face $face (never the hardcoded half)', async ({ dcSuccess, face }) => {
+      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [GUARDIAN_BUFF({ dcSuccess })] });
+      combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin 1', type: 'monster', currentHp: 30 }] });
+      savePrompt.createSaveListener.mockReturnValue({ promptId: 'p-faces', promise: Promise.resolve({ promptId: 'p-faces', success: true }) });
+      applyDamage.applyDamageToTarget.mockResolvedValue({ finalDamage: dcSuccess === 'full' ? 20 : 0 });
+
+      await applyGuardianOfFaithTurnStart('Goblin 1', CAMPAIGN_NAME, [{ name: PLAYER_NAME }]);
+      await flushMicrotasks();
+
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'guardian_of_faith_save_prompt',
+        description: `Goblin 1 starts its turn within 10 feet of ${PLAYER_NAME}'s Guardian of Faith — DEX saving throw (DC 15) for 20 Radiant ${face}; 60-damage pool has 60 left.`,
+      }));
     });
 
     // No-fallback law (charter Class A — fixpass#1074, the READ-side twins):

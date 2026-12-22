@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { setTempHp } from '../../automation/handlers/buffs/tempHpService.js';
 import { evaluateAutoExpression } from '../../combat/automation/automationExpressions.js';
+import { rangeToFeet } from '../combat/rangeValidation.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { addEntry } from '../../ui/logService.js';
 import { handleConfusionTurnStart } from '../../automation/handlers/spells/confusionTurnStartHandler.js';
@@ -163,6 +164,115 @@ function endStarryFormIfIncapacitated(activeName, campaignName) {
     }).catch((e) => { console.error("[turnStartEffects:starry-form-incapacitated-log-error]", e); });
 }
 
+// EA fu5 (fixpass#1128): Elemental Attunement ends early if the imbuer has
+// the Incapacitated condition — PHB 2024 (Warrior of the Elements,
+// pp. 106-107; the 2024 classes.json EA row's own prose): "The energy lasts
+// for 10 minutes or until you have the Incapacitated condition." Joins the
+// sibling turn-start condition-watch family (Wrath of the Sea CLA-393 /
+// Cloak of Shadows / Draconic Flight CLA-096 / Starry Form SF2). Inline
+// revert BY DESIGN (the SF2 cycle note: importing clearExpirationEffects
+// would cycle back into this module via expirationQueue's KEY import) —
+// the revert mirrors the modal's canonical deactivation set
+// (ElementalAttunementModal.jsx addExpiration release effects; the SAME set
+// the short/long rest clean lists drain): the primary flag + the three
+// EA-derived buffs + the six dependent keys, and CANCELS the pending
+// 100-round attunement clock (SF2 queue-filter cancel shape) so a matured
+// clock can never act on a re-assumed attunement. No-timers compliant:
+// condition-triggered at the turn seam only.
+function endElementalAttunementIfIncapacitated(activeName, campaignName) {
+    if (!getRuntimeValue(activeName, 'elementalAttunementActive', campaignName)) return;
+    const conds = getRuntimeValue(activeName, 'activeConditions', campaignName);
+    if (!(Array.isArray(conds) && conds.some(c => String(c).toLowerCase() === 'incapacitated'))) return;
+    // The primary flag — the gate above proved it set; null is the canonical
+    // clear value (the modal's clear_runtime_value leg, the Initiative
+    // board-reset clear, and the rest clean lists all write null).
+    setRuntimeValue(activeName, 'elementalAttunementActive', null, campaignName);
+    // The dependent keys — clear-if-set only (honest write budget).
+    const dependentKeys = [
+        'elementalEpitomeActive',
+        'epitomeResistanceType',
+        'epitomeEmpoweredUsedRound',
+        'destructiveStrideActive',
+        'destructiveStrideDamageType',
+        '_Destructive_Stride_usedRound',
+    ];
+    for (const key of dependentKeys) {
+        clearFlagIfSet(activeName, key, null, campaignName);
+    }
+    // The three EA-derived buffs (the modal's remove_active_buff legs —
+    // name-keyed, exact-match like removeBuffByName); write only when one
+    // was actually removed.
+    const eaBuffNames = ['Stride of the Elements', 'Elemental Epitome', 'Destructive Stride'];
+    const buffs = getRuntimeValue(activeName, 'activeBuffs', campaignName);
+    if (Array.isArray(buffs)) {
+        const filteredBuffs = buffs.filter(b => !eaBuffNames.includes(b.name));
+        if (filteredBuffs.length !== buffs.length) {
+            setRuntimeValue(activeName, 'activeBuffs', filteredBuffs, campaignName);
+        }
+    }
+    // Cancel the pending attunement clock (SF2 precedent): a stale clock
+    // firing at maturity would clear a RE-assumed attunement. Matched on the
+    // modal's own first release leg (clear_runtime_value
+    // elementalAttunementActive for this creature); foreign entries survive
+    // byte-identical.
+    const queue = getRuntimeValue(activeName, KEY, campaignName);
+    if (Array.isArray(queue)) {
+        const kept = queue.filter(en => !(Array.isArray(en?.effects)
+            && en.effects.some(ef => ef.type === 'clear_runtime_value' && ef.key === 'elementalAttunementActive' && ef.creatureName === activeName)));
+        if (kept.length !== queue.length) {
+            setRuntimeValue(activeName, KEY, kept, campaignName);
+        }
+    }
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: activeName,
+        abilityName: 'Elemental Attunement',
+        description: `${activeName}'s Elemental Attunement ended early due to the Incapacitated condition.`,
+    }).catch((e) => { console.error('[turnStartEffects:elemental-attunement-incapacitated-log-error]', e); });
+}
+
+// SD (fixpass#1134): Superior Defense ends early if the holder has the
+// Incapacitated condition — 2024 classes.json Warrior lv18 row's own prose:
+// "At start of your turn, expend 3 Focus Points for Resistance to all damage
+// except Force for 1 minute or until Incapacitated." (the row's
+// automation.endsOnCondition "incapacitated" is display-only metadata — per
+// the #1128 governing ruling the hardcoded watcher IS the enforcement). Joins
+// the sibling turn-start condition-watch family (Wrath of the Sea CLA-393 /
+// Cloak of Shadows / Draconic Flight CLA-096 / Starry Form SF2 / Elemental
+// Attunement EA fu5). NAME-keyed gate (SF2 shape): the buff's effect
+// 'damage_resistance' is SHARED (Protection from Energy stamps the same
+// effect — protectionFromEnergyHandler.js), so name 'Superior Defense' is the
+// only discriminator — the same key the handler writes (name: action.name),
+// the initiative-roll wipe clears (useInitiativeEffects clearBuffByName), and
+// the summary resistance reader consumes (charSummaryCalc
+// RAGE_RESISTANCE_BUFF_NAMES). NO clock-queue cancel leg (the structural
+// difference from SF2/EA): the lane arms NO expiration clock —
+// superiorDefenseHandler writes the buff and nothing else (no
+// pendingExpirations entry), so there is no stale clock to cancel and the
+// watcher performs NO queue read/write; the release surfaces are the manual
+// re-press deactivation, the initiative-roll wipe, the long-rest self-buff
+// clear (clearAllExpirationEffects keeps only Mage Armor/Death Ward), and
+// THIS watcher. The Incapacitated condition itself is NOT touched (the
+// watcher ends the resistance, not the condition) and no focus is refunded
+// (the book authors none). No-timers compliant: condition-triggered at the
+// turn seam only.
+function endSuperiorDefenseIfIncapacitated(activeName, campaignName) {
+    const buffs = getRuntimeValue(activeName, 'activeBuffs', campaignName);
+    if (!Array.isArray(buffs) || !buffs.some(b => b.name === 'Superior Defense')) return;
+    const conds = getRuntimeValue(activeName, 'activeConditions', campaignName);
+    if (!(Array.isArray(conds) && conds.some(c => String(c).toLowerCase() === 'incapacitated'))) return;
+    // The gate above proved the buff exists — the strip write is
+    // unconditional (Starry Form / Draconic Flight shape), removing ONLY the
+    // named buff; foreign buffs survive byte-identical.
+    setRuntimeValue(activeName, 'activeBuffs', buffs.filter(b => b.name !== 'Superior Defense'), campaignName);
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: activeName,
+        abilityName: 'Superior Defense',
+        description: `${activeName}'s Superior Defense ended early due to the Incapacitated condition.`,
+    }).catch((e) => { console.error("[turnStartEffects:superior-defense-incapacitated-log-error]", e); });
+}
+
 // Turn start effect type → handler. Async handlers return a Promise and are
 // awaited by the dispatch loop; sync handlers return undefined and run
 // synchronously — matching the original per-branch await semantics exactly.
@@ -187,17 +297,48 @@ const TURN_START_HANDLERS = {
         const key = `_radiantSoul_${activeName.replace(/\s+/g, '_')}_oncePerTurn`;
         setRuntimeValue(activeName, key, false, campaignName);
     },
-    'inner_radiance_turn_start': (activeName, playerStats, _effect, campaignName, characters) => {
+    'inner_radiance_turn_start': (activeName, playerStats, effect, campaignName, characters) => {
         // BUG CLA-198: gated on the effect type so it ticks exactly ONCE per
         // invocation (previously it sat unconditionally in the loop and damaged
         // every creature once per turnStartEffects entry). Modelled at the
         // owner's turn boundary (the app has no turn-END consumer — same
         // verified pattern as Holy Nimbus), gated by lastAppliedTurnStartCreature.
+        //
+        // Class D honesty (fixpass#1108 — the #1106 collector passthrough's
+        // downstream face): the tick consumes the row-DECLARED fields. The
+        // retired hardcoded Radiant/proficiency/10 silently re-typed a declared
+        // 'Fire' aura as Radiant — #1106's honest collector passthrough died
+        // here. The collector's validate-first guards (automation/turnStartEffects.js)
+        // guarantee all three fields on every collected row; a row omitting any
+        // (or carrying an unresolvable range/expression) is corrupt: loud
+        // refusal, ZERO damage — console-only per refusalLog.js:7-8 (a turn-seam
+        // data-hole guard is not a table event). The healthy disk row
+        // (2024/races.json Inner Radiance: proficiency_bonus/Radiant/10_ft)
+        // resolves identically: proficiency via the evaluator token, 10 ft,
+        // Radiant.
+        if (typeof effect.damageExpression !== 'string' || effect.damageExpression.trim() === '') {
+            console.error('[turnStartEffects] Refusing Inner Radiance tick — the row carries no declared damageExpression (never fabricate):', activeName);
+            return;
+        }
+        if (typeof effect.damageType !== 'string' || effect.damageType.trim() === '') {
+            console.error('[turnStartEffects] Refusing Inner Radiance tick — the row carries no declared damageType (never fabricate):', activeName);
+            return;
+        }
+        const rangeFeet = rangeToFeet(effect.range);
+        if (!Number.isFinite(rangeFeet) || rangeFeet <= 0) {
+            console.error('[turnStartEffects] Refusing Inner Radiance tick — the row range does not resolve to a positive number of feet (never fabricate):', activeName, effect.range);
+            return;
+        }
+        const damageValue = evaluateAutoExpression(effect.damageExpression, playerStats);
+        if (typeof damageValue !== 'number' || !(damageValue > 0)) {
+            console.error('[turnStartEffects] Refusing Inner Radiance tick — the declared damageExpression does not resolve to a positive number (never fabricate):', activeName, effect.damageExpression);
+            return;
+        }
         return applyAuraDamage(activeName, playerStats, campaignName, characters, {
             activeKey: 'innerRadianceActive',
-            damageValue: playerStats.proficiency || 0,
-            range: 10,
-            damageType: 'Radiant',
+            damageValue,
+            range: rangeFeet,
+            damageType: effect.damageType,
         });
     },
     'dread_ambush_speed': applyDreadAmbushSpeedTurnStart,
@@ -346,6 +487,8 @@ export async function applyTurnStartEffects(activeName, playerStats, campaignNam
     endCloakOfShadowsIfIncapacitated(activeName, campaignName);
     endDraconicFlightIfIncapacitated(activeName, campaignName);
     endStarryFormIfIncapacitated(activeName, campaignName);
+    endElementalAttunementIfIncapacitated(activeName, campaignName);
+    endSuperiorDefenseIfIncapacitated(activeName, campaignName);
 
     // Clean up Topple weapon mastery Prone condition at start of target's next turn
     cleanUpToppleConditions(activeName, campaignName);

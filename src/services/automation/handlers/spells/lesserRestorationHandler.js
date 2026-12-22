@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const ALLOWED_CONDITIONS = ['blinded', 'deafened', 'paralyzed', 'poisoned'];
 
@@ -8,8 +9,53 @@ function conditionMatches(c, targetCondition) {
     return (typeof c === 'string' ? c.toLowerCase() : '').trim() === (typeof targetCondition === 'string' ? targetCondition.toLowerCase() : '').trim();
 }
 
+// Class A #1110 (S35 — the #1092 range-guard fleet twin, auto-block shape):
+// the validated range face (null = corrupt/missing — the caller refuses loudly,
+// never fabricates). The disk Lesser Restoration rows (BOTH rulesets) author
+// range 'Touch' on the lesser_restoration automation block, and every dispatch
+// lane threads a proven range (the generic lane passes the disk block; the
+// confirm lane's synth stamps the gate's row-sourced pending.range), so a block
+// without one is corrupt: the retired `auto.range || 'Touch'` tail silently
+// fabricated the range onto the picker. Owner adjudication lineage (#1092 S16,
+// 2026-12-22): the row is the sole author — the handler must never author ANY
+// range (a book-true default is still a fabrication; the corrupt-only face
+// refuses).
+function resolveLesserRestorationRange(auto) {
+    const range = auto?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
+// (applyLesserRestoration does NOT consume range — the condition-strip work is
+// target/selection-owned — so the range face lives on handle()/the picker only.)
+function refuseMissingLesserRestorationRange(action, playerStats, campaignName) {
+    console.error('[lesserRestorationHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):', action.automation);
+    logFeatureRefusal(campaignName, {
+        featureName: action.name || 'Lesser Restoration',
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the automation block's range could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name || 'Lesser Restoration'} refused: the automation block's range could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
+
+    // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
+    // here (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker as a fabricated 'Touch'.
+    const range = resolveLesserRestorationRange(auto);
+    if (!range) return refuseMissingLesserRestorationRange(action, playerStats, campaignName);
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) {
@@ -55,7 +101,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             description: `Select a target and condition to remove.`,
             automation: auto,
             targets: allTargets,
-            range: auto.range || 'Touch',
+            range,
         },
     };
 }

@@ -1979,7 +1979,14 @@ function resolveSpellAttackPlan({ spell, spellName, action, target, spellCastLog
     castLevel,
     range: spell.range,
     damageType: spell.damage.damage_type,
-    castLog: `${spellCastLogBase} — level ${castLevel} ranged spell attack +${bonus} vs ${target.name}, formula ${formula}.${concentrationNote} Delayed/miss-splash dice are GM-enforced for monsters.`,
+    // fixpass#1098 FACE [c] (row-sourced copy — the #1090/#1095 shape): the
+    // spell row authors attack_type (ranged/melee); isSpellAttackSpell gates
+    // this plan to exactly those two values, so the interpolation never
+    // fabricates. The hard-coded "ranged" was a latent mislabel for any melee
+    // attack_type damage spell (census 2026-12-22: the only melee
+    // attack_type spell in any monster Spellcasting row is Plane Shift, which
+    // carries no damage — it never reaches this ok path).
+    castLog: `${spellCastLogBase} — level ${castLevel} ${spell.attack_type} spell attack +${bonus} vs ${target.name}, formula ${formula}.${concentrationNote} Delayed/miss-splash dice are GM-enforced for monsters.`,
   };
 }
 
@@ -2030,8 +2037,12 @@ function executeMonsterSaveSpellCast({ spell, spellName, action, handleSaveRoll,
   handleSaveRoll(action, formula, saveConditions, {
     spellName, saveType: spell?.dc?.dc_type || action.save_type, dcSuccess,
     castLevel,
-    // MA-0054: Spellcasting rows carry no damage_type_primary, so without the
-    // spell's own spells.json damage type the save-damage log defaults Slashing.
+    // MA-0054 (fixpass#1098 FACE [b] update): Spellcasting rows carry no
+    // damage_type_primary — a typeless spell passes its honest null here. The
+    // downstream no longer launders it: saveProcessing's damage branch refuses
+    // formula-bearing contexts without a type loudly (the retired
+    // `|| 'Slashing'` tail is gone — census: no monster row casts a typeless
+    // damage formula).
     damageType: spell?.damage?.damage_type || null,
     conditionDurationNote,
   });

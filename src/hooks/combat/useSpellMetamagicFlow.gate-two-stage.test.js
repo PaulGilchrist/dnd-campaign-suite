@@ -213,7 +213,12 @@ function makePlayerStats(overrides = {}) {
 // ruleset-aware — the two-stage chooser table below pins the 2024 lane, which
 // needs rules:'2024'; the 5e/ruleset-ABSENT default is the single-stage
 // save-bonus lane pinned in useTwoStageHandlers.resistance.test.js).
-function renderWithSpell(spellName, spellLevel, playerOverrides = {}) {
+// spellExtras threads row-level bytes the gate validate-first requires (Class
+// A #1131: the Protection from Energy gate refuses a row without a usable
+// automation.damageTypes — the retired 5-type default fabricated the chooser
+// menu — so the PFE fixture carries the disk face, the same list the
+// two-stage lane owner test pins).
+function renderWithSpell(spellName, spellLevel, playerOverrides = {}, spellExtras = {}) {
   const { result } = renderHook(() =>
     useSpellMetamagicFlow({
       playerStats: makePlayerStats(playerOverrides),
@@ -230,6 +235,7 @@ function renderWithSpell(spellName, spellLevel, playerOverrides = {}) {
       level: spellLevel,
       casting_time: '1 Action',
       range: '150 ft.',
+      ...spellExtras,
     });
   });
   return result;
@@ -244,6 +250,12 @@ function renderWithSpell(spellName, spellLevel, playerOverrides = {}) {
 // useConfirmableFlow.skip-paid-gate.test.js). Levels/spell names mirror
 // public/data/spells.json (Enhance Ability lv2, Protection From Energy lv3,
 // Resistance cantrip).
+// Class A #1131 (S46): the disk protection_from_energy automation authors
+// damageTypes ['Acid','Cold','Fire','Lightning','Thunder'] on BOTH rulesets —
+// the gate now validate-first refuses a row without one (the retired 5-type
+// default fabricated the chooser menu), so the PFE fixture carries the disk
+// face via spellExtras.
+const PFE_DAMAGE_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
 const twoStageFlows = [
   {
     spell: 'Enhance Ability',
@@ -272,6 +284,9 @@ const twoStageFlows = [
     confirmArg: 'cold',
     target: 'Goblin B',
     skip: 'handleProtectionFromEnergySkip',
+    // Class A #1131: the gate validate-first refuses a row without a usable
+    // automation.damageTypes — the fixture carries the disk face.
+    spellExtras: { automation: { damageTypes: PFE_DAMAGE_TYPES } },
   },
   {
     spell: 'Resistance',
@@ -301,7 +316,7 @@ describe('useSpellMetamagicFlow — two-stage gate flow', () => {
 
   for (const flow of twoStageFlows) {
     it(`${flow.spell}: gate opens at '${flow.firstStage}', mid select advances to '${flow.secondStage}', confirm clears state and logs the cast`, async () => {
-      const result = renderWithSpell(flow.spell, flow.level, flow.playerStats);
+      const result = renderWithSpell(flow.spell, flow.level, flow.playerStats, flow.spellExtras);
 
       // Stage-machine entry: the effect opens the machine at firstStage the
       // moment the gate arms pending.
@@ -328,7 +343,7 @@ describe('useSpellMetamagicFlow — two-stage gate flow', () => {
     });
 
     it(`${flow.spell}: armed skip dismisses with zero writes — clears stage and pending, no cast log, no slot rollback`, () => {
-      const result = renderWithSpell(flow.spell, flow.level, flow.playerStats);
+      const result = renderWithSpell(flow.spell, flow.level, flow.playerStats, flow.spellExtras);
 
       act(() => {
         result.current[flow.skip]();
@@ -344,7 +359,7 @@ describe('useSpellMetamagicFlow — two-stage gate flow', () => {
   // Flow-level stage-order asymmetry (module-unit guard internals live in the
   // per-handler files; no-pending misfires in handler-guards.test.js).
   it('Protection from Energy parks the armed machine at target when type-select skips stage 1', async () => {
-    const result = renderWithSpell('Protection from Energy', 3);
+    const result = renderWithSpell('Protection from Energy', 3, {}, { automation: { damageTypes: PFE_DAMAGE_TYPES } });
 
     await act(async () => {
       await result.current.handleProtectionFromEnergyTypeSelect('fire');

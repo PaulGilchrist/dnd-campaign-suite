@@ -45,6 +45,44 @@ function refuseMissingHeroismDuration(action, playerStats, campaignName) {
     };
 }
 
+// Class A #1110 (S35 — the #1092 range-guard fleet twin, VERBATIM shape): the
+// validated range face (null = corrupt/missing — the caller refuses loudly,
+// never fabricates). The disk Heroism rows (BOTH rulesets) author range 'Touch'
+// top-level, and every dispatch lane threads the sheet row (action.spell.range),
+// so a row without one is corrupt: the retired `spell.range || 'Touch'` tail
+// silently fabricated the range onto the picker popup. Owner adjudication
+// lineage (#1092 S16, 2026-12-22): the row is the sole author — the handler
+// must never author ANY range (a book-true default is still a fabrication; the
+// corrupt-only face refuses).
+function resolveHeroismRange(spell) {
+    const range = spell?.range;
+    return typeof range === 'string' && range.trim() !== '' ? range : null;
+}
+
+// §45-hoist: the missing-range refusal shared by handle() (validate-first
+// guard + loud console.error + logFeatureRefusal + popup, ZERO writes) — the
+// #1092 refuseMissingDeathWardRange twin, this file's refuseMissingHeroismDuration
+// wiring. Returns the refusal popup for the caller. (applyHeroism does NOT
+// consume range — the buff row carries no range field — so the range face lives
+// on handle()/the picker only.)
+function refuseMissingHeroismRange(heroismAction, playerStats, campaignName) {
+    console.error('[heroismService] Spell row carries no range — refusing the cast with zero writes (never fabricate):', heroismAction.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: HEROISM_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'range_missing',
+        why: "the spell row's range could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: heroismAction.name || HEROISM_BUFF_NAME,
+            description: `${HEROISM_BUFF_NAME} refused: the spell row's range could not be resolved. Nothing spent.`,
+        },
+    };
+}
+
 export function handle(heroismAction, playerStats, campaignName, _mapName) {
     const spell = heroismAction.spell || {};
 
@@ -54,6 +92,12 @@ export function handle(heroismAction, playerStats, campaignName, _mapName) {
     // #1078 idiom).
     const duration = resolveHeroismDuration(spell);
     if (!duration) return refuseMissingHeroismDuration(heroismAction, playerStats, campaignName);
+
+    // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
+    // here (loud + refusal row + popup, zero writes), never laundered onto the
+    // picker popup as a fabricated 'Touch'.
+    const range = resolveHeroismRange(spell);
+    if (!range) return refuseMissingHeroismRange(heroismAction, playerStats, campaignName);
 
     const combatSummary = getCombatSummary(campaignName);
     const allCreatures = combatSummary?.creatures || [];
@@ -65,7 +109,7 @@ export function handle(heroismAction, playerStats, campaignName, _mapName) {
             type: 'heroism_target_selection',
             name: heroismAction.name || 'Heroism',
             creatureTargets,
-            range: spell.range || 'Touch',
+            range,
             duration,
         },
     };
@@ -161,9 +205,40 @@ function hasValidHeroismTargets(targetNames) {
     return Array.isArray(targetNames) && targetNames.length > 0;
 }
 
+// Class A #1131 (S46): the validated temp-HP expression (null =
+// corrupt/missing — resolveHeroismTempHpAmount refuses, never fabricates the
+// grant). Shape twin of resolveHeroismDuration above (non-empty authored
+// string); the disk rows' authorship + the fabrication census live on
+// resolveHeroismTempHpAmount.
+function resolveHeroismTempHpExpression(spell) {
+    const tempHpExpression = spell?.automation?.tempHpExpression;
+    return typeof tempHpExpression === 'string' && tempHpExpression.trim() !== '' ? tempHpExpression : null;
+}
+
+// §45-hoist: the missing-tempHpExpression refusal — the console-only data-hole
+// family shape (B3-1/A5: a corrupt row is a developer/data issue —
+// refusalLog.js:7-8 keeps data-hole guards off the W13=A rows; applyHeroism
+// runs POST-SPEND on the gated confirm lane — useConfirmableFlow
+// createConfirmHandler consumes the slot via prepareSpellCast BEFORE applyFn —
+// where "Nothing spent." would be a false claim). Returns null — the caller
+// refuses with zero writes (no buff row, no per-turn queue, no clock, no log).
+function refuseMissingHeroismTempHpExpression(heroismAction) {
+    console.error(`[heroismService] Spell row carries no tempHpExpression — refusing the cast with zero writes (never fabricate the temp-HP grant):`, heroismAction.spell);
+    return null;
+}
+
 function resolveHeroismTempHpAmount(spell, playerStats) {
+    // Class A #1131 (S46 — the #1082 duration-guard twin on the tempHpExpression
+    // face): validate-first — null = corrupt/missing expression (the caller
+    // refuses loudly, never fabricates the grant). The disk Heroism rows (BOTH
+    // rulesets) author tempHpExpression 'spellcasting_ability_modifier' on the
+    // heroism automation, so a row without one is corrupt-only: the retired
+    // `|| 'spellcasting_ability_modifier'` tail FABRICATED the temp-HP grant
+    // onto the buff row + the per-turn heroism_temp_hp queue + the cast log (a
+    // book-true default is still a fabrication — the Death Ward lesson).
+    const tempHpExpression = resolveHeroismTempHpExpression(spell);
+    if (!tempHpExpression) return null;
     const spellcastingAbilityMod = playerStats.spellAbilities?.modifier || 0;
-    const tempHpExpression = spell.automation?.tempHpExpression || 'spellcasting_ability_modifier';
     return tempHpExpression === 'spellcasting_ability_modifier' ? spellcastingAbilityMod : 0;
 }
 
@@ -189,7 +264,11 @@ export async function applyHeroism(heroismAction, playerStats, campaignName, _ma
     const duration = resolveHeroismDuration(spell);
     if (!duration) return refuseMissingHeroismDuration(heroismAction, playerStats, campaignName);
 
+    // Class A #1131 (S46): validate-first — the fabricated temp-HP grant never
+    // launders onto the buff row / per-turn heroism_temp_hp queue / cast log
+    // (ZERO writes on refusal; `== null` — a legal 0 amount flows through).
     const tempHpAmount = resolveHeroismTempHpAmount(spell, playerStats);
+    if (tempHpAmount == null) return refuseMissingHeroismTempHpExpression(heroismAction);
 
     const combatSummary = getCombatSummary(campaignName);
     const dc = playerStats.spellAbilities?.saveDc || (8 + (playerStats.proficiency || 0));

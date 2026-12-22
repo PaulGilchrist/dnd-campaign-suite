@@ -173,6 +173,12 @@ describe('executeManeuver — attack/bonus action effects', () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 4;
             if (key === SELECTION_KEY) return ['Sweeping Attack'];
+            // Class A #1098 (MN-018): the open leg validate-firsts the ORIGINAL
+            // attack's damageType — a typeless lastAttack refuses before the
+            // candidates gate. This test owns the NO-CANDIDATES popup contract,
+            // so it stamps a healthy lastAttack (the retired `|| 'Slashing'`
+            // tail let the pre-fix fixture slide through without one).
+            if (key === 'lastAttack') return { hit: true, damageType: 'slashing', targetName: 'Goblin', d20Roll: 15, bonus: 7, total: 22 };
             return undefined;
         });
 

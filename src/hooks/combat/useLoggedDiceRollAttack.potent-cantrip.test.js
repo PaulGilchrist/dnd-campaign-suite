@@ -7,12 +7,17 @@
 // attackPostProcessing-cla120-potent-cantrip.test.js (formula folding, idempotency,
 // school gate) and hitResolution.soul-blades.test.js (conversion, die size, energy
 // spend, still-miss, natural 1). Handler-lane gap (run2#1778): the SEPARATE auto-miss
-// handler handleAutoMiss.js#handlePotentCantripHalfDamage has no handler-level test —
-// its decision is pinned here only at this hook seam.
+// handler handleAutoMiss.js#handlePotentCantripHalfDamage has no full handler-level
+// test — its decision is pinned here only at this hook seam (the S9 F1 edition-gate
+// legs alone ARE handler-seam-pinned in useLoggedDiceRollDamage.last-attack.test.js).
 // fixpass#1033 (ledger #8): the BOOK scope gate — processPotentCantrip requires
 // context.isCantrip (cantrips-only, BOTH editions; the cast lane stamps it via
 // noSavePath.js:69 / savePath.js:236). baseOpts carries the stamp (Fire Bolt IS a
 // cantrip) and the leveled-spell exclusion leg is pinned in the negative it.each.
+// fixpass#1114 (S9 F1): the BOOK EDITION gate — processPotentCantrip requires
+// playerStats.rules === '2024' for the miss half (the miss trigger is a 2024
+// ADDITION; 2014 grants SAVE-only). withPotent carries rules '2024'; the 2014
+// refusal leg is the last arm of the negative it.each.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', async (importOriginal) => {
@@ -185,7 +190,11 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
     }
 
     describe('potent cantrip miss-half-damage', () => {
-        const withPotent = { automation: { passives: [{ type: 'potent_cantrip' }] } };
+        // fixpass#1114 (S9 F1): the BOOK edition gate requires rules '2024' for
+        // the miss half (2024 ADDITION; 2014 = SAVE-only) — this fixture is the
+        // 2024 holder; the 2014 refusal leg is the last arm of the negative
+        // it.each below.
+        const withPotent = { rules: '2024', automation: { passives: [{ type: 'potent_cantrip' }] } };
         const baseOpts = {
             targetName: 'Goblin',
             autoDamageFormula: '1d10',
@@ -242,6 +251,11 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
             // unstamped attack) takes no half; ac 25 forces the plain miss so this arm
             // proves the isCantrip gate, not the hit gate.
             ['the attack is a leveled spell (isCantrip false)', true, 25, { ...baseOpts, isCantrip: false }],
+            // fixpass#1114 (S9 F1): the BOOK edition gate — the miss half is a 2024
+            // ADDITION; a 2014 (rules '5e') holder of the passive takes no half.
+            // ac 25 forces the plain miss so this arm proves the edition gate, not
+            // the hit gate.
+            ['the character is 2014 (rules 5e) — the miss half is a 2024 addition', true, 25, { ...baseOpts, playerStats: { rules: '5e', automation: { passives: [{ type: 'potent_cantrip' }] } } }],
         ])('does not apply potent cantrip when %s', async (_label, hasPotent, ac, opts) => {
             hasPotentCantrip.mockReturnValue(hasPotent);
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac });

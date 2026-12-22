@@ -240,16 +240,22 @@ global.fetch = vi.fn(() =>
 // so extractMaxTargets honestly returns null and the gates fall to defaults.
 // Run-BK 2026-12-06: Magic Missile carries its canonical disk damage rows —
 // gateMagicMissile derives dart totals from damage_at_slot_level (loud throw
-// without them, by design).
+// without them, by design). Class A #1131 (S46): the Protection from Energy
+// gate now REFUSES a row without a usable automation.damageTypes (the retired
+// 5-type default fabricated the chooser menu) — the probe carries the disk
+// row's authored face so the gate arms its pending under the fixture (the
+// Magic Missile disk-row precedent above).
 const MM_DAMAGE = spells5e.find(s => s.name === 'Magic Missile').damage;
+const PFE_DAMAGE_TYPES = spells5e.find(s => s.name === 'Protection From Energy').automation.damageTypes;
 
 function probeSpell(name) {
+  const isProtectionFromEnergy = name.toLowerCase() === 'protection from energy';
   return {
     name,
     level: 1,
     casting_time: '1 Action',
     range: '30 feet',
-    automation: { maxTargets: 12 },
+    automation: { maxTargets: 12, ...(isProtectionFromEnergy ? { damageTypes: PFE_DAMAGE_TYPES } : {}) },
     ...(name.toLowerCase() === 'magic missile' ? { damage: MM_DAMAGE } : {}),
   };
 }

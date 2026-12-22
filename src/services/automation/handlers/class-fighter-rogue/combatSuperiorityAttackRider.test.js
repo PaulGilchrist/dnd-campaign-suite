@@ -16,6 +16,7 @@ import { executeAttackRiderManeuver } from './combatSuperiorityHandler.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
+import { addEntry } from '../../../../services/ui/logService.js';
 import { rollExpression } from '../../../../services/dice/diceRoller.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -41,7 +42,18 @@ vi.mock('../../../../services/ui/dataLoader.js', () => ({
         // so these lane's Trip/Push tests never hit the size gate (getMonsterData is
         // unmocked); the gate itself is pinned in executeAttackRider.mn015 /
         // validateSizeLimit.mn015.
-        { name: 'Brutal Strike', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', damageType: 'same_as_weapon', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
+        // Class A healthy control: the rider row authors its OWN damageType at
+        // the read the executor consumes (top-level) — the retired `|| 'force'`
+        // tail's bytes are replaced by an authored type (byte-identity control).
+        { name: 'Brutal Strike', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageType: 'slashing', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', damageType: 'same_as_weapon', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
+        // Class C token sibling: authors the 'same_as_weapon' token at the read
+        // — resolves against the attack row's authored type (the
+        // frenzyDamageLabel shape), or refuses when the attack row has none.
+        { name: 'Brutal Strike Token', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageType: 'same_as_weapon', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', damageType: 'same_as_weapon', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
+        // Corrupt-face sibling: the disk maneuvers.json shape (no authored
+        // damageType anywhere) — the face the retired `|| 'force'` tail used
+        // to launder; now a loud refusal with zero writes.
+        { name: 'Brutal Strike Typeless', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
         { name: 'Evasive Footwork', effect: 'ac_bonus_disengage', actionType: 'bonus_action' },
         { name: 'Feinting Attack', effect: 'advantage_and_damage', actionType: 'bonus_action' },
         { name: 'Lunging Attack', effect: 'dash_and_damage', actionType: 'bonus_action' },
@@ -335,6 +347,75 @@ describe('executeAttackRiderManeuver', () => {
         expect(result.logEntries[0].description).not.toContain('Expend 1 Superiority Die');
     });
 
+    // Class C twin pin (#1106 — the executeManeuver.js runSweepingAttack
+    // guard, pinned in executeManeuver.mn018.test.js): the PRODUCTION
+    // attackInfo shape (buildRiderAttackInfo / the attackContext writer stamp
+    // NO damageType) falls through to the stashed lastAttack — the #1106
+    // census's authored source (the attack pipeline stamps damageType beside
+    // the roll). The chooser + stash carry the lastAttack's real type.
+    it('Sweeping Attack: a typeless attackInfo falls through to the stashed lastAttack damageType', async () => {
+        getRuntimeValue.mockImplementation(withDice('Sweeping Attack', {
+            lastAttack: { hit: true, damageType: 'slashing', targetName: 'Goblin', d20Roll: 15, bonus: 7, total: 22 },
+        }));
+
+        const combatContext = {
+            creatures: [
+                { name: 'Goblin', position: { gridX: 1, gridY: 1 } },
+                { name: 'Skeleton', position: { gridX: 2, gridY: 1 } },
+            ],
+        };
+        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
+        damageUtils.getCombatContext.mockResolvedValue(combatContext);
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Sweeping Attack',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
+        );
+
+        expect(result.type).toBe('modal');
+        expect(result.modalName).toBe('sweepingAttackTarget');
+        expect(result.payload.damageType).toBe('slashing');
+        const stash = setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
+        expect(stash[2].damageType).toBe('slashing');
+    });
+
+    // Class A corrupt-face refusal pin (the #1106 twin — executeManeuver.mn018
+    // test: the retired `(console.error(...), 'Slashing')` tail was
+    // LOUD-BUT-FABRICATING — it logged the defect and then still fabricated a
+    // type into the stash + chooser payload + confirm-leg damage). No
+    // damageType on ANY leg (typeless production attackInfo, no lastAttack,
+    // the maneuvers.json row authors none): refuse LOUDLY, ZERO fabricated
+    // writes (no stash, no chooser, no spend — 'secondary_damage' spend
+    // defers to the picker confirm).
+    it('Sweeping Attack: no damageType on any leg refuses loud — no stash, no chooser, no spend', async () => {
+        getRuntimeValue.mockImplementation(withDice('Sweeping Attack'));
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Sweeping Attack',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
+        );
+
+        expect(result.type).toBe('popup');
+        expect(result.modalName).toBeUndefined();
+        expect(result.payload.description).toContain('damage type could not be resolved');
+        const stash = setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
+        expect(stash).toBeFalsy();
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+        const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'sweeping_attack_refused');
+        expect(refusal).toBeTruthy();
+        expect(refusal.reason).toBe('damage_type_missing');
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('damageType');
+        errSpy.mockRestore();
+    });
+
     // fixpass#327: the rider chooser payload must carry the maneuver's OWN name
     // (maneuverName) so handleSweepingAttackConfirm can forward it to
     // executeSweepingAttack — the bait/commander/rally sibling idiom.
@@ -570,10 +651,13 @@ describe('executeAttackRiderManeuver - attack_rider options', () => {
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('Rolled d8 for 4');
-        expect(result.payload.description).toContain('Goblin takes 4 force damage');
+        // Class A flip: the retired `|| 'force'` fabrication is replaced by the
+        // row's OWN authored type — the mechanics bytes are unchanged.
+        expect(result.payload.description).toContain('Goblin takes 4 slashing damage');
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', expect.arrayContaining([
-            expect.objectContaining({ effect: 'secondary_damage', target: 'Goblin', value: 4 }),
+            expect.objectContaining({ effect: 'secondary_damage', target: 'Goblin', value: 4, damageType: 'slashing' }),
         ]), 'test-campaign');
+        expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin', 4, ['slashing'], expect.objectContaining({ campaignName: 'test-campaign' }));
         expect(result.logEntries?.[0]).toMatchObject({
             type: 'ability_use',
             characterName: 'TestFighter',
@@ -602,7 +686,7 @@ describe('executeAttackRiderManeuver - attack_rider options', () => {
 
         // The intercept mitigated the drop-to-0, NOT the application: the
         // sentence claims the DEALT 4 (damageDealt), not the decoy 0.
-        expect(result.payload.description).toContain('Goblin takes 4 force damage');
+        expect(result.payload.description).toContain('Goblin takes 4 slashing damage');
     });
 
     // fixpass#667: the null-refusal leg of the same face — the honest-null
@@ -664,8 +748,8 @@ describe('executeAttackRiderManeuver - attack_rider options', () => {
             { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
         );
 
-        expect(result.logEntries[0].description).toContain('Goblin takes 2 force damage');
-        expect(result.payload.description).toContain('Goblin takes 2 force damage');
+        expect(result.logEntries[0].description).toContain('Goblin takes 2 slashing damage');
+        expect(result.payload.description).toContain('Goblin takes 2 slashing damage');
     });
 
     // fixpass#669: the honest engine-resolved 0 (immunity/resistance floor) —
@@ -684,6 +768,87 @@ describe('executeAttackRiderManeuver - attack_rider options', () => {
 
         expect(result.payload.description).not.toContain('takes');
         expect(result.logEntries[0].description).not.toContain('takes');
+    });
+
+    // Class C token-resolution pin (the frenzyDamageLabel shape —
+    // attackRollBonuses.js): the rider authors the 'same_as_weapon' token at
+    // the read; the type resolves against the attack row's OWN authored type
+    // (the disk census: attack rows derive damage_type from equipment.json).
+    // The raw token never flows into the damage lane.
+    it('Brutal Strike same_as_weapon resolves against the attack row type — never leaks the token', async () => {
+        getRuntimeValue.mockImplementation(withDice('Brutal Strike Token'));
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Brutal Strike Token',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
+        );
+
+        expect(result.payload.description).toContain('Goblin takes 4 slashing damage');
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', expect.arrayContaining([
+            expect.objectContaining({ effect: 'secondary_damage', target: 'Goblin', value: 4, damageType: 'slashing' }),
+        ]), 'test-campaign');
+        expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin', 4, ['slashing'], expect.objectContaining({ campaignName: 'test-campaign' }));
+    });
+
+    // Corrupt-face refusal pin (the PRODUCTION producer shape — neither
+    // buildRiderAttackInfo nor the attackContext writer stamps damageType):
+    // the token is declared but the attack row carries no type → refuse LOUDLY
+    // with zero fabricated writes (no effect bucket, no damage, no claim; the
+    // fleet logFeatureRefusal row is the log face).
+    it('Brutal Strike same_as_weapon with a typeless attack row declines loud — zero writes', async () => {
+        getRuntimeValue.mockImplementation(withDice('Brutal Strike Token'));
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Brutal Strike Token',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
+        );
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('damage type could not be resolved');
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'brutal_strike_token_refused');
+        expect(refusal).toBeTruthy();
+        expect(refusal.reason).toBe('damage_type_missing');
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('damageType');
+        errSpy.mockRestore();
+    });
+
+    // Corrupt-face refusal pin (the disk maneuvers.json shape): the rider row
+    // authors NO damageType anywhere — the face the retired `|| 'force'` tail
+    // used to launder. Loud refusal, zero writes — no inference from the
+    // attack row's type (the token, not its absence, is what authorizes the
+    // attack-type resolution). The healthy explicit-type control above is the
+    // byte-identity counterpart.
+    it('Brutal Strike with no authored damageType declines loud — zero writes, never the fabricated force', async () => {
+        getRuntimeValue.mockImplementation(withDice('Brutal Strike Typeless'));
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Brutal Strike Typeless',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
+        );
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('damage type could not be resolved');
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'brutal_strike_typeless_refused');
+        expect(refusal).toBeTruthy();
+        expect(refusal.reason).toBe('damage_type_missing');
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        errSpy.mockRestore();
     });
 });
 

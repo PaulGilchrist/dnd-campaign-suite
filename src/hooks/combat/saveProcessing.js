@@ -963,7 +963,26 @@ async function applySaveOutcome({ context, characterName, campaignName, attacker
     }
     await applyAuthoredClauseGrants({ context, saveSuccess, campaignName, attackerName, applyTarget: targetName || characterName });
     if (context?.autoDamageFormula && saveDc != null) {
-        if (!await maybeApplyThresholdKillLeg({ context, characterName, campaignName, attackerName, targetName, saveSuccess, effectiveD20ForSave, saveTotal, saveType, saveDc, setPopupHtml, characters: context._characters })) {
+        // No-fallback law (charter Class A — the save-damage twin of the retired
+        // `|| 'Radiant'` tails, searingVengeanceHandler/guardianOfFaithHandler
+        // precedent): a damage-bearing save context WITHOUT an authored type is
+        // corrupt — the retired `|| 'Slashing'` (applySaveDamage) and
+        // `|| 'Psychic'` (maybeApplyThresholdKillLeg) tails laundered a
+        // fabricated type into resistance resolution, the save-damage
+        // log/popup and the threshold-kill popup. Census (2026-12-22): every
+        // disk row that authors save damage authors its type (ability rows,
+        // Eye Rays, save_damage_dice, damage_dice_secondary — zero typeless);
+        // the only typeless damage formula in the spell DB is Prismatic Spray
+        // (seven rays, seven types — no single type exists), cast by no
+        // monster Spellcasting row. Corrupt-only: refuse loudly BEFORE both
+        // legs, zero fabricated writes (no roll, no damage, no log/popup rows)
+        // — console-only per refusalLog.js:7-8 (a data-hole guard is never a
+        // campaign-log row; the MA-0427 secondary-leg twin below). The N/Day
+        // spend + authored clause grants above are real outcomes of the
+        // resolved save, not fabrications — they stay.
+        if (!context.autoDamageDamageType) {
+            console.error('[saveProcessing] Refusing save damage legs — context carries autoDamageFormula with no autoDamageDamageType (never fabricate):', context?.actionName || context.name);
+        } else if (!await maybeApplyThresholdKillLeg({ context, characterName, campaignName, attackerName, targetName, saveSuccess, effectiveD20ForSave, saveTotal, saveType, saveDc, setPopupHtml, characters: context._characters })) {
             await applySaveDamage({ context, characterName, campaignName, attackerName, targetName, saveType, saveDc, saveSuccess, effectiveD20ForSave, saveTotal, logEntry, setPopupHtml, characters: context._characters, promptId, evasionActive });
         }
     } else {
@@ -1847,7 +1866,10 @@ function buildThresholdKillPopupData({ context, damageType, applyTarget, effecti
 // own popup. All other rows fall through to applySaveDamage unchanged.
 async function maybeApplyThresholdKillLeg({ context, characterName, campaignName, attackerName, targetName, saveSuccess, effectiveD20ForSave, saveTotal, saveType, saveDc, setPopupHtml, characters }) {
     if (saveSuccess !== false || context?.hpThresholdKill == null) return false;
-    const damageType = context.autoDamageDamageType || 'Psychic';
+    // Type gate-validated at applySaveOutcome's damage branch (Class A — the
+    // retired `|| 'Psychic'` tail fabricated a type into the threshold-kill
+    // popup for corrupt typeless contexts).
+    const damageType = context.autoDamageDamageType;
     const applyTarget = targetName || characterName;
     const killed = await applyHpThresholdKill({ context, campaignName, attackerName, applyTarget, damageType, characters });
     if (!killed) return false;
@@ -1943,7 +1965,10 @@ async function applySaveAttackerRecoverLeg({ context, applyTarget, riderDamage, 
 
 async function applySaveDamage({ context, characterName, campaignName, attackerName, targetName, saveType, saveDc, saveSuccess, effectiveD20ForSave, saveTotal, logEntry, setPopupHtml, characters, promptId, evasionActive }) {
     const damageFormula = context.autoDamageFormula;
-    const damageType = context?.autoDamageDamageType || 'Slashing';
+    // Type gate-validated at applySaveOutcome's damage branch (Class A — the
+    // retired `|| 'Slashing'` tail fabricated a type into resistance
+    // resolution + the save-damage log/popup for corrupt typeless contexts).
+    const damageType = context.autoDamageDamageType;
     const saveConditions = context?.saveConditions || [];
     const damageResult = rollExpression(damageFormula);
     if (!damageResult) return;

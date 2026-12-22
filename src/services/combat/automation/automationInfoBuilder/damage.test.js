@@ -251,15 +251,26 @@ describe('damageHandlers – damage_reduction', () => {
 })
 
 describe('damageHandlers – damage_aura', () => {
-    it('defaults range/duration/recharge, passes custom aura fields through', () => {
+    // Class A #1111 face [c]: the retired `|| '10_ft'` / `|| '1_minute'`
+    // tails fabricated an aura range/duration for a row that omitted it —
+    // the sole disk damage_aura row (2024/races.json Inner Radiance) DECLARES
+    // both, so the tails were corrupt-only. Flipped to the builder's own
+    // honest `|| ''` absence idiom (the damageType/damageExpression legs).
+    // RESIDUAL — COMPLETED by fixpass#1111-residual S47 face [b]: the
+    // `recharge || 'long_rest'` tail (the same corrupt-only shape) is now
+    // converted to the same `|| ''` idiom — the census: the sole disk row
+    // DECLARES recharge "long_rest" and NO consumer reads the info-lane
+    // recharge field (the turn-start aura lane reads the RAW row; no component
+    // reads it) — inert metadata.
+    it('range/duration/recharge carry the honest absence, passes custom aura fields through', () => {
         const defaults = damageHandlers.damage_aura(makeFeature({ type: 'damage_aura' }), BASE_STATS)
         expect(defaults.type).toBe('damage_aura')
         expect(defaults.name).toBe('Test Feature')
         expect(defaults.damageType).toBe('')
         expect(defaults.damageExpression).toBe('')
-        expect(defaults.range).toBe('10_ft')
-        expect(defaults.duration).toBe('1_minute')
-        expect(defaults.recharge).toBe('long_rest')
+        expect(defaults.range).toBe('')
+        expect(defaults.duration).toBe('')
+        expect(defaults.recharge).toBe('')
         expect(defaults.hasAutomation).toBe(true)
 
         const custom = damageHandlers.damage_aura(
