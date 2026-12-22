@@ -1,8 +1,8 @@
 // @maintained-by-ai 2026-12-21
 // LANE: ConditionEffectBadges.dc-absent — F18 Class A no-fallback fleet sweep.
 // Locks the honest absent-DC contract for the te-row save-reroll badge family
-// (Enfeeblement / Protection from Poison / Otto's / Tasha's / Confusion): a te
-// row WITHOUT a dc renders NO DC claim anywhere in the lane (the display-side
+// (Enfeeblement / Otto's / Tasha's / Confusion): a te row WITHOUT a dc
+// renders NO DC claim anywhere in the lane (the display-side
 // `|| 0` default fabricated a false "DC 0" tooltip claim — no rules-honest 0
 // exists for a caster-derived spell DC — and dispatched a DC-0 save, a
 // guaranteed auto-success: the conditions-lane bug the owner closed with the
@@ -11,11 +11,23 @@
 // with a loud console.error (builder name + te key). The PRESENT-dc
 // byte-unchanged copy is pinned by the existing owners and NOT repeated here:
 // spell-effects.test.jsx (Enfeeblement/Otto's), control-spells.test.jsx
-// (Tasha's/Confusion), auras.test.jsx (Poison eager-capture payloads).
+// (Tasha's/Confusion), auras.test.jsx (Confused eager-capture payload; the
+// Protection from Poison badge's click-inert face, #1025).
 // Maze is the family's RATIFIED exception (owner ruling 1.5 ratify-stay):
 // its escape check is a BOOK-AUTHORED DC 20 (public/data/spells.json: "it
 // makes a DC 20 Intelligence check"; the registry description agrees), so the
 // dc-less maze te keeps the rules-honest `|| 20` floor and fires NO error.
+//
+// fixpass #1025 (adjudication cluster #19, book-first 2026-12-21): the
+// Protection from Poison face LEFT this family — the spell imposes NO saving
+// throw in either edition (PHB'14 p.270 / PHB'24 p.310; D&D Beyond
+// "Attack/Save: None" ×2), so its former poisoned-CON-reroll affordance is
+// retired and the badge is click-inert. Its dc-less te row is the book's
+// honest shape (the registry declares fields:['source'] — no dc), NOT a
+// defect face: the dedicated #1025 describe below pins the re-authored
+// badge (inert span, edition-aware book-true copy, zero dispatch, NO
+// console.error). The #968 gate itself is untouched — the four save-reroll
+// faces above keep riding it.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
@@ -54,8 +66,10 @@ function renderWithTargetEffect(targetEffect, props = {}) {
     );
 }
 
-// The five fabrication faces' dc-less fixtures — each source carries the te
-// key the console.error must name beside the builder name.
+// The fabrication faces' dc-less fixtures — each source carries the te
+// key the console.error must name beside the builder name. (Protection from
+// Poison was here until #1025 retired its save-reroll affordance — it is no
+// longer a dc-gated face; its pin lives in the dedicated describe below.)
 const DC_LESS_FACES = [
     {
         name: 'Enfeeblement',
@@ -63,16 +77,6 @@ const DC_LESS_FACES = [
         guards: { rayOfEnfeebleDamageReduction: true },
         expectedTitle: 'Ray of Enfeeblement from Wizard: -1d8 to damage rolls, Disadvantage on STR checks.',
         builder: 'buildEnfeebleBadge',
-    },
-    {
-        name: 'Protection from Poison',
-        te: { target: CREATURE_NAME, effect: 'protection_from_poison', source: 'Cleric' },
-        guards: {},
-        // The poison tooltip carries NO DC claim in either branch — byte-
-        // identical whether or not the te carries a dc; only the click lane
-        // was dc-gated.
-        expectedTitle: 'Protection from Poison from Cleric: Resistance to poison damage. Advantage on saving throws against being poisoned. Concentration',
-        builder: 'buildProtectionFromPoisonBadge',
     },
     {
         name: "Otto's Irresistible Dance",
@@ -160,7 +164,7 @@ describe('ConditionEffectBadges - absent te dc: no fabricated DC claim, no save 
         expect(errorSpy).not.toHaveBeenCalled();
     });
 
-    it('coexistence: all five dc-less faces together claim no DC anywhere, dispatch nothing, and each errors exactly once', () => {
+    it('coexistence: all four dc-less faces together claim no DC anywhere, dispatch nothing, and each errors exactly once', () => {
         computeConditionEffects.mockReturnValue({ rayOfEnfeebleDamageReduction: true });
         const onRollConditionSave = vi.fn();
         renderWithTargetEffect(DC_LESS_FACES.map(f => f.te), {
@@ -170,7 +174,7 @@ describe('ConditionEffectBadges - absent te dc: no fabricated DC claim, no save 
 
         expect(screen.getAllByTestId('creature-badge')).toHaveLength(DC_LESS_FACES.length);
         // Strongest form: no "DC 0" claim in any rendered text, and no DC
-        // claim in any of the five tooltips.
+        // claim in any of the four tooltips.
         expect(screen.queryAllByText(/DC 0/)).toHaveLength(0);
         for (const face of DC_LESS_FACES) {
             expect(screen.getByTitle(face.expectedTitle).getAttribute('title')).not.toMatch(/DC/);
@@ -180,5 +184,81 @@ describe('ConditionEffectBadges - absent te dc: no fabricated DC claim, no save 
         }
         expect(onRollConditionSave).not.toHaveBeenCalled();
         expect(errorSpy).toHaveBeenCalledTimes(DC_LESS_FACES.length);
+    });
+});
+
+// fixpass #1025 (adjudication cluster #19, book-first 2026-12-21): the
+// re-authored Protection from Poison badge — its dc-less coverage flipped
+// from "loud #968 error + gated offer" to the book-true inert face. The
+// spell imposes NO saving throw in either edition (PHB'14 p.270 / PHB'24
+// p.310; D&D Beyond "Attack/Save: None" ×2), so the poisoned-CON-reroll
+// affordance is retired: the badge NEVER offers a save — with a dc present
+// OR absent — and its dc-less te row (the handler's canonical shape; the
+// registry declares fields:['source'] — no dc) is the spell's honest form,
+// NOT a defect face: zero console.error. Copy is edition-aware per the #952
+// Otto's-badge precedent (caster rules → the canonical is2024 reader;
+// rules-absent defaults 5e).
+const PFP_5E_TITLE = 'Protection from Poison from Cleric: Neutralizes the poison afflicting it. Advantage on saving throws against being poisoned. Resistance to poison damage. Duration 1 hour, no concentration.';
+const PFP_2024_TITLE = 'Protection from Poison from Cleric: Ends the Poisoned condition. Advantage on saving throws to avoid or end the Poisoned condition. Resistance to Poison damage. Duration 1 hour, no concentration.';
+
+describe('ConditionEffectBadges - Protection from Poison: the book-true informational badge (#1025, cluster #19)', () => {
+    let errorSpy;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        computeConditionEffects.mockReturnValue({});
+        errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        errorSpy.mockRestore();
+    });
+
+    it('a dc-less te (the handler canonical shape) renders the 5e-default benefit badge: inert span, exact book-true copy, no DC claim, no dispatch, and NO error', () => {
+        const onRollConditionSave = vi.fn();
+        renderWithTargetEffect({ target: CREATURE_NAME, effect: 'protection_from_poison', source: 'Cleric' }, { onRollConditionSave });
+
+        // The badge renders (the ward still stands) — as the INERT span face,
+        // never the clickable button (the retired reroll affordance stays dead).
+        const badge = screen.getByText('Protection from Poison', { selector: 'span.creature-badge' });
+        expect(screen.queryByText('Protection from Poison', { selector: 'button.creature-badge' })).not.toBeInTheDocument();
+
+        expect(badge.getAttribute('title')).toBe(PFP_5E_TITLE);
+        expect(badge.getAttribute('title')).not.toMatch(/DC/);
+
+        fireEvent.click(badge);
+        expect(onRollConditionSave).not.toHaveBeenCalled();
+        // dc-less is the spell's honest shape (it imposes no save in either
+        // edition) — the badge is not a defect face: zero error noise.
+        expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it('the copy is EDITION-AWARE: a 2024 caster reads the PHB 2024 wording (p.310), never the 5e phrase', () => {
+        renderWithTargetEffect(
+            { target: CREATURE_NAME, effect: 'protection_from_poison', source: 'Cleric' },
+            { characters: [{ name: 'Cleric', rules: '2024' }], onRollConditionSave: vi.fn() }
+        );
+        const badge = screen.getByText('Protection from Poison');
+        expect(badge.getAttribute('title')).toBe(PFP_2024_TITLE);
+        // The #952 falsifier form: the 5e advantage phrase must NOT leak into
+        // the 2024 face (and vice versa — the exact-bytes assertion above
+        // pins the 2024 wording outright).
+        expect(badge.getAttribute('title')).not.toMatch(/against being poisoned/);
+    });
+
+    it('a dc PRESENT on the row changes nothing: the spell imposes no save in EITHER edition, so the badge NEVER offers a reroll (the affordance is retired, not dc-gated)', () => {
+        const onRollConditionSave = vi.fn();
+        renderWithTargetEffect(
+            { target: CREATURE_NAME, effect: 'protection_from_poison', source: 'Cleric', dc: 13 },
+            { onRollConditionSave }
+        );
+        const badge = screen.getByText('Protection from Poison', { selector: 'span.creature-badge' });
+        expect(badge.getAttribute('title')).toBe(PFP_5E_TITLE);
+        expect(badge.getAttribute('title')).not.toMatch(/DC/);
+        // Mutant kill: a regression re-adding a dc-gated poisoned-reroll
+        // offer would dispatch dc 13 from this very fixture row.
+        fireEvent.click(badge);
+        expect(onRollConditionSave).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
     });
 });

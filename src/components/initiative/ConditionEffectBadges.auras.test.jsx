@@ -108,17 +108,21 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
         expect(screen.getByText(getEffectDefinition('protection_from_poison').label)).toBeInTheDocument();
     });
 
-    // Click-payload pins (eager-capture contract, #820): each onClick closure
-    // captures ctx.te.dc into a const at build time, so a later spec
-    // reassigning ctx.te (confusion sits AFTER protection_from_poison in
-    // BADGE_SPECS) cannot poison the earlier badge's click payload. Mutant
-    // kill: a lazified closure would read the stale confusion te (dc 16) at
-    // click time instead of poison's dc 13.
-    //
     // W17=A regression pin (owner ruling 2026-11-30): the former forcecage
     // reroll-CHA-save seam is retired — Forcecage grants no repeat save, so
     // its badge is click-inert (span face) while its × removal stays live.
-    it('keeps each badge click payload pinned to its own te when a later spec reassigns ctx.te, and the Forcecaged badge offers no click', () => {
+    //
+    // fixpass #1025 (adjudication cluster #19, book-first 2026-12-21):
+    // Protection from Poison JOINS that inert shape — the spell imposes NO
+    // saving throw in either edition (PHB'14 p.270 / PHB'24 p.310; D&D
+    // Beyond "Attack/Save: None" ×2), so its former poisoned-CON-reroll
+    // affordance is retired; the badge is click-inert while its × removal
+    // stays live. The fixture keeps poison's FOREIGN dc 13 to falsify a
+    // regression: a re-added dc-gated offer would dispatch 13. The #820
+    // eager-capture contract keeps its live face in this fixture — the
+    // Confused badge's closure captures its OWN te's dc (16) at build time,
+    // never a later spec's (confusion sits AFTER poison in BADGE_SPECS).
+    it('pins the Confused badge click payload to its own te, while the Protection from Poison and Forcecaged badges offer no click', () => {
         const onRollConditionSave = vi.fn();
         renderBadges({
             targetEffects: [
@@ -129,18 +133,22 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
             onRollConditionSave,
         });
 
-        fireEvent.click(screen.getByText(getEffectDefinition('protection_from_poison').label));
-        expect(onRollConditionSave).toHaveBeenCalledTimes(1);
-        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'poisoned', label: 'Poisoned', dc: 13, ability: 'con' });
+        // #1025: the PFP badge is inert to clicks — span face, zero dispatch
+        // (the retired CON-reroll offer stays dead even with foreign dc 13
+        // present on the row).
+        const pfpBadge = screen.getByText(getEffectDefinition('protection_from_poison').label, { selector: 'span.creature-badge' });
+        expect(screen.queryByText(getEffectDefinition('protection_from_poison').label, { selector: 'button.creature-badge' })).not.toBeInTheDocument();
+        fireEvent.click(pfpBadge);
+        expect(onRollConditionSave).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByText('Confused'));
-        expect(onRollConditionSave).toHaveBeenCalledTimes(2);
+        expect(onRollConditionSave).toHaveBeenCalledTimes(1);
         expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'confused', label: 'Confused', dc: 16, ability: 'wis' });
 
         // The Forcecaged badge is inert to clicks — it renders as the span
         // face; its × removal lane is pinned in target-effect-removal.test.jsx.
         fireEvent.click(screen.getByText('Forcecaged', { selector: 'span.creature-badge' }));
-        expect(onRollConditionSave).toHaveBeenCalledTimes(2);
+        expect(onRollConditionSave).toHaveBeenCalledTimes(1);
     });
 
     it('renders Warding Bond from activeBuffs with exact registry bytes and a remove affordance', () => {

@@ -39,8 +39,9 @@
 // banishment, pass_without_trace_bonus, regenerate, aura_of_life,
 // aura_of_purity, circle_of_power, heroism, holy_aura, maze, imprisonment,
 // confusion. protection_from_poison additionally shares forcecage's
-// findResolved array-target filter and its click lane is pinned in
-// auras.test.jsx (#820 eager-capture + CON-save roll).
+// findResolved array-target filter; its click-inert span face is pinned
+// in auras.test.jsx (#1025: the spell imposes no save in either edition —
+// the former CON-reroll affordance is retired).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';

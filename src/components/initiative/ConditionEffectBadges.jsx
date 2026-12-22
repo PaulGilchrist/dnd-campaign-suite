@@ -223,9 +223,36 @@ function buildEnfeebleBadge(ctx) {
     return { label: 'Enfeeblement', cls: 'effect-debuff', icon: 'fa-hand', removable: true, removeAction: 'target_effect', effectType: 'ray_of_enfeeble_debuff', onClick: ctx.onRollConditionSave && rayDc !== null ? () => dispatchBadgeRepeatSave(ctx, { key: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', dc: rayDc, ability: 'con' }) : undefined, tooltip: `Ray of Enfeeblement from ${ctx.te?.source || 'unknown'}: -1d8 to damage rolls, Disadvantage on STR checks.${rayDc !== null ? ` Click to reroll the CON save (DC ${rayDc}); a success ends the spell.` : ''}` }
 }
 
+// fixpass #1025 (adjudication cluster #19, book-first 2026-12-21): the spell
+// imposes NO saving throw in EITHER edition — PHB'14 p.270 / PHB'24 p.310
+// (D&D Beyond "Attack/Save: None" ×2) — its book benefit is poison-ENDING +
+// advantage vs poison-related saves + poison resistance (never immunity). The
+// former poisoned-CON-reroll affordance modeled a save this spell never
+// imposes and is RETIRED: the badge is click-inert (the W17=A Forcecage
+// shape — its × removal stays live), and its te row is legitimately dc-less
+// (the registry itself declares fields:['source'] — no dc). The #968 gate
+// (resolveTeSaveDc + the canDispatchConditionSave seam) stays live for the
+// four save-reroll faces (Enfeeble / Otto's / Tasha's / Confusion); a dc-less
+// PFP row is the book's honest shape, NOT a defect face, so NO
+// resolveTeSaveDc error fires here (erroring on every render would be noise
+// for a non-defect state). Copy is EDITION-AWARE per the #952 Otto's-badge
+// precedent: the CASTER's rules field through the canonical is2024 reader
+// (rules-absent defaults 5e). Book-verified wording per edition:
+//   5e (PHB'14 p.270): "If it is poisoned, you neutralize the poison…
+//     advantage on saving throws against being poisoned, and… resistance to
+//     poison damage."
+//   2024 (PHB'24 p.310): "…end the Poisoned condition on it… Advantage on
+//     saving throws to avoid or end the Poisoned condition… Resistance to
+//     Poison damage." (Concentration: No)
+// The prior tooltip's "Concentration" claim was false in BOTH editions
+// (duration 1 hour, no concentration — the handler's SP-095 note agrees);
+// it is replaced with the book's duration truth.
 function buildProtectionFromPoisonBadge(ctx) {
-    const poisonDc = resolveTeSaveDc(ctx, 'buildProtectionFromPoisonBadge')
-    return { label: 'Protection from Poison', cls: 'effect-buff', icon: 'fa-shield-halved', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'protection_from_poison', onClick: ctx.onRollConditionSave && poisonDc !== null ? () => dispatchBadgeRepeatSave(ctx, { key: 'poisoned', label: 'Poisoned', dc: poisonDc, ability: 'con' }) : undefined, tooltip: `Protection from Poison from ${ctx.te.source || 'unknown'}: Resistance to poison damage. Advantage on saving throws against being poisoned. Concentration` }
+    const caster = (ctx.characters || []).find(c => c.name === ctx.te.source)
+    const effectCopy = is2024(caster)
+        ? 'Ends the Poisoned condition. Advantage on saving throws to avoid or end the Poisoned condition. Resistance to Poison damage.'
+        : 'Neutralizes the poison afflicting it. Advantage on saving throws against being poisoned. Resistance to poison damage.'
+    return { label: 'Protection from Poison', cls: 'effect-buff', icon: 'fa-shield-halved', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'protection_from_poison', tooltip: `Protection from Poison from ${ctx.te.source || 'unknown'}: ${effectCopy} Duration 1 hour, no concentration.` }
 }
 
 function buildOttoDanceBadge(ctx) {

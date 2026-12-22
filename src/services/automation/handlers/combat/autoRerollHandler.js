@@ -228,10 +228,35 @@ async function findAllyMissedAttack(playerStats, campaignName, _mapName, rangeFt
     return { name: lastAttack.attackerName, attackEvent: lastAttack };
 }
 
-function getBardicDieSize(playerStats) {
-    if (!playerStats.class?.class_levels) return 0;
-    const classLevel = playerStats.class.class_levels.find(cl => cl.level === playerStats.level);
-    return classLevel?.bardic_die || 0;
+// Owner ruling 1.5 (2026-12-21, Theme-1 die family — #955 dual-key wave
+// extended to this lane, fixpass#1023): the old single-2024-key read
+// (`classLevel?.bardic_die || 0`) SILENTLY SKIPPED every 5e bard — 5e authors
+// the die at `class_specific.bardic_inspiration_die` (public/data/classes.json),
+// so a 5e bard firing a bonusExpression:'bardic_inspiration_die' row (Peerless
+// Skill) never reached handleBardicInspiration. DUAL-KEY read per ruleset —
+// 2024 authors `bardic_die` flat on every Bard row (public/data/2024/classes.json),
+// 5e authors `class_specific.bardic_inspiration_die`; the disk holds the
+// per-level ladder, so the code never duplicates it. VALIDATE-FIRST (B5-13 /
+// charter Class A, the #935 getMartialArtsDie shape): the authored face (first
+// key present — undefined means absent; an authored null/0 IS corrupt and NEVER
+// falls through to the other key) is Number-normalized + integer-and-positive,
+// else loud console.error + null. The caller refuses honestly (defect-naming
+// popup, ZERO writes — a missing/corrupt die is NOT a feature row). Finiteness,
+// not typeof. File-local resolver per the fleet idiom (initiativeHandler /
+// bardicInspirationHandler / reactionDebuffHandler twins).
+function resolveBardicInspirationDie(playerStats) {
+    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+    const rawFlat = classLevel?.bardic_die;
+    const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
+    const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
+    const die = Number(rawDie);
+    // fixpass#1006 (Theme-1 die family): integer-and-positive — isInteger
+    // subsumes isFinite; fractional die (1.5→'1d1.5' junk) refused (#953 f3).
+    if (!Number.isInteger(die) || die <= 0) {
+        console.error('[autoRerollHandler] Refusing Bardic Inspiration reroll — Bardic Inspiration die is missing or corrupt:', playerStats.name, rawDie);
+        return null;
+    }
+    return die;
 }
 
 function isFreshPlayerRoll(lastAttack, playerName) {
@@ -681,9 +706,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return handleSavingThrowReroll({ action, auto, playerName, playerStats, lastAttack, campaignName });
     }
 
-    const bardicDieSize = getBardicDieSize(playerStats);
-
-    if (bardicDieSize > 0 && auto.bonusExpression === 'bardic_inspiration_die') {
+    // fixpass#1023 (#955 dual-key wave): the die resolves INSIDE the bardic
+    // branch — non-bardic rows never consult (or console.error over) a die
+    // they don't use. Corrupt/missing face: the resolver logged the defect
+    // loudly and returned null; refuse honestly here (No-fallback law, A3b
+    // die-guard wave — the resolveValidatedPsionicDie twin below): rerolls
+    // nothing, spends nothing, logs no row (developer guard: corrupt data is
+    // not a feature face), ZERO writes.
+    if (auto.bonusExpression === 'bardic_inspiration_die') {
+        const bardicDieSize = resolveBardicInspirationDie(playerStats);
+        if (bardicDieSize == null) {
+            return infoPopup(action.name, `${action.name} could not be used — its Bardic Inspiration die is invalid. Nothing was spent.`, auto);
+        }
         return handleBardicInspiration({ action, auto, playerName, playerStats, lastAttack, campaignName, bardicDieSize });
     }
 

@@ -557,7 +557,42 @@ function buildProtectedRefusal(target, campaignName) {
     };
 }
 
+/** Holder-side OA denial — the per-lane MIRROR of the trigger-side predicate
+ *  opportunityTrigger.defenderBlockedReason (#987 trigger face; module-private
+ *  there and that file is frozen for this fix, so the mirror follows the #987
+ *  precedent: the same strict both-carrier predicate the conditionEffects
+ *  display fold uses, so the 'No OA' badge and every denial lane never
+ *  diverge). Both defender-side no-OA carriers block the holder: the
+ *  `cannot_make_opportunity_attacks` registry key (te.reason rides) AND the
+ *  rider-lane `noOpportunityAttacks` boolean field (Open Hand Addle /
+ *  Staggering Blow — owner ruling 4.7c). The mover-side `no_opportunity_attacks`
+ *  (Disengage family, W-COND-OA #33 split) NEVER blocks the holder's own OA —
+ *  its reader is buildProtectedRefusal above (the TARGET side). Strict
+ *  `target === holderName` matching, byte-identical to the trigger predicate. */
+function holderOaDenialReason(holderName, campaignName) {
+    const targetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+    const rows = targetEffects.filter((e) => e && e.target === holderName);
+    const te = rows.find((e) => e.effect === 'cannot_make_opportunity_attacks');
+    if (te) return te.reason || 'A condition prevents opportunity attacks.';
+    const denial = rows.find((e) => e.noOpportunityAttacks === true);
+    if (denial) return denial.reason || 'A condition prevents opportunity attacks.';
+    return null;
+}
+
 function buildOpportunityAttackRefusal(target, campaignName, playerName) {
+    // #1024 (adjudication ledger cluster #24 — owner DECIDED, DISPATCH wave B):
+    // the HOLDER-side OA denial on the free-press face. BOOK: a creature denied
+    // OAs cannot take OAs — full stop, sheet-free-press included; the trigger
+    // face already enforces both defender-side carriers (#987), this is the
+    // same law at the sheet press. Holder first — it is the most fundamental
+    // refusal (the trigger engine likewise checks block before economy).
+    const holderDenied = holderOaDenialReason(playerName, campaignName);
+    if (holderDenied) {
+        return {
+            html: `<b>Opportunity Attack</b><br/>${playerName} cannot make Opportunity Attacks right now — ${holderDenied}`,
+            log: `Opportunity Attack refused — ${playerName} cannot make Opportunity Attacks: ${holderDenied}`,
+        };
+    }
     const protectedRefusal = buildProtectedRefusal(target, campaignName);
     if (protectedRefusal) return protectedRefusal;
     const targetManeuveringNoOA = getRuntimeValue(target.name, 'maneuveringStepNoOA');

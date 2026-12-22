@@ -14,7 +14,8 @@
 //   autoRerollHandler.miscPaths.test.js     — handleAbilityCheck / handleSaveRoll popup
 //                                               composition, consumeResourceCost refusals at
 //                                               zero, findAllyMissedAttack guard ordering
-//                                               (incl. out-of-range fallback), getBardicDieSize guard
+//                                               (incl. out-of-range fallback), bardic die
+//                                               resolver refusal (fixpass#1023 dual-key wave)
 //   autoRerollHandler.soul-blades.test.js   — Homing Strikes (CLA-320) gates and economy
 //
 // Production traffic (verified against public/data JSON + automation/index.js
@@ -495,20 +496,82 @@ describe('autoRerollHandler', () => {
             }
         });
 
-        it('should skip the bardic lane when bardic_die is 0 and route to the terminal popup', async () => {
-            // Distinct from miscPaths' class:null guard pin: here class_levels exist but
-            // bardic_die resolves 0, so the router's `bardicDieSize > 0` gate must skip
-            // the lane — with no numeric bonus the row lands on automationInfoPopup.
+        // fixpass#1023 (#955 dual-key wave extended to this lane): the old
+        // single-2024-key `bardic_die || 0` read made an authored 0 SILENTLY
+        // skip the lane to the terminal popup. The resolver now validates
+        // first: an authored null/0/non-numeric IS corrupt — loud
+        // console.error + defect-naming popup, the lane never entered, zero
+        // writes, no campaign-log row (a corrupt die is NOT a feature face).
+        it('refuses loudly when the authored bardic_die is a corrupt 0 — never fabricates, never falls through', async () => {
             mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
 
             const stats = makePlayerStatsForLevel(1, { bardic_die: 0 });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(bardicAction(), stats, 'campaign', 'map');
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe('Test Auto Reroll could not be used — its Bardic Inspiration die is invalid. Nothing was spent.');
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[autoRerollHandler] Refusing Bardic Inspiration reroll — Bardic Inspiration die is missing or corrupt:',
+                    'TestHero', 0,
+                );
+                expect(getRuntimeValue).not.toHaveBeenCalledWith('TestHero', 'bardicInspirationUses');
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        // fixpass#1023 regression face (#955 dual-key wave): 5e authors the die
+        // at class_specific.bardic_inspiration_die (public/data/classes.json —
+        // the level-5 rung is d8); the pre-fix single-2024-key read made every
+        // 5e bard silently skip this lane. A 5e bard now gets the reroll.
+        it('rolls the 5e class_specific bardic_inspiration_die on an own failed attack', async () => {
+            mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
+
+            const stats = makePlayerStatsForLevel(5, { class_specific: { bardic_inspiration_die: 8 } });
             const result = await handle(bardicAction(), stats, 'campaign', 'map');
 
             expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toBe('Reroll ability.');
-            expect(getRuntimeValue).not.toHaveBeenCalledWith('TestHero', 'bardicInspirationUses');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(result.payload.description).toContain('d20(5)');
+            // Die roll itself is Math.random — pin the deterministic composition
+            // and the resolver's exact die size flowing into the log.
+            expect(addEntry).toHaveBeenCalledWith(
+                'campaign',
+                expect.objectContaining({
+                    biDieSize: 8,
+                    characterName: 'TestHero',
+                    description: expect.stringContaining('on attack: d20(5) + 5 = 10'),
+                })
+            );
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'bardicInspirationUses', 2, 'campaign');
+        });
+
+        // Authored face = FIRST key present; an authored null IS corrupt and
+        // must NOT fall through to the other key (fixpass#1023 contract — the
+        // valid class_specific die beside it must never be consulted).
+        it('treats an authored null bardic_die as corrupt — never falls through to class_specific', async () => {
+            mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
+
+            const stats = makePlayerStatsForLevel(3, { bardic_die: null, class_specific: { bardic_inspiration_die: 10 } });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(bardicAction(), stats, 'campaign', 'map');
+
+                expect(result.payload.description).toBe('Test Auto Reroll could not be used — its Bardic Inspiration die is invalid. Nothing was spent.');
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[autoRerollHandler] Refusing Bardic Inspiration reroll — Bardic Inspiration die is missing or corrupt:',
+                    'TestHero', null,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 

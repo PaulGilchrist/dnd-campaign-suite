@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 Plain sheet-OA press: exact roll-options toEqual, weapon-picker hitBonus carry, exact refusal popup/log copy (incl. array-te + maneuveringGrant zero-log branch + cross-granter roll), hoisted popup spy; mirror/dead mocks purged (baseCombatActions/formatUtils/modals), importOriginal spellSectionUtils.
+// @maintained-by-ai 2026-11-27 Plain sheet-OA press: exact roll-options toEqual, weapon-picker hitBonus carry, exact refusal popup/log copy (incl. array-te + maneuveringGrant zero-log branch + cross-granter roll), hoisted popup spy; mirror/dead mocks purged (baseCombatActions/formatUtils/modals), importOriginal spellSectionUtils. fixpass#1024 (cluster #24): holder-side OA-denial refusal pins — holderOaDenialReason mirror of the trigger defenderBlockedReason both-carrier predicate (#987 faces mirrored onto the sheet free-press).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -169,8 +169,9 @@ async function flushClickChain() {
 }
 
 // Lane map: THIS file owns the plain (no-marker) sheet-OA press — refusal
-// resolver branches, weapon picker, protected/maneuvering refusals, and the
-// Speedy minimal pin. The pending-TRIGGER marker lane, assertCanAct gate args
+// resolver branches, weapon picker, protected/maneuvering refusals, the
+// #1024 holder-side OA-denial refusals (trigger defenderBlockedReason
+// both-carrier mirror), and the Speedy minimal pin. The pending-TRIGGER marker lane, assertCanAct gate args
 // and the chargeSlot-at-fire bucket pin live in
 // CharReactions.opportunityAttackTriggered.test.jsx (its no-marker leg
 // covers the economy gate for this same lane); the full Speedy face matrix
@@ -354,6 +355,94 @@ describe('CharReactions - Opportunity Attack click lane', () => {
             charKey === 'Enemy1' && key === 'maneuveringStepNoOA'
                 ? true
                 : charKey === 'Enemy1' && key === 'maneuveringStepNoOASource' ? 'Goblin 1' : null);
+
+        render(<CharReactions {...createProps()} />);
+        fireEvent.click(screen.getByText('Opportunity Attack:'));
+
+        await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
+        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword'));
+        expect(mockSetPopupHtml).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    // #1024 (adjudication ledger cluster #24 — owner DECIDED, DISPATCH wave B):
+    // the HOLDER-side OA denial on the free-press face. BOOK: a creature denied
+    // OAs cannot take OAs — full stop, sheet-free-press included. The trigger
+    // face already enforces both defender-side carriers (#987); these pins
+    // mirror its test faces (opportunityTrigger.test.js) onto the sheet press
+    // via the holderOaDenialReason mirror of defenderBlockedReason. The
+    // refusal popup names the HOLDER and carries the carrier reason (te.reason
+    // or the default), logs the refused row once (protected-refusal idiom),
+    // and nothing rolls. [label, targetEffects rows, expected denial note]
+    it.each([
+        ['the holder is under cannot_make_opportunity_attacks with its own reason', [{ target: PLAYER, effect: 'cannot_make_opportunity_attacks', reason: 'Watched by a spell.' }], 'Watched by a spell.'],
+        ['the holder is under cannot_make_opportunity_attacks with no reason', [{ target: PLAYER, effect: 'cannot_make_opportunity_attacks' }], 'A condition prevents opportunity attacks.'],
+        ['the holder carries a noOpportunityAttacks:true rider row (Open Hand Addle face, 4.7c)', [{ target: PLAYER, effect: 'addled', source: 'Open Hand Technique', option: 'Addle', noOpportunityAttacks: true, duration: 'until_start_of_next_turn' }], 'A condition prevents opportunity attacks.'],
+    ])('refuses the free press — %s', async (_label, rows, deniedNote) => {
+        getCombatContext.mockResolvedValue({});
+        getTargetFromAttacker.mockReturnValue({ name: 'Enemy1' });
+        getRuntimeValue.mockImplementation((charKey, key) =>
+            charKey === 'campaign' && key === 'targetEffects' ? rows : null);
+
+        render(<CharReactions {...createProps()} />);
+        fireEvent.click(screen.getByText('Opportunity Attack:'));
+
+        // The log fires after the popup, so waiting on it proves both ran.
+        await waitFor(() => expect(addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'automation',
+            creatureName: PLAYER,
+            name: 'Opportunity Attack',
+            description: `Opportunity Attack refused — ${PLAYER} cannot make Opportunity Attacks: ${deniedNote}`,
+            timestamp: expect.any(Number),
+        }));
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(mockSetPopupHtml).toHaveBeenCalledTimes(1);
+        expect(mockSetPopupHtml).toHaveBeenCalledWith(
+            `<b>Opportunity Attack</b><br/>${PLAYER} cannot make Opportunity Attacks right now — ${deniedNote}`
+        );
+        expect(rollAttack).not.toHaveBeenCalled();
+    });
+
+    // W-COND-OA #33 split on the free-press face: the mover-side
+    // `no_opportunity_attacks` self-row (Disengage family — "your movement
+    // doesn't provoke") NEVER denies the holder's own OA (mirrors the trigger
+    // lane's #33 pin). The press rolls.
+    it('a mover-side no_opportunity_attacks (Disengage family) row on the holder does not refuse the free press (#33 split)', async () => {
+        getCombatContext.mockResolvedValue({});
+        getTargetFromAttacker.mockReturnValue({ name: 'Enemy1' });
+        getRuntimeValue.mockImplementation((charKey, key) =>
+            charKey === 'campaign' && key === 'targetEffects'
+                ? [{ target: PLAYER, effect: 'no_opportunity_attacks', source: 'Disengage', duration: 'until_start_of_next_turn' }]
+                : null);
+
+        render(<CharReactions {...createProps()} />);
+        fireEvent.click(screen.getByText('Opportunity Attack:'));
+
+        await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
+        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword'));
+        expect(mockSetPopupHtml).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    // Strict-predicate negatives (mirror the trigger lane's faces): the denial
+    // must be ON THE HOLDER — a carrier on another creature, or a
+    // noOpportunityAttacks:false row, never refuses. Together with the
+    // unprotected-target it.each above this pins the unprotected-holder
+    // free-press face. [label, rows]
+    it.each([
+        ['an OA-denial carrier sits on ANOTHER creature', [
+            { target: 'Somebody Else', effect: 'cannot_make_opportunity_attacks', reason: 'Not them.' },
+            { target: 'Somebody Else', effect: 'addled', noOpportunityAttacks: true },
+        ]],
+        ['the holder carries a noOpportunityAttacks:false rider row (strict-predicate negative)', [
+            { target: PLAYER, effect: 'addled', noOpportunityAttacks: false },
+        ]],
+        ['the holder carries no OA-denial carriers at all', []],
+    ])('rolls the free press — %s', async (_label, rows) => {
+        getCombatContext.mockResolvedValue({});
+        getTargetFromAttacker.mockReturnValue({ name: 'Enemy1' });
+        getRuntimeValue.mockImplementation((charKey, key) =>
+            charKey === 'campaign' && key === 'targetEffects' ? rows : null);
 
         render(<CharReactions {...createProps()} />);
         fireEvent.click(screen.getByText('Opportunity Attack:'));

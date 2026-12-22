@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-12-11
 // autoRerollHandler — misc-paths lane: handleAbilityCheck / handleSaveRoll popup
 // composition, consumeResourceCost gating (refusals + max fallbacks),
-// findAllyMissedAttack internals, getBardicDieSize guard, bardic not-fresh refusal.
+// findAllyMissedAttack internals, bardic die resolver refusal, bardic not-fresh refusal.
 //
 // Seam map for the autoRerollHandler.test.js quint:
 //   autoRerollHandler.test.js             — router dispatch, Guarded Mind, resource costs,
@@ -13,7 +13,7 @@
 //   autoRerollHandler.miscPaths.test.js (this file) — handleAbilityCheck / handleSaveRoll
 //                                           composition, consumeResourceCost internals,
 //                                           findAllyMissedAttack guard ordering,
-//                                           getBardicDieSize guard, bardic not-fresh refusal
+//                                           bardic die resolver refusal, bardic not-fresh refusal
 //   autoRerollHandler.soul-blades.test.js — Homing Strikes (CLA-320) gates and economy
 //
 // Production traffic (verified against public/data JSON):
@@ -21,7 +21,7 @@
 //     (2024/classes.json) → handleSavingThrowReroll → consumeResourceCost → handleSaveRoll.
 //   - numeric lane: Guided Strike (bonus 10 + channel_divinity + range) → consume first,
 //     findAllyMissedAttack for the ally leg.
-//   - bardic lane: Peerless Skill → getBardicDieSize / handleBardicInspiration refusal.
+//   - bardic lane: Peerless Skill → resolveBardicInspirationDie / handleBardicInspiration refusal.
 //   - rollType 'skill' check events come from the live skill-popup producers.
 //
 // Honest gaps (do NOT re-add tests for these — they are unreachable via handle()):
@@ -479,29 +479,43 @@ describe('autoRerollHandler - findAllyMissedAttack guard ordering (ranged row)',
     });
 });
 
-describe('autoRerollHandler - getBardicDieSize guard + bardic not-fresh refusal (Peerless Skill row)', () => {
+describe('autoRerollHandler - bardic die resolver refusal + bardic not-fresh refusal (Peerless Skill row)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mockRuntime();
     });
 
-    it('skips the bardic lane entirely when the character has no class_levels', async () => {
-        // Distinct from the main lane's bardic_die:0 test: this pins the
-        // !class?.class_levels guard (a class-less character must not crash the
-        // lane), then the router fallthrough to automationInfoPopup. The generic
-        // popup shape (type/name/automationType) is pinned by the main lane.
+    it('refuses loudly when the character has no class_levels — no crash, no lane entry, zero writes', async () => {
+        // fixpass#1023 (#955 dual-key wave): the pre-fix single-2024-key read
+        // made a class-less character silently fall through to the terminal
+        // popup. The resolver now treats a MISSING die on a
+        // bardic_inspiration_die row as corrupt — loud console.error +
+        // defect-naming popup (the class_levels guard keeps it crash-free),
+        // the bardic lane never entered, zero writes. The main lane's
+        // bardic_die:0/null corrupt-face pins cover the authored-corrupt faces.
         mockRuntime({ lastAttack: null });
 
         const action = makeAction({
             automation: { type: 'auto_reroll', bonus: undefined, bonusExpression: 'bardic_inspiration_die', trigger: 'failed_ability_check_or_attack_roll' },
         });
-        const result = await handle(action, makePlayerStats({ class: null }), CAMPAIGN, 'map');
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(action, makePlayerStats({ class: null }), CAMPAIGN, 'map');
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe('Reroll ability.');
-        // The bardic handler must never have been entered.
-        expect(getRuntimeValue).not.toHaveBeenCalledWith('TestHero', 'bardicInspirationUses');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('Test Auto Reroll could not be used — its Bardic Inspiration die is invalid. Nothing was spent.');
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[autoRerollHandler] Refusing Bardic Inspiration reroll — Bardic Inspiration die is missing or corrupt:',
+                'TestHero', undefined,
+            );
+            // The bardic handler must never have been entered.
+            expect(getRuntimeValue).not.toHaveBeenCalledWith('TestHero', 'bardicInspirationUses');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     it('refuses bardic inspiration when the last roll is not the player\'s failed roll — no expends, no log', async () => {
