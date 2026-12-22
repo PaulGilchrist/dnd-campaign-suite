@@ -47,6 +47,9 @@ function makeChargerProps(overrides) {
     playerStats: { name: 'EvasiveFighter' },
     campaignName: 'test-campaign',
     targetName: 'Goblin',
+    // fixpass#1064-fu1: the production shape — CharActionModals always threads
+    // the computedCharacters roster; handleApply forwards it to applyRiderOption.
+    characters: [],
     onClose: vi.fn(),
     ...(overrides || {}),
   };
@@ -104,7 +107,7 @@ describe('AttackRiderModal Charge Attack chooser rows (label — distinct explan
     expect(apply).not.toBeDisabled();
     fireEvent.click(apply);
     expect(applyRiderOption).toHaveBeenCalledWith(
-      chargerAction, props.playerStats, 'test-campaign', 'Goblin', ['Push 10 ft']);
+      chargerAction, props.playerStats, 'test-campaign', 'Goblin', ['Push 10 ft'], props.characters);
     // The result overlay mounts once the (async) apply leg resolves; Done closes.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));

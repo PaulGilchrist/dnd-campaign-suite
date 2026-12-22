@@ -7,12 +7,15 @@
 //   fallback for subrace-less Tieflings, null for non-Tieflings.
 // - handle() router: popup with subrace-authoritative full-string composition
 //   when already selected, fiendishLegacy modal when unselected.
-// - confirmFiendishLegacy(): invalid-input guard (no write) + one merged
-//   setRuntimeObject write per legacy — the exact runtime keys every other
-//   suite mocks against live here.
+// - confirmFiendishLegacy(): invalid-input guards (no write) for BOTH the
+//   legacy and the player's spellcasting-ability choice (2024 PHB: choose
+//   Intelligence/Wisdom/Charisma when selecting the legacy — never a
+//   hardcoded Charisma) + one merged setRuntimeObject write per legacy —
+//   the exact runtime keys every other suite mocks against live here.
 // - stampFiendishLegacyRuntime() CLA-139 wizard seam: exact subrace-name match
 //   (ruling 5.5(1) — the subrace name IS the legacy name, no suffix strip), one
-//   merged write, unknown-subrace console.error guard.
+//   merged write (legacy identity + grants ONLY — the ability is the player's
+//   choice, never stamped by this seam), unknown-subrace console.error guard.
 // - the five getters: API-contract pins (exact key delegation tables). No
 //   production caller today — kept as the handler-lane getter contract
 //   (same convention as elfish/gnomish/stonecunning).
@@ -67,22 +70,22 @@ function makePlayerStats(overrides = {}) {
     };
 }
 
-// Mirrors handler FIENDISH_LEGACIES (races.json:880, 2024 Tiefling).
+// Mirrors handler FIENDISH_LEGACIES (races.json:880, 2024 Tiefling). The
+// per-legacy spellcastingAbility field is GONE by design (2024 PHB: the
+// player chooses Intelligence/Wisdom/Charisma when selecting the legacy) —
+// the races.json:880 options carry no ability field either.
 const LEGACY_DATA = {
     Infernal: {
-        ability: 'Charisma',
         cantrip: 'Fire Bolt',
         level3: 'Hellish Rebuke',
         level5: 'Darkness',
     },
     Abyssal: {
-        ability: 'Charisma',
         cantrip: 'Poison Spray',
         level3: 'Ray of Sickness',
         level5: 'Hold Person',
     },
     Chthonic: {
-        ability: 'Charisma',
         cantrip: 'Chill Touch',
         level3: 'False Life',
         level5: 'Ray of Enfeeblement',
@@ -158,7 +161,8 @@ describe('confirmFiendishLegacy', () => {
 
     it.each(['Nonexistent', '', undefined])('returns error popup and writes nothing for invalid legacy %s', async (legacy) => {
         getRuntimeValue.mockReturnValue(null);
-        const result = await confirmFiendishLegacy(makePlayerStats(), legacy, campaignName);
+        // A VALID ability rides along so the LEGACY guard is the leg under test.
+        const result = await confirmFiendishLegacy(makePlayerStats(), legacy, 'Charisma', campaignName);
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
@@ -168,20 +172,53 @@ describe('confirmFiendishLegacy', () => {
         expect(setRuntimeObject).not.toHaveBeenCalled();
     });
 
-    it.each(Object.entries(LEGACY_DATA))('CLA-139: stores all runtime values for %s in ONE merged write', async (legacy, data) => {
+    // 2024 PHB no-fallback law: the ability is the player's book choice — an
+    // ability outside Intelligence/Wisdom/Charisma is refused loudly with ZERO
+    // writes. The old hardcoded-Charisma leg is dead: there is no default.
+    it.each(['Strength', 'Constitution', '', undefined])('returns error popup and writes nothing for invalid spellcasting ability %s', async (ability) => {
         getRuntimeValue.mockReturnValue(null);
-        const result = await confirmFiendishLegacy(makePlayerStats(), legacy, campaignName);
+        const result = await confirmFiendishLegacy(makePlayerStats(), 'Infernal', ability, campaignName);
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe(`Selected ${legacy} legacy. Spellcasting ability: ${data.ability}.`);
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe('Fiendish Legacy');
+        expect(result.payload.description).toBe('No spellcasting ability selected.');
+        expect(result.payload.automation.type).toBe('fiendish_legacy');
+        expect(setRuntimeObject).not.toHaveBeenCalled();
+    });
+
+    it.each(Object.entries(LEGACY_DATA))('CLA-139: stores all runtime values for %s in ONE merged write, stamping the PLAYER-CHOSEN ability', async (legacy, data) => {
+        getRuntimeValue.mockReturnValue(null);
+        const result = await confirmFiendishLegacy(makePlayerStats(), legacy, 'Charisma', campaignName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe(`Selected ${legacy} legacy. Spellcasting ability: Charisma.`);
 
         expect(setRuntimeObject).toHaveBeenCalledTimes(1);
         expect(setRuntimeObject).toHaveBeenCalledWith(playerName, {
             '_fiendishLegacySelection': legacy,
-            '_fiendishLegacyAbility': data.ability,
+            '_fiendishLegacyAbility': 'Charisma',
             '_fiendishLegacyCantrip': data.cantrip,
             '_fiendishLegacyLevel3': data.level3,
             '_fiendishLegacyLevel5': data.level5,
+        }, campaignName);
+    });
+
+    // Mutant-discriminating against a hardcoded-Charisma regression: the stamped
+    // ability + the popup copy carry the PLAYER's choice verbatim, whichever of
+    // the book's three it is.
+    it.each(['Intelligence', 'Wisdom', 'Charisma'])('stamps the player-chosen ability %s verbatim — never a hardcoded Charisma', async (ability) => {
+        getRuntimeValue.mockReturnValue(null);
+        const result = await confirmFiendishLegacy(makePlayerStats(), 'Infernal', ability, campaignName);
+
+        expect(result.payload.description).toBe(`Selected Infernal legacy. Spellcasting ability: ${ability}.`);
+        expect(setRuntimeObject).toHaveBeenCalledTimes(1);
+        expect(setRuntimeObject).toHaveBeenCalledWith(playerName, {
+            '_fiendishLegacySelection': 'Infernal',
+            '_fiendishLegacyAbility': ability,
+            '_fiendishLegacyCantrip': 'Fire Bolt',
+            '_fiendishLegacyLevel3': 'Hellish Rebuke',
+            '_fiendishLegacyLevel5': 'Darkness',
         }, campaignName);
     });
 });
@@ -191,13 +228,12 @@ describe('stampFiendishLegacyRuntime (CLA-139 wizard seam)', () => {
         vi.clearAllMocks();
     });
 
-    it('stamps all keys in one merged write — the subrace name IS the legacy name (exact match, ruling 5.5(1); no suffix strip)', () => {
+    it('stamps legacy identity + grants in one merged write — NO ability key (the player\'s book choice, never fabricated here; a previously chosen ability survives the key-level merge) — the subrace name IS the legacy name (exact match, ruling 5.5(1); no suffix strip)', () => {
         stampFiendishLegacyRuntime('TieflingTest', 'Infernal', campaignName);
 
         expect(setRuntimeObject).toHaveBeenCalledTimes(1);
         expect(setRuntimeObject).toHaveBeenCalledWith('TieflingTest', {
             '_fiendishLegacySelection': 'Infernal',
-            '_fiendishLegacyAbility': 'Charisma',
             '_fiendishLegacyCantrip': 'Fire Bolt',
             '_fiendishLegacyLevel3': 'Hellish Rebuke',
             '_fiendishLegacyLevel5': 'Darkness',

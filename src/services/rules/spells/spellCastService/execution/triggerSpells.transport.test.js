@@ -60,6 +60,10 @@ vi.mock('../../../features/dominatePersonService.js', async (importOriginal) => 
     ...(await importOriginal()),
     triggerDominatePerson: vi.fn(async () => null),
 }));
+vi.mock('../../../features/sleetStormService.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    triggerSleetStorm: vi.fn(async () => null),
+}));
 vi.mock('../../../../automation/index.js', async (importOriginal) => ({
     ...(await importOriginal()),
     checkCompelledDuelAttackExpiry: vi.fn(),
@@ -74,6 +78,7 @@ import {
     handleDominateBeast,
     handleDominateMonster,
     handleDominatePerson,
+    handleSleetStorm,
 } from './triggerSpells.js';
 import { triggerHoldMonster } from '../../../features/holdMonsterService.js';
 import { triggerSuggestion } from '../../../features/suggestionService.js';
@@ -82,6 +87,7 @@ import { triggerFriends } from '../../../features/friendsService.js';
 import { triggerDominateBeast } from '../../../features/dominateBeastService.js';
 import { triggerDominateMonster } from '../../../features/dominateMonsterService.js';
 import { triggerDominatePerson } from '../../../features/dominatePersonService.js';
+import { triggerSleetStorm } from '../../../features/sleetStormService.js';
 
 const CAMPAIGN = 'test-campaign';
 const MAP = 'grid-1';
@@ -96,6 +102,10 @@ const SERVICE_ARMS = [
     { label: 'handleHoldMonster', wrapper: handleHoldMonster, trigger: triggerHoldMonster, spell: { name: 'Hold Monster', level: 5 } },
     { label: 'handleSuggestion', wrapper: handleSuggestion, trigger: triggerSuggestion, spell: { name: 'Suggestion', level: 2 } },
     { label: "handleOttoDance", wrapper: handleOttoDance, trigger: triggerOttoDance, spell: { name: "Otto's Irresistible Dance", level: 6 } },
+    // #34(iii) service-lane threading: the sleet arm feeds the handler's
+    // cast-time Prone immunity gate (sleetStormHandler.handle 5th arg) —
+    // same spread-only idiom as the rows above.
+    { label: 'handleSleetStorm', wrapper: handleSleetStorm, trigger: triggerSleetStorm, spell: { name: 'Sleet Storm', level: 3 } },
 ];
 
 describe('#1002 wrapper transport — the spread-only arms carry characters into the service metaCtx BY REFERENCE', () => {

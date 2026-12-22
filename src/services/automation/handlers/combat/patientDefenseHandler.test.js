@@ -2,6 +2,7 @@
 // CLA-247): branch wording, exact FP arithmetic, Dodge toggle/expiration delegation, tempHp max-merge
 // with dice stubbed, popup/log payload composition. Stable unless the handler's own composition changes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
 
@@ -580,5 +581,52 @@ describe('patientDefenseHandler — resilience', () => {
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('1 Focus Points remaining');
+    });
+});
+
+// ── 2014 mirror (ledger #15, fixpass#1039 — SESSION 34 wave 2) ────────────
+// The 5e Patient Defense row used to fabricate the bonus_attacks anomaly
+// (attacks: 2, attackType 'disengage_dodge') — a Dodge-as-bonus-action feature
+// with NO attacks routed through the Flurry of Blows handler. The dedicated
+// patient_defense type/handler now owns BOTH rulesets, exactly like
+// step_of_the_wind (CLA-333: sole FP writer for both rulesets). Disk-anchored
+// pins — the 5e row byte-shape-mirrors the 2024 dedicated row and the anomaly
+// token is extinct in the dataset; a data re-version to bonus_attacks/
+// disengage_dodge fails BOTH pins.
+
+describe('patientDefenseHandler — 2014 mirror (ledger #15): the 5e disk row authors the dedicated type', () => {
+
+    function findMonkPatientDefense(classes) {
+        const monk = classes.find(c => c.name === 'Monk');
+        const level2 = monk.class_levels.find(cl => cl.level === 2);
+        return level2.features.find(f => f.name === 'Patient Defense');
+    }
+
+    it('5e classes.json Patient Defense automation deep-equals the 2024 dedicated row (the mirror)', () => {
+        const row5e = findMonkPatientDefense(JSON.parse(readFileSync('public/data/classes.json', 'utf8')));
+        const row2024 = findMonkPatientDefense(JSON.parse(readFileSync('public/data/2024/classes.json', 'utf8')));
+
+        expect(row5e.automation).toEqual(row2024.automation);
+        expect(row5e.automation.type).toBe('patient_defense');
+        // BOOK: Dodge-as-bonus-action, NO attacks — the anomaly's fabricated
+        // strike count and attackType cannot survive on the dedicated row.
+        expect(row5e.automation.attacks).toBeUndefined();
+        expect(row5e.automation.attackType).toBeUndefined();
+    });
+
+    it('no disengage_dodge producer remains anywhere in the 5e dataset', () => {
+        const classes = JSON.parse(readFileSync('public/data/classes.json', 'utf8'));
+        const producers = [];
+        const walk = (node) => {
+            if (Array.isArray(node)) { node.forEach(walk); return; }
+            if (node && typeof node === 'object') {
+                if (node.automation?.attackType === 'disengage_dodge' || node.automation?.type === 'disengage_dodge') {
+                    producers.push(node.name);
+                }
+                Object.values(node).forEach(walk);
+            }
+        };
+        walk(classes);
+        expect(producers).toEqual([]);
     });
 });

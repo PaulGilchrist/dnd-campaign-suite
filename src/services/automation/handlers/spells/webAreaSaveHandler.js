@@ -161,7 +161,46 @@ async function restrainWebTarget({ campaignName, casterName, targetName, dc, sav
     }).catch((e) => { console.error("[web] Error:", e); });
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+// Roster resolution for the cast-time immunity gate (#34(iii), fixpass #1046):
+// the caller's characters roster (App computedCharacters, threaded as handle()'s
+// 5th arg via areaExecute → executeHandler) per target, `computedStats ||
+// character` — the stinkingCloudHandler.resolveCastTargetStats /
+// expireStaleEffects.resolveTargetStats idiom (the runtime 'computedStats'
+// bucket has NO producer; the threaded roster is the source).
+function resolveCastTargetStats(targetName, characters) {
+    const targetCharacter = (characters || []).find(ch => ch && ch.name === targetName);
+    return targetCharacter?.computedStats || targetCharacter;
+}
+
+// #34(iii) cast-time condition-immunity gate (fixpass #1046) — mirrors the
+// turn-start area-save lane (webTargetIsImmune → playerIsImmuneToCondition
+// 'restrained') so CAST time and TURN START agree on the same immunity (the
+// #995 lane-divergence fix: the cast loop used to impose Restrained on a
+// creature the recurring lane would skip). Player-only + roster-resolved stats
+// (the stinking-cloud cast-gate idiom); hoisted to module scope to keep handle()
+// under the complexity ceiling (the stinkingCloudHandler / compulsionHandler
+// BATCH-2 hoist idiom). The zone te stamp is the GM-adjudicated zone-stamp
+// design (#4) — untouched here.
+function webCastTargetIsImmune(target, targetName, characters, campaignName) {
+    if (target.type !== 'player') return false;
+    return playerIsImmuneToCondition({
+        conditionKey: 'restrained',
+        playerStats: resolveCastTargetStats(targetName, characters),
+        getRuntimeValue,
+        campaignName,
+    });
+}
+
+// Summary construction hoisted to module scope to keep handle() under the
+// complexity ceiling (the stinkingCloudHandler.buildStinkingCloudSummary twin
+// idiom) — pure function of the cast-loop tallies, byte-identical output.
+function buildWebSummary(affectedCount, savedCount, results, dc) {
+    return affectedCount > 0
+        ? `Web affects ${affectedCount} creature(s). ${results.join(' ')} ${savedCount} creature(s) saved. Affected creatures are Restrained (Speed 0, attack rolls against them have Advantage, their attacks have Disadvantage, Disadvantage on DEX saves). Restrained creatures can use their action to make a STR (Athletics) check vs DC ${dc} to break free.`
+        : `No creatures affected by Web. ${savedCount} creature(s) saved.`;
+}
+
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
     const casterName = playerStats.name;
@@ -235,6 +274,22 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     for (const target of targets) {
         const targetName = target.name;
 
+        // #34(iii) cast-time condition-immunity gate — the hoisted
+        // webCastTargetIsImmune sibling (player-only, roster-resolved; mirrors
+        // the turn-start area-save lane). An immune creature is never put
+        // through the save: honest skip row, no Restrained.
+        if (webCastTargetIsImmune(target, targetName, characters, campaignName)) {
+            addEntry(campaignName, {
+                type: 'ability_use',
+                characterName: casterName,
+                abilityName: action.name,
+                description: `${targetName} is immune to Web (Restrained immunity).`,
+            }).catch((e) => { console.error("[web] Error:", e); });
+            results.push(`${targetName} is immune.`);
+            savedCount++;
+            continue;
+        }
+
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,
             saveType: 'DEX',
@@ -263,11 +318,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         }
     }
 
-    const summary = affectedCount > 0
-        ? `Web affects ${affectedCount} creature(s). ${results.join(' ')} ${savedCount} creature(s) saved. Affected creatures are Restrained (Speed 0, attack rolls against them have Advantage, their attacks have Disadvantage, Disadvantage on DEX saves). Restrained creatures can use their action to make a STR (Athletics) check vs DC ${dc} to break free.`
-        : `No creatures affected by Web. ${savedCount} creature(s) saved.`;
-
-    return spellNoticePopup(action.name, summary);
+    return spellNoticePopup(action.name, buildWebSummary(affectedCount, savedCount, results, dc));
 }
 
 // async getCombatContext MUST be awaited (greaseAreaSaveHandler twin, :139-141):

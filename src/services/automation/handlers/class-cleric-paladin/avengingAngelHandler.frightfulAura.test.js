@@ -56,6 +56,14 @@ vi.mock('../../../automation/common/savePrompt.js', () => ({
   buildSaveDc: vi.fn().mockReturnValue(14),
 }));
 
+// condition-immunity oracle (isConditionImmune2024) mocked wholesale: this lane
+// owns the handler's Frightful Aura gate; the oracle itself is proven in
+// charmImmunity.test.js. Default false = the non-immune face every pre-gate pin
+// rides; the #34(i) tests below flip it per target.
+vi.mock('../../../rules/features/charmImmunity.js', () => ({
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 import { handle } from './avengingAngelHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -67,6 +75,7 @@ import utils from '../../../ui/utils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { createSaveListener } from '../../../automation/common/savePrompt.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -100,6 +109,7 @@ function mockFirstUseRuntimeState() {
 describe('avengingAngelHandler.handle - frightfulAura', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    isConditionImmune2024.mockResolvedValue(false);
     getAllyList.mockReturnValue([]);
     isWithinRange.mockResolvedValue(true);
     mockFirstUseRuntimeState();
@@ -121,8 +131,15 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
     isWithinRange.mockImplementation(async (source, target) => target !== 'FarEnemy');
     rollD20.mockReturnValue(1);
     utils.guid.mockReturnValue('test-guid');
+    const roster = [{ name: 'Goblin1' }, { name: 'FarEnemy' }];
 
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
+    await handle(makeAction(), makePlayerStats(), campaignName, null, roster);
+
+    // Ruling #34(i) gate: consulted per in-range target on the THREADED roster
+    // (never the runtime 'characters' bucket), and NOT for out-of-range targets
+    // (they are never affected — no save_result row, immune or not).
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin1' }, roster, 'frightened');
+    expect(isConditionImmune2024).not.toHaveBeenCalledWith({ name: 'FarEnemy' }, roster, 'frightened');
 
     // Skipped entirely — allies, the caster, out-of-range: no save result sent.
     expect(sendSaveResult).not.toHaveBeenCalledWith(campaignName, 'Ally1', expect.anything());
@@ -244,8 +261,13 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
       promptId: 'test-prompt-id',
       promise: Promise.resolve({ success: false, roll: 5, total: 8 }),
     });
+    const roster = [{ name: 'EnemyPlayer' }];
 
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
+    await handle(makeAction(), makePlayerStats(), campaignName, null, roster);
+
+    // Ruling #34(i) gate: the player save-resolve branch consults the oracle
+    // on the threaded roster BEFORE arming the prompt (non-immune face).
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'EnemyPlayer' }, roster, 'frightened');
 
     await vi.waitFor(() => {
       expect(addExpiration).toHaveBeenCalledWith({
@@ -326,6 +348,102 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
       targetName: 'EnemyPlayer',
     }));
     expect(addExpiration).not.toHaveBeenCalled();
+  });
+
+  // Ruling #34(i) (owner DECIDED, SESSION 34 wave 2 — ledger #34(i) deferred
+  // lane): the 2024 GENERAL condition-immunity rule (2024 PHB p.28) — a 2024
+  // creature immune to Frightened AUTOMATICALLY SUCCEEDS on Frightful Aura.
+  // The #1037 auto-success face: an immune save_result row naming the
+  // condition, zero condition writes, NO save at all (no GM-side roll on the
+  // NPC face, no prompt on the player face), all-or-nothing per #34(iv) (no
+  // aura tracking, no expiration). The gate sits ONE consult per target,
+  // behind the range/ally/self filters and BEFORE the NPC/player branch split.
+  describe('ruling #34(i) — Frightened-immunity gate', () => {
+    it('immune NPC auto-succeeds — no roll, no save-result broadcast, no frightened, no expiration, no aura tracking', async () => {
+      const roster = [{ name: 'SpiritGuardian', rules: '2024', immunities: ['frightened'] }];
+      getCombatContext.mockResolvedValue({
+        creatures: [
+          { name: 'SpiritGuardian', type: 'npc', saveBonuses: { wis: 0 }, conditions: [] },
+        ],
+      });
+      isConditionImmune2024.mockResolvedValue(true);
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, roster);
+
+      // The oracle was consulted on the THREADED roster, by name only.
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'SpiritGuardian' }, roster, 'frightened');
+      // All-or-nothing per #34(iv): NO save at all — the GM-side roll never
+      // happens and no result is broadcast for it.
+      expect(rollD20).not.toHaveBeenCalled();
+      expect(sendSaveResult).not.toHaveBeenCalled();
+      // Zero condition writes, no expiration, the immune target is NOT aura-tracked.
+      expect(setRuntimeValue).not.toHaveBeenCalledWith('SpiritGuardian', 'activeConditions', expect.anything(), campaignName);
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestPaladin', 'avengingAngelAuraTargets', [], campaignName);
+      // The #1037 audit face: the save_result row names the condition.
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        characterName: 'TestPaladin',
+        targetName: 'SpiritGuardian',
+        saveType: 'WIS',
+        success: true,
+        description: 'SpiritGuardian automatically succeeds on the WIS save against Frightful Aura (immune to the Frightened condition).',
+      }));
+    });
+
+    it('immune player auto-succeeds — the save prompt is never armed, no frightened, no expiration', async () => {
+      const roster = [{ name: 'EnemyPlayer', rules: '2024', immunities: ['frightened'] }];
+      getCombatContext.mockResolvedValue({
+        creatures: [
+          { name: 'EnemyPlayer', type: 'player' },
+        ],
+      });
+      isConditionImmune2024.mockResolvedValue(true);
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, roster);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'EnemyPlayer' }, roster, 'frightened');
+      // All-or-nothing per #34(iv): the player save-resolve branch never runs —
+      // no prompt, zero condition writes, no expiration, no aura tracking.
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalledWith('EnemyPlayer', 'activeConditions', expect.anything(), campaignName);
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestPaladin', 'avengingAngelAuraTargets', [], campaignName);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        characterName: 'TestPaladin',
+        targetName: 'EnemyPlayer',
+        saveType: 'WIS',
+        success: true,
+        description: 'EnemyPlayer automatically succeeds on the WIS save against Frightful Aura (immune to the Frightened condition).',
+      }));
+    });
+
+    it('mixed aura — only the immune target is skipped; the non-immune target is Frightened (per-target)', async () => {
+      const roster = [{ name: 'SpiritGuardian', rules: '2024', immunities: ['frightened'] }];
+      getCombatContext.mockResolvedValue({
+        creatures: [
+          { name: 'SpiritGuardian', type: 'npc', saveBonuses: { wis: 0 }, conditions: [] },
+          { name: 'Goblin', type: 'npc', saveBonuses: { wis: 0 }, conditions: [] },
+        ],
+      });
+      // Per-target oracle: immune ONLY for the Spirit Guardian.
+      isConditionImmune2024.mockImplementation(async (creature) => creature.name === 'SpiritGuardian');
+      rollD20.mockReturnValue(1); // Goblin: 1 + 0 < saveDc 14 = fail
+      utils.guid.mockReturnValue('test-guid');
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, roster);
+
+      // Immune face: no roll/result/condition/expiration/aura for it...
+      expect(sendSaveResult).not.toHaveBeenCalledWith(campaignName, 'SpiritGuardian', expect.anything());
+      expect(setRuntimeValue).not.toHaveBeenCalledWith('SpiritGuardian', 'activeConditions', expect.anything(), campaignName);
+      // ...non-immune face (the strongest form): rolled, failed, Frightened,
+      // expiration scheduled, aura-tracked.
+      expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', expect.objectContaining({ success: false }));
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened'], campaignName);
+      expect(addExpiration).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestPaladin', 'avengingAngelAuraTargets', ['Goblin'], campaignName);
+    });
   });
 
   // B7-B #22 regression: the aura-tracking key's write race. The simulated

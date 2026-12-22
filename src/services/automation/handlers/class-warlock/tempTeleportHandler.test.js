@@ -38,6 +38,20 @@ vi.mock('../../../combat/teleportService.js', () => ({
     applyTeleportTokenMove: vi.fn(),
 }));
 
+// Ruling #34(i) (owner DECIDED, SESSION 34 wave 2 — ledger #34(i) deferred lane) —
+// the 2024 GENERAL condition-immunity oracle (isConditionImmune2024) mocked
+// wholesale: this lane owns the handler's CONSULTATION of the Blinded-immunity
+// gate at the save seam (fixpass#1061), not the oracle's faces
+// (charmImmunity.test.js owns those). importActual-spread keeps every other
+// export real (the #990 / DURABLE-INFRA discipline); the false default keeps
+// every pre-existing pin byte-identical (those pins thread no roster, so the
+// real oracle would also resolve false — the mock makes the consultation
+// explicit and deterministic).
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 // ── Re-import after mocking ────────────────────────────────────
 
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -47,6 +61,7 @@ import { resolveTarget } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirationQueue.js';
 import { applyTeleportTokenMove } from '../../../combat/teleportService.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // ── Constants ──────────────────────────────────────────────────
 
@@ -113,6 +128,10 @@ describe('tempTeleportHandler', () => {
         evaluateAutoExpression.mockReturnValue(3);
         buildSaveDc.mockReturnValue(13);
         createSaveListener.mockReturnValue({ promptId: 'test-id' });
+        // fixpass#1061: re-seed the oracle default (resetAllMocks strips the
+        // factory impl) — false keeps every pre-existing pin on the non-immune
+        // (save-arms) face.
+        isConditionImmune2024.mockResolvedValue(false);
         resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
         addEntry.mockResolvedValue(undefined);
         applyTeleportTokenMove.mockResolvedValue({ moved: false, reason: 'token-moving-off' });
@@ -132,13 +151,17 @@ describe('tempTeleportHandler', () => {
         it('returns the teleport modal with the exact payload and touches nothing', async () => {
             const action = makeAction();
             const stats = makePlayerStats();
+            // fixpass#1061 (ledger #34(i) deferred lane): the executeHandler
+            // `characters` roster rides the payload through the modal hosts to
+            // confirmTeleport — pinned here at the producer seam.
+            const roster = [{ name: 'Goblin', rules: '2024', immunities: ['blinded'] }];
 
-            const result = await handle(action, stats, CAMPAIGN_NAME, 'test-map');
+            const result = await handle(action, stats, CAMPAIGN_NAME, 'test-map', roster);
 
             expect(result).toEqual({
                 type: 'modal',
                 modalName: 'teleport',
-                payload: { action, playerStats: stats, campaignName: CAMPAIGN_NAME },
+                payload: { action, playerStats: stats, campaignName: CAMPAIGN_NAME, characters: roster },
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
@@ -696,6 +719,142 @@ describe('tempTeleportHandler', () => {
                 detail: { promptId: 'test-id', success: false },
             }));
             expect(writesFor('activeConditions')).toHaveLength(1);
+        });
+    });
+
+    // fixpass#1061 (ledger #34(i) deferred lane) — Ruling 5.7 (owner ruling
+    // 2026-12-21): the 2024 GENERAL condition-immunity rule (2024 PHB p.28).
+    // Strongest-form pins: the Blinded-immune face auto-succeeds (no prompt,
+    // zero condition writes, the save_result row names the immunity, the
+    // blinded expiration entry is skipped, the teleport + perception te rider
+    // STILL resolve); the non-immune face is byte-identical to the pre-fix
+    // lane WITH the roster threaded to the oracle; the moonlight-step-only
+    // legs never consult the oracle at all.
+    describe('Improved Shadow Step — Blinded-immunity gate (fixpass#1061)', () => {
+        const IMMUNE_ROSTER = [{ name: 'Goblin', rules: '2024', immunities: ['blinded'] }];
+        const PLAIN_2024_ROSTER = [{ name: 'Goblin', rules: '2024' }];
+
+        function makeShadowStepAction() {
+            return makeAction({ name: 'Shadow Step', automation: { effect: 'shadow_step_teleport' } });
+        }
+
+        function makeShadowStepStats() {
+            return makePlayerStats({
+                automation: { passives: [{ name: 'Improved Shadow Step' }] },
+            });
+        }
+
+        it('immune target: no save armed, auto-success save_result row, zero condition writes, blinded expiration entry skipped, teleport + perception te still resolve', async () => {
+            setupMoonlightStepMocks(0);
+            isConditionImmune2024.mockResolvedValue(true);
+
+            const result = await confirmTeleport(
+                makeShadowStepAction(),
+                makeShadowStepStats(),
+                CAMPAIGN_NAME,
+                false,
+                undefined,
+                IMMUNE_ROSTER
+            );
+
+            // The oracle was consulted with the THREADED roster at the save seam.
+            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, IMMUNE_ROSTER, 'blinded');
+            // NO prompt armed — the save never existed.
+            expect(createSaveListener).not.toHaveBeenCalled();
+            // Auto-success save_result row naming the Blinded immunity (the
+            // fearHandler :150-159 face — success, null-roll ledger, immunity named).
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+                type: 'save_result',
+                characterName: PLAYER_NAME,
+                rollType: 'save-improved-shadow-step',
+                targetName: 'Goblin',
+                saveDc: 13,
+                saveType: 'WIS',
+                success: true,
+                description: 'Goblin automatically succeeds on the save against Shadow Step (immune to the Blinded condition).',
+            });
+            // ZERO activeConditions writes — Blinded was never applied (and a
+            // late save-result echo for the un-armed prompt changes nothing).
+            expect(writesFor('activeConditions')).toEqual([]);
+            window.dispatchEvent(new CustomEvent('save-result', {
+                detail: { promptId: 'test-id', success: false },
+            }));
+            expect(writesFor('activeConditions')).toEqual([]);
+            // The blinded expiration entry is SKIPPED — no addExpiration call
+            // carries a condition entry; the perception te expiration still arms.
+            const allExpirationEffects = addExpiration.mock.calls.flatMap(c => c[0].effects);
+            expect(allExpirationEffects).not.toContainEqual({ type: 'condition', condition: 'blinded' });
+            expect(addExpiration).toHaveBeenCalledWith({
+                attackerName: PLAYER_NAME,
+                targetName: 'Goblin',
+                effects: [
+                    { type: 'remove_target_effect', effectKey: 'disadvantage_perception_checks', source: 'Improved Shadow Step', target: 'Goblin' },
+                ],
+                campaignName: CAMPAIGN_NAME,
+                rounds: undefined,
+                expireOnCreatureName: PLAYER_NAME,
+            });
+            // The teleport STILL resolves and the perception te rider is
+            // written (#34(iv) all-or-nothing applies to the CONDITION only).
+            expect(result.payload.description).toContain('Shadow Step: Teleported 60 ft to an unoccupied space you can see.');
+            expect(result.payload.description).toContain(
+                'Improved Shadow Step: Goblin has perception disadvantage — immune to the Blinded condition, automatically succeeds on the save.'
+            );
+            expect(targetEffectWrites().at(-1)).toContainEqual({
+                target: 'Goblin',
+                source: 'Improved Shadow Step',
+                effect: 'disadvantage_perception_checks',
+                value: null,
+                duration: 'until_start_of_next_turn',
+            });
+        });
+
+        it('non-immune target with a threaded roster: the oracle is consulted and the save arms + failed save applies Blinded unchanged', async () => {
+            setupMoonlightStepMocks(0);
+            isConditionImmune2024.mockResolvedValue(false);
+
+            await confirmTeleport(
+                makeShadowStepAction(),
+                makeShadowStepStats(),
+                CAMPAIGN_NAME,
+                false,
+                undefined,
+                PLAIN_2024_ROSTER
+            );
+
+            // The oracle saw the THREADED roster — and said no.
+            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, PLAIN_2024_ROSTER, 'blinded');
+            // The save arms exactly as the pre-fix lane.
+            expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+                targetName: 'Goblin',
+                saveType: 'WIS',
+                saveDc: 13,
+            });
+            // A failed save still applies Blinded (unchanged strongest form).
+            window.dispatchEvent(new CustomEvent('save-result', {
+                detail: { promptId: 'test-id', success: false },
+            }));
+            expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['blinded'], CAMPAIGN_NAME);
+        });
+
+        it('moonlight_step legs never consult the oracle (the gate is shadow-step-only)', async () => {
+            setupMoonlightStepMocks(0);
+
+            const result = await confirmTeleport(
+                makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
+                makePlayerStats({
+                    automation: { passives: [{ name: 'Lunar Form' }] },
+                }),
+                CAMPAIGN_NAME,
+                false,
+                undefined,
+                IMMUNE_ROSTER
+            );
+
+            expect(isConditionImmune2024).not.toHaveBeenCalled();
+            expect(result.payload.description).toContain(
+                'Shared Moonlight: Goblin also gains Advantage on their next attack roll.'
+            );
         });
     });
 

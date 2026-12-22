@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-10-17
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Lane: arcaneVigorHandler.js — 2024 Arcane Vigor (Artificer), automation type
+// Lane: arcaneVigorHandler.js — 2024 Arcane Vigor (Sorcerer/Wizard per
+// public/data/2024/spells.json classes), automation type
 // 'arcane_vigor' (index.js dispatch, live). This is hit-dice-based HEALING, not
 // temp HP: the handler is a pure payload builder that opens the ArcaneVigor modal
 // (useSpellCastExecutor modalName→modalRouting). Actual HP application lives in
@@ -17,6 +18,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // makeAction note: callers replace metaCtx/spell WHOLESALE by design — the
 // slot-level fallback-chain tests require metaCtx.slotLevel to be ABSENT, so a
 // merging helper would defeat them. Verified intentional; do not "fix" to merge.
+// The default action now carries the real lv2..lv9 heal table so slot-level
+// tests ride honest rows — fixpass#1042 (charter Class A) deleted the handler's
+// fabricated '2 short rest dice' row and `|| 'INT'` ability defaults: corrupt/
+// missing faces now refuse LOUD with ZERO writes (no modal ⇒ no heal, no die
+// spend, no log rows), and the pins below assert exactly that.
+// fixpass#1044 (charter Class C family extension of #1042's proven shape)
+// deleted the THIRD face — resolveSlotLevel's trailing `|| 2`: the cast lane
+// stamps metaCtx.slotLevel and 2024 data ships spell.level 2 on every row, so
+// a row carrying NO real slot/level state is corrupt and now refuses LOUD with
+// ZERO writes instead of fabricating slot level 2 into the write vector.
+//
+// OUT-OF-SCOPE faces (filed as follow-ons, NOT fixed here): getAbilityModifier's
+// silent 0 for an ability absent from playerStats.abilities is owned by
+// abilityLookup's own suite.
 
 vi.mock('../../../rules/effects/restRules.js', () => ({
   getHitDieSize: vi.fn(),
@@ -26,6 +41,13 @@ import { handle } from './arcaneVigorHandler.js';
 import * as restRules from '../../../rules/effects/restRules.js';
 
 const campaignName = 'TestCampaign';
+
+// Mirrors public/data/2024/spells.json "Arcane Vigor": every paid slot 2..9
+// ships "<N> short rest dice". The dice cap must come from a row like this —
+// a missing/unusable row is a corrupt face the handler refuses (Class A).
+const FULL_HEAL_TABLE = Object.fromEntries(
+  Array.from({ length: 8 }, (_, i) => [String(i + 2), `${i + 2} short rest dice`]),
+);
 
 function makePlayerStats(overrides = {}) {
   return {
@@ -42,8 +64,21 @@ function makeAction(overrides = {}) {
   return {
     name: 'Arcane Vigor',
     metaCtx: { slotLevel: 2 },
+    spell: { name: 'Arcane Vigor', level: 2, heal_at_slot_level: FULL_HEAL_TABLE },
     ...overrides,
   };
+}
+
+// Class A refusal assertions (fixpass#1042): loud console.error + honest
+// automation_info popup + NO modal (the modal is the write vector — zero
+// modal means zero heal writes, zero die spend, zero log rows).
+function expectLoudRefusal(result, errorSpy, descriptionFragment) {
+  expect(errorSpy).toHaveBeenCalled();
+  expect(result.type).toBe('popup');
+  expect(result.payload.type).toBe('automation_info');
+  expect(result.payload.automationType).toBe('arcane_vigor');
+  expect(result.modalName).toBeUndefined();
+  expect(result.payload.description).toContain(descriptionFragment);
 }
 
 describe('arcaneVigorHandler.handle', () => {
@@ -94,9 +129,23 @@ describe('arcaneVigorHandler.handle', () => {
       expect(result.payload.diceCount).toBe(3);
     });
 
-    it('defaults to 2 when no slot level info is available', () => {
-      const result = handle(makeAction({ metaCtx: {} }), makePlayerStats(), campaignName, null);
-      expect(result.payload.slotLevel).toBe(2);
+    // Class A flips (#1042 then #1044): the OLD pin asserted the
+    // fabricated-default chain (no slot info ⇒ slotLevel 2), and #1042's re-pin
+    // kept the trailing `|| 2` "honestly fed" via a real lv2 row — but the
+    // SLOT LEVEL itself was still fabricated. The real sources cover every
+    // honest cast (the cast lane stamps metaCtx.slotLevel; 2024 data ships
+    // spell.level 2), so this input is a CORRUPT row: loud console.error +
+    // refusal + ZERO writes, even though the spell carries a real lv2 row.
+    it('Class A (#1044): refuses LOUD when no slot level info is available — no fabricated slot 2', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = makeAction({
+        metaCtx: {},
+        spell: { name: 'Arcane Vigor', heal_at_slot_level: FULL_HEAL_TABLE },
+      });
+      const result = handle(action, makePlayerStats(), campaignName, null);
+      expectLoudRefusal(result, errorSpy, 'slot level');
+      expect(errorSpy.mock.calls[0][0]).toContain('no usable slot level');
+      errorSpy.mockRestore();
     });
 
     it('prefers metaCtx.slotLevel over modifiedSpell.level', () => {
@@ -190,11 +239,34 @@ describe('arcaneVigorHandler.handle', () => {
       expect(result.payload.spellcastingAbilityModifier).toBe(5);
     });
 
-    it('defaults to INT when spellcasting_ability is missing', () => {
+    // Class A flip (#1042): the OLD pin asserted `|| 'INT'` — a fabricated
+    // ability for a caster with no stored face. Fatal for this spell's actual
+    // class list (2024 spells.json: Sorcerer (CHA) / Wizard (INT)): a CHA
+    // caster would have healed with an INT modifier. Missing face ⇒ loud
+    // console.error + refusal popup + ZERO writes (no modal).
+    it('Class A (#1042): refuses LOUD when spellcasting_ability is missing — no INT fabrication', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const ps = makePlayerStats({ spellAbilities: {} });
       const result = handle(makeAction(), ps, campaignName, null);
-      expect(result.payload.spellcastingAbility).toBe('INT');
-      expect(result.payload.spellcastingAbilityModifier).toBe(3);
+      expectLoudRefusal(result, errorSpy, 'spellcasting ability');
+      expect(errorSpy.mock.calls[0][0]).toContain('no spellcasting_ability');
+      errorSpy.mockRestore();
+    });
+
+    it('Class A (#1042): refuses LOUD when spellAbilities is null — no INT fabrication', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const ps = makePlayerStats({ spellAbilities: null });
+      const result = handle(makeAction(), ps, campaignName, null);
+      expectLoudRefusal(result, errorSpy, 'spellcasting ability');
+      errorSpy.mockRestore();
+    });
+
+    it('Class A (#1042): refuses LOUD when spellcasting_ability is an empty/whitespace string', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const ps = makePlayerStats({ spellAbilities: { spellcasting_ability: '  ' } });
+      const result = handle(makeAction(), ps, campaignName, null);
+      expectLoudRefusal(result, errorSpy, 'spellcasting ability');
+      errorSpy.mockRestore();
     });
 
     it('defaults modifier to 0 when ability not found', () => {
@@ -229,8 +301,12 @@ describe('arcaneVigorHandler.handle', () => {
       expect(result.payload.diceCount).toBe(3);
     });
 
+    // spell replaced WHOLESALE to undefined: this lane pins the action.action
+    // defensive fallback, so no spell table may compete (fixpass#1042 default
+    // action carries the real table — the fallback lane must strip it).
     it('parses dice count from action.action.heal_at_slot_level (defensive lane)', () => {
       const action = makeAction({
+        spell: undefined,
         action: { heal_at_slot_level: { '2': '4 short rest dice' } },
       });
       const result = handle(action, makePlayerStats(), campaignName, null);
@@ -247,18 +323,37 @@ describe('arcaneVigorHandler.handle', () => {
       expect(result.payload.diceCount).toBe(2);
     });
 
-    it('defaults to 2 when heal_at_slot_level is missing', () => {
-      const result = handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(result.payload.diceCount).toBe(2);
+    // Class A flips (#1042): the OLD pins asserted `|| '2 short rest dice'` +
+    // `parseInt(...) || 2` fabricating a 2-dice cap on corrupt faces. A
+    // missing table, a slot level absent from the table, and unparseable text
+    // now ALL refuse LOUD with ZERO writes (no modal ⇒ no heal, no die spend).
+    it('Class A (#1042): refuses LOUD when heal_at_slot_level is missing — no fabricated cap', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const result = handle(makeAction({ spell: {} }), makePlayerStats(), campaignName, null);
+      expectLoudRefusal(result, errorSpy, 'dice cap');
+      expect(errorSpy.mock.calls[0][0]).toContain('no usable dice row');
+      errorSpy.mockRestore();
     });
 
-    it('defaults to 2 when slot level not found in heal_at_slot_level', () => {
+    it('Class A (#1042): refuses LOUD when slot level has no row in heal_at_slot_level', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = makeAction({
         spell: { heal_at_slot_level: { '2': '2 short rest dice' } },
         metaCtx: { slotLevel: 9 },
       });
       const result = handle(action, makePlayerStats(), campaignName, null);
-      expect(result.payload.diceCount).toBe(2);
+      expectLoudRefusal(result, errorSpy, 'dice cap');
+      errorSpy.mockRestore();
+    });
+
+    it('Class A (#1042): refuses LOUD when dice text has no parseable number', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = makeAction({
+        spell: { heal_at_slot_level: { '2': 'no number here' } },
+      });
+      const result = handle(action, makePlayerStats(), campaignName, null);
+      expectLoudRefusal(result, errorSpy, 'dice cap');
+      errorSpy.mockRestore();
     });
 
     it('parses numeric prefix from dice text', () => {
@@ -270,34 +365,28 @@ describe('arcaneVigorHandler.handle', () => {
       expect(result.payload.diceCount).toBe(5);
     });
 
-    it('defaults to 2 when dice text has no parseable number', () => {
-      const action = makeAction({
-        spell: { heal_at_slot_level: { '2': 'no number here' } },
-      });
-      const result = handle(action, makePlayerStats(), campaignName, null);
-      expect(result.payload.diceCount).toBe(2);
-    });
-
-    // AV-Q1 (source quirk, flagged): `parseInt(diceText, 10) || 2` clamps NaN
-    // and 0 to 2 but NOT negatives — '-1' parses truthy and leaks diceCount:-1
-    // into the modal, where diceCapReached (rolledDice.length >= diceCount) is
-    // instantly true and the roll button starts disabled (soft-lock). Unreachable
-    // from real data: 2024 spells.json only ships positive "N short rest dice".
-    it('AV-Q1: negative dice text leaks a negative diceCount (|| 2 does not clamp)', () => {
+    // AV-Q1/AV-Q2 flips (#1042): the OLD pins documented `parseInt || 2`
+    // quirks — 0 clamped to a fabricated 2, and negatives LEAKED (diceCount:-1
+    // soft-locked the modal's roll button). Both corrupt faces now refuse
+    // LOUD; the negative leak is unreachable.
+    it('Class A (#1042): refuses LOUD on negative dice text — the old AV-Q1 leak is unreachable', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = makeAction({
         spell: { heal_at_slot_level: { '2': '-1 short rest dice' } },
       });
       const result = handle(action, makePlayerStats(), campaignName, null);
-      expect(result.payload.diceCount).toBe(-1);
+      expectLoudRefusal(result, errorSpy, 'dice cap');
+      errorSpy.mockRestore();
     });
 
-    // AV-Q2: counterpart of AV-Q1 — 0 IS falsy, so zero text does clamp to 2.
-    it('AV-Q2: zero dice text clamps to default 2 (|| 2 catches 0, unlike Q1)', () => {
+    it('Class A (#1042): refuses LOUD on zero dice text — the old AV-Q2 clamp-to-2 is gone', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = makeAction({
         spell: { heal_at_slot_level: { '2': '0 short rest dice' } },
       });
       const result = handle(action, makePlayerStats(), campaignName, null);
-      expect(result.payload.diceCount).toBe(2);
+      expectLoudRefusal(result, errorSpy, 'dice cap');
+      errorSpy.mockRestore();
     });
   });
 
@@ -402,23 +491,39 @@ describe('arcaneVigorHandler.handle', () => {
   // ── Edge cases ───────────────────────────────────────────────
 
   describe('edge cases', () => {
-    it('handles undefined metaCtx gracefully', () => {
-      const result = handle({ name: 'Arcane Vigor' }, makePlayerStats(), campaignName, null);
-      expect(result.payload.slotLevel).toBe(2);
-      expect(result.type).toBe('modal');
+    // Class A flips (#1042 then #1044): the OLD pin (and #1042's re-pin) let a
+    // bare action — no metaCtx, spell with NO level — open the modal on the
+    // fabricated trailing `|| 2`. The spell's own level is a REAL source in the
+    // chain (action.spell?.level, shipped on every 2024 data row); a row
+    // carrying NEITHER metaCtx slot info NOR a spell level is corrupt: loud
+    // refusal, ZERO writes.
+    it('Class A (#1044): refuses LOUD when metaCtx is undefined AND the spell carries no level', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const result = handle(
+        { name: 'Arcane Vigor', spell: { heal_at_slot_level: FULL_HEAL_TABLE } },
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
+      expectLoudRefusal(result, errorSpy, 'slot level');
+      errorSpy.mockRestore();
     });
 
-    it('handles undefined spellcasting ability config', () => {
-      const ps = makePlayerStats({ spellAbilities: null });
-      const result = handle(makeAction(), ps, campaignName, null);
-      expect(result.payload.spellcastingAbility).toBe('INT');
-      // SP-007: INT default now resolves against full-word ability names.
-      expect(result.payload.spellcastingAbilityModifier).toBe(3);
-    });
-
-    it('handles action with no name gracefully', () => {
-      const result = handle({}, makePlayerStats(), campaignName, null);
-      expect(result.type).toBe('modal');
+    // Class A flip (#1044): this input (no name, no metaCtx, spell with no
+    // level) carried NO real slot state — it rode the fabricated `|| 2`. The
+    // nameless-corrupt-row face now refuses LOUD without crashing (the refusal
+    // payload carries the undefined name; the console.error names the defect).
+    it('Class A (#1044): refuses LOUD without crashing on a nameless action with no slot state', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const result = handle(
+        { spell: { heal_at_slot_level: FULL_HEAL_TABLE } },
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
+      expectLoudRefusal(result, errorSpy, 'slot level');
+      expect(result.payload.name).toBeUndefined();
+      errorSpy.mockRestore();
     });
   });
 });

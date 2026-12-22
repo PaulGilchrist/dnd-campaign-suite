@@ -20,6 +20,7 @@ import {
   isHealOnlySpell,
   resolveSpellDamageWithTypes,
   resolveHealExpression,
+  resolveDamageModToken,
 } from './spellDamageUtils.js';
 // fixpass#393: the REAL parser rides in as the ROLLABILITY contract oracle for
 // the sign-aware MOD fold below (the #387-probe-as-pin model) — the resolver
@@ -311,6 +312,86 @@ describe('spellDamageUtils', () => {
         expect(rollExpression('1d8-3')).toEqual({ total: 2, rolls: [5], modifier: -3, formula: '1d8-3' });
       } finally {
         randomSpy.mockRestore();
+      }
+    });
+  });
+
+  // Ledger #7 (SESSION 34, Shape A): the DAMAGE-side MOD fold — the heal-lane
+  // resolveHealModToken idiom applied to damage_at_slot_level rows (Flame Blade
+  // 2024, Spiritual Weapon 2024+5e author '+ MOD'; BOOK: "plus your
+  // spellcasting ability modifier"). The resolver folds the caster's modifier
+  // into the resolved formula; the roll-lane wiring is pinned in noSavePath.test.js.
+  describe('resolveDamageModToken', () => {
+    it('folds a positive modifier into a MOD-bearing damage formula', () => {
+      expect(resolveDamageModToken('3d6 + MOD', 3)).toBe('3d6 + 3');
+      expect(resolveDamageModToken('1d8 + MOD', 5)).toBe('1d8 + 5');
+    });
+
+    it('folds a negative modifier sign-aware so the string stays rollable through the real parser', () => {
+      // The #388/#393 idiom: a negative mod consumes the authored '+' and emits
+      // ' - N' ('+-' can never match diceRoller's ([+-]\d+)+ tail).
+      expect(resolveDamageModToken('1d8 + MOD', -2)).toBe('1d8 - 2');
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      try {
+        expect(rollExpression('1d8+-2')).toBeNull(); // the un-folded shape — the defect
+        expect(rollExpression('1d8 - 2')).toEqual({ total: 3, rolls: [5], modifier: -2, formula: '1d8 - 2' });
+      } finally {
+        randomSpy.mockRestore();
+      }
+    });
+
+    it('MOD-LESS expressions never read the mod — byte-identical, even with a corrupt (non-finite) mod', () => {
+      expect(resolveDamageModToken('4d4', 3)).toBe('4d4');
+      expect(resolveDamageModToken('4d4', undefined)).toBe('4d4'); // no false refusal
+      expect(resolveDamageModToken('8d6 + 5 [Empowered Evocation]', 2)).toBe('8d6 + 5 [Empowered Evocation]');
+    });
+
+    it('a MOD-bearing formula with a non-finite mod is the corrupt-data refusal — null (caller refuses loudly)', () => {
+      expect(resolveDamageModToken('3d6 + MOD', undefined)).toBeNull();
+      expect(resolveDamageModToken('3d6 + MOD', NaN)).toBeNull();
+      expect(resolveDamageModToken('1d8 + MOD', '3')).toBeNull(); // string, not a number
+    });
+
+    it('falsy expressions pass through unchanged (a no-damage row never reads the mod)', () => {
+      expect(resolveDamageModToken(null, 3)).toBeNull();
+      expect(resolveDamageModToken('', 3)).toBe('');
+    });
+
+    it('the three adjudicated disk rows resolve + fold to the book damage (resolveSpellDamageAtLevel → fold)', () => {
+      // BOOK: Flame Blade 2024 '3d6 + spellcasting mod'; Spiritual Weapon
+      // (2024 + 5e) '1d8 + spellcasting mod'. The disk rows author '+ MOD';
+      // the ladder resolver + fold produce the resolved damage byte.
+      const fb2024 = disk2024('Flame Blade');
+      const sw2024 = disk2024('Spiritual Weapon');
+      const sw5e = disk5e('Spiritual Weapon');
+      expect(resolveDamageModToken(resolveSpellDamageAtLevel(fb2024, 5), 3)).toBe('3d6 + 3');
+      expect(resolveDamageModToken(resolveSpellDamageAtLevel(sw2024, 5), 3)).toBe('1d8 + 3');
+      expect(resolveDamageModToken(resolveSpellDamageAtLevel(sw5e, 5), 4)).toBe('1d8 + 4');
+      // absence-guard: no fabricated '+ 3' survives on any of the three rows.
+      for (const row of [fb2024, sw2024, sw5e]) {
+        for (const formula of Object.values(row.damage.damage_at_slot_level)) {
+          expect(formula).not.toMatch(/\+\s*3\b/);
+          expect(formula).toContain('+ MOD');
+        }
+      }
+    });
+
+    it('the ledger #7 follow-on census families (Conjure Fey 2024, Mordenkainen\'s Sword 2024) resolve + fold like the three (fixpass #1038)', () => {
+      // BOOK (PHB 2024): Conjure Fey — 'Psychic damage equal to 3d12 plus your
+      // spellcasting ability modifier' (+1d12 per slot above 6); Mordenkainen's
+      // Sword — 'Force damage equal to 4d12 plus your spellcasting ability
+      // modifier' (no upcast section). The #1038 census authored '+ MOD' on
+      // both ladders (markers-only; the fold is the generic #1028 code).
+      const cf2024 = disk2024('Conjure Fey');
+      const ms2024 = disk2024("Mordenkainen's Sword");
+      expect(resolveDamageModToken(resolveSpellDamageAtLevel(cf2024, 11), 3)).toBe('3d12 + 3');
+      expect(resolveDamageModToken(resolveSpellDamageAtLevel(ms2024, 13), 4)).toBe('4d12 + 4');
+      // absence-guard: no fabricated flat addend survives on either ladder.
+      for (const row of [cf2024, ms2024]) {
+        for (const formula of Object.values(row.damage.damage_at_slot_level)) {
+          expect(formula).toContain('+ MOD');
+          expect(formula).not.toMatch(/\+\s*\d/);
+        }
       }
     });
   });

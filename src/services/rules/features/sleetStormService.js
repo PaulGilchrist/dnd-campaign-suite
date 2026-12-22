@@ -2,7 +2,11 @@ import { executeHandler } from '../../automation/index.js';
 
 export async function triggerSleetStorm(spell, metaCtx, playerStats, campaignName, mapName) {
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 3;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[sleetStormService] triggerSleetStorm: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for sleet storm');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: spell.name,
@@ -16,7 +20,10 @@ export async function triggerSleetStorm(spell, metaCtx, playerStats, campaignNam
     };
 
     try {
-        const result = await executeHandler(action, playerStats, campaignName, mapName);
+        // metaCtx.characters: the caller's roster (App computedCharacters),
+        // transported like the charm-person lane and forwarded as the handler's
+        // 5th arg — the cast-time immunity gate (handle signature).
+        const result = await executeHandler(action, playerStats, campaignName, mapName, metaCtx?.characters);
         return result;
     } catch (e) {
         console.error(`[sleetStormService] Failed to execute ${spell.name} handler:`, e);

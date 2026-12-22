@@ -3,6 +3,11 @@ import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
 export async function triggerHolyAura(spell, metaCtx, playerStats, campaignName, mapName) {
     const spellSaveDc = playerStats.spellAbilities?.saveDc || 8 + playerStats.proficiency;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[holyAuraService] triggerHolyAura: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for holy aura');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
     const action = {
         name: 'Holy Aura',
         automation: {
@@ -13,7 +18,7 @@ export async function triggerHolyAura(spell, metaCtx, playerStats, campaignName,
         },
         spell,
         dc: spellSaveDc,
-        spellSlotLevel: metaCtx?.slotLevel || spell.level || 8,
+        spellSlotLevel: slotLevel,
     };
 
     setRuntimeValue(playerStats.name, 'holyAuraSaveDc', spellSaveDc, campaignName);

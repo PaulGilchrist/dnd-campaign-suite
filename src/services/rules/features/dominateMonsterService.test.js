@@ -171,15 +171,15 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
 
   it('producer tier tables: saveDc and slot each resolve metaCtx > spell > derived default', async () => {
     // DC tiers mutually distinguishable: 18 > 17 (spellAbilities) > 14 (8+prof 6) > 10 (prof default 2).
-    // Slot tiers: metaCtx 9 beats spell.level 8 (disk canon); a spell with no level falls to the
-    // 8 default — indistinguishable from spell 8 by value, distinguished only by construction.
+    // Slot tiers: metaCtx 9 beats spell.level 8 (disk canon) — both-nullish refuses loudly
+    // (Class A B5-13, pinned below); spell.level carries the 8 canon on every row.
     // Row 1's slot 9 is the reached "At Higher Levels" disk tier (9th slot -> 8 hours); the
     // service merely carries the slot number to the handler lane and stores no clock.
     const rows = [
       { label: 'metaCtx wins (9th-slot higher-level tier)', meta: { targetName: 'Goblin', spellSaveDc: 18, slotLevel: 9 }, spell: makeSpell(), stats: makePlayerStats(), dc: 18, slot: 9 },
       { label: 'spellAbilities.saveDc and spell.level 8 canon', meta: { targetName: 'Goblin' }, spell: makeSpell(), stats: makePlayerStats(), dc: 17, slot: 8 },
-      { label: 'derived 8+proficiency', meta: { targetName: 'Goblin' }, spell: { name: 'Dominate Monster' }, stats: makePlayerStats({ spellAbilities: undefined }), dc: 14, slot: 8 },
-      { label: 'proficiency default 2', meta: { targetName: 'Goblin' }, spell: { name: 'Dominate Monster' }, stats: makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), dc: 10, slot: 8 },
+      { label: 'derived 8+proficiency', meta: { targetName: 'Goblin' }, spell: { name: 'Dominate Monster', level: 8 }, stats: makePlayerStats({ spellAbilities: undefined }), dc: 14, slot: 8 },
+      { label: 'proficiency default 2', meta: { targetName: 'Goblin' }, spell: { name: 'Dominate Monster', level: 8 }, stats: makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), dc: 10, slot: 8 },
     ];
     for (const row of rows) {
       reseed();
@@ -199,6 +199,18 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
         undefined,
       );
     }
+  });
+
+  // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+  // (the retired `|| 8` tail fabricated the canon default for a level-less row).
+  it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    reseed();
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'npc', currentHp: 10, maxHp: 10 }] });
+    await expect(triggerDominateMonster({ name: 'Dominate Monster' }, { targetName: 'Goblin' }, makePlayerStats(), campaignName, null))
+      .rejects.toThrow('slot level is required for dominate monster');
+    expect(consoleSpy).toHaveBeenCalledWith('[dominateMonsterService] triggerDominateMonster: slot level is missing (metaCtx.slotLevel and spell.level)');
+    expect(executeHandler).not.toHaveBeenCalled();
   });
 
   it('failure lanes: handler rejection pops up with prefixed console.error; combat-context rejection propagates', async () => {

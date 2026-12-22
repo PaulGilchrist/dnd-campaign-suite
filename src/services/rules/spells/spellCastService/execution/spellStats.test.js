@@ -369,7 +369,9 @@ describe('executeSpellCast — computeSpellStats producer (index.js:234-274)', (
     const fb = diskRow('Fireball');
     fb.spellCastingAbility = 'Wisdom';
     await executeSpellCast(fb, { targetName: 'Goblin' }, services(stats));
-    expect(handleMassSuggestion).toHaveBeenCalledWith(fb, 15, stats, CAMPAIGN);
+    // #34(ii): the hub now forwards the App roster as the 5th arg (the
+    // handleSleep idiom) — this caster supplies none, so it rides as undefined.
+    expect(handleMassSuggestion).toHaveBeenCalledWith(fb, 15, stats, CAMPAIGN, undefined);
     const log1 = spellLogEntry();
     expect(log1.saveDC).toBe(15);
     expect(log1).toMatchObject({ type: 'spell', spellName: 'Fireball', spellLevel: 3, targetName: 'Goblin' });
@@ -417,7 +419,10 @@ describe('executeSpellCast — computeSpellStats producer (index.js:234-274)', (
   });
 
   it('derives handleNoSavePath.spellToHit from all three arms: recomputed INT row 5+4=9 beats the stale cached 99 (:249), a caster with null spellAbilities receives the 0 default (:235 ?.||0), and a caster with NO spellCastingAbility keeps its cached toHit verbatim', async () => {
-    const NO_DC_KEYS = ['campaignName', 'characters', 'getTargetInfo', 'mapName', 'metaCtx', 'playerStats', 'rollAttack', 'spellToHit', 'damageType', 'spell'].sort();
+    // Ledger #7 (SESSION 34): 'spellCastingMod' joined the no-save opts key set —
+    // the hub threads the caster's spellcasting modifier so noSavePath can fold
+    // the '+ MOD' token of the adjudicated damage rows into the resolved roll.
+    const NO_DC_KEYS = ['campaignName', 'characters', 'getTargetInfo', 'mapName', 'metaCtx', 'playerStats', 'rollAttack', 'spellToHit', 'damageType', 'spell', 'spellCastingMod'].sort();
 
     // Row 1: REAL Fire Bolt row (no dc) → damage path → no-save seam.
     await executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(makeCaster()));

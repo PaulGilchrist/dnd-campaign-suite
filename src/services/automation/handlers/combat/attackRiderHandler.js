@@ -14,6 +14,7 @@ import { resolveMassFear } from './massFearHandler.js';
 import { validateCunningStrikeOption, getCombatContextSync, applyCunningStrikeCost, isCunningStrikeFeatureName } from './cunningStrikeUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // Slashing damage hit validation (used by Slasher feat Hamstring)
 async function validateSlashingHit(action, playerStats, campaignName) {
@@ -230,13 +231,13 @@ function expandPushOrProneOptions(auto, options) {
     ];
 }
 
-async function markAndApplySingleRiderOption({ action, auto, options, playerStats, campaignName, targetName, _mapName }) {
+async function markAndApplySingleRiderOption({ action, auto, options, playerStats, campaignName, targetName, _mapName, characters }) {
     if (auto.oncePerTurn) {
         const usedKey = oncePerTurnUsedKey(action);
         await markOncePerTurn(action.name, usedKey, playerStats, campaignName);
     }
     const chosen = options[0];
-    return applyRiderEffect({ action, playerStats, campaignName, targetName, option: chosen });
+    return applyRiderEffect({ action, playerStats, campaignName, targetName, option: chosen, characters });
 }
 
 function logRiderUse(campaignName, playerStats, action, targetName) {
@@ -257,7 +258,11 @@ function wantsChoice(auto) {
     return auto.chooseOne || (auto.maxEffects || 1) > 1;
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+// #1059 shape: executeHandler already threads the computedCharacters roster as
+// the 5th arg (automation/index.js:730) — declared here so the #34(i)
+// condition-immunity gate (#1064-fu1) can read the target off it on the
+// single-option commit face.
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || action;
     let options = auto.options || [];
 
@@ -276,7 +281,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const target = cs ? getTargetFromAttacker(cs, playerStats.name) : null;
     const targetName = target?.name || null;
 
-    logRiderUse(campaignName, playerStats, action, targetName);
+    // Class-D log honesty (#925 canon, #1017): the use row is stamped only once
+    // the handler commits — on the single-option face below (latch burn +
+    // effect apply). The skip (refusal), modal (routing-only), and ready faces
+    // commit nothing and write no row.
 
     const skip = await gateHandleOncePerTurn(action, auto, playerStats, campaignName);
     if (skip) return skip;
@@ -296,7 +304,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // Single option — apply immediately
     if (options.length === 1) {
-        return markAndApplySingleRiderOption({ action, auto, options, playerStats, campaignName, targetName, _mapName });
+        logRiderUse(campaignName, playerStats, action, targetName);
+        return markAndApplySingleRiderOption({ action, auto, options, playerStats, campaignName, targetName, _mapName, characters });
     }
 
     return {
@@ -370,7 +379,14 @@ function stampStalkersFlurryTargets(playerStats, campaignName, chosenOptions, st
     setRuntimeValue(playerStats.name, 'stalkersFlurryOptions', chosenOptions.map(o => o.name), campaignName);
 }
 
-export async function applyRiderOption(action, playerStats, campaignName, targetName, optionNames) {
+// #1064-fu1: `characters` is the computedCharacters roster threaded from
+// AttackRiderModal.handleApply (#1064's prop) — the #34(i) condition-immunity
+// gate in applyRiderEffect reads the target off it. max-params: the 6th param
+// is that roster thread; the positional signature is the established public API
+// (AttackRiderModal + the lane-test call sites), so an options-object
+// conversion would break every caller for no gain — scoped exception.
+// eslint-disable-next-line max-params
+export async function applyRiderOption(action, playerStats, campaignName, targetName, optionNames, characters) {
     const auto = action.automation || action;
     const options = auto.options || [];
 
@@ -435,7 +451,7 @@ export async function applyRiderOption(action, playerStats, campaignName, target
 
     for (const chosen of chosenOptions) {
         const saveOutcome = {};
-        const res = await applyRiderEffect({ action, playerStats, campaignName, targetName, option: chosen, saveOutcome });
+        const res = await applyRiderEffect({ action, playerStats, campaignName, targetName, option: chosen, saveOutcome, characters });
         results.push(res);
 
         const secondaryTargets = await scanVersatileSecondaryTarget(chosen, hasVersatileTricksterPassive, playerStats, targetName, campaignName);
@@ -841,7 +857,46 @@ function buildNoSaveDescription(action, playerStats, campaignName, targetName, o
     return desc;
 }
 
-async function applyRiderEffect({ action, playerStats, campaignName, targetName, option, saveOutcome }) {
+// Ruling #34(i) predicate (the commandGrovelProneImmune hoist idiom): ONLY an
+// option that authors a `condition` can be immunity-gated — the oracle is not
+// even consulted for the condition-less faces (push/speed_reduction/sudden_strike/
+// Withdraw), so a blanket gate over every rider is impossible by construction.
+async function isRiderConditionImmune(option, targetName, characters) {
+    if (!option.condition) return false;
+    return isConditionImmune2024({ name: targetName }, characters, option.condition);
+}
+
+// The #1037 auto-success face (the #1040/#1064 shape): save_result row naming
+// the condition + immunity (saveDc resolved by the SAME buildSaveDc the save
+// lane would run — pure computation, no writes), immune popup, NO
+// createSaveListener prompt, NO descriptor/condition write, NO "applied"
+// ability_use row. The VT primary-save holder is stamped success so the picker
+// header takes the honest "attempted on … no trip" branch — a primary that
+// landed nothing must never claim "Trip applied"
+// (bug-vt-picker-header-claims-trip-after-save-success family).
+function buildRiderConditionImmunityResult({ action, auto, playerStats, campaignName, targetName, option, saveOutcome }) {
+    const saveDc = buildSaveDc(option, playerStats);
+    const conditionLabel = option.condition.charAt(0).toUpperCase() + option.condition.slice(1);
+    if (saveOutcome) {
+        saveOutcome.success = true;
+        saveOutcome.saveType = option.saveType;
+        saveOutcome.saveDc = saveDc;
+    }
+    addEntry(campaignName, {
+        type: 'save_result',
+        name: action.name,
+        characterName: playerStats.name,
+        targetName,
+        saveDc,
+        saveType: option.saveType,
+        success: true,
+        description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the ${conditionLabel} condition).`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[attackRiderHandler:log-error]", e); });
+    return riderNotice(action.name, auto, `${option.name} — ${targetName} is immune to the ${conditionLabel} condition and automatically succeeds on the saving throw.`);
+}
+
+async function applyRiderEffect({ action, playerStats, campaignName, targetName, option, saveOutcome, characters }) {
     const auto = action.automation || action;
     if (!targetName) {
         return riderNotice(action.name, auto, `${option.name}: ${option.effect}<br/><br/><i>No target selected — effect noted for manual application.</i>`);
@@ -867,6 +922,27 @@ async function applyRiderEffect({ action, playerStats, campaignName, targetName,
 
     if (option.effect === 'push') {
         return applyPushEffect({ action, auto, playerStats, campaignName, targetName, option });
+    }
+
+    // Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34 — #1064-fu1 follow-on):
+    // the 2024 GENERAL condition-immunity rule (2024 PHB p.28) — a 2024 creature
+    // immune to a condition AUTOMATICALLY SUCCEEDS on effects imposing it,
+    // regardless of the source lane. This save lane's condition-imposing options
+    // (authored `condition` field — Trip→Prone, Poison→Poisoned, Daze→Dazed,
+    // Knock Out→Unconscious, Obscure→Blinded; 2024 Cunning Strike/Devious
+    // Strikes) are gated BEFORE any write: all-or-nothing per #34(iv) — no
+    // descriptor append, no save prompt, zero condition writes. The #1040/#1064
+    // idiom verbatim: the oracle reads the target by name; the roster rides the
+    // threaded `characters` (computedCharacters — NEVER the writer-less runtime
+    // 'characters' bucket): the DISPATCHER face declares the 5th param
+    // executeHandler already threads (automation/index.js:730, #1059 shape), and
+    // the MODAL face rides #1064's AttackRiderModal prop (handleApply →
+    // applyRiderOption). The mass_fear delegation above stays ahead of the gate —
+    // its per-target frightened saves resolve inside massFearHandler (a separate
+    // lane); the non-condition options impose no condition, so a condition
+    // immunity never suppresses them.
+    if (await isRiderConditionImmune(option, targetName, characters)) {
+        return buildRiderConditionImmunityResult({ action, auto, playerStats, campaignName, targetName, option, saveOutcome });
     }
 
     // W-COND-OA #31 (owner ruling 2026-12-20): the Withdraw face (the no-OA

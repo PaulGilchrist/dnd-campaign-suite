@@ -1,7 +1,9 @@
 // bonusAttacksHandler main lane — generic handle()/applyFlurryOfBlows mechanics:
-// popup/modal payload structure, 1d4+0 defaults, hit/crit/miss arithmetic, attack
-// and damage log shapes, openHandTargets attach/dedupe, invisibility gating,
-// null-result robustness, pluralization, and total-damage accounting.
+// popup/modal payload structure, corrupt weapon-row refusal (Class A #1045 —
+// the 1d4+0/Bludgeoning fabrication faces are retired), hit/crit/miss
+// arithmetic, attack and damage log shapes, openHandTargets attach/dedupe,
+// invisibility gating, null-result robustness, pluralization, and
+// total-damage accounting.
 //
 // Lane ownership (bonusAttacksHandler trio):
 // - cla143 sibling owns resolveFlurryWeaponStats unarmed_strike die selection +
@@ -179,20 +181,74 @@ describe('bonusAttacksHandler', () => {
       expect(result.payload.mapName).toBe(mapName);
     });
 
-    it('uses default attack values when playerStats.attacks is undefined or first entry is undefined', async () => {
+    // No-fallback law (charter Class A — fixpass#1045 family sweep): this test
+    // PREVIOUSLY pinned the resolveFlurryWeaponStats fabrication (attackBonus 0
+    // / '1d4+0' / 'Bludgeoning' for a missing/corrupt attack row) — flipped to
+    // the refusal behavior (strongest form): loud console.error + honest popup,
+    // no modal, ZERO writes. Every builder row carries damageType (monk unarmed
+    // rows stamp 'Bludgeoning'; weapon rows derive the equipment damage_type),
+    // so a row missing the face is corrupt — never a monk row.
+    it('refuses a missing/corrupt attack row — never fabricates 0/1d4+0/Bludgeoning (Class A #1045)', async () => {
       getCombatSummary.mockReturnValue(makeCombatSummary([makeCreature('Goblin', 7, 15)]));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      let playerStats = makePlayerStats({ attacks: undefined });
-      let result = await handle(action, playerStats, campaignName, mapName);
-      expect(result.payload.attackBonus).toBe(0);
-      expect(result.payload.damageFormula).toBe('1d4+0');
-      expect(result.payload.damageType).toBe('Bludgeoning');
+      try {
+        let playerStats = makePlayerStats({ attacks: undefined });
+        let result = await handle(action, playerStats, campaignName, mapName);
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('No weapon damage type found');
+        expect(result.modalName).toBeUndefined();
 
-      playerStats = makePlayerStats({ attacks: [undefined] });
-      result = await handle(action, playerStats, campaignName, mapName);
-      expect(result.payload.attackBonus).toBe(0);
-      expect(result.payload.damageFormula).toBe('1d4+0');
-      expect(result.payload.damageType).toBe('Bludgeoning');
+        playerStats = makePlayerStats({ attacks: [undefined] });
+        result = await handle(action, playerStats, campaignName, mapName);
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('No weapon damage type found');
+        expect(result.modalName).toBeUndefined();
+
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // No-fallback law (charter Class A — fixpass#1065, the #1045 sibling faces
+    // in resolveFlurryWeaponStats — the #1054 warMagicSpellHandler triplet
+    // shape): the resolver's `entry?.hitBonus ?? 0` + `entry?.damage ??
+    // '1d4+0'` tails FABRICATED a 0 to-hit + a 1d4+0 formula for a row that
+    // kept its damageType but lost hitBonus/damage — every builder row authors
+    // all faces, so absence is a defect row. The combined-corrupt guard now
+    // refuses BEFORE the modal (ZERO writes); the loud console.error names the
+    // defect + the corrupt row. The legal-0 leg pins the finiteness (not
+    // truthiness) guard — a real hitBonus: 0 still rides.
+    it('refuses a row missing hitBonus or damage — never fabricates 0/1d4+0 (Class A #1065)', async () => {
+      getCombatSummary.mockReturnValue(makeCombatSummary([makeCreature('Goblin', 7, 15)]));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      try {
+        let playerStats = makePlayerStats({ attacks: [{ damage: '1d6+3', damageType: 'Bludgeoning' }] });
+        let result = await handle(action, playerStats, campaignName, mapName);
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('Cannot use');
+        expect(result.modalName).toBeUndefined();
+
+        playerStats = makePlayerStats({ attacks: [{ hitBonus: 6, damageType: 'Bludgeoning' }] });
+        result = await handle(action, playerStats, campaignName, mapName);
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('Cannot use');
+        expect(result.modalName).toBeUndefined();
+
+        // PP48 legal-0: finiteness, not truthiness — a legal hitBonus: 0 rides.
+        playerStats = makePlayerStats({ attacks: [{ hitBonus: 0, damage: '1d6+3', damageType: 'Bludgeoning' }] });
+        result = await handle(action, playerStats, campaignName, mapName);
+        expect(result.type).toBe('modal');
+        expect(result.payload.attackBonus).toBe(0);
+
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     it('passes action and playerStats through in modal payload', async () => {
@@ -257,6 +313,33 @@ describe('bonusAttacksHandler', () => {
       getCombatSummary.mockReturnValue(null);
       result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
       expect(result).toBeNull();
+    });
+
+    // No-fallback law (charter Class A — fixpass#1045 family sweep): the
+    // recompute path refuses the corrupt weapon row BEFORE every roll/damage/
+    // log write — zero strikes, zero damage, zero runtime writes, loud
+    // console.error (the handle-modal sibling refuses the same face above).
+    it('refuses a corrupt weapon row with zero strikes and zero writes (Class A #1045)', async () => {
+      getCombatSummary.mockReturnValue(combatSummary);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      try {
+        const result = await applyFlurryOfBlows({
+          action, playerStats: makePlayerStats({ attacks: undefined }), campaignName,
+          _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1,
+        });
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('No weapon damage type found');
+        expect(rollD20).not.toHaveBeenCalled();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(consoleErrorSpy).toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     it('skips targets with 0 attacks and logs ability use', async () => {
@@ -536,24 +619,69 @@ describe('bonusAttacksHandler', () => {
       expect(applyDamageToTarget).toHaveBeenCalled();
     });
 
-    it('handles null/undefined applyDamageToTarget or rollExpression results gracefully', async () => {
-      getCombatSummary.mockReturnValue(combatSummary);
-      vi.mocked(rollD20).mockReturnValue(18);
-      applyDamageToTarget.mockReturnValue(null);
+    // No-fallback law (charter Class A — fixpass#1051, the #1047 A13/A14
+    // roll-tail family): this test PREVIOUSLY pinned the laundering tails
+    // (`rollResult?.total || 0` / `applyResult?.finalDamage || 0` → a "0
+    // damage" popup claim for a roll that never happened / an application the
+    // engine refused) — flipped to the refusal behavior (strongest form):
+    // loud console.error + honest refusal popup, ZERO writes on the corrupt
+    // face. A legal total: 0 / finalDamage: 0 rides through untouched
+    // (PP48 legal-0 — pinned as the third face below).
+    it('refuses a corrupt damage roll or an engine-refused application — never launders "0 damage" (Class A #1051)', async () => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      let result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('0 damage');
+      try {
+        // Roll-tail face: rollExpression null (unparseable formula — the #945
+        // contract) → the strike refuses BEFORE the apply: zero apply calls,
+        // zero rows, zero writes, loud console.error, refusal popup.
+        getCombatSummary.mockReturnValue(combatSummary);
+        vi.mocked(rollD20).mockReturnValue(18);
+        rollExpression.mockReturnValue(null);
 
-      vi.clearAllMocks();
-      getCombatSummary.mockReturnValue(combatSummary);
-      vi.mocked(rollD20).mockReturnValue(18);
-      rollExpression.mockReturnValue(null);
-      applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 7 });
+        let result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('no valid result');
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('flurry damage roll returned no valid result'), '1d6+3', null);
 
-      result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('0 damage');
+        // Apply-tail face: applyDamageToTarget null (its documented refusal
+        // contract) → the strike refuses: the roll was real (it ran) but the
+        // application never happened — no rows, no writes, refusal popup.
+        vi.clearAllMocks();
+        getCombatSummary.mockReturnValue(combatSummary);
+        vi.mocked(rollD20).mockReturnValue(18);
+        mockDefaultDamageResult();
+        applyDamageToTarget.mockReturnValue(null);
+
+        result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('no valid result');
+        expect(applyDamageToTarget).toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('applyDamageToTarget returned no damage result'), 'Goblin', 5, null);
+
+        // PP48 legal-0: a LEGAL total: 0 roll (die 1 + modifier -1) is a real
+        // roll — it rides through untouched: the apply runs with raw 0, the
+        // damage row commits with total/finalDamage 0, NO refusal fires.
+        vi.clearAllMocks();
+        getCombatSummary.mockReturnValue(combatSummary);
+        vi.mocked(rollD20).mockReturnValue(18);
+        rollExpression.mockReturnValue({ total: 0, rolls: [1], modifier: -1 });
+        applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 7 });
+
+        result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
+        expect(result.type).toBe('popup');
+        expect(applyDamageToTarget).toHaveBeenCalledWith(combatSummary, 'Goblin', 0, ['Bludgeoning'], expect.objectContaining({ attackerName: 'TestMonk' }));
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+        const damageEntry = addEntry.mock.calls.find(call => call[1].rollType === 'damage');
+        expect(damageEntry[1].total).toBe(0);
+        expect(damageEntry[1].finalDamage).toBe(0);
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     it('ends invisibility when dealing damage > 0 but not when damage is 0', async () => {

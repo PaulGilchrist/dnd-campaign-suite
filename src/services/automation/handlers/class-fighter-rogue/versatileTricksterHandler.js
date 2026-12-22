@@ -3,6 +3,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc, createSaveListener } from '../../../automation/common/savePrompt.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 function buildTricksterPopup(action, auto, description) {
     return {
@@ -15,6 +16,15 @@ function buildTricksterPopup(action, auto, description) {
             automation: auto,
         },
     };
+}
+
+// fixpass#1064: hoisted out of applyVersatileTrickster (the #34(i) immunity
+// gate pushed the function past the complexity cap) — bytes identical.
+// Success face says "attempted on" (same branch as the popup copy below,
+// 8d818b3bc) — the descriptor row was evicted, nothing landed
+// (bug-attack-rider-log-claims-applied-on-declined-or-saved).
+function buildTripAbilityUseDescription(tricksterName, secondaryTargetName, saveResult, saveDc) {
+    return `Trip ${saveResult.success ? 'attempted on' : 'applied to'} ${secondaryTargetName} (secondary target via ${tricksterName}) — ${secondaryTargetName} rolled ${saveResult.roll} on DEX save (DC ${saveDc}), ${saveResult.success ? 'succeeded — no effect' : 'failed — prone condition applied'}`;
 }
 
 // DG 2026-11-06 improve: a successful save grants nothing — evict the
@@ -35,7 +45,7 @@ async function evictSavedTripDescriptor(newEffect, secondaryTargetName, campaign
     }
 }
 
-export async function applyVersatileTrickster(action, playerStats, campaignName, secondaryTargetName) {
+export async function applyVersatileTrickster(action, playerStats, campaignName, secondaryTargetName, characters) {
     const auto = action.automation || {};
     // fixpass⚠#326 coexistence family (#323 law): the popup (:12) and effect
     // source already honor action.name — hoist the file's own idiom once so
@@ -60,6 +70,36 @@ export async function applyVersatileTrickster(action, playerStats, campaignName,
         if (targetSizeIndex !== -1 && targetSizeIndex > sizeOrder.indexOf('Large')) {
             return buildTricksterPopup(action, auto, `<b>Trip</b> cannot be used on ${secondaryTargetName}: Target is ${secondaryTarget.size} (too large for Trip — only Large or smaller affected).`);
         }
+    }
+
+    // fixpass#1064 — Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34): the
+    // 2024 GENERAL condition-immunity rule (2024 PHB p.28) — a 2024 creature
+    // immune to a condition AUTOMATICALLY SUCCEEDS on effects imposing it,
+    // regardless of the source lane. Versatile Trickster's Trip option imposes
+    // the Prone condition, so a 2024 target immune to Prone automatically
+    // succeeds — all-or-nothing per #34(iv): no descriptor append, no save
+    // prompt, zero condition writes. The #1040 idiom verbatim
+    // (telekineticThrustHandler): the oracle reads the target by name; the
+    // roster rides the threaded `characters` (CharActionModals →
+    // AttackRiderModal → VersatileTricksterFlow — this handler is NOT
+    // HANDLER_MAP-registered, so no dispatcher ever threaded it). saveDc is
+    // computed BEFORE the gate (pure computation, no writes) so the immune
+    // save_result row names the DC.
+    const tripOption = { name: 'Trip', saveDc: 'ability', saveAbility: 'DEX', condition: 'prone' };
+    const saveDc = buildSaveDc(tripOption, playerStats);
+    if (await isConditionImmune2024({ name: secondaryTargetName }, characters, 'prone')) {
+        addEntry(campaignName, {
+            type: 'save_result',
+            name: tricksterName,
+            characterName: playerStats.name,
+            targetName: secondaryTargetName,
+            saveDc,
+            saveType: 'DEX',
+            success: true,
+            description: `${secondaryTargetName} automatically succeeds on the save against ${tricksterName} (immune to the Prone condition).`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[versatileTricksterHandler:log-error]", e); });
+        return buildTricksterPopup(action, auto, `${tricksterName}: ${secondaryTargetName} is immune to the Prone condition and automatically succeeds on the saving throw.`);
     }
 
     // Apply Trip effect to secondary target
@@ -91,8 +131,7 @@ export async function applyVersatileTrickster(action, playerStats, campaignName,
     // primary Trip leg in attackRiderHandler.applyRiderEffect (buildSaveDc +
     // createSaveListener) — save_result is logged by the save listener; prone
     // is applied to the target's activeConditions on a failed save.
-    const tripOption = { name: 'Trip', saveDc: 'ability', saveAbility: 'DEX', condition: 'prone' };
-    const saveDc = buildSaveDc(tripOption, playerStats);
+    // (tripOption/saveDc were hoisted above the #1064 immunity gate.)
     const { promise } = createSaveListener(campaignName, {
         targetName: secondaryTargetName,
         saveType: 'DEX',
@@ -118,10 +157,7 @@ export async function applyVersatileTrickster(action, playerStats, campaignName,
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: tricksterName,
-        // Success face says "attempted on" (same branch as the popup copy
-        // below, 8d818b3bc) — the descriptor row was evicted, nothing landed
-        // (bug-attack-rider-log-claims-applied-on-declined-or-saved).
-        description: `Trip ${saveResult.success ? 'attempted on' : 'applied to'} ${secondaryTargetName} (secondary target via ${tricksterName}) — ${secondaryTargetName} rolled ${saveResult.roll} on DEX save (DC ${saveDc}), ${saveResult.success ? 'succeeded — no effect' : 'failed — prone condition applied'}`,
+        description: buildTripAbilityUseDescription(tricksterName, secondaryTargetName, saveResult, saveDc),
     }).catch((e) => { console.error("[versatileTricksterHandler:log-error]", e); });
 
     return buildTricksterPopup(action, auto, saveFailed

@@ -107,7 +107,7 @@ describe('triggerHolyAura', () => {
         it.each([
             ['5e disk row', DISK_5E, { type: 'holy_aura', duration: 'Up to 1 minute', auraRange: 30, casting_time: '1 action' }],
             ['2024 disk row intact ("Action" not normalized)', DISK_2024, { type: 'holy_aura', duration: 'Concentration, up to 1 minute', auraRange: 30, casting_time: 'Action' }],
-            ['bare spell -> rules-internal fallbacks (never hit by disk rows)', { name: 'Holy Aura' }, { type: 'holy_aura', duration: 'Concentration, up to 1 minute', auraRange: 30, casting_time: '1 action' }],
+            ['level-carrying bare spell -> rules-internal automation fallbacks (never hit by disk rows)', { name: 'Holy Aura', level: 8 }, { type: 'holy_aura', duration: 'Concentration, up to 1 minute', auraRange: 30, casting_time: '1 action' }],
         ])('%s', async (_label, spell, expectedAutomation) => {
             const stats = paladin({ saveDc: 17, proficiency: 4 });
             const result = await triggerHolyAura(spell, {}, stats, CAMPAIGN, MAP);
@@ -116,7 +116,7 @@ describe('triggerHolyAura', () => {
                 automation: expectedAutomation, // exact — no extra/missing automation keys
                 spell,
                 dc: 17,
-                spellSlotLevel: spell.level ?? 8,
+                spellSlotLevel: spell.level, // Class A B5-13: every row carries its real level
             });
             expect(lastAction().spell).toBe(spell); // passthrough identity, no clone/mutate
             expect(consoleSpy).not.toHaveBeenCalled(); // envelope rows are happy paths
@@ -124,14 +124,22 @@ describe('triggerHolyAura', () => {
         });
     });
 
-    describe('spellSlotLevel ||-chain (:16)', () => {
+    describe('spellSlotLevel chain (:8 guard — Class A B5-13)', () => {
         it.each([
             ['metaCtx.slotLevel overrides spell.level', { slotLevel: 9 }, { ...DISK_5E, level: 8 }, 9],
             ['slotLevel 0 is falsy -> falls through to spell.level 7', { slotLevel: 0 }, { ...DISK_5E, level: 7 }, 7],
-            ['no metaCtx, no spell.level -> literal 8 (Holy Aura canonical)', undefined, { name: 'Holy Aura' }, 8],
         ])('%s', async (_label, metaCtx, spell, expectedSlot) => {
             await triggerHolyAura(spell, metaCtx, paladin({ saveDc: 17, proficiency: 4 }), CAMPAIGN, MAP);
             expect(lastAction().spellSlotLevel).toBe(expectedSlot);
+        });
+
+        // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+        // (the retired `|| 8` tail fabricated the Holy Aura canonical for a level-less row).
+        it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+            await expect(triggerHolyAura({ name: 'Holy Aura' }, undefined, paladin({ saveDc: 17, proficiency: 4 }), CAMPAIGN, MAP))
+                .rejects.toThrow('slot level is required for holy aura');
+            expect(consoleSpy).toHaveBeenCalledWith('[holyAuraService] triggerHolyAura: slot level is missing (metaCtx.slotLevel and spell.level)');
+            expect(executeHandler).not.toHaveBeenCalled();
         });
     });
 

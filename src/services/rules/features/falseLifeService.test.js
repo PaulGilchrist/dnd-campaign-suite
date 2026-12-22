@@ -33,7 +33,7 @@ describe('falseLifeService.triggerFalseLife', () => {
     it.each([
         ['metaCtx.slotLevel wins over spell.level', { slotLevel: 5 }, { name: 'False Life', level: 2 }, 5],
         ['null metaCtx falls back to spell.level (and matches lowercase)', null, { name: 'false life', level: 2 }, 2],
-        ['falsy spell.level 0 defaults to 1 (and matches UPPERCASE)', {}, { name: 'FALSE LIFE', level: 0 }, 1],
+        ['spell.level 0 flows as the real level 0 (and matches UPPERCASE)', {}, { name: 'FALSE LIFE', level: 0 }, 0],
     ])('builds exact envelope and forwards args verbatim — %s', async (_label, metaCtx, spell, expectedSlot) => {
         const handlerResult = { type: 'popup', payload: { type: 'automation_info', description: 'Gained temp HP' } };
         executeHandler.mockResolvedValue(handlerResult);
@@ -54,6 +54,15 @@ describe('falseLifeService.triggerFalseLife', () => {
         expect(campaign).toBe(campaignName);
         expect(map).toBe(mapName);
         expect(result).toBe(handlerResult); // handler result returned verbatim
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 1` tail fabricated a slot level for a corrupt row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        await expect(triggerFalseLife({ name: 'False Life' }, {}, playerStats, campaignName, mapName))
+            .rejects.toThrow('slot level is required for false life');
+        expect(errorSpy).toHaveBeenCalledWith('[falseLifeService] triggerFalseLife: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     it('logs exact [falseLife] prefix with the identical Error and returns null when executeHandler rejects', async () => {

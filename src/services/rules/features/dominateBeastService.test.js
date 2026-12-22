@@ -183,12 +183,13 @@ describe('dominateBeastService.triggerDominateBeast', () => {
 
   it('producer tier tables: saveDc and slot each resolve metaCtx > spell > derived default', async () => {
     // DC tiers mutually distinguishable: 16 > 15 > 12 (8+prof 4) > 10 (prof default 2).
-    // Slot tiers: metaCtx 7 beats spell 4; missing spell.level falls to the 4 canon default.
+    // Slot tiers: metaCtx 7 beats spell 4; spell.level carries the 4 canon —
+    // both-nullish refuses loudly (Class A B5-13, pinned below).
     const rows = [
       { label: 'metaCtx wins', meta: { targetName: 'Wolf', spellSaveDc: 16, slotLevel: 7 }, spell: makeSpell(), stats: makePlayerStats(), dc: 16, slot: 7 },
       { label: 'spellAbilities.saveDc and spell.level', meta: { targetName: 'Wolf' }, spell: makeSpell({ level: 4 }), stats: makePlayerStats(), dc: 15, slot: 4 },
-      { label: 'derived 8+proficiency', meta: { targetName: 'Wolf' }, spell: { name: 'Dominate Beast' }, stats: makePlayerStats({ spellAbilities: undefined }), dc: 12, slot: 4 },
-      { label: 'proficiency default 2', meta: { targetName: 'Wolf' }, spell: { name: 'Dominate Beast' }, stats: makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), dc: 10, slot: 4 },
+      { label: 'derived 8+proficiency', meta: { targetName: 'Wolf' }, spell: { name: 'Dominate Beast', level: 4 }, stats: makePlayerStats({ spellAbilities: undefined }), dc: 12, slot: 4 },
+      { label: 'proficiency default 2', meta: { targetName: 'Wolf' }, spell: { name: 'Dominate Beast', level: 4 }, stats: makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), dc: 10, slot: 4 },
     ];
     for (const row of rows) {
       reseed();
@@ -208,6 +209,18 @@ describe('dominateBeastService.triggerDominateBeast', () => {
         undefined,
       );
     }
+  });
+
+  // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+  // (the retired `|| 4` tail fabricated the canon default for a level-less row).
+  it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    reseed();
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Wolf', type: 'npc', currentHp: 10, maxHp: 10 }] });
+    await expect(triggerDominateBeast({ name: 'Dominate Beast' }, { targetName: 'Wolf' }, makePlayerStats(), campaignName, null))
+      .rejects.toThrow('slot level is required for dominate beast');
+    expect(consoleSpy).toHaveBeenCalledWith('[dominateBeastService] resolveSlotLevel: slot level is missing (metaCtx.slotLevel and spell.level)');
+    expect(executeHandler).not.toHaveBeenCalled();
   });
 
   it('non-Beast targets: exact log+popup, no handler call, refund key/guard per slot tier', async () => {

@@ -110,6 +110,9 @@ vi.mock('../../../core/spellDamageUtils.js', () => ({
   resolveSpellDamageWithTypes: vi.fn(() => ({ formula: '3d8', primaryType: 'Fire' })),
   // REAL noSavePath lane reads the slot rung through this twin seam.
   resolveSpellDamageAtLevel: vi.fn(() => '3d8'),
+  // Ledger #7 (SESSION 34): the REAL noSavePath folds the '+ MOD' token through
+  // this seam; these fixtures are MOD-less ('3d8'), so the fold is a pass-through.
+  resolveDamageModToken: vi.fn((expr) => expr),
 }));
 
 vi.mock('../../../features/confusionService.js', () => ({

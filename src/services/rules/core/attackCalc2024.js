@@ -585,15 +585,64 @@ function findSwiftQuiverBow(allEquipment, equippedWeapons) {
     return null;
 }
 
+// Class A #1055: a Swift Quiver range face is usable when the bow declares a
+// positive finite number (the disk shape — equipment.json range.{normal,long}
+// numeric feet) or a non-empty string (the '_ft' string shape the range render
+// in resolveSwiftQuiverStats still folds). Out-of-line to protect
+// resolveSwiftQuiverStats's eslint complexity budget (the fixpass#69 hoist
+// precedent).
+function isUsableSwiftQuiverRange(rawRange) {
+    if (typeof rawRange === 'number') return Number.isFinite(rawRange) && rawRange > 0;
+    return typeof rawRange === 'string' && rawRange.trim() !== '';
+}
+
 function resolveSwiftQuiverStats(bowWeapon, dexMod, proficiency) {
     const weapon = bowWeapon?.weapon;
+    // No-fallback law (charter Class A — fixpass#1052, the #1045 follow-on #5
+    // sibling face): the `weapon?.damage?.damage_type || 'Piercing'` face is
+    // DELETED. A Swift Quiver row must carry the resolved bow's OWN declared
+    // damage type — the finder's five disk bows ALL declare damage_type
+    // (equipment.json census), so the face only ever fired on (a) NO eligible
+    // bow equipped (findSwiftQuiverBow → null — the lane fabricated 1d8/
+    // 'Piercing'/'80_ft' attack rows for a Blowgun/Sling/Dart holder; RAW:
+    // "two attacks with a weapon that fires Arrows or Bolts" — no such weapon
+    // equipped, no attacks) or (b) a corrupt bow row. Both refuse with ZERO
+    // fabricated rows (the #1027 !weapon fabricated-weapon-branch shape): the
+    // finder-miss leg is the house's honest-absence refusal (quiet — a
+    // legitimate state, not a data defect); the corrupt-row leg is loud.
+    if (!weapon) return null;
+    const damageType = weapon.damage?.damage_type;
+    if (typeof damageType !== 'string' || damageType.trim() === '') {
+        console.error('[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no damage_type (a fabricated damage type is forbidden):', weapon);
+        return null;
+    }
     // fixpass#69 follow-on: hoisted the double `weapon?.range` read (same
     // semantics on plain data, one optional-chain complexity point lower) so
     // the sign-fold ternary below stays inside the eslint complexity budget.
-    const weaponRange = weapon?.range;
-    const rawRange = weaponRange?.long || weaponRange?.normal || '80_ft';
-    const damageDie = weapon?.damage?.damage_dice || '1d8';
-    const damageType = weapon?.damage?.damage_type || 'Piercing';
+    // Class A #1052: the guard above proves `weapon` non-null (and, via the
+    // damage_type face, `weapon.damage` non-null) — the reads below are bare,
+    // no optional-chain laundering of a corrupt row.
+    // No-fallback law (charter Class A — fixpass#1055, the #1052 follow-on #2
+    // sibling faces): the `|| '80_ft'` and `|| '1d8'` fabrication tails are
+    // DELETED. The bow-missing path already refused above, and all five finder
+    // disk bows declare range.{normal,long} + damage.damage_dice (equipment.
+    // json census 2026-12-22) — so these tails were reachable ONLY via a
+    // PARTIAL-corrupt bow row (damage_type declared, dice/range missing),
+    // laundering a fabricated '80_ft' range / '1d8' die into the rolled attack
+    // rows. Validate-first: a corrupt face refuses loudly with ZERO fabricated
+    // rows (the #1052 damage_type guard shape). The long→normal walk stays —
+    // two declared disk fields, falsy = missing, not a fabrication.
+    const weaponRange = weapon.range;
+    const rawRange = weaponRange?.long || weaponRange?.normal;
+    if (!isUsableSwiftQuiverRange(rawRange)) {
+        console.error('[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no usable range (a fabricated range is forbidden):', weapon);
+        return null;
+    }
+    const damageDie = weapon.damage.damage_dice;
+    if (typeof damageDie !== 'string' || damageDie.trim() === '') {
+        console.error('[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no damage_dice (a fabricated damage die is forbidden):', weapon);
+        return null;
+    }
     return {
         range: typeof rawRange === 'number' ? rawRange : rawRange.replace(/_ft$/, '').replace(/_ft/g, ' ft'),
         damageType,
@@ -646,6 +695,9 @@ function buildSwiftQuiverAttacks(allEquipment, playerStats, proficiency) {
     const toHit = dexMod + proficiency;
     const bowWeapon = findSwiftQuiverBow(allEquipment ?? [], playerStats.inventory?.equipped ?? []);
     const stats = resolveSwiftQuiverStats(bowWeapon, dexMod, proficiency);
+    // Class A #1052: a refused stat resolution (no eligible bow / corrupt bow
+    // row) yields ZERO Swift Quiver rows — never fabricated ones.
+    if (!stats) return [];
 
     return [
         buildSwiftQuiverAttack('Swift Quiver (1st Attack)', toHit, stats),

@@ -9,12 +9,23 @@ import { getSpellAbilities } from './spellCalc.js';
 import { getStore } from '../../../hooks/runtime/useRuntimeState.js';
 import classes from '../../../../public/data/classes.json';
 import spellsDisk from '../../../../public/data/spells.json';
+import racesDisk from '../../../../public/data/races.json';
 
 // Disk catalog rows by name (fix#120: load by name, never hand-transcribe).
 const diskSpell = (name) => {
   const row = spellsDisk.find(s => s.name === name);
   if (!row) throw new Error(`test fixture names a spell absent from disk spells.json: ${name}`);
   return row;
+};
+
+// Disk subrace rows by name (fix#120 idiom). #1032: the race-trait lane is
+// data-driven — fixtures feed the REAL disk subrace shape (racial_traits with
+// the structured spell faces), never a name-only stub.
+const diskSubrace = (raceName, subraceName) => {
+  const race = racesDisk.find(r => r.name === raceName);
+  const subrace = race?.subraces?.find(s => s.name === subraceName);
+  if (!subrace) throw new Error(`test fixture names a subrace absent from disk races.json: ${subraceName}`);
+  return subrace;
 };
 
 const ABILITIES = [
@@ -167,16 +178,19 @@ describe('spellCalc', () => {
     });
 
     it('grants High Elf cantrip count and Forest Gnome Minor Illusion while casting', () => {
-      const highElf = casterWith('Intelligence', { race: { name: 'Elf', subrace: { name: 'High Elf' } } });
+      // #1032: fixtures feed the REAL disk subrace shape — the data-driven lane
+      // reads the structured faces, and the pinned behavior is unchanged.
+      const highElf = casterWith('Intelligence', { race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') } });
       const heResult = getSpellAbilities([], highElf);
       expect(heResult.cantrips_known).toBe(4);
-      // High Elf bumps the count only — no spell row is stamped.
+      // High Elf bumps the count only — no spell row is stamped (the disk
+      // `choose: 1` menu count; a menu is never a stamped grant).
       expect(heResult.spells).toEqual([]);
 
-      const gnome = casterWith('Intelligence', { race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } });
-      const fgResult = getSpellAbilities([], gnome);
+      const gnome = casterWith('Intelligence', { race: { name: 'Gnome', subrace: diskSubrace('Gnome', 'Forest Gnome') } });
+      const fgResult = getSpellAbilities([diskSpell('Minor Illusion')], gnome);
       expect(fgResult.cantrips_known).toBe(4);
-      expect(fgResult.spells).toEqual([{ name: 'Minor Illusion', prepared: 'Always' }]);
+      expect(fgResult.spells.map(s => [s.name, s.prepared])).toEqual([['Minor Illusion', 'Always']]);
     });
 
     it('creates a race-only spellcasting container for non-caster classes', () => {
@@ -198,20 +212,96 @@ describe('spellCalc', () => {
       // High Elf Ranger: Intelligence container, cantrip count only.
       const highElf = getSpellAbilities([], makePlayerStats({
         class: { name: 'Ranger', spell_casting_ability: null },
-        race: { name: 'Elf', subrace: { name: 'High Elf' } },
+        race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') },
       }));
       expect(highElf.spellCastingAbility).toBe('Intelligence');
       expect(highElf.cantrips_known).toBe(1);
       expect(highElf.spells).toEqual([]);
 
       // Forest Gnome Fighter: Intelligence container with stamped Minor Illusion.
-      const gnome = getSpellAbilities([], makePlayerStats({
+      const gnome = getSpellAbilities([diskSpell('Minor Illusion')], makePlayerStats({
         class: { name: 'Fighter', spell_casting_ability: null },
-        race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } },
+        race: { name: 'Gnome', subrace: diskSubrace('Gnome', 'Forest Gnome') },
       }));
       expect(gnome.spellCastingAbility).toBe('Intelligence');
       expect(gnome.cantrips_known).toBe(1);
-      expect(gnome.spells).toEqual([{ name: 'Minor Illusion', prepared: 'Always' }]);
+      expect(gnome.spells.map(s => [s.name, s.prepared])).toEqual([['Minor Illusion', 'Always']]);
+    });
+
+    it('#1032: Dark Elf Drow Magic grants go live — level-gated and catalog-bucketed on a class caster', () => {
+      // The data-driven lane reads the disk Drow Magic face: Dancing Lights
+      // (cantrip), Faerie Fire @3, Darkness @5 — min_character_level gates the
+      // ladder rows at the character level; the catalog level picks the counter
+      // bucket (level 0 → cantrips_known, above → spells_known).
+      const catalog = [diskSpell('Dancing Lights'), diskSpell('Faerie Fire'), diskSpell('Darkness')];
+      const darkElf = (level) => casterWith('Charisma', {
+        level,
+        race: { name: 'Elf', subrace: diskSubrace('Elf', 'Dark Elf') },
+      });
+
+      // Level 2: Dancing Lights only (both ladder rows gated).
+      const lv2 = getSpellAbilities(catalog, darkElf(2));
+      expect(lv2.cantrips_known).toBe(4); // 3 class + Dancing Lights
+      expect(lv2.spells_known).toBe(0);
+      expect(names(lv2)).toEqual(['Dancing Lights']);
+
+      // Level 4: + Faerie Fire (leveled → spells_known); Darkness still gated.
+      const lv4 = getSpellAbilities(catalog, darkElf(4));
+      expect(lv4.cantrips_known).toBe(4);
+      expect(lv4.spells_known).toBe(1);
+      expect(lv4.spells.map(s => [s.name, s.prepared])).toEqual([
+        ['Dancing Lights', 'Always'],
+        ['Faerie Fire', 'Always'],
+      ]);
+
+      // Level 5: + Darkness — the full ladder.
+      const lv5 = getSpellAbilities(catalog, darkElf(5));
+      expect(lv5.spells_known).toBe(2);
+      expect(names(lv5)).toEqual(['Dancing Lights', 'Faerie Fire', 'Darkness']);
+    });
+
+    it('#1032: Dark Elf non-caster container — Charisma, the full ladder stamps at level 5', () => {
+      const catalog = [diskSpell('Dancing Lights'), diskSpell('Faerie Fire'), diskSpell('Darkness')];
+      const result = getSpellAbilities(catalog, makePlayerStats({
+        level: 5,
+        class: { name: 'Barbarian', spell_casting_ability: null },
+        race: { name: 'Elf', subrace: diskSubrace('Elf', 'Dark Elf') },
+      }));
+      expect(result.spellCastingAbility).toBe('Charisma');
+      expect(result.cantrips_known).toBe(1);
+      expect(result.spells_known).toBe(2);
+      expect(result.spells.map(s => [s.name, s.prepared])).toEqual([
+        ['Dancing Lights', 'Always'],
+        ['Faerie Fire', 'Always'],
+        ['Darkness', 'Always'],
+      ]);
+      // Container ability resolves through the ability rows: CHA +2, prof +3.
+      expect(result).toMatchObject({ modifier: 2, toHit: 5, saveDc: 13 });
+    });
+
+    it('#1032: Earth Genasi Merge With Stone goes live — Constitution container, Pass Without Trace', () => {
+      const result = getSpellAbilities([diskSpell('Pass Without Trace')], makePlayerStats({
+        level: 3,
+        class: { name: 'Fighter', spell_casting_ability: null },
+        race: { name: 'Genasi', subrace: diskSubrace('Genasi', 'Earth Genasi') },
+      }));
+      expect(result.spellCastingAbility).toBe('Constitution');
+      expect(result.cantrips_known).toBe(0);
+      expect(result.spells_known).toBe(1);
+      expect(result.spells.map(s => [s.name, s.prepared, s.level])).toEqual([['Pass Without Trace', 'Always', 2]]);
+      // CON -1, prof +2 at level 3.
+      expect(result).toMatchObject({ modifier: -1, toHit: 1, saveDc: 9 });
+    });
+
+    it('#1032: a name-only subrace shape grants nothing — the retired hardcode is data-driven now', () => {
+      // The old lane keyed on subrace NAME; the data-driven lane reads the
+      // structured faces (racial_traits). A name-only stub attributes nothing —
+      // the mechanism-shift regression guard.
+      const result = getSpellAbilities([diskSpell('Minor Illusion')], casterWith('Intelligence', {
+        race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } },
+      }));
+      expect(result.cantrips_known).toBe(3);
+      expect(result.spells).toEqual([]);
     });
 
     // #1268 5e twin (mirrors fix#91 spellCalc2024.js bumpCounterIfTracked): the 5e
@@ -273,7 +363,7 @@ describe('spellCalc', () => {
 
       it('Ranger host: High Elf cantrip loud-skips untracked cantrips_known; tracked spells_known untouched silent', () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const result = getSpellAbilities([], diskHost('Ranger', 5, { name: 'Elf', subrace: { name: 'High Elf' } }, 'Wisdom'));
+        const result = getSpellAbilities([], diskHost('Ranger', 5, { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') }, 'Wisdom'));
         expect(Number.isNaN(result.cantrips_known)).toBe(false);
         expect(result.cantrips_known).toBeUndefined();
         expect(errSpy.mock.calls.some(c => String(c[0]).includes("lineage counter 'cantrips_known' absent"))).toBe(true);

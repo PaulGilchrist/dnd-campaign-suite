@@ -46,7 +46,8 @@ describe('triggerMaze', () => {
     });
 
     // Slot coercion census (slot tier of the #1374 spectrum): metaCtx?.slotLevel ||
-    // spell.level || 8. Rows use mutually-distinguishable slot bytes (9/8/8/7) so
+    // spell.level — Class A B5-13 guarded (both-nullish refuses loudly). Rows use
+    // mutually-distinguishable slot bytes (9/8/8/7) so
     // every tier is separately observable. The former spellSaveDc DC tier was REMOVED
     // inert (E2 wave 2026-12-20, D1 follow-on #1): its only consumer — the envelope
     // saveDc write feeding the buildSaveDc reader D1 removed — is gone, and no live
@@ -71,8 +72,8 @@ describe('triggerMaze', () => {
             slot: 8,
         },
         {
-            label: 'null metaCtx + no spell.level defaults slot to 8',
-            spell: { name: 'maze' },
+            label: 'null metaCtx + spell.level 8 (disk canon) flows through',
+            spell: { name: 'maze', level: 8 },
             metaCtx: null,
             stats: { name: 'Wizard' },
             slot: 8,
@@ -104,6 +105,16 @@ describe('triggerMaze', () => {
         expect(gotCampaign).toBe(CAMPAIGN);
         expect(gotMap).toBe(MAP);
         expect(result).toBe(POPUP);
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 8` tail fabricated the disk canon for a level-less row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        const consoleSpy = vi.spyOn(console, 'error');
+        await expect(triggerMaze({ name: 'maze' }, null, { name: 'Wizard' }, CAMPAIGN, MAP))
+            .rejects.toThrow('slot level is required for maze');
+        expect(consoleSpy).toHaveBeenCalledWith('[mazeService] triggerMaze: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     it('stamps exactly the four documented action keys', async () => {

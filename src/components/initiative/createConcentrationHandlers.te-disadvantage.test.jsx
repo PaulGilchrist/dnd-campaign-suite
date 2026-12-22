@@ -90,8 +90,12 @@ describe('MA-0038 createConcentrationHandlers te disadvantage', () => {
         const { handlers } = setup();
         await handlers.handleRollConcentrationSave(TARGET);
 
-        expect(getActiveTargetEffect).toHaveBeenCalledTimes(1);
+        // #1066: the census now makes TWO te queries — the MA-0038 breaker te AND
+        // the ledger #17 family's te-based Holy Aura ward query (this roller carries
+        // no ward, so the second returns null and no advantage source rides).
+        expect(getActiveTargetEffect).toHaveBeenCalledTimes(2);
         expect(getActiveTargetEffect).toHaveBeenCalledWith('test-campaign', TARGET, 'concentration_disadvantage');
+        expect(getActiveTargetEffect).toHaveBeenCalledWith('test-campaign', TARGET, 'holy_aura');
 
         expect(rollConcentrationSave).toHaveBeenCalledTimes(1);
         expect(rollConcentrationSave.mock.calls[0][0].disadvantage).toBe(true);

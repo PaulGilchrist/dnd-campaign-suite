@@ -114,17 +114,23 @@ describe('handleTashasHideousLaughter — fix#358 guard three-state (faerie-sibl
     expect(triggerTashasHideousLaughter).toHaveBeenCalledTimes(1);
   });
 
-  it('forwards (spell, {...metaCtx, spellSaveDc}, playerStats, campaignName, mapName) — fresh merged ctx, everything else by identity', async () => {
+  it('forwards (spell, {...metaCtx, spellSaveDc, characters}, playerStats, campaignName, mapName) — fresh merged ctx, everything else by identity', async () => {
     const metaCtx = { slotLevel: 3 };
+    const roster = [{ name: 'RosterEscort' }];
 
-    await cast(tasha2024, { metaCtx, spellSaveDc: 17 });
+    await cast(tasha2024, { metaCtx, spellSaveDc: 17, characters: roster });
 
     expect(triggerTashasHideousLaughter).toHaveBeenCalledTimes(1);
     const call = triggerTashasHideousLaughter.mock.calls[0];
     expect(call).toHaveLength(5);
     expect(call[0]).toBe(tasha2024);
-    expect(call[1]).toStrictEqual({ slotLevel: 3, spellSaveDc: 17 });
+    // #35 roster transport: characters rides metaCtx into the service
+    // (handleStinkingCloud :388 idiom) — same-reference roster for the
+    // modal's inline ruling-5.7 condition-immunity gate.
+    expect(call[1]).toStrictEqual({ slotLevel: 3, spellSaveDc: 17, characters: roster });
     expect(call[1]).not.toBe(metaCtx); // fresh object — the caller's metaCtx is never mutated or aliased
+    expect(call[1].characters).toBe(roster);
+    expect(metaCtx.characters).toBeUndefined(); // caller purity: the hub never stamps characters onto the caller's metaCtx
     expect(call[2]).toBe(playerStats);
     expect(call[3]).toBe('test-campaign');
     expect(call[4]).toBe('test-map');

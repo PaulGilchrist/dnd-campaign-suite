@@ -170,6 +170,66 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       expect(result.payload.description).toContain('Nothing spent.');
       errSpy.mockRestore();
     });
+
+    // No-fallback law (charter Class A — fixpass#1055, the #1052 follow-on #3
+    // sibling face): the PARTIAL-corrupt shape the retired
+    // `spell.damage?.damage_type || 'Piercing'` face laundered — the 4d8
+    // ladder resolves, the damage_type face is gone. Same refusal family as
+    // MA-1215 above (the ladder guard fires first for a wholly absent damage
+    // object; this guard catches the type-only hole), ZERO state writes.
+    it('Class A #1055: ladder present but damage_type missing refuses with a refusal row and zero state writes (never fabricated Piercing)', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = { name: 'Faithful Hound', spell: { ...HOUND_SPELL, damage: { damage_at_slot_level: { '4': '4d8' } } } };
+
+      const result = await handle(action, playerStats, CAMPAIGN_NAME, null);
+
+      expect(errSpy).toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // Exactly-one-call + full row census, the MA-1215 sibling idiom.
+      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+        type: 'automation',
+        automationType: 'faithful_hound_refused',
+        reason: 'damage_type_missing',
+        characterName: PLAYER_NAME,
+        abilityName: 'Faithful Hound',
+        description: "Faithful Hound refused: the spell row's damage type could not be resolved Nothing spent.",
+        timestamp: expect.any(Number),
+      });
+      expect(result.payload.description).toContain('Nothing spent.');
+      errSpy.mockRestore();
+    });
+
+    // No-fallback law (charter Class A — fixpass#1060, the #1055 cast-face
+    // duration sibling): the retired `spell.duration || '8 hours'` face
+    // laundered a fabricated duration into the {4800,'rest'} expiration clock
+    // and the summons log copy for a corrupt/missing-duration spell row (the
+    // disk row authors '8 hours' — 5e-only census). Same refusal family as
+    // MA-1215 + #1055 above, ZERO state writes.
+    it('Class A #1060: missing duration refuses with a refusal row and zero state writes (never fabricated 8 hours)', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = { name: 'Faithful Hound', spell: { ...HOUND_SPELL, duration: undefined } };
+
+      const result = await handle(action, playerStats, CAMPAIGN_NAME, null);
+
+      expect(errSpy).toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // Exactly-one-call + full row census, the MA-1215/#1055 sibling idiom.
+      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+        type: 'automation',
+        automationType: 'faithful_hound_refused',
+        reason: 'duration_missing',
+        characterName: PLAYER_NAME,
+        abilityName: 'Faithful Hound',
+        description: "Faithful Hound refused: the spell row's duration could not be resolved Nothing spent.",
+        timestamp: expect.any(Number),
+      });
+      expect(result.payload.description).toContain('Nothing spent.');
+      errSpy.mockRestore();
+    });
   });
 
   describe('resolveFaithfulHoundBite — row resolver (Spiritual Weapon twin)', () => {
@@ -206,6 +266,57 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       expect(res.refused).toBe(true);
       expect(res.message).toContain('already bitten this round');
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    // Class A #1057 (the #1055 cast-face sibling — the BITE-lane read faces):
+    // a corrupt stored force record (bite-critical fields missing) refuses
+    // LOUDLY before the latch write + bite log — the retired
+    // `|| '4d8'` / `|| 'Piercing'` / `|| 0` / `|| HOUND_BITE_RANGE_FT` tails
+    // never fabricate the written numbers. houndRefusal is the bite lane's
+    // own pinned refusal idiom (refusal row + popup message), so the corrupt
+    // guard DOES carry its refusal row (the file's pinned idiom).
+    it('Class A #1057: corrupt force record refuses the bite — refusal row, no latch write, no bite log', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [{ name: 'Faithful Hound', effect: 'faithful_hound', biteRound: null }] });
+        damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME, targetName: 'Goblin' }] });
+
+        const res = await resolveFaithfulHoundBite(playerStats, CAMPAIGN_NAME);
+
+        expect(res.refused).toBe(true);
+        expect(res.message).toContain('corrupt');
+        expect(errSpy).toHaveBeenCalledWith(
+          '[faithfulHoundHandler] Refusing bite — stored force record is corrupt (bite fields missing/corrupt; the fabricated-default tails are retired):',
+          expect.objectContaining({ name: 'Faithful Hound', effect: 'faithful_hound' }),
+        );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // houndRefusal — exactly one faithful_hound_refused row, no bite log.
+        expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
+        expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+          automationType: 'faithful_hound_refused',
+          characterName: PLAYER_NAME,
+        }));
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    it('Class A #1057: partial-corrupt record (attackBonus missing — the `|| 0` face) refuses too', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const partialCorrupt = { ...houndBuff };
+        delete partialCorrupt.attackBonus;
+        runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [partialCorrupt] });
+        damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME, targetName: 'Goblin' }] });
+
+        const res = await resolveFaithfulHoundBite(playerStats, CAMPAIGN_NAME);
+
+        expect(res.refused).toBe(true);
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
     });
 
     const targetGateCases = [

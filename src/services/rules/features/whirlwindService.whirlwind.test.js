@@ -273,7 +273,17 @@ describe('whirlwindService — MA-0610 turn-START tick consumer (Djinni whirlwin
         });
     });
 
-    it('die precedence stateful walk: tes[0].recurringDie wins lowercased, absent die defaults to 6d6 with source defaulting to "the whirlwind"', async () => {
+    // Class A #1060 (the constrictGrappleService te.die twin — same family,
+    // same turn-start seam): the producer (MonsterCardModal.ma0610ZoneDescriptors)
+    // stamps te.recurringDie verbatim from the zone dict, and ONLY for a zone
+    // that authors recurring_damage — the sole whirlwind disk row (Djinni
+    // Create Whirlwind) does. A whirlwind te missing the die is therefore a
+    // corrupt store row: validate-first LOUD refusal BEFORE the roll, ZERO
+    // writes, marker survives (a corrupt row is not a release). Never
+    // fabricated 6d6. The source-default log-copy leg stays pinned in Phase C
+    // (the constrict twin keeps the identical `source || 'the grappler'`
+    // shape — log copy, not a fabricated game value).
+    it('die precedence stateful walk: tes[0].recurringDie wins lowercased; a die-less te refuses loudly (never fabricated 6d6); source defaults to "the whirlwind" for log copy', async () => {
         // Phase A: two whirlwind tes on one victim — FIRST in arrival order owns die+source
         // (filter is target+effect only, source-blind — honest producer-half note).
         seed('campaign', 'targetEffects', [
@@ -286,18 +296,32 @@ describe('whirlwindService — MA-0610 turn-START tick consumer (Djinni whirlwin
 
         await applyWhirlwindTurnStart(BANDIT, CAMPAIGN);
 
-        // Phase B: bare transport te — no recurringDie, no source.
+        // Phase B: bare transport te — no recurringDie (Class A #1060 refusal).
+        // No roll armed and cs left un-armed: ANY roll/load attempt THROWS
+        // loudly — the refusal must precede both.
         seed('campaign', 'targetEffects', [{ target: BANDIT, effect: WHIRLWIND_TE, duration: 'until_end_of_zone' }]);
+
+        await applyWhirlwindTurnStart(BANDIT, CAMPAIGN);
+
+        expect(consoleErrors).toEqual([[
+            '[whirlwindService] Refusing whirlwind tick — te row carries no recurringDie (a fabricated damage die is forbidden):',
+            { target: BANDIT, effect: WHIRLWIND_TE, duration: 'until_end_of_zone' },
+        ]]);
+
+        // Phase C: valid die, NO source — the source-default log-copy leg.
+        seed('campaign', 'targetEffects', [te({ source: undefined })]);
         armCs({ creatures: [banditVictim(999)] });
         roll([5, 4, 3, 2, 3, 2]); // fixed 19
 
         await applyWhirlwindTurnStart(BANDIT, CAMPAIGN);
 
-        expect(diceCalls).toEqual(['8d6', '6d6']); // explicit normalized lowercase → disk default
+        expect(diceCalls).toEqual(['8d6', '6d6']); // explicit normalized lowercase → Phase C authored die
         expect(reads).toEqual([
-            'campaign.targetEffects', `${BANDIT}.activeConditions`,
-            'campaign.targetEffects', `${BANDIT}.activeConditions`,
+            'campaign.targetEffects', `${BANDIT}.activeConditions`, // Phase A
+            'campaign.targetEffects', `${BANDIT}.activeConditions`, // Phase B (refusal after both reads)
+            'campaign.targetEffects', `${BANDIT}.activeConditions`, // Phase C
         ]);
+        expect(cacheWrites.length).toBe(2); // Phase B refused: no write
         expect(cacheWrites[0][0].creatures[0].currentHp).toBe(972); // 999 - 27
         expect(cacheWrites[1][0].creatures[0].currentHp).toBe(980); // 999 - 19
         expect(logs.map(e => e.type)).toEqual(['hp_change', 'automation', 'hp_change', 'automation']);

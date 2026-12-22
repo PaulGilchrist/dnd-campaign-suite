@@ -2,7 +2,11 @@ import { executeHandler } from '../../automation/index.js';
 
 export async function triggerStinkingCloud(spell, metaCtx, playerStats, campaignName, mapName) {
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 3;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[stinkingCloudService] triggerStinkingCloud: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for stinking cloud');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: spell.name,

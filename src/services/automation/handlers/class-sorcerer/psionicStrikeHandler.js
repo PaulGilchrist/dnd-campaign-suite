@@ -11,6 +11,7 @@ import storage from '../../../../services/ui/storage.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const STRIKE_RANGE_FT = 30;
 
@@ -150,7 +151,7 @@ async function gateThrustChainUses(playerStats, campaignName) {
     return thrustUses;
 }
 
-async function resolveThrustChain(action, playerStats, campaignName, targetName) {
+async function resolveThrustChain(action, playerStats, campaignName, targetName, characters) {
     const thrustAutomation = (playerStats.automation?.reactions || []).find(r => r.type === 'telekinetic_thrust');
     if (!thrustAutomation) return null;
 
@@ -202,6 +203,35 @@ async function resolveThrustChain(action, playerStats, campaignName, targetName)
 
     const saveType = thrustAutomation.saveType || 'STR';
     const saveDc = buildSaveDc(thrustAutomation, playerStats);
+
+    // Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34) — the 2024 GENERAL
+    // condition-immunity rule (2024 PHB p.28): a 2024 creature immune to a
+    // condition AUTOMATICALLY SUCCEEDS on effects imposing it, regardless of the
+    // source lane. The lv7 Telekinetic Adept Thrust chain imposes the Prone
+    // condition, so a 2024 target immune to Prone automatically succeeds —
+    // all-or-nothing per #34(iv) (the whole chain effect is suppressed: no save
+    // prompt, zero condition writes). CHAIN TWIN of the #1040-gated manual row
+    // (telekineticThrustHandler.applyTelekineticThrust carries the same gate):
+    // same oracle, same auto-success face — the chain's face is its message
+    // string (the strike popup carries it), not a popup of its own. The roster
+    // rides the THREADED `characters` (the press path threads it: CharReactions
+    // → executeHandler → handle → commitPsionicStrike), NOT the writer-less
+    // runtime 'characters' bucket; the oracle reads the target by name only.
+    if (await isConditionImmune2024({ name: targetName }, characters, 'prone')) {
+        await addEntry(campaignName, {
+            type: 'save_result',
+            name: 'Telekinetic Adept',
+            characterName: playerStats.name,
+            targetName,
+            saveDc,
+            saveType,
+            success: true,
+            description: `${targetName} automatically succeeds on the save against Telekinetic Adept (immune to the Prone condition).`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[psionicStrikeHandler:log-error]", e); });
+        return `${targetName} automatically succeeds on the save against Telekinetic Adept (immune to the Prone condition).`;
+    }
+
     const { promise } = createSaveListener(campaignName, {
         targetName,
         saveType,
@@ -365,7 +395,10 @@ function rollPsionicDamage(playerStats) {
 // strike commit tail (roll → damage → spend → latch → Thrust chain → log
 // rows → popup) moved out verbatim. The die guard heads the tail — a corrupt
 // face refuses FROM HERE, before any roll, spend, latch, chain, or log row.
-async function commitPsionicStrike({ action, playerName, campaignName, targetName, playerStats, usesKey, currentUses, defaultMax, currentRound }) {
+// `roster` = the THREADED characters roster (executeHandler 5th arg) — the
+// #34(i) immunity oracle's source, deliberately distinct from the writer-less
+// runtime 'characters' bucket read inside for damage resistance.
+async function commitPsionicStrike({ action, playerName, campaignName, targetName, playerStats, usesKey, currentUses, defaultMax, currentRound, roster }) {
     const auto = action.automation;
 
     // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave):
@@ -402,7 +435,7 @@ async function commitPsionicStrike({ action, playerName, campaignName, targetNam
         await setRuntimeValue(playerName, 'psionicStrikeUsedThisTurn', { round: currentRound, activeCreature: playerName }, campaignName);
     }
 
-    const thrustResult = await resolveThrustChain(action, playerStats, campaignName, targetName);
+    const thrustResult = await resolveThrustChain(action, playerStats, campaignName, targetName, roster);
 
     await addEntry(campaignName, {
         type: 'ability_use',
@@ -442,7 +475,7 @@ async function commitPsionicStrike({ action, playerName, campaignName, targetNam
     };
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const usesKey = auto.resource || 'psionicEnergy';
@@ -483,5 +516,5 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const gateRefusal = await checkTriggerGate(action, playerName, campaignName, targetName);
     if (gateRefusal) return gateRefusal;
 
-    return commitPsionicStrike({ action, playerName, campaignName, targetName, playerStats, usesKey, currentUses, defaultMax, currentRound });
+    return commitPsionicStrike({ action, playerName, campaignName, targetName, playerStats, usesKey, currentUses, defaultMax, currentRound, roster: characters });
 }

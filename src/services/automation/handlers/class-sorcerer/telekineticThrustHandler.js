@@ -6,6 +6,7 @@ import { buildResultMessage } from '../../common/buildResultMessage.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import storage from '../../../../services/ui/storage.js';
 import { addCondition } from '../../../combat/conditions/conditionSaveService.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // CLA-355 uses gate for the manual Thrust row (fixpass#842 NaN-GATE TIER-2
 // FENCE S lane 6 — extracted as a file-local helper: the complexity ceiling
@@ -70,7 +71,7 @@ async function gateThrustRowUses({ action, playerStats, campaignName }) {
     return { thrustUses };
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation;
     const options = auto.options || [];
 
@@ -144,6 +145,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     targetName,
     saveDc,
     saveType: auto.saveType || 'STR',
+    characters,
 });
     }
 
@@ -159,7 +161,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-export async function applyTelekineticThrust({ action, playerStats, campaignName, targetName, saveDc, saveType }) {
+export async function applyTelekineticThrust({ action, playerStats, campaignName, targetName, saveDc, saveType, characters }) {
     const auto = action.automation;
     const options = auto.options || [];
     const chosenOption = options[0];
@@ -175,6 +177,39 @@ export async function applyTelekineticThrust({ action, playerStats, campaignName
                 name: action.name,
                 automationType: auto.type,
                 description: `${chosenOption.name} — <i>No target selected — effect noted for manual application.</i>`,
+                automation: auto,
+            },
+        };
+    }
+
+    // Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34) — the 2024 GENERAL
+    // condition-immunity rule (2024 PHB p.28): a 2024 creature immune to a
+    // condition AUTOMATICALLY SUCCEEDS on effects imposing it, regardless of the
+    // source lane. Telekinetic Thrust's option imposes the Prone condition
+    // (effect 'prone_and_push'), so a 2024 target immune to Prone automatically
+    // succeeds — all-or-nothing per #34(iv) (the whole Thrust effect is
+    // suppressed: no save prompt, zero condition writes). The roster rides the
+    // threaded `characters` (the press path threads it: CharReactions →
+    // executeHandler → handle); the oracle reads the target by name only.
+    if (await isConditionImmune2024({ name: targetName }, characters, 'prone')) {
+        addEntry(campaignName, {
+            type: 'save_result',
+            name: action.name,
+            characterName: playerStats.name,
+            targetName,
+            saveDc,
+            saveType,
+            success: true,
+            description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the Prone condition).`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[telekineticThrust] Error:", e); });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${chosenOption.name} — ${targetName} is immune to the Prone condition and automatically succeeds on the saving throw.`,
                 automation: auto,
             },
         };

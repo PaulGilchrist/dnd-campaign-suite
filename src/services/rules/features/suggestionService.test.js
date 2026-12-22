@@ -34,9 +34,9 @@
 // hence combat-scoped — service stamps NO duration/round/expiry keys (scan in T2); expiry,
 // concentration tracking, selection, saves and the campaign log are owned downstream by
 // automation/handlers/spells/suggestionHandler.js (registered automation/index.js:576).
-// SLOT CHAIN (:8 `metaCtx?.slotLevel || spell.level || 2`): :0-swallow BOTH sides (#1345) —
-// slotLevel 0 AND spell.level 0 are coerced; with both gone the literal `|| 2` emits the disk
-// lv2 default (NOT the twin's undefined-emission quirk — different byte-form, pinned T4).
+// SLOT CHAIN (:8 guard — Class A B5-13): metaCtx slotLevel 0 is still swallowed into
+// spell.level; spell.level 0 flows as the real level 0; both sources nullish is a LOUD
+// refusal — the retired `|| 2` disk-level fabrication is gone (pinned T4/T4b).
 // UNGUARDED-DEREF-OUTSIDE-TRY (#1360 class) PRESENT: spell.name :4 and playerStats deref :7
 // sit outside the try (:21-27 wraps ONLY executeHandler) — native TypeError, console untouched (T7).
 //
@@ -212,16 +212,14 @@ describe('triggerSuggestion', () => {
         expect(consoleSpy).toHaveBeenCalledTimes(0); // zero-guard copy: no tier fires a log
     });
 
-    // T4 slot compose (:8 `metaCtx?.slotLevel || spell.level || 2`) — :0-swallow BOTH sides
-    // (#1345): metaCtx slotLevel 0 AND spell.level 0 are coerced DOWN; when both fall the
-    // literal `|| 2` emits the disk lv2 default (NOT the twin's undefined-emission — distinct
-    // byte-form). metaCtx undefined/null tolerated via `?.`.
-    it('composes spellSlotLevel metaCtx > spell.level > literal 2; :0-swallow on both sides', async () => {
+    // T4 slot compose (:8 guard — Class A B5-13): metaCtx slotLevel 0 swallowed into a
+    // REAL spell.level (#1345 coercion kept); spell.level 0 flows as the real level 0;
+    // metaCtx undefined/null tolerated via `?.`. The fabricated `|| 2` tail is retired.
+    it('composes spellSlotLevel metaCtx > spell.level; 0 flows as the real level; no fabricated default', async () => {
         const rows = [
             [{ slotLevel: 5 }, SPELL, 5], // metaCtx priority
             [{ slotLevel: 0 }, SPELL, 2], // :0 swallowed into spell.level
-            [{ slotLevel: 0 }, { name: 'Suggestion' }, 2], // :0 with spell.level absent → default 2, never undefined
-            [{}, { name: 'Suggestion', level: 0 }, 2], // spell.level 0 swallowed into the default
+            [{}, { name: 'Suggestion', level: 0 }, 0], // spell.level 0 flows as the real level
             [{}, SPELL, 2], // spell.level fallback
             [{}, { name: 'Suggestion', level: 7 }, 7],
             [undefined, SPELL, 2], // metaCtx undefined
@@ -234,6 +232,17 @@ describe('triggerSuggestion', () => {
             expect(executeHandler.mock.calls[0][0].spellSlotLevel).toBe(expected);
         }
         expect(consoleSpy).toHaveBeenCalledTimes(0);
+    });
+
+    // T4b slot guard (Class A B5-13): both sources nullish -> LOUD refusal, zero dispatch.
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        await expect(triggerSuggestion({ name: 'Suggestion' }, {}, card, campaignName, mapName))
+            .rejects.toThrow('slot level is required for suggestion');
+        await expect(triggerSuggestion({ name: 'Suggestion' }, { slotLevel: null }, card, campaignName, mapName))
+            .rejects.toThrow('slot level is required for suggestion');
+        expect(consoleSpy).toHaveBeenCalledTimes(2);
+        expect(consoleSpy).toHaveBeenCalledWith('[suggestionService] triggerSuggestion: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     // T5 forwarder purity: executeHandler result returned BY REFERENCE (object and null);

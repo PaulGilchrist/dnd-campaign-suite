@@ -10,6 +10,7 @@ import utils from '../../../ui/utils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { createSaveListener, buildSaveDc } from '../../../automation/common/savePrompt.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const AVENGING_ANGEL_KEY = 'avengingAngelActive';
 const AVENGING_ANGEL_AURA_KEY = 'avengingAngelAuraTargets';
@@ -60,7 +61,7 @@ function angelWindow(playerStats) {
     return is2024 ? AVENGING_ANGEL_WINDOWS['2024'] : AVENGING_ANGEL_WINDOWS['5e'];
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const featWindow = angelWindow(playerStats);
@@ -117,7 +118,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
         await setRuntimeValue(playerName, AVENGING_ANGEL_AURA_KEY, [], campaignName);
 
-        await resolveFrightfulAura(action, playerStats, campaignName);
+        await resolveFrightfulAura(action, playerStats, campaignName, characters);
 
         await addEntry(campaignName, {
             type: 'ability_use',
@@ -162,7 +163,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     await setRuntimeValue(playerName, AVENGING_ANGEL_AURA_KEY, [], campaignName);
 
     // Resolve Frightful Aura: apply frightened to enemies in Aura of Protection range
-    await resolveFrightfulAura(action, playerStats, campaignName);
+    await resolveFrightfulAura(action, playerStats, campaignName, characters);
 
     await addEntry(campaignName, {
         type: 'ability_use',
@@ -184,7 +185,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-async function resolveFrightfulAura(action, playerStats, campaignName) {
+async function resolveFrightfulAura(action, playerStats, campaignName, characters) {
     const saveDc = buildSaveDc({ saveDc: 'ability', saveAbility: 'Charisma' }, playerStats);
     const playerName = playerStats.name;
     const featWindow = angelWindow(playerStats);
@@ -223,6 +224,33 @@ async function resolveFrightfulAura(action, playerStats, campaignName) {
 
         const inRange = await isWithinRange(playerName, creature.name, AURA_RANGE_FT);
         if (!inRange) continue;
+
+        // Ruling #34(i) (owner DECIDED, SESSION 34 wave 2 — ledger #34(i)
+        // deferred lane): the 2024 GENERAL condition-immunity rule (2024 PHB
+        // p.28) — a creature immune to a condition AUTOMATICALLY SUCCEEDS on
+        // effects imposing it, REGARDLESS of the source lane. Frightful Aura
+        // imposes the Frightened condition, so a 2024 target immune to
+        // Frightened automatically succeeds — all-or-nothing per #34(iv): no
+        // save at all (no GM-side roll on the NPC face, no save prompt on the
+        // player face), zero condition writes, no aura tracking, no expiration.
+        // The roster rides the THREADED `characters` (the dispatcher threads it:
+        // executeHandler → handle — automation/index.js:730), NEVER the
+        // writer-less runtime 'characters' bucket (#1040's key finding); the
+        // oracle reads the target by name only. Same gate idiom as
+        // #1040/#1048/#1049/#1053/#1056. PER-TARGET: a mixed-immunity aura
+        // skips only the immune targets.
+        if (await isConditionImmune2024({ name: creature.name }, characters, 'frightened')) {
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: playerName,
+                targetName: creature.name,
+                saveDc,
+                saveType: 'WIS',
+                success: true,
+                description: `${creature.name} automatically succeeds on the WIS save against Frightful Aura (immune to the Frightened condition).`,
+            }).catch((e) => { console.error("[avengingAngel] Error:", e); });
+            continue;
+        }
 
         const isNpc = !creature.type || creature.type === 'npc';
 

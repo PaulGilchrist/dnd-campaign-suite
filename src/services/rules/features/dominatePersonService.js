@@ -62,7 +62,11 @@ function logNonHumanoidRejection(targetName, playerStats, campaignName) {
 }
 
 function resolveSlotLevel(metaCtx, spell) {
-    return metaCtx?.slotLevel || spell.level || 5;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[dominatePersonService] resolveSlotLevel: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for dominate person');
+    }
+    return metaCtx?.slotLevel || spell.level;
 }
 
 function resolveSpellSaveDc(metaCtx, playerStats) {

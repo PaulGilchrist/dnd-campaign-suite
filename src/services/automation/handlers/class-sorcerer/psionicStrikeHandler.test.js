@@ -7,7 +7,9 @@
 // FENCE-S ADDENDUM corrupt-latch pins (both latches), the comprehensive
 // happy path (damage math/spend/latch stamp/popup shape/copy/both log rows), INT
 // modifier edges, addEntry-failure resilience, the Thrust chain's round latch +
-// prone leg, and target resolution. Owned elsewhere, cited not re-probed:
+// prone leg, the Thrust chain's condition-immunity gate (ruling #34(i) — the
+// chain twin of the #1040-gated manual row in telekineticThrustHandler), and
+// target resolution. Owned elsewhere, cited not re-probed:
 //   - Die-size TIERS: automationExpressions.test.js (getPsionicEnergyDieSize)
 //   - telekineticThrustUses rest gate + chain createSaveListener args / "saved
 //     vs" copy / null-latch fresh fire: psionicStrikeHandler.thrustRestGate.test.js
@@ -82,6 +84,19 @@ vi.mock('../../../combat/automation/automationService.js', async (importOriginal
     return { ...actual, evaluateAutoExpression: vi.fn() };
 });
 
+// Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34) — the 2024 GENERAL
+// condition-immunity oracle (isConditionImmune2024) mocked wholesale: this lane
+// owns the handler's CONSULTATION of the immunity gate, not the oracle's faces
+// (charmImmunity.test.js owns those). importActual-spread keeps every other
+// export real (the #990 / DURABLE-INFRA discipline); the false default keeps
+// every pre-existing pin byte-identical (those pins thread no roster, so the
+// real oracle would also resolve false — the mock makes the consultation
+// explicit and deterministic).
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { loadCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
@@ -90,6 +105,7 @@ import { addCondition } from '../../../../services/combat/conditions/conditionSa
 import { findLastAttack } from '../../common/damageRollback.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const { getRuntimeValue, setRuntimeValue } = runtimeState;
 const { addEntry } = logService;
@@ -728,6 +744,69 @@ describe('psionicStrikeHandler', () => {
             getCombatContext.mockResolvedValue({ creatures: [{ name: 'Target Goblin', conditions: [{ key: 'prone' }] }] });
             await handle(makeAction(), playerWithThrust, 'test-campaign');
             expect(addCondition).not.toHaveBeenCalled();
+        });
+    });
+
+    // Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34) — the 2024 GENERAL
+    // condition-immunity rule (2024 PHB p.28) extended to the lv7 Telekinetic
+    // Adept CHAIN (resolveThrustChain — the after-attack-hit Thrust twin of the
+    // #1040-gated manual row in telekineticThrustHandler): a 2024 creature
+    // immune to Prone automatically succeeds on the chain (all-or-nothing per
+    // #34(iv) — the whole chain effect is suppressed). The gate reuses the
+    // #1037 shape (isConditionImmune2024 oracle + the auto-success face:
+    // immune save_result row, zero condition writes, no prompt). The roster
+    // rides the threaded `characters` (executeHandler 5th arg).
+    describe('condition-immunity gate — ruling #34(i) (2024 PHB p.28)', () => {
+        beforeEach(() => {
+            isConditionImmune2024.mockResolvedValue(false);
+        });
+
+        it('a 2024 Prone-immune target AUTOMATICALLY SUCCEEDS — no save prompt, immune save_result success row, ZERO condition writes', async () => {
+            isConditionImmune2024.mockResolvedValue(true);
+            mockSuccessfulRuntimeValues();
+            const roster = [{ name: 'Target Goblin', rules: '2024', immunities: ['prone'] }];
+
+            const result = await handle(makeAction(), playerWithThrust, 'test-campaign', null, roster);
+
+            // The oracle is consulted for the Prone condition with the threaded roster.
+            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Target Goblin' }, roster, 'prone');
+            // No save prompt armed — the whole chain effect is suppressed (all-or-nothing, #34(iv)).
+            expect(createSaveListener).not.toHaveBeenCalled();
+            // Zero condition writes.
+            expect(addCondition).not.toHaveBeenCalled();
+            // The immune save_result success row names the matched condition.
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'save_result',
+                targetName: 'Target Goblin',
+                success: true,
+                description: 'Target Goblin automatically succeeds on the save against Telekinetic Adept (immune to the Prone condition).',
+            }));
+            // The honest chain message rides the strike popup (the chain has no
+            // popup face of its own); the strike itself still resolves — the
+            // chain gate is downstream of the strike commit (#34(iv) continuation).
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('Dealt <strong>8</strong> Force damage to Target Goblin');
+            expect(result.payload.description).toContain('immune to the Prone condition');
+        });
+
+        it('FALSIFIER: a NON-immune target takes the normal chain save (oracle false → prompt armed, condition applied on fail)', async () => {
+            mockSuccessfulRuntimeValues();
+            getCombatContext.mockResolvedValue({ creatures: [{ name: 'Target Goblin', conditions: [] }] });
+            createSaveListener.mockReturnValue({
+                promptId: 'test-id',
+                promise: Promise.resolve({ success: false, total: 10, roll: 6, saveBonus: 4 }),
+            });
+
+            await handle(makeAction(), playerWithThrust, 'test-campaign', null, []);
+
+            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Target Goblin' }, [], 'prone');
+            expect(createSaveListener).toHaveBeenCalledWith('test-campaign', {
+                targetName: 'Target Goblin',
+                saveType: 'STR',
+                saveDc: 14,
+            });
+            // The failed save applies the prone condition (the normal path — the gate did NOT fire).
+            expect(addCondition).toHaveBeenCalled();
         });
     });
 

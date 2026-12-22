@@ -62,7 +62,11 @@ export async function triggerAnimalFriendship(spell, metaCtx, playerStats, campa
     }
 
     const spellSaveDc = resolveSpellSaveDc(metaCtx, playerStats);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 1;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[animalFriendshipService] triggerAnimalFriendship: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for animal friendship');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: 'Animal Friendship',

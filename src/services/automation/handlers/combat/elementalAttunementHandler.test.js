@@ -100,13 +100,16 @@ describe('elementalAttunementHandler - already active', () => {
 // ── focus points gate ──
 
 describe('elementalAttunementHandler - focus points gate', () => {
-    it('opens elementalAttunement modal with full payload when stored focus points are positive', async () => {
+    it('opens elementalAttunement modal with the exact book-true payload when stored focus points are positive', async () => {
         mockRuntime({ focusPoints: 2 });
 
         const action = makeAction();
         const playerStats = makePlayerStats();
         const result = await handle(action, playerStats, campaignName, mapName);
 
+        // fixpass#1058 (ledger #26 — BOOK-TRUE completion): the payload is exactly
+        // what the self-imbue activation face consumes — no mapName, no activeOverlay
+        // (the fabricated manifestation's area-enumeration inputs are gone).
         expect(result).toEqual({
             type: 'modal',
             modalName: 'elementalAttunement',
@@ -114,8 +117,6 @@ describe('elementalAttunementHandler - focus points gate', () => {
                 action,
                 playerStats,
                 campaignName,
-                mapName,
-                activeOverlay: null,
             },
         });
         // exact-key pins for both canonical runtime reads
@@ -249,49 +250,31 @@ describe('elementalAttunementHandler - focus points fallback chain', () => {
     });
 });
 
-// ── overlay resolution (delegation lane: spellOverlayService owns prefix
-//    parsing, URL, and failure handling — this pins only the gate + payload
-//    injection through overlayTargetId/fetchSpellOverlays) ──
+// ── no overlay lane (fixpass#1058, ledger #26 — BOOK-TRUE completion) ──
+// The fabricated manifestation enumerated a spell-overlay area and injected
+// activeOverlay into the modal payload. The book-true Elemental Attunement is a
+// SELF-IMBUE (no targets, no area, no saves), so the handler fetches NOTHING —
+// these pins hold that dead lane dead.
 
-describe('elementalAttunementHandler - overlay resolution', () => {
-    it('resolves an overlay- target to the matching overlay object in the modal payload', async () => {
-        mockRuntime({ focusPoints: 2 });
-        const fireOverlay = { id: 'abc123', name: 'Fire Overlay' };
-        const fetchMock = stubFetchOverlays([
-            { id: 'def456', name: 'Water Overlay' },
-            fireOverlay,
-        ]);
-
-        const action = makeAction({ targetName: 'overlay-abc123' });
-        const result = await handle(action, makePlayerStats(), campaignName, mapName);
-
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-        expect(result.type).toBe('modal');
-        expect(result.payload.activeOverlay).toBe(fireOverlay);
-    });
-
-    it('returns null activeOverlay when no overlay matches the id', async () => {
-        mockRuntime({ focusPoints: 2 });
-        stubFetchOverlays([{ id: 'abc123', name: 'Fire Overlay' }]);
-
-        const action = makeAction({ targetName: 'overlay-nonexistent' });
-        const result = await handle(action, makePlayerStats(), campaignName, mapName);
-
-        expect(result.type).toBe('modal');
-        expect(result.payload.activeOverlay).toBeNull();
-    });
-
+describe('elementalAttunementHandler - overlay lane stays dead', () => {
     it.each([
+        ['an overlay- target name', 'overlay-abc123'],
         ['a plain target name', 'Goblin'],
         ['no targetName', undefined],
-    ])('does not fetch overlays when targetName is %s', async (_label, targetName) => {
+    ])('never fetches spell overlays for %s', async (_label, targetName) => {
         mockRuntime({ focusPoints: 2 });
-        const fetchMock = stubFetchOverlays([]);
+        const fetchMock = stubFetchOverlays([
+            { id: 'abc123', name: 'Fire Overlay' },
+        ]);
 
-        const result = await handle(makeAction({ targetName }), makePlayerStats(), campaignName, mapName);
+        const action = makeAction({ targetName });
+        const playerStats = makePlayerStats();
+        const result = await handle(action, playerStats, campaignName, mapName);
 
         expect(fetchMock).not.toHaveBeenCalled();
         expect(result.type).toBe('modal');
-        expect(result.payload.activeOverlay).toBeNull();
+        expect(result.payload).toEqual({ action, playerStats, campaignName });
+        expect(result.payload).not.toHaveProperty('activeOverlay');
+        expect(result.payload).not.toHaveProperty('mapName');
     });
 });

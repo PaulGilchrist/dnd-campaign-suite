@@ -3,6 +3,13 @@ import { screen, fireEvent } from '@testing-library/react';
 export const defaultPlayerStats = { name: 'TestCharacter' };
 export const defaultCampaignName = 'test-campaign';
 export const defaultTargetName = 'Goblin A';
+// fixpass#1064: the characters roster (computedCharacters) threads through to
+// applyVersatileTrickster's 5th arg (the #34(i) condition-immunity gate reads
+// the target by name off this roster). Default empty; tests pass a real roster
+// when pinning the forwarding or the immunity faces.
+export function makeCharacters(rows = []) {
+  return rows;
+}
 export const defaultResult = {
   type: 'popup',
   payload: {
@@ -18,6 +25,7 @@ export function makeProps(overrides) {
     playerStats: { ...defaultPlayerStats },
     campaignName: defaultCampaignName,
     targetName: defaultTargetName,
+    characters: makeCharacters(),
     onClose: vi.fn(),
     ...(overrides || {}),
   };

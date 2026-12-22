@@ -36,9 +36,10 @@
  * Family-class scan, honest: | prof||0 (triggerFriends success uses
  * `8 + (proficiency || 2)` twice — saveDc fallback (resolveFriendsSaveContext)
  * AND concentrationDc (setFriendsConcentrationBadge); the prof:0 row pins both
- * leaks at once). :0-chains — `metaCtx?.slotLevel ||
- * spell.level || 0` leaks a falsy slotLevel 0 to spell.level (harmless for the lv0
- * cantrip both are 0; pinned honestly). Unguarded deref outside try — only
+ * leaks at once). The slot chain is Class A B5-13 guarded: `metaCtx?.slotLevel ||
+ * spell.level` — metaCtx-side 0-swallow into a real spell.level remains, but both
+ * sources nullish is a LOUD refusal (the retired `|| 0` tail is pinned as refusal);
+ * spell.level 0 flows as the real level. Unguarded deref outside try — only
  * executeHandler is wrapped (runFriendsHandler); playerStats.name deref and the
  * three getCombatContext fetches (resolve L64 + isTargetHumanoid L15 + check 3
  * L159, identical-arg dupes = gate chokepoint) run unguarded. addEntry rejections

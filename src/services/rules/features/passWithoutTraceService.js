@@ -7,7 +7,11 @@ export async function applyPassWithoutTraceEffect(spell, playerStats, campaignNa
         return null;
     }
 
-    const slotLevel = spell.level || 1;
+    if (spell.level == null) {
+        console.error('[passWithoutTrace] applyPassWithoutTraceEffect: spell level is missing');
+        throw new Error('spell level is required for pass without trace');
+    }
+    const slotLevel = spell.level;
     const casterName = playerStats.name;
 
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];

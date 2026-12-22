@@ -5,7 +5,11 @@ export async function triggerSuggestion(spell, metaCtx, playerStats, campaignNam
     if (!isSuggestion) return null;
 
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 2;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[suggestionService] triggerSuggestion: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for suggestion');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: spell.name,

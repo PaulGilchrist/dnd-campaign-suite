@@ -42,7 +42,7 @@ async function handlePowerWordKill({ spell, metaCtx, getTargetInfo, playerStats,
     return { handled: false };
 }
 
-function handleMassSuggestion(spell, spellSaveDc, playerStats, campaignName) {
+function handleMassSuggestion(spell, spellSaveDc, playerStats, campaignName, characters) {
     if (spell.name && spell.name.toLowerCase() === 'mass suggestion' && spellSaveDc) {
         return {
             handled: true,
@@ -62,6 +62,12 @@ function handleMassSuggestion(spell, spellSaveDc, playerStats, campaignName) {
                         deferSlotPayment: !!spell._deferChooserSlotPayment,
                         slotLevel: spell.slotLevel || spell.level || 6,
                         castingTime: spell.casting_time || 'Action',
+                        // #34(ii) roster transport (the #1002 shape, the handleSleep
+                        // payload idiom): the App roster rides the payload into
+                        // MassSuggestionModal so its inline charm-immunity gate can
+                        // consult the PLAYER face. Null when the cast flow supplies no
+                        // roster (the oracle's monster face is then the enforced face).
+                        characters: characters || null,
                     },
                 },
             },
@@ -96,7 +102,7 @@ function handleCalmEmotions(fullSpell, spellSaveDc, playerStats, campaignName, m
     return { handled: false };
 }
 
-function handleHypnoticPatternEarly({ fullSpell, spellSaveDc, playerStats, campaignName, metaCtx, innateSorceryActive }) {
+function handleHypnoticPatternEarly({ fullSpell, spellSaveDc, playerStats, campaignName, metaCtx, innateSorceryActive, characters }) {
     if (fullSpell.name && fullSpell.name.toLowerCase() === 'hypnotic pattern' && fullSpell.dc) {
         const hypnoticInnateBonus = innateSorceryActive ? 1 : 0;
         const hypnoticModalPayload = {
@@ -105,6 +111,14 @@ function handleHypnoticPatternEarly({ fullSpell, spellSaveDc, playerStats, campa
             campaignName,
             saveType: 'WIS',
             saveDc: spellSaveDc + hypnoticInnateBonus,
+            // #35 roster transport (the #1002 shape, the handleSleep payload
+            // idiom): the App roster rides the payload into HypnoticPatternModal
+            // so its inline condition-immunity gate (ruling 5.7 — the SAME oracle
+            // the registered handler enforces) can consult the PLAYER face. Null
+            // when the cast flow supplies no roster (the oracle's roster-miss
+            // law then leaves the target not immune — the save proceeds, exactly
+            // as the handler lane degrades).
+            characters: characters || null,
             activeOverlay: null,
             metamagicCareful: metaCtx?.metamagicCareful || false,
             metamagicHeighten: metaCtx?.metamagicHeighten,

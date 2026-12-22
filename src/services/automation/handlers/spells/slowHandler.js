@@ -12,6 +12,21 @@ import { SLOW_TE_EFFECTS } from '../../../combat/conditions/slowEffects.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
+// #34(iii) disposition (fixpass #1046, SESSION 34 wave 2 — ORCHESTRATOR
+// ADJUDICATION LEDGER): NO condition-immunity gate on this lane, BY DESIGN.
+// The spell-lane condition-immunity gate (ruling 5.7 / isConditionImmune2024
+// and the playerIsImmuneToCondition registry) is PHB-CONDITIONS-ONLY scope —
+// BOOK: `slow` is NOT a PHB condition. The PHB condition lists (2014 PHB
+// Appendix A: blinded/charmed/deafened/frightened/grappled/incapacitated/
+// invisible/paralyzed/petrified/poisoned/prone/restrained/stunned/unconscious;
+// the 2024 PHB condition set likewise) carry no "Slow" — it is a SPELL-SPECIFIC
+// condition authored by the Slow spell itself (a bundle the app models as the
+// `slow` condition + SLOW_TE_EFFECTS rows). No creature carries a book-declared
+// Slow immunity, so there is nothing for an immunity oracle to match and the
+// gate does not apply. Do NOT add isConditionImmune2024/playerIsImmuneToCondition
+// here — a `slow` condition key would match no declared immunity (silent no-op)
+// and misrepresent the spell as a PHB-condition effect.
+
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Slow
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
 // 'Concentration, up to 1 minute' ⇒ {rounds:10, until:'combat'} (canonical

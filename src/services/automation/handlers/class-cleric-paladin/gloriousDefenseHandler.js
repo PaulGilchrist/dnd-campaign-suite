@@ -132,6 +132,17 @@ async function blockAndCounterattack({ auto, playerStats, playerName, campaignNa
         // ledger #21 Design I — the BLOCK committed (damage rolled back + uses
         // spent above); only the counterattack leg is missing, so this is still a
         // committed use → the resolution marker charges the reaction.
+        // Class-D log honesty (#925 canon, #1017): the committed block gets the
+        // SAME ability_use row class as the counterattack face — claiming exactly
+        // what happened (block + negation + spend) and NOT the counterattack.
+        await addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: playerName,
+            abilityName: featureName,
+            description: `${playerName} used ${featureName} to protect ${targetName} from ${attackerName} — the attack misses due to the CHA modifier (${chaMod}). ${damageRolledBack > 0 ? `${damageRolledBack} damage was negated.` : ''} No melee attack available for the counterattack.`,
+            targetName: attackerName,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error(`[${featureName}] Error:`, e); });
         return infoPopup(featureName, `${description}<br/><br/>No melee attack available for the counterattack.`, auto, { resolved: true });
     }
 

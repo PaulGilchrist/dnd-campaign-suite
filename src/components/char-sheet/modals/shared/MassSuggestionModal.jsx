@@ -65,6 +65,7 @@ function MassSuggestionModal({
     campaignName,
     saveType,
     saveDc,
+    characters,
     deferSlotPayment,
     slotLevel,
     castingTime,
@@ -139,13 +140,14 @@ function MassSuggestionModal({
             // modal resolves saves INLINE on the dominant player-cast path, so the
             // SAME oracle is consulted here — same check (isCharmedImmune, never a
             // reimplementation), same auto-success face (null-roll success ledger +
-            // immune save_result row, zero condition writes, no prompt). The
-            // player-side roster is not threaded on this lane's payload (owner
-            // short-list #35 — orchestrator threading is that item's scope): the
-            // oracle's monster face (monsters.json) is the enforced face, and
-            // player-type targets degrade to a normal save exactly as the handler
-            // path does when no roster is supplied (massSuggestionService.js:41).
-            if (await isCharmedImmune(target, null)) {
+            // immune save_result row, zero condition writes, no prompt). #34(ii)
+            // roster transport (the #1002 shape): the App roster now rides the
+            // payload (modalSpells.handleMassSuggestion `characters` ← the cast
+            // hub), so the oracle's PLAYER face (the character row's own rules +
+            // immunities) is consultable alongside the monster face
+            // (monsters.json); an unsupplied roster (null) leaves the monster
+            // face as the enforced face, exactly as the handler path degrades.
+            if (await isCharmedImmune(target, characters)) {
                 await addTargetResult(campaignName, {
                     targetName,
                     saveResult: 'success',
@@ -279,7 +281,7 @@ function MassSuggestionModal({
         persistAndNotify(getCombatSummary(campaignName), campaignName);
 
         return { prompts };
-    }, [campaignName, playerStats.name, action.name, saveDc, saveType, applyCharmedToTarget]);
+    }, [campaignName, playerStats.name, action.name, saveDc, saveType, applyCharmedToTarget, characters]);
 
     const handleSaveResult = useCallback(async (event) => {
         const detail = event.detail;

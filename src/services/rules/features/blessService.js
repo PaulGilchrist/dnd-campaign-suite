@@ -7,7 +7,11 @@ export async function triggerBlessSpell(spell, metaCtx, playerStats, campaignNam
     const isBless = (spell.name || '').toLowerCase() === 'bless';
     if (!isBless) return null;
 
-    const slotLevel = metaCtx?.slotLevel || spell.level || 1;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[blessService] triggerBlessSpell: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for bless');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
     const auto = spell.automation || {};
     const maxTargets = auto.maxTargets || 3;
 
@@ -36,7 +40,11 @@ export async function applyBlessEffect(spell, playerStats, campaignName, mapName
         return null;
     }
 
-    const slotLevel = spell.level || 1;
+    if (spell.level == null) {
+        console.error('[blessService] applyBlessEffect: spell level is missing');
+        throw new Error('spell level is required for bless');
+    }
+    const slotLevel = spell.level;
     const casterName = playerStats.name;
 
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];

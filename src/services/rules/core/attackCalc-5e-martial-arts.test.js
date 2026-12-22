@@ -18,6 +18,10 @@
 // falsifiers (armor / Shield / non-monk weapon / non-Monk class / fallback
 // face), the lv1-20 die ladder on the Monk weapon rows + MA unarmed rows,
 // the finesse-keeps-its-choice swap stacking, and the off-hand threading.
+// fixpass#1029 (ledger #12, SESSION 34 wave 2) adds the "accepted 5e
+// leniency" block at the bottom: the Greatclub/Scimitar shared-list spread
+// is INTENTIONAL (disk lock + lane behavior) — do not "fix" it.
+import { readFileSync } from 'fs';
 import { describe, it, expect } from 'vitest';
 import { getAttacks } from './attackCalc.js';
 
@@ -192,5 +196,86 @@ describe('W-MONK #43 MA die replaces Monk weapon damage', () => {
 
         expect(unarmedRows(result)).toHaveLength(2);
         expect(rowFor(result, 'Club').damage).toBe('1d6+2');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// fixpass#1029 (ledger #12, SESSION 34 wave 2) — the ACCEPTED 5e leniency:
+// the Greatclub/Scimitar shared-list spread is INTENTIONAL (adjudicated).
+//
+// Ruling (test-maintain-gated.md ledger #12, DECIDED (a)): ACCEPT the
+// documented 5e leniency + this explicit 5e-lane pin. One version-agnostic
+// equipment.json row cannot express per-edition properties without schema
+// work (edition split = feature-scale, EXCLUDED); the Scimitar's disk 'Monk'
+// property is the ADJUDICATED 2024-eligibility face (owner ruling 5.2 /
+// fixpass#962 — reverting it would contradict that ruling). The 2014 derived
+// monk set excludes the Scimitar (Martial Melee — attackWeaponUtils.js
+// weaponHasMonk doc), so the property rides the shared row into the 5e lane:
+// a 5e Monk wielding a Scimitar gets the FULL Martial Arts face the 2014 book
+// would deny. That spread is ACCEPTED, not a defect — do NOT "fix" it by
+// stripping the disk 'Monk' (forbidden revert) or by schema-splitting the
+// equipment list (excluded feature-scale).
+//
+// The Greatclub is the spread's other half: its 'Two-Handed' property keeps
+// it OUT of the derived set in BOTH lanes (the app's own 2024 class text —
+// public/data/2024/classes.json Monk L1, bare "Simple Melee weapons" — would
+// admit it; that per-edition derivation tension was filed out-of-scope by
+// ruling 5.2 and resolved by the same no-split ruling). The 5e closure below
+// is the shared-derivation face the ruling accepted.
+//
+// Pins: disk lock (the exact shared-row property sets) + the 5e-lane behavior
+// (gate OPEN on the Scimitar / gate CLOSED on the Greatclub), fed by the disk
+// rows THEMSELVES. 2024 twin: attackCalc2024.cla225-martial-arts-gate.test.js
+// F23 (the Scimitar gate pin — the adjudicated 2024 face this leniency rides).
+// ---------------------------------------------------------------------------
+
+// Disk extraction with the sibling file's load-time guard (the
+// attackCalc-5e-attacks.test.js idiom): these pins test the REAL
+// equipment.json rows, and a forbidden revert (stripping the Scimitar's
+// 'Monk') or an un-adjudicated property add fails loudly HERE, at the source.
+const diskEquipment = JSON.parse(readFileSync('public/data/equipment.json', 'utf8'));
+const diskWeapon = name => {
+    const row = diskEquipment.find(e => e.name === name);
+    expect(row, `equipment.json must carry a "${name}" row`).toBeDefined();
+    return row;
+};
+const DISK_SCIMITAR = diskWeapon('Scimitar');
+const DISK_GREATCLUB = diskWeapon('Greatclub');
+
+describe('ledger #12 — accepted 5e leniency (Greatclub/Scimitar shared-list spread)', () => {
+    it('disk lock: Scimitar carries the adjudicated 2024-eligibility Monk face; Greatclub stays outside the derived set', () => {
+        // The exact shared-row property sets — the accepted spread, verbatim.
+        expect(DISK_SCIMITAR.properties).toEqual(['Finesse', 'Light', 'Monk']);
+        expect(DISK_GREATCLUB.properties).toEqual(['Two-Handed']);
+        expect(DISK_GREATCLUB.properties).not.toContain('Monk');
+    });
+
+    it('5e lane: the Scimitar OPENS the Martial Arts gate — the accepted leniency the 2014 book would deny', () => {
+        // The disk row ITSELF feeds the lane (no transcribed copy): gate open
+        // → the MA unarmed rows exist + the Scimitar row carries the lv20 MA
+        // die (d10). Finesse keeps its choice: STR +3 (the #736 no-max face).
+        const result = getAttacks([DISK_SCIMITAR], [], monk(['Scimitar'], 20));
+
+        const unarmed = unarmedRows(result);
+        expect(unarmed).toHaveLength(2);
+        expect(unarmed.map(a => a.type)).toEqual(['Action', 'Bonus Action']);
+        expect(unarmed[0].damage).toBe('1d10+2'); // lv20 MA die d10 + DEX 2
+
+        const scimitar = rowFor(result, 'Scimitar');
+        expect(scimitar.damage).toBe('1d10+3'); // MA die swap + STR 3 (finesse)
+        expect(scimitar.hitBonus).toBe(9); // STR 3 + PB 6
+        expect(scimitar.hitBonusFormula).toContain('Strength Bonus (3)');
+    });
+
+    it('5e lane: the Greatclub CLOSES the gate — the shared 2014 derivation excludes Two-Handed simple melee', () => {
+        const result = getAttacks([DISK_GREATCLUB], [], monk(['Greatclub']));
+
+        // Gate closed: no MA unarmed rows, and the Greatclub keeps its own
+        // 1d8 on Strength — the accepted shared-derivation face (the 2024-side
+        // admission tension is recorded in the block header; the no-split
+        // ruling stands — this pin is the accepted behavior, not a defect).
+        expect(unarmedRows(result)).toHaveLength(0);
+        expect(rowFor(result, 'Greatclub').damage).toBe('1d8+3');
+        expect(rowFor(result, 'Greatclub').hitBonusFormula).toContain('Strength Bonus (3)');
     });
 });

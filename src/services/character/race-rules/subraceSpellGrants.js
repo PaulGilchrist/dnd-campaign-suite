@@ -13,9 +13,10 @@
  *    rows. Spell LEVEL is never stored here — the spell catalog is the single
  *    source and each lane buckets by its own disk/catalog level.
  *  - `trait.trait_specific.spell_options`: { choose, from: [name...] } — the
- *    player's CHOICE menu (High Elf Cantrip). A menu is never a grant: the
- *    validation lane admits the whole menu to the allowed set; pre-selection
- *    picks nothing from it.
+ *    player's CHOICE menu (High Elf Cantrip). A menu is never a stamped grant:
+ *    the validation lane admits the whole menu to the allowed set;
+ *    pre-selection picks nothing from it; the runtime lane counts `choose`
+ *    toward cantrips_known (#1032 — the disk pick-count, never fabricated).
  *
  * Absence is honest: a trait with neither face grants nothing (most traits) and
  * silence is correct. A face that IS present but malformed is loud
@@ -60,29 +61,34 @@ function readSpellGrants(trait, context) {
     return grants;
 }
 
-// The CHOICE-menu face: trait.trait_specific.spell_options.from → names[] (a
-// malformed menu refuses the whole face; absence is silent).
-function readChoicePool(trait, context) {
+// The CHOICE-menu face: trait.trait_specific.spell_options → { names, choose }
+// (a malformed menu refuses the whole face; absence is silent). `choose` is the
+// disk pick-count — the runtime lane counts it toward cantrips_known (#1032);
+// a menu with a malformed `choose` is malformed as a whole face (the disk row
+// shape is { choose, from }).
+function readChoiceMenu(trait, context) {
     const options = trait.trait_specific?.spell_options;
-    if (options === undefined) return [];
+    if (options === undefined) return { names: [], choose: 0 };
     if (!options || typeof options !== 'object' || Array.isArray(options)
+        || !Number.isInteger(options.choose) || options.choose < 1
         || !Array.isArray(options.from)
         || !options.from.every((name) => typeof name === 'string' && name.trim())) {
         console.error(`[subraceSpellGrants] unexpected spell_options shape for ${context}: ${JSON.stringify(options)} — expected { choose, from: [name...] }; granting nothing`);
-        return [];
+        return { names: [], choose: 0 };
     }
-    return options.from.map((name) => name.trim());
+    return { names: options.from.map((name) => name.trim()), choose: options.choose };
 }
 
 /**
  * @param {object} trait - a racial_traits row (any input; malformed → loud empty)
  * @param {string} context - whose trait this is, for the error messages
- * @returns {{ grants: Array<{ name: string, minCharacterLevel: number|null }>, choicePool: string[] }}
+ * @returns {{ grants: Array<{ name: string, minCharacterLevel: number|null }>, choicePool: string[], choiceCount: number }}
  */
 export function readSubraceSpellGrants(trait, context) {
     if (!trait || typeof trait !== 'object' || Array.isArray(trait)) {
         console.error(`[subraceSpellGrants] expected a trait object for ${context}, got ${JSON.stringify(trait)} — granting nothing`);
-        return { grants: [], choicePool: [] };
+        return { grants: [], choicePool: [], choiceCount: 0 };
     }
-    return { grants: readSpellGrants(trait, context), choicePool: readChoicePool(trait, context) };
+    const menu = readChoiceMenu(trait, context);
+    return { grants: readSpellGrants(trait, context), choicePool: menu.names, choiceCount: menu.choose };
 }

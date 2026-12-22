@@ -1,7 +1,7 @@
 import { rollExpression } from '../../../../dice/diceRoller.js';
 import { isInnateSorceryActive } from '../../../../combat/buffs/buffService.js';
 import { isMagicMissile, executeMagicMissile } from './helpers.js';
-import { resolveSpellDamageAtLevel } from '../../../core/spellDamageUtils.js';
+import { resolveSpellDamageAtLevel, resolveDamageModToken } from '../../../core/spellDamageUtils.js';
 import { activateSpiritualWeaponForce } from '../../../features/spiritualWeaponService.js';
 import { resolveDynamicHealToken } from '../../../combat/dynamicHeal.js';
 import { foldAttackRollFlags } from '../../../../../hooks/combat/useActionSpellMetamagic.js';
@@ -11,13 +11,37 @@ function innateSorceryRollContext(playerStats, metaCtx, campaignName) {
     return { ...metaCtx, forcedMode: 'advantage' };
 }
 
-function resolveNoSaveFormulas(spell, metaCtx, playerStats) {
-    const overchannelFormula = metaCtx?.overchannelFormula || resolveSpellDamageAtLevel(spell, playerStats.level) || ''; // fix#303 (#1488): disk-dead spell.damage.formula arm DELETED — four-leg QED census in noSavePath.test.js header
+function resolveNoSaveFormulas(spell, metaCtx, playerStats, spellCastingMod) {
+    // Ledger #7 Shape A (SESSION 34): the disk-resolved damage byte carries a
+    // '+ MOD' token for the three adjudicated families (Flame Blade 2024,
+    // Spiritual Weapon 2024+5e — BOOK: "plus your spellcasting ability
+    // modifier"). Fold the caster's spellcasting modifier HERE — the roll-decision
+    // seam — so the rolled byte AND the baked autoDamageFormula byte (and the
+    // Spiritual Weapon force formula) all carry it. Heal-lane MOD idiom
+    // (core resolveDamageModToken — the resolveHealModToken twin): a MOD-bearing
+    // expression with a non-finite mod is the corrupt-data refusal (null — the
+    // caller refuses loudly, no roll, no write); MOD-LESS expressions never read
+    // the mod (byte-identical for every non-adjudicated row).
+    // fix#303 (#1488): disk-dead spell.damage.formula arm DELETED — four-leg QED
+    // census in noSavePath.test.js header.
+    const diskFormula = metaCtx?.overchannelFormula || resolveSpellDamageAtLevel(spell, playerStats.level) || '';
+    const overchannelFormula = resolveDamageModToken(diskFormula, spellCastingMod);
+    if (overchannelFormula === null) return null;
+    // The baked leg (metaCtx.finalFormula — the hub bakes the disk formula +
+    // riders WITHOUT folding; this module is the SINGLE fold point) folds through
+    // the SAME token resolver: a MOD-bearing baked byte resolves here, a
+    // MOD-less byte (every non-adjudicated row) passes through untouched, and a
+    // corrupt mod refuses like the roll leg. The falsy face keeps the legacy `||`
+    // fallback (an empty baked byte falls back to the folded roll byte).
+    const finalFormula = metaCtx?.finalFormula
+        ? resolveDamageModToken(metaCtx.finalFormula, spellCastingMod)
+        : overchannelFormula;
+    if (finalFormula === null) return null;
     return {
         overchannelFormula,
         overchannelActive: metaCtx?.overchannelActive || false,
         overchannelUseCount: metaCtx?.overchannelUseCount || 0,
-        finalFormula: metaCtx?.finalFormula || overchannelFormula,
+        finalFormula,
     };
 }
 
@@ -63,7 +87,7 @@ async function activateSpiritualWeaponIfNeeded(spell, metaCtx, playerStats, camp
     });
 }
 
-async function handleNoSavePath({ spell, metaCtx, playerStats, campaignName, mapName, characters, getTargetInfo, rollAttack, spellToHit, damageType }) {
+async function handleNoSavePath({ spell, metaCtx, playerStats, campaignName, mapName, characters, getTargetInfo, rollAttack, spellToHit, damageType, spellCastingMod }) {
 
     // fix#300 (#1456 magicMissile-roll-discard census): DOCUMENT — deliberate, NOT
     // a silent-zero live bug. executeMagicMissile owns the full dart pipeline and the
@@ -133,7 +157,17 @@ async function handleNoSavePath({ spell, metaCtx, playerStats, campaignName, map
     const { attackRollFlags: rollFlagsProvider, ...castMetaCtx } = metaCtx ?? {};
     const foldedMetaCtx = foldAttackRollFlags(rollFlagsProvider ? await rollFlagsProvider() : null, castMetaCtx);
     const rollCtx = innateSorceryRollContext(playerStats, foldedMetaCtx, campaignName);
-    const formulas = resolveNoSaveFormulas(spell, metaCtx, playerStats);
+    const formulas = resolveNoSaveFormulas(spell, metaCtx, playerStats, spellCastingMod);
+    // Ledger #7 Shape A corrupt-mod refusal (heal-lane applyRolledHeal :707-711
+    // twin): a '+ MOD' damage byte with a non-finite spellCastingMod cannot be
+    // resolved — refuse LOUDLY naming spell + the stored face, BEFORE the force
+    // activation, the roll and the attack (zero writes, zero fabricated roll
+    // rows; Class A no-fallback law — never a default, mirroring the F4 guard
+    // seam above and the savePath guard-first contract #1494).
+    if (formulas === null) {
+        console.error(`[spellCast] noSavePath: refusing ${spell.name} damage roll — spellCastingMod is not a finite number (value=${String(spellCastingMod)}, type=${typeof spellCastingMod}); the disk row's 'MOD' token cannot be resolved. No roll, no attack, no write.`);
+        return;
+    }
 
     await activateSpiritualWeaponIfNeeded(spell, metaCtx, playerStats, campaignName, formulas.finalFormula);
 

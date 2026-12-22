@@ -65,6 +65,39 @@ function resolveHoundDamageFormula(spell) {
     return expression != null ? String(expression) : null;
 }
 
+// Class A #1055: the validated damage_type face (null = corrupt/missing —
+// the caller refuses loudly, never fabricates). Out-of-line to keep handle()
+// inside the eslint complexity budget (§45 hoist precedent).
+function resolveHoundDamageType(spell) {
+    const damageType = spell?.damage?.damage_type;
+    return typeof damageType === 'string' && damageType.trim() !== '' ? damageType : null;
+}
+
+// Class A #1060 (the #1055 cast-face duration sibling): the validated
+// duration face (null = corrupt/missing — the caller refuses loudly, never
+// fabricates; the resolveHoundDamageType twin). The disk row authors
+// '8 hours' (5e-only census in the header), so a row without one is corrupt.
+function resolveHoundDurationText(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// Class A #1057 (the #1055 cast-face sibling — the BITE-lane read faces):
+// the force-record validity gate, §45-hoisted to keep resolveFaithfulHoundBite
+// inside the eslint complexity budget (the resolveHoundDamageType precedent).
+// The cast lane always writes the four bite-critical fields validated
+// (damageFormula ← resolveHoundDamageFormula, damageType ←
+// resolveHoundDamageType, attackBonus computed, biteRangeFt the written
+// constant), so a stored record missing any of them is a corrupt row — the
+// retired `|| '4d8'` / `|| 'Piercing'` / `|| 0` / `|| HOUND_BITE_RANGE_FT`
+// tails silently fabricated the written numbers for exactly those rows.
+function isValidHoundForce(force) {
+    return typeof force.damageFormula === 'string' && force.damageFormula.trim() !== ''
+        && typeof force.damageType === 'string' && force.damageType.trim() !== ''
+        && Number.isFinite(force.attackBonus)
+        && Number.isFinite(force.biteRangeFt) && force.biteRangeFt > 0;
+}
+
 function dropQueuedHoundExpiry(casterName, campaignName) {
     const expirations = getRuntimeValue(casterName, KEY, campaignName);
     if (!Array.isArray(expirations) || !expirations.length) return;
@@ -80,7 +113,7 @@ export function getFaithfulHoundForce(playerStats, campaignName) {
     return buffs.find(b => b.name === HOUND_BUFF_NAME && b.effect === HOUND_EFFECT) || null;
 }
 
-function buildHoundBuffRow({ spell, playerStats, damageFormula, attackBonus, markerName, activatedRound }) {
+function buildHoundBuffRow({ spell, playerStats, damageFormula, damageType, attackBonus, markerName, activatedRound }) {
     return {
         name: HOUND_BUFF_NAME,
         effect: HOUND_EFFECT,
@@ -88,7 +121,9 @@ function buildHoundBuffRow({ spell, playerStats, damageFormula, attackBonus, mar
         duration: HOUND_DURATION_TOKEN,
         slotLevel: spell.level || 4,
         damageFormula,
-        damageType: spell.damage?.damage_type || 'Piercing',
+        // Class A #1055: bare pass-through of the caller's validate-first-
+        // proven damage_type (the retired `|| 'Piercing'` fabrication).
+        damageType,
         attackBonus,
         biteRangeFt: HOUND_BITE_RANGE_FT,
         alarmRangeFt: HOUND_ALARM_RANGE_FT,
@@ -127,7 +162,62 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const durationText = spell.duration || '8 hours';
+    // No-fallback law (charter Class A — fixpass#1055, the #1052 follow-on #3
+    // sibling face): the `spell.damage?.damage_type || 'Piercing'` fabrication
+    // in the buff row is DELETED. The disk row (5e spells.json 'Faithful
+    // Hound') declares damage_type 'Piercing' (header census above), so the
+    // face only ever fired on a corrupt/missing spell row — laundering a
+    // fabricated type into the force-record the BITE lane later rolls through.
+    // Validate-first with the MA-1215 sibling shape directly above (same cast
+    // lane, same data-hole class): loud console.error + refusal row + popup,
+    // ZERO state writes — no buff row, no clock, no summons log.
+    const damageType = resolveHoundDamageType(spell);
+    if (!damageType) {
+        console.error('[faithfulHoundHandler] Spell row carries no damage_type — no hound, no buff row (never fabricate):', spell);
+        logFeatureRefusal(campaignName, {
+            featureName: HOUND_BUFF_NAME,
+            characterName: playerStats.name,
+            reason: 'damage_type_missing',
+            why: "the spell row's damage type could not be resolved",
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${HOUND_BUFF_NAME} refused: the spell row's damage type could not be resolved. Nothing spent.`,
+            },
+        };
+    }
+
+    // No-fallback law (charter Class A — fixpass#1060, the #1055 cast-face
+    // duration sibling): the `spell.duration || '8 hours'` fabrication is
+    // DELETED. The disk row (5e spells.json 'Faithful Hound', census above)
+    // authors duration '8 hours', so the face only ever fired on a
+    // corrupt/missing spell row — laundering a fabricated duration into the
+    // {4800,'rest'} expiration clock and the summons log copy. Validate-first
+    // with the identical sibling shape (the damage ladder + damage_type
+    // guards above — same cast lane, same data-hole class): loud
+    // console.error + refusal row + popup, ZERO state writes — no buff row,
+    // no clock, no summons log.
+    const durationText = resolveHoundDurationText(spell);
+    if (!durationText) {
+        console.error('[faithfulHoundHandler] Spell row carries no duration — no hound, no clock (never fabricate):', spell);
+        logFeatureRefusal(campaignName, {
+            featureName: HOUND_BUFF_NAME,
+            characterName: playerStats.name,
+            reason: 'duration_missing',
+            why: "the spell row's duration could not be resolved",
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${HOUND_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            },
+        };
+    }
     const clock = clauseDurationClock(durationText);
     if (!clock) {
         console.error(`[faithfulHoundHandler] Unparseable authored duration "${durationText}" — no ladder clock armed (rest sweeps/GM manual remain the enders; MA-1215: never fabricate).`);
@@ -144,6 +234,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         spell,
         playerStats,
         damageFormula,
+        damageType,
         attackBonus,
         markerName,
         activatedRound: getCurrentCombatRound(campaignName),
@@ -211,7 +302,10 @@ function armedHoundTarget(cs, casterName, campaignName) {
 
 // Liveness + 5-ft-marker gates: returns {refusal} or {targetName}.
 async function resolveHoundBiteTarget(cs, casterName, force, campaignName) {
-    const rangeFt = force.biteRangeFt || HOUND_BITE_RANGE_FT;
+    // Class A #1057: bare read — the caller's validate-first guard proved
+    // force.biteRangeFt a positive finite number before any write (the
+    // retired `|| HOUND_BITE_RANGE_FT` fabrication).
+    const rangeFt = force.biteRangeFt;
     const targetName = armedHoundTarget(cs, casterName, campaignName);
     if (!targetName) {
         return { refusal: `${casterName} has no target armed for the hound's bite — arm a hostile creature on the initiative card first.` };
@@ -227,19 +321,23 @@ async function resolveHoundBiteTarget(cs, casterName, force, campaignName) {
 }
 
 function buildHoundAttack(force) {
+    // Class A #1057: bare reads — the caller's validate-first guard proved
+    // every bite-critical field before any write (the retired
+    // `|| '4d8'` / `|| 'Piercing'` / `|| 0` / `|| HOUND_BITE_RANGE_FT`
+    // fabrications, the bite-lane siblings of the #1055 cast-face guards).
     return {
         name: `${HOUND_BUFF_NAME}: Bite`,
         attackType: 'spell',
         school: 'Conjuration',
         isRanged: false,
-        range: `${force.biteRangeFt || HOUND_BITE_RANGE_FT}_ft`,
-        toHit: force.attackBonus || 0,
-        hitBonus: force.attackBonus || 0,
-        hitBonusFormula: `Hound attack bonus = spellcasting ability modifier + proficiency (${force.attackBonus || 0})`,
-        damage: force.damageFormula || '4d8',
-        damageType: force.damageType || 'Piercing',
-        damageFormula: `Damage Formula = ${force.damageFormula || '4d8'} (${force.damageType || 'Piercing'})`,
-        autoDamageFormula: force.damageFormula || '4d8',
+        range: `${force.biteRangeFt}_ft`,
+        toHit: force.attackBonus,
+        hitBonus: force.attackBonus,
+        hitBonusFormula: `Hound attack bonus = spellcasting ability modifier + proficiency (${force.attackBonus})`,
+        damage: force.damageFormula,
+        damageType: force.damageType,
+        damageFormula: `Damage Formula = ${force.damageFormula} (${force.damageType})`,
+        autoDamageFormula: force.damageFormula,
         autoDamageName: HOUND_BUFF_NAME,
         actionType: 'Start of Turn',
     };
@@ -257,6 +355,17 @@ export async function resolveFaithfulHoundBite(playerStats, campaignName) {
     }
     // #1420 shared-reference law: clone before touching latch fields.
     const force = { ...storedForce };
+
+    // Class A #1057: validate-first on the stored record — the bite rolls
+    // through these exact fields (buildHoundAttack → the row lane's
+    // rollAttack autoDamageFormula/hitBonus), so a corrupt record refuses
+    // LOUDLY here, BEFORE the latch write + bite log (zero writes;
+    // houndRefusal is the bite lane's own pinned refusal idiom). Never
+    // fabricate the written numbers.
+    if (!isValidHoundForce(force)) {
+        console.error('[faithfulHoundHandler] Refusing bite — stored force record is corrupt (bite fields missing/corrupt; the fabricated-default tails are retired):', storedForce);
+        return houndRefusal(casterName, campaignName, `${casterName}'s Faithful Hound record is corrupt — re-cast Faithful Hound to rebuild it (the bite refuses rather than fabricate its written numbers).`);
+    }
 
     const currentRound = getCurrentCombatRound(campaignName);
     if (force.biteRound === currentRound) {
@@ -280,7 +389,10 @@ export async function resolveFaithfulHoundBite(playerStats, campaignName) {
         type: 'ability_use',
         characterName: casterName,
         abilityName: `${HOUND_BUFF_NAME}: Bite`,
-        description: `${casterName}'s Faithful Hound bites ${targetName} at the start of the turn (+${force.attackBonus || 0} to hit, ${force.damageFormula || '4d8'} piercing; within ${force.biteRangeFt || HOUND_BITE_RANGE_FT} ft of the hound).`,
+        // Class A #1057: bare reads — the validate-first guard above proved
+        // every bite-critical field before this write (the retired
+        // `|| 0` / `|| '4d8'` / `|| HOUND_BITE_RANGE_FT` fabrications).
+        description: `${casterName}'s Faithful Hound bites ${targetName} at the start of the turn (+${force.attackBonus} to hit, ${force.damageFormula} piercing; within ${force.biteRangeFt} ft of the hound).`,
         targetName,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[faithfulHoundHandler:bite-log-error]', e); });

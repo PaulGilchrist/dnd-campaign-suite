@@ -151,17 +151,24 @@ describe('MA-0367 grantInfernalWound', () => {
         expect(clockWrites).toEqual([{ attackerName: DEVIL, targetName: 'Hero', campaignName: CAMPAIGN, rounds: 10, until: 'combat', effects: [{ type: 'remove_target_effect', effectKey: 'infernal_wound', source: DEVIL, target: 'Hero' }] }]);
         expect(pendingOf(DEVIL)).toEqual([{ target: 'Hero', effects: [{ type: 'remove_target_effect', effectKey: 'infernal_wound', source: DEVIL, target: 'Hero' }], appliedRound: 1, expiryRounds: 10, until: 'combat' }]);
 
-        const kiraTe = { target: 'Kira', effect: 'infernal_wound', source: DEVIL, duration: 'until_1_minute', bleedDie: '1d10', actionName: 'Infernal Glaive' };
-        expect(await grantWound({ targetName: 'Kira', bleedDie: undefined, actionName: undefined })).toEqual({ granted: true, alreadyWounded: false });
-        expect(teList()).toEqual([te, kiraTe]);
-        expect(writes[1]).toEqual(['campaign', 'targetEffects', [te, kiraTe], CAMPAIGN, true]);
-        expect(clockWrites[1].targetName).toBe('Kira');
-        expect(clockWrites[1].rounds).toBe(10);
-        expect(clockWrites[1].until).toBe('combat');
+        // Class A #1057 pin flip — this subcase used to document the retired
+        // `bleedDie || '1d10'` fabrication (a grant with bleedDie: undefined
+        // produced a granted 1d10 wound te). A missing bleedDie is corrupt
+        // input: validate-first LOUD refusal, ZERO writes — no second te, no
+        // clock, no grant log.
+        const wBase = writes.length;
+        const clockBase = clockWrites.length;
+        const logBase = addEntryLogs.length;
+        expect(await grantWound({ targetName: 'Kira', bleedDie: undefined })).toEqual({ granted: false, alreadyWounded: false });
+        expect(teList()).toEqual([te]);
+        expect(writes).toHaveLength(wBase);
+        expect(clockWrites).toHaveLength(clockBase);
+        expect(addEntryLogs).toHaveLength(logBase);
+        expect(consoleErr).toHaveBeenCalledTimes(1);
+        expect(consoleErr.mock.calls[0][0]).toBe('[infernalWoundService] Refusing wound grant — caller passed no bleedDie (a fabricated bleed die is forbidden):');
 
         expect(addEntryLogs.map(stripTs)).toEqual([
             { type: 'automation', automationType: 'infernal_wound_granted', characterName: 'Hero', sourceName: DEVIL, abilityName: 'Infernal Glaive', description: "Hero failed Bearded Devil 1's Infernal Glaive save (DC 12) — Infernal Wound: loses 1d10 Hit Points at the start of each of its turns (closes after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier). Closes on any healing or a DC 12 Wisdom (Medicine) action (GM-enforced — badge ×)." },
-            { type: 'automation', automationType: 'infernal_wound_granted', characterName: 'Kira', sourceName: DEVIL, abilityName: 'Infernal Glaive', description: "Kira failed Bearded Devil 1's Infernal Glaive save (DC 12) — Infernal Wound: loses 1d10 Hit Points at the start of each of its turns (closes after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier). Closes on any healing or a DC 12 Wisdom (Medicine) action (GM-enforced — badge ×)." },
         ]);
     });
 
@@ -264,7 +271,7 @@ describe('MA-0367 applyInfernalWoundBleedTurnStart', () => {
         ]);
     });
 
-    it('bleed guards: near-miss te (wrong target / wrong effect) never rolls; 0-Hp victim with default-die te rolls once and writes nothing', async () => {
+    it('bleed guards: near-miss te (wrong target / wrong effect) never rolls; 0-Hp victim rolls once and writes nothing', async () => {
         seedStore('campaign', 'targetEffects', [
             { target: 'Kira', effect: 'infernal_wound', source: DEVIL, duration: 'until_1_minute', bleedDie: '1d10', actionName: 'Infernal Glaive' },
             { target: 'Hero', effect: 'ink_cloud', source: 'Giant Octopus 1' },
@@ -280,7 +287,10 @@ describe('MA-0367 applyInfernalWoundBleedTurnStart', () => {
         expect(cacheWrites).toEqual([]);
         expect(readStore('Hero', 'currentHitPoints')).toBe(30);
 
-        seedStore('campaign', 'targetEffects', [...teList(), { target: 'Hero', effect: 'infernal_wound', source: DEVIL }]);
+        // Class A #1057: the wound te carries a VALID bleedDie — this pin is
+        // the 0-Hp die economy (a corrupt te without bleedDie refuses loudly
+        // before the roll; pinned in the #1057 test below, never fabricated).
+        seedStore('campaign', 'targetEffects', [...teList(), { target: 'Hero', effect: 'infernal_wound', source: DEVIL, duration: 'until_1_minute', bleedDie: '1d10', actionName: 'Infernal Glaive' }]);
         seedStore('Hero', 'currentHitPoints', 0);
         loadedCombatSummary = { creatures: [{ name: 'Hero', type: 'player', currentHp: 0, maxHp: 50 }] };
 
@@ -291,6 +301,32 @@ describe('MA-0367 applyInfernalWoundBleedTurnStart', () => {
         expect(addEntryLogs).toEqual([]);
         expect(storageWrites).toEqual([]);
         expect(cacheWrites).toEqual([]);
+    });
+
+    // No-fallback law (charter Class A — fixpass#1057, the #1055 constrict
+    // damageType-guard sibling — the declared twin): a wound te carrying no
+    // bleedDie is a corrupt store row (the grant lane writes it from the
+    // parse-validated producer die). Validate-first LOUD refusal BEFORE the
+    // roll — zero writes, the marker survives for GM removal (a corrupt row
+    // is not a heal-close). Never fabricated 1d10.
+    it('Class A #1057: wound te with no bleedDie refuses loudly — no roll, no HP write, no logs, marker survives', async () => {
+        seedStore('campaign', 'targetEffects', [
+            { target: 'Hero', effect: 'infernal_wound', source: DEVIL, duration: 'until_1_minute', actionName: 'Infernal Glaive' },
+        ]);
+        seedStore('Hero', 'currentHitPoints', 30);
+        loadedCombatSummary = { creatures: [{ name: 'Hero', type: 'player', currentHp: 30, maxHp: 50 }] };
+
+        await applyInfernalWoundBleedTurnStart('Hero', CAMPAIGN);
+
+        expect(diceCalls).toEqual([]);
+        expect(writes).toEqual([]);
+        expect(addEntryLogs).toEqual([]);
+        expect(storageWrites).toEqual([]);
+        expect(cacheWrites).toEqual([]);
+        expect(readStore('Hero', 'currentHitPoints')).toBe(30);
+        expect(consoleErr).toHaveBeenCalledTimes(1);
+        expect(consoleErr.mock.calls[0][0]).toBe('[infernalWoundService] Refusing bleed tick — wound te carries no bleedDie (a fabricated bleed die is forbidden):');
+        expect(consoleErr.mock.calls[0][1]).toMatchObject({ target: 'Hero', effect: 'infernal_wound' });
     });
 });
 

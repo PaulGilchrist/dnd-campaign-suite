@@ -34,6 +34,16 @@ vi.mock('../../../automation/common/savePrompt.js', () => ({
     })),
 }));
 
+// fixpass#1064 — Ruling #34(i) condition-immunity oracle mocked wholesale
+// (#1048/#1056 idiom): this lane owns the handler's CONSULTATION of the
+// immunity gate, not the oracle's faces (charmImmunity.test.js owns those).
+// importActual-spread keeps every other export real; the false default keeps
+// every pre-existing pin byte-identical (those pins thread no roster).
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 const { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } = await import(
     '../../../../hooks/runtime/useRuntimeState.js'
 );
@@ -44,6 +54,9 @@ const { getCombatContext } = await import(
     '../../../rules/combat/damageUtils.js'
 );
 const { addEntry } = await import('../../../ui/logService.js');
+const { isConditionImmune2024 } = await import(
+    '../../../rules/features/charmImmunity.js'
+);
 
 import { applyVersatileTrickster } from './versatileTricksterHandler.js';
 
@@ -508,6 +521,114 @@ describe('versatileTricksterHandler', () => {
                     abilityName: 'Versatile Trickster',
                     description: 'Trip applied to Thug 2 (secondary target via Versatile Trickster) — Thug 2 rolled 5 on DEX save (DC 16), failed — prone condition applied',
                 });
+            });
+        });
+
+        // fixpass#1064 — Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34):
+        // the 2024 GENERAL condition-immunity rule (2024 PHB p.28) applied to
+        // this lane — a 2024 creature immune to Prone AUTOMATICALLY SUCCEEDS on
+        // the Trip option (all-or-nothing per #34(iv): no descriptor append, no
+        // save prompt, zero condition writes). The #1040 idiom (the
+        // auto-success face: immune save_result row + honest popup) mirrors
+        // telekineticThrustHandler's landed gate; the roster rides the 5th arg.
+        describe('condition-immunity gate — ruling #34(i) (2024 PHB p.28)', () => {
+            it('a 2024 Prone-immune target AUTOMATICALLY SUCCEEDS — no prompt, no descriptor, no activeConditions write, immune save_result row names the DC', async () => {
+                isConditionImmune2024.mockResolvedValue(true);
+                getCombatContext.mockResolvedValue(
+                    makeCombatMediumContext('Goblin')
+                );
+                installTargetEffectsStore();
+                const roster = [{ name: 'Goblin', rules: '2024', immunities: ['prone'] }];
+
+                const result = await applyVersatileTrickster(
+                    makeAction(),
+                    makePlayerStats(),
+                    'test-campaign',
+                    'Goblin',
+                    roster
+                );
+
+                // The oracle is consulted for the Prone condition with the threaded roster.
+                expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, roster, 'prone');
+                // saveDc is computed BEFORE the gate (pure computation) so the
+                // immune save_result row can name the DC.
+                expect(buildSaveDc).toHaveBeenCalled();
+                // No save prompt armed, ZERO writes (all-or-nothing, #34(iv)).
+                expect(createSaveListener).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(deleteRuntimeKey).not.toHaveBeenCalled();
+                expect(getRuntimeValue).not.toHaveBeenCalled();
+                // ONE log row: the immune save_result success row — never an
+                // ability_use "applied" row.
+                expect(addEntry).toHaveBeenCalledTimes(1);
+                expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                    type: 'save_result',
+                    targetName: 'Goblin',
+                    saveDc: 16,
+                    saveType: 'DEX',
+                    success: true,
+                    description: 'Goblin automatically succeeds on the save against Versatile Trickster (immune to the Prone condition).',
+                }));
+                expect(addEntry.mock.calls[0][1].type).toBe('save_result');
+                // The honest popup.
+                expect(result.payload.description).toBe(
+                    'Versatile Trickster: Goblin is immune to the Prone condition and automatically succeeds on the saving throw.'
+                );
+            });
+
+            it('FALSIFIER: a NON-immune target on a FAILED save IS Prone\'d — the strongest form is preserved', async () => {
+                isConditionImmune2024.mockResolvedValue(false);
+                createSaveListener.mockReturnValue({
+                    promptId: 'p-test',
+                    promise: Promise.resolve({ success: false, roll: 5, saveBonus: 2, total: 7 }),
+                });
+                getCombatContext.mockResolvedValue(
+                    makeCombatMediumContext('Goblin')
+                );
+                getRuntimeValue.mockImplementation((scope, key) => {
+                    if (scope === 'campaign' && key === 'targetEffects') return [];
+                    if (scope === 'Goblin' && key === 'activeConditions') return [];
+                    return null;
+                });
+
+                await applyVersatileTrickster(
+                    makeAction(),
+                    makePlayerStats(),
+                    'test-campaign',
+                    'Goblin',
+                    []
+                );
+
+                expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
+                expect(createSaveListener).toHaveBeenCalledTimes(1);
+                // The failed save applies the prone condition (the gate did NOT fire).
+                expect(setRuntimeValue).toHaveBeenCalledWith(
+                    'Goblin', 'activeConditions', ['prone'], 'test-campaign'
+                );
+            });
+
+            it('roster-miss (empty roster) degrades honestly through the oracle — the normal save path runs, nothing fabricated either way', async () => {
+                // The factory default (false) IS the oracle's roster-miss law:
+                // no roster hit is NOT immune — the handler fabricates neither
+                // immunity nor non-immunity, it honors the oracle.
+                getCombatContext.mockResolvedValue(
+                    makeCombatMediumContext('Goblin')
+                );
+                installTargetEffectsStore();
+
+                const result = await applyVersatileTrickster(
+                    makeAction(),
+                    makePlayerStats(),
+                    'test-campaign',
+                    'Goblin',
+                    []
+                );
+
+                expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
+                expect(createSaveListener).toHaveBeenCalledTimes(1);
+                expect(result.payload.description).toContain(
+                    'succeeded its Dexterity save'
+                );
             });
         });
     });

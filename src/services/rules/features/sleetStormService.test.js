@@ -10,7 +10,9 @@ vi.mock('../../automation/index.js', () => ({
 // Identity: pure forwarder/producer for the Lv3 conjuration zone spell
 // (public/data/spells.json sleet-storm + public/data/2024/spells.json —
 // concentration up to 1 minute, DEX save, NO damage dice on the disk row:
-// damage:null). This service composes the cast envelope and dispatches it;
+// damage:null). This service composes the cast envelope and dispatches it,
+// forwarding metaCtx.characters as executeHandler's 5th arg — the cast-time
+// immunity gate roster (charm-person transport precedent);
 // the 'sleet_storm' automation routes to routeSaveStyle at
 // automationRouter.js:191. Zone maturation, per-turn area saves, te stamps
 // ('sleet_storm' te at targetEffectDefinitions.js:1150) and the
@@ -87,7 +89,6 @@ describe('sleetStormService', () => {
     it.each([
         { label: 'prefers metaCtx.slotLevel', metaCtx: { slotLevel: 5 }, spell: { name: 'Sleet Storm', level: 3 }, expected: 5 },
         { label: 'falls back to spell.level', metaCtx: {}, spell: { name: 'Sleet Storm', level: 4 }, expected: 4 },
-        { label: 'defaults to 3 when neither provides a level', metaCtx: {}, spell: { name: 'Sleet Storm' }, expected: 3 },
         { label: 'treats null slotLevel as falsy', metaCtx: { slotLevel: null }, spell: { name: 'Sleet Storm', level: 4 }, expected: 4 },
         { label: 'treats 0 slotLevel as falsy', metaCtx: { slotLevel: 0 }, spell: { name: 'Sleet Storm', level: 5 }, expected: 5 },
     ])('spellSlotLevel resolution: $label', async ({ metaCtx, spell, expected }) => {
@@ -98,6 +99,16 @@ describe('sleetStormService', () => {
         expect(executeHandler).toHaveBeenCalledTimes(1);
         const [action] = executeHandler.mock.calls[0];
         expect(action.spellSlotLevel).toBe(expected);
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 3` tail fabricated the disk canon for a corrupt row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+        await expect(triggerSleetStorm({ name: 'Sleet Storm' }, {}, playerStats, campaignName, mapName))
+            .rejects.toThrow('slot level is required for sleet storm');
+        expect(consoleSpy).toHaveBeenCalledWith('[sleetStormService] triggerSleetStorm: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     it('returns the handler result by identity (pass-through, incl. null)', async () => {
@@ -125,6 +136,21 @@ describe('sleetStormService', () => {
         expect(consoleSpy).toHaveBeenCalledWith('[sleetStormService] Failed to execute Sleet Storm handler:', err);
         expect(consoleSpy).toHaveBeenCalledTimes(1);
         consoleSpy.mockRestore();
+    });
+
+    it('threads metaCtx.characters to executeHandler as the 5th arg (cast-time immunity gate roster)', async () => {
+        // Roster-row shape matches sleetStormHandler.cast-immunity.test.js's
+        // immuneRosterRow (computedStats.immunities) — the handler gate this
+        // roster feeds (the service lane's end of the #34(iii) threading).
+        const roster = Object.freeze([{ name: 'FixtureProneWarden', computedStats: { immunities: ['prone'] } }]);
+
+        await triggerSleetStorm({ name: 'Sleet Storm', level: 3 }, { spellSaveDc: 18, characters: roster }, playerStats, campaignName, mapName);
+
+        expect(executeHandler).toHaveBeenCalledTimes(1);
+        // Same-reference roster transport; the envelope itself stays key-free.
+        expect(executeHandler.mock.calls[0][4]).toBe(roster);
+        const [action] = executeHandler.mock.calls[0];
+        expect(action).not.toHaveProperty('characters');
     });
 
     it('golden quirk: derefs playerStats unguarded — rejects TypeError, executeHandler never reached', async () => {

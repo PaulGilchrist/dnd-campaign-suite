@@ -682,7 +682,7 @@ function SpiritualWeaponMoveRow({ playerStats, activeBuffs, campaignName, cannot
                     autoDamageSchool: res.attack.autoDamageSchool,
                     spellName: 'Spiritual Weapon',
                 });
-            }}>Spiritual Weapon: Move 20 ft &amp; Attack:</b> <span>Move the spectral force up to 20 feet and repeat the melee spell attack (+{spellAttackMod}) against a creature within 5 feet of it. {forceBuff.damageFormula || '1d8 + 3'} Force.</span>
+            }}>Spiritual Weapon: Move 20 ft &amp; Attack:</b> <span>Move the spectral force up to 20 feet and repeat the melee spell attack (+{spellAttackMod}) against a creature within 5 feet of it. {forceBuff.damageFormula} Force.</span>
         </div>
     );
 }

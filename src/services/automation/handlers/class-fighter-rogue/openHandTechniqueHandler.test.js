@@ -125,7 +125,12 @@ describe('openHandTechniqueHandler.handle', () => {
       expect(result.payload.targetName).toBeNull();
     });
 
-    it('logs an ability_use entry with target reference when target exists, without when it does not', async () => {
+    it('logs NO ability_use row on either face — handle() commits nothing (#925 canon, #1017)', async () => {
+      // Class-D log honesty: handle()'s modal face is routing-only (the user
+      // may cancel; the commit lives in applyOpenHandTechnique) and its
+      // no-options popup face commits nothing — neither may claim a use. The
+      // use row is stamped on the commit face inside applyOpenHandTechnique
+      // (pinned below); the no-target face writes no row (pinned below too).
       const ps = makePlayerStats();
       const action = makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] });
 
@@ -135,12 +140,7 @@ describe('openHandTechniqueHandler.handle', () => {
 
       await handle(action, ps, campaignName, null);
 
-      expect(addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'TestMonk',
-        abilityName: 'Open Hand Technique',
-        description: 'Open Hand Technique used against Goblin',
-      });
+      expect(addEntry).not.toHaveBeenCalled();
 
       vi.clearAllMocks();
       getTargetFromAttacker.mockReturnValue(null);
@@ -148,12 +148,7 @@ describe('openHandTechniqueHandler.handle', () => {
 
       await handle(action, ps, campaignName, null);
 
-      expect(addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'TestMonk',
-        abilityName: 'Open Hand Technique',
-        description: 'Open Hand Technique used',
-      });
+      expect(addEntry).not.toHaveBeenCalled();
     });
   });
 
@@ -175,6 +170,8 @@ describe('openHandTechniqueHandler.handle', () => {
       expect(result.payload.description).toContain('saving throw');
       expect(result.payload.description).toContain('DC 16');
       expect(result.payload.automation).toBe(action.automation);
+      // Informational face commits nothing — no use row (#925 canon, #1017).
+      expect(addEntry).not.toHaveBeenCalled();
     });
 
     it('returns an automation_info popup when automation.options is null, undefined, or empty', async () => {
@@ -226,6 +223,14 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
       });
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
+      // Class-D log honesty (#925 canon, #1017): the commit face stamps the
+      // use row — exact row, before the save-prompt row.
+      expect(addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: 'TestMonk',
+        abilityName: 'Open Hand Technique',
+        description: 'Open Hand Technique used against Goblin',
+      });
     });
 
     it('applies the effect and logs failure when save fails', async () => {
@@ -407,6 +412,9 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
       expect(result.payload.description).toContain('effect noted for manual application');
       expect(createSaveListener).not.toHaveBeenCalled();
       expect(setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'pendingRiderChoice', null, campaignName);
+      // Class-D log honesty (#925 canon, #1017): the no-target face commits
+      // nothing — no use row (the relentlessAvengerHandler mirror).
+      expect(addEntry).not.toHaveBeenCalled();
     });
   });
 

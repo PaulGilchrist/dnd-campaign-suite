@@ -32,7 +32,12 @@ function defaultSpellSaveDc(playerStats) {
     return playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
 }
 
-export async function applyCompulsionEffect(spell, playerStats, campaignName, mapName, targetNames) {
+// #34(ii) roster transport: `characters` (the App roster) is the trailing input
+// the picker-confirm runner threads in, so the charm-immunity gate below can
+// consult the PLAYER face. The dead `mapName` positional (the sole caller passed
+// null; the body never read it) was dropped to keep the signature at the
+// max-params ceiling — `targetNames` stays the plain array the guard/loop expect.
+export async function applyCompulsionEffect(spell, playerStats, campaignName, targetNames, characters) {
     if (!targetNames || !Array.isArray(targetNames) || targetNames.length === 0) {
         return null;
     }
@@ -51,9 +56,13 @@ export async function applyCompulsionEffect(spell, playerStats, campaignName, ma
         // (is5eCharmContext skips it). NAME-BASED oracle ({ name }): this lane's
         // fetch-times-1 ledger pin (compulsionEffect.test.js:198/:238) forbids an
         // extra getCombatContext read before the save, so no cs row is fetched
-        // here; the picker-confirm lane has no roster transport, so the monster
-        // face (monsters.json condition_immunities) is the live-enforced face.
-        if (await isCharmedImmune({ name: targetName })) {
+        // here. #34(ii) roster transport (the #1002 threading shape): the
+        // picker-confirm lane THREADS the App roster in (characters — the
+        // runner's trailing roster arg), so the oracle's PLAYER face (the
+        // character row's own rules + immunities) is consultable alongside the
+        // monster face (monsters.json condition_immunities). The roster is
+        // PASSED IN, never fetched — the fetch-times-1 pin holds.
+        if (await isCharmedImmune({ name: targetName }, characters)) {
             addEntry(campaignName, {
                 type: 'save_result',
                 characterName: casterName,

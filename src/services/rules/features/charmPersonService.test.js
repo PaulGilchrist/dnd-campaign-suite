@@ -86,9 +86,21 @@ describe('charmPersonService.triggerCharmPerson (producer lane)', () => {
         expect(executeHandler).not.toHaveBeenCalled();
 
         for (const name of ['CHARM PERSON', 'charm person', 'ChArM PeRsOn']) {
-            expect(await triggerCharmPerson({ name }, { targetName: 'Goblin' }, caster, CAMPAIGN, null)).toBe(HANDLED);
+            // Class A B5-13: the guard refuses a level-less row, so the routing lane
+            // carries the disk level-1 (the gate itself is pre-guard — near-misses above).
+            expect(await triggerCharmPerson({ name, level: 1 }, { targetName: 'Goblin' }, caster, CAMPAIGN, null)).toBe(HANDLED);
         }
         expect(executeHandler).toHaveBeenCalledTimes(3);
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 1` tail fabricated a slot level for a level-less row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await expect(triggerCharmPerson({ name: 'Charm Person' }, {}, caster, CAMPAIGN, null))
+            .rejects.toThrow('slot level is required for charm person');
+        expect(consoleSpy).toHaveBeenCalledWith('[charmPersonService] triggerCharmPerson: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     it('single target: exact rebuilt envelope, upcast slotLevel, CLA-219 transport, arg and return identity', async () => {

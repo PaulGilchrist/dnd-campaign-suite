@@ -1,6 +1,13 @@
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { fetchSpellOverlays, overlayTargetId } from '../../../maps/spellOverlayService.js';
 
+// fixpass#1058 (ledger #26 — BOOK-TRUE completion): Elemental Attunement is a SELF-IMBUE
+// (PHB 2024 pp. 106-107: "At the start of your turn, you can expend 1 Focus Point to
+// imbue yourself with elemental energy") — the book-true modal spends 1 Focus Point and
+// stamps the attunement state; it has NO targets, NO area, NO saves. The fabricated
+// manifestation lane's overlay fetch (activeOverlay for the area enumeration) is therefore
+// DEAD and removed — the payload carries exactly what the activation face consumes. The
+// Focus Points read below is the OPEN-TIME gate only (refuse to open with an empty pool);
+// the spend itself is the modal's commit-time write (validate-first at the write seam).
 export async function handle(action, playerStats, campaignName, _mapName) {
     const elementalAttunementActive = getRuntimeValue(playerStats.name, 'elementalAttunementActive', campaignName);
     if (elementalAttunementActive) {
@@ -32,15 +39,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const targetName = action.targetName;
-    let activeOverlay = null;
-
-    const overlayId = overlayTargetId(targetName);
-    if (overlayId) {
-        const overlays = await fetchSpellOverlays(campaignName);
-        activeOverlay = overlays.find(o => o.id === overlayId) || null;
-    }
-
     return {
         type: 'modal',
         modalName: 'elementalAttunement',
@@ -48,8 +46,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             action,
             playerStats,
             campaignName,
-            mapName: _mapName,
-            activeOverlay,
         },
     };
 }

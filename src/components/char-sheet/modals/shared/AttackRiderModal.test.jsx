@@ -25,7 +25,7 @@ vi.mock('../../../../services/automation/handlers/class-fighter-rogue/versatileT
 import { applyRiderOption } from '../../../../services/automation/handlers/combat/attackRiderHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import {
-  makeProps, makeSingleSelectAction, makeMultiSelectAction,
+  makeProps, makeSingleSelectAction, makeMultiSelectAction, makeCharacters,
   cunningStrikeAction, clickApplySingle,
   clickApplyMulti, clickCheckbox, defaultResult,
 } from './AttackRiderModal.test-utils.js';
@@ -154,7 +154,9 @@ describe('AttackRiderModal', () => {
   });
 
   it('applies a single selection, shows the HTML result overlay, and closes on Done', async () => {
-    const props = makeProps();
+    // fixpass#1064-fu1: the roster prop must FORWARD to applyRiderOption's 6th
+    // arg — the #34(i) condition-immunity gate reads the target off it.
+    const props = makeProps({ characters: makeCharacters([{ name: 'Goblin A', rules: '2024', immunities: ['prone'] }]) });
     applyRiderOption.mockResolvedValue({
       type: 'popup',
       payload: { type: 'automation_info', name: 'Divine Smite', description: '<strong>Bold</strong> result.' },
@@ -164,7 +166,7 @@ describe('AttackRiderModal', () => {
     clickApplySingle();
     await waitFor(() => expect(applyRiderOption).toHaveBeenCalledTimes(1));
     expect(applyRiderOption).toHaveBeenCalledWith(
-      props.action, props.playerStats, props.campaignName, props.targetName, ['Burning Hands']);
+      props.action, props.playerStats, props.campaignName, props.targetName, ['Burning Hands'], props.characters);
     // The description renders as markup — an escaped-text face would show the
     // literal tag bytes instead of a <strong> element.
     await waitFor(() => expect(screen.getByText('Bold').tagName).toBe('STRONG'));
@@ -176,7 +178,8 @@ describe('AttackRiderModal', () => {
   });
 
   it('multi-select: enforces the maxEffects cap while selecting and applies exactly the chosen options in click order', async () => {
-    render(<AttackRiderModal {...makeProps({ action: cunningStrikeAction })} />);
+    // fixpass#1064-fu1: the roster forwards as the 6th arg (see the single-select pin).
+    render(<AttackRiderModal {...makeProps({ action: cunningStrikeAction, characters: makeCharacters([{ name: 'Goblin A' }]) })} />);
     expect(screen.getByText('0/2 selected')).toBeInTheDocument();
     clickCheckbox(0);
     clickCheckbox(1);
@@ -187,7 +190,7 @@ describe('AttackRiderModal', () => {
     clickApplyMulti();
     await waitFor(() => expect(applyRiderOption).toHaveBeenCalledTimes(1));
     expect(applyRiderOption).toHaveBeenCalledWith(
-      cunningStrikeAction, { name: 'TestCharacter' }, 'test-campaign', 'Goblin A', ['Poison', 'Trip']);
+      cunningStrikeAction, { name: 'TestCharacter' }, 'test-campaign', 'Goblin A', ['Poison', 'Trip'], [{ name: 'Goblin A' }]);
     // Unchosen options never ride the payload.
     expect(applyRiderOption.mock.calls[0][4]).not.toContain('Withdraw');
   });

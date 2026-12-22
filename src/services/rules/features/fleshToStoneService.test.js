@@ -96,8 +96,7 @@ describe('fleshToStoneService', () => {
             { desc: 'null metaCtx via optional chain', spell: { name: 'Flesh to Stone', level: 6 }, metaCtx: null, stats: playerStats, dc: 15, slot: 6 },
             { desc: 'spell.level passthrough', spell: { name: 'Flesh to Stone', level: 7 }, metaCtx: {}, stats: playerStats, dc: 15, slot: 7 },
             { desc: 'metaCtx.slotLevel beats spell.level', spell: { name: 'Flesh to Stone', level: 3 }, metaCtx: { slotLevel: 7 }, stats: playerStats, dc: 15, slot: 7 },
-            { desc: 'null spell.level defaults to disk canon 6', spell: { name: 'Flesh to Stone', level: null }, metaCtx: {}, stats: playerStats, dc: 15, slot: 6 },
-            { desc: 'level 0 defaults to 6 (FTS is never 0th on disk)', spell: { name: 'Flesh to Stone', level: 0 }, metaCtx: {}, stats: playerStats, dc: 15, slot: 6 },
+            { desc: 'level 0 flows as the real level 0 (no fabricated default)', spell: { name: 'Flesh to Stone', level: 0 }, metaCtx: {}, stats: playerStats, dc: 15, slot: 0 },
         ])('envelope chain: $desc', async ({ spell, metaCtx, stats, dc, slot }) => {
             executeHandler.mockResolvedValue({ type: 'popup' });
 
@@ -109,6 +108,18 @@ describe('fleshToStoneService', () => {
             expect(campaign).toBe(campaignName);
             expect(map).toBe(mapName);
             expect(result).toEqual({ type: 'popup' });
+        });
+
+        // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+        // (the retired `|| 6` tail fabricated the disk canon for a corrupt row).
+        it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+            executeHandler.mockResolvedValue({ type: 'popup' });
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            await expect(triggerFleshToStone({ name: 'Flesh to Stone', level: null }, {}, playerStats, campaignName, mapName))
+                .rejects.toThrow('slot level is required for flesh to stone');
+            expect(consoleSpy).toHaveBeenCalledWith('[fleshToStoneService] triggerFleshToStone: slot level is missing (metaCtx.slotLevel and spell.level)');
+            expect(executeHandler).not.toHaveBeenCalled();
+            consoleSpy.mockRestore();
         });
 
         it.each([

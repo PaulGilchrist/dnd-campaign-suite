@@ -438,6 +438,19 @@ export async function processPotentCantrip({ hit, isAutoMiss, targetName, charac
     const potentPlayerStats = context?.playerStats;
     const hasPotentCantripFlag = hasPotentCantrip(potentPlayerStats);
     if (!hasPotentCantripFlag) return;
+    // fixpass#1033 (ledger #8) — BOOK scope gate: Potent Cantrip is CANTRIPS-ONLY
+    // in both editions (2024 PHB Evoker lv3: "When you cast a cantrip at a creature
+    // and you miss with the attack roll or the target succeeds on a saving throw
+    // against the cantrip, the target takes half the cantrip's damage (if any) but
+    // suffers no additional effect from the cantrip"; 2014 PHB Evoker lv6: "When a
+    // creature succeeds on a saving throw against your cantrip..."). The sibling
+    // lanes already gate the same way — handleAutoMiss.js:104 (hasPotentFlag &&
+    // isCantripFlag) and handleNpcSaveDamage.js applyPotentCantripHalfDamage:553 —
+    // this miss lane was the lone ungated seam, so a holder's leveled-spell or
+    // weapon miss took the half. The cast lane stamps the flag (noSavePath.js:69 /
+    // savePath.js:236: spell.baseLevel === 0 || spell.level === 0); weapons carry
+    // no stamp → gate closed (honest refusal — no fabricated half).
+    if (!context?.isCantrip) return;
     if (!context?.autoDamageFormula) return;
     if (hit) return;
 

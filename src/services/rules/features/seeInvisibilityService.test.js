@@ -28,9 +28,10 @@
 // NO-CLOCK: zero Date.now/setTimeout/setInterval in this source (grep-clean); '1_hour' is
 // a token resolved by buffHandler; combat-scope clearing rides the initiative seam (above).
 // Quirk census: `(spell.name || '')` is a ||'' string-default member (#1404 family);
-// `spell.level || 2` is the ||2 bane-class member (#1374) — level 0 silently becomes 2,
-// pinned below; golden unguarded-deref-outside-try (#1360): spell.name at :4 and spell.level
-// at :17 sit OUTSIDE the try — undefined spell rejects TypeError with console untouched.
+// the old `spell.level || 2` ||2 bane-class member (#1374) is RETIRED — #1067 Class A
+// bare slot guard refuses a nullish level loudly (level 0 flows through as the real 0,
+// never fabricated to 2); golden unguarded-deref-outside-try (#1360): spell.name at :4
+// sits OUTSIDE the try — undefined spell rejects TypeError with console untouched.
 // Silent-null guard (#1401 form): name-gate return at :5 logs ZERO bytes — negatives assert
 // console untouched. Never-executed guard found: the negative branch of the gate has ZERO
 // production callers (caller pre-lowercases and exact-matches first, triggerSpells.js:71) —
@@ -127,7 +128,7 @@ describe('seeInvisibilityService', () => {
             expect(Object.keys(action.automation)).toEqual(['type', 'effect', 'duration', 'action', 'casting_time']);
             expect(action.automation).toEqual(EXPECTED_AUTOMATION); // '1 action' stamped for BOTH rulesets (#1391 honest pin)
             expect(action.name).toBe('See Invisibility');
-            expect(action.spellSlotLevel).toBe(2); // disk lv2 via spell.level||2
+            expect(action.spellSlotLevel).toBe(2); // disk lv2 via spell.level (guarded, no ||2 tail)
             expect(action.spell).toBe(spell); // passthrough by identity
             expect(statsArg).toBe(playerStats);
             expect(campaignArg).toBe(CAMPAIGN);
@@ -166,8 +167,9 @@ describe('seeInvisibilityService', () => {
         });
 
         it.each([
-            ['level 0 falls to 2 via ||2 bane-class (#1374)', { level: 0 }, 2],
-            ['absent level defaults to disk level 2', {}, 2],
+            // #1067 bare slot guard: `== null` refuses nullish levels; a legal level 0
+            // flows through as the real 0 (the retired ||2 tail silently fabricated 2).
+            ['level 0 flows through as the real level 0 (#1067)', { level: 0 }, 0],
             ['level 4 passes through (upcast)', { level: 4 }, 4],
         ])('spellSlotLevel: %s', async (_label, spellOverrides, expected) => {
             handlerQueue.push({ type: 'popup' });
@@ -178,6 +180,16 @@ describe('seeInvisibilityService', () => {
             const [action] = handlerCalls[0];
             expect(action.spellSlotLevel).toBe(expected);
             expect(Object.keys(action.automation)).toEqual(['type', 'effect', 'duration', 'action', 'casting_time']);
+        });
+
+        // Class A B5-13 bare slot guard (#1067): nullish level -> LOUD refusal, zero
+        // dispatch (the retired `|| 2` tail fabricated disk level 2 for a level-less row).
+        it('throws (and logs exact prefix) when spell level is missing — zero handler calls', async () => {
+            consoleSpy.mockImplementation(() => {});
+            await expect(triggerSeeInvisibility({ name: 'See Invisibility' }, {}, playerStats, CAMPAIGN, MAP))
+                .rejects.toThrow('spell level is required for see invisibility');
+            expect(consoleSpy).toHaveBeenCalledWith('[seeInvisibility] triggerSeeInvisibility: spell level is missing');
+            expect(handlerCalls).toHaveLength(0);
         });
 
         it('undefined spell: unguarded deref outside the try rejects TypeError, console untouched (#1360 golden)', async () => {

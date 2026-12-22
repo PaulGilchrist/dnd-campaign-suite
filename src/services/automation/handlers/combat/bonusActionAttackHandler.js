@@ -19,6 +19,14 @@ function rechargeLabel(recharge) {
         .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || 'Long Rest';
 }
 
+// Shared string-face validator — the fleet idiom (the #1027 sibling
+// concentrationBonusAttackHandler.js resolveMeleeWeapon block): the declared
+// string faces (damage formula, damage type) must be present and non-blank on
+// a valid row; a corrupt/absent face refuses, never fabricates a default.
+function isNonEmptyString(value) {
+    return typeof value === 'string' && value.trim() !== '';
+}
+
 // CLA-382: War Priest RAW is "one attack with a weapon or an Unarmed Strike".
 // Own equipped melee, else a loaded ranged weapon (Loading crossbows can't be
 // shot again on a Bonus Action), else the Unarmed Strike row.
@@ -106,14 +114,41 @@ async function checkPolearmRequirement(action, playerStats, campaignName, logRef
     };
 }
 
-async function resolvePoleStrikeLeg(action, playerStats, campaignName, usesKey, usesMax) {
+async function resolvePoleStrikeLeg({ action, playerStats, campaignName, usesKey, usesMax, refusal }) {
     const auto = action.automation;
+    // No-fallback law (charter Class A — fixpass#1045 family sweep, the #1042
+    // arcaneVigor + #1027 concentrationBonusAttack resolveMeleeWeapon idiom):
+    // the `|| '1d4'` / `|| 'Bludgeoning'` faces are DELETED. The production
+    // Pole Strike row (2024/feats.json) DECLARES damage '1d4' + damageType
+    // 'Bludgeoning' (BOOK: "The weapon deals Bludgeoning damage, and the
+    // weapon's damage die for this attack is a d4"), and it is the only row
+    // that reaches this leg (the trigger gate) — a row missing either declared
+    // face is corrupt: validate-first LOUD refusal, ZERO writes (the uses
+    // decrement below never runs), no refusal-log row. The extraDamageExpression
+    // declared-field read stays (a declared face, not a fabrication).
+    const damageExpression = auto.damage || auto.extraDamageExpression;
+    if (!isNonEmptyString(damageExpression) || !isNonEmptyString(auto.damageType)) {
+        console.error('[bonusActionAttackHandler] Refusing Pole Strike leg — automation row declares no usable damage formula/damageType (a fabricated dice or damage type is forbidden):', playerStats.name, action.name, auto);
+        return refusal(`${action.name} could not be used — its automation declares no usable damage. Nothing was spent.`);
+    }
+    const damageType = auto.damageType;
+
     const lastAttackResult = await findLastAttack(campaignName);
     const targetName = lastAttackResult.targetName || null;
-    const hitBonus = lastAttackResult.attackEvent?.bonus ?? (playerStats.proficiency || 0);
-
-    const damageExpression = auto.damage || auto.extraDamageExpression || '1d4';
-    const damageType = auto.damageType || 'Bludgeoning';
+    // No-fallback law (charter Class A — fixpass#1052, the #1045 follow-on #2
+    // sibling face): the `?? (playerStats.proficiency || 0)` tail is DELETED —
+    // the gate above proves lastAttack is THIS player's polearm ATTACK stamp,
+    // and every attack stamp (storeCampaignLastAttack) carries the triggering
+    // attack's `bonus`; a stamp missing it is corrupt, and raw proficiency (no
+    // ability modifier) or 0 is a fabricated to-hit. Finiteness, not typeof —
+    // a legal 0 bonus rides through untouched (#1027 PP48 legal-0).
+    // Validate-first LOUD refusal, ZERO writes (the uses decrement below never
+    // runs), no refusal-log row.
+    const hitBonus = lastAttackResult.attackEvent?.bonus;
+    if (!Number.isFinite(hitBonus)) {
+        console.error('[bonusActionAttackHandler] Refusing Pole Strike leg — last attack stamp carries no finite bonus (a fabricated to-hit is forbidden):', playerStats.name, lastAttackResult.attackEvent);
+        return refusal(`${action.name} could not be used — its triggering attack carries no usable bonus. Nothing was spent.`);
+    }
 
     // CLA-382: decrement moved here from the pre-gate so the single awaited
     // spend happens on the leg that actually resolves an attack.
@@ -210,6 +245,33 @@ async function resolveWarPriestLeg({ action, playerStats, campaignName, usesKey,
         await logRefusal(reason);
         return refusal(reason);
     }
+    // No-fallback law (charter Class A — fixpass#1045 family sweep): the
+    // `|| 'Bludgeoning'` face on weapon.damageType is DELETED — every attack
+    // row the builders author carries damageType (unarmed rows stamp
+    // 'Bludgeoning' explicitly in both rulesets; weapon rows derive it from
+    // the equipment damage_type), and the genuinely weapon-less face is the
+    // refusal above. A row missing the face is corrupt: validate-first LOUD
+    // refusal, ZERO writes (the uses decrement below never runs), no
+    // refusal-log row (a corrupt store is not a uses-exhausted row).
+    if (!isNonEmptyString(weapon.damageType)) {
+        console.error('[bonusActionAttackHandler] Refusing — weapon row carries no damageType (a fabricated damage type is forbidden):', playerStats.name, weapon);
+        return refusal(`${action.name} could not be used — its weapon row carries no damage type. Nothing was spent.`);
+    }
+    // No-fallback law (charter Class A — fixpass#1052, the #1045 follow-on #2
+    // sibling faces): the `weapon.hitBonus ?? (playerStats.proficiency || 0)`
+    // and `weapon.range ?? MELEE_REACH_FEET` tails are DELETED — every attack
+    // row the builders author carries BOTH faces (buildWeaponAttack stamps
+    // hitBonus + range.normal; the unarmed/TB/DW rows stamp range 5), so a row
+    // missing either is corrupt: the proficiency-only to-hit (no ability
+    // modifier) and the 5-ft melee default (type-wrong for a loaded ranged
+    // row) are fabrications. Finiteness for the bonus, presence for the range
+    // (house rows carry numeric or string ranges — both ride). Validate-first
+    // LOUD refusal, ZERO writes (the uses decrement below never runs), no
+    // refusal-log row.
+    if (!Number.isFinite(weapon.hitBonus) || weapon.range == null) {
+        console.error('[bonusActionAttackHandler] Refusing — weapon row carries no usable hitBonus/range (a fabricated to-hit or range is forbidden):', playerStats.name, weapon);
+        return refusal(`${action.name} could not be used — its weapon row carries no usable hit bonus or range. Nothing was spent.`);
+    }
 
     const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
     // Awaited single write BEFORE the attack resolves (CLA-334 §6-#18 write-race rule).
@@ -218,10 +280,10 @@ async function resolveWarPriestLeg({ action, playerStats, campaignName, usesKey,
     const attack = {
         name: `${action.name || 'War Priest'} (${weapon.name})`,
         type: 'Bonus Action',
-        range: weapon.range ?? MELEE_REACH_FEET,
-        hitBonus: weapon.hitBonus ?? (playerStats.proficiency || 0),
+        range: weapon.range,
+        hitBonus: weapon.hitBonus,
         damage: weapon.damage,
-        damageType: weapon.damageType || 'Bludgeoning',
+        damageType: weapon.damageType,
         autoDamageFormula: weapon.damage,
         autoDamageName: `${action.name || 'War Priest'} (${weapon.name})`,
     };
@@ -264,14 +326,31 @@ async function resolveWeaponAttackLeg({ action, playerStats, campaignName, refus
         await logRefusal(reason);
         return refusal(reason);
     }
+    // No-fallback law (charter Class A — fixpass#1045 family sweep): the same
+    // retired `|| 'Bludgeoning'` face as the War Priest leg — a corrupt weapon
+    // row refuses loudly BEFORE the ability_use log (zero writes, no
+    // refusal-log row: a corrupt store is not a usable-weapon row).
+    if (!isNonEmptyString(weapon.damageType)) {
+        console.error('[bonusActionAttackHandler] Refusing — weapon row carries no damageType (a fabricated damage type is forbidden):', playerStats.name, weapon);
+        return refusal(`${action.name} could not be used — its weapon row carries no damage type. No attack made.`);
+    }
+    // No-fallback law (charter Class A — fixpass#1052, the #1045 follow-on #2
+    // sibling faces): the same retired `hitBonus ?? (proficiency || 0)` /
+    // `range ?? MELEE_REACH_FEET` tails as the War Priest leg — a corrupt
+    // weapon row refuses loudly BEFORE the ability_use log (zero writes, no
+    // refusal-log row: a corrupt store is not a usable-weapon row).
+    if (!Number.isFinite(weapon.hitBonus) || weapon.range == null) {
+        console.error('[bonusActionAttackHandler] Refusing — weapon row carries no usable hitBonus/range (a fabricated to-hit or range is forbidden):', playerStats.name, weapon);
+        return refusal(`${action.name} could not be used — its weapon row carries no usable hit bonus or range. No attack made.`);
+    }
 
     const attack = {
         name: `${action.name || 'Battle Magic'} (${weapon.name})`,
         type: 'Bonus Action',
-        range: weapon.range ?? MELEE_REACH_FEET,
-        hitBonus: weapon.hitBonus ?? (playerStats.proficiency || 0),
+        range: weapon.range,
+        hitBonus: weapon.hitBonus,
         damage: weapon.damage,
-        damageType: weapon.damageType || 'Bludgeoning',
+        damageType: weapon.damageType,
         autoDamageFormula: weapon.damage,
         autoDamageName: `${action.name || 'Battle Magic'} (${weapon.name})`,
     };
@@ -313,7 +392,7 @@ function dispatchLeg({ auto, isPolearm, usesMax, action, playerStats, campaignNa
         return resolveDisengageLeg(action, playerStats, campaignName);
     }
     if (isPolearm) {
-        return resolvePoleStrikeLeg(action, playerStats, campaignName, usesKey, usesMax);
+        return resolvePoleStrikeLeg({ action, playerStats, campaignName, usesKey, usesMax, refusal });
     }
     if (usesMax > 0) {
         return resolveWarPriestLeg({ action, playerStats, campaignName, usesKey, usesMax, refusal, logRefusal });

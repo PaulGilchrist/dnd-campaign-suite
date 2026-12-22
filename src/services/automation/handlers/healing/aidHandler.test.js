@@ -73,7 +73,11 @@ function makeAction(automation = {}, spell = {}) {
   return {
     name: 'Aid',
     automation: { type: 'aid', ...automation },
-    spell: { level: 2, ...spell },
+    // Default fixture authors the disk duration ('8 hours', BOTH rulesets) — a
+    // HEALTHY spell row. The missing-duration refusal is pinned separately
+    // (Class A #1062), never by an accidental duration-less default that the
+    // retired `spell.duration || '8 hours'` fabrication used to launder.
+    spell: { level: 2, duration: '8 hours', ...spell },
     spellSlotLevel: 2,
   };
 }
@@ -197,7 +201,7 @@ describe('aidHandler', () => {
         {
           name: 'Aid',
           automation: { type: 'aid' },
-          spell: { level: 2, automation: { hpMaxIncreaseExpression: '2d6+3' } },
+          spell: { level: 2, duration: '8 hours', automation: { hpMaxIncreaseExpression: '2d6+3' } },
         },
         makePlayerStats(),
         campaignName,
@@ -215,7 +219,7 @@ describe('aidHandler', () => {
       // No expression ⇒ default '5', evaluated at the PAID slot (SP-127).
       evaluateAutoExpression.mockReturnValue(7);
       result = await handle(
-        { name: 'Aid', automation: { type: 'aid' }, spell: { level: 2 }, spellSlotLevel: 4 },
+        { name: 'Aid', automation: { type: 'aid' }, spell: { level: 2, duration: '8 hours' }, spellSlotLevel: 4 },
         makePlayerStats(),
         campaignName,
         mapName,
@@ -232,7 +236,7 @@ describe('aidHandler', () => {
       // No paid slot ⇒ the spell's own level.
       evaluateAutoExpression.mockReturnValue(5);
       result = await handle(
-        { name: 'Aid', automation: { type: 'aid' }, spell: { level: 3 } },
+        { name: 'Aid', automation: { type: 'aid' }, spell: { level: 3, duration: '8 hours' } },
         makePlayerStats(),
         campaignName,
         mapName,
@@ -250,6 +254,44 @@ describe('aidHandler', () => {
       evaluateAutoExpression.mockReturnValue(0);
       result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
       expect(result.payload.hpIncrease).toBe(5);
+    });
+
+    // No-fallback law (charter Class A — fixpass#1062, the #1060 faithfulHound
+    // cast-face duration sibling): the retired `spell.duration || '8 hours'` face
+    // laundered a fabricated duration into the target-selection popup for a
+    // corrupt/missing-duration spell row (the disk rows author '8 hours' — BOTH
+    // rulesets). handle() now validates FIRST: refusal row + popup before any
+    // map/combat work, ZERO writes.
+    it('Class A #1062: handle refuses a missing-duration spell before target selection (never fabricated 8 hours)', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = { name: 'Aid', automation: { type: 'aid' }, spell: { level: 2 }, spellSlotLevel: 2 };
+
+        const result = await handle(action, makePlayerStats(), campaignName, mapName);
+
+        expect(errSpy).toHaveBeenCalled();
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.description).toContain('Nothing spent.');
+        // Validate-first: refused before ANY map/combat work or writes.
+        expect(resolveMapPositions).not.toHaveBeenCalled();
+        expect(getCombatContext).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // Exactly-one-call + full row census, the MA-1215/#1060 sibling idiom.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, {
+          type: 'automation',
+          automationType: 'aid_refused',
+          reason: 'duration_missing',
+          characterName: 'TestCleric',
+          abilityName: 'Aid',
+          description: "Aid refused: the spell row's duration could not be resolved Nothing spent.",
+          timestamp: expect.any(Number),
+        });
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 
@@ -415,9 +457,9 @@ describe('aidHandler', () => {
 
     it.each([
       {
-        label: 'appends Aid alongside existing buffs with the default 8-hour duration',
+        label: 'appends Aid alongside existing buffs with the 8-hour duration',
         activeBuffs: [{ name: 'Shield' }],
-        spell: {},
+        spell: { duration: '8 hours' },
         expectedWrite: [
           { name: 'Shield' },
           { name: 'Aid', effect: 'aid_hp_increase', duration: '8 hours', sourceCharacter: 'TestCleric' },
@@ -472,6 +514,7 @@ describe('aidHandler', () => {
         automation: { type: 'aid' },
         spell: {
           level: 2,
+          duration: '8 hours',
           automation: { hpMaxIncreaseExpression: '5 + ((spellSlotLevel - 2) * 5)' },
         },
         spellSlotLevel: 3,
@@ -495,6 +538,39 @@ describe('aidHandler', () => {
         note: 'Aid (+10 HP max)',
       }));
       expect(result.payload.description).toBe('1 target(s) gained +10 HP maximum from Aid.');
+    });
+
+    // No-fallback law (charter Class A — fixpass#1062, the #1060 faithfulHound
+    // cast-face duration sibling): the retired `spell.duration || '8 hours'` face
+    // laundered a fabricated duration into the buff-row write for a
+    // corrupt/missing-duration spell row (the disk rows author '8 hours' — BOTH
+    // rulesets). applyAid() now validates FIRST: refusal row + popup, ZERO writes
+    // — no HP-max bump, no current-HP bump, no expiration, no buff row.
+    it('Class A #1062: applyAid refuses a missing-duration spell with zero writes (never fabricated 8 hours)', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = { name: 'Aid', automation: { type: 'aid' }, spell: { level: 2 }, spellSlotLevel: 2 };
+
+        const result = await applyAid(action, makePlayerStats(), campaignName, mapName, ['Ally1']);
+
+        expect(errSpy).toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(result.payload.description).toContain('Nothing spent.');
+        // Exactly-one-call + full row census, the MA-1215/#1060 sibling idiom.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, {
+          type: 'automation',
+          automationType: 'aid_refused',
+          reason: 'duration_missing',
+          characterName: 'TestCleric',
+          abilityName: 'Aid',
+          description: "Aid refused: the spell row's duration could not be resolved Nothing spent.",
+          timestamp: expect.any(Number),
+        });
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 });

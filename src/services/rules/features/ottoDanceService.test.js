@@ -16,7 +16,9 @@
  *    gate runs OUTSIDE the try (undefined spell = golden TypeError).
  *  - saveDc resolution: metaCtx?.spellSaveDc || spellAbilities?.saveDc || 8+(prof||2)
  *    (|| chain swallows 0 — pinned).
- *  - slotLevel resolution: metaCtx?.slotLevel || spell.level || 6 (swallows 0 — pinned).
+ *  - slotLevel resolution: metaCtx?.slotLevel || spell.level — Class A B5-13:
+ *    metaCtx-side 0-swallow into a real spell.level remains; both-nullish is a
+ *    LOUD refusal (the retired `|| 6` tail is pinned as refusal).
  *  - exact action envelope + full argument tuple handed to executeHandler, result
  *    identity pass-through, reject -> null with exact console.error payload.
  *
@@ -172,13 +174,23 @@ describe('ottoDanceService — triggerOttoDance', () => {
         it.each([
             { label: 'metaCtx.slotLevel wins over spell.level', spell: { name: OTTO, level: 6 }, metaCtx: { slotLevel: 9 }, expected: 9 },
             { label: 'falls back to spell.level', spell: { name: OTTO, level: 8 }, metaCtx: {}, expected: 8 },
-            { label: 'spell.level 0 swallowed by || -> default 6', spell: { name: OTTO, level: 0 }, metaCtx: {}, expected: 6 },
+            { label: 'spell.level 0 flows as the real level 0 (no fabricated default)', spell: { name: OTTO, level: 0 }, metaCtx: {}, expected: 0 },
         ])('slotLevel $label -> $expected', async ({ spell, metaCtx, expected }) => {
             mockedExecuteHandler.mockResolvedValue(null);
 
             await call(spell, metaCtx, fullStats);
 
             expect(lastAction().spellSlotLevel).toBe(expected);
+        });
+
+        // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+        // (the retired `|| 6` tail fabricated the disk canon for a corrupt row).
+        it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+            mockedExecuteHandler.mockResolvedValue(null);
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            await expect(call({ name: OTTO })).rejects.toThrow('slot level is required for irresistible dance');
+            expect(consoleSpy).toHaveBeenCalledWith('[ottoDanceService] triggerOttoDance: slot level is missing (metaCtx.slotLevel and spell.level)');
+            expect(mockedExecuteHandler).not.toHaveBeenCalled();
         });
     });
 

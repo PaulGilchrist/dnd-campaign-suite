@@ -664,6 +664,7 @@ describe('executeSpellCast noDamage base chain — #1002 characters transport: w
     { i: 22, name: 'Dominate Monster', kind: 'disk', label: 'dominateHandler charmed gate (save_only automation declined at the generic arm)' },
     { i: 23, name: 'Dominate Person', kind: 'disk', label: 'dominateHandler charmed gate' },
     { i: 29, name: 'Stinking Cloud', kind: 'disk', label: 'the LIT precedent arm — the roster was ALREADY threaded (handleStinkingCloud :371 idiom)' },
+    { i: 30, name: 'Sleet Storm', kind: 'disk', label: 'sleetStormHandler cast-time Prone immunity gate (#34(iii) service-lane threading — handleStinkingCloud sibling arm)' },
   ];
 
   for (const r of transportRows) {

@@ -147,7 +147,7 @@ describe('powerWordStunService', () => {
             { desc: 'metaCtx.spellSaveDc 20 beats stats 15; metaCtx.slotLevel 9 beats spell.level 8', spell: { name: 'Power Word Stun', level: 8 }, metaCtx: { spellSaveDc: 20, slotLevel: 9 }, stats: baseStats, dc: 20, slot: 9 },
             { desc: 'mixed-case gate fold, name byte stays exact; null metaCtx via optional chain; stats tier 15; spell.level slot fallback', spell: { name: 'PoWeR wOrD StUn', level: 8 }, metaCtx: null, stats: baseStats, dc: 15, slot: 8 },
             { desc: 'proficiency formula tier 8+3=11 when no spellAbilities', spell: { name: 'Power Word Stun', level: 8 }, metaCtx: {}, stats: { name: 'Wizard', proficiency: 3 }, dc: 11, slot: 8 },
-            { desc: 'missing proficiency defaults 8+2=10; missing spell.level defaults hard 8 (= disk lv8)', spell: { name: 'power word stun' }, metaCtx: {}, stats: { name: 'Wizard' }, dc: 10, slot: 8 },
+            { desc: 'missing proficiency defaults 8+2=10; spell.level carries the disk 8', spell: { name: 'power word stun', level: 8 }, metaCtx: {}, stats: { name: 'Wizard' }, dc: 10, slot: 8 },
             { desc: ':0-chain: spellSaveDc 0 swallowed to stats tier, slotLevel 0 swallowed to spell.level 7', spell: { name: 'Power Word Stun', level: 7 }, metaCtx: { spellSaveDc: 0, slotLevel: 0 }, stats: baseStats, dc: 15, slot: 7 },
         ])('envelope: $desc', async ({ spell, metaCtx, stats, dc, slot }) => {
             const sentinel = { type: 'popup', payload: { type: 'automation_info', name: 'Power Word Stun' } };
@@ -166,6 +166,15 @@ describe('powerWordStunService', () => {
             expect(argMap).toBe(mapName);
             expect(result).toBe(sentinel);
             expect(consoleSpy).not.toHaveBeenCalled();
+        });
+
+        // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+        // (the retired `|| 8` tail fabricated the disk canon for a level-less row).
+        it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+            await expect(triggerPowerWordStun({ name: 'Power Word Stun' }, {}, baseStats, campaignName, mapName))
+                .rejects.toThrow('slot level is required for power word stun');
+            expect(consoleSpy).toHaveBeenCalledWith('[powerWordStunService] triggerPowerWordStun: slot level is missing (metaCtx.slotLevel and spell.level)');
+            expect(executeHandler).not.toHaveBeenCalled();
         });
     });
 

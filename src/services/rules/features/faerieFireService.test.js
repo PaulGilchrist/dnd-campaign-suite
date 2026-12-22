@@ -3,7 +3,8 @@
  * faerieFireService lane — the ENVELOPE-COMPOSITION FORWARDER (faerieFireService.js L3-26).
  * Owns the entire body: exact action envelope sent to executeHandler, the two
  * OR-chains (saveDc: metaCtx.spellSaveDc > playerStats.spellAbilities.saveDc > 8+(proficiency||2);
- * slotLevel: metaCtx.slotLevel > spell.level > 1), metaCtx shallow-clone, argument
+ * slotLevel: metaCtx.slotLevel > spell.level — Class A B5-13: both-nullish is a LOUD
+ * refusal, no fabricated default), metaCtx shallow-clone, argument
  * passthrough, return passthrough, and the catch→console.error→null guard.
  * Downstream is owned by the faerieFire TRIO #1907-#1909 (faerieFireHandler*.test.js;
  * canonical seam map in #1907 header, which cites "meta from rules/features/faerieFireService.js").
@@ -13,8 +14,10 @@
  * concentration true, duration "up to 1 minute", save field NULL on disk; the hardcoded
  * automation.saveType 'DEX' (L12) is therefore the only canonical encoding of the DEX
  * save (matches RAW) — pinned here. Turn-based: no timers, no wall-clock state in this lane.
- * Quirks pinned honestly: `||` chains leak falsy 0 on every tier (DC 0 / slot 0 never
- * reach automation — impossible by RAW) and proficiency 0 coerces to 2 (8+2=10).
+ * Quirks pinned honestly: `||` chains leak falsy 0 on every saveDc tier (DC 0 never
+ * reaches automation — impossible by RAW) and proficiency 0 coerces to 2 (8+2=10).
+ * The slot chain carries NO fabricated default (Class A B5-13): spell.level 0 flows
+ * as the real level 0; both sources nullish is a LOUD refusal, zero dispatch.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerFaerieFire } from './faerieFireService.js';
@@ -112,7 +115,7 @@ describe('faerieFireService', () => {
         expect(await dcFor({}, { proficiency: 0 })).toBe(10); // 0 || 2 === 2, same as empty stats
     });
 
-    it('resolves spellSlotLevel by tier: metaCtx.slotLevel > spell.level > 1, leaking falsy 0', async () => {
+    it('resolves spellSlotLevel by tier: metaCtx.slotLevel > spell.level; 0 leaks; no fabricated default', async () => {
         executeHandler.mockResolvedValue({ type: 'popup' });
 
         const slotFor = async (ctx, s) => {
@@ -123,8 +126,18 @@ describe('faerieFireService', () => {
 
         expect(await slotFor({ slotLevel: 5 }, spell())).toBe(5); // metaCtx wins over spell.level 1
         expect(await slotFor({}, { name: 'Faerie Fire', level: 3 })).toBe(3); // upcast spell passthrough
-        expect(await slotFor({}, { name: 'Faerie Fire' })).toBe(1); // default
         expect(await slotFor({ slotLevel: 0 }, { name: 'Faerie Fire', level: 3 })).toBe(3); // 0 leaks (no level-0 slots)
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 1` tail fabricated a slot level for a corrupt row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await expect(triggerFaerieFire({ name: 'Faerie Fire' }, {}, playerStats, campaignName, mapName))
+            .rejects.toThrow('slot level is required for faerie fire');
+        expect(consoleSpy).toHaveBeenCalledWith('[faerieFireService] triggerFaerieFire: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
+        consoleSpy.mockRestore();
     });
 
     it('returns null and logs exact-prefixed error with the identical Error when executeHandler throws', async () => {

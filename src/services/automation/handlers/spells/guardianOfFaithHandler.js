@@ -76,6 +76,17 @@ function resolveGuardianDamage(spell) {
     return Number.isFinite(amount) && amount > 0 ? amount : null;
 }
 
+// Class A #1062 (the #1060 faithfulHound cast-face duration sibling): the
+// validated duration face (null = corrupt/missing — the caller refuses loudly,
+// never fabricates; the resolveGuardianDamage twin). The disk rows (BOTH
+// rulesets, quoted above) author duration '8 hours', so a row without one is
+// corrupt. Out-of-line to keep handle() inside the eslint complexity budget
+// (§45 hoist precedent — resolveHoundDurationText).
+function resolveGuardianDurationText(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
 function dropQueuedGuardianExpiry(casterName, campaignName) {
     const expirations = getRuntimeValue(casterName, KEY, campaignName);
     if (!Array.isArray(expirations) || !expirations.length) return;
@@ -132,7 +143,33 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const durationText = spell.duration || '8 hours';
+    // No-fallback law (charter Class A — fixpass#1062, the #1060 faithfulHound
+    // cast-face duration sibling): the `spell.duration || '8 hours'` fabrication
+    // is DELETED. The disk rows (both rulesets, quoted above) author duration
+    // '8 hours', so the face only ever fired on a corrupt/missing spell row —
+    // laundering a fabricated duration into the {4800,'rest'} expiration clock
+    // and the summons log copy. Validate-first with the MA-1215 sibling shape
+    // directly above (same cast lane, same data-hole class): loud console.error
+    // + refusal row + popup, ZERO state writes — no buff row, no clock, no
+    // summons log.
+    const durationText = resolveGuardianDurationText(spell);
+    if (!durationText) {
+        console.error('[guardianOfFaithHandler] Spell row carries no duration — no guardian, no clock (never fabricate):', spell);
+        logFeatureRefusal(campaignName, {
+            featureName: GUARDIAN_BUFF_NAME,
+            characterName: playerStats.name,
+            reason: 'duration_missing',
+            why: "the spell row's duration could not be resolved",
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            },
+        };
+    }
     const clock = clauseDurationClock(durationText);
     if (!clock) {
         console.error(`[guardianOfFaithHandler] Unparseable authored duration "${durationText}" — no ladder clock armed (rest sweeps/GM manual remain the enders; MA-1215: never fabricate).`);

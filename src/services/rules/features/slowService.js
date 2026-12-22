@@ -5,7 +5,11 @@ export async function triggerSlow(spell, metaCtx, playerStats, campaignName, map
     if (!isSlow) return null;
 
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 3;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[slowService] triggerSlow: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for slow');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: spell.name,

@@ -72,7 +72,20 @@ async function cancelWoundClocks(campaignName, targetName) {
 // owner-law close clock (10 finite rounds + the until:'combat' sweep marker)
 // + named grant log.
 export async function grantInfernalWound({ campaignName, attackerName, targetName, actionName, bleedDie }) {
-    const die = String(bleedDie || '1d10').toLowerCase();
+    // Class A #1057 (the #1055 constrict-guard sibling — the declared twin of
+    // the constrict dice face): the retired `String(bleedDie || '1d10')`
+    // silently fabricated a bleed die for a missing/corrupt input and WROTE
+    // it into the te. All three production seams pass the parse-validated
+    // producer die (parseInfernalWoundClause stamps wound_bleed_die verbatim
+    // from the disk row), so a missing/corrupt die here is corrupt input —
+    // validate-first LOUD refusal, ZERO writes (no te, no clock, no log; the
+    // registry `defaults` row is the GM manual-add UI prefill, never a
+    // runtime contract for this lane).
+    const die = typeof bleedDie === 'string' && bleedDie.trim() !== '' ? bleedDie.toLowerCase() : '';
+    if (!die) {
+        console.error('[infernalWoundService] Refusing wound grant — caller passed no bleedDie (a fabricated bleed die is forbidden):', { attackerName, targetName, actionName, bleedDie });
+        return { granted: false, alreadyWounded: false };
+    }
     const label = actionName || 'Infernal Glaive';
     if (woundFor(campaignName, targetName)) {
         await addEntry(campaignName, {
@@ -151,7 +164,19 @@ export async function applyInfernalWoundBleedTurnStart(activeName, campaignName)
     const wounds = storedEffects.filter(te => te && te.effect === WOUND_TE && te.target === activeName);
     if (wounds.length === 0) return;
 
-    const result = rollExpression(String(wounds[0].bleedDie || '1d10').toLowerCase());
+    // Class A #1057 (the #1055 constrict damageType-guard sibling — the
+    // declared twin): the grant lane writes bleedDie from the parse-validated
+    // producer die, so a wound te missing it is a corrupt store row — the
+    // retired `|| '1d10'` would have fabricated the bleed die for exactly
+    // those rows. Validate-first LOUD refusal BEFORE the roll, ZERO writes —
+    // the marker survives for GM removal (a corrupt row is not a heal-close).
+    const bleedDie = wounds[0].bleedDie;
+    if (typeof bleedDie !== 'string' || bleedDie.trim() === '') {
+        console.error('[infernalWoundService] Refusing bleed tick — wound te carries no bleedDie (a fabricated bleed die is forbidden):', wounds[0]);
+        return;
+    }
+
+    const result = rollExpression(bleedDie.toLowerCase());
     const damage = result ? Number(result.total) : 0;
     if (!(damage > 0)) return;
 
@@ -174,7 +199,10 @@ export async function applyInfernalWoundBleedTurnStart(activeName, campaignName)
         maxHp: resolveVictimMaxHp(csCreature, activeName, campaignName),
         isHealing: false,
         isUnconscious: newHp <= 0,
-        note: `Infernal Wound (turn-start bleed ${damage} [${String(wounds[0].bleedDie || '1d10')}], ${wounds[0].source || 'the devil'})`,
+        // Class A #1057: bare read — the validate-first guard above proved
+        // bleedDie a non-empty string before any write (the retired
+        // `|| '1d10'` fabrication).
+        note: `Infernal Wound (turn-start bleed ${damage} [${bleedDie}], ${wounds[0].source || 'the devil'})`,
         timestamp: Date.now(),
         // Canonical player stamp (mirrors logDamageApplication): the log lane's
         // downed copy reads it to keep 'Knocked Unconscious' for players and

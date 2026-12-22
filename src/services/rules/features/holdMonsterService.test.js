@@ -15,13 +15,14 @@
 //   DC   : metaCtx.spellSaveDc || stats.spellAbilities.saveDc || 8+(proficiency || 2)  :9
 //          NOTE the coercion quirk `|| 2` (charm family CLA-219 uses `|| 0`): prof=0 => DC 10,
 //          a 4th data point for the prof-coercion family scan.
-//   SLOT : metaCtx.slotLevel || spell.level || 5  :10
+//   SLOT : metaCtx.slotLevel || spell.level  :10 — Class A B5-13: both-nullish is a
+//          LOUD refusal (the retired `|| 5` tail fabricated the disk canon for a corrupt row).
 // Disk canon BOTH rulesets (public/data/spells.json + public/data/2024/spells.json, read
 // 2026-10-20): hold-monster level 5 (NOT 6 — steering guess corrected, disk decides), dc_type
 // 'WIS', concentration true, duration 'up to 1 minute' => combat-scoped, no clock stamped here
 // (the service stores no expiry; re-save cadence is the handler's). 2024 row carries
 // automation { type: 'hold_monster', saveType: 'WIS' } — the service's hardcoded saveType 'WIS'
-// is parity-verified (#1365 GOLD class), and the slot default || 5 matches disk level 5.
+// is parity-verified (#1365 GOLD class); the disk level 5 rides spell.level (no fabricated default).
 // hold-person twin is lv2 on disk yet routes through THIS service with the SAME hold_monster
 // automation type by design (metamagic flow distinguishes twins ONLY via metaCtx key
 // holdMonsterTargets vs holdPersonTargets) — so metaCtx identity-forwarding is pinned here.
@@ -152,11 +153,10 @@ describe('holdMonsterService.triggerHoldMonster', () => {
         expect(executeHandler.mock.calls[0][0].automation.saveDc).toBe(expectedDc);
     });
 
-    // Slot chain; default 5 mirrors the disk level-5 row of BOTH rulesets.
+    // Slot chain (Class A B5-13): metaCtx > spell.level; both-nullish refuses loudly.
     it.each([
         ['metaCtx.slotLevel beats spell.level', { slotLevel: 7 }, { name: 'Hold Monster', level: 3 }, 7],
         ['spell.level fallback', {}, { name: 'Hold Monster', level: 3 }, 3],
-        ['default = disk lv5', {}, { name: 'Hold Monster' }, 5],
     ])('slot tier: %s', async (_label, metaCtx, spell, expectedSlot) => {
         executeHandler.mockResolvedValue(okResult);
 
@@ -164,6 +164,17 @@ describe('holdMonsterService.triggerHoldMonster', () => {
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
         expect(executeHandler.mock.calls[0][0].spellSlotLevel).toBe(expectedSlot);
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 5` tail fabricated the disk canon for a corrupt row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        executeHandler.mockResolvedValue(okResult);
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await expect(triggerHoldMonster({ name: 'Hold Monster' }, {}, playerStats, campaignName, mapName))
+            .rejects.toThrow('slot level is required for hold monster');
+        expect(consoleSpy).toHaveBeenCalledWith('[holdMonsterService] triggerHoldMonster: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     // #1002 roster transport: metaCtx.characters rides through to executeHandler's

@@ -8,7 +8,11 @@ export async function triggerBeaconOfHope(spell, metaCtx, playerStats, campaignN
     const isBeacon = (spell.name || '').toLowerCase() === 'beacon of hope';
     if (!isBeacon) return null;
 
-    const slotLevel = metaCtx?.slotLevel || spell.level || 3;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[beaconOfHopeService] triggerBeaconOfHope: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for beacon of hope');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: 'Beacon of Hope',

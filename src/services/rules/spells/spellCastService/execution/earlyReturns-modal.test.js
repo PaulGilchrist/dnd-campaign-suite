@@ -481,9 +481,11 @@ describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch enve
 
     expect(result).toEqual({ automationPopup: popup });
     expect(result.automationPopup).toBe(popup); // byte-untouched pass-through identity (:91 passThrough)
-    // POSITIONAL arity-4 — not an object envelope (index.js:957); the
+    // POSITIONAL arity-5 — not an object envelope (index.js:957); the
     // toHaveBeenCalledWith tuple pins arity + values in one assertion.
-    expect(mockMassSuggestion).toHaveBeenCalledWith(envelope, 17, playerStats, CAMPAIGN);
+    // #34(ii): the 5th arg is the hub's characters roster (the handleSleep
+    // idiom) — same-reference transport into the modal payload.
+    expect(mockMassSuggestion).toHaveBeenCalledWith(envelope, 17, playerStats, CAMPAIGN, characters);
     // arms before ran-declined, arms after never ran
     expect(mockPwh).toHaveBeenCalledTimes(1);
     expect(mockPwk).toHaveBeenCalledTimes(1);
@@ -555,8 +557,9 @@ describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch enve
   /* ---------------------------------------------------------------- */
   /*  :959 — Hypnotic Pattern early (producer MOCKED per folded-     */
   /*  owner note in spellCastService.special.test.js, which pins the */
-  /*  REAL bytes + innate-sorcery +1 + riders-never). Face here:     */
-  /*  the hub dispatch envelope, consumption, and intercept order.   */
+  /*  REAL bytes + #35 roster transport + innate-sorcery +1 +        */
+  /*  riders-never). Face here: the hub dispatch envelope,           */
+  /*  consumption, and intercept order.                              */
   /* ---------------------------------------------------------------- */
 
   it('dispatches Hypnotic Pattern to :959 with the exact object envelope (innateSorceryActive flag included), consumes its popup, and beats the would-be :984 automation hijack', async () => {
@@ -583,8 +586,10 @@ describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch enve
       campaignName: CAMPAIGN,
       metaCtx: { ...ctx, metamagicHeighten: false },
       innateSorceryActive: false, // threaded from isInnateSorceryActive (:945)
+      characters, // #35 roster transport — the hub's roster rides into the producer
     });
     expect(arg.fullSpell).not.toBe(envelope); // disk merge happened at :224 (fresh object)
+    expect(arg.characters).toBe(characters); // same-reference roster transport (the modal's immunity-gate input)
     // disk row carries automation.type 'hypnotic_pattern' and is NOT in
     // SERVICE_HANDLED_SPELLS — :959 intercept beats :984 (#1463 contrast)
     expect(triggerConfusion).not.toHaveBeenCalled(); // :966 not reached

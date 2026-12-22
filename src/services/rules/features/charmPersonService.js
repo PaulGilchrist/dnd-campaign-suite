@@ -167,7 +167,11 @@ export async function triggerCharmPerson(spell, metaCtx, playerStats, campaignNa
     if ((spell.name || '').toLowerCase() !== 'charm person') return null;
 
     const spellSaveDc = resolveCharmSaveDc(metaCtx, playerStats);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 1;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[charmPersonService] triggerCharmPerson: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for charm person');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const targetNames = metaCtx?.charmPersonTargets;
     if (Array.isArray(targetNames) && targetNames.length > 0) {

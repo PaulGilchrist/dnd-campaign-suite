@@ -4,6 +4,7 @@ import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
+import { isConditionImmune2024 } from '../../../../services/rules/features/charmImmunity.js';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { logConditionApplied, logSaveResultEntry } from './saveResultLogging.js';
@@ -40,12 +41,32 @@ import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntrance
 // recipe in SilenceModal.jsx.
 const concentrationBackstopClock = { rounds: 10, until: sweepClassForRounds(10) };
 
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle resolution for Hypnotic Pattern, on the MODAL-INLINE resolution face
+// (ledger #35). The registered handler enforces the same gate
+// (hypnoticPatternHandler.js hypnoticPatternImmuneCondition); this modal
+// resolves saves INLINE on the dominant player-cast path, so the SAME oracle
+// is consulted here — same check (isConditionImmune2024, never a
+// reimplementation), same matched-label return. BOOK: condition immunity
+// applies REGARDLESS of the resolution lane. Hypnotic Pattern imposes Charmed
+// + Incapacitated + Speed 0; Charmed and Incapacitated are PHB conditions
+// (Speed 0 is an app-custom marker), so a 2024 target immune to EITHER PHB
+// condition automatically succeeds (all-or-nothing — the whole effect is
+// suppressed, no partial application). Hypnotic Pattern carries NO per-spell
+// immunity clause in either edition → this 2024 gate STANDS ALONE.
+async function hypnoticPatternImmuneCondition(target, characters) {
+    if (await isConditionImmune2024(target, characters, 'charmed')) return 'Charmed';
+    if (await isConditionImmune2024(target, characters, 'incapacitated')) return 'Incapacitated';
+    return null;
+}
+
 function HypnoticPatternModal({
     action,
     playerStats,
     campaignName,
     saveType,
     saveDc,
+    characters,
     activeOverlay,
     metamagicCareful,
     metamagicHeighten,
@@ -115,6 +136,42 @@ function HypnoticPatternModal({
         for (const targetName of selectedNames) {
             const target = combatSummary.creatures.find(c => c.name === targetName);
             if (!target) continue;
+
+            // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL
+            // condition-immunity rule (2024 PHB p.28): a 2024 creature immune
+            // to a condition AUTOMATICALLY SUCCEEDS on effects imposing it,
+            // regardless of the resolution lane. The registered handler
+            // enforces this gate; this modal resolves saves INLINE on the
+            // dominant player-cast path, so the SAME oracle is consulted here
+            // — same auto-success face as the handler (null-roll success
+            // ledger + immune save_result row naming the matched condition,
+            // zero condition writes, no prompt). ALL-OR-NOTHING (#34(iv)):
+            // immunity to EITHER PHB condition suppresses the whole effect.
+            // The roster rides the payload (#35 transport) and reaches the
+            // oracle BY REFERENCE (caller purity — never stamped onto the
+            // caller's object).
+            const immuneCondition = await hypnoticPatternImmuneCondition(target, characters);
+            if (immuneCondition) {
+                await addTargetResult(campaignName, {
+                    targetName,
+                    saveResult: 'success',
+                    roll: null,
+                    total: null,
+                    conditions: [],
+                    appliedDamage: 0,
+                });
+                await addEntry(campaignName, {
+                    type: 'save_result',
+                    characterName: casterName,
+                    targetName,
+                    saveDc,
+                    saveType,
+                    success: true,
+                    description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the ${immuneCondition} condition).`,
+                    timestamp: Date.now(),
+                }).catch((e) => { console.error('[HypnoticPatternModal] Error logging save result:', e); });
+                continue;
+            }
 
             // fixpass#728 fleet canon (B4-1 ruling 2026-12-20): ONLY an exact
             // 'player' type takes the player-prompt branch — 'monster'-typed and
@@ -186,7 +243,7 @@ function HypnoticPatternModal({
         persistAndNotify(getCombatSummary(campaignName), campaignName);
 
         return { prompts };
-    }, [campaignName, playerStats.name, action.name, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, applyHypnoticConditionsToTarget]);
+    }, [campaignName, playerStats.name, action.name, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, applyHypnoticConditionsToTarget, characters]);
 
     const handleSaveResult = useCallback(async (event) => {
         const detail = event.detail;

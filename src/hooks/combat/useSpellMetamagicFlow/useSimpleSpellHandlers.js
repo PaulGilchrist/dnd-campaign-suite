@@ -143,6 +143,24 @@ async function runStinkingCloud(d, pending, result) {
   showPopupIfPayload(d, popup)
 }
 
+// #34(ii) roster transport (the #1002 threading shape): the compulsion
+// picker-confirm lane now THREADS the App roster (d.characters — the same
+// roster areaExecute/runStinkingCloud forward as executeHandler's 5th arg)
+// into applyCompulsionEffect's trailing roster arg, so the service's
+// cast-time charm-immunity gate can consult the PLAYER face (isCharmedImmune's
+// 2nd arg), not just the bestiary. The applySpell helper's shape has no roster
+// slot, hence the dedicated runner (runSlow/runConfusion/runStinkingCloud
+// idiom); the envelope + targetNames + stamp + popup legs are byte-identical
+// to the applySpell shape this replaces.
+async function runCompulsion(d, pending, result) {
+  const popup = await applyCompulsionEffect(
+    { name: pending.spellName, spell: pending.spell, automation: pending.spell.automation || { type: 'compulsion' } },
+    d.playerStats, d.campaignName, result, d.characters
+  )
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
+  showPopupIfPayload(d, popup)
+}
+
 async function runSlow(d, pending, result) {
   const action = {
     name: pending.spellName,
@@ -414,7 +432,7 @@ const SIMPLE_SPELL_SPECS = [
   { name: 'auraOfLife', key: 'AuraOfLife', run: applySpell(() => applyAuraOfLifeEffect, () => ({ automation: { type: 'aura_of_life' } })), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'auraOfPurity', key: 'AuraOfPurity', run: applySpell(() => applyAuraOfPurityEffect, p => ({ automation: p.spell.automation || { type: 'aura_of_purity' } })), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'circleOfPower', key: 'CircleOfPower', run: applySpell(() => applyCircleOfPowerEffect, p => ({ automation: p.spell.automation || { type: 'circle_of_power', auraRange: 30 } }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
-  { name: 'compulsion', key: 'Compulsion', run: applySpell(() => applyCompulsionEffect, p => ({ automation: p.spell.automation || { type: 'compulsion' } }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'compulsion', key: 'Compulsion', run: runCompulsion, confirmTargets: (d, pending, sel) => toArray(sel) },
   // SP-127 twins: fold the paid upcast level (same one-liner as aid) —
   // auraOfVitalityHandler.js:39 consumes spellSlotLevel so the fold is live;
   // deathWardHandler never reads it (RAW static) — byte-harmless twin.

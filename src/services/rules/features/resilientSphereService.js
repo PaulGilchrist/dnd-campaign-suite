@@ -1,12 +1,25 @@
 import { executeHandler } from '../../automation/index.js';
 
+// Class A B5-13 slot guard (massSuggestionService console.error + throw idiom):
+// both sources nullish is a corrupt face -> LOUD refusal, zero dispatch.
+// Extracted out of the trigger — triggerResilientSphere sits AT the complexity
+// cap (the #1002 resolveRosterCharacters extraction precedent) — keeping its
+// complexity byte-identical while the guard stays loud.
+function resolveSlotLevelOrRefuse(metaCtx, spell) {
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[resilientSphereService] triggerResilientSphere: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for resilient sphere');
+    }
+    return metaCtx?.slotLevel || spell.level;
+}
+
 export async function triggerResilientSphere(spell, metaCtx, playerStats, campaignName, mapName) {
     const name = (spell.name || '').toLowerCase();
     const isResilientSphere = name === "otiluke's resilient sphere" || name === 'resilient sphere';
     if (!isResilientSphere) return null;
 
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 4;
+    const slotLevel = resolveSlotLevelOrRefuse(metaCtx, spell);
 
     // For 2024 rules, the target is pre-selected via SecondaryTargetModal
     const targetName = metaCtx?.resilientSphereTargetName;

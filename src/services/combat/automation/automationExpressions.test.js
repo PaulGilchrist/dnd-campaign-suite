@@ -7,6 +7,7 @@ import {
   getSaveDc,
   resolveHealingPoolExpression,
   resolveDiceExpression,
+  resolveNumericExpression,
   getSuperiorityDieSize,
   getPsionicEnergyDieSize,
   reresolveAutomationUsesMax,
@@ -392,10 +393,47 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('spell_slot_level', stats, 3)).toBe('3')
   })
 
-  it('resolves spellcasting_ability_modifier via spellAbilities, defaulting to intelligence', () => {
-    expect(resolveDiceExpression('spellcasting_ability_modifier', makePlayerStats(), 1)).toBe('1')
-    const wis = makePlayerStats({ spellAbilities: { spellcasting_ability: 'charisma' } })
-    expect(resolveDiceExpression('spellcasting_ability_modifier', wis, 1)).toBe('-1')
+  // Class A flip (#1044): the OLD pin asserted `|| 'intelligence'` — the token
+  // folded the FIXTURE's INT +1 for a player with NO stored spellcasting_ability
+  // (a fabricated ability/modifier). The token's only disk authors are
+  // Heroism's tempHpExpression rows (Bard/Paladin — CHA casters): a CHA caster
+  // with a missing/corrupt stored face would have silently folded INT. Now:
+  // absent face → NO pair → the token survives verbatim for the consumer's loud
+  // refusal (silent at the builder — the eager-builder non-caster precedent);
+  // authored-corrupt → loud console.error at the ONE site that sees the raw
+  // value. Never a fabricated value.
+  it('Class A (#1044): resolves spellcasting_ability_modifier via the STORED spellcasting_ability', () => {
+    const cha = makePlayerStats({ spellAbilities: { spellcasting_ability: 'charisma' } })
+    expect(resolveDiceExpression('spellcasting_ability_modifier', cha, 1)).toBe('-1')
+  })
+
+  it('Class A (#1044): no stored spellcasting_ability → the token survives verbatim — no INT fold', () => {
+    expect(resolveDiceExpression('spellcasting_ability_modifier', makePlayerStats(), 1)).toBe('spellcasting_ability_modifier')
+    expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', makePlayerStats(), 1)).toBe('1d8 + spellcasting_ability_modifier')
+  })
+
+  it('Class A (#1044): an authored empty-string spellcasting_ability refuses LOUD — no pair, token verbatim', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const corrupt = makePlayerStats({ spellAbilities: { spellcasting_ability: '' } })
+      expect(resolveDiceExpression('spellcasting_ability_modifier', corrupt, 1)).toBe('spellcasting_ability_modifier')
+      expect(errSpy).toHaveBeenCalled()
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
+  // Class A (#1044): the consumer end of the refusal — an unfolded token never
+  // reaches a number: evaluateAutoExpression warns and returns the string,
+  // resolveNumericExpression refuses LOUD with null (zero-value path).
+  it('Class A (#1044): resolveNumericExpression refuses LOUD (null) on an unfolded spellcasting token', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(resolveNumericExpression('1d8 + spellcasting_ability_modifier', makePlayerStats(), 1)).toBeNull()
+      expect(errSpy).toHaveBeenCalled()
+    } finally {
+      errSpy.mockRestore()
+    }
   })
 
   it('reads martial_arts_die / favored_enemy from the level-matching class_levels entry', () => {
@@ -463,9 +501,13 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('1d8 + INT modifier', neg('Intelligence'), 1)).toBe('1d8-2')
     expect(resolveDiceExpression('1d8 + WIS modifier', neg('Wisdom'), 1)).toBe('1d8-2')
     expect(resolveDiceExpression('1d8 + CHA modifier', neg('Charisma'), 1)).toBe('1d8-2')
-    // spellcasting_ability_modifier is the same fold class (a modifier value,
-    // default spellcasting ability = intelligence)
-    expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', neg('Intelligence'), 1)).toBe('1d8-2')
+    // spellcasting_ability_modifier is the same fold class (a modifier value).
+    // Class A flip (#1044): the OLD row rode the `|| 'intelligence'` fabrication
+    // (neg('Intelligence') carries NO stored ability — the fold used the
+    // fabricated INT). Honest data now rides: the stored spellcasting_ability
+    // is authored on the fixture.
+    const negSc = makePlayerStats({ abilities: [{ name: 'Intelligence', bonus: -2 }], spellAbilities: { spellcasting_ability: 'Intelligence' } })
+    expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', negSc, 1)).toBe('1d8-2')
   })
 
   it('never produces a "+-" tail: the folded expression stays rollable end-to-end', () => {

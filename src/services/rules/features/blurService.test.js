@@ -6,8 +6,9 @@
 // owns: the case-insensitive name gate, the two storage writes (4-arg
 // positional, NO skipSync 5th arg — user-initiated cast, not an SSE echo; the
 // campaign targetEffects READ omits campaignName — #1340 exact-envelope
-// discipline), the log row (fix#353: ACTUAL cast level via the canonical
-// baneService idiom `metaCtx?.slotLevel || spell.level || 2`), the self-clamp
+// discipline), the log row (fix#353: ACTUAL cast level — Class A B5-13:
+// metaCtx.slotLevel > spell.level, both-nullish is a LOUD refusal, no
+// disk-base fabrication), the self-clamp
 // (disk range 'Self' on BOTH rulesets — metaCtx.targetName is IGNORED),
 // replace semantics, non-array store tolerance, and log-failure swallow.
 // Fixtures are disk-derived (#1339) against the Blur disk rows. Siblings:
@@ -81,11 +82,13 @@ const LOG_ROW = {
 
 // No metaCtx default here — null/undefined must reach the service's
 // `metaCtx?.` guard unfiltered (a helper default would make those cases vacuous).
+// The default spell carries the disk level: Class A B5-13 — the slot guard
+// refuses a level-less row, so the lightweight envelope is disk-faithful.
 function emptyStores() {
     getRuntimeValue.mockReturnValue([]);
 }
 
-function cast(metaCtx, stats = CASTER, spell = { name: DISK_BLUR.name }) {
+function cast(metaCtx, stats = CASTER, spell = { name: DISK_BLUR.name, level: DISK_BLUR.level }) {
     return triggerBlur(spell, metaCtx, stats, CAMPAIGN, MAP);
 }
 
@@ -112,7 +115,7 @@ describe('triggerBlur — name gate', () => {
     it('matches "BLUR" case-insensitively and stamps canonical rows', async () => {
         emptyStores();
 
-        const result = await cast({}, CASTER, { name: 'BLUR' });
+        const result = await cast({}, CASTER, { name: 'BLUR', level: DISK_BLUR.level });
 
         expect(result).toEqual(POPUP(CASTER.name));
         expect(setRuntimeValue).toHaveBeenNthCalledWith(1, CASTER.name, 'activeBuffs', [buffRow(CASTER.name)], CAMPAIGN);
@@ -160,8 +163,8 @@ describe('triggerBlur — self cast pins the full write/log/popup envelopes', ()
 });
 
 describe('triggerBlur — fix#353 upcast level ladder (log reads the ACTUAL cast level)', () => {
-    // Canonical idiom BY-cite baneService.js:10: `metaCtx?.slotLevel ||
-    // spell.level || 1`; blur's tail is its disk base level (2, both rulesets).
+    // Class A B5-13: metaCtx.slotLevel > spell.level; both-nullish is a LOUD
+    // refusal (the retired `|| 2` disk-base tail is pinned as refusal below).
     const loggedLevel = async (metaCtx, spell) => {
         emptyStores();
         await cast(metaCtx, CASTER, spell);
@@ -177,9 +180,16 @@ describe('triggerBlur — fix#353 upcast level ladder (log reads the ACTUAL cast
         expect(await loggedLevel({}, { name: DISK_BLUR.name, level: 5 })).toBe(5);
     });
 
-    it('base fallback: level-less lightweight envelope logs the disk base level (2)', async () => {
-        expect(DISK_BLUR.level).toBe(2);
-        expect(await loggedLevel({}, { name: DISK_BLUR.name })).toBe(2);
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, ZERO writes
+    // (the retired `|| 2` tail logged the disk base level for a level-less row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere — no disk-base fabrication', async () => {
+        emptyStores();
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await expect(cast({}, CASTER, { name: DISK_BLUR.name })).rejects.toThrow('slot level is required for blur');
+        expect(spy).toHaveBeenCalledWith('[blurService] triggerBlur: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        spy.mockRestore();
     });
 });
 

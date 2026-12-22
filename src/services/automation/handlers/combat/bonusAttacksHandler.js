@@ -105,9 +105,23 @@ async function applyHealingStrike({ featureName, playerName, playerStats, campai
         return { flurryHealingHarmUses, damageResult: null };
     }
     const healResult = rollExpression(resolvedHealFormula);
-    const healAmount = healResult?.total || 0;
-    if (!healResult) {
-        console.error('[bonusAttacksHandler:heal] rollExpression returned null for fully numeric formula — no heal applied:', { resolvedHealFormula, playerName, healingTarget });
+    // No-fallback law (charter Class A — fixpass#1054, the #1047 A13 roll-tail
+    // shape): the `healResult?.total || 0` tail FABRICATED a heal 0 — it
+    // console.error'd the null roll but CONTINUED: applyHealingDirectly(0) + a
+    // delta-0 hp_change row + a rolls:[] roll row + the uses decrement —
+    // fabricated writes for a roll that never happened (the dice-roller
+    // contract returns NULL for an unparseable formula, #945). The null roll
+    // also reached logFlurryStrikeRolls' `|| []`/`|| 0` tails through this
+    // leg's damageResult.rollResult — the two faces are fixed together (#1051
+    // dispatch). Validate-first on the roll RESULT: finiteness, not truthiness
+    // — a legal total: 0 rides through untouched (PP48 legal-0). The refusal is
+    // this function's established heal-leg shape (the Q13/dieRefusal faces
+    // above): loud console.error, zero writes, flurryHealingHarmUses NOT
+    // consumed, the strike logs its real attack roll and applies nothing.
+    const healAmount = healResult?.total;
+    if (!Number.isFinite(healAmount)) {
+        console.error(`[bonusAttacksHandler:heal] refusing Hand of Healing strike on ${healingTarget} — the heal roll returned no valid result (unparseable heal formula):`, { resolvedHealFormula, playerName, healingTarget, healResult });
+        return { flurryHealingHarmUses, damageResult: null };
     }
 
     const { newHp, actualHeal } = applyHealingDirectly(playerStats, healingTarget, healAmount, campaignName, healTargetMax);
@@ -134,7 +148,10 @@ async function applyHealingStrike({ featureName, playerName, playerStats, campai
         rollType: 'damage',
         name: 'Hand of Healing',
         formula: resolvedHealFormula,
-        rolls: healResult?.rolls || [],
+        // The roll is VALIDATED above (a non-null rollExpression exit always
+        // carries rolls/total/modifier) — no `|| []` fallback face launders a
+        // missing roll (the #1047/#1051 idiom).
+        rolls: healResult.rolls,
         total: healAmount,
         modifier: wisBonus,
         targetName: healingTarget,
@@ -256,7 +273,22 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const currentTarget = getTargetFromAttacker(cs, playerName);
     const currentTargetName = currentTarget?.name || null;
 
-    const { attackBonus, damageFormula, damageType } = resolveFlurryWeaponStats(playerStats, auto);
+    // No-fallback law (charter Class A — fixpass#1045): a corrupt/missing
+    // weapon row refuses honestly (loud console.error inside the resolver +
+    // this popup), ZERO writes — never the fabricated 0/1d4+0/Bludgeoning.
+    const flurryStats = resolveFlurryWeaponStats(playerStats, auto);
+    if (!flurryStats) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `No weapon damage type found. Cannot use ${action.name}.`,
+                automation: auto,
+            },
+        };
+    }
+    const { attackBonus, damageFormula, damageType } = flurryStats;
 
     return {
         type: 'modal',
@@ -296,8 +328,23 @@ function buildFlurryTargetSnapshots(cs, playerName) {
 
 async function applyFlurryAttackDamage({ cs, targetName, damageFormula, damageType, isCrit, campaignName, playerName }) {
     const rollFn = isCrit ? rollExpressionDoubled : rollExpression;
+    // No-fallback law (charter Class A — fixpass#1051, the #1047 A13 roll-tail
+    // shape): the `rollResult?.total || 0` tail FABRICATED a 0-damage roll —
+    // the dice-roller contract returns NULL for an unparseable formula (#945:
+    // "junk fails honestly to null … must never fabricate a {total: 0} roll").
+    // The old tail fed the fabricated 0 into applyDamageToTarget (0 passes
+    // isUsableRawDamage — the engine applied "damage" that never rolled), the
+    // damage log row (a roll that never happened) and the popup's damage
+    // clause. Validate-first on the roll RESULT: finiteness, not truthiness —
+    // a legal total: 0 rides through untouched (PP48 legal-0). The roll runs
+    // BEFORE the apply's lastAttack stamp (A13's roll-before-spend invariant)
+    // so a corrupt formula refuses with zero writes.
     const rollResult = rollFn(damageFormula);
-    const rawDamage = rollResult?.total || 0;
+    const rawDamage = rollResult?.total;
+    if (!Number.isFinite(rawDamage)) {
+        console.error('[bonusAttacksHandler] Refusing — flurry damage roll returned no valid result (unparseable damage formula):', damageFormula, rollResult);
+        return null;
+    }
 
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
     // CLA-144: applyDamageToTarget is ASYNC — calling it un-awaited made
@@ -305,11 +352,23 @@ async function applyFlurryAttackDamage({ cs, targetName, damageFormula, damageTy
     // silently gated every finalDamage>0 consumer (Hand of Harm saves never armed).
     const applyResult = await applyDamageToTarget(cs, targetName, rawDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
 
-    if (!applyResult) {
-        console.error('[bonusAttacksHandler] applyFlurryAttackDamage: applyDamageToTarget returned null — damage not applied:', { targetName, rawDamage, playerName });
+    // No-fallback law (charter Class A — fixpass#1051, the #1047 A14 apply-tail
+    // shape): the `applyResult?.finalDamage || 0` tail FABRICATED a 0-damage
+    // outcome — applyDamageToTarget's null is its documented REFUSAL contract
+    // (entry refusals + the fixpass#395 HP-leg stop: "the lane stops here —
+    // the damage is never applied"), and an INTERCEPTED row carries no
+    // finalDamage at all (the applied amount rides damageDealt —
+    // applyDamage.js:852). The old tail laundered every refusal into "0
+    // damage" and the lane continued (damage row, hp_change row, invisibility
+    // gate) against the stop contract. Validate-first: null OR non-finite
+    // finalDamage refuses loudly, before the damage/hp rows and every
+    // downstream write. A legal finalDamage: 0 (immunity/absorb) rides through.
+    if (applyResult == null || !Number.isFinite(applyResult.finalDamage)) {
+        console.error('[bonusAttacksHandler] Refusing — applyDamageToTarget returned no damage result (its null is the documented refusal contract — no HP write, no hp_change):', targetName, rawDamage, applyResult);
+        return null;
     }
 
-    const finalDamage = applyResult?.finalDamage || 0;
+    const finalDamage = applyResult.finalDamage;
     const damageResult = {
         rollResult,
         rawDamage,
@@ -391,7 +450,19 @@ function registerHandOfHarmSave({ isHandOfHarmStrike, handOfHarmAuto, finalDamag
 
 async function applyHandOfHarmDamage({ cs, targetName, damageExpression, handOfHarmAuto, playerName, campaignName, featureName, totalDamageRef, targetSnapshots }) {
     const damageResult2 = rollExpression(damageExpression);
-    const necroticDamage = damageResult2?.total || 0;
+    // No-fallback law (charter Class A — fixpass#1054, the #1047 A13 roll-tail
+    // shape): the `damageResult2?.total || 0` tail FABRICATED a 0 necrotic roll
+    // for an unparseable damage formula (the #945 null contract), and the
+    // `<= 0` return below made the corrupt roll SILENT — zero faces,
+    // indistinguishable from a legal 0 roll. Validate-first: a corrupt roll
+    // refuses loudly with zero writes; a legal total: 0 rides through the
+    // `<= 0` gate untouched (PP48 legal-0 — 0 damage applies nothing,
+    // correctly).
+    if (!Number.isFinite(damageResult2?.total)) {
+        console.error('[bonusAttacksHandler:harm] Refusing — the Hand of Harm roll returned no valid result (unparseable damage formula):', damageExpression, damageResult2);
+        return;
+    }
+    const necroticDamage = damageResult2.total;
 
     if (necroticDamage <= 0) return;
 
@@ -399,12 +470,23 @@ async function applyHandOfHarmDamage({ cs, targetName, damageExpression, handOfH
     const harmCharacters = getRuntimeValue('characters', 'characters', campaignName) || [];
     const harmApplyResult = await applyDamageToTarget(cs, targetName, necroticDamage, [harmDamageType], { campaignName, characters: harmCharacters, ignoreResistance: false, attackerName: playerName });
 
-    if (!harmApplyResult) {
-        console.error('[bonusAttacksHandler:harm] applyDamageToTarget returned null — Hand of Harm necrotic damage not applied:', { targetName, necroticDamage, playerName });
+    // No-fallback law (charter Class A — fixpass#1054, the #1047 A14 apply-tail
+    // shape — the same guard applyFlurryAttackDamage carries): applyDamageToTarget's
+    // null is its documented REFUSAL contract, and an INTERCEPTED row carries no
+    // finalDamage at all (the applied amount rides damageDealt — applyDamage.js:852).
+    // The old `harmApplyResult.finalDamage || 0` fabricated a 0 outcome for BOTH
+    // faces and the lane continued (roll row, hp_change row, alsoInflicts te
+    // commit) against the stop contract. Validate-first: null OR non-finite
+    // finalDamage refuses loudly, before every row/write. A legal
+    // finalDamage: 0 (immunity/absorb) rides through. (The #667-style
+    // damageDealt-on-intercept read is a SEPARATE later dispatch — the #1051
+    // intercept-blind extension.)
+    if (harmApplyResult == null || !Number.isFinite(harmApplyResult.finalDamage)) {
+        console.error('[bonusAttacksHandler:harm] Refusing — applyDamageToTarget returned no damage result (its null is the documented refusal contract — no HP write, no hp_change):', targetName, necroticDamage, harmApplyResult);
         return;
     }
 
-    const finalHarmDamage = harmApplyResult.finalDamage || 0;
+    const finalHarmDamage = harmApplyResult.finalDamage;
     totalDamageRef.value += finalHarmDamage;
 
     const snapshot = targetSnapshots[targetName] || {};
@@ -415,7 +497,10 @@ async function applyHandOfHarmDamage({ cs, targetName, damageExpression, handOfH
         rollType: 'damage',
         name: 'Hand of Harm',
         formula: damageExpression,
-        rolls: damageResult2.rolls || [],
+        // The roll is VALIDATED above (a non-null rollExpression exit always
+        // carries rolls/total/modifier) — no `|| []` fallback face launders a
+        // missing roll (the #1047/#1051 idiom).
+        rolls: damageResult2.rolls,
         total: necroticDamage,
         damageType: harmDamageType,
         targetName,
@@ -490,6 +575,14 @@ async function resolveFlurryHitStrike(ctx) {
         damageResult = outcome.damageResult;
     } else {
         const outcome = await applyFlurryAttackDamage({ cs, targetName, damageFormula, damageType, isCrit, campaignName, playerName });
+        // No-fallback law (charter Class A — fixpass#1051, the #1047 A13/A14
+        // shape): null is applyFlurryAttackDamage's refusal (it logged the
+        // defect loudly) — hand the host the stop BEFORE the ledger/roll
+        // accumulations, the Hand of Harm save arming and the rider queue (the
+        // lane stops against the engine's stop contract).
+        if (outcome == null) {
+            return { refusal: true };
+        }
         damageResult = outcome.damageResult;
         finalDamage = outcome.finalDamage;
         ctx.totalDamageRef.value += finalDamage;
@@ -541,15 +634,21 @@ function logFlurryStrikeRolls(attackResult, ctx) {
 
     if (hit && damageResult) {
         const displayFormula = damageFormula;
+        // The rollResult is VALIDATED by both producers (the #1051 damage-leg
+        // roll-tail guard + the #1054 heal-leg roll-tail guard — a null
+        // rollResult never reaches this row), so the fields read directly: a
+        // validated diceRoller exit always carries rolls/total/modifier, and no
+        // `|| []`/`|| 0` fallback face launders a missing roll (the #1047
+        // idiom — the logWeaponDamageRoll twin).
         addEntry(campaignName, {
             type: 'roll',
             characterName: playerName,
             rollType: 'damage',
             name: featureName,
             formula: displayFormula,
-            rolls: damageResult.rollResult?.rolls || [],
+            rolls: damageResult.rollResult.rolls,
             total: damageResult.rawDamage,
-            modifier: damageResult.rollResult?.modifier || 0,
+            modifier: damageResult.rollResult.modifier,
             damageType,
             targetName,
             finalDamage: damageResult.finalDamage,
@@ -643,20 +742,60 @@ function resolveFlurryHealingHarm(playerStats, campaignName) {
     return { hasFlurryHealingHarm, flurryHealingHarmUses, handOfHarmAuto, handOfHealingAuto, handOfHarmUnresolvable: hasFlurryHealingHarm && !handOfHarmAuto };
 }
 
+// Shared string-face validator — the fleet idiom (the #1027 sibling
+// concentrationBonusAttackHandler.js resolveMeleeWeapon block): the declared
+// string faces must be present and non-blank on a valid row; a corrupt/absent
+// face refuses, never fabricates a default.
+function isNonEmptyString(value) {
+    return typeof value === 'string' && value.trim() !== '';
+}
+
 // CLA-143: attackType:'unarmed_strike' rows (Flurry of Blows / Heightened
 // Flurry of Blows, both rulesets) must roll the Unarmed Strike entry's die
 // (lv20 2024 = 1d12), NOT attacks[0] — with a Quarterstaff equipped first the
 // old code silently dealt staff 1d6 on "unarmed" Flurry. Rows without
 // attackType (e.g. disengage_dodge) keep the attacks[0] behavior byte-identical.
+// No-fallback law (charter Class A — fixpass#1045 family sweep, the #1027
+// sibling resolveMeleeWeapon idiom): the `|| 'Bludgeoning'` face is DELETED —
+// every attack row the builders author carries damageType (monk unarmed rows
+// stamp 'Bludgeoning' explicitly in both rulesets; weapon rows derive it from
+// the equipment damage_type). A missing/corrupt entry face is not a monk row:
+// validate-first — loud console.error naming the defect + the corrupt row,
+// null back, and BOTH call sites (handle modal + applyFlurryOfBlows recompute)
+// refuse honestly with ZERO writes (the guard precedes every roll/damage
+// write).
 function resolveFlurryWeaponStats(playerStats, auto) {
     const attacks = Array.isArray(playerStats?.attacks) ? playerStats.attacks : [];
     const entry = (auto?.attackType === 'unarmed_strike'
         ? (attacks.find(a => a?.weaponType === 'unarmed') || attacks.find(a => a?.name === 'Unarmed Strike'))
         : null) || attacks[0];
+    // No-fallback law (charter Class A — fixpass#1065, the #1045 sibling faces
+    // in this resolver — the #1054 warMagicSpellHandler resolveWeaponAttackStats
+    // triplet + the #1027 resolveMeleeWeapon idiom): the `entry?.hitBonus ?? 0`
+    // + `entry?.damage ?? '1d4+0'` tails FABRICATED a 0 to-hit (no ability
+    // modifier) and a 1d4+0 formula (no die the row ever authored) for a row
+    // that kept its damageType but lost hitBonus/damage — and both flow into
+    // the modal payload + the dice roller. Every builder row authors all faces
+    // (monk unarmed rows stamp hitBonus + the martial-arts die; weapon rows
+    // stamp the equipment to-hit + damage; the weapon-less case rides the
+    // canonical fallback Unarmed Strike row — attackWeaponUtils), so absence
+    // is a defect row, never a book-legal face. Validate-first, the #1054
+    // combined-corrupt shape: finite hitBonus (a legal 0/negative rides
+    // through — PP48 legal-0) + non-empty damage/damageType, else loud
+    // console.error naming the defect + the corrupt row + null — BOTH call
+    // sites (handle modal + applyFlurryOfBlows recompute) refuse with ZERO
+    // writes (the guard precedes every roll/damage write).
+    const corrupt = !Number.isFinite(entry?.hitBonus)
+        || !isNonEmptyString(entry?.damage)
+        || !isNonEmptyString(entry?.damageType);
+    if (corrupt) {
+        console.error('[bonusAttacksHandler] Refusing — flurry weapon row carries corrupt fields (needs finite hitBonus + non-empty damage/damageType):', playerStats.name, entry);
+        return null;
+    }
     return {
-        attackBonus: entry?.hitBonus ?? 0,
-        damageFormula: entry?.damage ?? '1d4+0',
-        damageType: entry?.damageType || 'Bludgeoning',
+        attackBonus: entry.hitBonus,
+        damageFormula: entry.damage,
+        damageType: entry.damageType,
     };
 }
 
@@ -717,6 +856,37 @@ function logFlurryAbilityUse({ playerStats, campaignName, playerName, featureNam
     }).catch((e) => { console.error("[bonusAttacksHandler:log-error]", e); });
 }
 
+// fixpass#1045 (the Class A corrupt-row guard pushed applyFlurryOfBlows to
+// complexity 16 — past the ratchet): the tail popup construction moves out
+// VERBATIM (the fleet idiom — attackCalc2024.js resolveBardicInspirationDie's
+// "extracted to stay at the complexity ratchet"). Byte-identical behavior:
+// the main-lane popup pins (hit/crit counts, description, save-promise attach)
+// ride through applyFlurryOfBlows's return unchanged.
+function buildFlurryResultPopup({ featureName, attackResults, numAttacks, totalDamageRef, handOfHarmSavePromises, pendingOpenHandTargets }) {
+    const hitCount = attackResults.filter(r => r.hit).length;
+    const critCount = attackResults.filter(r => r.isCrit).length;
+
+    let description = `${hitCount}/${numAttacks} hits (${critCount} critical${critCount !== 1 ? 's' : ''}), ${totalDamageRef.value} damage<br/><br/>`;
+    description += buildAttackResultLines(attackResults);
+
+    const result = {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description,
+        },
+    };
+
+    if (handOfHarmSavePromises.length > 0) {
+        result.handOfHarmSavePromises = handOfHarmSavePromises;
+    }
+
+    attachPendingOpenHandTargets(result, pendingOpenHandTargets);
+
+    return result;
+}
+
 export async function applyFlurryOfBlows({ action, playerStats, campaignName, _mapName, distribution, numAttacks, healingTarget = null }) {
     const playerName = playerStats.name;
     const featureName = action.name;
@@ -728,7 +898,22 @@ export async function applyFlurryOfBlows({ action, playerStats, campaignName, _m
     const cs = getCombatSummary(campaignName);
     if (!cs) return null;
 
-    const { attackBonus, damageFormula, damageType } = resolveFlurryWeaponStats(playerStats, action.automation);
+    // No-fallback law (charter Class A — fixpass#1045): the corrupt-face
+    // refusal precedes every roll/damage/log write (ZERO writes), popup per
+    // this function's refusal idiom — callers surface any { type: 'popup' }
+    // envelope.
+    const flurryStats = resolveFlurryWeaponStats(playerStats, action.automation);
+    if (!flurryStats) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `No weapon damage type found. Cannot use ${action.name}.`,
+            },
+        };
+    }
+    const { attackBonus, damageFormula, damageType } = flurryStats;
 
     const targetSnapshots = buildFlurryTargetSnapshots(cs, playerName);
 
@@ -781,6 +966,21 @@ export async function applyFlurryOfBlows({ action, playerStats, campaignName, _m
                     pendingOpenHandTargets, playerStats, featureName, targetSnapshots,
                     handOfHarmSavePromises, totalDamageRef, totalRolledRef, flurryHealingHarmUses, _mapName,
                 });
+                // No-fallback law (charter Class A — fixpass#1051): the strike's
+                // damage leg REFUSED (loud console.error inside applyFlurryAttackDamage)
+                // — the flurry stops HERE: no strike row, no ledger rows, no
+                // ability_use claim, no further strikes. Popup per this function's
+                // refusal idiom (callers surface any { type: 'popup' } envelope).
+                if (outcome.refusal) {
+                    return {
+                        type: 'popup',
+                        payload: {
+                            type: 'automation_info',
+                            name: action.name,
+                            description: 'Flurry stopped: the damage roll or the damage application returned no valid result — the flurry refuses cleanly (no further strikes, no further damage, no ledger claim). Nothing further spent.',
+                        },
+                    };
+                }
                 damageResult = outcome.damageResult;
                 flurryHealingHarmUses = outcome.flurryHealingHarmUses;
             }
@@ -810,26 +1010,5 @@ export async function applyFlurryOfBlows({ action, playerStats, campaignName, _m
         hasFlurryHealingHarm,
     });
 
-    const hitCount = attackResults.filter(r => r.hit).length;
-    const critCount = attackResults.filter(r => r.isCrit).length;
-
-    let description = `${hitCount}/${numAttacks} hits (${critCount} critical${critCount !== 1 ? 's' : ''}), ${totalDamageRef.value} damage<br/><br/>`;
-    description += buildAttackResultLines(attackResults);
-
-    const result = {
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: featureName,
-            description,
-        },
-    };
-
-    if (handOfHarmSavePromises.length > 0) {
-        result.handOfHarmSavePromises = handOfHarmSavePromises;
-    }
-
-    attachPendingOpenHandTargets(result, pendingOpenHandTargets);
-
-    return result;
+    return buildFlurryResultPopup({ featureName, attackResults, numAttacks, totalDamageRef, handOfHarmSavePromises, pendingOpenHandTargets });
 }

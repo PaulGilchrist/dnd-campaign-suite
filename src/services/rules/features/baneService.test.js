@@ -84,7 +84,7 @@ describe('triggerBaneSpell', () => {
             automation: { type: 'bane', range: '60 feet', maxTargets: 6 },
             spellSlotLevel: 1,
         }],
-        ['sparse spell defaults (no automation/range/level)', { name: 'Bane' }, {
+        ['sparse spell defaults automation/range/maxTargets (spell carries its disk level)', { name: 'Bane', level: 1 }, {
             name: 'Bane',
             automation: { type: 'bane', range: '30 feet', maxTargets: 3 },
             spellSlotLevel: 1,
@@ -102,6 +102,16 @@ describe('triggerBaneSpell', () => {
             MAP_NAME,
         );
         expect(result).toBe(handlerResult);
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 1` tail fabricated a slot level for a level-less row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+        await expect(triggerBaneSpell({ name: 'Bane' }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME))
+            .rejects.toThrow('slot level is required for bane');
+        expect(consoleSpy).toHaveBeenCalledWith('[baneService] triggerBaneSpell: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     it('metaCtx.slotLevel takes precedence over spell.level', async () => {
@@ -302,7 +312,7 @@ describe('applyBaneEffect', () => {
     });
 
     it.each([
-        ['missing level and casting_time default (slotLevel 1, "1 action")', { name: 'Bane', range: '30 feet' }],
+        ['casting_time defaults to "1 action"; slotLevel flows from the real spell.level (no ||1 fabrication — #1067)', { name: 'Bane', level: 1, range: '30 feet' }],
         ['casting_time flows through verbatim', { name: 'Bane', level: 1, casting_time: 'Bonus Action', range: '30 feet' }],
     ])('spell metadata in cast log: %s', async (_label, spell) => {
         await applyBaneEffect(spell, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']);
@@ -313,6 +323,21 @@ describe('applyBaneEffect', () => {
 
         const teWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'targetEffects');
         expect(teWrite[2][0].slotLevel).toBe(1);
+    });
+
+    // Class A B5-13 bare slot guard (#1067): spell.level nullish -> LOUD refusal,
+    // zero prompts/logs/writes (the retired `|| 1` tail fabricated a slot level for
+    // a level-less row and stamped it into the te write + cast logs). `== null` so a
+    // legal level 0 would flow through — never swallowed into a fabrication.
+    it('throws (and logs exact prefix) when spell level is missing — zero side effects', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+        await expect(applyBaneEffect({ name: 'Bane' }, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']))
+            .rejects.toThrow('spell level is required for bane');
+        expect(consoleSpy).toHaveBeenCalledWith('[baneService] applyBaneEffect: spell level is missing');
+        expect(createSaveListener).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        consoleSpy.mockRestore();
     });
 
     it('survives log-backend rejections: effect still applied, result returned, error surfaced', async () => {

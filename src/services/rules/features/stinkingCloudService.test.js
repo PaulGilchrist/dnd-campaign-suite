@@ -80,13 +80,22 @@ describe('stinkingCloudService', () => {
     it.each([
         { label: 'prefers metaCtx.slotLevel', metaCtx: { slotLevel: 6 }, spell: { name: 'Stinking Cloud', level: 3 }, expected: 6 },
         { label: 'falls back to spell.level', metaCtx: {}, spell: { name: 'Stinking Cloud', level: 5 }, expected: 5 },
-        { label: 'defaults to 3 when neither provides a level', metaCtx: {}, spell: { name: 'Stinking Cloud' }, expected: 3 },
     ])('spellSlotLevel resolution: $label', async ({ metaCtx, spell, expected }) => {
         await triggerStinkingCloud(spell, metaCtx, playerStats, campaignName, mapName);
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
         const [action] = executeHandler.mock.calls[0];
         expect(action.spellSlotLevel).toBe(expected);
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 3` tail fabricated the disk canon for a corrupt row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+        await expect(triggerStinkingCloud({ name: 'Stinking Cloud' }, {}, playerStats, campaignName, mapName))
+            .rejects.toThrow('slot level is required for stinking cloud');
+        expect(consoleSpy).toHaveBeenCalledWith('[stinkingCloudService] triggerStinkingCloud: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     it('returns the handler result by identity (pass-through, incl. null)', async () => {

@@ -6,6 +6,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget, computeDamageAfterSave } from '../../../rules/combat/applyDamage.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 /**
  * Prismatic Spray spell handler (2024 ruleset).
@@ -21,6 +22,25 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
  *   6=Indigo: Restrained; recurring CON saves (3 successes=end, 3 failures=Petrified)
  *   7=Violet: Blinded; WIS save at start of caster's next turn (success=end, fail=banished)
  */
+
+// #34(iii) disposition (fixpass #1046, SESSION 34 wave 2 — ORCHESTRATOR
+// ADJUDICATION LEDGER): immunity on this lane is resolved PER-RAY AT
+// APPLICATION — BOOK-backed, and it CANNOT be pre-gated. BOOK: each ray is an
+// independent effect with its own save (the Prismatic Rays table), so a
+// creature's immunity is decided per-ray where that ray is applied, never by a
+// single spell-level "is this target immune to Prismatic Spray" pre-check (a
+// target can be fire-immune yet fully vulnerable to the cold/indigo/violet
+// rays). The damage rays (1-5) already implement this: queueRaySave reads the
+// target's per-type immunities and skips ONLY the matching ray. 2024-ONLY lane
+// (the 5e spells.json Prismatic Spray row carries NO automation — verified at
+// current bytes — so only the 2024 row dispatches here). Do NOT add a
+// spell-level immunity pre-gate in handle(); immunity belongs at the per-ray
+// application seam. The Indigo/Violet status rays' condition-immunity consult
+// — filed here by fixpass #1046 as a follow-on — was ADJUDICATED in fixpass
+// #1049 (SESSION 34 wave 2): condition immunity is EDITION-WIDE (2024 PHB
+// p.28), so the status rays consult isConditionImmune2024 at this SAME
+// application seam (queueRaySave) with the #1037 auto-success face — see the
+// gate inside queueRaySave.
 
 const PRISMATIC_RAYS = {
     1: { name: 'Red', type: 'fire', damage: '12d6', saveType: 'DEX' },
@@ -38,6 +58,15 @@ const STATUS_RAY_META = {
     restrained: { label: 'Indigo', outcome: 'Restrained', type: 'indigo' },
     banished: { label: 'Violet', outcome: 'Blinded', type: 'violet' },
 };
+
+// Immunity summary noun per ray: damage rays name the damage type, status rays
+// name the IMPOSED CONDITION (Violet's ray.type is 'banished', but the
+// condition the ray imposes at this seam is Blinded — banishment is the
+// follow-on WIS-save outcome, not the ray's condition).
+function rayImmunityNoun(ray) {
+    const statusMeta = STATUS_RAY_META[ray.type];
+    return statusMeta ? statusMeta.outcome : ray.type;
+}
 
 function rollD7() {
     return Math.floor(Math.random() * 7) + 1;
@@ -66,8 +95,8 @@ function selectSprayTargets(action, cs, casterName) {
     return cs.creatures.filter(c => c.name !== casterName).map(c => c.name);
 }
 
-function queueRaySave(ctx) {
-    const { action, auto, campaignName, casterName, targetName, ray, rollDescription, immunityList, disadvantage, dc, savePromises, saveResults } = ctx;
+async function queueRaySave(ctx) {
+    const { action, auto, campaignName, casterName, targetName, ray, rollDescription, immunityList, disadvantage, dc, savePromises, saveResults, roster } = ctx;
     const damageFormula = auto.damage || '12d6';
 
     if (DAMAGE_RAY_TYPES.has(ray.type)) {
@@ -100,6 +129,35 @@ function queueRaySave(ctx) {
 
     const statusMeta = STATUS_RAY_META[ray.type];
     if (statusMeta) {
+        // #34(iii) follow-on #1 (fixpass #1049, SESSION 34 wave 2 —
+        // ORCHESTRATOR ruling): condition immunity is EDITION-WIDE (2024 PHB
+        // p.28) — a creature immune to a condition automatically succeeds on
+        // effects imposing it, regardless of the resolution lane. The
+        // Indigo/Violet status rays impose Restrained/Blinded through this DEX
+        // save, so they consult per-ray condition immunity AT THIS application
+        // seam — mirroring the damage rays' per-ray elemental immunity above —
+        // with the #1037 auto-success face: an immune save_result row naming
+        // the condition, zero condition writes, no save prompt, all-or-nothing
+        // per #34(iv) (the whole ray is suppressed; the cast continues with the
+        // remaining rays/targets). Oracle = isConditionImmune2024; the roster
+        // is the THREADED one (handleGenericAutomation → executeHandler 5-arg),
+        // NEVER the writer-less runtime 'characters' bucket (#1040's key
+        // finding). The condition named is the ray's IMPOSED condition
+        // (STATUS_RAY_META.outcome — Violet's is Blinded, not banished).
+        if (await isConditionImmune2024({ name: targetName }, roster, statusMeta.outcome)) {
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: casterName,
+                rollType: 'save-prismatic-spray',
+                targetName,
+                saveDc: dc,
+                saveType: 'DEX',
+                success: true,
+                description: `${targetName} automatically succeeds on the save against the ${statusMeta.label} ray (immune to the ${statusMeta.outcome} condition).`,
+            }).catch((e) => { console.error(`[prismaticSpray] Error:`, e); });
+            return true;
+        }
+
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,
             saveType: 'DEX',
@@ -372,7 +430,12 @@ function resolveTargetImmunityList(targetCreature) {
     return Array.isArray(targetImmunities) ? targetImmunities.map(i => String(i).toLowerCase()) : [];
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+// The 5th arg `roster` is the THREADED characters roster (App computedCharacters
+// via handleGenericAutomation → executeHandler) — the ONLY roster the
+// condition-immunity oracle may read (#1040's key finding: the runtime
+// 'characters' bucket below has NO writer and feeds the damage-resistance lane
+// only). The handler-local runtime read stays byte-identical for that lane.
+export async function handle(action, playerStats, campaignName, _mapName, roster) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
     const casterName = playerStats.name;
@@ -426,10 +489,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         const { rays, rollDescription } = pickRays();
 
         for (const ray of rays) {
-            const immune = queueRaySave({ action, auto, campaignName, casterName, targetName, ray, rollDescription, immunityList, disadvantage, dc, savePromises, saveResults });
+            const immune = await queueRaySave({ action, auto, campaignName, casterName, targetName, ray, rollDescription, immunityList, disadvantage, dc, savePromises, saveResults, roster });
             if (immune) {
                 immuneCount++;
-                results.push(`${targetName} is immune to ${ray.name} ray (${ray.type.charAt(0).toUpperCase() + ray.type.slice(1)} immunity).`);
+                const noun = rayImmunityNoun(ray);
+                results.push(`${targetName} is immune to ${ray.name} ray (${noun.charAt(0).toUpperCase() + noun.slice(1)} immunity).`);
             }
         }
     }

@@ -204,9 +204,13 @@ describe('MonkFeatures', () => {
   // One gating matrix for the flag-driven badges in MonkElementalBadges:
   // each badge shows only when its own active flag is truthy, and the
   // epitome line names its stored type (or the "not chosen" fallback).
+  // fixpass#1058 (ledger #26 — BOOK-TRUE completion): the attunement badge is
+  // the BARE active state — the book-true Elemental Attunement commits to no
+  // element at activation (Elemental Strikes choose the damage type per hit),
+  // so the fabricated element suffix is gone.
   describe('runtime badge gating', () => {
     it.each([
-      ['attunement renders the element', { attunementActive: true, attunementElement: 'Fire' }, 'toContain', 'Elemental Attunement: Fire'],
+      ['attunement active renders the bare badge', { attunementActive: true, attunementElement: 'Fire' }, 'toContain', 'Elemental Attunement'],
       ['attunement flag falsy even with element stored', { attunementElement: 'Fire' }, 'not.toContain', 'Elemental Attunement'],
       ['epitome renders its chosen type', { epitomeActive: true, epitomeType: 'Fire' }, 'toContain', 'Elemental Epitome: Resistance to Fire'],
       ['epitome shows "not chosen" when type empty', { epitomeActive: true, epitomeType: '' }, 'toContain', 'Elemental Epitome: Resistance to not chosen'],
@@ -221,6 +225,14 @@ describe('MonkFeatures', () => {
       } else {
         expect(section.textContent).not.toContain(text);
       }
+    });
+
+    it('never renders the fabricated element suffix, even when the element key is stored (fixpass#1058)', () => {
+      mockRuntime({ attunementActive: true, attunementElement: 'Fire' });
+      const section = renderMonk(monkStats(2));
+      expect(section.textContent).toContain('Elemental Attunement');
+      expect(section.textContent).not.toContain('Elemental Attunement: Fire');
+      expect(section.textContent).not.toContain('Elemental Attunement:');
     });
   });
 

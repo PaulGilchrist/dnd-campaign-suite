@@ -30,7 +30,7 @@ async function shouldTakeAuraDamage(creature, activeName, range, targetFilter, a
 }
 
 export async function applyAuraDamage(activeName, playerStats, campaignName, characters = [], options = {}) {
-    const { activeKey, damageValue, range, damageType = 'Radiant', targetFilter, allyFilter } = options;
+    const { activeKey, damageValue, range, damageType, targetFilter, allyFilter } = options;
 
     const isActive = getRuntimeValue(activeName, activeKey, campaignName);
     if (!isActive) return;
@@ -45,6 +45,20 @@ export async function applyAuraDamage(activeName, playerStats, campaignName, cha
     }
 
     if (typeof damageValue !== 'number' || !(damageValue > 0)) return;
+
+    // No-fallback law (charter Class A — fixpass#1052, the #1045 follow-on #5
+    // sibling face): the `damageType = 'Radiant'` default-parameter fabrication
+    // on the destructure above is DELETED. The sole production caller (Inner
+    // Radiance — turnStartEffects inner_radiance_turn_start) DECLARES 'Radiant'
+    // explicitly, so the default only ever fired for a caller that omitted the
+    // face, silently applying RADIANT (a resistance/immunity-critical value) to
+    // whatever aura the caller meant. Validate-first: a non-empty-string
+    // damageType is required; absent/corrupt refuses loudly with ZERO writes
+    // (no damage, no persist, no broadcast).
+    if (typeof damageType !== 'string' || damageType.trim() === '') {
+        console.error('[auraDamage] Refusing aura damage — options carry no damageType (a fabricated damage type is forbidden):', activeName, options);
+        return;
+    }
 
     const allyList = allyFilter ? getStoredAllyList(activeName) : null;
 

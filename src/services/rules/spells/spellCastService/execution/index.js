@@ -472,9 +472,9 @@ async function runNoDamagePath(spell, { fullSpell, metaCtx, playerStats, campaig
         async () => passThrough(await handleForcecage(spell, metaCtx, playerStats, campaignName, mapName)),
         () => passThrough(handleSilence({ spell, metaCtx, playerStats, campaignName, getCombatSummary: (cn) => getCombatSummary(cn) })),
         async () => swallow(await handleStinkingCloud({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters })),
-        async () => swallow(await handleSleetStorm({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
+        async () => swallow(await handleSleetStorm({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters })),
         async () => passThrough(await handleFaerieFire({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
-        async () => passThrough(await handleTashasHideousLaughter({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
+        async () => passThrough(await handleTashasHideousLaughter({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters })),
         async () => passThrough(await handleImprisonment({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
         async () => passThrough(await handleHeroism({ spell, playerStats, campaignName, mapName, characters, executeHandler })),
         async () => swallow(await handleHolyAuraTrigger(spell, metaCtx, playerStats, campaignName, mapName)),
@@ -1152,9 +1152,16 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
     const earlyResult = await runTriggerChain([
         async () => passThrough(await handlePowerWordHeal({ spell, metaCtx, getTargetInfo, playerStats, campaignName, applyPowerWordHealToTarget })),
         async () => passThrough(await handlePowerWordKill({ spell, metaCtx, getTargetInfo, playerStats, campaignName, applyPowerWordKillToTarget })),
-        () => passThrough(handleMassSuggestion(spell, spellSaveDc, playerStats, campaignName)),
+        // #34(ii) roster transport (the #1002 shape, the handleSleep idiom below):
+        // the App roster rides into the modal payload so MassSuggestionModal's
+        // inline charm-immunity gate can consult the PLAYER face (not just the
+        // bestiary). Undefined when the cast flow supplies no roster.
+        () => passThrough(handleMassSuggestion(spell, spellSaveDc, playerStats, campaignName, characters)),
         () => passThrough(handleCalmEmotions(fullSpell, spellSaveDc, playerStats, campaignName, metaCtx)),
-        () => passThrough(handleHypnoticPatternEarly({ fullSpell, spellSaveDc, playerStats, campaignName, metaCtx, innateSorceryActive })),
+        // #35: the roster rides the SAME transport into HypnoticPatternModal's
+        // inline condition-immunity gate (ruling 5.7 — see the modalSpells.js
+        // payload comment; the handler lane's gate is the mirror).
+        () => passThrough(handleHypnoticPatternEarly({ fullSpell, spellSaveDc, playerStats, campaignName, metaCtx, innateSorceryActive, characters })),
         // fix#121(d) (#1458): handleConfusionEarly returns { handled: true, result: <Promise> }
         // (modalSpells.js:151-157) — the retired sync thunk read r.result?.result, i.e. `.result`
         // off a Promise: undefined EVERY time, with the IIFE detached, untracked, never awaited
@@ -1282,7 +1289,7 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
         // handleNoSavePath only ever resolves null/undefined, and the dc/no-dc
         // branches are mutually exclusive, so the gated post-cast triggers
         // (Inspiring Smite, Wild Magic Surge, Sanctuary break, etc.) run exactly once.
-        await handleNoSavePath({ spell: spell, metaCtx: metaCtx, playerStats: playerStats, campaignName: campaignName, mapName: mapName, characters: characters, getTargetInfo: getTargetInfo, rollAttack: rollAttack, spellToHit: spellToHit, damageType: effectiveDamageType });
+        await handleNoSavePath({ spell: spell, metaCtx: metaCtx, playerStats: playerStats, campaignName: campaignName, mapName: mapName, characters: characters, getTargetInfo: getTargetInfo, rollAttack: rollAttack, spellToHit: spellToHit, damageType: effectiveDamageType, spellCastingMod: spellCastingMod });
     }
 
     // --- Post-cast triggers ---

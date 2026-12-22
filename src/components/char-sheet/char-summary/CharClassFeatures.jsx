@@ -443,10 +443,16 @@ const MONK_STRIDE_LABELS = {
     'teleport_ready': 'Teleport 30 ft',
 };
 
-function MonkElementalBadges({ elementalAttunementActive, elementalAttunementElement, strideBuff, elementalEpitomeActive, epitomeResistanceType, destructiveStrideActive }) {
+function MonkElementalBadges({ elementalAttunementActive, strideBuff, elementalEpitomeActive, epitomeResistanceType, destructiveStrideActive }) {
     return (
         <>
-            {elementalAttunementActive && <span className="automation-badge automation-badge--active"><i className="fa-solid fa-wand-magic-sparkles"></i> Elemental Attunement: {elementalAttunementElement}</span>}
+            {/* fixpass#1058 (ledger #26 — BOOK-TRUE completion): the attunement badge carries
+                NO element suffix. The book-true Elemental Attunement (PHB 2024 pp. 106-107)
+                commits to NO element at activation — Elemental Strikes let the monk choose
+                the damage type per Unarmed Strike hit — so the fabricated single-element
+                stamp (elementalAttunementElement) is dead and the badge renders the bare
+                active state. */}
+            {elementalAttunementActive && <span className="automation-badge automation-badge--active"><i className="fa-solid fa-wand-magic-sparkles"></i> Elemental Attunement</span>}
             <div className="automation-spacer"></div>
             {strideBuff && <span className="automation-badge automation-badge--active"><i className="fa-solid fa-person-walking"></i> Stride: {MONK_STRIDE_LABELS[strideBuff.effect] || 'Stride'}</span>}
             <div className="automation-spacer"></div>
@@ -494,7 +500,6 @@ const MonkFeatures = function MonkFeatures({ playerStats, campaignName }) {
     const activeBuffs = useRuntimeValue(playerStats.name, 'activeBuffs', campaignName);
     const { cloakOfShadowsActive, strideBuff } = monkBuffFlags(activeBuffs);
     const elementalAttunementActive = useRuntimeValue(playerStats.name, 'elementalAttunementActive', campaignName);
-    const elementalAttunementElement = useRuntimeValue(playerStats.name, 'elementalAttunementElement', campaignName);
     const elementalEpitomeActive = useRuntimeValue(playerStats.name, 'elementalEpitomeActive', campaignName);
     const epitomeResistanceType = useRuntimeValue(playerStats.name, 'epitomeResistanceType', campaignName);
     const destructiveStrideActive = useRuntimeValue(playerStats.name, 'destructiveStrideActive', campaignName);
@@ -511,7 +516,6 @@ const MonkFeatures = function MonkFeatures({ playerStats, campaignName }) {
                 <div className="automation-spacer"></div>
                 <MonkElementalBadges
                     elementalAttunementActive={elementalAttunementActive}
-                    elementalAttunementElement={elementalAttunementElement}
                     strideBuff={strideBuff}
                     elementalEpitomeActive={elementalEpitomeActive}
                     epitomeResistanceType={epitomeResistanceType}

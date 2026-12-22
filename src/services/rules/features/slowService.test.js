@@ -25,8 +25,10 @@
 //     dropped here, so the spellCast lane always hits the handler all-
 //     non-caster branch (documented at slowHandler.test.js header). Key-set
 //     assertion is the drift detector.
-//   • all-falsy `||` chains: spellSaveDc:0 and spell.level:0 are swallowed
-//     to the next tier; proficiency:0 swallows to default 2 (DC 10, not 8).
+//   • all-falsy `||` chains: spellSaveDc:0 is swallowed to the next tier;
+//     proficiency:0 swallows to default 2 (DC 10, not 8). The slot chain
+//     carries NO fabricated default (Class A B5-13): spell.level:0 flows as
+//     the real level 0; both sources nullish is a LOUD refusal, zero dispatch.
 //   • unguarded derefs OUTSIDE try: undefined spell / undefined playerStats
 //     throw TypeError and the console stays untouched.
 // No dice in this lane (save d20 rolls live in the handler/save-prompt lane):
@@ -160,19 +162,30 @@ describe('slowService.triggerSlow', () => {
         }
     });
 
-    it('resolves spellSlotLevel through metaCtx > spell.level > default 3 (= disk row level)', async () => {
+    it('resolves spellSlotLevel through metaCtx > spell.level (Class A: no fabricated default; 0 flows as the real level)', async () => {
         const rows = [
             { label: 'metaCtx.slotLevel wins over spell.level', spell: { name: 'Slow', level: 3 }, metaCtx: { slotLevel: 5 }, slot: 5 },
             { label: 'metaCtx.slotLevel:0 swallowed to spell.level', spell: { name: 'Slow', level: 4 }, metaCtx: { slotLevel: 0 }, slot: 4 },
             { label: 'null slotLevel falls to spell.level', spell: { name: 'Slow', level: 6 }, metaCtx: { slotLevel: null }, slot: 6 },
             { label: 'missing/undefined metaCtx falls to spell.level', spell: { name: 'Slow', level: 7 }, metaCtx: undefined, slot: 7 },
-            { label: 'spell.level:0 swallowed to default 3 (cantrip-shape)', spell: { name: 'Slow', level: 0 }, metaCtx: {}, slot: 3 },
-            { label: 'missing spell.level defaults 3', spell: { name: 'Slow' }, metaCtx: {}, slot: 3 },
+            { label: 'spell.level:0 flows as the real level 0 (no fabricated default)', spell: { name: 'Slow', level: 0 }, metaCtx: {}, slot: 0 },
         ];
         for (const { label, spell, metaCtx, slot } of rows) {
             const { action } = await castAndCapture(spell, metaCtx);
             expect(action.spellSlotLevel, label).toBe(slot);
         }
+    });
+
+    // T6 slot guard (Class A B5-13): both sources nullish -> LOUD refusal, zero
+    // dispatch — the retired `|| 3` tail fabricated the disk level for a corrupt row.
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        await expect(triggerSlow({ name: 'Slow' }, {}, defaultPlayerStats, campaignName, mapName))
+            .rejects.toThrow('slot level is required for slow');
+        await expect(triggerSlow({ name: 'Slow' }, { slotLevel: null }, defaultPlayerStats, campaignName, mapName))
+            .rejects.toThrow('slot level is required for slow');
+        expect(consoleSpy).toHaveBeenCalledTimes(2);
+        expect(consoleSpy).toHaveBeenCalledWith('[slowService] triggerSlow: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     it('throws unguarded-deref TypeErrors OUTSIDE the try and leaves console untouched', async () => {

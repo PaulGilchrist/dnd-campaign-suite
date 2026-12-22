@@ -805,6 +805,21 @@ async function handleRedirect(action, playerStats, campaignName, featureName, re
 
     const redirectDamageExpression = auto.redirectDamage;
 
+    // Owner ruling 6.6(1) (fixpass#954) extended to the save-model leg —
+    // ledger cluster #9 ruling (c): the LOG and the DISPLAY fold the row's
+    // bracketed martial-arts-die token TOGETHER. The missile-throw leg's
+    // landed fold (handleRedirectAttack below) is the existing standard —
+    // this is the SAME computation reused, not re-implemented: resolve the
+    // die once, replace every [martial_arts_die] occurrence in the authored
+    // copy. A no-data or corrupt die emits NO token pair, so the token
+    // survives verbatim (A15 no-fallback — an honest raw shape, never a
+    // fabricated die); token-free expressions fold to themselves (a no-op
+    // replace). The ROLL still evaluates the RAW authored expression
+    // (evaluateAutoExpression folds the bracketed token numerically via the
+    // B1-2 pair list) — only the human-facing copy folds.
+    const resolvedMaDie = resolveDiceExpression('[martial_arts_die]', playerStats, 1);
+    const redirectDamageExpressionFolded = String(redirectDamageExpression).replace(/\[martial_arts_die\]/g, () => String(resolvedMaDie));
+
     // Q11 data-driven DC: buildSaveDc resolves the row's authored Monk's Focus
     // contract — the 2024 Deflect Attacks / Deflect Energy rows carry
     // saveDc:'ability' + saveAbility:'WIS' (the Quivering-Palm/CLA-277 shape)
@@ -827,15 +842,20 @@ async function handleRedirect(action, playerStats, campaignName, featureName, re
             confirmLabel: 'Redirect Force',
             confirmIcon: 'fa-bolt',
             // fixpass SESSION-23-artifact-632 EASY head #1 (the #414 class): the
-            // damage text IS the evaluated expression, verbatim — executeRedirect
-            // rolls redirectDamageExpression (the row's AUTHORED redirectDamage,
+            // damage text IS the evaluated expression — executeRedirect rolls
+            // redirectDamageExpression (the row's AUTHORED redirectDamage,
             // guaranteed by the save-model gate above), so the modal copy can no
             // longer describe a row with a hand-composed formula
             // (reactionDamageHandler:1300-1305 / quiveringPalmHandler:200
             // raw-expression copy idiom; no hand-composed dice + bonus sum).
+            // Owner ruling 6.6(1) (#954 extension — ledger #9): the copy rides
+            // the FOLDED expression — the bracketed [martial_arts_die] token
+            // resolved to the character's die (the missile-throw leg's landed
+            // fold, computed above) — so the raw token never surfaces in
+            // player-facing copy (log + display fold TOGETHER).
             // Q11: the save type is likewise the row's AUTHORED redirectSave —
             // never a hardcoded DEX.
-            featureDescription: `Target makes a ${auto.redirectSave} saving throw (DC ${finalSaveDc}) or takes ${redirectDamageExpression} ${redirectDamageType} damage.`,
+            featureDescription: `Target makes a ${auto.redirectSave} saving throw (DC ${finalSaveDc}) or takes ${redirectDamageExpressionFolded} ${redirectDamageType} damage.`,
             description: `You reduced the damage to 0. You expend 1 ${resource.replace('_', ' ')} to redirect the force to a creature.`,
             onTargetSelected: async (targetName) => {
                 // W10(a) spend-on-confirm: the null-target guard precedes the
@@ -848,7 +868,7 @@ async function handleRedirect(action, playerStats, campaignName, featureName, re
                 if (!targetName) return null;
                 const payRefusal = await payRedirectCostOnConfirm({ auto, playerStats, campaignName, featureName, playerName });
                 if (payRefusal) return payRefusal;
-                await executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc, redirectDamageType, redirectSave: auto.redirectSave });
+                await executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, redirectDamageExpressionFolded, featureName, playerStats, finalSaveDc, redirectDamageType, redirectSave: auto.redirectSave });
             },
             onSkip: async () => {
                 await addEntry(campaignName, {
@@ -862,12 +882,18 @@ async function handleRedirect(action, playerStats, campaignName, featureName, re
     };
 }
 
-async function executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc, redirectDamageType, redirectSave }) {
+async function executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, redirectDamageExpressionFolded, featureName, playerStats, finalSaveDc, redirectDamageType, redirectSave }) {
     if (!targetName) return;
 
     const cs = await getCombatContext(campaignName);
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
 
+    // The ROLL evaluates the RAW authored expression (the bracketed token
+    // folds numerically inside evaluateAutoExpression — the B1-2 pair list);
+    // the human-facing rollDisplay copy rides the FOLDED expression (the
+    // #954 extension — ruling 6.6(1): "the roll leg's '= N' math rides the
+    // SAME folded copy; show-your-work token forms belong in a debug lane,
+    // never in a campaign log row").
     const evaluated = evaluateAutoExpression(redirectDamageExpression, playerStats);
 
     let redirectDamage = 0;
@@ -875,12 +901,12 @@ async function executeRedirect({ playerName, targetName, campaignName, redirectD
 
     if (typeof evaluated === 'number') {
         redirectDamage = evaluated;
-        rollDisplay = `${redirectDamageExpression} = ${evaluated}`;
+        rollDisplay = `${redirectDamageExpressionFolded} = ${evaluated}`;
     } else {
         const roll = rollExpression(evaluated);
         if (roll && roll.total !== undefined) {
             redirectDamage = roll.total;
-            rollDisplay = `${redirectDamageExpression} = ${roll.total}`;
+            rollDisplay = `${redirectDamageExpressionFolded} = ${roll.total}`;
         } else {
             redirectDamage = 0;
         }

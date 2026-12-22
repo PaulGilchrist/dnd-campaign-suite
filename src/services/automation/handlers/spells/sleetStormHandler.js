@@ -33,7 +33,7 @@ const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'
  * - DEX save on entry or start of turn — Prone + lose Concentration on failure
  */
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
     const casterName = playerStats.name;
@@ -127,6 +127,23 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             continue;
         }
 
+        // #34(iii) cast-time condition-immunity gate — the hoisted
+        // sleetCastTargetIsImmune sibling (player-only, roster-resolved;
+        // mirrors the turn-start area-save lane, beside the cs-row isProneImmune
+        // face above). An immune creature is never put through the save: honest
+        // skip row, no Prone.
+        if (sleetCastTargetIsImmune(target, targetName, characters, campaignName)) {
+            addEntry(campaignName, {
+                type: 'ability_use',
+                characterName: casterName,
+                abilityName: action.name,
+                description: `${targetName} is immune to Sleet Storm (Prone immunity).`,
+            }).catch((e) => { console.error("[sleetStorm] Error:", e); });
+            results.push(`${targetName} is immune.`);
+            savedCount++;
+            continue;
+        }
+
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,
             saveType: 'DEX',
@@ -191,6 +208,36 @@ function isProneImmune(target) {
     return Array.isArray(targetImmunities) && targetImmunities.some(
         imm => String(imm).toLowerCase() === 'prone'
     );
+}
+
+// Roster resolution for the cast-time immunity gate (#34(iii), fixpass #1046):
+// the caller's characters roster (App computedCharacters, threaded as handle()'s
+// 5th arg via areaExecute → executeHandler) per target, `computedStats ||
+// character` — the stinkingCloudHandler.resolveCastTargetStats /
+// expireStaleEffects.resolveTargetStats idiom (the runtime 'computedStats'
+// bucket has NO producer; the threaded roster is the source).
+function resolveCastTargetStats(targetName, characters) {
+    const targetCharacter = (characters || []).find(ch => ch && ch.name === targetName);
+    return targetCharacter?.computedStats || targetCharacter;
+}
+
+// #34(iii) cast-time condition-immunity gate (fixpass #1046) — mirrors the
+// turn-start area-save lane (shouldSkipSleetAreaSave → playerIsImmuneToCondition
+// 'prone') so CAST time and TURN START agree on the same immunity (the #995
+// lane-divergence fix: the cast loop used to impose Prone on a creature the
+// recurring lane would skip). Sits BESIDE the pre-existing cs-row isProneImmune
+// face (complementary, not redundant). Player-only + roster-resolved stats (the
+// stinking-cloud cast-gate idiom); hoisted to module scope to keep handle()
+// under the complexity ceiling (the stinkingCloudHandler / compulsionHandler
+// BATCH-2 hoist idiom).
+function sleetCastTargetIsImmune(target, targetName, characters, campaignName) {
+    if (target.type !== 'player') return false;
+    return playerIsImmuneToCondition({
+        conditionKey: 'prone',
+        playerStats: resolveCastTargetStats(targetName, characters),
+        getRuntimeValue,
+        campaignName,
+    });
 }
 
 async function applySleetStormProneTarget(campaignName, casterName, targetName, dc, saveResult) {

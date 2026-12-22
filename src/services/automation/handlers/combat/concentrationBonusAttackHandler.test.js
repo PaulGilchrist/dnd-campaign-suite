@@ -10,6 +10,22 @@
 // Row SHAPE construction: automationInfoBuilder/attack.test.js; slot surfacing:
 // spellCalc2024-telekinetic-master.test.js; router categorization:
 // automationCollector.types.test.js. applyDamage/hp_change: delegated pin only.
+// fixpass#1027 (ledger #14b, charter Class A — no-fallback law): the
+// resolveMeleeWeapon fabrication faces (the '1d4+0'/'Bludgeoning'/'weapon'
+// no-weapon return + the per-field ||/?? tails) and the `|| 'Telekinesis'`
+// concentrationSpell tail are DELETED — corrupt/missing faces refuse loudly
+// (console.error) with ZERO state writes (pinned below).
+// fixpass#1047 (the A13/A14 roll-tail family residual triage): the
+// `rollResult?.total || 0` + `applyResult?.finalDamage || 0` tails are
+// DELETED — the dice-roller's null contract (unparseable formula ⇒ null,
+// "junk fails honestly to null" #945) and applyDamageToTarget's null
+// refusal contract (fixpass#395) are no longer laundered into fabricated
+// 0-damage outcomes. The damage roll now runs BEFORE the lastAttack stamp
+// (A13 roll-before-spend invariant): a corrupt formula refuses with ZERO
+// writes; a refused apply refuses before the log rows and the latch.
+// The :183 `cs.round ?? 1` round-default face is a PINNED INTENTIONAL
+// CONTRACT (the canonical getCurrentCombatRound helper, combatData.js:111-115,
+// returns exactly that default) — NOT fixed, per the Class A contract exclusion.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
@@ -270,5 +286,244 @@ describe('concentrationBonusAttackHandler — CLA-356', () => {
 
         expect(rollD20).not.toHaveBeenCalled();
         expect(result.payload.description).toMatch(/No combat context/);
+    });
+
+    // ── Class A fabrication faces (fixpass#1027, ledger #14b — no-fallback law) ───
+    // The resolveMeleeWeapon `!weapon` fabrication return ('1d4+0' Bludgeoning
+    // 'weapon') and the `|| 'Telekinesis'` concentrationSpell tail are DELETED:
+    // corrupt/missing faces refuse loudly (console.error) with ZERO state writes.
+
+    it('refuses a row without concentrationSpell before any roll or write — the fabricated Telekinesis gate is gone', async () => {
+        // The old `|| 'Telekinesis'` tail would have PASSED this gate (the player
+        // concentrates on Telekinesis) and resolved a real attack — the fabricated
+        // spell name laundered a corrupt row. Strongest flip: the exact scenario
+        // the fabrication used to pass now refuses.
+        getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
+        getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', ac: 11, currentHp: 32, maxHp: 32 });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            // A full row with concentrationSpell ABSENT — the corrupt-row face
+            // (makeAction replaces .automation wholesale via its overrides spread).
+            const corruptAction = makeAction({
+                automation: {
+                    type: 'concentration_bonus_attack',
+                    trigger: 'each_turn',
+                    action: 'bonus_action',
+                    weaponAttack: true,
+                },
+            });
+            const result = await handle(corruptAction, makePlayerStats(), campaignName);
+
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[concentrationBonusAttackHandler] Refusing — automation row carries no concentrationSpell:',
+                'Telekinetic Master',
+                expect.objectContaining({ type: 'concentration_bonus_attack' }),
+            );
+            expect(rollD20).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'concentration_bonus_attack_refused',
+            }));
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toMatch(/no concentration spell/i);
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it.each([
+        ['an empty attacks array', { attacks: [] }],
+        ['a missing attacks array', { attacks: undefined }],
+        ['a non-array attacks value', { attacks: 'scimitar' }],
+    ])('refuses when playerStats.attacks carries no weapon row (%s) — no fabricated 1d4+0 strike, zero writes', async (_label, statsOverride) => {
+        getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
+        getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', ac: 11, currentHp: 32, maxHp: 32 });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makePlayerStats(statsOverride), campaignName);
+
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[concentrationBonusAttackHandler] Refusing — playerStats.attacks carries no weapon row:',
+                'EvasiveFighter',
+                statsOverride.attacks,
+            );
+            expect(rollD20).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'concentration_bonus_attack_refused',
+            }));
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toMatch(/no usable weapon attack/i);
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('refuses a weapon row with corrupt fields — no fabricated 1d4+0/Bludgeoning, zero writes', async () => {
+        getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
+        getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', ac: 11, currentHp: 32, maxHp: 32 });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            // A row missing damage/damageType/attackType: the old per-field `||`
+            // faces fabricated '1d4+0' + 'Bludgeoning' + 'melee' and rolled them.
+            const stats = makePlayerStats({ attacks: [{ name: 'Scimitar', hitBonus: 9 }] });
+            const result = await handle(makeAction(), stats, campaignName);
+
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[concentrationBonusAttackHandler] Refusing — weapon row carries corrupt fields (needs finite hitBonus + non-empty damage/damageType/name/weaponType):',
+                'EvasiveFighter',
+                expect.objectContaining({ name: 'Scimitar', hitBonus: 9 }),
+            );
+            expect(rollD20).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(result.payload.description).toMatch(/no usable weapon attack/i);
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    // PP48 legal-0 guard against over-correction: a legal hitBonus: 0 is finite —
+    // it rides the validate-first guard untouched (never a refusal, never remapped).
+    it('preserves a legal hitBonus: 0 — finite zero rides the guard', async () => {
+        getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
+        getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', ac: 11, currentHp: 32, maxHp: 32 });
+        rollD20.mockReturnValue(15); // 15+0=15 >= 11
+        applyDamageToTarget.mockResolvedValue({ finalDamage: 8 });
+
+        const stats = makePlayerStats({
+            attacks: [{ name: 'Scimitar', hitBonus: 0, damage: '1d6+3', damageType: 'Slashing', attackType: 'melee' }],
+        });
+        const result = await handle(makeAction(), stats, campaignName);
+
+        expect(applyDamageToTarget).toHaveBeenCalled();
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', expect.objectContaining({
+            bonus: 0,
+            total: 15,
+            hit: true,
+        }), campaignName);
+        expect(result.payload.description).toMatch(/15\+0=15 vs AC 11/);
+    });
+
+    // ── A13/A14 roll-tail residual faces (fixpass#1047 — no-fallback law) ───
+    // The `rollResult?.total || 0` + `applyResult?.finalDamage || 0` tails are
+    // DELETED: the dice-roller's null contract (unparseable formula ⇒ null) and
+    // applyDamageToTarget's null refusal contract are no longer laundered into a
+    // fabricated 0-damage outcome. The damage roll runs BEFORE the lastAttack
+    // stamp (A13 roll-before-spend), so a corrupt formula refuses with ZERO writes.
+
+    it('refuses a corrupt damage formula before ANY write — the fabricated 0-damage roll is gone, zero writes', async () => {
+        // The dice-roller contract: an unparseable formula returns null ("junk
+        // fails honestly to null" #945). The old `|| 0` tail fabricated
+        // rawDamage 0 → applied 0, logged "total: 0" and claimed "0 Slashing
+        // damage" in the popup — a roll that never happened. Strongest flip: the
+        // exact scenario the fabrication launders now refuses with zero writes.
+        getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
+        getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', ac: 11, currentHp: 32, maxHp: 32 });
+        rollD20.mockReturnValue(15); // 15+9=24 >= 11 — a confirmed hit reaches the roll
+        rollExpression.mockReturnValue(null); // the corrupt-formula face
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            // A non-empty but UNPARSEABLE damage formula passes #1027's
+            // resolveMeleeWeapon non-empty gate and reaches the roller as null.
+            const stats = makePlayerStats({
+                attacks: [{ name: 'Scimitar', hitBonus: 9, damage: 'not-a-dice-formula', damageType: 'Slashing', attackType: 'melee' }],
+            });
+            const result = await handle(makeAction(), stats, campaignName);
+
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[concentrationBonusAttackHandler] Refusing — damage roll returned no valid result (unparseable damage formula):',
+                'not-a-dice-formula',
+                null,
+            );
+            // ZERO writes: the roll precedes the lastAttack stamp — nothing is stamped.
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            // No damage log row (the fabricated "total: 0" row is gone).
+            expect(addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ rollType: 'damage' }));
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'concentration_bonus_attack_refused',
+            }));
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toMatch(/damage roll could not be resolved/i);
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('preserves a legal 0 roll total — finite zero rides the roll guard (no over-correction)', async () => {
+        // PP48 legal-0 guard: a legal total: 0 (e.g. '1d4-4' rolling a 4) is
+        // finite — it rides the validate-first guard untouched, never a refusal.
+        getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
+        getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', ac: 11, currentHp: 32, maxHp: 32 });
+        rollD20.mockReturnValue(15);
+        rollExpression.mockReturnValue({ total: 0, rolls: [4] });
+        applyDamageToTarget.mockResolvedValue({ finalDamage: 0 });
+
+        const stats = makePlayerStats({
+            attacks: [{ name: 'Scimitar', hitBonus: 9, damage: '1d4-4', damageType: 'Slashing', attackType: 'melee' }],
+        });
+        const result = await handle(makeAction(), stats, campaignName);
+
+        // The legal 0 rode through to applyDamage (not refused, not remapped).
+        expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Thug 1', 0, ['Slashing'], { campaignName, characters: expect.any(Array), ignoreResistance: false, attackerName: 'EvasiveFighter' });
+        expect(result.payload.description).toMatch(/HIT/);
+    });
+
+    it('refuses when applyDamageToTarget refuses (null) — the laundered 0-damage outcome is gone, no latch, no damage row', async () => {
+        // applyDamageToTarget's null is its documented REFUSAL contract (entry
+        // refusals + the fixpass#395 HP-leg stop). The old `|| 0` tail laundered
+        // it into finalDamage 0 and the lane CONTINUED (damage row, ability_use,
+        // latch) against the stop contract. Strongest flip: the refusal now stops
+        // the lane — no latch spend, no damage/ability rows.
+        getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
+        getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', ac: 11, currentHp: 32, maxHp: 32 });
+        rollD20.mockReturnValue(15);
+        applyDamageToTarget.mockResolvedValue(null); // the refusal-contract face
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[concentrationBonusAttackHandler] Refusing — applyDamageToTarget returned no damage result (its null is the documented refusal contract — no HP write, no hp_change):',
+                'Thug 1',
+                8, // the legal rawDamage that was rolled before the refusal
+                null,
+            );
+            // No damage log row and no ability_use row — the lane stopped.
+            expect(addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ rollType: 'damage' }));
+            expect(addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ type: 'ability_use' }));
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'concentration_bonus_attack_refused',
+            }));
+            // No latch spend — the once-per-turn latch is NOT stamped on refusal.
+            expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', '_Telekinetic_Master_attack_usedRound', expect.anything(), campaignName);
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toMatch(/damage could not be applied/i);
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('preserves a legal 0 finalDamage (immunity/absorb) — finite zero rides the apply guard', async () => {
+        // PP48 legal-0 guard on the apply tail: a legal finalDamage: 0 (target
+        // immune / fully absorbed) is finite — it rides through, never a refusal.
+        getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
+        getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', ac: 11, currentHp: 32, maxHp: 32 });
+        rollD20.mockReturnValue(15);
+        applyDamageToTarget.mockResolvedValue({ finalDamage: 0 });
+
+        const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+        expect(result.payload.description).toMatch(/HIT/);
+        // The damage row still logs (a real roll happened), with finalDamage 0.
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            rollType: 'damage',
+            finalDamage: 0,
+        }));
+        // Not a refusal — the latch stamps (the attack resolved, damage was 0).
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_Telekinetic_Master_attack_usedRound', { round: 1, activeCreature: 'EvasiveFighter' }, campaignName);
     });
 });

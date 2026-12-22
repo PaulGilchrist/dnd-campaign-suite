@@ -428,6 +428,36 @@ describe('handleBardicInspirationOffense', () => {
     expect(applyDamageToTarget).toHaveBeenCalled();
     expect(storage.default.set).not.toHaveBeenCalledWith('combatSummary', expect.anything(), campaignName);
   });
+
+  // No-fallback law (charter Class A — fixpass#1055, the #1052 follow-on #3
+  // sibling face): a lastAttack record with a target but NO damageType is a
+  // corrupt/honest-null record the retired `|| 'Bludgeoning'` face laundered
+  // into a resistance-reprofiled damage application. Validate-first LOUD
+  // refusal — ZERO writes: die unspent, grant armed, no damage, no persist.
+  it('Class A #1055: lastAttack with a target but no damageType refuses — no damage applied, die unspent, grant intact (never fabricated Bludgeoning)', async () => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
+    const storage = await import('../../services/ui/storage.js');
+    mockStore.set('campaign:lastAttack', { targetName: 'Goblin' }); // damageType face absent
+    mockStore.set('Test Character:bardicInspirationUses', { current: 3 });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await handleBardicInspirationOffense(createPlayerStats(), campaignName, [], 4, 'd6');
+
+      expect(errSpy).toHaveBeenCalled();
+      expect(applyDamageToTarget).not.toHaveBeenCalled();
+      expect(storage.default.set).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+      // ZERO writes: the uses bucket is untouched and the grant keys stay
+      // un-cleared (the decrement and the clearing writes never run).
+      expect(mockStore.get('Test Character:bardicInspirationUses')).toEqual({ current: 3 });
+      expect(mockStore.get('Test Character:bardicInspirationDie')).toBeUndefined();
+      expect(mockStore.get('Test Character:bardicInspirationGrantedBy')).toBeUndefined();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -283,9 +283,9 @@ const ROWS = [
   { spell: 'Globe of Invulnerability', span: ':308', rulesets: ['5e', '2024'], route: 'service', trigger: triggerGlobeOfInvulnerability, shape: 'raw', consume: 'forward' },
   { spell: 'Forcecage', span: ':309', rulesets: ['5e', '2024'], route: 'service', trigger: triggerForcecage, shape: 'raw', consume: 'forward' },
   { spell: 'Stinking Cloud', span: ':311', rulesets: ['5e', '2024'], route: 'service', trigger: triggerStinkingCloud, shape: 'saveDc', consume: 'swallow', chars: true }, // cast-immunity gate: characters roster carried INSIDE metaCtx (charmPerson transport precedent)
-  { spell: 'Sleet Storm', span: ':312', rulesets: ['5e', '2024'], route: 'service', trigger: triggerSleetStorm, shape: 'saveDc', consume: 'swallow' },
+  { spell: 'Sleet Storm', span: ':312', rulesets: ['5e', '2024'], route: 'service', trigger: triggerSleetStorm, shape: 'saveDc', consume: 'swallow', chars: true }, // cast-immunity gate: characters roster carried INSIDE metaCtx (handleStinkingCloud transport precedent — #34(iii) service-lane threading feeds sleetStormHandler.handle's 5th arg)
   { spell: 'Faerie Fire', span: ':313', rulesets: ['5e', '2024'], route: 'service', trigger: triggerFaerieFire, shape: 'saveDc', consume: 'forward' },
-  { spell: "Tasha's Hideous Laughter", span: ':314', rulesets: ['5e', '2024'], route: 'service', trigger: triggerTashasHideousLaughter, shape: 'saveDc', consume: 'forward' }, // fix#358: raw-forward quirk retired — host wraps { automationPopup } per faerie template; 5e row migrated to the canonical name (5e spell-data completeness pass), both rulesets route
+  { spell: "Tasha's Hideous Laughter", span: ':314', rulesets: ['5e', '2024'], route: 'service', trigger: triggerTashasHideousLaughter, shape: 'saveDc', consume: 'forward', chars: true }, // fix#358: raw-forward quirk retired — host wraps { automationPopup } per faerie template; 5e row migrated to the canonical name (5e spell-data completeness pass), both rulesets route; #35: characters roster carried INSIDE metaCtx into the service for the modal's inline ruling-5.7 condition-immunity gate (Stinking Cloud transport precedent)
   { spell: 'Imprisonment', span: ':315', rulesets: ['5e', '2024'], route: 'service', trigger: triggerImprisonment, shape: 'saveDc', consume: 'forward' },
   { spell: 'Heroism', span: ':316', rulesets: ['5e', '2024'], route: 'execute', arity: 5, action: (e) => ({ name: 'Heroism', spell: e, automation: { type: 'heroism' } }), consume: 'forward' },
   { spell: 'Holy Aura', span: ':317', rulesets: ['5e', '2024'], route: 'service', trigger: triggerHolyAura, shape: 'raw', consume: 'swallow' },
@@ -396,8 +396,10 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
 
           if (row.route === 'service') {
             expect(row.trigger).toHaveBeenCalledTimes(1)
-            // Stinking Cloud additionally carries the roster INSIDE metaCtx
-            // (charmPerson transport precedent) for the cast-time immunity gate.
+            // Stinking Cloud / Sleet Storm / Tasha's Hideous Laughter
+            // additionally carry the roster INSIDE metaCtx (charmPerson
+            // transport precedent) for the cast-time / modal-inline immunity
+            // gates.
             const expectedMetaCtx = row.chars ? { ...metaCtx, characters: services.characters } : metaCtx
             expect(row.trigger).toHaveBeenCalledWith(envelope, expectedMetaCtx, playerStats, CAMPAIGN, MAP)
             expect(row.trigger.mock.calls[0][0]).toBe(envelope) // envelope identity

@@ -63,7 +63,6 @@ vi.mock('./charmImmunity.js', () => ({
 
 describe('applyCompulsionEffect (multi-target confirm lane)', () => {
     const campaignName = 'TestCampaign';
-    const mapName = 'testMap';
     // spell row mirrors disk canon: spells.json index 'compulsion' → level 4, WIS, concentration
     const spell = { name: 'Compulsion', level: 4 };
     const playerStats = {
@@ -102,7 +101,7 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
         ['empty array', []],
         ['non-array string', 'Goblin'],
     ])('returns null and touches no collaborator for %s targetNames', async (_label, targetNames) => {
-        const result = await applyCompulsionEffect(spell, playerStats, campaignName, mapName, targetNames);
+        const result = await applyCompulsionEffect(spell, playerStats, campaignName, targetNames);
 
         expect(result).toBeNull();
         expect(createSaveListener).not.toHaveBeenCalled();
@@ -117,7 +116,7 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
         ['8 + proficiency when spellAbilities is missing', { name: 'Wizard', proficiency: 3 }, 11],
         ['default proficiency 2 on empty stats', {}, 10],
     ])('derives DC $2: $1', async (_label, stats, expectedDc) => {
-        await applyCompulsionEffect(spell, stats, campaignName, mapName, ['Goblin']);
+        await applyCompulsionEffect(spell, stats, campaignName, ['Goblin']);
 
         // exact envelope — no objectContaining slack on the WIS save-or-suck contract
         expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
@@ -134,12 +133,19 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
     // ── B2-4 charm-immunity-service-law (W12(a) precedent) ───────────────────
     it('a charm-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success, counted saved, NO charmed/expiration write', async () => {
         isCharmedImmune.mockResolvedValue(true);
+        // #34(ii) roster transport (the #1002 threading shape): the picker-confirm
+        // lane THREADS the App roster into the service (the runner forwards
+        // d.characters), so the oracle's PLAYER face is consultable. The roster
+        // reaches isCharmedImmune BY REFERENCE — the strongest form: the gate
+        // consults the threaded roster, not just the bestiary.
+        const roster = [{ name: 'Goblin', rules: '5e', immunities: ['charmed'] }];
 
-        const result = await applyCompulsionEffect(spell, playerStats, campaignName, mapName, ['Goblin']);
+        const result = await applyCompulsionEffect(spell, playerStats, campaignName, ['Goblin'], roster);
 
-        // The oracle is consulted with the NAME row (no cs row — this lane's
-        // fetch-times-1 ledger pin forbids an extra getCombatContext read).
-        expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' });
+        // The oracle is consulted with the NAME row + the THREADED ROSTER (no cs
+        // row — this lane's fetch-times-1 ledger pin forbids an extra
+        // getCombatContext read; the roster is passed in, never fetched).
+        expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' }, roster);
         // No save prompt is armed for an immune target.
         expect(createSaveListener).not.toHaveBeenCalled();
         // Auto-success save_result; NO charmed condition, NO expiration.
@@ -160,9 +166,11 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
         isCharmedImmune.mockResolvedValue(false);
         seedSaves(['Goblin']);  // Goblin fails its save
 
-        await applyCompulsionEffect(spell, playerStats, campaignName, mapName, ['Goblin']);
+        await applyCompulsionEffect(spell, playerStats, campaignName, ['Goblin']);
 
-        expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' });
+        // No roster supplied on this call → the oracle's 2nd arg is undefined
+        // (the no-roster face; the threaded-roster face is pinned above).
+        expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' }, undefined);
         expect(createSaveListener).toHaveBeenCalled();
         expect(addCondition).toHaveBeenCalled();
     });
@@ -170,7 +178,7 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
     it('single failed save: pins every log entry, condition write, expiration and popup', async () => {
         seedSaves(['Goblin']);
 
-        const result = await applyCompulsionEffect(spell, playerStats, campaignName, mapName, ['Goblin']);
+        const result = await applyCompulsionEffect(spell, playerStats, campaignName, ['Goblin']);
         // Pin the log against the id the mock actually minted (unique-per-mint,
         // mirroring savePrompt.js:106) instead of a hardcoded shared name-id.
         const goblinPromptId = createSaveListener.mock.results[0].value.promptId;
@@ -259,7 +267,7 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
     it('processes targets sequentially with independent saves and exact partial counts', async () => {
         seedSaves(['Goblin', 'Troll']);
 
-        const result = await applyCompulsionEffect(spell, playerStats, campaignName, mapName, ['Goblin', 'Orc', 'Troll']);
+        const result = await applyCompulsionEffect(spell, playerStats, campaignName, ['Goblin', 'Orc', 'Troll']);
 
         expect(createSaveListener).toHaveBeenCalledTimes(3);
         expect(createSaveListener.mock.calls.map(([, cfg]) => cfg.targetName)).toEqual(['Goblin', 'Orc', 'Troll']);
@@ -299,7 +307,7 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
         seedSaves(['Goblin']);
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const result = await applyCompulsionEffect(spell, playerStats, campaignName, mapName, ['Goblin']);
+        const result = await applyCompulsionEffect(spell, playerStats, campaignName, ['Goblin']);
 
         // a broken log service must never block the charm write or the popup
         expect(addCondition).toHaveBeenCalledTimes(1);

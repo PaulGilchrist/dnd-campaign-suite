@@ -7,7 +7,10 @@
 // Thunder damage" — te-keyed + Restrained-gated untyped HP loss at the
 // ACTIVE creature's turn start, BEFORE the playerStats guard in
 // turnStartEffects.js so PC AND monster victims tick alike. The die rides
-// the te descriptor (zone.recurring_damage → te.recurringDie), default 6d6.
+// the te descriptor (zone.recurring_damage → te.recurringDie) — the disk row
+// authors '6d6'; a te missing it is a corrupt store row (the producer stamps
+// it only from an authored zone.recurring_damage): refuse loudly before the
+// roll, never fabricate (Class A #1060).
 // Untyped direct-HP shape (grapple_damage / infernalWoundService precedent —
 // computeDamageAfterResistances throws on empty damageTypes); the Thunder
 // label is honest copy in the log. Concentration anchor, up-to-20-ft zone
@@ -69,7 +72,22 @@ export async function applyWhirlwindTurnStart(activeName, campaignName) {
     if (tes.length === 0) return;
     if (!hasRestrained(activeName, campaignName)) return;
 
-    const die = String(tes[0].recurringDie || '6d6').toLowerCase();
+    // Class A #1060 (the constrictGrappleService te.die twin — same family,
+    // same turn-start seam): the MA-0610 producer (MonsterCardModal.
+    // ma0610ZoneDescriptors) stamps te.recurringDie verbatim from the zone
+    // dict, and ONLY for a zone that authors recurring_damage — the sole
+    // whirlwind disk row (Djinni Create Whirlwind) does — so a whirlwind te
+    // missing the die is a corrupt store row. The retired `|| '6d6'` would
+    // have fabricated the tick's HP-loss die for exactly those rows (rolled
+    // dice → HP loss). Validate-first LOUD refusal BEFORE the roll, ZERO
+    // writes — the marker survives for GM removal (a corrupt row is not a
+    // release).
+    const rawDie = tes[0].recurringDie;
+    if (typeof rawDie !== 'string' || rawDie.trim() === '') {
+        console.error('[whirlwindService] Refusing whirlwind tick — te row carries no recurringDie (a fabricated damage die is forbidden):', tes[0]);
+        return;
+    }
+    const die = String(rawDie).toLowerCase();
     const result = rollExpression(die);
     const damage = result ? Number(result.total) : 0;
     if (!(damage > 0)) return;

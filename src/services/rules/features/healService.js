@@ -99,8 +99,8 @@ function resolveTargetHpBounds(targetName, creature, campaignName) {
     return { maxHp, currentHp };
 }
 
-function logHealEntry({ campaignName, spell, targetName, casterName, actualHeal, maxHp, currentHp, healAmount, bonusHeal, bonusDetails }) {
-    const formulaParts = [spell.heal_at_slot_level ? `${spell.heal_at_slot_level[spell.level || 6] || '70'}` : `${healAmount - bonusHeal}`];
+function logHealEntry({ campaignName, spell, targetName, casterName, actualHeal, maxHp, currentHp, healAmount, bonusHeal, bonusDetails, slotLevel }) {
+    const formulaParts = [spell.heal_at_slot_level ? `${spell.heal_at_slot_level[slotLevel] || '70'}` : `${healAmount - bonusHeal}`];
     if (bonusDetails.length > 0) {
         const bonusParts = bonusDetails.map(d => `${d.amount} ${d.name}`).join(' + ');
         formulaParts.push(`(${bonusParts})`);
@@ -127,6 +127,11 @@ export async function triggerHeal(spell, { targetName }, playerStats, campaignNa
 
     if (!targetName) {
         return null;
+    }
+
+    if (spell.level == null) {
+        console.error('[heal] triggerHeal: spell level is missing');
+        throw new Error('spell level is required for heal');
     }
 
     const combatSummary = await getCombatContext(campaignName);
@@ -156,7 +161,7 @@ export async function triggerHeal(spell, { targetName }, playerStats, campaignNa
     }
 
     const casterName = playerStats.name;
-    const slotLevel = spell.level || 6;
+    const slotLevel = spell.level;
     const healAtSlotLevel = spell.heal_at_slot_level;
     const baseHeal = resolveHealBaseAmount(spell, slotLevel);
 
@@ -168,7 +173,7 @@ export async function triggerHeal(spell, { targetName }, playerStats, campaignNa
 
     if (actualHeal > 0) {
         applyHealingToTarget(combatSummary, targetName, actualHeal, campaignName);
-        logHealEntry({ campaignName, spell, targetName, casterName, actualHeal, maxHp, currentHp, healAmount, bonusHeal, bonusDetails });
+        logHealEntry({ campaignName, spell, targetName, casterName, actualHeal, maxHp, currentHp, healAmount, bonusHeal, bonusDetails, slotLevel });
     }
 
     const conditionsRemoved = removeConditionsOnTarget(targetName, campaignName, spell, 'Heal');

@@ -113,7 +113,7 @@ function buildVersatileTricksterDescription(primarySave, targetName) {
     return `Trip applied to <b>${targetName}</b>. Versatile Trickster allows you to also Trip another creature within 5 feet of the spectral hand:`;
 }
 
-function VersatileTricksterFlow({ targets, vtApplied, vtResult, targetName, playerStats, campaignName, onClose, setVtResult, setVtApplied }) {
+function VersatileTricksterFlow({ targets, vtApplied, vtResult, targetName, playerStats, campaignName, characters, onClose, setVtResult, setVtApplied }) {
     // Same read-in-render pattern as StalkersFlurryFlow's stalkersFlurryOptions.
     const primarySave = getRuntimeValue(playerStats.name, 'versatileTricksterPrimarySave', campaignName);
 
@@ -121,7 +121,7 @@ function VersatileTricksterFlow({ targets, vtApplied, vtResult, targetName, play
         try {
             const { applyVersatileTrickster } = await import('../../../../services/automation/handlers/class-fighter-rogue/versatileTricksterHandler.js');
             const vtAction = getRuntimeValue(playerStats.name, 'versatileTricksterAction', campaignName);
-            const res = await applyVersatileTrickster(vtAction, playerStats, campaignName, selectedTargetName);
+            const res = await applyVersatileTrickster(vtAction, playerStats, campaignName, selectedTargetName, characters);
             setVtResult(res);
             setVtApplied(true);
         } catch (e) {
@@ -210,7 +210,7 @@ function buildStalkersFlurryResult(isSuddenStrike, selectedTargetName) {
     };
 }
 
-function AttackRiderModal({ action, playerStats, campaignName, targetName, onClose }) {
+function AttackRiderModal({ action, playerStats, campaignName, targetName, characters, onClose }) {
     const [selected, setSelected] = useState(null);
     const [selectedMulti, setSelectedMulti] = useState([]);
     const [applied, setApplied] = useState(false);
@@ -278,7 +278,10 @@ function AttackRiderModal({ action, playerStats, campaignName, targetName, onClo
         dispatchedRef.current = true;
         setDispatched(true);
         try {
-            const res = await applyRiderOption(action, playerStats, campaignName, targetName, chosenNames);
+            // #1064-fu1: forward the roster (#1064's prop) as applyRiderOption's
+            // 6th arg — the #34(i) condition-immunity gate in applyRiderEffect
+            // reads the target off computedCharacters (never the runtime bucket).
+            const res = await applyRiderOption(action, playerStats, campaignName, targetName, chosenNames, characters);
             setResult(res);
             // CLA-376: Trip save legs return null — open the VT picker off the
             // freshly-written (entry-cleared) persisted keys, not result truthiness.
@@ -308,7 +311,7 @@ function AttackRiderModal({ action, playerStats, campaignName, targetName, onClo
 
     // Versatile Trickster secondary target selection
     if (versatileTricksterTargets && versatileTricksterTargets.length > 0) {
-        return <VersatileTricksterFlow targets={versatileTricksterTargets} vtApplied={vtApplied} vtResult={vtResult} targetName={targetName} playerStats={playerStats} campaignName={campaignName} onClose={onClose} setVtResult={setVtResult} setVtApplied={setVtApplied} />;
+        return <VersatileTricksterFlow targets={versatileTricksterTargets} vtApplied={vtApplied} vtResult={vtResult} targetName={targetName} playerStats={playerStats} campaignName={campaignName} characters={characters} onClose={onClose} setVtResult={setVtResult} setVtApplied={setVtApplied} />;
     }
 
     // Stalker's Flurry secondary target selection

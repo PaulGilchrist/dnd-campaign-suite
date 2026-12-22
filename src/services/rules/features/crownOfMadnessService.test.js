@@ -29,7 +29,9 @@ vi.mock('../../npcs/monsterUtils.js', () => ({
 describe('crownOfMadnessService', () => {
     const campaignName = 'TestCampaign';
     const mapName = 'testMap';
-    const baseSpell = { name: 'Crown of Madness' };
+    // Class A B5-13: the slot guard refuses a level-less row, so the fixture carries
+    // the disk-canon level 2 (the retired `|| 2` tail fabricated it for corrupt rows).
+    const baseSpell = { name: 'Crown of Madness', level: 2 };
     const baseStats = {
         name: 'Wizard',
         spellAbilities: { saveDc: 15, modifier: 4, spellCastingAbility: 'Intelligence' },
@@ -195,6 +197,20 @@ describe('crownOfMadnessService', () => {
             // the spell object travels through by reference, untouched
             expect(executeHandler.mock.calls[0][0].spell).toBe(baseSpell);
             expect(result).toBe(expectedResult);
+        });
+
+        // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+        // (the retired `|| 2` tail fabricated the disk canon for a level-less row).
+        it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+            await expect(triggerCrownOfMadness(
+                { name: 'Crown of Madness' },
+                { targetName: 'Goblin' },
+                baseStats,
+                campaignName,
+                mapName,
+            )).rejects.toThrow('slot level is required for crown of madness');
+            expect(consoleError).toHaveBeenCalledWith('[crownOfMadnessService] triggerCrownOfMadness: slot level is missing (metaCtx.slotLevel and spell.level)');
+            expect(executeHandler).not.toHaveBeenCalled();
         });
     });
 

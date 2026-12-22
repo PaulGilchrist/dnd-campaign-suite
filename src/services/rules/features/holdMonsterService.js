@@ -12,7 +12,11 @@ export async function triggerHoldMonster(spell, metaCtx, playerStats, campaignNa
     if (!HOLD_SPELL_NAMES.has(spellName)) return null;
 
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 5;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[holdMonsterService] triggerHoldMonster: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for hold monster');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: spell.name,

@@ -421,6 +421,43 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     errSpy.mockRestore();
   });
 
+  // No-fallback law (charter Class A — fixpass#1054, the #1047 A13 roll-tail
+  // shape): the `healResult?.total || 0` tail FABRICATED a heal 0 — it
+  // console.error'd the null roll but CONTINUED: applyHealingDirectly(0) + a
+  // delta-0 hp_change row + a rolls:[] roll row + the uses decrement —
+  // fabricated writes for a roll that never happened. The null roll also
+  // reached logFlurryStrikeRolls' `|| []`/`|| 0` tails through this leg's
+  // damageResult.rollResult (the coupled face, fixed in the same dispatch).
+  // The roll-null face now REFUSES the heal leg (the Q13-shape): loud
+  // console.error, zero writes, use NOT consumed.
+  it('corrupt heal formula (rollExpression null): refuses the heal leg loudly — zero writes, use not consumed', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The authored healExpression is unparseable junk — the #945 null contract.
+    rollExpression.mockReturnValue(null);
+    usesCounter(3);
+
+    const result = await applyFlurryOfBlows({
+      action: flurryAction,
+      playerStats: makeMercyMonk({
+        bonusActions: [{ name: 'Hand of Healing', automation: { ...handOfHealingAuto, healExpression: 'garbage' } }],
+      }),
+      campaignName,
+      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1, healingTarget: 'AasimarTest',
+    });
+
+    // Loud refusal naming the defect + the corrupt face.
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('the heal roll returned no valid result'), expect.objectContaining({ healingTarget: 'AasimarTest', resolvedHealFormula: 'garbage' }));
+    // Zero application: no heal write, no hp_change row, no uses decrement
+    // (nothing spent — the replaced strike applied nothing).
+    expect(applyHealingDirectly).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addEntry.mock.calls.filter(c => c[1].type === 'hp_change')).toHaveLength(0);
+    // The strike still rolled/logged as an attack (the established heal-strike
+    // design), but applied nothing.
+    expect(result.payload.description).toContain('No damage');
+    errSpy.mockRestore();
+  });
+
   // Absorbed from main bonusAttacksHandler.test.js integration block: the
   // hasFlurryHealingHarm gate is pinned ONLY here. Counter readability must
   // not matter — the gate is the specialActions row, not the uses value.
@@ -725,5 +762,69 @@ describe('CLA-144 Hand of Harm — save arms from every automation home', () => 
     const refusal = addEntry.mock.calls.find(c => c[1].automationType === 'hand_of_harm_refused');
     expect(refusal).toBeDefined();
     expect(refusal[1].description).toContain('dealt 0 damage');
+  });
+
+  // No-fallback law (charter Class A — fixpass#1054, the #1047 A13 roll-tail
+  // shape): the `damageResult2?.total || 0` tail FABRICATED a 0 necrotic roll
+  // for an unparseable damageExpression, and the `<= 0` return made the
+  // corrupt roll SILENT — zero faces, indistinguishable from a legal 0. The
+  // roll-null face now refuses loudly with zero writes; the save still armed
+  // (the save failure is a real player event), the harm damage leg stops.
+  it('corrupt Hand of Harm damage formula (rollExpression null): refuses the harm leg loudly — no harm apply, no rows, no te commit', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The strike rolls normally ('1d12+5'); the harm '3d6' rolls null (#945).
+    rollExpression.mockImplementation(f => (f === '1d12+5' ? { total: 14, rolls: [9], modifier: 5 } : null));
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 14, newHp: 66 });
+
+    await applyFlurryOfBlows({
+      action: flurryAction, playerStats: makeMercyMonk(), campaignName,
+      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1,
+    });
+
+    dispatchSaveResult('p1', false);
+    // Listener removes itself after any awaited harm application completes.
+    await vi.waitFor(() => expect(removeListenerSpy).toHaveBeenCalledWith('save-result', expect.any(Function)));
+
+    // Loud refusal naming the defect + the corrupt formula.
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('the Hand of Harm roll returned no valid result'), '3d6', null);
+    // The strike applied (1 call); the harm leg refused — no second apply.
+    expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+    // No harm roll row, no harm hp_change row, no alsoInflicts te commit.
+    expect(addEntry.mock.calls.some(c => c[1].name === 'Hand of Harm')).toBe(false);
+    expect(addEntry.mock.calls.some(c => c[1].type === 'hp_change' && String(c[1].note).includes('Hand of Harm'))).toBe(false);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  // No-fallback law (charter Class A — fixpass#1054, the #1047 A14 apply-tail
+  // shape — the same guard applyFlurryAttackDamage carries): an INTERCEPTED
+  // row carries no finalDamage (the applied amount rides damageDealt —
+  // applyDamage.js:852); the old `harmApplyResult.finalDamage || 0`
+  // fabricated a 0 outcome and the lane continued (roll row, hp_change row,
+  // alsoInflicts te commit) against the engine's stop contract. The guard
+  // refuses loudly before every row/write. (The #667-style damageDealt read is
+  // a SEPARATE later dispatch — the #1051 intercept-blind extension.)
+  it('Hand of Harm on an intercepted apply row (no finalDamage): refuses the harm leg loudly — no rows, no te commit', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    strikeAndHarmRolls();
+    // The strike resolves normally; the harm apply lands on a Relentless
+    // Endurance intercept row — no finalDamage face at all.
+    applyDamageToTarget
+      .mockResolvedValueOnce({ finalDamage: 14, newHp: 66 })
+      .mockResolvedValueOnce({ newHp: 1, intercepted: true, damageDealt: 10, interceptedFeature: 'Relentless Endurance' });
+
+    await applyFlurryOfBlows({
+      action: flurryAction, playerStats: makeMercyMonk(), campaignName,
+      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1,
+    });
+
+    dispatchSaveResult('p1', false);
+    await vi.waitFor(() => expect(removeListenerSpy).toHaveBeenCalledWith('save-result', expect.any(Function)));
+
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('applyDamageToTarget returned no damage result'), 'Bandit 1', 10, expect.objectContaining({ intercepted: true }));
+    expect(addEntry.mock.calls.some(c => c[1].name === 'Hand of Harm')).toBe(false);
+    expect(addEntry.mock.calls.some(c => c[1].type === 'hp_change' && String(c[1].note).includes('Hand of Harm'))).toBe(false);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    errSpy.mockRestore();
   });
 });

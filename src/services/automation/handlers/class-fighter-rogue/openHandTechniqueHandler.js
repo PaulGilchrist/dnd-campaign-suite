@@ -14,12 +14,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const target = cs ? getTargetFromAttacker(cs, playerStats.name) : null;
     const targetName = target?.name || null;
 
-    addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerStats.name,
-        abilityName: action.name,
-        description: `${action.name} used${targetName ? ` against ${targetName}` : ''}`,
-    }).catch((e) => { console.error("[openHandTechniqueHandler:log-error]", e); });
+    // Class-D log honesty (#925 canon, #1017): handle() commits NOTHING on
+    // either face — the modal face is routing-only (the user may cancel; the
+    // commit lives in applyOpenHandTechnique) and the no-options popup face is
+    // informational — so it writes no use row. The row is stamped on the
+    // commit face inside applyOpenHandTechnique (the relentlessAvengerHandler
+    // mirror).
 
     const saveDc = buildSaveDc(auto, playerStats);
 
@@ -70,9 +70,35 @@ export async function applyOpenHandTechnique({ action, playerStats, campaignName
         };
     }
 
+    // Class-D log honesty (#925 canon, #1017): the use row is stamped only once
+    // the handler commits to the effect — the no-target path above logs nothing
+    // (the relentlessAvengerHandler mirror). Both commit faces below (addled /
+    // save) stamp this row.
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerStats.name,
+        abilityName: action.name,
+        description: `${action.name} used against ${targetName}`,
+    }).catch((e) => { console.error("[openHandTechniqueHandler:log-error]", e); });
+
     if (chosenOption.effect === 'addled') {
+        // Ledger #25 (owner DECIDED, wave B): the 2024 book text — "The target
+        // can't make Opportunity Attacks until the start of its next turn" — is
+        // carried EXACTLY by the noOpportunityAttacks rider row (unchanged).
+        // The 2014 book is BROADER: "It can't take reactions until the end of
+        // your next turn" (public/data/classes.json Open Hand Technique
+        // verbatim) — so the 5e ruleset additionally grants the REGISTERED
+        // no_reactions te, the same machinery the Slow / monster save lanes use
+        // (assertCanAct reaction-bucket blocker + the conditionEffects
+        // riderNoReactions fold). A falsy rules field resolves to the 5e face
+        // per the canonical rulesFactory.js:27 default (`playerSummary.rules
+        // || '5e'`).
+        const grantsNoReactions = playerStats.rules !== '2024';
+        const effectCopy = grantsNoReactions
+            ? `${targetName} can't take reactions until the end of ${playerStats.name}'s next turn.`
+            : `${targetName} cannot make Opportunity Attacks until the start of its next turn.`;
         const combatSummary = await getCombatContext(campaignName);
-        await applyOpenHandEffect({ action, playerStats, campaignName, targetName, option: chosenOption, saveDc, combatSummary });
+        await applyOpenHandEffect({ action, playerStats, campaignName, targetName, option: chosenOption, saveDc, combatSummary, grantsNoReactions });
         addEntry(campaignName, {
             type: 'roll',
             name: action.name,
@@ -80,7 +106,7 @@ export async function applyOpenHandTechnique({ action, playerStats, campaignName
             rollType: 'save-damage',
             targetName,
             saveDc,
-            description: `${action.name} — ${chosenOption.name}: ${targetName} cannot make Opportunity Attacks until the start of its next turn.`,
+            description: `${action.name} — ${chosenOption.name}: ${effectCopy}`,
             timestamp: Date.now(),
         }).catch((e) => { console.error("[openHandTechnique] Error:", e); });
         return {
@@ -89,7 +115,7 @@ export async function applyOpenHandTechnique({ action, playerStats, campaignName
                 type: 'automation_info',
                 name: action.name,
                 automationType: auto.type,
-                description: `${chosenOption.name} — ${targetName} cannot make Opportunity Attacks until the start of its next turn.`,
+                description: `${chosenOption.name} — ${effectCopy}`,
                 automation: auto,
             },
         };
@@ -155,7 +181,7 @@ function logOpenHandSaveOutcome({ action, playerStats, campaignName, targetName,
     }).catch((e) => { console.error("[openHandTechnique] Error:", e); });
 }
 
-async function applyOpenHandEffect({ action, playerStats, campaignName, targetName, option, saveDc, combatSummary, saveType }) {
+async function applyOpenHandEffect({ action, playerStats, campaignName, targetName, option, saveDc, combatSummary, saveType, grantsNoReactions }) {
     if (!targetName) return;
 
     // Push effects are instant — just log, no targetEffect
@@ -182,7 +208,28 @@ async function applyOpenHandEffect({ action, playerStats, campaignName, targetNa
         saveType: option.saveType || null,
         condition: option.condition || null,
     };
-    const updatedEffects = [...storedEffects, newEffect];
+    // Ledger #25: the 5e Addle's broader reaction denial rides the registered
+    // no_reactions key ALONGSIDE the OA rider row above — both enforcement
+    // consumers key on this effect key (assertCanAct reaction bucket,
+    // conditionEffects riderNoReactions), so the rider row's
+    // noOpportunityAttacks boolean alone left the 2014 "can't take reactions"
+    // text dormant. The duration marker is the canonical until_end_of_next_turn
+    // (2 rounds — conditionHandler.js resolveDurationRounds): the 2014 book
+    // window, "until the end of your next turn."
+    const noReactionsRows = grantsNoReactions
+        ? [{
+            target: targetName,
+            source: action.name,
+            option: option.name,
+            effect: 'no_reactions',
+            value: null,
+            duration: 'until_end_of_next_turn',
+            noOpportunityAttacks: false,
+            saveType: null,
+            condition: null,
+        }]
+        : [];
+    const updatedEffects = [...storedEffects, newEffect, ...noReactionsRows];
     writeTargetEffectsBucket(updatedEffects, campaignName);
 
     if (option.effect === 'prone') {

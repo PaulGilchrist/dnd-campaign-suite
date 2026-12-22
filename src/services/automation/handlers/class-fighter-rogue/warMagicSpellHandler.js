@@ -157,18 +157,68 @@ function rollMagicMissileDamage(spell) {
     return { rolls, total, formula };
 }
 
+// Shared string-face validator — the fleet idiom (the #1027 sibling
+// concentrationBonusAttackHandler.js + the bonusAttacksHandler twin): the
+// declared string faces must be present and non-blank on a valid row; a
+// corrupt/absent face refuses, never fabricates a default.
+function isNonEmptyString(value) {
+    return typeof value === 'string' && value.trim() !== '';
+}
+
+// No-fallback law (charter Class A — fixpass#1054, the #1045/#1027 sibling
+// shape): the `hitBonus ?? 0` / `damage ?? '1d4+0'` / `damageType || 'Slashing'`
+// faces FABRICATED a weapon attack for a missing/corrupt attack row — every
+// builder row authors all three faces (the weapon-less case rides the canonical
+// fallback Unarmed Strike row — attackWeaponUtils.buildFallbackUnarmedAttacks),
+// so absence/corruption is a defect row, never a book-legal weapon-less face.
+// Validate-first (the #1027 resolveMeleeWeapon idiom): every field the attack
+// rides on must be present on the row, else loud console.error naming the
+// defect + the corrupt row + null, and confirmWarMagicSpell refuses BEFORE the
+// slot spend (ZERO writes). Finiteness, not typeof, for the numeric face — a
+// legal 0/negative hitBonus rides through untouched (PP48 legal-0).
 function resolveWeaponAttackStats(playerStats) {
+    const attacks = Array.isArray(playerStats?.attacks) ? playerStats.attacks : [];
+    const weapon = attacks[0];
+    if (!weapon) {
+        console.error('[warMagicSpellHandler] Refusing — playerStats.attacks carries no weapon row (a fabricated 0/1d4+0/Slashing attack is forbidden):', playerStats?.name, playerStats?.attacks);
+        return null;
+    }
+    const corrupt = !Number.isFinite(weapon.hitBonus)
+        || !isNonEmptyString(weapon.damage)
+        || !isNonEmptyString(weapon.damageType);
+    if (corrupt) {
+        console.error('[warMagicSpellHandler] Refusing — weapon row carries corrupt fields (needs finite hitBonus + non-empty damage/damageType):', playerStats?.name, weapon);
+        return null;
+    }
     return {
         playerName: playerStats.name,
-        attackBonus: playerStats.attacks?.[0]?.hitBonus ?? 0,
-        damageFormula: playerStats.attacks?.[0]?.damage ?? '1d4+0',
-        damageType: playerStats.attacks?.[0]?.damageType || 'Slashing',
+        attackBonus: weapon.hitBonus,
+        damageFormula: weapon.damage,
+        damageType: weapon.damageType,
     };
 }
 
 async function applyWeaponHitDamage({ playerName, targetName, damageFormula, damageType, isCrit, campaignName }) {
     const rollResult = isCrit ? rollExpressionDoubled(damageFormula) : rollExpression(damageFormula);
-    const rawDamage = rollResult?.total || 0;
+    // No-fallback law (charter Class A — fixpass#1051, the #1047 A13 roll-tail
+    // shape): the `rollResult?.total || 0` tail FABRICATED a 0-damage roll —
+    // the dice-roller contract returns NULL for an unparseable formula (#945:
+    // "junk fails honestly to null … must never fabricate a {total: 0} roll"),
+    // and resolveWeaponAttackStats validates the damage string as PRESENT but
+    // not parseable, so a corrupt formula reaches the roller. The old tail fed
+    // the fabricated 0 into applyDamageToTarget (0 passes isUsableRawDamage),
+    // the damage log row (a roll that never happened) and the popup's damage
+    // clause (a fabricated zero, indistinguishable from a real immunity 0).
+    // Validate-first on the roll RESULT: finiteness, not truthiness — a legal
+    // total: 0 rides through untouched (PP48 legal-0). The roll runs BEFORE the
+    // apply's lastAttack stamp (A13's roll-before-spend invariant) so a corrupt
+    // formula refuses with zero writes: loud console.error + null, and
+    // rollWeaponAttack claims NOTHING for the damage face.
+    const rawDamage = rollResult?.total;
+    if (!Number.isFinite(rawDamage)) {
+        console.error('[warMagicSpellHandler] Refusing weapon damage roll — rollExpression returned no valid result (unparseable damage formula):', damageFormula, rollResult);
+        return null;
+    }
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
     const applyResult = await applyDamageToTarget(getCombatSummary(campaignName), targetName, rawDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
     // fixpass#667 (INTERCEPT-BLIND face class — the #628/#646/#660 family law):
@@ -192,15 +242,19 @@ async function applyWeaponHitDamage({ playerName, targetName, damageFormula, dam
 }
 
 function logWeaponDamageRoll(action, playerName, targetName, campaignName, { damageFormula, damageType, rollResult, finalDamage, isCrit }) {
+    // The caller gates on a VALIDATED roll (the fixpass#1051 roll-tail guard —
+    // a null rollResult never reaches this row), so the fields read directly:
+    // a validated diceRoller exit always carries rolls/total/modifier, and no
+    // `|| []`/`|| 0` fallback face launders a missing roll (the #1047 idiom).
     addEntry(campaignName, {
         type: 'roll',
         characterName: playerName,
         rollType: 'damage',
         name: `${action.name} (weapon attack)`,
         formula: damageFormula,
-        rolls: rollResult?.rolls || [],
-        total: rollResult?.total || 0,
-        modifier: rollResult?.modifier || 0,
+        rolls: rollResult.rolls,
+        total: rollResult.total,
+        modifier: rollResult.modifier,
         damageType,
         targetName,
         finalDamage,
@@ -210,8 +264,11 @@ function logWeaponDamageRoll(action, playerName, targetName, campaignName, { dam
 }
 
 // Per-attack roll/damage mirrors bonusAttacksHandler.applyFlurryOfBlows.
-async function rollWeaponAttack(action, playerStats, campaignName, targetName, targetAc) {
-    const { playerName, attackBonus, damageFormula, damageType } = resolveWeaponAttackStats(playerStats);
+// fixpass#1054: the weapon stats ride in VALIDATED from the eligibility
+// chain's pre-spend weapon-row guard (single source of truth — the resolver
+// runs once, in resolveWarMagicConfirmEligibility).
+async function rollWeaponAttack(action, weaponStats, campaignName, targetName, targetAc) {
+    const { playerName, attackBonus, damageFormula, damageType } = weaponStats;
 
     const d20Roll = rollD20();
     const totalAttack = d20Roll + attackBonus;
@@ -224,7 +281,19 @@ async function rollWeaponAttack(action, playerStats, campaignName, targetName, t
     let finalDamage = 0;
     let rollResult = null;
     if (hit) {
-        ({ rollResult, finalDamage } = await applyWeaponHitDamage({ playerName, targetName, damageFormula, damageType, isCrit, campaignName }));
+        // No-fallback law (charter Class A — fixpass#1051, the #1047 A13
+        // roll-tail shape): null is applyWeaponHitDamage's roll-tail refusal
+        // (it logged the defect loudly) — the weapon leg claims NOTHING for the
+        // damage face: finalDamage becomes the honest null (buildWeaponLine's
+        // null face renders no damage clause, never a fabricated zero) and the
+        // damage row does not log (the roll never happened). The attack roll
+        // itself is real and still logs.
+        const outcome = await applyWeaponHitDamage({ playerName, targetName, damageFormula, damageType, isCrit, campaignName });
+        if (outcome == null) {
+            finalDamage = null;
+        } else {
+            ({ rollResult, finalDamage } = outcome);
+        }
     }
 
     addEntry(campaignName, {
@@ -245,7 +314,10 @@ async function rollWeaponAttack(action, playerStats, campaignName, targetName, t
         timestamp: Date.now(),
     }).catch((e) => { console.error('[warMagicSpellHandler:attack-roll-log-error]', e); });
 
-    if (hit) {
+    // The damage row commits only when the damage roll actually happened
+    // (rollResult non-null): the #1051 roll-tail refusal skips it entirely,
+    // while the #667 apply-refusal keeps it with the honest-null finalDamage.
+    if (hit && rollResult != null) {
         logWeaponDamageRoll(action, playerName, targetName, campaignName, { damageFormula, damageType, rollResult, finalDamage, isCrit });
     }
 
@@ -269,10 +341,23 @@ async function resolveSpellSaveDamage({ action, spell, selectedSpellName, player
         const success = saveResult?.success ?? false;
         if (!success) {
             const result = rollExpression(formula);
-            spellRolls = result?.rolls || [];
-            spellDamage = result?.total || 0;
-            if (spell.dc.dc_success === 'half') {
-                spellDamage = Math.floor(spellDamage / 2);
+            // No-fallback law (charter Class A — fixpass#1054, the #1047 A13
+            // roll-tail shape / #945 null contract): the `result?.total || 0`
+            // tail FABRICATED a 0-damage roll for an unparseable spell formula
+            // — indistinguishable from a legal 0. Validate-first on the roll
+            // RESULT: a corrupt roll refuses loudly with an honest-null
+            // spellDamage (no apply, no damage row, no siphon heal — the
+            // caller's null gate takes the no-damage path); a legal total: 0
+            // rides through untouched (PP48 legal-0).
+            if (!Number.isFinite(result?.total)) {
+                console.error('[warMagicSpellHandler] Refusing spell damage roll — rollExpression returned no valid result (unparseable damage formula):', formula, result);
+                spellDamage = null;
+            } else {
+                spellRolls = result.rolls;
+                spellDamage = result.total;
+                if (spell.dc.dc_success === 'half') {
+                    spellDamage = Math.floor(spellDamage / 2);
+                }
             }
         }
         spellFormula = success ? `${formula} — save succeeded, no damage` : `${formula} — save failed`;
@@ -291,7 +376,12 @@ async function resolveWarMagicSpellDamage({ action, spell, selectedSpellName, pl
         { action, spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName }
     );
 
-    if (spellDamage <= 0) {
+    // fixpass#1054 (the #1047 A13 roll-tail shape): spellDamage null is a
+    // REFUSED damage roll (corrupt formula — the roll never happened): the same
+    // no-damage path (no apply, no siphon heal — the dynamic heal never
+    // dispatches), and the honest null rides to the popup's established
+    // no-damage claim. A legal 0 rides the `<= 0` face (PP48 — no refusal).
+    if (spellDamage == null || spellDamage <= 0) {
         // No damage applied — nothing to siphon: the dynamic heal never dispatches.
         return { spellDamage, spellFormula, spellRolls, healAmount: null };
     }
@@ -436,7 +526,18 @@ function resolveAutoHitSpellDamage(spell, selectedSpellName) {
     }
     const spellFormula = resolveSpellDamageAtLevel(spell, spell.level);
     const result = rollExpression(spellFormula);
-    return { spellRolls: result?.rolls || [], spellDamage: result?.total || 0, spellFormula };
+    // No-fallback law (charter Class A — fixpass#1054, the #1047 A13 roll-tail
+    // shape / #945 null contract): same validate-first guard as the save and
+    // spell-attack lanes. LATENT face (the family law, not a reachability bet —
+    // the attackCalc.js:662 precedent): the non-missile auto-hit branch is
+    // unreachable via confirmWarMagicSpell today (isAutoHitSpell is true only
+    // for heal-only rows — which never carry damage past the confirm-time
+    // `spell.damage` gate — and Magic Missile, which takes the missile branch).
+    if (!Number.isFinite(result?.total)) {
+        console.error('[warMagicSpellHandler] Refusing spell damage roll — rollExpression returned no valid result (unparseable damage formula):', spellFormula, result);
+        return { spellRolls: [], spellDamage: null, spellFormula };
+    }
+    return { spellRolls: result.rolls, spellDamage: result.total, spellFormula };
 }
 
 function resolveSpellAttackDamage(spell, playerName, playerStats, cs, targetName) {
@@ -457,8 +558,18 @@ function resolveSpellAttackDamage(spell, playerName, playerStats, cs, targetName
     let spellDamage = 0;
     if (hit) {
         const result = rollExpression(formula);
-        spellRolls = result?.rolls || [];
-        spellDamage = result?.total || 0;
+        // No-fallback law (charter Class A — fixpass#1054, the #1047 A13
+        // roll-tail shape / #945 null contract): the `result?.total || 0` tail
+        // FABRICATED a 0-damage roll for an unparseable spell formula. The
+        // attack hit is real and stays; the damage face refuses loudly with an
+        // honest-null spellDamage (a legal total: 0 rides through, PP48).
+        if (!Number.isFinite(result?.total)) {
+            console.error('[warMagicSpellHandler] Refusing spell damage roll — rollExpression returned no valid result (unparseable damage formula):', formula, result);
+            spellDamage = null;
+        } else {
+            spellRolls = result.rolls;
+            spellDamage = result.total;
+        }
     }
     const spellFormula = hit ? `${formula} (spell attack hit)` : `${formula} (spell attack missed)`;
     return { spellRolls, spellDamage, spellFormula };
@@ -519,9 +630,9 @@ function buildConfirmRefusalPopup(action, playerName, campaignName, reason, desc
 
 // All pre-resolution law checks for confirmWarMagicSpell, in strict order:
 // selection → spell exists → casting_time gate → armed target → range →
-// slot expenditure. Returns { error, spell, cs, targetName } — on any failed
-// gate, error carries the refusal popup (side-effect-free: nothing is spent
-// or latched before every gate passes).
+// weapon row → slot expenditure. Returns { error, spell, cs, targetName,
+// weaponStats } — on any failed gate, error carries the refusal popup
+// (side-effect-free: nothing is spent or latched before every gate passes).
 async function resolveWarMagicConfirmEligibility(action, playerStats, campaignName, selectedSpellName) {
     const playerName = playerStats.name;
     if (!selectedSpellName) {
@@ -554,18 +665,32 @@ async function resolveWarMagicConfirmEligibility(action, playerStats, campaignNa
         return { error: buildConfirmRefusalPopup(action, playerName, campaignName, 'out_of_range', `${targetName} is out of range for ${selectedSpellName} (${spell.range}).`) };
     }
 
+    // No-fallback law (charter Class A — fixpass#1054, the #1045/#1027 sibling
+    // shape): the corrupt/missing weapon row refuses BEFORE the slot spend and
+    // every other write (ZERO writes) — never the fabricated 0/'1d4+0'/'Slashing'
+    // rider. The resolver logged the defect loudly (naming the corrupt row);
+    // the refusal rides this lane's confirm-refusal idiom (popup + census row,
+    // before any spend — the #1027 corrupt-weapon-row precedent; B3-1's
+    // console-only carve-out is for MID-resolution faces where the cast already
+    // executed, not this pre-spend gate). The validated stats ride out to the
+    // weapon rider (single resolution — the resolver runs once, here).
+    const weaponStats = resolveWeaponAttackStats(playerStats);
+    if (!weaponStats) {
+        return { error: buildConfirmRefusalPopup(action, playerName, campaignName, 'no_weapon_attack', 'No usable weapon attack on the character sheet — the attack could not be made.') };
+    }
+
     if (!expendSpellSlot(playerName, spell.level, playerStats, campaignName)) {
         return { error: buildConfirmRefusalPopup(action, playerName, campaignName, 'no_spell_slots', `No level ${spell.level} spell slots available to cast ${selectedSpellName}.`) };
     }
 
-    return { spell, cs, targetName };
+    return { spell, cs, targetName, weaponStats };
 }
 
 export async function confirmWarMagicSpell(action, playerStats, campaignName, selectedSpellName) {
     const playerName = playerStats.name;
     const eligibility = await resolveWarMagicConfirmEligibility(action, playerStats, campaignName, selectedSpellName);
     if (eligibility.error) return eligibility.error;
-    const { spell, cs, targetName } = eligibility;
+    const { spell, cs, targetName, weaponStats } = eligibility;
 
     await addEntry(campaignName, {
         type: 'ability_use',
@@ -601,7 +726,7 @@ export async function confirmWarMagicSpell(action, playerStats, campaignName, se
     // fixpass⚠#310 (PP39/PP48): pass the row's AC through as-is — nullish stays
     // nullish (never a fabricated 10), a legal 0 stays 0. rollWeaponAttack's
     // verdict tri-states on it and buildWeaponLine renders the null faces.
-    const weapon = await rollWeaponAttack(action, playerStats, campaignName, targetName, targetCreature?.ac ?? null);
+    const weapon = await rollWeaponAttack(action, weaponStats, campaignName, targetName, targetCreature?.ac ?? null);
 
     const weaponLine = buildWeaponLine(weapon);
 

@@ -9,6 +9,7 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { getEffectDefinition, registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { applyTeleportTokenMove } from '../../../combat/teleportService.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 function isIllusionActive(playerName, campaignName) {
     const stored = getRuntimeValue(playerName, 'activeBuffs', campaignName);
@@ -28,7 +29,7 @@ function getAvailableSpellSlotLevel(playerStats) {
     return null;
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action?.automation || {};
 
     if (auto?.effect === 'moonlight_step_teleport') {
@@ -116,7 +117,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     return {
         type: 'modal',
         modalName: 'teleport',
-        payload: { action, playerStats, campaignName },
+        // fixpass#1061 (ledger #34(i) deferred lane): the payload carries the
+        // `characters` roster (executeHandler's 5th arg) through the modal
+        // hosts (CharActionModals spread / TeleportBlock forward) to
+        // confirmTeleport — the shadow_step_teleport leg consults the 2024
+        // Blinded-immunity oracle at its save seam. A roster-miss degrades
+        // honestly through the oracle (never a fabricated face).
+        payload: { action, playerStats, campaignName, characters },
     };
 }
 
@@ -196,7 +203,7 @@ function registerNextAttackAdvantage(playerName, campaignName, targetName, sourc
     return newEffect;
 }
 
-async function applyImprovedShadowStep(action, playerStats, playerName, campaignName) {
+async function applyImprovedShadowStep(action, playerStats, playerName, campaignName, characters) {
     const improvedStep = playerStats.automation?.passives?.find(f => f.name === 'Improved Shadow Step');
     if (!improvedStep) return '';
 
@@ -212,12 +219,43 @@ async function applyImprovedShadowStep(action, playerStats, playerName, campaign
         duration: 'until_start_of_next_turn',
     };
     writeTargetEffectsBucket([...currentEffects, perceptionEffect], campaignName);
+
+    const saveDc = buildSaveDc({ saveDc: 'ability', saveAbility: 'WIS' }, playerStats);
+
+    // fixpass#1061 (ledger #34(i) deferred lane) — Ruling 5.7 (owner ruling
+    // 2026-12-21): the 2024 GENERAL condition-immunity rule (2024 PHB p.28).
+    // A 2024 target immune to the Blinded condition AUTOMATICALLY SUCCEEDS on
+    // this save regardless of feature text — condition immunity is edition-wide.
+    // Auto-success face mirrors the landed fearHandler/massSuggestion gates:
+    // save_result success row naming the immunity (null-roll ledger), ZERO
+    // activeConditions writes, NO prompt armed, and the
+    // { type: 'condition', condition: 'blinded' } expiration entry skipped.
+    // ALL-OR-NOTHING (#34(iv)) applies to the CONDITION only — the teleport
+    // and the perception-disadvantage te rider above STILL resolve. A
+    // roster-miss degrades honestly through the oracle (no roster hit ⇒ NOT
+    // immune ⇒ the save arms as before — no fabricated face either way).
+    if (await isConditionImmune2024({ name: targetName }, characters, 'blinded')) {
+        addExpiration({ attackerName: playerName, targetName, effects: [
+            { type: 'remove_target_effect', effectKey: 'disadvantage_perception_checks', source: 'Improved Shadow Step', target: targetName }
+        ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
+        addEntry(campaignName, {
+            type: 'save_result',
+            characterName: playerName,
+            rollType: 'save-improved-shadow-step',
+            targetName,
+            saveDc,
+            saveType: 'WIS',
+            success: true,
+            description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the Blinded condition).`,
+        }).catch((e) => { console.error("[tempTeleport] Error logging shadow-step immunity:", e); });
+        return ` Improved Shadow Step: ${targetName} has perception disadvantage — immune to the Blinded condition, automatically succeeds on the save.`;
+    }
+
     addExpiration({ attackerName: playerName, targetName, effects: [
         { type: 'remove_target_effect', effectKey: 'disadvantage_perception_checks', source: 'Improved Shadow Step', target: targetName },
         { type: 'condition', condition: 'blinded' }
     ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
 
-    const saveDc = buildSaveDc({ saveDc: 'ability', saveAbility: 'WIS' }, playerStats);
     const { promptId } = createSaveListener(campaignName, {
         targetName,
         saveType: 'WIS',
@@ -337,7 +375,17 @@ async function applyPlainTeleport({ action, playerName, campaignName, distance, 
     return description;
 }
 
-export async function confirmTeleport(action, playerStats, campaignName, useExtended, consumedSlotLevel) {
+// fixpass#1061 (ledger #34(i) deferred lane): `characters` is the roster
+// threaded from the teleport-modal payload (handle()'s 5th param) — the
+// shadow_step_teleport leg consults the 2024 Blinded-immunity oracle at its
+// save seam via applyImprovedShadowStep. max-params: the 6th param is that
+// roster thread; the positional signature is the established public API
+// (TeleportModal + the moonlight-step fallback callers
+// CharSpecialActions/InlineChoiceModals pass slotLevel positionally as the
+// 5th arg), so an options-object conversion would break every caller for no
+// gain — scoped exception (the attackRiderHandler applyRiderOption precedent).
+// eslint-disable-next-line max-params
+export async function confirmTeleport(action, playerStats, campaignName, useExtended, consumedSlotLevel, characters) {
     const auto = action?.automation || {};
     const playerName = playerStats.name;
 
@@ -394,7 +442,7 @@ export async function confirmTeleport(action, playerStats, campaignName, useExte
 
     if (auto.effect === 'shadow_step_teleport') {
         applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, slotConsumed, auto });
-        description += await applyImprovedShadowStep(action, playerStats, playerName, campaignName);
+        description += await applyImprovedShadowStep(action, playerStats, playerName, campaignName, characters);
     } else if (auto.effect === 'moonlight_step_teleport') {
         applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, slotConsumed, auto });
         description += await applySharedMoonlight(playerStats, playerName, campaignName);

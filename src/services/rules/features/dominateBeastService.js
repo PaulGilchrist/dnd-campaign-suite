@@ -59,7 +59,11 @@ async function targetIsNotFullHealth(targetName, campaignName) {
 }
 
 function resolveSlotLevel(metaCtx, spell) {
-    return metaCtx?.slotLevel || spell.level || 4;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[dominateBeastService] resolveSlotLevel: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for dominate beast');
+    }
+    return metaCtx?.slotLevel || spell.level;
 }
 
 function resolveSpellSaveDc(metaCtx, playerStats) {

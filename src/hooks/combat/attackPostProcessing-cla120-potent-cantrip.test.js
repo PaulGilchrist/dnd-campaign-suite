@@ -14,6 +14,11 @@
 // containing the potent_cantrip row BEFORE buildPotentMissFormula can run —
 // the selector's throw branch is unreachable from this lane (adjudication
 // recorded at attackPostProcessing.js:455-459).
+// fixpass#1033 (ledger #8) scope gate: processPotentCantrip ALSO requires
+// context.isCantrip (BOOK: cantrips-only, both editions — see the gate comment
+// in attackPostProcessing.js). The fixture stamps it because Fire Bolt IS a
+// cantrip; the leveled-spell / unstamped-weapon exclusion legs are pinned in
+// the ledger-#8 describe at the bottom of this file.
 // Family map: generic potent dispatch (flag false / hit / no formula / auto-miss
 // without saveDc gates, stored-vs-fresh half totals, popup reach) AND the
 // positive fold of an UNMARKED formula all run the REAL processPotentCantrip
@@ -77,6 +82,10 @@ function makeContext(overrides = {}) {
     autoDamageSchool: 'Evocation',
     damageType: 'Fire',
     saveDc: null,
+    // fixpass#1033 (ledger #8): the cast lane stamps cantrips (noSavePath.js:69) —
+    // Fire Bolt IS a cantrip, so the fixture carries the stamp the BOOK scope gate
+    // (processPotentCantrip) requires.
+    isCantrip: true,
     ...overrides,
   };
 }
@@ -206,5 +215,47 @@ describe('processPotentCantrip — CLA-120 miss-half formula folds INT exactly o
       formula: '4d10 - 1 [Empowered Evocation]',
       isPotentCantrip: true,
     }));
+  });
+});
+
+// fixpass#1033 (ledger #8): the BOOK scope gate — Potent Cantrip is cantrips-only
+// in BOTH editions (2024 PHB Evoker lv3 / 2014 PHB Evoker lv6; web-verified). A
+// holder's leveled-spell miss or unstamped (weapon) miss takes NO half — the same
+// gate shape the sibling lanes use (handleAutoMiss.js:104,
+// handleNpcSaveDamage.js applyPotentCantripHalfDamage:553).
+describe('processPotentCantrip — ledger #8 BOOK scope gate (cantrips-only)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['a plain miss on a leveled spell', { isAutoMiss: false, context: { isCantrip: false } }],
+    ['an auto miss with saveDc on a leveled spell', { isAutoMiss: true, context: { isCantrip: false, saveDc: 18 } }],
+  ])('takes no half on %s', async (_label, overrides) => {
+    const { logEntry, setPopupHtml } = await runMiss(overrides);
+    expect(logEntry).not.toHaveBeenCalled();
+    expect(setPopupHtml).not.toHaveBeenCalled();
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
+  });
+
+  it('takes no half on an unstamped (weapon) miss — no cantrip stamp, no fabricated half', async () => {
+    const context = makeContext();
+    delete context.isCantrip;
+    const logEntry = vi.fn();
+    const setPopupHtml = vi.fn();
+    await processPotentCantrip({
+      hit: false,
+      isAutoMiss: false,
+      targetName: 'NPC 1',
+      characterName: 'DivinationWizard',
+      campaignName: 'test-campaign',
+      characters: [],
+      logEntry,
+      setPopupHtml,
+      context,
+    });
+    expect(logEntry).not.toHaveBeenCalled();
+    expect(setPopupHtml).not.toHaveBeenCalled();
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
   });
 });

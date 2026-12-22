@@ -70,13 +70,13 @@ describe('triggerBeaconOfHope', () => {
 
     // One row per distinct envelope branch: baseline disk cast (level/range read
     // off the spell), metaCtx.slotLevel precedence (upcast sentinel), the
-    // case-insensitive gate, the range fallback, and the final slot fallback.
+    // case-insensitive gate, and the range fallback. The retired `|| 3` slot
+    // fallback is a Class A B5-13 LOUD refusal (pinned separately below).
     it.each([
         ['disk canon level-3 cast', DISK_SPELL, {}, { slot: 3, range: '30 feet' }],
         ['metamagic upcast forwards sentinel slot', DISK_SPELL, { slotLevel: 5 }, { slot: 5, range: '30 feet' }],
         ['uppercase name passes case-insensitive gate', { ...DISK_SPELL, name: 'BEACON OF HOPE' }, {}, { slot: 3, range: '30 feet' }],
         ['missing range falls back to 30 feet', { name: 'Beacon of Hope', level: 3 }, {}, { slot: 3, range: '30 feet' }],
-        ['no slot info falls back to 3', { name: 'Beacon of Hope', range: '30 feet' }, {}, { slot: 3, range: '30 feet' }],
     ])('builds exact envelope and forwards args — %s', async (_label, spell, metaCtx, expected) => {
         const result = await triggerBeaconOfHope(
             spell, metaCtx, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME,
@@ -98,6 +98,15 @@ describe('triggerBeaconOfHope', () => {
         expect(executeHandler.mock.calls[0][0].spell).toBe(spell);
         // identity pin: handler result forwarded untouched
         expect(result).toBe(HANDLER_RESULT);
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 3` tail fabricated the disk canon for a level-less row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        await expect(triggerBeaconOfHope({ name: 'Beacon of Hope', range: '30 feet' }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME))
+            .rejects.toThrow('slot level is required for beacon of hope');
+        expect(consoleError).toHaveBeenCalledWith('[beaconOfHopeService] triggerBeaconOfHope: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     it('returns null and logs exact banner + identical Error when executeHandler rejects', async () => {

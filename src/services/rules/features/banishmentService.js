@@ -7,7 +7,11 @@ export async function triggerBanishment(spell, metaCtx, playerStats, campaignNam
     if (!BANISHMENT_SPELL_NAMES.has(spellName)) return null;
 
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 4;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[banishmentService] triggerBanishment: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for banishment');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: spell.name,

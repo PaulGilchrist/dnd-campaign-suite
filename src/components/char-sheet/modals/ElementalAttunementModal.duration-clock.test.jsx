@@ -1,15 +1,24 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-22
 /**
  * ElementalAttunementModal — DURATION CLOCK lane (owner rulings Q1 + Q12,
  * 2026-11-29: Elemental Attunement = 10 MINUTES; prose, automation, engine
  * ALL match; universal elapsed-time ladder ⇒ class-2 {100,'combat'}).
  *
+ * fixpass#1058 (ledger #26 — BOOK-TRUE completion, wave C): the commit seam moved
+ * from the fabricated results-face Close to the book-true Activate (the self-imbue
+ * has no results face), and the CLA-113 clear-list lost the DEAD elementalAttunementElement
+ * row (the book commits to no element at activation). The clock law itself is UNCHANGED:
+ * the arm rides the authored row through clauseDurationClock to the finite 100-round
+ * 'combat'-class clock, and the release fires whichever-first, exactly once.
+ *
  * Ownership map (siblings, do not duplicate):
  * - .deactivation.test.jsx — the exact CLA-113 arm payload (its exact-payload
  *   toEqual pins rounds:100, until:'combat', the ordered clear-list AND the
- *   absence of any expireOnCreatureName key) + the default-Fire ability_use
- *   log bytes + write ORDER + double-fire defect pin.
- * - .summary.test.jsx — onClose invocation + expiration log copy VARIANTS.
+ *   absence of any expireOnCreatureName key) + the ability_use log bytes +
+ *   write ORDER + double-fire defect pin.
+ * - .summary.test.jsx — the expiration log DESCRIPTION variants (custom names).
+ * - .phase-flow.test.jsx — the Activate commit writes + double-tap.
+ * - .error-handling.test.jsx — the refusal family (duration / corrupt FP / empty FP).
  * - zoneDurationClock.test.js — clauseDurationClock parser semantics
  *   ('10_minutes' ⇒ {rounds:100, until:'combat'} is pinned THERE; this lane
  *   anchors only the disk→parser JOIN on the real row).
@@ -35,24 +44,10 @@
  *      round seam matures the 100-round clock FIRING the full
  *      Epitome/Stride/Destructive-Stride clear-list once, and a later
  *      'combat' sweep seam is then a silent no-op (no double-fire).
- *
- * TRIMMED (2026-12-13 audit; 14 cases → 6, no coverage lost):
- * - "Close arms the canonical class-2 clock DERIVED…" REMOVED — every
- *   assertion there (rounds/until/no-anchor, clear-list, ability_use log
- *   bytes) is superseded by .deactivation's exact-payload toEqual +
- *   byte-exact log pin.
- * - Drain-matrix legs REMOVED as queue-mechanics duplicates: stored entry
- *   bytes (ba001/addExpiration lanes), +100 maturity / +99 hold and the
- *   retired next-turn hold (expirationQueue "held at 12 / matures at 13 for
- *   every class" + the indeterminate-shapes test), and the three-seam
- *   it.each (expirationQueue's seam matrix drains until:'combat' once each
- *   with raw-arg capture). The surviving whichever-first test keeps the one
- *   property NO sibling pins — cross-path exactly-once — and re-absorbs the
- *   "full clear-list fires at the maturity end path" leg.
  */
 import { readFileSync } from 'node:fs';
-import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import ElementalAttunementModal from './ElementalAttunementModal.jsx';
 
 // ── Live runtime store (same cell-store idiom as .deactivation) + the queue
@@ -89,28 +84,8 @@ vi.mock('../../../services/rules/effects/clearExpirationEffects.js', () => ({
     registerExpiryLegHandler: vi.fn(),
 }));
 
-vi.mock('../../../services/dice/diceRoller.js', () => ({
-    rollExpression: vi.fn(() => ({ total: 5, rolls: [5], modifier: 0 })),
-}));
-
-vi.mock('../../../services/rules/combat/applyDamage.js', async (importOriginal) => ({
-    ...await importOriginal(),
-    computeDamageAfterSave: vi.fn((damage, success, dcSuccess) => {
-        if (dcSuccess === 'half') return success ? Math.floor(damage / 2) : damage;
-        return damage;
-    }),
-    computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
-    applyDamageToTarget: vi.fn(),
-}));
-
-vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
-    sendSavePrompt: vi.fn(),
-}));
-
-vi.mock('../../../services/rules/combat/aoeService.js', () => ({
-    getAffectedCreatures: vi.fn(() => []),
-}));
-
+// The REAL expirationQueue reads getCurrentCombatRound (round-seam maturity) —
+// kept armed so the queue lane runs against a deterministic round.
 vi.mock('../../../services/encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(() => null),
     setCombatSummaryCache: vi.fn(),
@@ -125,22 +100,8 @@ vi.mock('../../../services/ui/storage.js', () => ({
     default: { get: vi.fn(), set: vi.fn(), getProperty: vi.fn(), setProperty: vi.fn() },
 }));
 
-vi.mock('./shared/AreaEffectTargetModalBase.utils.jsx', () => ({
-    persistAndNotify: vi.fn(),
-}));
-
-vi.mock('../../../services/maps/mapsService.js', () => ({
-    loadMapData: vi.fn(() => Promise.resolve(null)),
-}));
-
-vi.mock('./shared/CreatureSelectionModal.jsx', () => ({
-    default: vi.fn(() => null),
-}));
-
 import * as runtime from '../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../services/rules/effects/expirations.js';
-import * as aoeService from '../../../services/rules/combat/aoeService.js';
-import * as combatData from '../../../services/encounters/combatData.js';
 import * as logService from '../../../services/ui/logService.js';
 import { clearExpirationEffects } from '../../../services/rules/effects/clearExpirationEffects.js';
 import { addExpiration, processExpirationList, sweepCombatScopedExpirations } from '../../../services/rules/effects/expirationQueue.js';
@@ -161,21 +122,7 @@ const baseAction = Object.freeze({ name: 'Elemental Attunement', automation: DIS
 const basePlayerStats = Object.freeze({
     name: PLAYER,
     level: 5,
-    proficiency: 3,
-    abilities: Object.freeze([
-        Object.freeze({ name: 'Strength', bonus: 2 }),
-        Object.freeze({ name: 'Dexterity', bonus: 4 }),
-        Object.freeze({ name: 'Constitution', bonus: 1 }),
-        Object.freeze({ name: 'Intelligence', bonus: 0 }),
-        Object.freeze({ name: 'Wisdom', bonus: 1 }),
-        Object.freeze({ name: 'Charisma', bonus: 0 }),
-    ]),
-});
-
-const combatFixture = Object.freeze({
-    creatures: Object.freeze([
-        Object.freeze({ name: 'Goblin1', type: 'npc', currentHp: 7, maxHp: 7, saveBonuses: Object.freeze({ dex: 2 }), resistances: Object.freeze([]), immunities: Object.freeze([]) }),
-    ]),
+    class: Object.freeze({ class_levels: Object.freeze([{ level: 5, focus_points: 5 }]) }),
 });
 
 function makeProps(overrides = {}) {
@@ -188,19 +135,15 @@ function makeProps(overrides = {}) {
     };
 }
 
-// Element→processing→summary on the overlay path (synchronous, no save prompt).
-async function armToSummary(element = 'Fire', props = {}) {
-    const utils = render(<ElementalAttunementModal {...makeProps({ activeOverlay: { type: 'sphere' }, ...props })} />);
-    fireEvent.click(utils.getByRole('button', { name: new RegExp(`^${element}`) }));
-    const closeBtn = await utils.findByRole('button', { name: /Close/ });
-    return { ...utils, closeBtn };
-}
-
-function clickQuietly(el) {
-    // The loud-refusal leg THROWS out of handleResultsClose by design; native
-    // dispatch reports listener errors instead of rethrowing, so absorb both
-    // shapes and assert the observable census (writes/arms/log) instead.
-    try { fireEvent.click(el); } catch (_e) { /* pinned via arms/cells below */ }
+// The book-true commit seam: ONE synchronous Activate click (the self-imbue has
+// no phases, no targets, no saves — the retired armToSummary walked the fabricated
+// element→processing→summary chain). Seed the stored Focus Points bucket first —
+// the commit spends exactly 1.
+function activateWithFP(props = {}, fp = 5) {
+    cells.set(`${PLAYER}|focusPoints`, fp);
+    const utils = render(<ElementalAttunementModal {...makeProps(props)} />);
+    fireEvent.click(utils.getByRole('button', { name: 'Activate' }));
+    return utils;
 }
 
 afterEach(() => {
@@ -213,16 +156,7 @@ afterEach(() => {
     runtime.getAllStoreKeys.mockReset().mockReturnValue([]);
     expirations.addExpiration.mockReset().mockImplementation(arm => { arms.push(arm); });
     clearExpirationEffects.mockReset();
-    combatData.getCombatSummary.mockReset().mockReturnValue(null);
-    combatData.getCurrentCombatRound.mockReset().mockReturnValue(1);
-    aoeService.getAffectedCreatures.mockReset().mockReturnValue([]);
     logService.addEntry.mockReset().mockResolvedValue(undefined);
-});
-
-beforeEach(() => {
-    combatData.getCombatSummary.mockReturnValue(combatFixture);
-    aoeService.getAffectedCreatures.mockReturnValue([{ creature: combatFixture.creatures[0] }]);
-    vi.spyOn(Math, 'random').mockReturnValue(0.5);
 });
 
 // ── 3. Disk BY-name anchors (single canonical authority) ──
@@ -241,7 +175,7 @@ describe('Elemental Attunement duration — disk anchors (BY-name)', () => {
         return hit;
     }
 
-    it('2024/classes.json EA row is book-true (owner ruling 6.5, verified 2026-12-21 against the 2024 PHB) AND its exact disk enum parses to the class-2 law clock: the Warrior of the Elements Reach + Elemental Strikes text (Strength save, 1 Focus Point, 10 minutes or until Incapacitated), the saveDc contract the modal reads, and the row rides clauseDurationClock to {rounds:100, until:"combat"}', () => {
+    it('2024/classes.json EA row is book-true (owner ruling 6.5, verified 2026-12-21 against the 2024 PHB) AND its exact disk enum parses to the class-2 law clock: the Warrior of the Elements Reach + Elemental Strikes text (Strength save, 1 Focus Point, 10 minutes or until Incapacitated), the feature\'s canonical STR-save contract, and the row rides clauseDurationClock to {rounds:100, until:"combat"}', () => {
         const row = find2024EARow();
         expect(row, '2024 Elemental Attunement automation row').not.toBeNull();
         // Book-true description (2024 PHB Warrior of the Elements level 3 — the
@@ -250,8 +184,9 @@ describe('Elemental Attunement duration — disk anchors (BY-name)', () => {
         expect(row.description).toContain('expend 1 Focus Point');
         expect(row.description).toContain('Strength saving throw');
         expect(row.description).not.toContain('The effects last for 1 minute.');
-        // The save identity + DC contract the modal's computeAttunementSaveDc
-        // reads (ruling 6.5 face 2): a Strength save, ability DC off Wisdom.
+        // The feature's canonical save contract (book-true: the Elemental Strikes
+        // Strength save — fixpass#1058: the book-true ACTIVATION rolls no save, so
+        // this contract is the per-hit benefit's, not an activation input).
         expect(row.automation.saveType).toBe('STR');
         expect(row.automation.saveDc).toBe('ability');
         expect(row.automation.saveAbility).toBe('WIS');
@@ -266,7 +201,6 @@ describe('Elemental Attunement duration — disk anchors (BY-name)', () => {
         const types = [];
         const walk = (o) => {
             if (!o || typeof o !== 'object') return;
-            if (Array.isArray(o)) { o.forEach(walk); return; }
             if (typeof o.type === 'string') types.push(o.type);
             Object.values(o).forEach(walk);
         };
@@ -279,13 +213,12 @@ describe('Elemental Attunement duration — disk anchors (BY-name)', () => {
 
 describe('ElementalAttunementModal — duration-clock arm', () => {
     // The default-row arm payload ({rounds:100, until:'combat'}, ordered
-    // clear-list, NO expireOnCreatureName key) and the default-Fire ability_use
-    // log bytes are .deactivation's exact-payload pins — not re-walked here.
+    // clear-list, NO expireOnCreatureName key) and the ability_use log bytes
+    // are .deactivation's exact-payload pins — not re-walked here.
 
-    it('DERIVATION proof: a re-authored automation row re-shapes the clock (parser is the single source, nothing hardcoded)', async () => {
+    it('DERIVATION proof: a re-authored automation row re-shapes the clock (parser is the single source, nothing hardcoded)', () => {
         const action = Object.freeze({ ...baseAction, automation: Object.freeze({ ...DISK_AUTOMATION, duration: '1_minute' }) });
-        const { closeBtn } = await armToSummary('Fire', { action });
-        clickQuietly(closeBtn);
+        activateWithFP({ action });
 
         expect(arms).toHaveLength(1);
         expect(arms[0].rounds).toBe(10);
@@ -294,25 +227,18 @@ describe('ElementalAttunementModal — duration-clock arm', () => {
         expect(expirationLogs[0][1].description).toContain('lasts 1 minute.');
     });
 
-    // The 'no automation at all' arm MOVED to the DC-contract refusal lane
-    // (owner ruling 6.5, pinned in .phase-flow 'save DC contract'): a row with
-    // no saveDc contract now refuses at the validate-first DC seam (the refusal
-    // face replaces every phase) BEFORE any duration parsing runs. The
-    // duration-refusal lane below keeps the sub-minute row, which carries a
-    // resolvable DC contract and so reaches the Close seam.
     it.each([
         ['sub-minute authored duration', Object.freeze({ ...baseAction, automation: Object.freeze({ ...DISK_AUTOMATION, duration: '3_rounds' }) })],
     ])('LOUD refusal before ANY write when the row carries %s (no fabricated clock, zero-write census)', async (_label, action) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const props = makeProps({ activeOverlay: { type: 'sphere' }, action });
+        // No FP seed: the duration refusal fires BEFORE the FP read, so the store
+        // census stays empty — the refusal path writes NOTHING.
+        const props = makeProps({ action });
         render(<ElementalAttunementModal {...props} />);
-        fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
-        const closeBtn = await screen.findByRole('button', { name: /Close/ });
-        clickQuietly(closeBtn);
+        fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
 
         expect(errSpy).toHaveBeenCalledWith(
-            '[ElementalAttunementModal] Elemental Attunement automation row carries no parseable ≥1-minute duration — refusing to stamp state or arm a clock',
-            { actionName: 'Elemental Attunement', duration: action.automation?.duration },
+            '[ElementalAttunementModal] Elemental Attunement refused — the automation row carries no parseable ≥1-minute duration (authored duration byte: "3_rounds"). No effect applied — no Focus Point spent, no state stamped, no clock armed.',
         );
         // EAQ-2 (owner ruling 2026-11-29): the refusal is ALSO a user-visible
         // campaign log row — the established '<slug>_refused' automation-row
@@ -332,22 +258,23 @@ describe('ElementalAttunementModal — duration-clock arm', () => {
         expect(refusalEntry.description).toContain('Elemental Attunement refused');
         expect(refusalEntry.description).toContain(`authored duration byte: ${JSON.stringify(action.automation?.duration ?? null)}`);
         expect(refusalEntry.description).toContain('No effect applied');
-        // Zero STATE writes: no flags, no clock, no ability_use expiration
+        // Zero STATE writes: no flags, no spend, no clock, no ability_use expiration
         // log, no close.
         expect(cells.size).toBe(0);
         expect(arms).toEqual([]);
         expect(logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use')).toEqual([]);
         expect(props.onClose).not.toHaveBeenCalled();
-        await act(async () => {});
     });
 });
 
 // ── 4. Release clock — WHICHEVER-FIRST, EXACTLY-ONCE on the REAL queue ──
 
 describe('Elemental Attunement release clock — whichever-first, exactly once (real expirationQueue)', () => {
+    // fixpass#1058: the DEAD elementalAttunementElement clear row is gone — the
+    // book-true attunement stamps no element, so the release list carries no clear
+    // for it (one canonical shape; the no-legacy law).
     const EA_EFFECTS = () => ([
         { type: 'clear_runtime_value', creatureName: PLAYER, key: 'elementalAttunementActive' },
-        { type: 'clear_runtime_value', creatureName: PLAYER, key: 'elementalAttunementElement' },
         { type: 'remove_active_buff', buffName: 'Stride of the Elements' },
         { type: 'clear_runtime_value', creatureName: PLAYER, key: 'elementalEpitomeActive' },
         { type: 'clear_runtime_value', creatureName: PLAYER, key: 'epitomeResistanceType' },

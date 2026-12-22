@@ -264,3 +264,37 @@ export function resolveHealExpression(spell, playerLevel, spellCastingMod) {
     }
     return expression.replace(/\s*([+-])\s*/g, '$1');
 }
+
+/**
+ * Resolves a DAMAGE expression's 'MOD' token (ledger #7 Shape A, SESSION 34:
+ * the book text "plus your spellcasting ability modifier" — PHB 2024 p.275
+ * Flame Blade, p.318 Spiritual Weapon, 5e SRD Spiritual Weapon; the three
+ * families' damage_at_slot_level rows author '+ MOD' exactly like the heal
+ * ladders). EXACT twin of the heal-lane fold (execution/index.js
+ * resolveHealModToken — the fixpass#393/#394 landed idiom):
+ *   - validate-first: a MOD-bearing expression with a non-finite
+ *     spellCastingMod is a corrupt-data defect → null (the caller console.errors
+ *     loudly and refuses — no roll, no write, no fabricated value). Finiteness,
+ *     not typeof.
+ *   - sign-aware negative fold (#388/#393 idiom): a negative mod consumes the
+ *     authored '+' with its spacing and emits ' - N' (diceRoller.js parseExpression
+ *     strips ALL whitespace BEFORE its ([+-]\d+)+ tail match — '+-' can never
+ *     match); non-negative folds stay byte-identical to the String() substitution.
+ *   - falsy pass-through: null/'' returns unchanged — a no-damage row never
+ *     reads the mod (resolveHealExpression's ''-face twin).
+ * MOD-LESS expressions never read the mod → returned unchanged (the byte-identical
+ * face for every non-adjudicated spell row).
+ * @param {string|null|undefined} expression - The resolved damage formula (may carry 'MOD')
+ * @param {number} spellCastingMod - The caster's spellcasting ability modifier
+ * @returns {string|null|undefined} The folded formula, or null on the corrupt-mod refusal
+ */
+export function resolveDamageModToken(expression, spellCastingMod) {
+    if (expression == null || expression === '') return expression;
+    if (/\bMOD\b/.test(expression) && !Number.isFinite(spellCastingMod)) {
+        return null;
+    }
+    if (spellCastingMod < 0) {
+        expression = expression.replace(/\s*\+\s*MOD\b/g, () => ` - ${Math.abs(spellCastingMod)}`);
+    }
+    return expression.replace(/\bMOD\b/g, String(spellCastingMod));
+}

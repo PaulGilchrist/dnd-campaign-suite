@@ -4,6 +4,11 @@ export async function triggerSeeInvisibility(spell, metaCtx, playerStats, campai
     const isSeeInvisibility = (spell.name || '').toLowerCase() === 'see invisibility';
     if (!isSeeInvisibility) return null;
 
+    if (spell.level == null) {
+        console.error('[seeInvisibility] triggerSeeInvisibility: spell level is missing');
+        throw new Error('spell level is required for see invisibility');
+    }
+
     const action = {
         name: 'See Invisibility',
         automation: {
@@ -14,7 +19,7 @@ export async function triggerSeeInvisibility(spell, metaCtx, playerStats, campai
             casting_time: '1 action',
         },
         spell,
-        spellSlotLevel: spell.level || 2,
+        spellSlotLevel: spell.level,
     };
 
     try {

@@ -45,6 +45,7 @@ import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, loadCombatSummary } from '../../encounters/combatData.js';
 import { isWithinRange } from '../../rules/combat/rangeCheck.js';
 import { applyDamageToTarget } from '../../rules/combat/applyDamage.js';
+import storage from '../../ui/storage.js';
 
 const ACTIVE_KEY = 'innerRadianceActive';
 
@@ -89,17 +90,32 @@ describe('applyAuraDamage — damage application', () => {
     expect(isWithinRange).toHaveBeenCalledWith('Test', 'Orc', 10);
   });
 
-  it('defaults damageType to Radiant when omitted', async () => {
+  // No-fallback law (charter Class A — fixpass#1052): this test PREVIOUSLY
+  // pinned the `damageType = 'Radiant'` default-parameter fabrication ("defaults
+  // damageType to Radiant when omitted") — flipped to the refusal behavior
+  // (strongest form). The sole production caller (Inner Radiance) DECLARES
+  // 'Radiant' explicitly; an options object omitting the face is corrupt and
+  // refuses loudly with zero writes.
+  it('refuses loudly with zero writes when damageType is omitted (Class A #1052)', async () => {
     getCombatSummary.mockReturnValue({
       creatures: [{ name: 'Orc', hit_points: { current: 15 } }],
     });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await runAura(auraOptions());
+    try {
+      await runAura(auraOptions());
 
-    expect(applyDamageToTarget).toHaveBeenCalledWith(
-      expect.any(Object), 'Orc', 7, ['Radiant'],
-      { campaignName: 'Campaign', characters: [{ name: 'Test' }], ignoreResistance: false, attackerName: 'Test' },
-    );
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[auraDamage] Refusing aura damage — options carry no damageType (a fabricated damage type is forbidden):',
+        'Test',
+        auraOptions(),
+      );
+      // Zero writes: no damage applied, no persist.
+      expect(applyDamageToTarget).not.toHaveBeenCalled();
+      expect(storage.set).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 
   it('never damages the aura source even when it is in range', async () => {

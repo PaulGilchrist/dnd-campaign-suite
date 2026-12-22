@@ -194,14 +194,15 @@ describe('dominatePersonService.triggerDominatePerson', () => {
   it('producer tier tables: saveDc and slot each resolve metaCtx > spell > derived default', async () => {
     // DC tiers mutually distinguishable: 16 > 15 (spellAbilities) > 12 (8+prof 4) > 10 (prof default 2).
     // Slot tiers: metaCtx 7 beats upcast spell.level 6; falsy slotLevel 0 falls through to
-    // spell.level 6; missing spell.level falls to the 5 disk canon default.
+    // spell.level 6; spell.level carries the 5 disk canon — both-nullish refuses loudly
+    // (Class A B5-13, pinned below).
     const rows = [
       { label: 'metaCtx wins', meta: { targetName: 'Villager', spellSaveDc: 16, slotLevel: 7 }, spell: makeSpell(), stats: makePlayerStats(), dc: 16, slot: 7 },
       { label: 'spellAbilities.saveDc and spell.level 5 canon', meta: { targetName: 'Villager' }, spell: makeSpell(), stats: makePlayerStats(), dc: 15, slot: 5 },
       { label: 'upcast spell.level beats default', meta: { targetName: 'Villager' }, spell: makeSpell({ level: 6 }), stats: makePlayerStats(), dc: 15, slot: 6 },
       { label: 'falsy slotLevel 0 falls to spell.level', meta: { targetName: 'Villager', slotLevel: 0 }, spell: makeSpell({ level: 6 }), stats: makePlayerStats(), dc: 15, slot: 6 },
-      { label: 'derived 8+proficiency', meta: { targetName: 'Villager' }, spell: { name: 'Dominate Person' }, stats: makePlayerStats({ spellAbilities: undefined }), dc: 12, slot: 5 },
-      { label: 'proficiency default 2', meta: { targetName: 'Villager' }, spell: { name: 'Dominate Person' }, stats: makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), dc: 10, slot: 5 },
+      { label: 'derived 8+proficiency', meta: { targetName: 'Villager' }, spell: { name: 'Dominate Person', level: 5 }, stats: makePlayerStats({ spellAbilities: undefined }), dc: 12, slot: 5 },
+      { label: 'proficiency default 2', meta: { targetName: 'Villager' }, spell: { name: 'Dominate Person', level: 5 }, stats: makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), dc: 10, slot: 5 },
     ];
     for (const row of rows) {
       reseed();
@@ -221,6 +222,18 @@ describe('dominatePersonService.triggerDominatePerson', () => {
         undefined,
       );
     }
+  });
+
+  // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+  // (the retired `|| 5` tail fabricated the disk canon default for a level-less row).
+  it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    reseed();
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Villager', type: 'npc', currentHp: 10, maxHp: 10 }] });
+    await expect(triggerDominatePerson({ name: 'Dominate Person' }, { targetName: 'Villager' }, makePlayerStats(), campaignName, null))
+      .rejects.toThrow('slot level is required for dominate person');
+    expect(consoleSpy).toHaveBeenCalledWith('[dominatePersonService] resolveSlotLevel: slot level is missing (metaCtx.slotLevel and spell.level)');
+    expect(executeHandler).not.toHaveBeenCalled();
   });
 
   it('non-Humanoid targets: exact log+popup, no handler call, refund key/guard per slot tier', async () => {

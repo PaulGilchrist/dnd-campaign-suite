@@ -7,6 +7,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { sendFleshToStonePrompt } from '../../../combat/conditions/savePromptService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { is2024 } from '../../../rules/rules-helpers.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Flesh to
@@ -42,22 +43,47 @@ function popup(name, description) {
     };
 }
 
-function handleConstructAutoSuccess(campaignName, casterName, action, targetName) {
+// The SUCCESS path is EDITION-SPLIT (BOOK > DATA > CODE — #34(iii)
+// book-verify, fixpass #1046). 2024 PHB: "On a successful save, its Speed is
+// 0 until the start of your next turn. Constructs automatically succeed on the
+// save." → the success effect is the Speed 0 anchor (constructs included).
+// SRD 5.1: "On a successful save, the creature isn't affected." — and NO
+// construct clause (the save applies only "if the target's body is made of
+// flesh"; a Construct's body is not) → the success effect is NOTHING
+// (unaffected, no save). The disk rows already carry both faces verbatim
+// (public/data/spells.json 5e / public/data/2024/spells.json) — the CODE
+// diverged by applying the 2024 Speed 0 face to BOTH editions; the is2024
+// gate restores the book-true per-edition success path.
+function handleConstructAutoSuccess(campaignName, casterName, action, targetName, speedZeroOnSuccess) {
+    if (speedZeroOnSuccess) {
+        addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: casterName,
+            abilityName: action.name,
+            description: `${targetName} is a Construct and automatically succeeds on the save against Flesh to Stone.`,
+        }).catch((e) => { console.error("[fleshToStone] Error:", e); });
+
+        // 2024: the construct's auto-success carries the 2024 success effect —
+        // Speed 0 until start of your next turn.
+        applySpeedZero(campaignName, casterName, targetName);
+
+        return popup(action.name, `${targetName} is a Construct and automatically succeeds on the save. Speed is 0 until the start of your next turn.`);
+    }
+
+    // 5e: no construct clause — a Construct makes no save and the spell has no
+    // effect (no Speed 0 anchor, no clock).
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: casterName,
         abilityName: action.name,
-        description: `${targetName} is a Construct and automatically succeeds on the save against Flesh to Stone.`,
+        description: `${targetName} is a Construct — Flesh to Stone has no effect.`,
     }).catch((e) => { console.error("[fleshToStone] Error:", e); });
 
-    // Constructs still get Speed 0 until start of your next turn
-    applySpeedZero(campaignName, casterName, targetName);
-
-    return popup(action.name, `${targetName} is a Construct and automatically succeeds on the save. Speed is 0 until the start of your next turn.`);
+    return popup(action.name, `${targetName} is a Construct. Flesh to Stone has no effect.`);
 }
 
-async function handleFleshToStoneSaveSuccess({ campaignName, casterName, action, targetName, dc, saveResult }) {
-    // On successful save: Speed 0 until the start of your next turn
+async function handleFleshToStoneSaveSuccess({ campaignName, casterName, action, targetName, dc, saveResult, speedZeroOnSuccess }) {
+    // The save ledger records the successful save on BOTH editions.
     await addTargetResult(campaignName, {
         targetName,
         saveResult: 'success',
@@ -66,8 +92,37 @@ async function handleFleshToStoneSaveSuccess({ campaignName, casterName, action,
         conditions: [],
         appliedDamage: 0,
     });
-    applySpeedZero(campaignName, casterName, targetName);
 
+    if (speedZeroOnSuccess) {
+        // 2024: Speed 0 until the start of your next turn.
+        applySpeedZero(campaignName, casterName, targetName);
+
+        addEntry(campaignName, {
+            type: 'save_result',
+            characterName: casterName,
+            rollType: 'save-flesh-to-stone',
+            targetName,
+            saveDc: dc,
+            saveType: 'CON',
+            success: true,
+            description: `${targetName} succeeded on CON save against Flesh to Stone. Speed is 0 until the start of ${casterName}'s next turn.`,
+        }).catch((e) => { console.error("[fleshToStone] Error:", e); });
+
+        addEntry(campaignName, {
+            type: 'condition',
+            action: 'applied',
+            characterName: targetName,
+            condition: 'Speed 0',
+            reason: 'Flesh to Stone (successful save)',
+            note: `${targetName} succeeded on CON save; Speed is 0 until the start of ${casterName}'s next turn.`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[fleshToStone] Error:", e); });
+
+        return popup(action.name, `${targetName} succeeded on CON save. Speed is 0 until the start of your next turn.`);
+    }
+
+    // 5e: "On a successful save, the creature isn't affected" — no Speed 0,
+    // no condition row, no clock.
     addEntry(campaignName, {
         type: 'save_result',
         characterName: casterName,
@@ -76,20 +131,10 @@ async function handleFleshToStoneSaveSuccess({ campaignName, casterName, action,
         saveDc: dc,
         saveType: 'CON',
         success: true,
-        description: `${targetName} succeeded on CON save against Flesh to Stone. Speed is 0 until the start of ${casterName}'s next turn.`,
+        description: `${targetName} succeeded on CON save against Flesh to Stone and is unaffected.`,
     }).catch((e) => { console.error("[fleshToStone] Error:", e); });
 
-    addEntry(campaignName, {
-        type: 'condition',
-        action: 'applied',
-        characterName: targetName,
-        condition: 'Speed 0',
-        reason: 'Flesh to Stone (successful save)',
-        note: `${targetName} succeeded on CON save; Speed is 0 until the start of ${casterName}'s next turn.`,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[fleshToStone] Error:", e); });
-
-    return popup(action.name, `${targetName} succeeded on CON save. Speed is 0 until the start of your next turn.`);
+    return popup(action.name, `${targetName} succeeded on CON save and is unaffected.`);
 }
 
 async function handleFleshToStoneRestrained({ campaignName, casterName, action, targetName, dc, saveResult }) {
@@ -205,11 +250,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const targetCreature = cs.creatures.find(c => c.name === targetName);
 
+    // The success-path face is decided ONCE by the caster's rules field (the
+    // spell row dispatches from the caster's ruleset list — spellCastHandler
+    // :393 — so the caster's edition IS the spell's edition): 2024 → Speed 0
+    // anchor, 5e → unaffected. See the success-path book-verify note above.
+    const speedZeroOnSuccess = is2024(playerStats);
+
     // Constructs automatically succeed on the save
     const creatureType = targetCreature?.monsterType || '';
     const isConstruct = creatureType.toLowerCase() === 'construct';
     if (isConstruct) {
-        return handleConstructAutoSuccess(campaignName, casterName, action, targetName);
+        return handleConstructAutoSuccess(campaignName, casterName, action, targetName, speedZeroOnSuccess);
     }
 
     const { promptId, promise } = createSaveListener(campaignName, {
@@ -231,7 +282,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const saveResult = await promise;
 
     if (saveResult.success) {
-        return handleFleshToStoneSaveSuccess({ campaignName, casterName, action, targetName, dc, saveResult });
+        return handleFleshToStoneSaveSuccess({ campaignName, casterName, action, targetName, dc, saveResult, speedZeroOnSuccess });
     }
 
     return handleFleshToStoneRestrained({ campaignName, casterName, action, targetName, dc, saveResult });

@@ -69,6 +69,20 @@ export function weaponHasLight(weapon) {
  * L1 Martial Arts: "Simple Melee weapons, Martial Melee weapons with Light
  * property"). The 2014 Scimitar is Martial Melee — outside the 2014 derived
  * set — so the property rides the version-agnostic row into both lanes.
+ *
+ * The spread is INTENTIONAL — adjudicated, do NOT "fix" (ledger #12,
+ * test-maintain-gated.md, SESSION 34 wave 2, fixpass#1029, DECIDED (a)):
+ * ACCEPT this 5e leniency. The Scimitar 'Monk' is the ADJUDICATED
+ * 2024-eligibility face (owner ruling 5.2 / fixpass#962 — reverting it would
+ * contradict that ruling), and ONE version-agnostic row cannot express
+ * per-edition properties without schema work (edition split = feature-scale,
+ * EXCLUDED). The Greatclub is the spread's other half: its 'Two-Handed'
+ * keeps it OUT of the derived set in BOTH lanes even though the app's own
+ * 2024 class text (public/data/2024/classes.json Monk L1, bare "Simple Melee
+ * weapons") would admit it — the per-edition derivation tension ruling 5.2
+ * filed out-of-scope, resolved by the same no-split ruling. Pins: the 5e-lane
+ * disk+behavior lock at attackCalc-5e-martial-arts.test.js "ledger #12";
+ * the 2024 twin at attackCalc2024.cla225-martial-arts-gate.test.js F23.
  * @param {Object} weapon
  * @returns {boolean}
  */

@@ -4,7 +4,11 @@ export async function triggerForcecage(spell, metaCtx, playerStats, campaignName
     const isForcecage = (spell.name || '').toLowerCase() === 'forcecage';
     if (!isForcecage) return null;
 
-    const slotLevel = metaCtx?.slotLevel || spell.level || 7;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[forcecageService] triggerForcecage: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for forcecage');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     // #1365: the Forcecage disk rows DIVERGE by ruleset and the envelope must
     // select by the host's rules field (selector idiom per prayerOfHealingService.js:54

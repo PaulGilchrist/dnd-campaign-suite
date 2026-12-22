@@ -6,6 +6,7 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 
 const AID_BUFF_NAME = 'Aid';
@@ -19,13 +20,53 @@ function getAidHpMaxIncrease(spell, slotLevel) {
     return typeof amount === 'number' && amount > 0 ? amount : 5;
 }
 
-function getAidDuration(spell) {
-    return spell.duration || '8 hours';
+// Class A #1062 (the #1060 faithfulHound cast-face duration sibling): the
+// validated duration face (null = corrupt/missing — the caller refuses loudly,
+// never fabricates; the retired `spell.duration || '8 hours'` tail). The disk
+// rows (BOTH rulesets) author '8 hours' (owner ruling D4=A — LANE G1 comment
+// in applyAid below), so a row without one is corrupt: the tail silently
+// fabricated the duration into the target-selection popup and the buff-row
+// write for exactly those rows.
+function resolveAidDuration(spell) {
+    const duration = spell?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
+// §45-hoist: the missing-duration refusal shared by handle() and applyAid()
+// (validate-first guard + loud console.error + logFeatureRefusal + popup, ZERO
+// writes) — the #1060 faithfulHound cast-face duration idiom. Returns the
+// refusal popup for the caller to return.
+function refuseMissingAidDuration(action, playerStats, campaignName) {
+    console.error('[aidHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
+    logFeatureRefusal(campaignName, {
+        featureName: AID_BUFF_NAME,
+        characterName: playerStats.name,
+        reason: 'duration_missing',
+        why: "the spell row's duration could not be resolved",
+    });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${AID_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+        },
+    };
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
     const spell = action.spell || {};
+
+    // Class A #1062 (the #1060 faithfulHound cast-face duration sibling): the
+    // `spell.duration || '8 hours'` fabrication is DELETED. The disk rows (BOTH
+    // rulesets) author '8 hours' (owner ruling D4=A), so the face only ever
+    // fired on a corrupt/missing spell row — laundering a fabricated duration
+    // into the target-selection popup and (via applyAid) the buff-row write.
+    // Validate-first: loud console.error + refusal row + popup, ZERO writes.
+    const duration = resolveAidDuration(spell);
+    if (!duration) return refuseMissingAidDuration(action, playerStats, campaignName);
+
     const slotLevel = action.spellSlotLevel || spell.level || 2;
 
     const rangeFt = rangeToFeet(auto.range || spell.range || '30 feet');
@@ -59,7 +100,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             rangeFt,
             maxTargets,
             hpIncrease,
-            duration: getAidDuration(spell),
+            duration,
             attackerPos,
             automation: auto,
         },
@@ -74,7 +115,14 @@ export async function applyAid(action, playerStats, campaignName, _mapName, targ
     const spell = action.spell || {};
     const slotLevel = action.spellSlotLevel || spell.level || 2;
     const hpIncrease = getAidHpMaxIncrease(spell, slotLevel);
-    const duration = getAidDuration(spell);
+
+    // Class A #1062 (the #1060 faithfulHound cast-face duration sibling): the
+    // `spell.duration || '8 hours'` fabrication is DELETED — validate-first,
+    // refuse loudly with ZERO writes on a corrupt/missing-duration row (the
+    // disk rows author '8 hours', so this face only ever fired on corrupt
+    // rows, laundering the fabricated duration into the buff-row write below).
+    const duration = resolveAidDuration(spell);
+    if (!duration) return refuseMissingAidDuration(action, playerStats, campaignName);
 
     for (const targetName of targetNames) {
         const stored = getRuntimeValue(targetName, 'aidHpMaxIncrease', campaignName);

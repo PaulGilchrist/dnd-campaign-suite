@@ -129,7 +129,11 @@ async function runFriendsHandler(action, playerStats, campaignName, mapName, met
 // Resolve save DC / slot level from meta context with character fallbacks.
 function resolveFriendsSaveContext(metaCtx, spell, playerStats) {
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 0;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[friendsService] resolveFriendsSaveContext: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for friends');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
     return { spellSaveDc, slotLevel };
 }
 

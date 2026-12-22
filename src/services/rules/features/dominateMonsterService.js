@@ -29,6 +29,18 @@ function resolveRosterCharacters(metaCtx) {
     return metaCtx?.characters;
 }
 
+// Class A B5-13 slot guard (massSuggestionService console.error + throw idiom):
+// both sources nullish is a corrupt face -> LOUD refusal, zero dispatch.
+// Extracted out of the trigger for the same complexity-cap reason (#1002
+// resolveRosterCharacters precedent above).
+function resolveSlotLevelOrRefuse(metaCtx, spell) {
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[dominateMonsterService] triggerDominateMonster: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for dominate monster');
+    }
+    return metaCtx?.slotLevel || spell.level;
+}
+
 export async function triggerDominateMonster(spell, metaCtx, playerStats, campaignName, mapName) {
     if ((spell.name || '').toLowerCase() !== 'dominate monster') return null;
 
@@ -41,7 +53,7 @@ export async function triggerDominateMonster(spell, metaCtx, playerStats, campai
     const targetNotFullHealth = await targetIsNotFullHealth(targetName, campaignName);
 
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 8;
+    const slotLevel = resolveSlotLevelOrRefuse(metaCtx, spell);
 
     const action = {
         name: 'Dominate Monster',

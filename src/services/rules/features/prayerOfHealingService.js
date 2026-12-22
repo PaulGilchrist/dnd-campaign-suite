@@ -250,7 +250,11 @@ async function healPrayerTarget(target, ctx) {
 }
 
 function resolvePrayerCastingContext(spell, metaCtx, playerStats) {
-    const slotLevel = metaCtx?.slotLevel || spell.level || 2;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[prayerOfHealingService] resolvePrayerCastingContext: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for prayer of healing');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
     const spellCastingMod = getSpellCastingMod(playerStats, spell);
     const healExpression = resolveHealExpression(spell, slotLevel, spellCastingMod);
     return { slotLevel, healExpression };

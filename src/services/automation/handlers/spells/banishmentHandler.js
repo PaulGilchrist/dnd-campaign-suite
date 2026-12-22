@@ -11,6 +11,18 @@ import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { consumeArmedRestoreBalance } from '../../../combat/restoreBalanceState.js';
 
+// #34(iii) disposition (fixpass #1046, SESSION 34 wave 2 — ORCHESTRATOR
+// ADJUDICATION LEDGER): the `banishment` targetEffect below is the EXILE
+// MARKER — it tracks the demiplane exile + the return/permanent leg (the
+// isBanishmentBlocked attack-blocking pair + the duration:'Concentration'
+// expiry + the permanent-type branch). It is NOT a CONDITION IMPOSITION, so
+// the condition-immunity gate (ruling 5.7 / isConditionImmune2024 /
+// playerIsImmuneToCondition — PHB-conditions-only scope) does NOT apply to it.
+// BOOK: no book lists "banished" as a PHB condition with a declared-immunity
+// face; the marker is the app's exile-tracking device, not a condition a
+// creature can be immune to. Do NOT add an immunity oracle consult keyed on
+// the banishment te — it would match no declared immunity (silent no-op).
+
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Banishment
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
 // 'Concentration, up to 1 minute' (the row this file's te stamps verbatim) ⇒

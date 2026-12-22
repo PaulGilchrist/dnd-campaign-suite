@@ -121,8 +121,10 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
         );
 
         // Full-object strict equality: exact key-set at every level —
-        // the 8 payload keys are precisely what MassSuggestionModal
-        // destructures; drift = silent payment loss at confirm.
+        // the 9 payload keys are precisely what MassSuggestionModal
+        // destructures (the 8 render keys + the #34(ii) `characters` roster
+        // transport); drift = silent payment loss at confirm. The 4-arg call
+        // supplies no roster, so the transported key is the null face.
         expect(deferred5e).toStrictEqual({
             handled: true,
             result: {
@@ -138,6 +140,7 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
                         deferSlotPayment: true,
                         slotLevel: 6,
                         castingTime: '1 action',
+                        characters: null,
                     },
                 },
             },
@@ -170,6 +173,18 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
         expect(combatContextStub).toHaveBeenCalledTimes(0);
     });
 
+    it('#34(ii) roster transport: a supplied roster rides the payload BY REFERENCE (the modal inline gate consults the PLAYER face)', () => {
+        const roster = Object.freeze([{ name: 'PlayerAlly', rules: '5e', immunities: [] }]);
+        const out = handleMassSuggestion({ ...diskRow5e, _deferChooserSlotPayment: true }, 19, playerStats, CAMPAIGN, roster);
+        const payload = out.result.automationPopup.payload;
+        // The transport face: same-reference roster on the payload (the #1002 idiom).
+        expect(payload.characters).toBe(roster);
+        // The render keys stay intact beside it.
+        expect(payload.saveDc).toBe(19);
+        expect(payload.slotLevel).toBe(6);
+        expect(payload.deferSlotPayment).toBe(true);
+    });
+
     it('deferSlotPayment is the ONLY byte differing between pay-at-confirm and paid-at-open modes, with !! coercion semantics', () => {
         const basePayload = {
             action: { name: 'Mass Suggestion', automation: { type: 'mass_suggestion' } },
@@ -179,6 +194,7 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
             saveDc: 19,
             slotLevel: 6,
             castingTime: '1 action',
+            characters: null,
         };
 
         // Paid-at-open twin (no flag): strict false — never undefined —

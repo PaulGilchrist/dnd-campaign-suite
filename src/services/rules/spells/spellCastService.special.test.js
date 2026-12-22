@@ -222,18 +222,24 @@ describe('executeSpellCast - special lane (hypnotic-pattern REAL early-modal pro
   // ------------------------------------------------------------------
   // Hypnotic Pattern — the ONLY lane running the REAL producer
   // handleHypnoticPatternEarly (execution/modalSpells.js:99). Pins the
-  // exact modal payload bytes, the CLA-219 metamagicHeighten:false
-  // coercion, the innate-sorcery +1 DC discriminator, the dead span twin
-  // (triggerHypnoticPattern never fires — the early chain intercepts
-  // before both the no-damage twin and the generic-automation hijack),
-  // and the fix#121(a) post-cast merge (riders run exactly once).
+  // exact modal payload bytes, the #35 roster transport (payload.
+  // characters rides the hub roster BY REFERENCE — the modal's inline
+  // condition-immunity gate input, ruling 5.7), the CLA-219
+  // metamagicHeighten:false coercion, the innate-sorcery +1 DC
+  // discriminator, the dead span twin (triggerHypnoticPattern never
+  // fires — the early chain intercepts before both the no-damage twin
+  // and the generic-automation hijack), and the fix#121(a) post-cast
+  // merge (riders run exactly once).
   // Folded owners: execution/earlyReturns-modal.test.js (mocks the
   // producer, pins only the hub dispatch envelope); .noformula-services
   // (modalName + dead twin only).
   // ------------------------------------------------------------------
   it('hypnotic pattern opens the exact early-modal from the real disk row with saveDc 17, +1 under innate sorcery, zero rolls, zero hijack, post-cast riders run once via the fix#121(a) merge, and its dead span twin silent', async () => {
     const envelope = diskRow('Hypnotic Pattern', '5e')
-    const services = makeServices()
+    // #35 roster transport: a supplied roster rides the early-modal payload BY
+    // REFERENCE — the modal's inline condition-immunity gate input.
+    const roster = [{ name: 'RosterEscort', rules: '2024', immunities: ['charmed'] }]
+    const services = makeServices({ characters: roster })
 
     const res = await executeSpellCast(envelope, { slotLevel: 3 }, services)
 
@@ -247,6 +253,7 @@ describe('executeSpellCast - special lane (hypnotic-pattern REAL early-modal pro
           campaignName: CAMPAIGN,
           saveType: 'WIS',
           saveDc: SAVE_DC,
+          characters: roster, // #35 roster transport — the hub's roster, same reference
           activeOverlay: null,
           metamagicCareful: false,
           metamagicHeighten: false, // CLA-219 coercion at the choke point
@@ -254,6 +261,7 @@ describe('executeSpellCast - special lane (hypnotic-pattern REAL early-modal pro
       },
     })
     expect(res.automationPopup.payload.playerStats).toBe(services.playerStats)
+    expect(res.automationPopup.payload.characters).toBe(roster) // same-reference roster transport (the immunity-gate input)
     expect(triggerHypnoticPattern).not.toHaveBeenCalled() // dead span twin
     expect(automation.executeHandler).not.toHaveBeenCalled() // early producer precedes the generic hijack despite raw automation.type
     expect(rider.triggerPostCastRiderSaves).toHaveBeenCalledTimes(1) // fix#121(a): the merge runs the post-cast block once

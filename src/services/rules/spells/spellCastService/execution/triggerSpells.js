@@ -391,9 +391,12 @@ async function handleStinkingCloud({ spell, metaCtx, spellSaveDc, playerStats, c
     return { handled: false };
 }
 
-async function handleSleetStorm({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName }) {
+async function handleSleetStorm({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters }) {
     if (spell.name && spell.name.toLowerCase() === 'sleet storm') {
-        await triggerSleetStorm(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
+        // characters rides metaCtx into the service (handleStinkingCloud :388
+        // idiom), which forwards it to the handler's cast-time Prone immunity
+        // gate (sleetStormHandler.handle 5th arg).
+        await triggerSleetStorm(spell, { ...metaCtx, spellSaveDc, characters }, playerStats, campaignName, mapName);
         return { handled: true };
     }
     return { handled: false };
@@ -410,7 +413,7 @@ async function handleFaerieFire({ spell, metaCtx, spellSaveDc, playerStats, camp
     return { handled: false };
 }
 
-async function handleTashasHideousLaughter({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName }) {
+async function handleTashasHideousLaughter({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters }) {
     if (spell.name && spell.name.toLowerCase() === "tasha's hideous laughter") {
         // fix#358 (#1459): the retired RAW-forward (`return { handled:true, result }`)
         // shipped the service's modal envelope UNWRAPPED — every consumer of the
@@ -419,7 +422,10 @@ async function handleTashasHideousLaughter({ spell, metaCtx, spellSaveDc, player
         // handleImprisonment :414-418 and handleRemoveCurse :473-477 fix#353):
         // truthy popup-payload -> { handled:true, result:{ automationPopup:<identity> } },
         // falsy/declined -> bare { handled:true }. Zero-swallow: nothing dropped, nothing rebuilt.
-        const result = await triggerTashasHideousLaughter(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
+        // #35: characters rides metaCtx into the service (handleStinkingCloud :388
+        // idiom), which stamps it onto the modal payload for the ruling-5.7
+        // condition-immunity gate TashasLaughterModal now enforces inline.
+        const result = await triggerTashasHideousLaughter(spell, { ...metaCtx, spellSaveDc, characters }, playerStats, campaignName, mapName);
         if (result) {
             return { handled: true, result: { automationPopup: result } };
         }

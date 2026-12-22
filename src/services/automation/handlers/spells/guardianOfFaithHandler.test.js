@@ -180,6 +180,36 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(result.payload.description).toContain('Nothing spent.');
       errSpy.mockRestore();
     });
+
+    // No-fallback law (charter Class A — fixpass#1062, the #1060 faithfulHound
+    // cast-face duration sibling): the retired `spell.duration || '8 hours'` face
+    // laundered a fabricated duration into the {4800,'rest'} expiration clock and
+    // the summons log copy for a corrupt/missing-duration spell row (the disk
+    // rows author '8 hours' — BOTH rulesets, quoted above). Same refusal family
+    // as MA-1215 above, ZERO state writes.
+    it('Class A #1062: missing duration refuses with a refusal row and zero state writes (never fabricated 8 hours)', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = { name: 'Guardian of Faith', spell: { name: 'Guardian of Faith', level: 4, damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } } } };
+
+      const result = await handle(action, { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
+
+      expect(errSpy).toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // Exactly-one-call + full row census, the MA-1215 sibling idiom.
+      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+        type: 'automation',
+        automationType: 'guardian_of_faith_refused',
+        reason: 'duration_missing',
+        characterName: PLAYER_NAME,
+        abilityName: 'Guardian of Faith',
+        description: "Guardian of Faith refused: the spell row's duration could not be resolved Nothing spent.",
+        timestamp: expect.any(Number),
+      });
+      expect(result.payload.description).toContain('Nothing spent.');
+      errSpy.mockRestore();
+    });
   });
 
   describe('turn-start tick', () => {

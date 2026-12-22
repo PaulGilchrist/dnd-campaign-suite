@@ -95,11 +95,76 @@ async function resolveGrapplerAliveGate(te, activeName, cs, campaignName) {
     return te;
 }
 
+// fix#363 #1350 ORDER adjudication + Class A #1055 validate-first — the tick
+// payment body, §45-hoisted out of applyConstrictGrappleTurnStart to keep both
+// inside the eslint complexity budget (the resolveGrapplerAliveGate /
+// logConstrictTick hoist precedent).
+async function payConstrictTick(te, activeName, csCreature, cs, campaignName) {
+    // No-fallback law (charter Class A — fixpass#1055, the #1052 follow-on #3
+    // sibling face): the `te.damageType || 'Bludgeoning'` fabrication in
+    // logConstrictTick is DELETED. The tick's HP loss is untyped, but the type
+    // stamps every tick log (roll + hp_change damageBreakdown + automation) —
+    // a fabricated 'Bludgeoning' would claim a resistance profile the producer
+    // never stamped. The MA-0010 producer stamps damageType verbatim from the
+    // disk clause (monsters.json Apep grapple_ongoing_damage
+    // {dice:'4d8', damage_type:'Bludgeoning'}), so a te missing it is a corrupt
+    // store row. Validate-first LOUD refusal BEFORE the roll (the fix#363
+    // ordering law), ZERO writes — no roll, no HP loss, no logs; the marker
+    // survives for GM removal (a corrupt row is not a release — stripping it
+    // would falsely claim the grapple ended).
+    const damageType = te.damageType;
+    if (typeof damageType !== 'string' || damageType.trim() === '') {
+        console.error('[constrictGrappleService] Refusing constrict tick — te row carries no damageType (a fabricated damage type is forbidden):', te);
+        return;
+    }
+
+    // Class A #1057 — the dice sibling of the #1055 damageType guard above
+    // (same family, same file): the MA-0010 producer stamps te.die verbatim
+    // from the disk clause (parseGrappleOngoingDamage returns null for a row
+    // without a non-empty dice, and applyGrappleOngoingDamageClause stamps
+    // die: rider.dice), so a te missing it is a corrupt store row — the
+    // retired `te.die || '4d8'` would have fabricated the tick's HP-loss die
+    // for exactly those rows. Same validate-first LOUD refusal BEFORE the
+    // roll, ZERO writes — the marker survives for GM removal (a corrupt row
+    // is not a release).
+    const die = te.die;
+    if (typeof die !== 'string' || die.trim() === '') {
+        console.error('[constrictGrappleService] Refusing constrict tick — te row carries no die (a fabricated damage die is forbidden):', te);
+        return;
+    }
+
+    // fix#363 #1350 ORDER adjudication — guard BEFORE roll, pay-semantics unchanged:
+    // disk law public/data/monsters.json Apep 'Constrict': "takes 18 (4d8) Bludgeoning
+    // damage at the start of every turn until released" — the tick pays only while the
+    // grapple stands; this lane's dead-victim gate (currentHp > 0, the pinned
+    // 'dead victim pays nothing' law) is decided before the dice, so a roll that can
+    // never pay no longer burns a draw. Verified: zero log/store/event bytes between
+    // the old roll and this guard, so the reorder is zero-observable except die economy.
+    const currentHp = resolveVictimCurrentHp(csCreature, activeName, campaignName);
+    if (!(currentHp > 0)) return;
+
+    const result = rollExpression(die.toLowerCase());
+    const damage = result ? Number(result.total) : 0;
+    if (!(damage > 0)) return;
+
+    const newHp = Math.max(0, currentHp - damage);
+
+    await applyUntypedConstrictHpLoss(cs, csCreature, activeName, newHp, campaignName);
+    await logConstrictTick({ campaignName, te, activeName, source: te.source || 'the grappler', damage, rolls: result.rolls, newHp, maxHp: resolveVictimMaxHp(csCreature, activeName, campaignName), victimIsPlayer: csCreature.type === 'player' });
+}
+
 // Tick ledger (§45 hoist): transparent dice roll log + hp_change (delta ==
 // rolled dice) + automation tick row, whirlwindService twin copy shape.
 async function logConstrictTick({ campaignName, te, activeName, source, damage, rolls, newHp, maxHp, victimIsPlayer }) {
-    const die = String(te.die || '4d8').toLowerCase();
-    const damageType = te.damageType || 'Bludgeoning';
+    // Class A #1057: bare read — the caller's validate-first guard proved
+    // te.die a non-empty string before any write (the retired
+    // `|| '4d8'` fabrication, the dice sibling of the #1055 damageType bare
+    // read below).
+    const die = te.die.toLowerCase();
+    // Class A #1055: bare read — the caller's validate-first guard proved
+    // te.damageType a non-empty string before any write (the retired
+    // `|| 'Bludgeoning'` fabrication).
+    const damageType = te.damageType;
     const actionName = te.actionName || 'Constrict';
     await addEntry(campaignName, {
         type: 'roll',
@@ -166,22 +231,5 @@ export async function applyConstrictGrappleTurnStart(activeName, campaignName) {
     const te = await resolveGrapplerAliveGate(tes[0], activeName, cs, campaignName);
     if (!te) return;
 
-    // fix#363 #1350 ORDER adjudication — guard BEFORE roll, pay-semantics unchanged:
-    // disk law public/data/monsters.json Apep 'Constrict': "takes 18 (4d8) Bludgeoning
-    // damage at the start of every turn until released" — the tick pays only while the
-    // grapple stands; this lane's dead-victim gate (currentHp > 0, the pinned
-    // 'dead victim pays nothing' law) is decided before the dice, so a roll that can
-    // never pay no longer burns a draw. Verified: zero log/store/event bytes between
-    // the old roll and this guard, so the reorder is zero-observable except die economy.
-    const currentHp = resolveVictimCurrentHp(csCreature, activeName, campaignName);
-    if (!(currentHp > 0)) return;
-
-    const result = rollExpression(String(te.die || '4d8').toLowerCase());
-    const damage = result ? Number(result.total) : 0;
-    if (!(damage > 0)) return;
-
-    const newHp = Math.max(0, currentHp - damage);
-
-    await applyUntypedConstrictHpLoss(cs, csCreature, activeName, newHp, campaignName);
-    await logConstrictTick({ campaignName, te, activeName, source: te.source || 'the grappler', damage, rolls: result.rolls, newHp, maxHp: resolveVictimMaxHp(csCreature, activeName, campaignName), victimIsPlayer: csCreature.type === 'player' });
+    await payConstrictTick(te, activeName, csCreature, cs, campaignName);
 }

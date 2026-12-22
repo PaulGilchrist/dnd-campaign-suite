@@ -236,6 +236,57 @@ describe('MA-1842 constrict_grapple turn-start tick', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
+    // No-fallback law (charter Class A — fixpass#1055, the #1052 follow-on #3
+    // sibling face): a constrict te carrying no damageType is a corrupt store
+    // row (the MA-0010 producer stamps it verbatim from the disk clause).
+    // Validate-first LOUD refusal BEFORE the roll — zero writes, marker
+    // survives (a corrupt row is not a release). Never fabricated Bludgeoning.
+    it('Class A #1055: te with no damageType refuses loudly — no roll, no HP write, no logs, marker survives', async () => {
+        store({ targetEffects: [{ ...TE, damageType: undefined }] });
+        loadCombatSummary.mockResolvedValue(pcCombatSummary());
+        const err = vi.spyOn(console, 'error').mockImplementation(() => { });
+        try {
+            await applyConstrictGrappleTurnStart(VICTIM, CAMPAIGN);
+
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(setCombatSummaryCache).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(err).toHaveBeenCalledWith(
+                '[constrictGrappleService] Refusing constrict tick — te row carries no damageType (a fabricated damage type is forbidden):',
+                expect.objectContaining({ effect: CONSTRICT_GRAPPLE_TE, target: VICTIM }),
+            );
+        } finally {
+            err.mockRestore();
+        }
+    });
+
+    // No-fallback law (charter Class A — fixpass#1057, the #1055 damageType
+    // sibling face): a constrict te carrying no die is a corrupt store row
+    // (the MA-0010 producer stamps it verbatim from the disk clause —
+    // parseGrappleOngoingDamage returns null for a row without a non-empty
+    // dice). Validate-first LOUD refusal BEFORE the roll — zero writes,
+    // marker survives (a corrupt row is not a release). Never fabricated 4d8.
+    it('Class A #1057: te with no die refuses loudly — no roll, no HP write, no logs, marker survives', async () => {
+        store({ targetEffects: [{ ...TE, die: undefined }] });
+        loadCombatSummary.mockResolvedValue(pcCombatSummary());
+        const err = vi.spyOn(console, 'error').mockImplementation(() => { });
+        try {
+            await applyConstrictGrappleTurnStart(VICTIM, CAMPAIGN);
+
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(setCombatSummaryCache).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(err).toHaveBeenCalledWith(
+                '[constrictGrappleService] Refusing constrict tick — te row carries no die (a fabricated damage die is forbidden):',
+                expect.objectContaining({ effect: CONSTRICT_GRAPPLE_TE, target: VICTIM }),
+            );
+        } finally {
+            err.mockRestore();
+        }
+    });
+
     it('log failures never block the HP payment — each of the three tick logs swallowed + reported', async () => {
         store();
         loadCombatSummary.mockResolvedValue(pcCombatSummary());

@@ -49,6 +49,11 @@ const TeleportBlock = ({ modal, onClose }) => (
         action={modal.action}
         playerStats={modal.playerStats}
         campaignName={modal.campaignName}
+        // fixpass#1061 (ledger #34(i) deferred lane): the roster rides the
+        // teleport-modal payload through to confirmTeleport's shadow-step
+        // Blinded-immunity gate (the CharActionModals host spreads the
+        // payload and carries it for free; this host forwards explicitly).
+        characters={modal.characters}
         onClose={onClose}
         isMoonlightStep={modal.action?.automation?.effect === 'moonlight_step_teleport'}
     />

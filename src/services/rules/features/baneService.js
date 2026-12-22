@@ -8,7 +8,11 @@ export async function triggerBaneSpell(spell, metaCtx, playerStats, campaignName
     const isBane = (spell.name || '').toLowerCase() === 'bane';
     if (!isBane) return null;
 
-    const slotLevel = metaCtx?.slotLevel || spell.level || 1;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[baneService] triggerBaneSpell: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for bane');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
     const auto = spell.automation || {};
     const maxTargets = auto.maxTargets || 3;
 
@@ -65,7 +69,11 @@ export async function applyBaneEffect(spell, playerStats, campaignName, mapName,
         return null;
     }
 
-    const slotLevel = spell.level || 1;
+    if (spell.level == null) {
+        console.error('[baneService] applyBaneEffect: spell level is missing');
+        throw new Error('spell level is required for bane');
+    }
+    const slotLevel = spell.level;
     const castingTime = spell.casting_time || '1 action';
     // SP-011: buildSaveDc's missing-saveDc default (10) is truthy, so the old
     // `|| computedStats` fallback was dead and prompts baked DC 10. Stamp the

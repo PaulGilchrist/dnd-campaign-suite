@@ -6,10 +6,12 @@
 //
 // Disk rows read verbatim (both rulesets, public/data):
 //   5e   spells.json spiritual-weapon: level 2, casting_time '1 bonus action',
-//        duration '1 minute', concentration false, damage 2: '1d8' (Force)
+//        duration '1 minute', concentration false, damage 2: '1d8 + MOD' (Force)
 //   2024 spells.json spiritual-weapon: level 2, casting_time 'Bonus Action',
 //        duration 'Concentration, up to 1 minute', concentration true,
-//        damage 2: '1d8 + 3' (Force) — caster modifier baked into disk bytes.
+//        damage 2: '1d8 + MOD' (Force) — the MOD token folds the caster's
+//        spellcasting modifier at the roll/bake lane (ledger #7 Shape A,
+//        SESSION 34); the retired fabricated '+ 3' disk addend is GONE.
 // Case-split casting_time (#1391 class) confirmed on disk.
 //
 // :0-swallow FIXED (#1420, was #1345-class pinned-as-is) and LANE G4
@@ -86,7 +88,7 @@ const spell2024Disk = {
     concentration: true,
     casting_time: 'Bonus Action',
     duration: 'Concentration, up to 1 minute',
-    damage: { damage_type: 'Force', damage_at_slot_level: { 2: '1d8 + 3', 3: '2d8 + 3', 4: '3d8 + 3', 5: '4d8 + 3', 6: '5d8 + 3', 7: '6d8 + 3', 8: '7d8 + 3', 9: '8d8 + 3' } },
+    damage: { damage_type: 'Force', damage_at_slot_level: { 2: '1d8 + MOD', 3: '2d8 + MOD', 4: '3d8 + MOD', 5: '4d8 + MOD', 6: '5d8 + MOD', 7: '6d8 + MOD', 8: '7d8 + MOD', 9: '8d8 + MOD' } },
 };
 // 5e disk row (public/data/spells.json) — concentration FALSE on disk here.
 const spell5eDisk = {
@@ -97,7 +99,7 @@ const spell5eDisk = {
     concentration: false,
     casting_time: '1 bonus action',
     duration: '1 minute',
-    damage: { damage_type: 'Force', damage_at_slot_level: { 2: '1d8', 3: '1d8', 4: '2d8', 5: '2d8', 6: '3d8', 7: '3d8', 8: '4d8', 9: '4d8' } },
+    damage: { damage_type: 'Force', damage_at_slot_level: { 2: '1d8 + MOD', 3: '1d8 + MOD', 4: '2d8 + MOD', 5: '2d8 + MOD', 6: '3d8 + MOD', 7: '3d8 + MOD', 8: '4d8 + MOD', 9: '4d8 + MOD' } },
 };
 
 const baseForce = () => ({
@@ -241,7 +243,7 @@ describe('activateSpiritualWeaponForce', () => {
         expect(isWithinRange).toHaveBeenCalledWith(OWNER, 'Thug 1', 60);
     });
 
-    it('5e disk row + coercion: slotLevel 0 -> spell.level 2, empty formula -> 1d8 + 3 (not disk 1d8), concentration false from disk; appears gate across armed/out/no-target branches', async () => {
+    it('5e disk row + coercion: slotLevel 0 -> spell.level 2, caller formula passes through verbatim, concentration false from disk; appears gate across armed/out/no-target branches', async () => {
         const rows = [
             { name: 'armed+in', cs: armedCs(), near: true, tail: 'Target within 5 ft of the force gate: checked.', appearsInRange: true, gateCalls: 1 },
             { name: 'armed+out', cs: armedCs(), near: false, tail: 'Target within 5 ft of the force gate: out of range.', appearsInRange: false, gateCalls: 1 },
@@ -253,7 +255,7 @@ describe('activateSpiritualWeaponForce', () => {
             getCombatContext.mockResolvedValue(row.cs);
             isWithinRange.mockResolvedValue(row.near);
 
-            const buff = await activateSpiritualWeaponForce(spell5eDisk, playerStats, campaignName, { slotLevel: 0, formula: '' });
+            const buff = await activateSpiritualWeaponForce(spell5eDisk, playerStats, campaignName, { slotLevel: 0, formula: '1d8 + 3' });
 
             expect(buff, row.name).toEqual({
                 name: BUFF_NAME,
@@ -262,9 +264,10 @@ describe('activateSpiritualWeaponForce', () => {
                 duration: '1 minute',
                 concentration: false,
                 slotLevel: 2,
-                // Service default '1d8 + 3' wins over the 5e disk row's flat '1d8'
-                // — drift pinned deliberately: caller (noSavePath finalFormula) is
-                // expected to pass a formula; a bare cast lands on 2024-flavored bytes.
+                // Caller-supplied resolved formula (noSavePath finalFormula — the
+                // '+ MOD' token folded at the roll/bake lane) passes through
+                // verbatim. The service NEVER defaults/fabricates a formula
+                // (ledger #7 Shape A — the retired '1d8 + 3' default is GONE).
                 damageFormula: '1d8 + 3',
                 damageType: 'Force',
                 forceMarkerName: MARKER,
@@ -285,6 +288,21 @@ describe('activateSpiritualWeaponForce', () => {
                 timestamp: STAMP_MS,
             });
             expect(isWithinRange, row.name).toHaveBeenCalledTimes(row.gateCalls);
+        }
+    });
+
+    it('ledger #7 Shape A: empty/missing formula is a corrupt face — LOUD refusal + honest null damageFormula (no fabricated 1d8 + 3)', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const buff = await activateSpiritualWeaponForce(spell5eDisk, playerStats, campaignName, { slotLevel: 2, formula: '' });
+            // The validate-first guard fired, naming the defect.
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[spiritualWeaponService] activateSpiritualWeaponForce received no damage formula'));
+            // Honest absence: the buff still lands (full 14-key shape) with NO
+            // damage formula — never the fabricated '1d8 + 3' (B5-13 no-fallback).
+            expect(buff.damageFormula).toBeNull();
+            expect(Object.keys(buff)).toHaveLength(14);
+        } finally {
+            errSpy.mockRestore();
         }
     });
 
@@ -389,15 +407,28 @@ describe('buildSpiritualWeaponForceAttack', () => {
         });
     });
 
-    it('coerces missing spellAbilities/proficiency/formula to 0 and the 1d8 + 3 default on frozen bare inputs', () => {
+    it('coerces missing spellAbilities/proficiency to 0 on frozen bare inputs (force carries a formula)', () => {
         // Full-set descriptor shape is pinned in the test above; this arm
         // proves only the || coercion defaults survive frozen bare inputs.
-        const atk = buildSpiritualWeaponForceAttack(Object.freeze({ name: OWNER }), Object.freeze({}));
+        // Ledger #7 (Shape A): the force NOW carries a formula — the retired
+        // '1d8 + 3' default is GONE, so the coercion arm supplies one.
+        const atk = buildSpiritualWeaponForceAttack(Object.freeze({ name: OWNER }), Object.freeze({ damageFormula: '1d8 + 3' }));
         expect(atk.toHit).toBe(0);
         expect(atk.hitBonus).toBe(0);
         expect(atk.hitBonusFormula).toBe('To Hit Bonus = Wisdom Modifier (0) + Proficiency (0)');
         expect(atk.damage).toBe('1d8 + 3');
         expect(atk.damageFormula).toBe('Damage Formula = 1d8 + 3 (Force)');
+    });
+
+    it('ledger #7 Shape A: a force with no damage formula refuses LOUDLY — null, never a fabricated 1d8 + 3', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const atk = buildSpiritualWeaponForceAttack(Object.freeze({ name: OWNER }), Object.freeze({}));
+            expect(atk).toBeNull();
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('buildSpiritualWeaponForceAttack: the force carries no damageFormula'));
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 });
 
@@ -426,6 +457,29 @@ describe('resolveSpiritualWeaponMoveAndAttack', () => {
             expect(addEntry, row.name).toHaveBeenCalledWith(campaignName, refusalEnvelope(row.message));
             expect(store.writes, row.name).toEqual([]);
             if (row.gateArgs) expect(isWithinRange, row.name).toHaveBeenCalledWith(...row.gateArgs);
+        }
+    });
+
+    it('ledger #7 Shape A: a force that passes every gate but carries NO damage formula refuses the repeat attack LOUDLY — no latch, no move log, no fabricated attack', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            // A force with no damageFormula (corrupt record) — passes the
+            // no-force / already-moved / no-target / dead-target / range gates,
+            // then the attack build refuses.
+            armStore({ buffs: [{ name: BUFF_NAME, effect: FORCE_EFFECT, forceMarkerName: MARKER, attackRangeFt: 5, moveRangeFt: 20, activatedRound: 1 }] });
+            getCombatContext.mockResolvedValue(armedCs());
+            getCurrentCombatRound.mockReturnValue(2);
+
+            const res = await resolveSpiritualWeaponMoveAndAttack(playerStats, campaignName);
+
+            const message = `${OWNER}'s Spiritual Weapon force carries no damage formula — the repeat attack is refused (investigate the force record).`;
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('buildSpiritualWeaponForceAttack: the force carries no damageFormula'));
+            expect(res).toEqual({ refused: true, message });
+            expect(addEntry).toHaveBeenCalledWith(campaignName, refusalEnvelope(message));
+            // The refusal precedes the latch write AND the move log — zero writes.
+            expect(store.writes).toEqual([]);
+        } finally {
+            errSpy.mockRestore();
         }
     });
 

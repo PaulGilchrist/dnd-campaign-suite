@@ -24,8 +24,9 @@
  *  - saveDc coercion ladder: metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc ||
  *    8 + (proficiency || 2). || chain swallows 0 — pinned both sides. Producer of real DCs is
  *    the caller/spellSaveDc computation; the service owns only this fallback ladder.
- *  - slotLevel ladder: metaCtx?.slotLevel || spell.level || 4 (0 swallowed — pinned). Spell's
- *    disk level is 4 in both rulesets, so 4 is the rules-correct default, not a magic number.
+ *  - slotLevel ladder: metaCtx?.slotLevel || spell.level — Class A B5-13:
+ *    metaCtx-side 0-swallow into a real spell.level remains; both-nullish is a
+ *    LOUD refusal (the retired `|| 4` disk-canon fabrication is pinned as refusal).
  *  - exact full-set action envelope + 4-arg tuple to executeHandler; result identity pass-thru.
  *  - metaCtx forwarding quirk: line 26's `...(targetName && { resilientSphereTargetName })`
  *    is INERT inline duplication — targetName is re-read from the same metaCtx that line 24
@@ -182,14 +183,23 @@ describe('resilientSphereService — triggerResilientSphere', () => {
         it.each([
             { label: 'metaCtx.slotLevel wins over spell.level', spell: { name: SHORT_NAME, level: 4 }, metaCtx: { slotLevel: 6 }, expected: 6 },
             { label: 'falls back to spell.level', spell: { name: SHORT_NAME, level: 6 }, metaCtx: {}, expected: 6 },
-            { label: 'spell.level 0 swallowed by || -> rules default 4', spell: { name: SHORT_NAME, level: 0 }, metaCtx: {}, expected: 4 },
-            { label: 'no level anywhere -> rules default 4', spell: { name: SHORT_NAME }, metaCtx: {}, expected: 4 },
+            { label: 'spell.level 0 flows as the real level 0 (no fabricated default)', spell: { name: SHORT_NAME, level: 0 }, metaCtx: {}, expected: 0 },
         ])('slotLevel $label -> $expected', async ({ spell, metaCtx, expected }) => {
             mockedExecuteHandler.mockResolvedValue(null);
 
             await call(spell, metaCtx, fullStats);
 
             expect(lastAction().spellSlotLevel).toBe(expected);
+        });
+
+        // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+        // (the retired `|| 4` tail fabricated the rules default for a corrupt row).
+        it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+            mockedExecuteHandler.mockResolvedValue(null);
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            await expect(call({ name: SHORT_NAME })).rejects.toThrow('slot level is required for resilient sphere');
+            expect(consoleSpy).toHaveBeenCalledWith('[resilientSphereService] triggerResilientSphere: slot level is missing (metaCtx.slotLevel and spell.level)');
+            expect(mockedExecuteHandler).not.toHaveBeenCalled();
         });
     });
 

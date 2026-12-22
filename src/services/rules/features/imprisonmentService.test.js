@@ -128,8 +128,8 @@ describe('imprisonmentService', () => {
             { desc: 'metaCtx.spellSaveDc 20 beats stats 17; disk-case name passthrough', spell: { name: 'Imprisonment', level: 9 }, metaCtx: { spellSaveDc: 20, slotLevel: 8 }, stats: playerStats, dc: 20, slot: 8 },
             { desc: 'lowercase gate fold, name byte stays lowercase; stats tier 17; spell.level fallback slot', spell: { name: 'imprisonment', level: 9 }, metaCtx: {}, stats: playerStats, dc: 17, slot: 9 },
             { desc: 'proficiency formula tier 8+5=13 when no spellAbilities', spell: { name: 'Imprisonment', level: 9 }, metaCtx: {}, stats: { name: 'Wizard', proficiency: 5 }, dc: 13, slot: 9 },
-            { desc: 'missing proficiency defaults 8+2=10; spell.level missing defaults hard 9', spell: { name: 'Imprisonment' }, metaCtx: {}, stats: { name: 'Wizard' }, dc: 10, slot: 9 },
-            { desc: ':0-chain: spellSaveDc 0 and slotLevel 0 / spell.level 0 swallowed by || (RAW-impossible), fall through to 17 / hard 9', spell: { name: 'Imprisonment', level: 0 }, metaCtx: { spellSaveDc: 0, slotLevel: 0 }, stats: playerStats, dc: 17, slot: 9 },
+            { desc: 'missing proficiency defaults 8+2=10; spell.level carries the disk 9', spell: { name: 'Imprisonment', level: 9 }, metaCtx: {}, stats: { name: 'Wizard' }, dc: 10, slot: 9 },
+            { desc: ':0-chain: spellSaveDc 0 swallowed to stats tier 17; slotLevel 0 AND spell.level 0 are both real zeros — slot 0 flows (no fabricated default)', spell: { name: 'Imprisonment', level: 0 }, metaCtx: { spellSaveDc: 0, slotLevel: 0 }, stats: playerStats, dc: 17, slot: 0 },
             { desc: 'null metaCtx via optional chain, metaCtx byte stays null', spell: { name: 'Imprisonment', level: 9 }, metaCtx: null, stats: playerStats, dc: 17, slot: 9 },
             { desc: 'null playerStats rescued by truthy spellSaveDc short-circuit (L9 never dereferenced)', spell: { name: 'Imprisonment', level: 9 }, metaCtx: { spellSaveDc: 20 }, stats: null, dc: 20, slot: 9 },
         ])('envelope chain: $desc', async ({ spell, metaCtx, stats, dc, slot }) => {
@@ -157,6 +157,15 @@ describe('imprisonmentService', () => {
             expect(result).toBeNull();
             expect(executeHandler).toHaveBeenCalledTimes(1);
             expect(consoleSpy).not.toHaveBeenCalled();
+        });
+
+        // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+        // (the retired `|| 9` tail fabricated the disk canon for a level-less row).
+        it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+            await expect(triggerImprisonment({ name: 'Imprisonment' }, {}, playerStats, campaignName, mapName))
+                .rejects.toThrow('slot level is required for imprisonment');
+            expect(consoleSpy).toHaveBeenCalledWith('[imprisonmentService] triggerImprisonment: slot level is missing (metaCtx.slotLevel and spell.level)');
+            expect(executeHandler).not.toHaveBeenCalled();
         });
 
         it('executeHandler rejection: identical Error + exact prefix logged, null returned', async () => {

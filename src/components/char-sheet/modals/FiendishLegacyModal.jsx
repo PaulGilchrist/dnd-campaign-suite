@@ -4,13 +4,20 @@ import '../CharSheet.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 const FIENDISH_LEGACIES = [
-    { name: 'Abyssal', description: 'Resistance to Poison damage + Poison Spray cantrip. Level 3: Ray of Sickness. Level 5: Hold Person.', spellcastingAbility: 'Charisma', icon: 'fa-dragon' },
-    { name: 'Chthonic', description: 'Resistance to Necrotic damage + Chill Touch cantrip. Level 3: False Life. Level 5: Ray of Enfeeblement.', spellcastingAbility: 'Charisma', icon: 'fa-ghost' },
-    { name: 'Infernal', description: 'Resistance to Fire damage + Fire Bolt cantrip. Level 3: Hellish Rebuke. Level 5: Darkness.', spellcastingAbility: 'Charisma', icon: 'fa-fire' },
+    { name: 'Abyssal', description: 'Resistance to Poison damage + Poison Spray cantrip. Level 3: Ray of Sickness. Level 5: Hold Person.', icon: 'fa-dragon' },
+    { name: 'Chthonic', description: 'Resistance to Necrotic damage + Chill Touch cantrip. Level 3: False Life. Level 5: Ray of Enfeeblement.', icon: 'fa-ghost' },
+    { name: 'Infernal', description: 'Resistance to Fire damage + Fire Bolt cantrip. Level 3: Hellish Rebuke. Level 5: Darkness.', icon: 'fa-fire' },
 ];
+
+// 2024 PHB Fiendish Legacy: "Intelligence, Wisdom, or Charisma is your
+// spellcasting ability for the spells you cast with this trait (choose the
+// ability when you select the legacy)." Mirrors the handler's validation set —
+// the ability is the player's choice, never a per-legacy constant.
+const SPELLCASTING_ABILITIES = ['Intelligence', 'Wisdom', 'Charisma'];
 
 function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClose }) {
     const [selected, setSelected] = useState(null);
+    const [ability, setAbility] = useState(null);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
@@ -37,11 +44,11 @@ function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClo
     useOverlayEntranceFocus(overlayRef);
 
     const handleApply = async () => {
-        if (!selected || dispatchedRef.current) return;
+        if (!selected || !ability || dispatchedRef.current) return;
         dispatchedRef.current = true;
         setDispatched(true);
         try {
-            const res = await confirmFiendishLegacy(playerStats, selected, campaignName);
+            const res = await confirmFiendishLegacy(playerStats, selected, ability, campaignName);
             setResult(res);
             setApplied(true);
         } catch (e) {
@@ -62,8 +69,8 @@ function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClo
                         <i className="fa-solid fa-dragon"></i> Fiendish Legacy
                     </div>
                     {/* JSX text render — description carries no markup: built by
-                        fiendishLegacyHandler.js confirmFiendishLegacy (:105) and the
-                        handle() already-selected leg (:54) — legacy name +
+                        fiendishLegacyHandler.js confirmFiendishLegacy and the
+                        handle() already-selected leg — legacy name +
                         spellcasting ability, rules-data derived. Never
                         dangerouslySetInnerHTML — PLAIN-ESCAPE shape (Wave D2 #34). */}
                     <div className="sp-body">{result.payload.description}</div>
@@ -83,7 +90,7 @@ function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClo
                 </div>
                 <div className="sp-body">
                     {error && <p>{error}</p>}
-                    <p>Choose a fiendish legacy (this choice determines your racial spellcasting ability and granted spells):</p>
+                    <p>Choose a fiendish legacy (this determines your granted spells) and the spellcasting ability for those spells — Intelligence, Wisdom, or Charisma, chosen when you select the legacy:</p>
                     <div style={{ textAlign: 'left', marginTop: '12px' }}>
                         {FIENDISH_LEGACIES.map((opt, i) => {
                             const isSelected = selected === opt.name;
@@ -98,8 +105,24 @@ function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClo
                                     />
                                     <strong><i className={`fa-solid ${opt.icon}`}></i> {opt.name}</strong>
                                     <span style={{ opacity: 0.8, marginLeft: '8px' }}>— {opt.description}</span>
-                                    <br />
-                                    <span style={{ opacity: 0.6, marginLeft: '28px', fontSize: '0.85em' }}>Spellcasting ability: {opt.spellcastingAbility}</span>
+                                </label>
+                            );
+                        })}
+                    </div>
+                    <p style={{ textAlign: 'left', marginTop: '12px' }}>Spellcasting ability:</p>
+                    <div style={{ textAlign: 'left' }}>
+                        {SPELLCASTING_ABILITIES.map((abilityName) => {
+                            const isAbilitySelected = ability === abilityName;
+                            return (
+                                <label key={abilityName} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isAbilitySelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isAbilitySelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                                    <input
+                                        type="radio"
+                                        name="fiendishLegacyAbility"
+                                        checked={isAbilitySelected}
+                                        onChange={() => setAbility(abilityName)}
+                                        style={{ marginRight: '8px' }}
+                                    />
+                                    <strong>{abilityName}</strong>
                                 </label>
                             );
                         })}
@@ -114,7 +137,7 @@ function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClo
                     )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected || dispatched}>
+                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected || !ability || dispatched}>
                         <i className="fa-solid fa-dragon"></i> Select Legacy
                     </button>
                     <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>

@@ -1047,18 +1047,34 @@ function attackerHasConcentrationBreaker(characters, attackerName) {
 // → collectSaveModifiers) is PLAYER-ONLY today — no producer emits these rows
 // onto non-player holder rows yet; the lane is trigger-correct for the 2014
 // face's home per the ruling, for the day a holder carries the face.
-function collectConcentrationAdvantageSources(creature) {
+// #1030 (ledger #17, owner ruling 2026-12-21): the census ALSO collects the
+// TE-BASED ward source — Holy Aura. BOOK: the ward protects EVERY warded
+// creature (edition-wide, not spell-only) — the player concentration lane
+// already collects it (concentrationPromptRoll.js via getHolyAuraSaveAdvantage);
+// the NPC leg missed the te class, leaving a warded NPC's auto-rolled CON save
+// without the advantage its warded player counterpart gets at the prompt.
+// Reader shape REUSED, not reinvented: getActiveTargetEffect — the registry
+// reader this lane already uses for the MA-0038 breaker te (handleNpcConcentrationBreak) —
+// performs the same target+effect match the player-lane reader does; the source
+// label mirrors the player lane's literal 'Holy Aura'. Unlike the saveModifiers
+// faces this one is LIVE for non-player holders today: applyHolyAura registers
+// the holy_aura te for EVERY chosen target, NPC included.
+function collectConcentrationAdvantageSources(creature, campaignName) {
   const saveModifiers = creature?.saveModifiers || creature?.computedStats?.saveModifiers;
   const advantageSources = [];
-  if (!saveModifiers) return advantageSources;
-  saveModifiers.forEach(mod => {
-    const isUnconditionalFace = mod.target === 'concentration_saving_throws' && mod.effect === 'advantage';
-    const isDamageScopedFace = mod.target === 'saving_throw' && mod.condition === 'concentration_spell_damage' &&
-      mod.effect === 'advantage' && mod.abilities?.includes('Constitution');
-    if (mod.source && (isUnconditionalFace || isDamageScopedFace) && !advantageSources.includes(mod.source)) {
-      advantageSources.push(mod.source);
-    }
-  });
+  if (saveModifiers) {
+    saveModifiers.forEach(mod => {
+      const isUnconditionalFace = mod.target === 'concentration_saving_throws' && mod.effect === 'advantage';
+      const isDamageScopedFace = mod.target === 'saving_throw' && mod.condition === 'concentration_spell_damage' &&
+        mod.effect === 'advantage' && mod.abilities?.includes('Constitution');
+      if (mod.source && (isUnconditionalFace || isDamageScopedFace) && !advantageSources.includes(mod.source)) {
+        advantageSources.push(mod.source);
+      }
+    });
+  }
+  if (getActiveTargetEffect(campaignName, creature?.name, 'holy_aura') && !advantageSources.includes('Holy Aura')) {
+    advantageSources.push('Holy Aura');
+  }
   return advantageSources;
 }
 
@@ -1079,7 +1095,7 @@ function collectConcentrationAdvantageSources(creature) {
 // derivations; the consult wiring is per-lane by codebase convention
 // (concentrationPromptRoll's cancelConcentrationForcedModeIfArmed is the twin).
 async function resolveNpcConcentrationEffectiveMode({ creature, hasConcentrationBreaker, combatSummary, campaignName }) {
-  const advantageSources = collectConcentrationAdvantageSources(creature);
+  const advantageSources = collectConcentrationAdvantageSources(creature, campaignName);
   let effectiveDisadvantage = hasConcentrationBreaker;
   let effectiveSources = advantageSources;
   if (hasConcentrationBreaker || advantageSources.length > 0) {

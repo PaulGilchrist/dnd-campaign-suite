@@ -12,10 +12,14 @@ export async function triggerBlur(spell, metaCtx, playerStats, campaignName, _ma
     // pipeline-carried metaCtx.targetName is CLAMPED here; non-caster landing is
     // structurally impossible.
     const targetName = playerStats.name;
-    // fix#353: canonical upcast-level idiom BY-cite baneService.js:10
-    // (`metaCtx?.slotLevel || spell.level || 1`) — log the ACTUAL cast level;
-    // base fallback 2 is Blur's disk level (row cited above).
-    const slotLevel = metaCtx?.slotLevel || spell.level || 2;
+    // fix#353: canonical upcast-level idiom BY-cite baneService.js:10 — log the ACTUAL
+    // cast level. Class A (B5-13): the retired `|| 2` tail FABRICATED Blur's disk level
+    // for a corrupt row — both sources nullish is now a LOUD refusal (zero writes).
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[blurService] triggerBlur: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for blur');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     // Add activeBuffs entry on the target for UI display.
     // Also clear Blur from any previous target (spell ends early if cast again).

@@ -3,8 +3,9 @@
 // Single export: triggerTashasHideousLaughter(spell, metaCtx, playerStats, campaignName, _mapName) —
 // _mapName is inert (never read; the envelope carries no map key, pinned by the key-set array below).
 // Sole production caller: triggerSpells.js handleTashasHideousLaughter, which owns the name gate
-// (case-folded exact literal), merges the caller-computed spellSaveDc into metaCtx, and wraps the
-// envelope as { handled:true, result:{ automationPopup } } — all caller-side behavior is pinned in
+// (case-folded exact literal), merges the caller-computed spellSaveDc AND the #35 roster
+// (metaCtx.characters) into metaCtx, and wraps the envelope as { handled:true, result:{
+// automationPopup } } — all caller-side behavior is pinned in
 // triggerSpells.tasha.test.js (service mocked there). This file owns ONLY the stamped envelope bytes.
 //
 // Downstream lanes are sibling-owned, not re-pinned here: handler te stamp + prone/incapacitated
@@ -16,8 +17,11 @@
 // spells5eSrdAudit.test.js; the legacy bare 'Hideous Laughter' twin is retired from disk, so only
 // the canonical name ever reaches the service).
 //
-// The function's entire logic is two || coercion ladders: saveDc = metaCtx.spellSaveDc || card
-// saveDc || 8 + (proficiency || 2); spellSlotLevel = metaCtx.slotLevel || spell.level || 1. At the
+// The function's entire logic is two || coercion ladders (saveDc = metaCtx.spellSaveDc || card
+// saveDc || 8 + (proficiency || 2); spellSlotLevel = metaCtx.slotLevel || spell.level — Class A
+// B5-13: both-nullish refuses loudly, no `|| 1` fabrication) plus
+// the #35 characters passthrough (metaCtx.characters || null — the roster-miss-not-immune
+// degradation rides with it). At the
 // caller boundary the top tier always wins (a resolved spellSaveDc is always merged in), so lower
 // tiers are defensive — each distinct tier plus the no-throw floor is pinned exactly once below;
 // falsy re-variants of a pinned tier path are deliberately not re-pinned. metamagicHeighten is the
@@ -54,6 +58,8 @@ describe('tashasHideousLaughterService', () => {
 
             // toEqual ignores undefined-valued keys, so the exact key-set arrays below pin
             // metamagicHeighten's presence-with-undefined and the inert mapName passthrough.
+            // characters is null here: this call supplies no roster on metaCtx (the #35
+            // roster-transport face is pinned in its own describe below).
             expect(result).toEqual({
                 type: 'modal',
                 modalName: 'tashasLaughter',
@@ -63,19 +69,35 @@ describe('tashasHideousLaughterService', () => {
                     campaignName,
                     saveType: 'WIS',
                     saveDc: 17,
+                    characters: null,
                     spellSlotLevel: 2,
                     metamagicHeighten: undefined,
                 },
             });
             expect(Object.keys(result)).toEqual(['type', 'modalName', 'payload']);
             expect(Object.keys(result.payload)).toEqual([
-                'action', 'playerStats', 'campaignName', 'saveType', 'saveDc', 'spellSlotLevel', 'metamagicHeighten',
+                'action', 'playerStats', 'campaignName', 'saveType', 'saveDc', 'characters', 'spellSlotLevel', 'metamagicHeighten',
             ]);
             expect(Object.keys(result.payload.action)).toEqual(['name', 'automation']);
             expect(result.payload.playerStats).toBe(playerStats);
             expect(spell).toEqual(pristine.spell);
             expect(metaCtx).toEqual(pristine.metaCtx);
             expect(playerStats).toEqual(pristine.playerStats);
+        });
+    });
+
+    describe('#35 roster transport (the modal inline condition-immunity gate input)', () => {
+        it('a roster supplied on metaCtx rides the payload BY REFERENCE (the #1002 idiom — never cloned, never stamped back)', async () => {
+            const roster = [{ name: 'RosterEscort', rules: '2024', immunities: ['prone'] }];
+            const metaCtx = { spellSaveDc: 17, characters: roster };
+            const pristine = cloneDeep(metaCtx);
+
+            const result = await triggerTashasHideousLaughter(
+                { name: "Tasha's Hideous Laughter", level: 1 }, metaCtx, playerStats, campaignName, mapName,
+            );
+
+            expect(result.payload.characters).toBe(roster); // same reference — the modal's gate consults the PLAYER face
+            expect(metaCtx).toEqual(pristine); // caller purity: the service never mutates the caller's metaCtx
         });
     });
 
@@ -104,17 +126,28 @@ describe('tashasHideousLaughterService', () => {
         });
     });
 
-    describe('spellSlotLevel || ladder (modal scales maxTargets from it)', () => {
+    describe('spellSlotLevel ladder (Class A B5-13: both-nullish refuses; modal scales maxTargets from it)', () => {
         it.each([
             // [metaCtx, spellLevel, expected, why]
             [{ slotLevel: 5 }, 3, 5, 'metaCtx.slotLevel beats spell.level'],
             [{}, 3, 3, 'falls back to spell.level'],
-            [{}, 0, 1, 'falsy spell.level floors at the literal 1 default'],
+            [{}, 0, 0, 'spell.level 0 flows as the real level 0 (no fabricated default)'],
         ])('metaCtx=%j spell.level=%s → spellSlotLevel=%i (%s)', async (metaCtx, level, expected) => {
             const result = await triggerTashasHideousLaughter(
                 { name: "Tasha's Hideous Laughter", level }, metaCtx, playerStats, campaignName, mapName,
             );
             expect(result.payload.spellSlotLevel).toBe(expected);
+        });
+
+        // Class A B5-13 slot guard: both sources nullish -> LOUD refusal (the retired
+        // `|| 1` tail fabricated a slot level for a corrupt row; the modal would scale
+        // maxTargets from it).
+        it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            await expect(triggerTashasHideousLaughter(
+                { name: "Tasha's Hideous Laughter" }, {}, playerStats, campaignName, mapName,
+            )).rejects.toThrow("slot level is required for Tasha's Hideous Laughter");
+            expect(consoleSpy).toHaveBeenCalledWith('[tashasHideousLaughterService] triggerTashasHideousLaughter: slot level is missing (metaCtx.slotLevel and spell.level)');
         });
     });
 

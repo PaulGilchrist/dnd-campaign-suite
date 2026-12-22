@@ -172,7 +172,7 @@ function TeleportStandardView({ action, auto, isMoonlightStep, useExtended, exte
     );
 }
 
-function TeleportModal({ action, playerStats, campaignName, onClose, triggeredByElementalStride, isMoonlightStep }) {
+function TeleportModal({ action, playerStats, campaignName, characters, onClose, triggeredByElementalStride, isMoonlightStep }) {
     const auto = action?.automation || {};
     const isSwap = auto?.effect === 'teleport_swap_with_illusion';
     const extendedAvailable = isExtendedAvailable(playerStats.name, campaignName);
@@ -221,7 +221,14 @@ function TeleportModal({ action, playerStats, campaignName, onClose, triggeredBy
             setApplied(true);
             return;
         }
-        const res = await confirmTeleport(action, playerStats, campaignName, useExtended);
+        // fixpass#1061 (ledger #34(i) deferred lane): the `characters` roster
+        // prop (carried by the teleport-modal payload from the handler) rides
+        // through to confirmTeleport so the shadow_step_teleport leg can
+        // consult the 2024 Blinded-immunity oracle at its save seam. This
+        // modal never spends a slot — the moonlight-step slot fallback is a
+        // separate modal (moonlightStepFallback) — so consumedSlotLevel stays
+        // explicitly empty here, exactly as the pre-threading 4-arg call.
+        const res = await confirmTeleport(action, playerStats, campaignName, useExtended, undefined, characters);
         setResult(res);
         setApplied(true);
     };

@@ -12,9 +12,52 @@
 // context AUTOMATICALLY SUCCEEDS — the gate lives in the service lane, not a
 // GM reminder.
 import { getMonsterData } from '../../npcs/monsterUtils.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
 function lower(value) {
     return String(value ?? '').toLowerCase();
+}
+
+// Feature-sourced conditional immunity — ledger #28 F-5.7-B (comprehensive
+// sources, owner-adjudicated 2026-12-21): the BOOK's "immune to a condition"
+// covers ALL declared sources, and the declared-immunity reads in the two oracles
+// below are not the only channel — a class feature can declare a CONDITIONAL
+// immunity. Mindless Rage (Barbarian — 5e classes.json berserker lv6 + 2024
+// classes.json Path of the Berserker lv6, identical automation shape on disk) is
+// the canonical case: `{ type: 'condition_immunity_while_active', immunities:
+// ['charmed', 'frightened'], requiresActive: 'Rage' }` — while the rage is active
+// the barbarian IS immune to Charmed (and Frightened); a raging barbarian left
+// unprotected against Suggestion's charm is a RAW violation.
+//
+// Source channel: the PlayerStats' pre-extracted `automationConditionalImmunities`
+// (rules.js:518 — getConditionalImmunities(allFeatures), built for BOTH rulesets;
+// App.jsx attaches computedStats to every roster row, so the oracles' roster
+// lookup already carries the channel). The requiresActive gate mirrors
+// automationImmunities.conditionalImmunityMatches — the canonical lane for this
+// automation type: an empty requiresActive grants unconditionally; otherwise the
+// named buff must sit in the character's runtime `activeBuffs` (case-insensitive
+// name match). The runtime read is the standalone two-arg getRuntimeValue
+// (useRuntimeState.js — the character-keyed in-memory store; ZERO network reads,
+// so the consumer lanes' fetch-times-1 ledger pins stay intact).
+//
+// Import-chain finding (ledger step 1): charmImmunity → hooks/runtime/
+// useRuntimeState → {react, campaignKeys} — campaignKeys is a pure-constant
+// leaf; no path back to this module. NO CYCLE → the per-lane consult-mirror
+// precedent (the dominateHandler.js:172 idiom) is not needed; the direct thread
+// is the bounded fix.
+function featureConditionalImmunityGrants(stats, characterName, lowerCondition) {
+    const conditional = stats?.automationConditionalImmunities;
+    if (!Array.isArray(conditional)) return false;
+    return conditional.some(entry => {
+        const immunities = Array.isArray(entry?.immunities) ? entry.immunities : [];
+        if (!immunities.map(lower).includes(lowerCondition)) return false;
+        const requiresActive = entry?.requiresActive || '';
+        if (!requiresActive) return true;
+        const activeBuffs = getRuntimeValue(characterName, 'activeBuffs');
+        return Array.isArray(activeBuffs) && activeBuffs.some(
+            b => String(b?.name ?? '').toLowerCase() === String(requiresActive).toLowerCase()
+        );
+    });
 }
 
 // Rules-field branch — mirrors sleepService.js is5eCharmContext VERBATIM: the
@@ -37,7 +80,10 @@ export function is5eCharmContext(rulesField) {
 //
 //   Player face — the character's own rules field + immunities key (mirrors
 //   sleepService playerSleepImmunity's charm leg; the computedStats-less
-//   fallback identity reads the row's own immunities).
+//   fallback identity reads the row's own immunities). Ledger #28 F-5.7-B
+//   extends the read to the FEATURE-DECLARED conditional channel
+//   (featureConditionalImmunityGrants — Mindless Rage's Rage-gated charm
+//   immunity while the rage is active).
 //   Monster face — monsters.json is 5e-shared (no public/data/2024/monsters.json
 //   exists), so the bestiary face's rules context is the '5e' default (absent
 //   field, per the is5eCharmContext idiom) and the clause reads the canonical
@@ -54,7 +100,11 @@ export async function isCharmedImmune(csCreature, characters) {
     if (character) {
         const stats = character.computedStats || character;
         if (!is5eCharmContext(character.rules)) return false;
-        return (stats.immunities || []).map(lower).includes('charmed');
+        if ((stats.immunities || []).map(lower).includes('charmed')) return true;
+        // Comprehensive sources (ledger #28 F-5.7-B): the feature-declared
+        // conditional channel — Mindless Rage's Rage-gated charm immunity IS
+        // "can't be charmed" while the rage is active.
+        return featureConditionalImmunityGrants(stats, character.name, 'charmed');
     }
 
     // An explicit player row with a roster miss is NOT immune and never
@@ -91,7 +141,10 @@ export async function isCharmedImmune(csCreature, characters) {
 //   surfaces: the roster row's own `immunities` key (the sheet-declared
 //   channel — the character JSON's immunities field) AND the computedStats'
 //   `immunities` (the rules trunk's channel; the computedStats-less fallback
-//   identity reads the row itself, per the charm gate).
+//   identity reads the row itself, per the charm gate). Ledger #28 F-5.7-B
+//   extends the read to the FEATURE-DECLARED conditional channel
+//   (featureConditionalImmunityGrants above — Mindless Rage's Rage-gated
+//   charm/frightened immunity while active).
 //   No roster hit (including an explicit player row) is NOT immune and NEVER
 //   consults the bestiary (the sleep precedent + the compulsion lane's
 //   fetch-times-1 ledger pin — zero getMonsterData reads here).
@@ -123,5 +176,10 @@ export async function isConditionImmune2024(csCreature, characters, condition) {
         ...(Array.isArray(stats?.immunities) ? stats.immunities : []),
         ...(Array.isArray(character.immunities) ? character.immunities : []),
     ];
-    return declared.map(lower).includes(lowerCondition);
+    if (declared.map(lower).includes(lowerCondition)) return true;
+
+    // Comprehensive sources (ledger #28 F-5.7-B): the feature-declared
+    // conditional channel — Mindless Rage's Rage-gated immunity counts while
+    // the rage is active.
+    return featureConditionalImmunityGrants(stats, character.name, lowerCondition);
 }

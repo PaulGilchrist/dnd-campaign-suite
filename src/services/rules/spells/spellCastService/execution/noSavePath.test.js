@@ -82,6 +82,12 @@ const FB24 = spellByName(spells2024, 'Fire Bolt');
 const EB5 = spellByName(spells5e, 'Eldritch Blast');
 const SW = spellByName(spells5e, 'Spiritual Weapon');
 const MM = spellByName(spells5e, 'Magic Missile');
+// Ledger #7 (SESSION 34, Shape A): the three adjudicated MOD-token families.
+// SW (5e) above + the 2024 Spiritual Weapon + 2024 Flame Blade — each disk row
+// now authors '+ MOD' (BOOK: "plus your spellcasting ability modifier"); the
+// fold legs below pin the resolved roll byte for each.
+const SW2024 = spellByName(spells2024, 'Spiritual Weapon');
+const FB2024 = spellByName(spells2024, 'Flame Blade');
 // fixpass#300 (#22): the ONLY damage+heal row on either disk — its
 // 'half_damage' dynamic-heal token rides the attack context (T1b).
 const VT = spellByName(spells2024, 'Vampiric Touch');
@@ -107,7 +113,11 @@ expect(FB5.damage.damage_at_character_level).toStrictEqual({ 1: '1d10', 5: '2d10
 expect(FB24.damage.damage_at_slot_level).toStrictEqual({ 0: '1d10', 5: '2d10', 11: '3d10', 17: '4d10' });
 expect(EB5.damage.damage_at_character_level).toStrictEqual({ 1: '1d10', 5: '2d10', 11: '3d10', 17: '4d10' });
 expect(SW.level).toBe(2);
-expect(SW.damage.damage_at_slot_level['2']).toBe('1d8');
+// Ledger #7 (SESSION 34, Shape A): the 5e Spiritual Weapon row now authors the
+// '+ MOD' token (BOOK: "1d8 + your spellcasting ability modifier") — the roll
+// lane folds it at resolveNoSaveFormulas. The fabricated-flat '1d8' (and the
+// 2024 row's fabricated '+ 3') are GONE.
+expect(SW.damage.damage_at_slot_level['2']).toBe('1d8 + MOD');
 // F4 guard fixtures (ledger #4): the census rows must still carry the
 // defect shape the guard refuses — damage present, attack_type ABSENT (no
 // key on the 5e row), dc absent. If the disk law changes (a genuine attack
@@ -143,6 +153,10 @@ function deps(over = {}) {
     rollAttack: vi.fn(),
     spellToHit: 5,
     damageType: '',
+    // Ledger #7 (SESSION 34): the hub always supplies the caster's spellcasting
+    // modifier (computeSpellStats) — the MOD fold reads it. MOD-LESS rows never
+    // read it (byte-identical); the adjudicated MOD rows fold against it.
+    spellCastingMod: 3,
     ...over,
   };
 }
@@ -418,8 +432,8 @@ describe('handleNoSavePath — module-direct lane (sole runner)', () => {
   it('T9 spiritual-weapon activation (SP-112): index-or-name OR-gate arms, exact force tuple, activation awaited BEFORE the roll and the attack', async () => {
     const rows = [
       { spell: SW, metaCtx: { slotLevel: 4, finalFormula: '2d8' }, slotLevel: 4, formula: '2d8' }, // disk row, both arms
-      { spell: { ...SW, name: 'Custom Spectral Mace' }, metaCtx: {}, slotLevel: 2, formula: '1d8' }, // index arm alone
-      { spell: { ...SW, index: undefined }, metaCtx: {}, slotLevel: 2, formula: '1d8' }, // name arm alone
+      { spell: { ...SW, name: 'Custom Spectral Mace' }, metaCtx: {}, slotLevel: 2, formula: '1d8 + 3' }, // index arm alone
+      { spell: { ...SW, index: undefined }, metaCtx: {}, slotLevel: 2, formula: '1d8 + 3' }, // name arm alone
     ];
     for (const [i, row] of rows.entries()) {
       activateSpiritualWeaponForce.mockClear();
@@ -430,7 +444,9 @@ describe('handleNoSavePath — module-direct lane (sole runner)', () => {
       expect(spelled, `row ${i}`).toBe(row.spell);
       expect(ps, `row ${i}`).toBe(d.playerStats);
       expect(campaign, `row ${i}`).toBe(CAMPAIGN);
-      // disk ladder byte when no finalFormula; key set exact
+      // Ledger #7 (Shape A): the activation formula is the FOLDED disk ladder
+      // byte when no finalFormula is baked ('1d8 + MOD' → '1d8 + 3' at mod 3);
+      // a baked finalFormula ('2d8', MOD-less) rides verbatim. Key set exact.
       expect(opts, `row ${i}`).toEqual({ slotLevel: row.slotLevel, formula: row.formula });
       expect(Object.keys(opts).sort(), `row ${i}`).toEqual(['formula', 'slotLevel']);
       // order: the force entity persists BEFORE the roll/attack seam (SP-112)
@@ -442,6 +458,65 @@ describe('handleNoSavePath — module-direct lane (sole runner)', () => {
     const { d } = await cast({ spell: { ...SW, index: 'spiritual-steed', name: 'Spiritual Steed' } });
     expect(activateSpiritualWeaponForce).not.toHaveBeenCalled();
     expect(d.rollAttack).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Ledger #7 (SESSION 34, Shape A — owner-approved): the 2024 spell text says
+// "plus your spellcasting ability modifier"; the three adjudicated families'
+// disk rows author '+ MOD' and the roll lane folds the caster's modifier into
+// the RESOLVED damage (heal-lane precedent — core resolveDamageModToken, the
+// resolveHealModToken twin). Shape B (over-reporting the pure-dice subset) is
+// book-incorrect and rejected — these pins prove the modifier LANDS.
+describe('handleNoSavePath — ledger #7 Shape A MOD fold (resolved damage)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(isMagicMissile).mockReturnValue(false);
+    vi.mocked(isInnateSorceryActive).mockReturnValue(false);
+    vi.mocked(rollExpression).mockReturnValue(ROLL_STUB);
+  });
+
+  it('folds the spellcasting modifier into the rolled + baked byte for all three adjudicated families (positive mod)', async () => {
+    const rows = [
+      { spell: SW, expect: '1d8 + 3' },      // 5e Spiritual Weapon: '1d8 + MOD'
+      { spell: SW2024, expect: '1d8 + 3' },   // 2024 Spiritual Weapon: '1d8 + MOD'
+      { spell: FB2024, expect: '3d6 + 3' },   // 2024 Flame Blade: '3d6 + MOD'
+    ];
+    for (const [i, row] of rows.entries()) {
+      rollExpression.mockClear();
+      const { d } = await cast({ spell: row.spell, playerStats: { name: 'TestCleric', level: 6 }, spellCastingMod: 3 });
+      // the ROLL byte carries the folded modifier (never the bare dice, never the raw token)
+      expect(rollExpression, `row ${i}`).toHaveBeenCalledWith(row.expect);
+      const ctx = capturedCtx(d.rollAttack)[2];
+      // the BAKED autoDamageFormula byte converges on the same folded formula
+      expect(ctx.autoDamageFormula, `row ${i}`).toBe(row.expect);
+      expect(ctx.autoDamageFormula, `row ${i}`).toBe(rollExpression.mock.calls[0][0]);
+    }
+  });
+
+  it('sign-aware negative fold: a negative modifier consumes the authored + (_diceRoller +N tail idiom)', async () => {
+    const { d } = await cast({ spell: SW, playerStats: { name: 'TestCleric', level: 6 }, spellCastingMod: -2 });
+    expect(rollExpression).toHaveBeenCalledWith('1d8 - 2');
+    expect(capturedCtx(d.rollAttack)[2].autoDamageFormula).toBe('1d8 - 2');
+  });
+
+  it('mod-less rows are byte-identical — the fold never reads the mod (no false refusal)', async () => {
+    // ACID Arrow ('4d4', no MOD) with a corrupt (non-finite) mod still rolls.
+    const { d } = await cast({ spell: ACID, playerStats: { name: 'TestCleric', level: 6 }, spellCastingMod: undefined });
+    expect(rollExpression).toHaveBeenCalledWith('4d4');
+    expect(capturedCtx(d.rollAttack)[2].autoDamageFormula).toBe('4d4');
+  });
+
+  it('corrupt-mod refusal: a MOD row with a non-finite modifier refuses LOUDLY — no roll, no attack, no force activation, zero writes', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { d } = await cast({ spell: SW, playerStats: { name: 'TestCleric', level: 6 }, spellCastingMod: undefined });
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[spellCast] noSavePath: refusing Spiritual Weapon damage roll'));
+      expect(rollExpression).not.toHaveBeenCalled();
+      expect(d.rollAttack).not.toHaveBeenCalled();
+      expect(activateSpiritualWeaponForce).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });
 

@@ -2673,10 +2673,10 @@
         "damage": {
             "damage_type": "Psychic",
             "damage_at_slot_level": {
-                "6": "3d12",
-                "7": "4d12",
-                "8": "5d12",
-                "9": "6d12"
+                "6": "3d12 + MOD",
+                "7": "4d12 + MOD",
+                "8": "5d12 + MOD",
+                "9": "6d12 + MOD"
             }
         },
         "school": "Conjuration",
@@ -5542,14 +5542,14 @@
         "damage": {
             "damage_type": "Fire",
             "damage_at_slot_level": {
-                "2": "3d6",
-                "3": "4d6",
-                "4": "5d6",
-                "5": "6d6",
-                "6": "7d6",
-                "7": "8d6",
-                "8": "9d6",
-                "9": "10d6"
+                "2": "3d6 + MOD",
+                "3": "4d6 + MOD",
+                "4": "5d6 + MOD",
+                "5": "6d6 + MOD",
+                "6": "7d6 + MOD",
+                "7": "8d6 + MOD",
+                "8": "9d6 + MOD",
+                "9": "10d6 + MOD"
             }
         },
         "school": "Evocation",
@@ -9542,9 +9542,9 @@
         "damage": {
             "damage_type": "Force",
             "damage_at_slot_level": {
-                "7": "4d12",
-                "8": "4d12",
-                "9": "4d12"
+                "7": "4d12 + MOD",
+                "8": "4d12 + MOD",
+                "9": "4d12 + MOD"
             }
         },
         "school": "Evocation",
@@ -12337,14 +12337,14 @@
         "damage": {
             "damage_type": "Force",
             "damage_at_slot_level": {
-                "2": "1d8 + 3",
-                "3": "2d8 + 3",
-                "4": "3d8 + 3",
-                "5": "4d8 + 3",
-                "6": "5d8 + 3",
-                "7": "6d8 + 3",
-                "8": "7d8 + 3",
-                "9": "8d8 + 3"
+                "2": "1d8 + MOD",
+                "3": "2d8 + MOD",
+                "4": "3d8 + MOD",
+                "5": "4d8 + MOD",
+                "6": "5d8 + MOD",
+                "7": "6d8 + MOD",
+                "8": "7d8 + MOD",
+                "9": "8d8 + MOD"
             }
         },
         "school": "Evocation",

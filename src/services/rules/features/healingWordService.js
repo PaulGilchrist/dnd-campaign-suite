@@ -131,7 +131,11 @@ function logHealingWordEntry({ campaignName, targetName, actualHeal, newHp, maxH
 // Resolve slot level and heal expression (with MOD substituted). Null when the
 // spell has no heal expression defined for the cast slot level.
 function buildHealingWordExpression(spell, metaCtx, playerStats) {
-    const slotLevel = metaCtx?.slotLevel || spell.level || 1;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[healingWordService] buildHealingWordExpression: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for healing word');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
     const healAtSlotLevel = spell.heal_at_slot_level;
     if (!healAtSlotLevel || !healAtSlotLevel[slotLevel]) return null;
     let healExpression = healAtSlotLevel[slotLevel];

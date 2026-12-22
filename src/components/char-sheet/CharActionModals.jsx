@@ -534,6 +534,7 @@ function CharActionModals({
             {mergedModalState.attackRiderModal && (
                 <AttackRiderModal
                     {...mergedModalState.attackRiderModal}
+                    characters={characters}
                     onClose={handleAttackRiderClose}
                 />
             )}

@@ -511,6 +511,99 @@ describe('bonusActionAttackHandler', () => {
                     automationType: 'war_priest_refused',
                 }));
             });
+
+            // No-fallback law (charter Class A — fixpass#1045 family sweep):
+            // the `|| 'Bludgeoning'` face is retired — a weapon row missing
+            // damageType is corrupt (every builder row carries the face; the
+            // weapon-less face is the refusal above): loud refusal, ZERO
+            // writes (the uses decrement never runs), no refusal-log row.
+            it('refuses loudly with zero writes when the weapon row carries no damageType (Class A #1045)', async () => {
+                armCombat('Thug 1');
+                mockUses(2);
+                const stats = makePlayerStats({
+                    attacks: [
+                        { name: 'Scimitar', weaponType: 'melee', hitBonus: 5, damage: '1d6+2', range: 5, properties: [] },
+                    ],
+                });
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+                try {
+                    const result = await handle(warPriestAction(), stats, CAMPAIGN_NAME, 'map', []);
+
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('War Priest could not be used — its weapon row carries no damage type. Nothing was spent.');
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Refusing — weapon row carries no damageType (a fabricated damage type is forbidden):',
+                        'TestHero',
+                        stats.attacks[0],
+                    );
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                    // Developer guard — NOT a uses-exhausted/weapon-less row: no refusal log.
+                    expect(addEntry).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+
+            // No-fallback law (charter Class A — fixpass#1052, the #1045
+            // follow-on #2 sibling faces): the `hitBonus ?? (proficiency || 0)`
+            // / `range ?? MELEE_REACH_FEET` tails are retired — a weapon row
+            // missing hitBonus or range is corrupt (every builder row carries
+            // both): loud refusal, ZERO writes (the uses decrement never runs),
+            // no refusal-log row.
+            it('refuses loudly with zero writes when the weapon row carries no hitBonus (Class A #1052)', async () => {
+                armCombat('Thug 1');
+                mockUses(2);
+                const stats = makePlayerStats({
+                    attacks: [
+                        { name: 'Scimitar', weaponType: 'melee', damage: '1d6+2', damageType: 'Slashing', range: 5, properties: [] },
+                    ],
+                });
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+                try {
+                    const result = await handle(warPriestAction(), stats, CAMPAIGN_NAME, 'map', []);
+
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('War Priest could not be used — its weapon row carries no usable hit bonus or range. Nothing was spent.');
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Refusing — weapon row carries no usable hitBonus/range (a fabricated to-hit or range is forbidden):',
+                        'TestHero',
+                        stats.attacks[0],
+                    );
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                    expect(addEntry).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+
+            it('refuses loudly with zero writes when the weapon row carries no range (Class A #1052)', async () => {
+                armCombat('Thug 1');
+                mockUses(2);
+                const stats = makePlayerStats({
+                    attacks: [
+                        { name: 'Scimitar', weaponType: 'melee', hitBonus: 5, damage: '1d6+2', damageType: 'Slashing', properties: [] },
+                    ],
+                });
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+                try {
+                    const result = await handle(warPriestAction(), stats, CAMPAIGN_NAME, 'map', []);
+
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('War Priest could not be used — its weapon row carries no usable hit bonus or range. Nothing was spent.');
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Refusing — weapon row carries no usable hitBonus/range (a fabricated to-hit or range is forbidden):',
+                        'TestHero',
+                        stats.attacks[0],
+                    );
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                    expect(addEntry).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
         });
 
         describe('CLA-399 Battle Magic (weaponAttack:true, no uses)', () => {
@@ -593,6 +686,67 @@ describe('bonusActionAttackHandler', () => {
                     type: 'automation',
                     automationType: 'battle_magic_refused',
                 }));
+            });
+
+            // No-fallback law (charter Class A — fixpass#1045 family sweep):
+            // the same retired `|| 'Bludgeoning'` face as the War Priest leg —
+            // a corrupt weapon row refuses loudly BEFORE the ability_use log
+            // (zero writes, no refusal-log row).
+            it('refuses loudly when the weapon row carries no damageType (Class A #1045)', async () => {
+                armCombat('Bandit 1');
+                const stats = makePlayerStats({
+                    attacks: [
+                        { name: 'Rapier', weaponType: 'melee', hitBonus: 9, damage: '1d8+4', range: 5, properties: [] },
+                    ],
+                });
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+                try {
+                    const result = await handle(battleMagicAction(), stats, CAMPAIGN_NAME, 'map', []);
+
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('Battle Magic could not be used — its weapon row carries no damage type. No attack made.');
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Refusing — weapon row carries no damageType (a fabricated damage type is forbidden):',
+                        'TestHero',
+                        stats.attacks[0],
+                    );
+                    // Zero writes: no ability_use log, no refusal log, no spend.
+                    expect(addEntry).not.toHaveBeenCalled();
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+
+            // No-fallback law (charter Class A — fixpass#1052, the #1045
+            // follow-on #2 sibling faces): the same retired hitBonus/range
+            // tails as the War Priest leg — a corrupt weapon row refuses loudly
+            // BEFORE the ability_use log (zero writes, no refusal-log row).
+            it('refuses loudly with zero writes when the weapon row carries no hitBonus (Class A #1052)', async () => {
+                armCombat('Bandit 1');
+                const stats = makePlayerStats({
+                    attacks: [
+                        { name: 'Rapier', weaponType: 'melee', damage: '1d8+4', damageType: 'Piercing', range: 5, properties: [] },
+                    ],
+                });
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+                try {
+                    const result = await handle(battleMagicAction(), stats, CAMPAIGN_NAME, 'map', []);
+
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('Battle Magic could not be used — its weapon row carries no usable hit bonus or range. No attack made.');
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Refusing — weapon row carries no usable hitBonus/range (a fabricated to-hit or range is forbidden):',
+                        'TestHero',
+                        stats.attacks[0],
+                    );
+                    expect(addEntry).not.toHaveBeenCalled();
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
             });
 
             it('should fall back to Unarmed Strike when no equipped weapon rows', async () => {
@@ -760,7 +914,14 @@ describe('bonusActionAttackHandler', () => {
                 expect(result.payload.sourceName).toBe('Pole Strike');
             });
 
-            it('should return attack_roll with Spear using default damage', async () => {
+            // No-fallback law (charter Class A — fixpass#1045 family sweep):
+            // this test PREVIOUSLY pinned the `|| '1d4'` / `|| 'Bludgeoning'`
+            // fabrication ("using default damage") — flipped to the refusal
+            // behavior (strongest form). The production Pole Strike row
+            // (2024/feats.json) DECLARES damage + damageType; a row missing
+            // them is corrupt and refuses loudly with ZERO writes (the uses
+            // decrement never runs).
+            it('refuses a polearm row that declares no damage — never fabricates 1d4/Bludgeoning (Class A #1045)', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
                 findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Orc' });
                 const action = makeAction({
@@ -769,16 +930,64 @@ describe('bonusActionAttackHandler', () => {
                 });
                 const stats = makePlayerStats({ inventory: { equipped: ['Spear'] } });
                 const allEquipment = [{ name: 'Spear', properties: [] }];
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-                const result = await handle(action, stats, CAMPAIGN_NAME, 'map', allEquipment);
+                try {
+                    const result = await handle(action, stats, CAMPAIGN_NAME, 'map', allEquipment);
 
-                expect(result.type).toBe('attack_roll');
-                expect(result.payload.attack.hitBonus).toBe(5);
-                expect(result.payload.attack.autoDamageFormula).toBe('1d4');
-                expect(result.payload.attack.damageType).toBe('Bludgeoning');
-                expect(result.payload.attack.name).toBe('Polearm Master');
-                expect(result.payload.attack.autoDamageName).toBe('Polearm Master');
-                expect(result.payload.targetName).toBe('Orc');
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('Polearm Master could not be used — its automation declares no usable damage. Nothing was spent.');
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Refusing Pole Strike leg — automation row declares no usable damage formula/damageType (a fabricated dice or damage type is forbidden):',
+                        'TestHero',
+                        'Polearm Master',
+                        action.automation,
+                    );
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+
+            // No-fallback law (charter Class A — fixpass#1052, the #1045
+            // follow-on #2 sibling face): the `?? (playerStats.proficiency || 0)`
+            // tail on the last-attack bonus is retired — the gate proves the
+            // stamp is this player's polearm ATTACK, and every attack stamp
+            // carries `bonus`; a stamp missing it is corrupt (raw proficiency
+            // without the ability modifier, or 0, is a fabricated to-hit).
+            // Uses-bearing row: the refusal must land BEFORE the spend.
+            it('refuses loudly with zero writes when the last attack stamp carries no bonus (Class A #1052)', async () => {
+                isPolearmWeapon.mockResolvedValue(true);
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero' }, targetName: 'Goblin' });
+                const action = makeAction({
+                    automation: {
+                        trigger: 'after_attack_action_with_polearm',
+                        usesMax: 3,
+                        resourceKey: 'polearmMaster',
+                        damage: '1d4',
+                        damageType: 'Bludgeoning',
+                    },
+                    name: 'Pole Strike',
+                });
+                const stats = makePlayerStats({ inventory: { equipped: ['Spear'] } });
+                const allEquipment = [{ name: 'Spear', properties: [] }];
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+                try {
+                    const result = await handle(action, stats, CAMPAIGN_NAME, 'map', allEquipment);
+
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('Pole Strike could not be used — its triggering attack carries no usable bonus. Nothing was spent.');
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Refusing Pole Strike leg — last attack stamp carries no finite bonus (a fabricated to-hit is forbidden):',
+                        'TestHero',
+                        { rollType: 'attack', attackerName: 'TestHero' },
+                    );
+                    // Zero writes: the uses decrement never runs.
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
             });
 
             it('should return attack_roll with Heavy + Reach weapon', async () => {
@@ -788,6 +997,10 @@ describe('bonusActionAttackHandler', () => {
                     automation: {
                         trigger: 'after_attack_action_with_polearm',
                         extraDamageExpression: '1d4',
+                        // Class A #1045: the row declares the damageType face
+                        // the validate-first guard requires (the
+                        // extraDamageExpression declared-field read stays pinned).
+                        damageType: 'Bludgeoning',
                     },
                     name: 'Polearm Master',
                 });
@@ -805,7 +1018,13 @@ describe('bonusActionAttackHandler', () => {
                 isPolearmWeapon.mockResolvedValue(true);
                 findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
                 const action = makeAction({
-                    automation: { trigger: 'after_attack_action_with_polearm' },
+                    automation: {
+                        trigger: 'after_attack_action_with_polearm',
+                        // Class A #1045: production row shape — the leg's
+                        // validate-first guard requires the declared damage faces.
+                        damage: '1d4',
+                        damageType: 'Bludgeoning',
+                    },
                     name: undefined,
                 });
                 const stats = makePlayerStats({ inventory: { equipped: ['Halberd'] } });
@@ -826,6 +1045,9 @@ describe('bonusActionAttackHandler', () => {
                         trigger: 'after_attack_action_with_polearm',
                         damage: '2d6',
                         extraDamageExpression: '1d4',
+                        // Class A #1045: the row declares the damageType face
+                        // the validate-first guard requires.
+                        damageType: 'Bludgeoning',
                     },
                     name: 'Pole Strike',
                 });

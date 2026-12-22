@@ -154,7 +154,17 @@ async function gateRageBonusMovement(action, auto, playerStats, campaignName) {
     return popup(description);
 }
 
-async function checkBuffGates(action, auto, playerStats, campaignName, _mapName) {
+// fixpass#1061 (ledger #34(i) deferred lane): `characters` is the
+// computedCharacters roster threaded from executeHandler's 5th arg — the
+// TELEPORT_EFFECTS seam forwards it to the teleport handler, whose
+// shadow_step leg consults the 2024 Blinded-immunity oracle at its save seam.
+// max-params: the 6th param is that roster thread; the positional signature
+// mirrors the fleet handler contract (action, auto, playerStats, campaignName,
+// _mapName) and this is a pure forwarding seam, so an options-object
+// conversion would restructure it for no gain — scoped exception (the
+// attackRiderHandler applyRiderOption precedent).
+// eslint-disable-next-line max-params
+async function checkBuffGates(action, auto, playerStats, campaignName, _mapName, characters) {
     if (auto?.effect === 'rage_bonus_movement') {
         return gateRageBonusMovement(action, auto, playerStats, campaignName);
     }
@@ -192,13 +202,16 @@ async function checkBuffGates(action, auto, playerStats, campaignName, _mapName)
     if (longRestPopup) return longRestPopup;
 
     if (TELEPORT_EFFECTS.has(auto?.effect)) {
-        return handleTeleport(action, playerStats, campaignName, _mapName);
+        // fixpass#1061: the `characters` roster (executeHandler's 5th arg) rides
+        // into the teleport lane — the shadow_step_teleport leg consults the
+        // 2024 Blinded-immunity oracle at its save seam (tempTeleportHandler).
+        return handleTeleport(action, playerStats, campaignName, _mapName, characters);
     }
 
     return null;
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation;
 
     const delegate = auto?.effect ? EFFECT_DELEGATES[auto.effect] : null;
@@ -206,7 +219,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return delegate(action, playerStats, campaignName, _mapName);
     }
 
-    const gatePopup = await checkBuffGates(action, auto, playerStats, campaignName, _mapName);
+    const gatePopup = await checkBuffGates(action, auto, playerStats, campaignName, _mapName, characters);
     if (gatePopup) return gatePopup;
 
     // Telepathic Speech: defer to modal for target selection

@@ -451,7 +451,7 @@ describe('warMagicSpellHandler', () => {
         ])('refuses $label with a side-effect-free popup and zero spend', async ({ setup, spellName, description, reason, noCombatLookup, expectRangeFeet }) => {
             setupConfirm(setup)
 
-            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, spellName)
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, spellName)
 
             expect(result).toEqual({
                 type: 'popup',
@@ -485,7 +485,7 @@ describe('warMagicSpellHandler', () => {
             setupConfirm({ slots })
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
-                const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Magic Missile')
+                const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Magic Missile')
 
                 expect(result).toEqual({
                     type: 'popup',
@@ -506,9 +506,55 @@ describe('warMagicSpellHandler', () => {
             // The guard checks FINITENESS, not typeof — '3' coerces finite and pays 3 → 2.
             setupConfirm({ slots: '3' })
 
-            await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Magic Missile')
+            await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Magic Missile')
 
             expect(setRuntimeValue.mock.calls[0]).toEqual(['TestFighter', 'spell_slots_level_1', 2, mockCampaignName])
+        })
+
+        // No-fallback law (charter Class A — fixpass#1054, the #1045/#1027
+        // sibling shape): the resolver's `hitBonus ?? 0` / `damage ?? '1d4+0'`
+        // / `damageType || 'Slashing'` faces FABRICATED a weapon rider for a
+        // missing/corrupt attack row. Every builder row authors all three faces
+        // (the weapon-less case rides the canonical fallback Unarmed Strike
+        // row — attackWeaponUtils.buildFallbackUnarmedAttacks), so
+        // absence/corruption is a defect, never a book-legal weapon-less face.
+        // The guard refuses BEFORE the slot spend (ZERO writes): loud
+        // console.error naming the defect + the corrupt row, refusal popup +
+        // census row, nothing spent, nothing rolled.
+        it.each([
+            ['the attacks array is absent', undefined],
+            ['the attacks array is empty', []],
+            ['the weapon row carries no hitBonus', [{ damage: '1d6+2', damageType: 'Piercing' }]],
+            ['the weapon row carries no damage', [{ hitBonus: 5, damageType: 'Piercing' }]],
+            ['the weapon row carries no damageType', [{ hitBonus: 5, damage: '1d6+2' }]],
+        ])('refuses %s before the slot spend — never fabricates 0/1d4+0/Slashing (Class A #1054)', async (_label, attacks) => {
+            setupConfirm()
+            const consoleSpy = vi.spyOn(console, 'error')
+
+            try {
+                const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Magic Missile')
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: { type: 'automation_info', name: 'War Magic', description: 'No usable weapon attack on the character sheet — the attack could not be made.' },
+                })
+                expect(addEntry.mock.calls).toEqual([[mockCampaignName, refusalRow('no_weapon_attack')]])
+                // The loud face fired naming the defect (the exact message
+                // args differ per face — the absent-row face logs the raw
+                // undefined/[] attacks, the corrupt-field faces the row — so
+                // the marker is pinned on the first arg; the dedicated
+                // spell-lane refusal pins below pin exact console args).
+                expect(consoleSpy).toHaveBeenCalled()
+                expect(consoleSpy.mock.calls[0][0]).toContain('[warMagicSpellHandler] Refusing')
+                // ZERO writes on the corrupt face: no slot spend, no rolls, no
+                // damage application, no runtime writes.
+                expect(setRuntimeValue).not.toHaveBeenCalled()
+                expect(rollD20).not.toHaveBeenCalled()
+                expect(rollExpression).not.toHaveBeenCalled()
+                expect(applyDamageToTarget).not.toHaveBeenCalled()
+            } finally {
+                consoleSpy.mockRestore()
+            }
         })
 
         it('resolves Magic Missile end-to-end: pays the slot, 3 auto-hit darts, weapon rider, ordered full-shape logs', async () => {
@@ -602,52 +648,52 @@ describe('warMagicSpellHandler', () => {
         it('blocks Magic Missile entirely against a Shield-buffed target — slot still paid, weapon rider still fires', async () => {
             setupConfirm({ targetBuffs: [{ effect: 'shield' }] })
 
-            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Magic Missile')
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Magic Missile')
 
             // Blocked before any dart is rolled; slot and weapon attack proceed.
-            expect(rollExpression.mock.calls).toEqual([['1d4+0']])
+            expect(rollExpression.mock.calls).toEqual([['1d6+2']])
             expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_1', 2, mockCampaignName]])
             expect(applyDamageToTarget.mock.calls).toEqual([
-                [combatSummary, 'Wight 1', 5, ['Slashing'], applyOpts],
+                [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
             ])
-            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Magic Missile</b> (level 1 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12, 5 Slashing damage')
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Magic Missile</b> (level 1 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage')
         })
 
         it.each([
             {
                 label: 'a successful save rolls no spell damage but still pays and attacks',
                 promise: () => Promise.resolve({ success: true }),
-                expectedRolls: [['1d4+0']],
+                expectedRolls: [['1d6+2']],
                 expectedApply: [
-                    [combatSummary, 'Wight 1', 5, ['Slashing'], applyOpts],
+                    [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
                 ],
-                description: '<b>War Magic</b>: Cast <b>Burning Hands</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12, 5 Slashing damage',
+                description: '<b>War Magic</b>: Cast <b>Burning Hands</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage',
             },
             {
                 label: 'a failed half save applies floor-halved damage (4d6 → 5 → 2)',
                 promise: () => Promise.resolve({ success: false }),
                 // real resolveSpellDamageAtLevel picks the level-2 formula '4d6'
-                expectedRolls: [['4d6'], ['1d4+0']],
+                expectedRolls: [['4d6'], ['1d6+2']],
                 expectedApply: [
                     [combatSummary, 'Wight 1', 2, ['Fire'], applyOpts],
-                    [combatSummary, 'Wight 1', 5, ['Slashing'], applyOpts],
+                    [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
                 ],
-                description: '<b>War Magic</b>: Cast <b>Burning Hands</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt <b>2</b> Fire damage.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12, 5 Slashing damage',
+                description: '<b>War Magic</b>: Cast <b>Burning Hands</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt <b>2</b> Fire damage.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage',
             },
             {
                 label: 'a dismissed prompt deals nothing but the slot stays spent and the weapon still fires',
                 promise: () => Promise.reject(new Error('dismissed')),
-                expectedRolls: [['1d4+0']],
+                expectedRolls: [['1d6+2']],
                 expectedApply: [
-                    [combatSummary, 'Wight 1', 5, ['Slashing'], applyOpts],
+                    [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
                 ],
-                description: '<b>War Magic</b>: Cast <b>Burning Hands</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12, 5 Slashing damage',
+                description: '<b>War Magic</b>: Cast <b>Burning Hands</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage',
             },
         ])('runs the save lane for save spells: $label', async ({ promise, expectedRolls, expectedApply, description }) => {
             setupConfirm({ spells: [burningHands] })
             createSaveListener.mockReturnValue({ promptId: 'p', promise: promise() })
 
-            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Burning Hands')
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Burning Hands')
 
             expect(result.payload.description).toBe(description)
             expect(rollExpression.mock.calls).toEqual(expectedRolls)
@@ -666,19 +712,56 @@ describe('warMagicSpellHandler', () => {
             })
         })
 
+        // No-fallback law (charter Class A — fixpass#1054, the #1047 A13
+        // roll-tail shape / #945 null contract — the #1051 weapon-rider twin on
+        // the spell legs): the save lane's `result?.total || 0` tail FABRICATED
+        // a 0-damage roll for an unparseable spell formula — indistinguishable
+        // from a legal 0. The spell leg now refuses: loud console.error, the
+        // honest-null spellDamage takes the caller's no-damage path (no apply,
+        // no damage row, no siphon heal), the slot stays paid (the cast
+        // executed), and the weapon rider (independent face) still resolves.
+        it('refuses a corrupt spell damage roll on the save lane — no apply, no damage row, weapon rider unaffected', async () => {
+            setupConfirm({ spells: [burningHands] })
+            createSaveListener.mockReturnValue({ promptId: 'p', promise: Promise.resolve({ success: false }) })
+            // The spell formula '4d6' rolls null (the #945 contract); the
+            // weapon rider's '1d6+2' still rolls.
+            rollExpression.mockImplementation(f => (f === '4d6' ? null : { total: 5, rolls: [4, 1], modifier: 1 }))
+            const consoleSpy = vi.spyOn(console, 'error')
+
+            try {
+                const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Burning Hands')
+
+                expect(consoleSpy).toHaveBeenCalledWith('[warMagicSpellHandler] Refusing spell damage roll — rollExpression returned no valid result (unparseable damage formula):', '4d6', null)
+                // Zero writes on the corrupt spell face: the ONLY apply is the
+                // weapon rider's (the spell damage never applied).
+                expect(applyDamageToTarget.mock.calls).toEqual([
+                    [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
+                ])
+                // No spell damage row — the roll never happened.
+                expect(logEntries().some(e => e.rollType === 'damage' && e.damageType === 'Fire')).toBe(false)
+                // The slot stays paid; the weapon rider resolves normally (its
+                // hit is the only invisibility break).
+                expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'spell_slots_level_2', 2, mockCampaignName)
+                expect(endInvisibilityOnHostileAction.mock.calls).toEqual([['TestFighter', mockCampaignName]])
+                expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Burning Hands</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage')
+            } finally {
+                consoleSpy.mockRestore()
+            }
+        })
+
         it('resolves a spell-attack spell against the card target AC and skips the save prompt', async () => {
             setupConfirm({ spells: [scorchingRay] })
 
-            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ spellAbilities: { toHit: 7 } }), mockCampaignName, 'Scorching Ray')
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ spellAbilities: { toHit: 7 }, attacks }), mockCampaignName, 'Scorching Ray')
 
             // d20(15) + 7 = 22 vs AC 12 → hit, 2d6 (→ 5) Fire applied; d20 rolls for
             // the spell attack and again for the weapon rider.
             expect(rollD20.mock.calls).toEqual([[], []])
             expect(createSaveListener.mock.calls).toEqual([])
-            expect(rollExpression.mock.calls).toEqual([['2d6'], ['1d4+0']])
+            expect(rollExpression.mock.calls).toEqual([['2d6'], ['1d6+2']])
             expect(applyDamageToTarget.mock.calls).toEqual([
                 [combatSummary, 'Wight 1', 5, ['Fire'], applyOpts],
-                [combatSummary, 'Wight 1', 5, ['Slashing'], applyOpts],
+                [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
             ])
             const spellDamageLog = logEntries().find(e => e.rollType === 'damage' && e.damageType === 'Fire')
             expect(spellDamageLog).toEqual({
@@ -696,6 +779,39 @@ describe('warMagicSpellHandler', () => {
                 timestamp: expect.any(Number),
             })
             expect(result.payload.description).toContain('Spell dealt <b>5</b> Fire damage.')
+        })
+
+        // No-fallback law (charter Class A — fixpass#1054, the #1047 A13
+        // roll-tail shape / #945 null contract): the spell-attack lane's
+        // `result?.total || 0` tail FABRICATED a 0-damage roll for an
+        // unparseable spell formula. The attack hit is real and stays; the
+        // damage face refuses loudly with the honest-null spellDamage (no
+        // apply, no damage row), the slot stays paid, the weapon rider still
+        // resolves.
+        it('refuses a corrupt spell damage roll on the spell-attack lane — no apply, no damage row, weapon rider unaffected', async () => {
+            setupConfirm({ spells: [scorchingRay] })
+            // The spell formula '2d6' rolls null (the #945 contract); the
+            // weapon rider's '1d6+2' still rolls.
+            rollExpression.mockImplementation(f => (f === '2d6' ? null : { total: 5, rolls: [4, 1], modifier: 1 }))
+            const consoleSpy = vi.spyOn(console, 'error')
+
+            try {
+                const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks, spellAbilities: { toHit: 7 } }), mockCampaignName, 'Scorching Ray')
+
+                expect(consoleSpy).toHaveBeenCalledWith('[warMagicSpellHandler] Refusing spell damage roll — rollExpression returned no valid result (unparseable damage formula):', '2d6', null)
+                // Zero writes on the corrupt spell face: the ONLY apply is the
+                // weapon rider's.
+                expect(applyDamageToTarget.mock.calls).toEqual([
+                    [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
+                ])
+                // No spell damage row — the roll never happened.
+                expect(logEntries().some(e => e.rollType === 'damage' && e.damageType === 'Fire')).toBe(false)
+                // The slot stays paid; the weapon rider resolves normally.
+                expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'spell_slots_level_2', 2, mockCampaignName)
+                expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Scorching Ray</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage')
+            } finally {
+                consoleSpy.mockRestore()
+            }
         })
 
         // fixpass⚠#310 canonical pin pair (PP39 tri-state + PP48 legal-0): the
@@ -750,15 +866,15 @@ describe('warMagicSpellHandler', () => {
         it('pays the slot and fires only the weapon rider for a damage-less spell — no spell resolution, no spell-damage log', async () => {
             setupConfirm({ spells: [detectMagic] })
 
-            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Detect Magic')
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Detect Magic')
 
             expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_1', 2, mockCampaignName]])
             // Weapon only: no spell formula, no save prompt, single d20 (the rider).
-            expect(rollExpression.mock.calls).toEqual([['1d4+0']])
+            expect(rollExpression.mock.calls).toEqual([['1d6+2']])
             expect(rollD20.mock.calls).toEqual([[]])
             expect(createSaveListener.mock.calls).toEqual([])
             expect(applyDamageToTarget.mock.calls).toEqual([
-                [combatSummary, 'Wight 1', 5, ['Slashing'], applyOpts],
+                [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
             ])
             expect(endInvisibilityOnHostileAction.mock.calls).toEqual([['TestFighter', mockCampaignName]])
             expect(logEntries().some(e => e.name === 'Detect Magic (Wight 1)')).toBe(false)
@@ -766,7 +882,7 @@ describe('warMagicSpellHandler', () => {
             // for a spell with no heal_at_slot_level row either.
             expect(applyHealingToTarget.mock.calls).toEqual([])
             // No damage part in the popup sentence (spell.damage is falsy).
-            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Detect Magic</b> (level 1 spell slot expended) at <b>Wight 1</b>.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12, 5 Slashing damage')
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Detect Magic</b> (level 1 spell slot expended) at <b>Wight 1</b>.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage')
         })
 
         it('resolves a heal spell end-to-end: pays the slot, rolls the heal ladder at the paid level, HEALS through the canonical chokepoint, then fires the weapon rider', async () => {
@@ -862,11 +978,12 @@ describe('warMagicSpellHandler', () => {
             const playerStats = makePlayerStats({
                 spellAbilities: { spellCastingAbility: 'Intelligence', modifier: 99 },
                 abilities: [{ name: 'Intelligence', bonus: 4 }],
+                attacks,
             })
 
             await confirmWarMagicSpell(makeAction(), playerStats, mockCampaignName, 'Cure Wounds')
 
-            expect(rollExpression.mock.calls).toEqual([['1d8+4'], ['1d4+0']])
+            expect(rollExpression.mock.calls).toEqual([['1d8+4'], ['1d6+2']])
         })
 
         // fixpass#300 (#22 warMagic trio — ruling A): the damage+heal row does
@@ -972,7 +1089,7 @@ describe('warMagicSpellHandler', () => {
             applyDamageToTarget.mockResolvedValue(null)
             const consoleSpy = vi.spyOn(console, 'error')
 
-            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Magic Missile')
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Magic Missile')
 
             expect(applyDamageToTarget).toHaveBeenCalled()
             // The fleet honest-null contract speaks for the refusal — once per
@@ -982,7 +1099,7 @@ describe('warMagicSpellHandler', () => {
             // dealt N' sentence, no spell damage row, no weapon damage number
             // in the popup (the null face claims nothing, never a fabricated
             // zero), no invisibility break.
-            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Magic Missile</b> (level 1 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12')
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Magic Missile</b> (level 1 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12')
             expect(logEntries().some(e => e.name === 'Magic Missile (Wight 1)')).toBe(false)
             // The weapon damage row still commits (the roll happened) but its
             // finalDamage is the honest null — no fabricated zero.
@@ -1020,6 +1137,57 @@ describe('warMagicSpellHandler', () => {
                 ['TestFighter', mockCampaignName],
                 ['TestFighter', mockCampaignName],
             ])
+        })
+
+        // No-fallback law (charter Class A — fixpass#1051, the #1047 A13
+        // roll-tail shape): the weapon rider's `rollResult?.total || 0` tail
+        // FABRICATED a 0-damage roll for an unparseable damage formula (the
+        // #945 contract returns NULL — "must never fabricate a {total: 0}
+        // roll"). The weapon leg now refuses: loud console.error, NO apply
+        // call, NO damage row, and the popup weapon line claims NOTHING (the
+        // honest-null face — never a fabricated zero indistinguishable from a
+        // real immunity 0). The attack roll is real and still logs; the slot
+        // stays paid (the spell resolved). Detect Magic (damage-less) keeps
+        // the weapon rider the ONLY roll lane.
+        it('refuses the weapon damage roll on a corrupt formula — no apply, no damage row, no popup damage claim', async () => {
+            setupConfirm({ spells: [detectMagic] })
+            rollExpression.mockReturnValue(null)
+            const consoleSpy = vi.spyOn(console, 'error')
+
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Detect Magic')
+
+            expect(consoleSpy).toHaveBeenCalledWith('[warMagicSpellHandler] Refusing weapon damage roll — rollExpression returned no valid result (unparseable damage formula):', '1d6+2', null)
+            // Zero writes on the corrupt face: the apply never runs, no damage
+            // row commits (the roll never happened).
+            expect(applyDamageToTarget).not.toHaveBeenCalled()
+            expect(logEntries().some(e => e.rollType === 'damage')).toBe(false)
+            // The attack roll is real and still logs; the slot stays paid.
+            expect(logEntries().some(e => e.rollType === 'attack' && e.name === 'War Magic (weapon attack)')).toBe(true)
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'spell_slots_level_1', 2, mockCampaignName)
+            // The popup weapon line claims NOTHING for the damage face.
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Detect Magic</b> (level 1 spell slot expended) at <b>Wight 1</b>.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12')
+            // No invisibility break — the weapon leg dealt nothing.
+            expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled()
+
+            consoleSpy.mockRestore()
+        })
+
+        // PP48 legal-0: a LEGAL total: 0 weapon roll (die 1 + modifier -1) is
+        // a real roll — it rides through untouched: the apply runs with raw 0,
+        // the damage row commits with total/finalDamage 0, no refusal fires.
+        it('rides a legal total: 0 weapon roll through untouched — no refusal, the apply runs with raw 0', async () => {
+            setupConfirm({ spells: [detectMagic] })
+            rollExpression.mockReturnValue({ total: 0, rolls: [1], modifier: -1 })
+            const consoleSpy = vi.spyOn(console, 'error')
+
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Detect Magic')
+
+            expect(consoleSpy).not.toHaveBeenCalled()
+            expect(applyDamageToTarget).toHaveBeenCalledWith(combatSummary, 'Wight 1', 0, ['Piercing'], applyOpts)
+            expect(logEntries().find(e => e.rollType === 'damage' && e.name === 'War Magic (weapon attack)')).toMatchObject({ total: 0, finalDamage: 0, rolls: [1], modifier: -1 })
+            expect(result.payload.description).toContain('Hit — d20(15) + 5 = 20 vs AC 12, 0 Piercing damage')
+
+            consoleSpy.mockRestore()
         })
 
         // fixpass#660 (??-raw face, siphon-heal leg): on an engine refusal the
@@ -1085,7 +1253,7 @@ describe('warMagicSpellHandler', () => {
 
             const result = await confirmWarMagicSpell(
                 makeAction(),
-                makePlayerStats({ spellAbilities: { spell_slots_level_1: 2 } }),
+                makePlayerStats({ spellAbilities: { spell_slots_level_1: 2 }, attacks }),
                 mockCampaignName,
                 'Magic Missile'
             )
@@ -1132,7 +1300,7 @@ describe('warMagicSpellHandler', () => {
             setupConfirm()
             addEntry.mockRejectedValue(new Error('log failed'))
 
-            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Magic Missile')
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Magic Missile')
 
             expect(result.type).toBe('popup')
             expect(result.payload.type).toBe('automation_info')

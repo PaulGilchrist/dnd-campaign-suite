@@ -6,11 +6,19 @@ const LEGACY_LEVEL3_KEY = '_fiendishLegacyLevel3';
 const LEGACY_LEVEL5_KEY = '_fiendishLegacyLevel5';
 const LEGACY_ABILITY_KEY = '_fiendishLegacyAbility';
 
+// 2024 PHB Fiendish Legacy (races.json:877): "Intelligence, Wisdom, or
+// Charisma is your spellcasting ability for the spells you cast with this
+// trait (choose the ability when you select the legacy)." The ability is the
+// PLAYER's choice at legacy selection — never a per-legacy constant (the
+// races.json:880 options carry no spellcastingAbility field, and this roster
+// must not invent one).
+const LEGACY_SPELLCASTING_ABILITIES = ['Intelligence', 'Wisdom', 'Charisma'];
+
 // Data mirrors races.json:880 Fiendish Legacy trait options (races are 2024).
 const FIENDISH_LEGACIES = [
-    { name: 'Abyssal', description: 'Resistance to Poison damage + Poison Spray cantrip. Level 3: Ray of Sickness. Level 5: Hold Person.', spellcastingAbility: 'Charisma', cantrip: 'Poison Spray', level3Spell: 'Ray of Sickness', level5Spell: 'Hold Person' },
-    { name: 'Chthonic', description: 'Resistance to Necrotic damage + Chill Touch cantrip. Level 3: False Life. Level 5: Ray of Enfeeblement.', spellcastingAbility: 'Charisma', cantrip: 'Chill Touch', level3Spell: 'False Life', level5Spell: 'Ray of Enfeeblement' },
-    { name: 'Infernal', description: 'Resistance to Fire damage + Fire Bolt cantrip. Level 3: Hellish Rebuke. Level 5: Darkness.', spellcastingAbility: 'Charisma', cantrip: 'Fire Bolt', level3Spell: 'Hellish Rebuke', level5Spell: 'Darkness' },
+    { name: 'Abyssal', description: 'Resistance to Poison damage + Poison Spray cantrip. Level 3: Ray of Sickness. Level 5: Hold Person.', cantrip: 'Poison Spray', level3Spell: 'Ray of Sickness', level5Spell: 'Hold Person' },
+    { name: 'Chthonic', description: 'Resistance to Necrotic damage + Chill Touch cantrip. Level 3: False Life. Level 5: Ray of Enfeeblement.', cantrip: 'Chill Touch', level3Spell: 'False Life', level5Spell: 'Ray of Enfeeblement' },
+    { name: 'Infernal', description: 'Resistance to Fire damage + Fire Bolt cantrip. Level 3: Hellish Rebuke. Level 5: Darkness.', cantrip: 'Fire Bolt', level3Spell: 'Hellish Rebuke', level5Spell: 'Darkness' },
 ];
 
 // Ruling 5.5(1): race.subrace IS the legacy in 2024 Tiefling data — the subrace
@@ -29,6 +37,11 @@ export function resolveFiendishLegacy(playerStats, campaignName) {
 // Ruling 5.5(1): stamp the runtime legacy keys in ONE merged write when the wizard
 // changes a Tiefling's subrace (legacy), so runtime consumers never serve stale grants.
 // The subrace name IS the legacy option name — exact match, no stripping.
+// The spellcasting ability is NOT stamped here: the book makes it the PLAYER's
+// choice ("choose the ability when you select the legacy"), collected by the
+// FiendishLegacyModal selection lane via confirmFiendishLegacy. setRuntimeObject
+// merges per key, so a previously chosen ability survives a legacy change and a
+// never-chosen one stays honestly absent — this seam never fabricates it.
 export function stampFiendishLegacyRuntime(characterName, subraceName, campaignName) {
     const legacyData = FIENDISH_LEGACIES.find(l => l.name === subraceName);
     if (!legacyData) {
@@ -37,7 +50,6 @@ export function stampFiendishLegacyRuntime(characterName, subraceName, campaignN
     }
     setRuntimeObject(characterName, {
         [LEGACY_KEY]: legacyData.name,
-        [LEGACY_ABILITY_KEY]: legacyData.spellcastingAbility,
         [LEGACY_CANTRIP_KEY]: legacyData.cantrip,
         [LEGACY_LEVEL3_KEY]: legacyData.level3Spell,
         [LEGACY_LEVEL5_KEY]: legacyData.level5Spell,
@@ -70,7 +82,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-export async function confirmFiendishLegacy(playerStats, chosenLegacy, campaignName) {
+export async function confirmFiendishLegacy(playerStats, chosenLegacy, chosenAbility, campaignName) {
     const auto = {
         type: 'fiendish_legacy',
         options: FIENDISH_LEGACIES,
@@ -89,11 +101,26 @@ export async function confirmFiendishLegacy(playerStats, chosenLegacy, campaignN
         };
     }
 
+    // No-fallback law: the spellcasting ability is the player's book choice
+    // (Intelligence/Wisdom/Charisma) — validate it and refuse loudly with zero
+    // writes. Never default to Charisma, never stamp an unchosen value.
+    if (!LEGACY_SPELLCASTING_ABILITIES.includes(chosenAbility)) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Fiendish Legacy',
+                description: 'No spellcasting ability selected.',
+                automation: auto,
+            },
+        };
+    }
+
     // CLA-139: single merged runtime write (CLA-118 shape) — the selection and
     // its derived grants land together so consumers never read half-applied state.
     await setRuntimeObject(playerStats.name, {
         [LEGACY_KEY]: legacyData.name,
-        [LEGACY_ABILITY_KEY]: legacyData.spellcastingAbility,
+        [LEGACY_ABILITY_KEY]: chosenAbility,
         [LEGACY_CANTRIP_KEY]: legacyData.cantrip,
         [LEGACY_LEVEL3_KEY]: legacyData.level3Spell,
         [LEGACY_LEVEL5_KEY]: legacyData.level5Spell,
@@ -104,7 +131,7 @@ export async function confirmFiendishLegacy(playerStats, chosenLegacy, campaignN
         payload: {
             type: 'automation_info',
             name: 'Fiendish Legacy',
-            description: `Selected ${chosenLegacy} legacy. Spellcasting ability: ${legacyData.spellcastingAbility}.`,
+            description: `Selected ${chosenLegacy} legacy. Spellcasting ability: ${chosenAbility}.`,
             automation: auto,
         },
     };

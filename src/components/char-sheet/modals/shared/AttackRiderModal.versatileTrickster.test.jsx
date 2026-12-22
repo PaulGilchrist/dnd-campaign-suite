@@ -36,6 +36,7 @@ import { applyRiderOption } from '../../../../services/automation/handlers/comba
 import { applyVersatileTrickster } from '../../../../services/automation/handlers/class-fighter-rogue/versatileTricksterHandler.js';
 import {
   makeProps,
+  makeCharacters,
   selectSingleOption,
   clickApplySingle,
   defaultResult,
@@ -92,15 +93,18 @@ describe('AttackRiderModal - Versatile Trickster', () => {
     applyVersatileTrickster.mockResolvedValue(null);
   });
 
-  it('full VT flow: opens the chooser for scanned targets, forwards the persisted Trip action + picked target exactly once, shows the handler result, closes on Done', async () => {
+  it('full VT flow: opens the chooser for scanned targets, forwards the persisted Trip action + picked target + characters roster exactly once, shows the handler result, closes on Done', async () => {
     const onClose = vi.fn();
+    // fixpass#1064: the roster threads through as the 5th arg (the #34(i)
+    // condition-immunity gate consults it inside the handler).
+    const roster = makeCharacters([{ name: 'Orc A', rules: '2024', immunities: ['prone'] }]);
     applyVersatileTrickster.mockResolvedValue(vtTripResult);
     mockFreshTripScan([
       { name: 'Orc A', size: 'Medium' },
       { name: 'Orc B', size: 'Medium' },
     ]);
 
-    render(<AttackRiderModal {...makeProps({ onClose })} />);
+    render(<AttackRiderModal {...makeProps({ onClose, characters: roster })} />);
     await openChooser();
     expect(screen.getByRole('radio', { name: 'Select Orc A' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Select Orc B' })).toBeInTheDocument();
@@ -118,7 +122,8 @@ describe('AttackRiderModal - Versatile Trickster', () => {
       { name: 'Trip' },
       { name: 'TestCharacter' },
       'test-campaign',
-      'Orc A'
+      'Orc A',
+      roster
     );
     // Chooser (radios, Skip, confirm) fully replaced by the result overlay.
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();

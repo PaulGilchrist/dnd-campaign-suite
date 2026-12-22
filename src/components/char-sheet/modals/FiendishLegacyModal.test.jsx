@@ -1,19 +1,23 @@
 // @maintained-by-ai 2026-10-17
 // Ownership — this file owns FiendishLegacyModal in isolation: exact header and
-// intro copy; the three lineage rows (names, descriptions, spellcasting-ability
-// lines, icons) driven by the component's hardcoded FIENDISH_LEGACIES; the
-// disabled-until-selected gate on a radio group named 'fiendishLegacyOption';
-// the confirmFiendishLegacy seam with identity-pinned frozen props; the
-// handler-template-verbatim result view (popup description rendered as JSX text,
-// exactly one Done closing exactly once); Cancel-only close; overlay/modal
-// inertness in both views; and the full error lifecycle (exact console.error +
-// inline message, single-message replacement, retry to success).
+// intro copy; the three legacy rows (names, descriptions, icons) driven by the
+// component's hardcoded FIENDISH_LEGACIES; the spellcasting-ability radio group
+// (Intelligence/Wisdom/Charisma — the PLAYER's book choice, 2024 PHB: choose
+// when you select the legacy); the disabled-until-BOTH-choices gate across the
+// two radio groups ('fiendishLegacyOption' + 'fiendishLegacyAbility'); the
+// confirmFiendishLegacy seam (stats, legacy, ability, campaign) with
+// identity-pinned frozen props; the handler-template-verbatim result view
+// (popup description rendered as JSX text, exactly one Done closing exactly
+// once); Cancel-only close; overlay/modal inertness in both views; and the full
+// error lifecycle (exact console.error + inline message, single-message
+// replacement, retry to success).
 //
 // FIXTURE PROVENANCE: option rows and result descriptions mirror the real
-// handler templates verbatim (fiendishLegacyHandler.js:10-13, :105) — no
-// fixture-echo of invented copy. The runtime store (setRuntimeObject merged
-// write on confirm) is owned by fiendishLegacyHandler.test.js and never
-// loads under this mock; the modal itself is pure local state.
+// handler templates verbatim (fiendishLegacyHandler.js FIENDISH_LEGACIES +
+// confirmFiendishLegacy) — no fixture-echo of invented copy. The runtime store
+// (setRuntimeObject merged write on confirm) is owned by
+// fiendishLegacyHandler.test.js and never loads under this mock; the modal
+// itself is pure local state.
 //
 // NOTE — defect ledger (FiendishLegacyModal audit):
 // 1. No in-flight guard (FIXED — fixpass#551 B4-FAMILY SELF-APPLY FLEET):
@@ -40,7 +44,7 @@
 //    are hardcoded, so a renamed feature or custom automation.options drifts
 //    silently (drift pinned; mirrors ElementalAffinity option-driven design).
 // 6. House-rule violation: inline styles on the options wrapper, label rows,
-//    radio inputs, and description/ability spans (component-side, flagged only).
+//    radio inputs, and description spans (component-side, flagged only).
 //
 // Deferred to owners:
 // - CharSpecialActions.jsx / CharSpecialActionsModals.jsx /
@@ -84,15 +88,19 @@ const LEGACY_ROWS = Object.freeze([
 ]);
 const LEGACIES = LEGACY_ROWS.map(r => r.name);
 
-const INTRO = 'Choose a fiendish legacy (this choice determines your racial spellcasting ability and granted spells):';
+// The book's ability set (2024 PHB Fiendish Legacy) — mirrors the component's
+// SPELLCASTING_ABILITIES and the handler's validation set.
+const ABILITIES = Object.freeze(['Intelligence', 'Wisdom', 'Charisma']);
 
-// Real handler template (fiendishLegacyHandler.js:105).
-const successPopup = (legacy) => Object.freeze({
+const INTRO = 'Choose a fiendish legacy (this determines your granted spells) and the spellcasting ability for those spells — Intelligence, Wisdom, or Charisma, chosen when you select the legacy:';
+
+// Real handler template (fiendishLegacyHandler.js confirmFiendishLegacy).
+const successPopup = (legacy, ability) => Object.freeze({
   type: 'popup',
   payload: Object.freeze({
     type: 'automation_info',
     name: 'Fiendish Legacy',
-    description: `Selected ${legacy} legacy. Spellcasting ability: Charisma.`,
+    description: `Selected ${legacy} legacy. Spellcasting ability: ${ability}.`,
     automation: Object.freeze({ type: 'fiendish_legacy' }),
   }),
 });
@@ -105,8 +113,14 @@ function makeProps(overrides = {}) {
 const applyBtn = () => screen.getByRole('button', { name: 'Select Legacy' });
 const radioFor = (name) => screen.getByLabelText(new RegExp(`^${name}`));
 
+// Scoped to the LEGACY group — the ability group's labels are separate rows.
 function optionTexts(container) {
-  return [...container.querySelectorAll('input[type="radio"]')]
+  return [...container.querySelectorAll('input[name="fiendishLegacyOption"]')]
+    .map(r => r.closest('label').textContent.replace(/\s+/g, ' ').trim());
+}
+
+function abilityTexts(container) {
+  return [...container.querySelectorAll('input[name="fiendishLegacyAbility"]')]
     .map(r => r.closest('label').textContent.replace(/\s+/g, ' ').trim());
 }
 
@@ -116,8 +130,9 @@ describe('FiendishLegacyModal', () => {
   let consoleSpy = null;
 
   beforeEach(() => {
-    // Default seam behaviour mirrors the real handler's success template.
-    confirmFiendishLegacy.mockImplementation(async (_stats, legacy) => successPopup(legacy));
+    // Default seam behaviour mirrors the real handler's success template —
+    // the ability half is whatever the modal's second radio group chose.
+    confirmFiendishLegacy.mockImplementation(async (_stats, legacy, ability) => successPopup(legacy, ability));
   });
 
   afterEach(() => {
@@ -132,15 +147,19 @@ describe('FiendishLegacyModal', () => {
 
   // ── Initial render / mount purity ──
 
-  it('renders the dragon header, exact intro, three radio rows, disabled "Select Legacy", live Cancel — touching neither seam nor onClose on mount', () => {
+  it('renders the dragon header, exact intro, three legacy + three ability radios, disabled "Select Legacy", live Cancel — touching neither seam nor onClose on mount', () => {
     const { container } = render(<FiendishLegacyModal {...makeProps()} />);
     expect(container.querySelector('.sp-overlay .sp-modal')).toBeInTheDocument();
     expect(screen.getByText('Fiendish Legacy')).toBeInTheDocument();
     expect(container.querySelector('.sp-header i.fa-dragon')).toBeInTheDocument();
     expect(screen.getByText(INTRO)).toBeInTheDocument();
     const radios = [...container.querySelectorAll('input[type="radio"]')];
-    expect(radios).toHaveLength(3);
-    radios.forEach(r => expect(r.name).toBe('fiendishLegacyOption'));
+    expect(radios).toHaveLength(6);
+    const legacyRadios = radios.filter(r => r.name === 'fiendishLegacyOption');
+    const abilityRadios = radios.filter(r => r.name === 'fiendishLegacyAbility');
+    expect(legacyRadios).toHaveLength(3);
+    expect(abilityRadios).toHaveLength(3);
+    expect(abilityTexts(container)).toEqual(ABILITIES);
     expect(applyBtn()).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect(screen.getAllByRole('button')).toHaveLength(2);
@@ -150,13 +169,15 @@ describe('FiendishLegacyModal', () => {
     expect(confirmFiendishLegacy).not.toHaveBeenCalled();
   });
 
-  it('renders each lineage row verbatim — icon, name, exact description, and "Spellcasting ability: Charisma"', () => {
+  it('renders each legacy row verbatim — icon, name, exact description; NO per-legacy ability line (the ability is a separate player choice, ledger #30)', () => {
     const { container } = render(<FiendishLegacyModal {...makeProps()} />);
-    const expected = LEGACY_ROWS.map(r => `${r.name}— ${r.description}Spellcasting ability: Charisma`);
+    const expected = LEGACY_ROWS.map(r => `${r.name}— ${r.description}`);
     expect(optionTexts(container)).toEqual(expected);
     LEGACY_ROWS.forEach(({ name, icon }) => {
       expect(radioFor(name).closest('label').querySelector(`i.fa-solid.${icon}`)).toBeInTheDocument();
     });
+    // The fabricated "Spellcasting ability: Charisma" per-row span is dead.
+    expect(screen.queryByText(/Spellcasting ability: Charisma/)).not.toBeInTheDocument();
   });
 
   // ── Selection gate ──
@@ -173,38 +194,62 @@ describe('FiendishLegacyModal', () => {
     expect(container.querySelector('.sp-overlay')).toBeInTheDocument();
   });
 
-  it('single-selects radios: each legacy checks alone and enables apply; switching unchecks the previous', () => {
+  it('gates apply on BOTH choices — legacy alone stays disabled, ability alone stays disabled, both chosen enables (ledger #30)', () => {
+    const first = render(<FiendishLegacyModal {...makeProps()} />);
+    fireEvent.click(radioFor('Abyssal'));
+    expect(applyBtn()).toBeDisabled();
+    first.unmount();
+
+    render(<FiendishLegacyModal {...makeProps()} />);
+    fireEvent.click(radioFor('Charisma'));
+    expect(applyBtn()).toBeDisabled();
+  });
+
+  it('single-selects within each group independently: switching the legacy keeps the ability, switching the ability keeps the legacy, apply stays enabled', () => {
     render(<FiendishLegacyModal {...makeProps()} />);
     fireEvent.click(radioFor('Abyssal'));
-    expect(radioFor('Abyssal')).toBeChecked();
-    expect(screen.getAllByRole('radio').filter(r => r.checked)).toHaveLength(1);
+    fireEvent.click(radioFor('Charisma'));
     expect(applyBtn()).toBeEnabled();
 
     fireEvent.click(radioFor('Infernal'));
     expect(radioFor('Infernal')).toBeChecked();
     expect(radioFor('Abyssal')).not.toBeChecked();
+    expect(radioFor('Charisma')).toBeChecked();
     expect(applyBtn()).toBeEnabled();
+
+    fireEvent.click(radioFor('Wisdom'));
+    expect(radioFor('Wisdom')).toBeChecked();
+    expect(radioFor('Charisma')).not.toBeChecked();
+    expect(radioFor('Infernal')).toBeChecked();
+    expect(applyBtn()).toBeEnabled();
+
+    // Exactly one checked radio per group at all times.
+    const checked = screen.getAllByRole('radio').filter(r => r.checked);
+    expect(checked).toHaveLength(2);
   });
 
   // ── Apply → result view → close (per legacy) ──
 
-  it.each(LEGACIES)('selects %s, fires confirmFiendishLegacy once with identity-pinned args, swaps to the exact popup result view, and Done closes exactly once', async (legacy) => {
+  it.each(LEGACIES)('selects %s + Charisma, fires confirmFiendishLegacy once with identity-pinned args (stats, legacy, ability, campaign), swaps to the exact popup result view, and Done closes exactly once', async (legacy) => {
     const onClose = vi.fn();
     const { container } = render(<FiendishLegacyModal {...makeProps({ onClose })} />);
     fireEvent.click(radioFor(legacy));
+    fireEvent.click(radioFor('Charisma'));
     await act(async () => {
       fireEvent.click(applyBtn());
     });
 
     expect(confirmFiendishLegacy).toHaveBeenCalledTimes(1);
-    const [sentStats, sentLegacy, sentCampaign] = confirmFiendishLegacy.mock.calls[0];
-    // Identity pins: the exact frozen object from props, never a copy.
+    const [sentStats, sentLegacy, sentAbility, sentCampaign] = confirmFiendishLegacy.mock.calls[0];
+    // Identity pins: the exact frozen object from props, never a copy; the
+    // ability half is the player's radio choice, forwarded verbatim.
     expect(sentStats).toBe(PLAYER_STATS);
     expect(sentLegacy).toBe(legacy);
+    expect(sentAbility).toBe('Charisma');
     expect(sentCampaign).toBe(CAMPAIGN);
 
     const done = await screen.findByRole('button', { name: 'Done' });
-    expect(screen.getByText(successPopup(legacy).payload.description)).toBeInTheDocument();
+    expect(screen.getByText(successPopup(legacy, 'Charisma').payload.description)).toBeInTheDocument();
     expect(screen.getByText('Fiendish Legacy')).toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select Legacy' })).not.toBeInTheDocument();
@@ -224,22 +269,24 @@ describe('FiendishLegacyModal', () => {
 
   // ── Pre-apply inertness ──
 
-  it('ignores overlay and modal clicks before applying, keeping selection and seam untouched', () => {
+  it('ignores overlay and modal clicks before applying, keeping both selections and the seam untouched', () => {
     const onClose = vi.fn();
     const { container } = render(<FiendishLegacyModal {...makeProps({ onClose })} />);
     fireEvent.click(radioFor('Chthonic'));
+    fireEvent.click(radioFor('Wisdom'));
 
     fireEvent.click(container.querySelector('.sp-overlay'));
     fireEvent.click(container.querySelector('.sp-modal'));
     expect(onClose).not.toHaveBeenCalled();
     expect(confirmFiendishLegacy).not.toHaveBeenCalled();
     expect(radioFor('Chthonic')).toBeChecked();
+    expect(radioFor('Wisdom')).toBeChecked();
     expect(applyBtn()).toBeEnabled();
   });
 
   // ── Hardcoded title/options drift (defect 5) ──
 
-  it('ignores action entirely — a renamed action.name and custom options never reach header or rows (defect 5)', () => {
+  it('ignores action entirely — a renamed action.name and custom options never reach header, rows, or the ability group (defect 5)', () => {
     const customAction = Object.freeze({
       name: 'Custom Legacy Feature',
       automation: Object.freeze({ type: 'other', options: [{ name: 'Mephistopheles' }] }),
@@ -248,7 +295,8 @@ describe('FiendishLegacyModal', () => {
     expect(screen.getByText('Fiendish Legacy')).toBeInTheDocument();
     expect(screen.queryByText('Custom Legacy Feature')).not.toBeInTheDocument();
     expect(screen.queryByText(/Mephistopheles/)).not.toBeInTheDocument();
-    expect(optionTexts(container)).toEqual(LEGACY_ROWS.map(r => `${r.name}— ${r.description}Spellcasting ability: Charisma`));
+    expect(optionTexts(container)).toEqual(LEGACY_ROWS.map(r => `${r.name}— ${r.description}`));
+    expect(abilityTexts(container)).toEqual(ABILITIES);
   });
 
   // ── Latch / release legs (fixpass#551 B4-FAMILY SELF-APPLY FLEET — the
@@ -265,6 +313,7 @@ describe('FiendishLegacyModal', () => {
     confirmFiendishLegacy.mockReturnValueOnce(new Promise(r => { resolveStamp = r; }));
     render(<FiendishLegacyModal {...makeProps()} />);
     fireEvent.click(radioFor('Infernal'));
+    fireEvent.click(radioFor('Charisma'));
 
     act(() => {
       const btn = applyBtn();
@@ -286,7 +335,7 @@ describe('FiendishLegacyModal', () => {
     // The wait ends on the stamp result: the result view replaces the chooser —
     // one dispatch for the whole cycle, latch still held.
     await act(async () => {
-      resolveStamp(successPopup('Infernal'));
+      resolveStamp(successPopup('Infernal', 'Charisma'));
     });
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(confirmFiendishLegacy).toHaveBeenCalledTimes(1);
@@ -306,6 +355,7 @@ describe('FiendishLegacyModal', () => {
 
     render(<FiendishLegacyModal {...makeProps()} />);
     fireEvent.click(radioFor('Chthonic'));
+    fireEvent.click(radioFor('Wisdom'));
 
     act(() => {
       const btn = applyBtn();
@@ -329,6 +379,7 @@ describe('FiendishLegacyModal', () => {
     expect(applyBtn()).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect(radioFor('Chthonic')).toBeChecked();
+    expect(radioFor('Wisdom')).toBeChecked();
 
     // The released face is live: a retry reaches the seam again (back on the
     // beforeEach success impl) and swaps to the result view.
@@ -348,6 +399,7 @@ describe('FiendishLegacyModal', () => {
     confirmFiendishLegacy.mockResolvedValueOnce(null);
     render(<FiendishLegacyModal {...makeProps()} />);
     fireEvent.click(radioFor('Abyssal'));
+    fireEvent.click(radioFor('Charisma'));
     await act(async () => {
       fireEvent.click(applyBtn());
     });
@@ -355,6 +407,7 @@ describe('FiendishLegacyModal', () => {
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Selected Abyssal legacy/)).not.toBeInTheDocument();
     expect(radioFor('Abyssal')).toBeChecked();
+    expect(radioFor('Charisma')).toBeChecked();
     expect(applyBtn()).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
@@ -365,8 +418,8 @@ describe('FiendishLegacyModal', () => {
   // MIGRATED from the old defect-4 fixture-markup pin that asserted
   // <strong>/<em> injection): the result face renders result.payload.description
   // as JSX text — a markup-laden description (legacy name + spellcasting
-  // ability, rules-data face via fiendishLegacyHandler.js:105) must render
-  // LITERALLY, never as injected elements. The old dangerouslySetInnerHTML
+  // ability, rules-data face via fiendishLegacyHandler.js
+  // confirmFiendishLegacy) must render LITERALLY, never as injected elements. The old dangerouslySetInnerHTML
   // sink parsed description markup as raw HTML. Both legs are
   // mutant-discriminating against a sink regression: under the old sink
   // getByText(full literal copy) fails (text split across injected elements)
@@ -379,6 +432,7 @@ describe('FiendishLegacyModal', () => {
     });
     const { container } = render(<FiendishLegacyModal {...makeProps()} />);
     fireEvent.click(radioFor('Abyssal'));
+    fireEvent.click(radioFor('Charisma'));
     await act(async () => {
       fireEvent.click(applyBtn());
     });
@@ -404,6 +458,7 @@ describe('FiendishLegacyModal', () => {
 
     render(<FiendishLegacyModal {...makeProps()} />);
     fireEvent.click(radioFor('Abyssal'));
+    fireEvent.click(radioFor('Charisma'));
 
     await act(async () => {
       fireEvent.click(applyBtn());
@@ -412,6 +467,7 @@ describe('FiendishLegacyModal', () => {
     expect(screen.getByText('Failed to select legacy: Network error')).toBeInTheDocument();
     expect(screen.getByText(INTRO)).toBeInTheDocument();
     expect(radioFor('Abyssal')).toBeChecked();
+    expect(radioFor('Charisma')).toBeChecked();
     expect(applyBtn()).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
 
@@ -430,7 +486,7 @@ describe('FiendishLegacyModal', () => {
     });
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(screen.queryByText(/Failed to select legacy/)).not.toBeInTheDocument();
-    expect(screen.getByText(successPopup('Abyssal').payload.description)).toBeInTheDocument();
+    expect(screen.getByText(successPopup('Abyssal', 'Charisma').payload.description)).toBeInTheDocument();
     expect(confirmFiendishLegacy).toHaveBeenCalledTimes(3);
   });
 });

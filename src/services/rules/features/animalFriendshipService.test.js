@@ -148,8 +148,8 @@ describe('triggerAnimalFriendship', () => {
             slotLevel: 3,
         },
         {
-            label: 'fallbacks: saveDc = 8 + proficiency, slotLevel = 1',
-            spell: { name: 'Animal Friendship' },
+            label: 'fallbacks: saveDc = 8 + proficiency, slotLevel from the spell disk level',
+            spell: AF,
             metaCtx: { targetNames: ['Wolf'] },
             s: { name: 'Druid', proficiency: 4 },
             saveDc: 12,
@@ -169,6 +169,15 @@ describe('triggerAnimalFriendship', () => {
             campaignName,
             mapName,
         );
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 1` tail fabricated a slot level for a level-less row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await expect(call({ name: 'Animal Friendship' })).rejects.toThrow('slot level is required for animal friendship');
+        expect(consoleSpy).toHaveBeenCalledWith('[animalFriendshipService] triggerAnimalFriendship: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     it.each([

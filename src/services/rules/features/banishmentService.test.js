@@ -83,8 +83,8 @@ describe('triggerBanishment', () => {
                 slotLevel: 4,
             },
             {
-                label: 'minimal stats default to DC 10, spell defaults to slot 4 (disk level)',
-                spell: { name: 'Banishment' },
+                label: 'minimal stats default to DC 10 (spell carries its disk level 4)',
+                spell: { name: 'Banishment', level: 4 },
                 metaCtx: {},
                 stats: {},
                 saveDc: 10,
@@ -106,6 +106,16 @@ describe('triggerBanishment', () => {
             expect(action.spellSlotLevel).toBe(slotLevel);
             expect(action.metaCtx).toBe(metaCtx);
             expect(result).toEqual({ type: 'popup' });
+        });
+
+        // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+        // (the retired `|| 4` tail fabricated the disk canon for a level-less row).
+        it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            await expect(triggerBanishment({ name: 'Banishment' }, {}, {}, 'TestCampaign', 'testMap'))
+                .rejects.toThrow('slot level is required for banishment');
+            expect(consoleSpy).toHaveBeenCalledWith('[banishmentService] triggerBanishment: slot level is missing (metaCtx.slotLevel and spell.level)');
+            expect(executeHandler).not.toHaveBeenCalled();
         });
     });
 

@@ -4,6 +4,7 @@ import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
+import { isConditionImmune2024 } from '../../../../services/rules/features/charmImmunity.js';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import {
@@ -30,6 +31,24 @@ import { writeTargetEffectsBucket } from '../../../../services/combat/conditions
 // clearPendingExpirations, untouched); the repeat-WIS-save lane ends it earlier
 // by RAW; whichever seam/clock hits first. Mirrors tashasLaughterHandler.js.
 const concentrationBackstopClock = { rounds: 10, until: sweepClassForRounds(10) };
+
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle resolution for Tasha's Hideous Laughter, on the MODAL-INLINE
+// resolution face (ledger #35). The registered handler enforces the same gate
+// (tashasLaughterHandler.js tashasLaughterImmuneCondition); this modal
+// resolves saves INLINE on the dominant player-cast path, so the SAME oracle
+// is consulted here — same check (isConditionImmune2024, never a
+// reimplementation), same matched-label return. BOOK: condition immunity
+// applies REGARDLESS of the resolution lane. Tasha's imposes Prone AND
+// Incapacitated — BOTH PHB conditions — so a 2024 target immune to EITHER
+// automatically succeeds (all-or-nothing — the whole effect is suppressed, no
+// partial application). Tasha's carries NO per-spell immunity clause in either
+// edition → this 2024 gate STANDS ALONE.
+async function tashasLaughterImmuneCondition(target, characters) {
+    if (await isConditionImmune2024(target, characters, 'prone')) return 'Prone';
+    if (await isConditionImmune2024(target, characters, 'incapacitated')) return 'Incapacitated';
+    return null;
+}
 
 function buildLaughterConditionEntry(targetName, actionName) {
     return {
@@ -99,6 +118,7 @@ function TashasLaughterModal({
     campaignName,
     saveType,
     saveDc,
+    characters,
     spellSlotLevel,
     metamagicHeighten,
     onClose,
@@ -217,6 +237,45 @@ function TashasLaughterModal({
             const target = combatSummary.creatures.find(c => c.name === targetName);
             if (!target) continue;
 
+            // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL
+            // condition-immunity rule (2024 PHB p.28): a 2024 creature immune
+            // to a condition AUTOMATICALLY SUCCEEDS on effects imposing it,
+            // regardless of the resolution lane. The registered handler
+            // enforces this gate; this modal resolves saves INLINE on the
+            // dominant player-cast path, so the SAME oracle is consulted here
+            // — same auto-success face as the handler (null-roll success
+            // ledger + immune save_result row naming the matched condition,
+            // zero condition writes, no prompt). ALL-OR-NOTHING (#34(iv)):
+            // immunity to EITHER PHB condition suppresses the whole effect.
+            // The immune target counts as SAVED in the local tally (the
+            // popup's saved count — the handler lane's savedCount++ mirror).
+            // The roster rides the payload (#35 transport) and reaches the
+            // oracle BY REFERENCE (caller purity — never stamped onto the
+            // caller's object).
+            const immuneCondition = await tashasLaughterImmuneCondition(target, characters);
+            if (immuneCondition) {
+                await addTargetResult(campaignName, {
+                    targetName,
+                    saveResult: 'success',
+                    roll: null,
+                    total: null,
+                    conditions: [],
+                    appliedDamage: 0,
+                });
+                await addEntry(campaignName, {
+                    type: 'save_result',
+                    characterName: casterName,
+                    targetName,
+                    saveDc,
+                    saveType,
+                    success: true,
+                    description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the ${immuneCondition} condition).`,
+                    timestamp: Date.now(),
+                }).catch((e) => { console.error('[TashasLaughterModal] Error logging save result:', e); });
+                results.push({ targetName, success: true, roll: null, total: 0, saveBonus: 0, conditionApplied: false });
+                continue;
+            }
+
             // fixpass#728 fleet canon (B4-1 ruling 2026-12-20): ONLY an exact
             // 'player' type takes the player-prompt branch — 'monster'-typed and
             // type-less targets auto-roll on the monster branch (the former
@@ -298,7 +357,7 @@ function TashasLaughterModal({
         persistAndNotify(getCombatSummary(campaignName), campaignName);
 
         return { results, prompts };
-    }, [campaignName, playerStats.name, action.name, saveDc, saveType, heightenTarget, applyLaughterConditionsToTarget]);
+    }, [campaignName, playerStats.name, action.name, saveDc, saveType, heightenTarget, applyLaughterConditionsToTarget, characters]);
 
     const handleSaveResult = useCallback(async (event) => {
         const detail = event.detail;

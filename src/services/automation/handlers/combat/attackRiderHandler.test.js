@@ -1,7 +1,9 @@
 // @maintained-by-ai 2026-11-26
-// attackRiderHandler core lane: handle() routing (choice-modal full payload +
-// logRiderUse row, single-option auto-apply with oncePerTurn latch burn via the
-// Cunning-Strike alias usedKey, ready-info face, skip passthrough), slashing_-
+// attackRiderHandler core lane: handle() routing (choice-modal full payload,
+// single-option auto-apply with oncePerTurn latch burn via the Cunning-Strike
+// alias usedKey + the commit-face logRiderUse row — the skip/modal/ready faces
+// write no row per #925 canon/#1017, ready-info face, skip passthrough),
+// slashing_-
 // damage_hit validation branches, applyRiderOption ordered write census (CLA-376
 // entry clears → pendingRiderChoice clear → option stash → te append), requires
 // refusal at the handler seam, effect-dispatch (sudden_strike stamp, mass_fear
@@ -85,6 +87,18 @@ vi.mock('./massFearHandler.js', () => ({
     })),
 }));
 
+// fixpass#1064-fu1 — Ruling #34(i) condition-immunity oracle mocked wholesale
+// (#1048/#1056/#1064 idiom): this lane owns the handler's CONSULTATION of the
+// immunity gate at the save lane's condition-imposition seam, not the oracle's
+// faces (charmImmunity.test.js owns those). importOriginal-spread keeps every
+// other export real; the false default keeps every pre-existing pin byte-
+// identical (those pins thread no roster, and the real oracle's roster-miss
+// degrade is charmImmunity's own pinned territory).
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 // ── Re-import after mocking ────────────────────────────────────
 
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -96,6 +110,8 @@ import { checkOncePerTurn, markOncePerTurn } from '../../common/oncePerTurn.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { resolveMassFear } from './massFearHandler.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
+import { createSaveListener } from '../../../automation/common/savePrompt.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -154,6 +170,10 @@ function teWrites() {
 describe('attackRiderHandler', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        // clearAllMocks keeps implementations — re-arm the oracle default here
+        // so a per-test mockResolvedValue(true) never leaks forward (the
+        // AttackRiderModal.test.jsx "re-install every default" idiom).
+        vi.mocked(isConditionImmune2024).mockResolvedValue(false);
     });
 
     describe('handle routing', () => {
@@ -178,13 +198,11 @@ describe('attackRiderHandler', () => {
                 modalName: 'attackRider',
                 payload: { action, playerStats: stats, campaignName: 'campaign', targetName: 'Goblin' },
             });
-            // Rider use is logged on every handle() routing (AGENTS: every automation logs).
-            expect(addEntry).toHaveBeenCalledWith('campaign', {
-                type: 'ability_use',
-                characterName: 'TestHero',
-                abilityName: 'Cunning Strike',
-                description: 'Cunning Strike used against Goblin',
-            });
+            // Class-D log honesty (#925 canon, #1017): the modal face is
+            // routing-only — the commit lives in applyRiderOption — so it
+            // writes NO use row (the old "logged on every handle() routing"
+            // law claimed a use that had not been committed).
+            expect(addEntry).not.toHaveBeenCalled();
             // Routing decision only — nothing applied or latched.
             expect(teWrites()).toHaveLength(0);
             expect(markOncePerTurn).not.toHaveBeenCalled();
@@ -228,6 +246,9 @@ describe('attackRiderHandler', () => {
                     automation: action.automation,
                 },
             });
+            // Class-D log honesty (#925 canon, #1017): the ready face commits
+            // nothing (no spend, no effect, no write) — no use row.
+            expect(addEntry).not.toHaveBeenCalled();
         });
 
         it('oncePerTurn skip: passthrough identity, alias usedKey checked, zero state written', async () => {
@@ -250,6 +271,9 @@ describe('attackRiderHandler', () => {
             // Skip short-circuits before any effect write or latch burn.
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(markOncePerTurn).not.toHaveBeenCalled();
+            // Class-D log honesty (#925 canon, #1017): a refusal never claims a
+            // use — the pre-gate logRiderUse stamp claimed "used" on this face.
+            expect(addEntry).not.toHaveBeenCalled();
         });
     });
 
@@ -534,6 +558,164 @@ describe('attackRiderHandler', () => {
 
     });
 
+    // fixpass#1064-fu1 — Ruling #34(i) (owner DECIDED, SESSION 34 ledger #34):
+    // the 2024 GENERAL condition-immunity rule (2024 PHB p.28). The save lane's
+    // condition-imposing options (Trip→Prone and the Cunning Strike/Devious
+    // Strikes family) consult isConditionImmune2024 before ANY write; an immune
+    // target auto-succeeds (#1037 face). Both faces bounded: the dispatcher's
+    // 5th `characters` arg (#1059 shape — executeHandler already threads it)
+    // and the modal face's reuse of #1064's AttackRiderModal roster prop.
+    describe('condition immunity — ruling #34(i)', () => {
+        const immuneRoster = [{ name: 'Goblin', rules: '2024', immunities: ['prone'] }];
+
+        function makeTripAction() {
+            return makeAction({
+                automation: {
+                    type: 'attack_rider',
+                    options: [
+                        { name: 'Trip', effect: 'prone', saveType: 'DEX', saveDc: 'ability', saveAbility: 'DEX', condition: 'prone' },
+                    ],
+                },
+            });
+        }
+
+        it('modal face: an immune target auto-succeeds — save_result names the condition, no prompt, zero descriptor/condition writes, no "applied" row', async () => {
+            mockTargetEffects();
+            vi.mocked(isConditionImmune2024).mockResolvedValue(true);
+            const result = await applyRiderOption(makeTripAction(), makePlayerStats(), 'campaign', 'Goblin', ['Trip'], immuneRoster);
+
+            // The oracle is consulted with the THREADED roster (computedCharacters)
+            // + the authored condition — the #1040/#1064 consult shape.
+            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, immuneRoster, 'prone');
+            // #1037 auto-success popup.
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('Trip — Goblin is immune to the Prone condition and automatically succeeds on the saving throw.');
+            // save_result row names the condition + immunity + the resolved DC
+            // (buildSaveDc mock → 14; the save lane's own DC computation).
+            expect(addEntry).toHaveBeenCalledWith('campaign', {
+                type: 'save_result',
+                name: 'Cunning Strike',
+                characterName: 'TestHero',
+                targetName: 'Goblin',
+                saveDc: 14,
+                saveType: 'DEX',
+                success: true,
+                description: 'Goblin automatically succeeds on the save against Cunning Strike (immune to the Prone condition).',
+                timestamp: expect.any(Number),
+            });
+            // All-or-nothing per #34(iv): no save prompt, no descriptor append,
+            // no condition write — and the save_result row is the ONLY log row
+            // (the "applied to … condition applied" ability_use row never fires).
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(teWrites()).toHaveLength(0);
+            expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'activeConditions')).toHaveLength(0);
+            expect(addEntry.mock.calls).toHaveLength(1);
+        });
+
+        it('dispatcher face: handle() declares the 5th characters arg (#1059 shape) — the immune target auto-succeeds there too', async () => {
+            mockTargetEffects();
+            vi.mocked(checkOncePerTurn).mockResolvedValue(null);
+            vi.mocked(isConditionImmune2024).mockResolvedValue(true);
+            const result = await handle(makeTripAction(), makePlayerStats(), 'campaign', 'map', immuneRoster);
+
+            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, immuneRoster, 'prone');
+            expect(result.payload.description).toBe('Trip — Goblin is immune to the Prone condition and automatically succeeds on the saving throw.');
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(teWrites()).toHaveLength(0);
+            // Commit-face use row ("used" — not "applied") + the save_result row;
+            // the applied row never fires.
+            expect(addEntry.mock.calls).toEqual([
+                ['campaign', {
+                    type: 'ability_use',
+                    characterName: 'TestHero',
+                    abilityName: 'Cunning Strike',
+                    description: 'Cunning Strike used against Goblin',
+                }],
+                ['campaign', expect.objectContaining({
+                    type: 'save_result',
+                    success: true,
+                    description: 'Goblin automatically succeeds on the save against Cunning Strike (immune to the Prone condition).',
+                })],
+            ]);
+        });
+
+        it('non-immune target: the oracle is consulted and the save lane proceeds byte-unchanged', async () => {
+            mockTargetEffects();
+            vi.mocked(isConditionImmune2024).mockResolvedValue(false);
+            const result = await applyRiderOption(makeTripAction(), makePlayerStats(), 'campaign', 'Goblin', ['Trip'], immuneRoster);
+
+            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, immuneRoster, 'prone');
+            // The save prompt arms and the descriptor row lands exactly as the
+            // ungated lane did (save legs return null to the modal — CLA-376).
+            expect(createSaveListener).toHaveBeenCalledTimes(1);
+            expect(teWrites()).toHaveLength(1);
+            expect(result).toBeNull();
+        });
+
+        it('roster miss degrades through the oracle — an empty roster is threaded as-is and the save lane proceeds (no fabricated immunity)', async () => {
+            mockTargetEffects();
+            vi.mocked(isConditionImmune2024).mockResolvedValue(false);
+            const result = await applyRiderOption(makeTripAction(), makePlayerStats(), 'campaign', 'Goblin', ['Trip'], []);
+
+            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
+            expect(createSaveListener).toHaveBeenCalledTimes(1);
+            expect(teWrites()).toHaveLength(1);
+            expect(result).toBeNull();
+        });
+
+        it('non-condition option: the oracle is never consulted — push applies even against an immune-listed roster (no blanket gate)', async () => {
+            mockTargetEffects();
+            vi.mocked(isConditionImmune2024).mockResolvedValue(true);
+            const action = makeAction({
+                automation: {
+                    type: 'attack_rider',
+                    options: [{ name: 'Shove', effect: 'push', value: 15 }],
+                },
+            });
+            const result = await applyRiderOption(action, makePlayerStats(), 'campaign', 'Goblin', ['Shove'], immuneRoster);
+
+            // The predicate short-circuits BEFORE the oracle for condition-less
+            // options — a condition immunity can never suppress a push.
+            expect(isConditionImmune2024).not.toHaveBeenCalled();
+            expect(result.payload.description).toBe('Goblin was pushed 15 feet away.');
+        });
+
+        it('mass_fear delegates to resolveMassFear ahead of the gate — its per-target frightened saves belong to the massFearHandler lane', async () => {
+            mockTargetEffects();
+            vi.mocked(isConditionImmune2024).mockResolvedValue(true);
+            const option = { name: 'Mass Fear', effect: 'mass_fear', saveType: 'WIS', saveAbility: 'WIS', condition: 'frightened' };
+            const action = makeAction({
+                automation: { type: 'attack_rider', options: [option] },
+            });
+            await applyRiderOption(action, makePlayerStats(), 'campaign', 'Goblin', ['Mass Fear'], immuneRoster);
+
+            // The delegation short-circuits before the gate — the oracle is never
+            // consulted here; frightened immunity for Mass Fear's per-target saves
+            // is the massFearHandler lane's (out of this file's scope).
+            expect(resolveMassFear).toHaveBeenCalled();
+            expect(isConditionImmune2024).not.toHaveBeenCalled();
+        });
+
+        it('VT picker-header honesty: the immune primary stamps the save holder success — the header takes the "attempted on … no trip" branch, never "Trip applied"', async () => {
+            mockTargetEffects();
+            vi.mocked(isConditionImmune2024).mockResolvedValue(true);
+            vi.mocked(isWithinRange).mockResolvedValue(true);
+            vi.mocked(getCombatContext).mockResolvedValue({
+                creatures: [
+                    { name: 'Goblin', size: 'Medium', position: { x: 1, y: 1 } },
+                    { name: 'Skeleton', size: 'Medium', position: { x: 2, y: 1 } },
+                ],
+            });
+            const stats = makePlayerStats(VT_PASSIVE);
+            await applyRiderOption(makeTripAction(), stats, 'campaign', 'Goblin', ['Trip'], immuneRoster);
+
+            // saveOutcome.success = true → versatileTricksterPrimarySave carries
+            // the resolved outcome (not null) — the bug-vt-picker-header family:
+            // a primary that landed nothing must not claim "Trip applied".
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'versatileTricksterPrimarySave', { success: true, saveType: 'DEX', saveDc: 14 }, 'campaign');
+        });
+    });
+
     describe('slashing_damage_hit trigger (Slasher feat)', () => {
         function hamstringAction() {
             return {
@@ -597,9 +779,10 @@ describe('attackRiderHandler', () => {
             // Non-alias usedKey branch: literal space-slugged latch, burned once.
             expect(markOncePerTurn).toHaveBeenCalledWith('Hamstring', '_Hamstring_usedRound', stats, 'campaign');
 
-            // Automated use logged to the campaign log (AGENTS: every automation
-            // logs) — ordered exact census: routing use row, then the Hamstring
-            // speed row. Any extra/missing row fails.
+            // Automated use logged to the campaign log — ordered exact census:
+            // commit-face use row (#925 canon, #1017 — this face burns the latch
+            // and applies the effect), then the Hamstring speed row. Any
+            // extra/missing row fails.
             expect(addEntry.mock.calls).toEqual([
                 ['campaign', {
                     type: 'ability_use',

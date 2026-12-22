@@ -245,19 +245,34 @@ describe('buffHandler.handle - basic effects', () => {
     // The handle() seam routes these effect fingerprints to dedicated
     // handlers before the generic temp_buff path. vow_of_enmity short-circuits
     // in EFFECT_DELEGATES; teleport_on_rage rides the TELEPORT_EFFECTS set in
-    // checkBuffGates — one observable contract, both pinned here.
+    // checkBuffGates — one observable contract, both pinned here. fixpass#1061
+    // (ledger #34(i) deferred lane): the teleport leg threads the 5th
+    // `characters` arg (executeHandler's roster) through to the teleport
+    // handler — undefined on this no-roster pin; the roster-threaded face is
+    // pinned below. The EFFECT_DELEGATES leg keeps its 4-arg contract.
     it.each([
-      ['teleport_on_rage', tempTeleportHandler],
-      ['vow_of_enmity', vowOfEnmityHandler],
-    ])('routes $effect to its dedicated handler, result passed through', async (effect, delegateModule) => {
+      ['teleport_on_rage', tempTeleportHandler, (a, p) => [a, p, campaignName, null, undefined]],
+      ['vow_of_enmity', vowOfEnmityHandler, (a, p) => [a, p, campaignName, null]],
+    ])('routes $effect to its dedicated handler, result passed through', async (effect, delegateModule, buildExpectedArgs) => {
       const ps = makePlayerStats();
       const action = makeAction({ effect });
       delegateModule.handle.mockReturnValue({ type: 'popup', payload: {} });
 
       const result = await handle(action, ps, campaignName, null);
 
-      expect(delegateModule.handle).toHaveBeenCalledWith(action, ps, campaignName, null);
+      expect(delegateModule.handle).toHaveBeenCalledWith(...buildExpectedArgs(action, ps));
       expect(result).toEqual({ type: 'popup', payload: {} });
+    });
+
+    it('threads the 5th characters arg through to the teleport handler (fixpass#1061)', async () => {
+      const ps = makePlayerStats();
+      const action = makeAction({ effect: 'teleport_on_rage' });
+      const roster = [{ name: 'Goblin', rules: '2024', immunities: ['blinded'] }];
+      tempTeleportHandler.handle.mockReturnValue({ type: 'popup', payload: {} });
+
+      await handle(action, ps, campaignName, null, roster);
+
+      expect(tempTeleportHandler.handle).toHaveBeenCalledWith(action, ps, campaignName, null, roster);
     });
   });
 

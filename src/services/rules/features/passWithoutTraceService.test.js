@@ -10,7 +10,8 @@
 // removed in the 2026-12-12 audit — delete the export with them (reported upstream).
 // Owns: te fan-out exact bytes (dedupe target+effect+source, in-place refresh,
 // copy-on-write, no clock keys), spell+automation log entries, popup envelope,
-// log-failure isolation, empty/non-array store recovery, level/casting_time fallbacks.
+// log-failure isolation, empty/non-array store recovery, casting_time fallback +
+// the #1067 bare slot guard (a level-less row refuses loudly, zero side effects).
 // Covered elsewhere: confirm lane (slot payment, concentration, five-positional
 // contract) -> useCustomHandlers.passWithoutTrace.test.js; te consumer read
 // (+10 Dexterity (Stealth)) -> conditionEffectsCompute.test.js; rest sweeps ->
@@ -223,7 +224,7 @@ describe('passWithoutTraceService (apply producer lane)', () => {
         consoleSpy.mockRestore()
     })
 
-    it('replaces empty/non-array stored effects, falls back to slotLevel 1 / "1 action", and applies with no spell-name gate', async () => {
+    it('replaces empty/non-array stored effects, defaults casting_time to "1 action", and applies with no spell-name gate (spell level required — #1067 guard)', async () => {
         // empty store (fake reads null) -> fresh array written back
         await applyPassWithoutTraceEffect(SPELL_5E, { name: 'Druid' }, CAMPAIGN, null, ['Druid'])
         expect(setRuntimeValue.mock.calls[0][2]).toEqual([
@@ -237,19 +238,34 @@ describe('passWithoutTraceService (apply producer lane)', () => {
             { target: 'Barbarian', effect: 'pass_without_trace_bonus', source: 'Druid', slotLevel: 2, duration: 'concentration', bonusExpression: '+10' },
         ])
 
-        // minimal spell (no level/casting_time): slotLevel 1 + '1 action' fallbacks;
-        // no name gate — dispatch is by automation type from the confirm lane only,
-        // so a differently-named spell object still produces the PWT row and the
-        // log spells the hardcoded 'Pass Without Trace', never spell.name.
-        await applyPassWithoutTraceEffect({ name: 'Sanctuary' }, { name: 'Druid' }, CAMPAIGN, null, ['Druid'])
+        // hand-built spell (no casting_time): '1 action' fallback; slotLevel flows
+        // from the real level (the retired `|| 1` tail fabricated slotLevel 1 for a
+        // level-less row — #1067 refuses instead); no name gate — dispatch is by
+        // automation type from the confirm lane only, so a differently-named spell
+        // object still produces the PWT row and the log spells the hardcoded
+        // 'Pass Without Trace', never spell.name.
+        await applyPassWithoutTraceEffect({ name: 'Sanctuary', level: 2 }, { name: 'Druid' }, CAMPAIGN, null, ['Druid'])
         expect(setRuntimeValue.mock.calls[2][2]).toEqual([
             { target: 'Barbarian', effect: 'pass_without_trace_bonus', source: 'Druid', slotLevel: 2, duration: 'concentration', bonusExpression: '+10' },
-            { target: 'Druid', effect: 'pass_without_trace_bonus', source: 'Druid', slotLevel: 1, duration: 'concentration', bonusExpression: '+10' },
+            { target: 'Druid', effect: 'pass_without_trace_bonus', source: 'Druid', slotLevel: 2, duration: 'concentration', bonusExpression: '+10' },
         ])
         expect(addEntry.mock.calls.at(-2)[1]).toMatchObject({
             spellName: 'Pass Without Trace',
-            spellLevel: 1,
+            spellLevel: 2,
             castingTime: '1 action',
         })
+    })
+
+    // Class A B5-13 bare slot guard (#1067): spell.level nullish -> LOUD refusal,
+    // zero store/log side effects (the guard precedes every read/write).
+    it('refuses a level-less spell loudly with zero store/log side effects', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        await expect(applyPassWithoutTraceEffect({ name: 'Pass Without Trace' }, { name: 'Druid' }, CAMPAIGN, null, ['Druid']))
+            .rejects.toThrow('spell level is required for pass without trace')
+        expect(consoleSpy).toHaveBeenCalledWith('[passWithoutTrace] applyPassWithoutTraceEffect: spell level is missing')
+        expect(order).toEqual([])
+        expect(setRuntimeValue).not.toHaveBeenCalled()
+        expect(addEntry).not.toHaveBeenCalled()
+        consoleSpy.mockRestore()
     })
 })

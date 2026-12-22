@@ -6,6 +6,7 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 
@@ -318,17 +319,33 @@ async function applySearingVengeanceToCreature(cs, { creatureName, damageAmount,
     // (pre-damage) HP. Awaited, both reads see the post-damage state.
     await applyDamageToTarget(cs, creatureName, damageAmount, ['Radiant'], { campaignName, characters: characters || [], ignoreResistance: false, attackerName: playerName });
 
-    const storedConditions = getRuntimeValue(creatureName, 'activeConditions', campaignName) || [];
-    const conditions = Array.isArray(storedConditions) ? storedConditions : [];
-    const hasBlinded = conditions.some(c => String(c).toLowerCase() === 'blinded');
-    if (!hasBlinded) {
-        await setRuntimeValue(creatureName, 'activeConditions', [...conditions, 'blinded'], campaignName);
-    }
+    // Ruling #34(i) (owner DECIDED, SESSION 34 wave 2 — ledger #34(i) deferred lane):
+    // the 2024 GENERAL condition-immunity rule (2024 PHB p.28) — a creature immune to
+    // a condition is NOT affected by it, REGARDLESS of the resolution lane.
+    // Searing Vengeance applies Blinded on DAMAGE with NO SAVE, so the #1037 SAVE-lane
+    // auto-success face does not fit: consult the SAME oracle #1040/#1048/#1049/#1053
+    // use (isConditionImmune2024 — per #1053 it also recognizes feature-declared
+    // conditional immunity), with the THREADED `characters` roster (the computedCharacters,
+    // NEVER the writer-less runtime 'characters' bucket — #1040's key finding). If the
+    // target is immune, SKIP the condition application: zero condition writes, no
+    // expiration, no condition log row — there is no save to auto-succeed, so no
+    // save_result row either. The damage still resolves — all-or-nothing per #34(iv)
+    // applies to the CONDITION, not the damage.
+    const immuneToBlinded = await isConditionImmune2024({ name: creatureName }, characters, 'blinded');
 
-    // Blinded lasts until end of the current turn (expires next round) per conditionDuration: until_end_of_current_turn
-    await addExpiration({ attackerName: playerName, targetName: creatureName, effects: [
-        { type: 'condition', condition: 'blinded' },
-    ], campaignName, rounds: 1 });
+    if (!immuneToBlinded) {
+        const storedConditions = getRuntimeValue(creatureName, 'activeConditions', campaignName) || [];
+        const conditions = Array.isArray(storedConditions) ? storedConditions : [];
+        const hasBlinded = conditions.some(c => String(c).toLowerCase() === 'blinded');
+        if (!hasBlinded) {
+            await setRuntimeValue(creatureName, 'activeConditions', [...conditions, 'blinded'], campaignName);
+        }
+
+        // Blinded lasts until end of the current turn (expires next round) per conditionDuration: until_end_of_current_turn
+        await addExpiration({ attackerName: playerName, targetName: creatureName, effects: [
+            { type: 'condition', condition: 'blinded' },
+        ], campaignName, rounds: 1 });
+    }
 
     // Log damage roll
     await addEntry(campaignName, {
@@ -355,14 +372,17 @@ async function applySearingVengeanceToCreature(cs, { creatureName, damageAmount,
         isHealing: false,
     }).catch((e) => { console.error("[searingVengeance] Error:", e); });
 
-    // Log blinded condition
-    await addEntry(campaignName, {
-        type: 'condition',
-        characterName: creatureName,
-        condition: 'blinded',
-        source: name,
-        description: `${creatureName} is Blinded until end of the current turn.`,
-    }).catch((e) => { console.error("[searingVengeance] Error:", e); });
+    // Log blinded condition — skipped when the immunity gate above suppressed the
+    // condition (a condition row must never claim a condition that was not applied).
+    if (!immuneToBlinded) {
+        await addEntry(campaignName, {
+            type: 'condition',
+            characterName: creatureName,
+            condition: 'blinded',
+            source: name,
+            description: `${creatureName} is Blinded until end of the current turn.`,
+        }).catch((e) => { console.error("[searingVengeance] Error:", e); });
+    }
 }
 
 export async function skipSearingVengeance(automation, playerStats, campaignName, payload) {

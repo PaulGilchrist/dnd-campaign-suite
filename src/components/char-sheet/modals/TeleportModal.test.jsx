@@ -84,8 +84,12 @@ describe('TeleportModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Teleport/ }));
 
     await waitFor(() => {
+      // fixpass#1061: the 6-arg confirmTeleport shape — consumedSlotLevel
+      // stays explicitly empty (this modal never spends slots) and the
+      // characters roster prop rides as the 6th arg (undefined on this
+      // no-roster pin; the roster-threaded face is pinned below).
       expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledWith(
-        action, mockPlayerStats, mockCampaignName, false
+        action, mockPlayerStats, mockCampaignName, false, undefined, undefined
       );
     });
     expect(screen.getByText('Teleported 60 ft')).toBeInTheDocument();
@@ -103,7 +107,28 @@ describe('TeleportModal', () => {
 
     await waitFor(() => {
       expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledWith(
-        action, mockPlayerStats, mockCampaignName, true
+        action, mockPlayerStats, mockCampaignName, true, undefined, undefined
+      );
+    });
+  });
+
+  // fixpass#1061 (ledger #34(i) deferred lane): the `characters` roster prop
+  // (carried by the teleport-modal payload from the handler through both modal
+  // hosts) rides through to confirmTeleport as the 6th arg — the shadow-step
+  // leg consults the 2024 Blinded-immunity oracle with it at the save seam.
+  it('threads the characters roster prop through to confirmTeleport', async () => {
+    tempTeleportHandler.confirmTeleport.mockResolvedValue({
+      type: 'popup',
+      payload: { description: 'Teleported 30 ft' },
+    });
+    const roster = [{ name: 'Goblin', rules: '2024', immunities: ['blinded'] }];
+    const action = makeAction({ automation: { distance: '30 ft' } });
+    render(<TeleportModal action={action} {...makeProps({ characters: roster })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Teleport/ }));
+
+    await waitFor(() => {
+      expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledWith(
+        action, mockPlayerStats, mockCampaignName, false, undefined, roster
       );
     });
   });
@@ -164,7 +189,7 @@ describe('TeleportModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Swap/ }));
     await waitFor(() => {
       expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledWith(
-        action, mockPlayerStats, mockCampaignName, false
+        action, mockPlayerStats, mockCampaignName, false, undefined, undefined
       );
     });
     expect(screen.getByText('Swapped places with your illusion.')).toBeInTheDocument();

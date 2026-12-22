@@ -339,7 +339,7 @@ describe('gloriousDefenseHandler.handle — block and counterattack', () => {
         });
     });
 
-    it('still rolls back and spends the use but skips the log when no attacks exist at all', async () => {
+    it('still rolls back and spends the use AND logs the committed block (no counterattack claim) when no attacks exist at all', async () => {
         mockLastAttack();
         rollbackDamage.mockResolvedValue(10);
         const action = makeAction();
@@ -356,7 +356,18 @@ describe('gloriousDefenseHandler.handle — block and counterattack', () => {
         });
         expect(rollbackDamage).toHaveBeenCalledWith('Goblin', playerName, campaignName, 'Glorious Defense');
         expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'gloriousDefenseUses', 3, campaignName);
-        expect(addEntry).not.toHaveBeenCalled();
+        // Class-D log honesty (#925 canon, #1017): the committed block is logged
+        // — the row claims exactly what happened (block + negation + spend) and
+        // NOT the counterattack. The old pin asserted the under-claim ("skips
+        // the log") on a face that had already committed.
+        expect(addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'ability_use',
+            characterName: playerName,
+            abilityName: 'Glorious Defense',
+            description: 'Test Paladin used Glorious Defense to protect Test Paladin from Goblin — the attack misses due to the CHA modifier (3). 10 damage was negated. No melee attack available for the counterattack.',
+            targetName: 'Goblin',
+            timestamp: expect.any(Number),
+        });
     });
 
     it('falls back to "Unknown creature" as counterattack target when attackerName is missing', async () => {

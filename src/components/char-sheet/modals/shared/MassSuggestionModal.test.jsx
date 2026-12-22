@@ -324,13 +324,15 @@ describe('MassSuggestionModal', () => {
     describe('charm-immunity gate', () => {
         it('a charm-immune target AUTOMATICALLY SUCCEEDS (no local roll, no prompt, null-roll success ledger + immune save_result row, NO charmed) while non-immune targets take the normal save', async () => {
             // Only Goblin is charm-immune; the oracle is consulted per target
-            // with the combat row — the player-side roster is not threaded on
-            // this lane's payload (owner short-list #35), so the second
-            // argument is null.
+            // with the combat row. #34(ii) roster transport (the #1002 shape):
+            // the App roster now rides the payload, so the oracle's PLAYER face
+            // is consultable — the roster reaches isCharmedImmune BY REFERENCE
+            // (the second argument), the strongest form of the threading pin.
+            const roster = [{ name: 'PlayerAlly', rules: '5e', immunities: [] }];
             isCharmedImmune.mockImplementation(async (csCreature) => csCreature?.name === 'Goblin');
             const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.01); // roll 1 + 2 bonus = 3 < DC 14 → Orc fails
             try {
-                render(<MassSuggestionModal {...makeProps()} />);
+                render(<MassSuggestionModal {...makeProps({ characters: roster })} />);
 
                 // Select BOTH the immune (Goblin) and the non-immune (Orc)
                 // targets, then one confirm resolves the pair.
@@ -349,8 +351,9 @@ describe('MassSuggestionModal', () => {
                     expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);
                 });
 
-                // The oracle ran for the immune target with the combat row.
-                expect(isCharmedImmune).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), null);
+                // The oracle ran for the immune target with the combat row AND
+                // the threaded roster (by reference — the #34(ii) transport).
+                expect(isCharmedImmune).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), roster);
 
                 // The immune target consumed ZERO rolls — the single Math.random
                 // call belongs to Orc's normal local roll (no player targets are
@@ -393,13 +396,16 @@ describe('MassSuggestionModal', () => {
             }
         });
 
-        it('a player-type target with no roster on this lane (#35) degrades to the normal prompt — the gate consults the oracle, the prompt lane proceeds', async () => {
-            // Default oracle posture: false (the oracle's player face with no
-            // roster supplied is not immune — charmImmunity.js roster-miss law).
+        it('a player-type target with no roster supplied degrades to the normal prompt — the gate consults the oracle, the prompt lane proceeds', async () => {
+            // #34(ii): the lane THREADS the roster when the payload supplies one
+            // (pinned above). This is the UNSUPPLIED face — the direct render
+            // passes no characters prop, so the oracle's 2nd arg is undefined;
+            // its player face with no roster is not immune (charmImmunity.js
+            // roster-miss law), so the player-type target degrades to the prompt.
             render(<MassSuggestionModal {...makeProps()} />);
             await selectAndConfirm('PlayerAlly');
 
-            expect(isCharmedImmune).toHaveBeenCalledWith(expect.objectContaining({ name: 'PlayerAlly', type: 'player' }), null);
+            expect(isCharmedImmune).toHaveBeenCalledWith(expect.objectContaining({ name: 'PlayerAlly', type: 'player' }), undefined);
             expect(sendSavePrompt).toHaveBeenCalledTimes(1);
             expect(sendSavePrompt.mock.calls[0][1]).toEqual(expect.objectContaining({ targetName: 'PlayerAlly' }));
             expect(activeConditionWrites('PlayerAlly')).toHaveLength(0);

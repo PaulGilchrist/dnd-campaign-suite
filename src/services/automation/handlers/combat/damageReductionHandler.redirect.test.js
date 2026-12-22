@@ -33,6 +33,14 @@
 //     the landed resolveRedirectCost validate-first guard) — a cancelled pick
 //     spends nothing; the confirm leg refuses honestly on dwell-drain /
 //     corrupt bucket with zero spend.
+//     #1031 (ledger #9 ruling (c), extending #954/ruling 6.6(1)): the
+//     save-model leg folds the row's bracketed '[martial_arts_die]' token in
+//     the LOG and the DISPLAY TOGETHER — the missile-throw leg's landed fold
+//     (handleRedirectAttack) is the existing standard, reused not
+//     re-implemented; the 2024 disk rows normalized from the bare
+//     'martial_arts_die' name to the bracketed shape in the same change
+//     (data + code together; the roll still evaluates the RAW expression —
+//     only the human-facing copy folds).
 // Full-string pins here own deflectRedirect modal + executeRedirect log composition.
 // Turn-based only; no game timers.
 
@@ -138,6 +146,9 @@ function makeMonkPlayerStats(overrides = {}) {
 // redirectDamage + the Monk's Focus DC contract) — the handler's save-model
 // gate requires redirectSave + redirectDamage, and the DC resolves through
 // the real buildSaveDc off the row's contract (never a code default).
+// #1031 (ledger #9 ruling (c)): the base mirrors the NORMALIZED 2024 disk
+// rows — the bracketed '[martial_arts_die]' token shape (the missile-throw
+// leg's vocabulary), which the save-model leg now folds for log + display.
 function makeRedirectAction(overrides = {}) {
   return {
     name: 'Deflect Attacks',
@@ -147,7 +158,7 @@ function makeRedirectAction(overrides = {}) {
       redirect: true,
       redirectCost: { amount: 1, resource: 'focus_points' },
       redirectSave: 'DEX',
-      redirectDamage: '2 * martial_arts_die + DEX modifier',
+      redirectDamage: '2 * [martial_arts_die] + DEX modifier',
       saveDc: 'ability',
       saveAbility: 'WIS',
       ...overrides,
@@ -236,8 +247,10 @@ describe('damageReductionHandler - redirect flow', () => {
     }
 
     // fixpass SESSION-23-artifact-632 EASY head #1 (the #414 class): the modal
-    // copy IS the evaluated expression, verbatim — the authored row's expression
-    // rides into featureDescription exactly as executeRedirect rolls it.
+    // copy IS the evaluated expression — the authored row's expression rides
+    // into featureDescription exactly as executeRedirect rolls it (#1031: the
+    // copy rides the FOLDED expression — a no-op byte-identical replace for a
+    // token-free expression like this one; the token face is pinned below).
     // Mutant-discriminating: a hand-composed "2 × MA-die + Dexterity modifier"
     // copy goes RED here (the authored expression vanishes from the copy while
     // the roll still uses it). Q11: the save type likewise rides the row's
@@ -251,6 +264,29 @@ describe('damageReductionHandler - redirect flow', () => {
       expect(result.payload.featureDescription).toBe(
         'Target makes a DEX saving throw (DC 15) or takes 3d6 + DEX modifier Slashing damage.',
       );
+    });
+
+    // #1031 (ledger #9 ruling (c), extending #954/ruling 6.6(1)): the DISPLAY
+    // copy folds the raw bracketed token too — log + display fold TOGETHER
+    // (the missile-throw leg's landed fold is the existing standard). The disk
+    // rows author '2 * [martial_arts_die] + DEX modifier' (public/data/2024/
+    // classes.json — normalized in the same change); the fixture Monk 5
+    // resolves to d6 (the resolver's own behavior is pinned in
+    // automationExpressions.test.js — here the handler's display fold is the
+    // unit under test, the missile-throw.test.js log-fold twin).
+    it('the modal display copy folds the raw bracketed token — log + display fold TOGETHER (ruling 6.6(1))', async () => {
+      automationService.resolveDiceExpression.mockReturnValue('6');
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+
+      const result = await handle(makeRedirectAction(), makeMonkPlayerStats(), campaignName, null);
+
+      // The strongest form: the exact resolved modal copy.
+      expect(result.payload.featureDescription).toBe(
+        'Target makes a DEX saving throw (DC 15) or takes 2 * 6 + DEX modifier Slashing damage.',
+      );
+      // The token-absence assertion — the raw token never surfaces in
+      // player-facing copy (missile-throw.test.js idiom).
+      expect(result.payload.featureDescription).not.toContain('[martial_arts_die]');
     });
 
     it('uses custom saveDc when provided', async () => {
@@ -621,10 +657,17 @@ describe('damageReductionHandler - redirect flow', () => {
       });
     });
 
-    it('logs ability_use with exact redirect result description', async () => {
+    // #1031 (ledger #9 ruling (c), extending #954/ruling 6.6(1)): the LOG row
+    // carries the FOLDED expression — the bracketed '[martial_arts_die]' token
+    // resolved to the fixture Monk's die (d6 at L5, the same resolution the
+    // missile-throw lane pins), never the raw token. The OLD pin asserted the
+    // raw-token echo '(2 * martial_arts_die + DEX modifier = 20)' — FLIPPED
+    // here (the honest post-fold behavior; never deleted-to-pass).
+    it('logs ability_use with exact redirect result description (token folded — ruling 6.6(1))', async () => {
       runtimeState.getRuntimeValue.mockReturnValue(1);
       damageUtils.getCombatContext.mockResolvedValue(goblinContext());
       armRedirectExecution({ success: false, damageOnSave: 10 });
+      automationService.resolveDiceExpression.mockReturnValue('6');
 
       const result = await handle(makeRedirectAction(), makeMonkPlayerStats(), campaignName, null);
       await result.payload.onTargetSelected('Goblin');
@@ -636,9 +679,15 @@ describe('damageReductionHandler - redirect flow', () => {
           characterName: 'MonkHero',
           abilityName: 'Deflect Attacks',
           targetName: 'Goblin',
-          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 15) and took 10 Slashing damage (2 * martial_arts_die + DEX modifier = 20).',
+          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 15) and took 10 Slashing damage (2 * 6 + DEX modifier = 20).',
         }),
       );
+      // The token-absence assertion — the #51 display-fold idiom's twin on
+      // the log row (missile-throw.test.js shape).
+      const redirectRow = logService.addEntry.mock.calls
+        .map(([, entry]) => entry)
+        .find(e => e.type === 'ability_use' && e.description?.includes('redirected force'));
+      expect(redirectRow.description).not.toContain('[martial_arts_die]');
     });
   });
 
@@ -664,6 +713,9 @@ describe('damageReductionHandler - redirect flow', () => {
       runtimeState.getRuntimeValue.mockReturnValue(1);
       damageUtils.getCombatContext.mockResolvedValue(goblinContext());
       armRedirectExecution({ success: false, damageOnSave: 10 });
+      // #1031: the log row folds the bracketed token (ruling 6.6(1) extension
+      // — the missile-throw leg's landed fold is the standard).
+      automationService.resolveDiceExpression.mockReturnValue('6');
 
       const result = await handle(makeRedirectAction({ trigger: 'any_damage' }), makeMonkPlayerStats(), campaignName, null);
 
@@ -682,9 +734,14 @@ describe('damageReductionHandler - redirect flow', () => {
         expect.objectContaining({
           type: 'ability_use',
           abilityName: 'Deflect Attacks',
-          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 15) and took 10 Fire damage (2 * martial_arts_die + DEX modifier = 20).',
+          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 15) and took 10 Fire damage (2 * 6 + DEX modifier = 20).',
         }),
       );
+      // The token-absence guard on the log row (the #51 display-fold twin).
+      const fireRow = logService.addEntry.mock.calls
+        .map(([, entry]) => entry)
+        .find(e => e.type === 'ability_use' && e.description?.includes('redirected force'));
+      expect(fireRow.description).not.toContain('[martial_arts_die]');
     });
 
     it('multi-type attack: the redirect takes the primary damage type, not the whole array (pick-at-dispatch judgment)', async () => {
@@ -843,6 +900,16 @@ describe('damageReductionHandler - redirect flow', () => {
       expect(deflectAttacks2024.automation.saveAbility).toBe('WIS');
       expect(deflectEnergy2024.automation.saveDc).toBe('ability');
       expect(deflectEnergy2024.automation.saveAbility).toBe('WIS');
+    });
+
+    // #1031 (ledger #9 ruling (c)): the 2024 disk rows author the BRACKETED
+    // token shape — the missile-throw leg's vocabulary ('1d[martial_arts_die]
+    // + DEX modifier' on the 5e Deflect Missiles row) — normalized from the
+    // bare 'martial_arts_die' name in the same change. The save-model leg's
+    // log + display fold of the token is pinned above (ruling 6.6(1)).
+    it('both Deflect rows author the bracketed [martial_arts_die] token shape', () => {
+      expect(deflectAttacks2024.automation.redirectDamage).toBe('2 * [martial_arts_die] + DEX modifier');
+      expect(deflectEnergy2024.automation.redirectDamage).toBe('2 * [martial_arts_die] + DEX modifier');
     });
 
     it('the real buildSaveDc resolves the disk contract to 8 + WIS + PB (15)', () => {

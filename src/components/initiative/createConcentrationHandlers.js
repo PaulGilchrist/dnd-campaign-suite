@@ -39,14 +39,32 @@ function resolveConcentrationBreaker(saveModifiers) {
 // where the trigger is known (the player concentration prompt's producer-side
 // damage gate, #957); for this lane the honest alternative for the 2014 face is
 // stop-collecting, which is what this collector does.
-function collectAdvantageSources(saveModifiers) {
+// #1066 (ledger #17 family extension, owner ruling 2026-12-21 BOOK): the census
+// ALSO collects the TE-BASED ward source — Holy Aura. BOOK: the ward protects
+// EVERY warded creature (edition-wide, not spell-only) — the player concentration
+// lane already collects it (concentrationPromptRoll.js via getHolyAuraSaveAdvantage)
+// and the NPC damage leg collects it (#1030, applyDamage.js
+// collectConcentrationAdvantageSources), so this lane missed the identical te
+// class. Reader shape REUSED, not reinvented: getActiveTargetEffect — the
+// registry reader this lane already uses for the MA-0038 breaker te (above) —
+// performs the same target+effect match the player-lane reader does; the source
+// label mirrors the player lane's literal 'Holy Aura'. Unlike the saveModifiers
+// faces this one is LIVE for non-player holders today: applyHolyAura registers
+// the holy_aura te for EVERY chosen target. The te check runs even WITHOUT
+// saveModifiers (a warded creature typically has none) — the early-return became
+// an if-wrap so the census never exits before the te arm.
+function collectAdvantageSources(saveModifiers, creatureName, campaignName) {
     const advantageSources = []
-    if (!saveModifiers) return advantageSources
-    saveModifiers.forEach(mod => {
-        if (mod.source && mod.target === 'concentration_saving_throws' && mod.effect === 'advantage' && !advantageSources.includes(mod.source)) {
-            advantageSources.push(mod.source)
-        }
-    })
+    if (saveModifiers) {
+        saveModifiers.forEach(mod => {
+            if (mod.source && mod.target === 'concentration_saving_throws' && mod.effect === 'advantage' && !advantageSources.includes(mod.source)) {
+                advantageSources.push(mod.source)
+            }
+        })
+    }
+    if (getActiveTargetEffect(campaignName, creatureName, 'holy_aura') && !advantageSources.includes('Holy Aura')) {
+        advantageSources.push('Holy Aura')
+    }
     return advantageSources
 }
 
@@ -120,7 +138,7 @@ export function createConcentrationHandlers({
             }).catch((e) => { console.error('[createConcentrationHandlers:concentration-disadvantage]', e); });
         }
         const hasConcentrationBreaker = resolveConcentrationBreaker(getSaveModifiers(attacker)) || !!teConcentrationDis
-        const advantageSources = collectAdvantageSources(getSaveModifiers(findCharacterByName(characters, creatureName)))
+        const advantageSources = collectAdvantageSources(getSaveModifiers(findCharacterByName(characters, creatureName)), creatureName, campaignName)
 
         const { effectiveDisadvantage, effectiveSources } = await resolveEffectiveConcentrationMode({
             hasConcentrationBreaker, advantageSources, campaignName, combatSummary, creatureName,

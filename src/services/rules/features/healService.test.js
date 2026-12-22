@@ -306,6 +306,21 @@ describe('healService.triggerHeal', () => {
         expect(dispatchSpy).not.toHaveBeenCalled();
     });
 
+    // Class A B5-13 bare slot guard (#1067): the retired `|| 6` tail fabricated a slot
+    // level for a level-less row and fed the heal ladder, the bonus context and the
+    // log formula. Nullish level -> LOUD refusal before any store read/write.
+    it('rejects with exact Error and exact-prefix console.error when the spell level is missing, before any store read', async () => {
+        await expect(triggerHeal({ ...heal5e, level: undefined }, { targetName: 'Target' }, playerStats, CAMPAIGN, null))
+            .rejects.toThrow('spell level is required for heal');
+
+        expect(consoleSpy).toHaveBeenCalledWith('[heal] triggerHeal: spell level is missing');
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(reads).toEqual([]);
+        expect(dispatchSpy).not.toHaveBeenCalled();
+    });
+
     it('coerces prof||0 and level||1 into the bonus context when playerStats omits them', async () => {
         await triggerHeal(heal5e, { targetName: 'Target' }, { name: 'TestCaster' }, CAMPAIGN, null);
 

@@ -4,7 +4,11 @@ export async function triggerFalseLife(spell, metaCtx, playerStats, campaignName
     const isFalseLife = (spell.name || '').toLowerCase() === 'false life';
     if (!isFalseLife) return null;
 
-    const slotLevel = metaCtx?.slotLevel || spell.level || 1;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[falseLifeService] triggerFalseLife: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for false life');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: 'False Life',

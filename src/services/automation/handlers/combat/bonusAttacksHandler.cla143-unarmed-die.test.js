@@ -144,14 +144,18 @@ describe('CLA-143 resolveFlurryWeaponStats — unarmed_strike die', () => {
     expect(result.payload.damageFormula).toBe('1d6+5');
   });
 
-  it('non-unarmed_strike rows (no attackType, disengage_dodge) keep attacks[0] behavior byte-identical', async () => {
+  // fixpass#1039 (ledger #15, SESSION 34): the disengage_dodge fixture half
+  // migrated OUT of this lane — the 2014 Patient Defense row no longer authors
+  // bonus_attacks (BOOK: Dodge-as-bonus-action, NO attacks). The disk row is
+  // the dedicated patient_defense type now (a byte-shape mirror of the 2024
+  // row), dispatched to patientDefenseHandler in BOTH rulesets — pinned on
+  // disk in patientDefenseHandler.test.js ("2014 mirror" suite). The generic
+  // attackType-less contract below survives: resolveFlurryWeaponStats still
+  // keeps attacks[0] for any bonus_attacks row that authors no attackType.
+  it('non-unarmed_strike rows (no attackType) keep attacks[0] behavior byte-identical', async () => {
     const noType = { name: 'Some Flurry', automation: { type: 'bonus_attacks', attacks: 2 } };
     const result = await handle(noType, makeStaffFirstMonk(), campaignName, mapName);
     expect(result.payload.damageFormula).toBe('1d6+5');
-
-    const pd = { name: 'Patient Defense', automation: { type: 'bonus_attacks', attacks: 2, attackType: 'disengage_dodge' } };
-    const pdResult = await handle(pd, makeStaffFirstMonk(), campaignName, mapName);
-    expect(pdResult.payload.damageFormula).toBe('1d6+5');
   });
 
   it('ability_use ledger reports rolled totals honestly when applied death-clamps to 0', async () => {

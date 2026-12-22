@@ -7,7 +7,11 @@ export async function triggerImprisonment(spell, metaCtx, playerStats, campaignN
     if (!IMPRISONMENT_SPELL_NAMES.has(spellName)) return null;
 
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 9;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[imprisonmentService] triggerImprisonment: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for imprisonment');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: spell.name,

@@ -2,12 +2,14 @@
 // Lane split for createConcentrationHandlers.js (this file is the CANONICAL base lane):
 //  - THIS lane — handleRollConcentrationSave ONLY: no-op early returns, exact success/
 //    failure persist-popup-log bytes, static concentration_breaker disadvantage incl.
-//    resolveSaveMode breaker-over-advantage precedence, and the #969/6.2 advantage
+//    resolveSaveMode breaker-over-advantage precedence, the #969/6.2 advantage
 //    census as it.each rows: the unconditional concentration_saving_throws face
 //    THREADS to the dice (advantage:true on the roll), the 2014
 //    concentration_spell_damage token is NOT collected (the GM tracker is
 //    trigger-agnostic — stop-collecting per the ruling), and non-advantage effects
-//    are ignored. te-driven disadvantage is NOT here.
+//    are ignored, PLUS the #1066 te-based Holy Aura ward source (ledger #17
+//    family extension — the census's te class, same ward the player/NPC lanes
+//    collect). te-driven disadvantage is NOT here.
 //  - createConcentrationHandlers-2.test.jsx — handleBreakConcentration payloads/counts + SP-114.
 //  - createConcentrationHandlers.te-disadvantage.test.jsx — MA-0038 concentration_disadvantage
 //    te face (addEntry attribution + `|| !!te` breaker); pinned OFF here via mocks so the
@@ -23,6 +25,7 @@ import {
 } from '../../services/combat/concentration/concentrationService.js';
 import { logConcentrationSave } from '../../services/encounters/combatLoggingService.js';
 import { addEntry } from '../../services/ui/logService.js';
+import { getActiveTargetEffect } from '../../services/combat/conditions/targetEffectDefinitions.js';
 
 vi.mock('../../services/ui/storage.js', () => ({
     default: {
@@ -71,6 +74,11 @@ describe('createConcentrationHandlers — handleRollConcentrationSave', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        // #1066: the ward-source census pins below set per-test te implementations;
+        // re-pin the registry reader to null each test so no implementation leaks
+        // across tests (clearAllMocks clears calls, not implementations).
+        getActiveTargetEffect.mockReset();
+        getActiveTargetEffect.mockReturnValue(null);
         // Fresh fixtures per test (#771) — tests mutate these in place.
         combatSummary = {
             round: 1,
@@ -287,6 +295,66 @@ describe('createConcentrationHandlers — handleRollConcentrationSave', () => {
                 campaignName: 'test-campaign', creatureName: 'Alice', roll: 15, bonus: 2,
                 bonusDetail: undefined, spellName: 'Fireball', dc: 13, success: true, mode,
             });
+        });
+    });
+
+    // #1066 (ledger #17 family extension, owner ruling 2026-12-21 BOOK: the ward
+    // protects EVERY warded creature): the census ALSO collects the TE-BASED
+    // Holy Aura ward source — the IDENTICAL te class #1030 added to the NPC
+    // damage leg (applyDamage.js collectConcentrationAdvantageSources). The
+    // reader is getActiveTargetEffect (target+effect match — the same match the
+    // player-lane getHolyAuraSaveAdvantage performs); unlike the saveModifiers
+    // faces this one is LIVE for non-player holders today (applyHolyAura
+    // registers holy_aura for EVERY chosen target).
+    describe('te-based ward source census (#1066, ledger #17 family extension)', () => {
+        it("Holy-Aura-warded roller with NO saveModifiers: the ward's advantage threads to the dice (te-based source, mode advantage, no extra log row)", async () => {
+            giveAliceConcentration();
+            // THE ruling face: a warded creature typically carries no saveModifiers
+            // rows — the te check must run WITHOUT them (the #17 early-return fix).
+            characters[0].saveModifiers = undefined;
+            getActiveTargetEffect.mockImplementation((_campaign, name, key) =>
+                (name === 'Alice' && key === 'holy_aura') ? { target: 'Alice', effect: 'holy_aura', source: 'Cleric' } : null);
+
+            await createHandlers().handleRollConcentrationSave('Alice');
+
+            expect(getActiveTargetEffect).toHaveBeenCalledWith('test-campaign', 'Alice', 'holy_aura');
+            expect(rollConcentrationSave).toHaveBeenCalledTimes(1);
+            expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: false, advantage: true }));
+            expect(logConcentrationSave).toHaveBeenCalledTimes(1);
+            expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'advantage' }));
+            // Log honesty: the census stamps NO second row (the applyHolyAura
+            // producer owns its own attribution line elsewhere).
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        it('holy_aura te on ANOTHER creature: the reader target match holds — no advantage', async () => {
+            giveAliceConcentration();
+            getActiveTargetEffect.mockImplementation((_campaign, name, key) =>
+                (name === 'Goblin' && key === 'holy_aura') ? { target: 'Goblin', effect: 'holy_aura', source: 'Cleric' } : null);
+
+            await createHandlers().handleRollConcentrationSave('Alice');
+
+            expect(rollConcentrationSave).toHaveBeenCalledTimes(1);
+            expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: false, advantage: false }));
+            expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'normal' }));
+        });
+
+        it("ward advantage + static breaker: the effective disadvantage CANCELS the ward source (#834 precedence) — mode disadvantage", async () => {
+            giveAliceConcentration();
+            getRuntimeValue.mockImplementation((_scope, key) =>
+                key === 'lastAttack' ? { attackerName: 'Goblin' } : null);
+            characters[1].saveModifiers = [
+                { condition: 'concentration_breaker', effect: 'disadvantage', source: 'Goblin' },
+            ];
+            getActiveTargetEffect.mockImplementation((_campaign, name, key) =>
+                (name === 'Alice' && key === 'holy_aura') ? { target: 'Alice', effect: 'holy_aura', source: 'Cleric' } : null);
+
+            await createHandlers().handleRollConcentrationSave('Alice');
+
+            // Disadvantage wins: the dice carry disadvantage ONLY — the ward's
+            // advantage stays false, the same precedence the saveModifiers faces hold.
+            expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: true, advantage: false }));
+            expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'disadvantage' }));
         });
     });
 });

@@ -5,7 +5,11 @@ export async function triggerFleshToStone(spell, metaCtx, playerStats, campaignN
     if (!isFleshToStone) return null;
 
     const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 6;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[fleshToStoneService] triggerFleshToStone: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for flesh to stone');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const action = {
         name: 'Flesh to Stone',

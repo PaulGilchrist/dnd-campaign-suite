@@ -86,7 +86,11 @@ export async function triggerCharmMonster(spell, metaCtx, playerStats, campaignN
     if ((spell.name || '').toLowerCase() !== 'charm monster') return null;
 
     const spellSaveDc = resolveCharmMonsterSaveDc(metaCtx, playerStats);
-    const slotLevel = metaCtx?.slotLevel || spell.level || 4;
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[charmMonsterService] triggerCharmMonster: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for charm monster');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
 
     const targetNames = metaCtx?.charmMonsterTargets;
     if (Array.isArray(targetNames) && targetNames.length > 0) {

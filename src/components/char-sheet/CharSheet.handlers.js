@@ -311,15 +311,33 @@ function resolveBardicInspirationUses(biUsesRaw, playerStats) {
 export async function handleBardicInspirationOffense(playerStats, campaignName, characters, dieValue, dieSize) {
     if (!playerStats) return;
     const playerName = playerStats.name;
+    const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
+    const la = lastAttack;
+    const targetName = la?.targetName;
+    const damageType = la?.damageType;
+    // No-fallback law (charter Class A — fixpass#1055, the #1052 follow-on #3
+    // sibling face): the `la?.damageType || 'Bludgeoning'` fabrication is
+    // DELETED. The BI die is applied as damage THROUGH the resistance engine
+    // (applyDamageToTarget below) — a fabricated type re-profiles every
+    // resistance/immunity outcome and stamps a false type into the damage
+    // breakdown. The lastAttack writers treat a missing damage type as an
+    // honest null (check records carry none; attackPostProcessing
+    // LAST_ATTACK_CONTEXT_DEFAULTS and the handleNpcSaveDamage/handleAutoMiss
+    // writers stamp `damageType || null`) — when a target IS armed but the
+    // record carries no type, the lane cannot honor its contract ("add the
+    // number rolled to the attack's damage"): validate-first LOUD refusal,
+    // ZERO writes (the uses decrement below never runs, the grant stays armed,
+    // no damage, no combatSummary persist — a corrupt record is not a spent
+    // die).
+    if (targetName && !damageType) {
+        console.error('[CharSheet.handlers] Refusing Combat Inspiration - Offense — lastAttack carries no damageType (a fabricated damage type is forbidden; the BI die would re-profile resistance on applied damage):', la);
+        return;
+    }
     const biUsesNum = resolveBardicInspirationUses(getRuntimeValue(playerName, 'bardicInspirationUses', campaignName), playerStats);
     if (biUsesNum > 0) {
         await setRuntimeValue(playerName, 'bardicInspirationUses', biUsesNum - 1, campaignName);
     }
     const cs = await loadCombatSummary(campaignName);
-    const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
-    const la = lastAttack;
-    const targetName = la?.targetName;
-    const damageType = la?.damageType || 'Bludgeoning';
     const damageTypes = Array.isArray(damageType) ? damageType : [damageType];
     if (targetName) {
         // fixpass#630 (census :1163): ASYNC engine (applyDamage.js:1286) — un-awaited,

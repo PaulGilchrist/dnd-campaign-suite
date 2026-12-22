@@ -54,11 +54,17 @@ export async function triggerCrownOfMadness(spell, metaCtx, playerStats, campaig
     const cs = await getCombatContext(campaignName);
     const targetInCombat = cs?.creatures?.some(c => c.name === targetName && c.name !== playerStats.name) ?? false;
 
+    if (metaCtx?.slotLevel == null && spell.level == null) {
+        console.error('[crownOfMadnessService] triggerCrownOfMadness: slot level is missing (metaCtx.slotLevel and spell.level)');
+        throw new Error('slot level is required for crown of madness');
+    }
+    const slotLevel = metaCtx?.slotLevel || spell.level;
+
     const action = {
         name: 'Crown of Madness',
         automation: { type: 'crown_of_madness', saveDc: resolveCrownSaveDc(metaCtx, playerStats), targetName, advantage: targetInCombat },
         spell,
-        spellSlotLevel: metaCtx?.slotLevel || spell.level || 2,
+        spellSlotLevel: slotLevel,
     };
 
     try {

@@ -46,8 +46,20 @@ function resolveSpiritualWeaponSlotLevel(spell, slotLevel) {
     return slotLevel || spell.level || 2;
 }
 
+// Ledger #7 (SESSION 34, Shape A): the force's damage formula is the CALLER's
+// resolved byte (noSavePath finalFormula — the '+ MOD' token folded at the
+// roll/bake lane). The retired `formula || '1d8 + 3'` default FABRICATED a
+// caster-modifier addend no disk row authors (the 2024 row's own '+ 3' was the
+// live fabricated addend this dispatch deletes) — no-fallback law (B5-13 /
+// charter Class A): a missing/empty formula is a corrupt face → LOUD console.error
+// + honest null (the buff lands with NO damage formula, never a fabricated one;
+// the A12 missing-duration honest-absence twin in this file).
 function resolveSpiritualWeaponDamageFormula(formula) {
-    return formula || '1d8 + 3';
+    if (!formula) {
+        console.error(`[spiritualWeaponService] activateSpiritualWeaponForce received no damage formula — the force carries NO damage formula (no fabricated '1d8 + 3' fallback; the caller must pass the resolved formula).`);
+        return null;
+    }
+    return formula;
 }
 
 // No-fallback law (B5-13, charter Class A): never fabricate a duration. The
@@ -177,9 +189,18 @@ export async function activateSpiritualWeaponForce(spell, playerStats, campaignN
 }
 
 export function buildSpiritualWeaponForceAttack(playerStats, force) {
+    // Ledger #7 (SESSION 34): the retired `force.damageFormula || '1d8 + 3'`
+    // default fabricated the same caster-modifier addend no disk row authors —
+    // no-fallback law (B5-13 / charter Class A): a force with no damage formula
+    // is a corrupt face → LOUD console.error + honest null (the caller refuses
+    // the repeat attack; never a fabricated attack).
+    if (!force.damageFormula) {
+        console.error(`[spiritualWeaponService] buildSpiritualWeaponForceAttack: the force carries no damageFormula — refusing to fabricate an attack (no '1d8 + 3' fallback; investigate the force record).`);
+        return null;
+    }
+    const damageFormula = force.damageFormula;
     const spellAttackMod = playerStats.spellAbilities?.toHit || 0;
     const wisMod = playerStats.spellAbilities?.modifier || 0;
-    const damageFormula = force.damageFormula || '1d8 + 3';
     return {
         name: `${FORCE_BUFF_NAME}: Move & Attack`,
         attackType: 'spell',
@@ -251,6 +272,15 @@ export async function resolveSpiritualWeaponMoveAndAttack(playerStats, campaignN
         return refusal(casterName, campaignName, `${targetName} is not within ${force.attackRangeFt || ATTACK_RANGE_FT} feet of the Spiritual Weapon force.`);
     }
 
+    // Ledger #7 (SESSION 34): build the attack descriptor BEFORE the move latch —
+    // a force with no damage formula (corrupt record) refuses cleanly here,
+    // never latching a phantom move or logging an attack it cannot make
+    // (buildSpiritualWeaponForceAttack refuses loudly; no '1d8 + 3' fabrication).
+    const attack = buildSpiritualWeaponForceAttack(playerStats, force);
+    if (!attack) {
+        return refusal(casterName, campaignName, `${casterName}'s Spiritual Weapon force carries no damage formula — the repeat attack is refused (investigate the force record).`);
+    }
+
     // Move up to 20 ft — pool-only model (no grid token consumer, psychic
     // teleportation precedent), logged as the force's movement. Latches the
     // CLONE only (#1420) — the store ref is never touched; persistence goes
@@ -269,7 +299,7 @@ export async function resolveSpiritualWeaponMoveAndAttack(playerStats, campaignN
         timestamp: Date.now(),
     }).catch((e) => { console.error('[spiritualWeaponService:move-log-error]', e); });
 
-    return { attack: buildSpiritualWeaponForceAttack(playerStats, force), targetName };
+    return { attack, targetName };
 }
 
 async function refusal(casterName, campaignName, message) {

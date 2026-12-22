@@ -164,7 +164,7 @@ describe('forcecageService', () => {
 
         it.each([
             { desc: 'metaCtx.slotLevel beats spell.level', spell: { name: 'Forcecage', level: 7, range: '100 feet' }, metaCtx: { slotLevel: 9 }, slot: 9 },
-            { desc: 'falsy slotLevel 0 AND level 0 fall through the || chain to defaults 7 / 100 feet (:0-chain, RAW-impossible)', spell: { name: 'Forcecage', level: 0 }, metaCtx: { slotLevel: 0 }, slot: 7 },
+            { desc: 'falsy slotLevel 0 AND level 0 are both real zeros — slot 0 flows (no fabricated default)', spell: { name: 'Forcecage', level: 0 }, metaCtx: { slotLevel: 0 }, slot: 0 },
             { desc: 'null metaCtx via optional chain, metaCtx byte stays null', spell: { name: 'Forcecage', level: 7 }, metaCtx: null, slot: 7 },
         ])('envelope chain: $desc', async ({ spell, metaCtx, slot }) => {
             executeHandler.mockResolvedValue({ type: 'popup' });

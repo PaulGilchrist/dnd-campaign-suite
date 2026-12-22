@@ -100,7 +100,6 @@ describe('triggerBlessSpell — gate + envelope forwarder', () => {
     it.each([
         ['metaCtx.slotLevel outranks spell.level (paid-slot upcast)', { slotLevel: 4 }, { ...DISK_BLESS, level: 2 }, 4],
         ['spell.level used when metaCtx.slotLevel absent', {}, { ...DISK_BLESS, level: 2 }, 2],
-        ['defaults to 1 when neither carries a level', {}, { name: 'Bless' }, 1],
     ])('slotLevel precedence: %s', async (_label, metaCtx, spell, expected) => {
         executeHandler.mockResolvedValue(null);
 
@@ -114,13 +113,23 @@ describe('triggerBlessSpell — gate + envelope forwarder', () => {
         expect(action.automation).not.toHaveProperty('saveDc');
     });
 
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
+    // (the retired `|| 1` tail fabricated a slot level for a level-less row).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await expect(triggerBlessSpell({ name: 'Bless' }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME))
+            .rejects.toThrow('slot level is required for bless');
+        expect(consoleSpy).toHaveBeenCalledWith('[blessService] triggerBlessSpell: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
+    });
+
     it('uses spell.range and automation.maxTargets, defaulting to disk values 30 feet / 3', async () => {
         executeHandler.mockResolvedValue(null);
 
         await triggerBlessSpell({ ...DISK_BLESS, range: '60 feet', automation: { maxTargets: 6 } }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
         expect(executeHandler.mock.calls[0][0].automation).toEqual({ type: 'bless', range: '60 feet', maxTargets: 6 });
 
-        await triggerBlessSpell({ name: 'Bless' }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
+        await triggerBlessSpell({ name: 'Bless', level: 1 }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
         expect(executeHandler.mock.calls[1][0].automation).toEqual({ type: 'bless', range: '30 feet', maxTargets: 3 });
     });
 
@@ -165,7 +174,7 @@ describe('applyBlessEffect — apply-side targetEffects writer', () => {
 
     it.each([
         ['disk level', { ...DISK_BLESS }, DISK_BLESS.level],
-        ['level-less spell defaults to slot 1', { name: 'Bless' }, 1],
+        ['explicit level on a hand-built row (paid-slot wrapper shape — #1067: the level-less row now refuses instead of defaulting)', { name: 'Bless', level: 2 }, 2],
     ])('one full-set write (skipSync pos 5): %s — exact bless row and popup envelope', async (_label, spell, expectedSlot) => {
         getRuntimeValue.mockReturnValue([]);
 
@@ -223,7 +232,8 @@ describe('applyBlessEffect — apply-side targetEffects writer', () => {
 
     it.each([
         ['explicit casting_time passthrough', { ...DISK_BLESS, casting_time: 'Bonus Action', level: 2 }, 'Bonus Action', 2],
-        ['5e disk defaults', { name: 'Bless' }, '1 action', 1],
+        ['5e disk row (level + casting_time from disk)', { ...DISK_BLESS }, '1 action', 1],
+        ['casting_time fallback on a hand-built level-1 row (the level-less row now refuses — #1067)', { name: 'Bless', level: 1 }, '1 action', 1],
     ])('logs the cast entry then the summary entry, both exact: %s', async (_label, spell, expectedCastingTime, expectedLevel) => {
         getRuntimeValue.mockReturnValue([]);
         const targets = ['Goblin', 'Orc'];
@@ -275,6 +285,21 @@ describe('applyBlessEffect — apply-side targetEffects writer', () => {
             { target: 'Goblin', effect: BLESS_TE, source: 'Cleric', slotLevel: DISK_BLESS.level, duration: 'concentration' },
             { target: 'Orc', effect: BLESS_TE, source: 'Cleric', slotLevel: DISK_BLESS.level, duration: 'concentration' },
         ]);
+    });
+
+    // Class A B5-13 bare slot guard (#1067): spell.level nullish -> LOUD refusal,
+    // zero reads/writes/logs (the retired `|| 1` tail fabricated slotLevel 1 for a
+    // level-less row and stamped it into the te write + cast logs). `== null` so a
+    // legal level 0 would flow through — never swallowed into a fabrication.
+    it('throws (and logs exact prefix) when spell level is missing — zero side effects', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await expect(applyBlessEffect({ name: 'Bless' }, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']))
+            .rejects.toThrow('spell level is required for bless');
+        expect(consoleSpy).toHaveBeenCalledWith('[blessService] applyBlessEffect: spell level is missing');
+        expect(getRuntimeValue).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        consoleSpy.mockRestore();
     });
 
     it('swallows log rejections: cast still writes state, returns popup, and both catches console.error', async () => {

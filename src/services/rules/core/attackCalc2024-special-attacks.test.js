@@ -211,24 +211,114 @@ describe('attackCalc2024 - Swift Quiver finder match-set (fix#340)', () => {
     }
   });
 
-  // Out-of-scope weapons: findSwiftQuiverBow must MISS them, so the SQ rows
-  // carry the resolver's fallback bytes (1d8 / '80'), never the weapon's own
-  // disk dice. Blowgun/Sling exercise the name-list exclusion (they ARE
-  // Ranged+Ammunition); Dart exercises the Ammunition-property exclusion.
-  // (Rows appearing at all while concentrating with no eligible bow is the
-  // pre-existing bow-missing fallback — not this lane's scope.)
-  it.each(['Blowgun', 'Sling', 'Dart'])('%s is OUTSIDE the arrows/bolts scope — finder misses it, SQ rows stay on fallback bytes', (name) => {
+  // Out-of-scope weapons: findSwiftQuiverBow must MISS them, and the honest
+  // refusal is ZERO Swift Quiver rows — RAW (2024/spells.json 'Swift Quiver'):
+  // "two attacks with a weapon that fires Arrows or Bolts"; no such weapon
+  // equipped, no attacks. Blowgun/Sling exercise the name-list exclusion (they
+  // ARE Ranged+Ammunition); Dart exercises the Ammunition-property exclusion.
+  // No-fallback law (charter Class A — fixpass#1052): this test PREVIOUSLY
+  // pinned the bow-missing fabrication (2 rows on the resolver's 1d8/'80'
+  // fallback bytes — its own comment called it "the pre-existing bow-missing
+  // fallback") — flipped to the refusal behavior (strongest form): the
+  // character's OWN Action row survives, ZERO fabricated SQ rows, and the
+  // finder-miss leg stays QUIET (a legitimate state, not a data defect —
+  // contrast the corrupt-row pin below, which is loud).
+  it.each(['Blowgun', 'Sling', 'Dart'])('%s is OUTSIDE the arrows/bolts scope — finder misses it, ZERO Swift Quiver rows fabricated (Class A #1052)', (name) => {
     vi.mocked(getCombatSummary).mockReturnValue(concentrateOn('Swift Quiver'));
     const diskRow = diskWeapon(name);
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    const result = getAttacks([diskRow], [], sqChar(name));
+    try {
+      const result = getAttacks([diskRow], [], sqChar(name));
 
-    const sq = result.filter(a => a.isSwiftQuiver);
-    expect(sq).toHaveLength(2);
-    for (const row of sq) {
-      expect(row.damage).toBe('1d8+3');
-      expect(row.range).toBe('80');
-      expect(row.damage).not.toBe(`${diskRow.damage.damage_dice}+3`);
+      const sq = result.filter(a => a.isSwiftQuiver);
+      expect(sq).toHaveLength(0);
+      // The character's OWN Action row for the weapon survives untouched.
+      expect(result).toHaveLength(1);
+      expect(result[0].name).toBe(name);
+      expect(result[0].type).toBe('Action');
+      // Honest absence — quiet: a finder miss is NOT a data defect.
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  // No-fallback law (charter Class A — fixpass#1052): the corrupt-row leg of
+  // the retired `|| 'Piercing'` face — a bow the finder MATCHES but whose disk
+  // row carries no damage_type refuses loudly with ZERO fabricated SQ rows.
+  // The disk census (all five bows declare 'Piercing') makes this reachable
+  // only via a corrupt character file — the guard is the family law, not a
+  // reachability bet (#950 idiom).
+  it('a matched bow row with no damage_type refuses loudly — zero Swift Quiver rows, never fabricated Piercing (Class A #1052)', () => {
+    vi.mocked(getCombatSummary).mockReturnValue(concentrateOn('Swift Quiver'));
+    // A finder-eligible bow (name + weapon_range + Ammunition) with the
+    // damage_type face stripped — the corrupt shape the old face laundered
+    // into 'Piercing'.
+    const corruptBow = { ...LONGBOW, damage: { damage_dice: '1d8' } };
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const result = getAttacks([corruptBow], [], sqChar('Longbow'));
+
+      expect(result.filter(a => a.isSwiftQuiver)).toHaveLength(0);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no damage_type (a fabricated damage type is forbidden):',
+        corruptBow,
+      );
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  // No-fallback law (charter Class A — fixpass#1055, the #1052 follow-on #2
+  // sibling face): a bow the finder MATCHES whose row carries damage_type but
+  // NO damage_dice refuses loudly with ZERO fabricated SQ rows — the retired
+  // `|| '1d8'` tail. Reachable only via PARTIAL corruption (the bow-missing
+  // path refuses first, and the disk census has all five bows declaring
+  // damage_dice) — the guard is the family law, not a reachability bet
+  // (#950 idiom, #1052 damage_type twin).
+  it('a matched bow row with no damage_dice refuses loudly — zero Swift Quiver rows, never fabricated 1d8 (Class A #1055)', () => {
+    vi.mocked(getCombatSummary).mockReturnValue(concentrateOn('Swift Quiver'));
+    // damage_type declared, dice missing — the corrupt shape the old
+    // `|| '1d8'` tail laundered into a rolled 1d8 chip.
+    const corruptBow = { ...LONGBOW, damage: { damage_type: 'Piercing' } };
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const result = getAttacks([corruptBow], [], sqChar('Longbow'));
+
+      expect(result.filter(a => a.isSwiftQuiver)).toHaveLength(0);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no damage_dice (a fabricated damage die is forbidden):',
+        corruptBow,
+      );
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  // Class A #1055 sibling face: the retired `|| '80_ft'` tail. The range face
+  // stripped to an EMPTY object (not undefined — the weapon's own Action row
+  // builder derefs `weapon.range.normal` bare at attackCalc.js:143, so the
+  // fixture must stay non-throwing there; the SQ guard is the pinned face).
+  it('a matched bow row with no usable range refuses loudly — zero Swift Quiver rows, never fabricated 80_ft (Class A #1055)', () => {
+    vi.mocked(getCombatSummary).mockReturnValue(concentrateOn('Swift Quiver'));
+    // Dice + type declared, range face empty — the corrupt shape the old
+    // `|| '80_ft'` tail laundered into an '80 ft' row range.
+    const corruptBow = { ...LONGBOW, range: {} };
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const result = getAttacks([corruptBow], [], sqChar('Longbow'));
+
+      expect(result.filter(a => a.isSwiftQuiver)).toHaveLength(0);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no usable range (a fabricated range is forbidden):',
+        corruptBow,
+      );
+    } finally {
+      consoleErrorSpy.mockRestore();
     }
   });
 });

@@ -184,6 +184,35 @@ function resolveBardicInspirationDie(levelEntry) {
     return null
 }
 
+// No-fallback law (B5-13 / charter Class A — fixpass#1044, Class C family
+// extension of #1042's arcaneVigorHandler ability face): the
+// `|| 'intelligence'` token default formerly in buildDiceTokenValues is
+// DELETED. It fabricated an INT ability for ANY player whose stored
+// spellcasting_ability face was missing/corrupt — and this token's only disk
+// authors are Heroism's tempHpExpression rows (public/data/spells.json +
+// 2024/spells.json — classes Bard/Paladin, BOTH Charisma): a CHA caster would
+// have silently folded an INT modifier into the roll. SAME policy as
+// resolveMartialArtsDie/resolveBardicInspirationDie above (the eager-builder
+// split): an ABSENT face (undefined — a non-caster's container never carries
+// the key, and this builder runs for every character's every resolution, so a
+// log here would fire for every non-caster) returns null SILENTLY; an
+// AUTHORED-but-corrupt face (key present, non-string/empty — JSON cannot
+// express undefined, so a present null IS corrupt) is refused LOUDLY here —
+// the ONE site that can see the raw value. buildDiceTokenPairs then emits NO
+// pair for a null modifier (the psionic/martialArts/bardic idiom): the token
+// survives verbatim and the consumer's loud refusal fires
+// (evaluateAutoExpression warn / resolveNumericExpression console.error +
+// null). Never a fabricated value.
+function resolveSpellcastingAbilityMod(ps) {
+    const ability = ps.spellAbilities?.spellcasting_ability
+    if (ability === undefined) return null
+    if (typeof ability !== 'string' || ability.trim() === '') {
+        console.error('[automationExpressions] Refusing — spellAbilities.spellcasting_ability is missing or corrupt (a fabricated default ability is forbidden — the token\'s authors are CHA casters, e.g. Heroism\'s Bard/Paladin):', ps.name, ps.spellAbilities)
+        return null
+    }
+    return getAbilityModifier(ps.abilities || [], ability)
+}
+
 function pickClassLevelEntry(classLevels, playerStats) {
     return classLevels[(playerStats.level || 1) - 1] || {}
 }
@@ -216,12 +245,16 @@ function buildDiceTokenValues(playerStats, slotLevel, extraTokens) {
     const classLevels = ps.class?.class_levels || []
     const levelEntry = pickClassLevelEntry(classLevels, ps)
     const currentEntry = classLevels.find(cl => cl.level === ps.level) || {}
-    const spellcastingAbility = ps.spellAbilities?.spellcasting_ability || 'intelligence'
     return {
         prof: ps.proficiency || 0,
         level: ps.level || 1,
         slotLevel: slotLevel || 1,
-        spellcastingMod: getAbilityModifier(ps.abilities || [], spellcastingAbility),
+        // No-fallback law (charter Class A — fixpass#1044): the
+        // `|| 'intelligence'` default is DELETED — see
+        // resolveSpellcastingAbilityMod (null → NO pair → the token survives
+        // verbatim for the consumer's loud refusal; never a fabricated
+        // ability/modifier).
+        spellcastingMod: resolveSpellcastingAbilityMod(ps),
         ...buildClassFeatureDiceTokens(playerStats, levelEntry, currentEntry),
         ...buildAbilityModifierTokens(ps.abilities || []),
         // Caller-supplied token values (e.g. the target-derived healerKit
@@ -313,7 +346,13 @@ function buildDiceTokenPairs(v) {
         // a non-finite one) → no pair → the token survives verbatim and the
         // caller's loud refusal fires; never a fabricated value.
         ...(Number.isFinite(v.spellLevel) ? [[/spell_level/g, v.spellLevel]] : []),
-        [/spellcasting_ability_modifier/g, v.spellcastingMod],
+        // No-fallback law (B5-13 family, charter Class A — fixpass#1044): a
+        // REFUSED (null) spellcasting modifier emits NO pair — the token
+        // survives verbatim and the consumer's loud refusal fires
+        // (psionic/martialArts/bardic idiom); never a fabricated value (the old
+        // `|| 'intelligence'` folded an INT modifier for a CHA caster whose
+        // stored face was missing/corrupt — resolveSpellcastingAbilityMod).
+        ...(Number.isFinite(v.spellcastingMod) ? [[/spellcasting_ability_modifier/g, v.spellcastingMod]] : []),
         [/\blevel\b/gi, v.level],
         [/STR modifier/gi, v.strength],
         [/DEX modifier/gi, v.dexterity],

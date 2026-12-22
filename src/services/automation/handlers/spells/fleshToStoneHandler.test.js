@@ -63,12 +63,16 @@ const campaignName = 'test-campaign';
 const casterName = 'TestCaster';
 const targetName = 'Goblin';
 
-function makePlayerStats() {
+function makePlayerStats(rules) {
   return {
     name: casterName,
     level: 10,
     proficiency: 4,
     abilities: [{ name: 'Charisma', bonus: 3 }],
+    // #34(iii) success-path book-verify (#1046): the edition face is driven by
+    // the caster's rules field (is2024, explicit-wins defaults '5e') — 2024 →
+    // Speed 0 anchor on success, 5e (default/absent) → unaffected.
+    ...(rules ? { rules } : {}),
   };
 }
 
@@ -165,13 +169,13 @@ describe('fleshToStoneHandler.handle', () => {
     expect(createSaveListener).not.toHaveBeenCalled();
   });
 
-  it('construct auto-succeeds: class-5 Speed 0 anchor, logs, and no save lane', async () => {
+  it('2024 construct auto-succeeds: class-5 Speed 0 anchor, logs, and no save lane', async () => {
     setupCast({
       combatContext: constructCombat,
       target: { name: targetName, type: 'npc', monsterType: 'construct' },
     });
 
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats('2024'), campaignName, null);
 
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('Construct');
@@ -192,6 +196,34 @@ describe('fleshToStoneHandler.handle', () => {
       rounds: undefined,
       expireOnCreatureName: casterName,
     });
+    expect(createSaveListener).not.toHaveBeenCalled();
+    expect(sendFleshToStonePrompt).not.toHaveBeenCalled();
+  });
+
+  it('5e construct: NO effect — no Speed 0 anchor, no save lane, no clock (#34(iii) book-verify)', async () => {
+    // SRD 5.1: the save (and the spell's effect) applies only "if the target's
+    // body is made of flesh" — a Construct is not, and the 5e success face is
+    // "the creature isn't affected" (no Speed 0). The 2024 construct clause
+    // ("Constructs automatically succeed on the save") does NOT exist in 5e.
+    setupCast({
+      combatContext: constructCombat,
+      target: { name: targetName, type: 'npc', monsterType: 'construct' },
+    });
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toContain('Construct');
+    expect(result.payload.description).toContain('no effect');
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'ability_use',
+      characterName: casterName,
+      abilityName: 'Flesh to Stone',
+      description: expect.stringContaining('no effect'),
+    }));
+    // No Speed 0 anchor, no condition write, no clock, no save lane.
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addExpiration).not.toHaveBeenCalled();
     expect(createSaveListener).not.toHaveBeenCalled();
     expect(sendFleshToStonePrompt).not.toHaveBeenCalled();
   });
@@ -309,13 +341,13 @@ describe('fleshToStoneHandler.handle', () => {
     ]);
   });
 
-  it('successful save: Speed 0 anchor (deduplicated), success logs, no recurring-save lane', async () => {
+  it('2024 successful save: Speed 0 anchor (deduplicated), success logs, no recurring-save lane', async () => {
     setupCast({
       saveResult: { success: true },
       conditions: ['stunned', 'speed_zero'],
     });
 
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats('2024'), campaignName, null);
 
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('succeeded on CON save');
@@ -353,6 +385,45 @@ describe('fleshToStoneHandler.handle', () => {
       reason: 'Flesh to Stone (successful save)',
     }));
     // The spell ends on a successful save — no recurring prompt.
+    expect(sendFleshToStonePrompt).not.toHaveBeenCalled();
+  });
+
+  it('5e successful save: UNAFFECTED — success ledger + save_result only, no Speed 0 anchor, no clock (#34(iii) book-verify)', async () => {
+    // SRD 5.1: "On a successful save, the creature isn't affected." The 2024
+    // Speed 0 success face does NOT exist in 5e — the save ledger + save_result
+    // row still record the success, but NO condition write / clock follows.
+    setupCast({
+      saveResult: { success: true },
+      conditions: ['stunned'],
+    });
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toContain('succeeded on CON save');
+    expect(result.payload.description).toContain('unaffected');
+
+    // Success ledger still recorded.
+    expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+      targetName,
+      saveResult: 'success',
+      roll: 0,
+      total: 0,
+      conditions: [],
+      appliedDamage: 0,
+    });
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'save_result',
+      characterName: casterName,
+      targetName,
+      saveDc: 15,
+      saveType: 'CON',
+      success: true,
+      description: expect.stringContaining('unaffected'),
+    }));
+    // NO Speed 0 anchor, no condition write, no clock, no recurring prompt.
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addExpiration).not.toHaveBeenCalled();
     expect(sendFleshToStonePrompt).not.toHaveBeenCalled();
   });
 

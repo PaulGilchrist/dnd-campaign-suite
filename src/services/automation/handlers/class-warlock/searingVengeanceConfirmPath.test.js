@@ -58,6 +58,20 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
   addExpiration: vi.fn(async () => {}),
 }));
 
+// Ruling #34(i) (owner DECIDED, SESSION 34 wave 2 — ledger #34(i) deferred lane) —
+// the 2024 GENERAL condition-immunity oracle (isConditionImmune2024) mocked
+// wholesale: this lane owns the handler's CONSULTATION of the immunity gate on the
+// NO-SAVE face (the condition is applied on damage — the #1037 SAVE-lane
+// auto-success shape does not fit), not the oracle's faces (charmImmunity.test.js
+// owns those). importActual-spread keeps every other export real (the #990 /
+// DURABLE-INFRA discipline); the false default keeps every pre-existing pin
+// byte-identical (those pins thread no roster, so the real oracle would also
+// resolve false — the mock makes the consultation explicit and deterministic).
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 import { confirmSearingVengeance } from './searingVengeanceHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
@@ -66,6 +80,7 @@ import * as applyDamage from '../../../rules/combat/applyDamage.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -103,13 +118,13 @@ function mockCombatCreatures(creatures) {
   damageUtils.getCombatContext.mockResolvedValue({ creatures });
 }
 
-function runConfirm({ automation = DEFAULT_AUTOMATION, playerStats = DEFAULT_PLAYER_STATS, payload = {} } = {}) {
+function runConfirm({ automation = DEFAULT_AUTOMATION, playerStats = DEFAULT_PLAYER_STATS, characters = [], payload = {} } = {}) {
   return confirmSearingVengeance({
     automation,
     playerStats,
     campaignName,
     mapName: null,
-    characters: [],
+    characters,
     payload: { ...DEFAULT_PAYLOAD, ...payload },
   });
 }
@@ -131,6 +146,10 @@ describe('confirmSearingVengeance - confirm path', () => {
     // re-install: the log-failure test's mockRejectedValue setImplementation
     // survives clearAllMocks — re-install keeps tests order-independent
     addEntry.mockResolvedValue(undefined);
+    // same prophylaxis for the immunity oracle: the gate tests below set
+    // mockResolvedValue(true)/mockImplementation, which survive clearAllMocks —
+    // re-install the false default so every pre-existing pin stays deterministic.
+    isConditionImmune2024.mockResolvedValue(false);
   });
 
   describe('early returns for invalid targets', () => {
@@ -264,6 +283,96 @@ describe('confirmSearingVengeance - confirm path', () => {
       }
       // the until_end_of_current_turn expiration is registered unconditionally
       expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // ── Condition-immunity gate (Ruling #34(i), owner DECIDED, SESSION 34 wave 2 —
+  // ledger #34(i) deferred lane) ───
+  // Searing Vengeance applies Blinded on DAMAGE with NO SAVE — the #1037 SAVE-lane
+  // auto-success face does not fit a no-save face. The adjudicated shape: at the
+  // condition-application seam, consult isConditionImmune2024 with the THREADED
+  // `characters` roster (the computedCharacters, NEVER the writer-less runtime
+  // 'characters' bucket — #1040's key finding); if the target is immune to Blinded,
+  // SKIP the condition application (zero condition writes, no expiration, no
+  // condition log row — and no save_result row either: there is no save). The
+  // damage still resolves — all-or-nothing per #34(iv) applies to the CONDITION,
+  // not the damage.
+  describe('condition-immunity gate (ledger #34(i) — no-save face)', () => {
+    it('skips every condition face for an immune target while the damage still resolves', async () => {
+      isConditionImmune2024.mockResolvedValue(true);
+      const roster = [{ name: 'Goblin', rules: '2024', immunities: ['blinded'] }];
+      const cs = { creatures: [GOBLIN] };
+      damageUtils.getCombatContext.mockResolvedValue(cs);
+
+      const result = await runConfirm({ characters: roster });
+
+      // the consultation rides the THREADED roster, keyed by target name
+      expect(isConditionImmune2024).toHaveBeenCalledTimes(1);
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, roster, 'blinded');
+      // the damage still resolves — full-args pin unchanged by the gate
+      expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
+        cs, 'Goblin', 10, ['Radiant'],
+        { campaignName, characters: roster, ignoreResistance: false, attackerName: 'TestWarlock' }
+      );
+      // ZERO condition faces: no activeConditions write, no expiration, no
+      // condition log row …
+      expect(goblinConditionWrites()).toHaveLength(0);
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      const loggedRows = addEntry.mock.calls.map(([, row]) => row);
+      expect(loggedRows.some(row => row.type === 'condition')).toBe(false);
+      // … and no save_result row either — there is no save to auto-succeed.
+      expect(loggedRows.some(row => row.type === 'save_result')).toBe(false);
+      // the damage faces still log (roll + hp_change)
+      expect(loggedRows.some(row => row.type === 'roll')).toBe(true);
+      expect(loggedRows.some(row => row.type === 'hp_change' && row.isHealing === false)).toBe(true);
+      // the reaction still resolves: the use is spent at confirm, the popup lands
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('TestWarlock', 'searingVengeanceUses', 0, campaignName);
+      expect(result.type).toBe('popup');
+    });
+
+    it('still applies Blinded in the strongest form to a non-immune target', async () => {
+      isConditionImmune2024.mockResolvedValue(false);
+      const roster = [{ name: 'Goblin' }];
+
+      await runConfirm({ characters: roster });
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, roster, 'blinded');
+      // the full condition face: write + until_end_of_current_turn expiration + log row
+      expect(goblinConditionWrites()).toEqual([
+        ['Goblin', 'activeConditions', ['blinded'], campaignName],
+      ]);
+      expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'condition',
+        characterName: 'Goblin',
+        condition: 'blinded',
+        source: 'Searing Vengeance',
+      }));
+    });
+
+    it('gates per target in a mixed burst: the immune target skips, the other is still Blinded', async () => {
+      // per-target independence inside the fan-out loop — only Goblin is immune
+      isConditionImmune2024.mockImplementation(async (csCreature) => csCreature.name === 'Goblin');
+      const orc = { name: 'Orc', type: 'npc', currentHp: 15, maxHp: 30 };
+      damageUtils.getCombatContext.mockResolvedValue({ creatures: [GOBLIN, orc] });
+
+      await runConfirm({ payload: { selectedTargets: ['Goblin', 'Orc'] } });
+
+      // one consultation per selected target, each against the threaded (empty-here) roster
+      expect(isConditionImmune2024).toHaveBeenCalledTimes(2);
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'blinded');
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Orc' }, [], 'blinded');
+      // damage still resolves for BOTH targets
+      expect(applyDamage.applyDamageToTarget).toHaveBeenCalledTimes(2);
+      // only Orc is Blinded: Goblin gets zero condition faces …
+      expect(goblinConditionWrites()).toHaveLength(0);
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Orc', 'activeConditions', ['blinded'], campaignName);
+      expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+      expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ targetName: 'Orc' }));
+      // … and only Orc's condition row lands
+      const conditionRows = addEntry.mock.calls.map(([, row]) => row).filter(row => row.type === 'condition');
+      expect(conditionRows).toHaveLength(1);
+      expect(conditionRows[0].characterName).toBe('Orc');
     });
   });
 

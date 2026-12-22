@@ -9,6 +9,10 @@
 // spend, still-miss, natural 1). Handler-lane gap (run2#1778): the SEPARATE auto-miss
 // handler handleAutoMiss.js#handlePotentCantripHalfDamage has no handler-level test —
 // its decision is pinned here only at this hook seam.
+// fixpass#1033 (ledger #8): the BOOK scope gate — processPotentCantrip requires
+// context.isCantrip (cantrips-only, BOTH editions; the cast lane stamps it via
+// noSavePath.js:69 / savePath.js:236). baseOpts carries the stamp (Fire Bolt IS a
+// cantrip) and the leveled-spell exclusion leg is pinned in the negative it.each.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', async (importOriginal) => {
@@ -189,6 +193,10 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
             saveDc: 13,
             saveType: 'DEX',
             playerStats: withPotent,
+            // fixpass#1033 (ledger #8): the cast lane stamps cantrips (noSavePath.js:69) —
+            // Fire Bolt IS a cantrip, so the fixture carries the stamp the BOOK scope gate
+            // (processPotentCantrip) requires.
+            isCantrip: true,
         };
         // Full-shape log row every positive arm produces through the lane
         // (fresh roll of '1d10' → 10 → half 5; stored total 10 → half 5).
@@ -230,6 +238,10 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
             ['there is no damage formula', true, 15, { ...baseOpts, autoDamageFormula: undefined }],
             ['the attack hits', true, 10, baseOpts],
             ['auto miss carries no saveDc', true, 15, { ...baseOpts, isAutoMiss: true, saveDc: undefined }],
+            // fixpass#1033 (ledger #8): the BOOK scope gate — a leveled spell (or any
+            // unstamped attack) takes no half; ac 25 forces the plain miss so this arm
+            // proves the isCantrip gate, not the hit gate.
+            ['the attack is a leveled spell (isCantrip false)', true, 25, { ...baseOpts, isCantrip: false }],
         ])('does not apply potent cantrip when %s', async (_label, hasPotent, ac, opts) => {
             hasPotentCantrip.mockReturnValue(hasPotent);
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac });
