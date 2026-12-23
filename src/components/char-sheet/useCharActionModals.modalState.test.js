@@ -19,7 +19,6 @@ vi.mock('./useAttackDamageResolution.js', () => ({
     proceedWithDamage: vi.fn(),
     handleAttackRiderManeuverUse: vi.fn(),
     handleAttackRiderManeuverSkip: vi.fn(),
-    handleAttackRiderOptionSelect: vi.fn(),
   })),
 }));
 

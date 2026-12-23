@@ -239,7 +239,7 @@ const GUARDED_KEYS = [
   'Sanctuary', 'SleetStorm', 'CureWounds', 'HoldMonster', 'HoldPerson',
   'Polymorph', 'AnimalFriendship', 'CharmPerson', 'CharmMonster', 'Banishment',
   'PrismaticSpray', 'Hex', 'Revivify', 'StinkingCloud', 'Confusion',
-  'HealingWord', 'Web',
+  'HealingWord', 'Web', 'Grease',
   // custom + area lanes (same confirm/skip/pending naming convention)
   'Barkskin', 'PassWithoutTrace', 'ProtectionFromPoison', 'StoneSkin', 'WardingBond',
   'Globe', 'Forcecage', 'AntimagicField',

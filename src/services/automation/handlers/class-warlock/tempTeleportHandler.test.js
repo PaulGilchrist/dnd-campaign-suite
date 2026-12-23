@@ -317,7 +317,9 @@ describe('tempTeleportHandler', () => {
         });
 
         it('grants the caster an exact next_attack_advantage te row on moonlight_step', async () => {
-            setupMoonlightStepMocks(0);
+            // S246: the main lane pays a use at confirm time — the fixture
+            // carries one (0 uses at confirm now refuses).
+            setupMoonlightStepMocks(3);
             await confirmTeleport(
                 makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
                 makePlayerStats(),
@@ -346,7 +348,7 @@ describe('tempTeleportHandler', () => {
                 duration: 'until_end_of_turn',
             };
             getRuntimeValue.mockImplementation((name, key) => {
-                if (key === 'moonlightStepUses') return 0;
+                if (key === 'moonlightStepUses') return 2; // S246: main lane pays a use at confirm (0 uses refuses)
                 if (key === 'targetEffects') return [bless, stale];
                 return null;
             });
@@ -406,7 +408,9 @@ describe('tempTeleportHandler', () => {
         });
 
         it('Lunar Form: Shared Moonlight grants the ally the advantage te and prose', async () => {
-            setupMoonlightStepMocks(0);
+            // S246: the main lane pays a use at confirm time — the fixture
+            // carries one (0 uses at confirm now refuses).
+            setupMoonlightStepMocks(3);
             const stats = makePlayerStats({
                 automation: { passives: [{ name: 'Lunar Form' }] },
             });
@@ -430,7 +434,9 @@ describe('tempTeleportHandler', () => {
         });
 
         it('Lunar Form with no resolved ally: no Shared Moonlight prose, only the self expiration', async () => {
-            setupMoonlightStepMocks(0);
+            // S246: the main lane pays a use at confirm time — the fixture
+            // carries one (0 uses at confirm now refuses).
+            setupMoonlightStepMocks(3);
             resolveTarget.mockResolvedValue({ target: null });
             const stats = makePlayerStats({
                 automation: { passives: [{ name: 'Lunar Form' }] },
@@ -446,11 +452,14 @@ describe('tempTeleportHandler', () => {
             expect(addExpiration).toHaveBeenCalledTimes(1); // caster self-row only
         });
 
+        // S246: the main lane PAYS at confirm time (the gate re-validates
+        // against the confirming state); the old '0 uses left → no write'
+        // case pinned the pre-ruling silent-skip free face — it is flipped
+        // to the strongest refusal falsifier in the S246 block below.
         it.each([
             ['3 uses left', 3, 2],
             ['uses never initialised (WIS-modifier max 3)', null, 2],
-            ['0 uses left', 0, null],
-        ])('moonlight_step decrements uses exactly once when %s', async (_label, uses, expected) => {
+        ])('moonlight_step pays uses exactly once when %s', async (_label, uses, expected) => {
             setupMoonlightStepMocks(uses);
             await confirmTeleport(
                 makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
@@ -459,12 +468,7 @@ describe('tempTeleportHandler', () => {
                 false
             );
 
-            const writes = writesFor('moonlightStepUses');
-            if (expected === null) {
-                expect(writes).toEqual([]);
-            } else {
-                expect(writes).toEqual([[PLAYER_NAME, 'moonlightStepUses', expected, CAMPAIGN_NAME]]);
-            }
+            expect(writesFor('moonlightStepUses')).toEqual([[PLAYER_NAME, 'moonlightStepUses', expected, CAMPAIGN_NAME]]);
         });
 
         it.each([
@@ -609,6 +613,131 @@ describe('tempTeleportHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addExpiration).not.toHaveBeenCalled();
             expect(applyTeleportTokenMove).not.toHaveBeenCalled();
+        });
+
+        // ── S246 (#1265 F2) — Moonlight Step spend atomicity ──────────────
+        // The book's law: every execution spends. handle() gates uses at
+        // DISPATCH; the shared runtime store can change between dispatch and
+        // confirm (cross-tab echo / manual TrackedResourceInput edit / GM
+        // counter adjust). The pre-fix post-execution decrement silently
+        // skipped at 0 — a mid-modal drain executed the teleport UNSPENT.
+        // The confirm-time gate now re-validates against the confirming state
+        // and pays atomically (the spend IS the validator — mirror of the #692
+        // slot-face guard + consumeSpellSlot seam). Strongest-form falsifiers:
+        // the mid-modal-change sequences with exact assertions.
+        it('S246 falsifier: a use drained between dispatch and confirm REFUSES — the stale dispatch-era read never pays (popup + refusal row, zero execution, zero writes)', async () => {
+            let storedUses = 2;
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'moonlightStepUses') return storedUses;
+                if (key === 'targetEffects') return [];
+                return null;
+            });
+            const action = makeAction({ automation: { effect: 'moonlight_step_teleport' } });
+            const stats = makePlayerStats();
+
+            // Dispatch: the pool has a use → the uses-paid teleport modal opens.
+            const dispatch = await handle(action, stats, CAMPAIGN_NAME, 'test-map');
+            expect(dispatch.type).toBe('modal');
+            expect(dispatch.modalName).toBe('teleport');
+
+            // Mid-modal external drain (cross-tab echo / GM counter adjust).
+            storedUses = 0;
+
+            // Confirm: refuses against the CONFIRMING state — popup + W13=A
+            // row (no_uses_remaining fleet token, darkOnesLuckHandler:78 twin).
+            const result = await confirmTeleport(action, stats, CAMPAIGN_NAME, false);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Shadow of Moil',
+                    automationType: 'teleport',
+                    description: 'Shadow of Moil has no uses remaining. Recharges on a Long Rest.',
+                    automation: action.automation,
+                },
+            });
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+                type: 'automation',
+                automationType: 'shadow_of_moil_refused',
+                reason: 'no_uses_remaining',
+                characterName: PLAYER_NAME,
+                abilityName: 'Shadow of Moil',
+                description: 'Shadow of Moil refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+                timestamp: FROZEN_NOW,
+            });
+            // ZERO execution and ZERO writes — the free face is gone.
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+            expect(applyTeleportTokenMove).not.toHaveBeenCalled();
+        });
+
+        it('S246 falsifier: a PARTIAL mid-modal drain spends the correct remainder — 3 at dispatch, 1 consumed elsewhere → pays 2→1, never the stale 3→2', async () => {
+            let storedUses = 3;
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'moonlightStepUses') return storedUses;
+                if (key === 'targetEffects') return [];
+                return null;
+            });
+            const action = makeAction({ automation: { effect: 'moonlight_step_teleport' } });
+
+            const dispatch = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'test-map');
+            expect(dispatch.modalName).toBe('teleport');
+
+            // One use consumed elsewhere mid-modal.
+            storedUses = 2;
+
+            await confirmTeleport(action, makePlayerStats(), CAMPAIGN_NAME, false);
+
+            // The spend is atomic with the confirm-time read: 2 − 1 = 1. A
+            // stale dispatch-era read would have written 3 − 1 = 2.
+            expect(writesFor('moonlightStepUses')).toEqual([[PLAYER_NAME, 'moonlightStepUses', 1, CAMPAIGN_NAME]]);
+        });
+
+        it('S246 falsifier: a corrupt uses bucket at confirm time refuses loudly (defect-naming popup + console.error, NO refusal row, zero writes) — the #842 dispatch fence mirrored at the confirm seam', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'moonlightStepUses') return 'not-a-number';
+                if (key === 'targetEffects') return [];
+                return null;
+            });
+
+            const result = await confirmTeleport(
+                makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
+                makePlayerStats(),
+                CAMPAIGN_NAME,
+                false
+            );
+
+            expect(errSpy).toHaveBeenCalledTimes(1);
+            expect(result.payload.description).toBe(
+                'Shadow of Moil could not be used — its stored moonlightStepUses counter is invalid. Nothing was spent.'
+            );
+            // Data-hole guard: console-only, no W13=A row; nothing spent.
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(applyTeleportTokenMove).not.toHaveBeenCalled();
+        });
+
+        it('S246 mirror: the slot-fallback lane pays the SLOT only — a use raised mid-modal is never double-charged', async () => {
+            // Fallback lane = confirmTeleport with a slotLevel. A mid-modal
+            // Long-Rest re-arm (uses raised > 0) must not add a second
+            // charge: the slot pays (the book's regain economy — slot →
+            // regain a use → spend it — implemented as slot → teleport).
+            setupMoonlightStepMocks(2);
+            const stats = makePlayerStats({ spellAbilities: { spell_slots_level_3: 3 } });
+
+            await confirmTeleport(
+                makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
+                stats,
+                CAMPAIGN_NAME,
+                false,
+                3
+            );
+
+            expect(writesFor('spell_slots_level_3')).toEqual([[PLAYER_NAME, 'spell_slots_level_3', 1, CAMPAIGN_NAME]]);
+            expect(writesFor('moonlightStepUses')).toEqual([]);
         });
 
         it('a rejected log write surfaces console.error once without breaking the popup', async () => {
@@ -911,7 +1040,9 @@ describe('tempTeleportHandler', () => {
         });
 
         it('moonlight_step legs never consult the oracle (the gate is shadow-step-only)', async () => {
-            setupMoonlightStepMocks(0);
+            // S246: the main lane pays a use at confirm time — the fixture
+            // carries one (0 uses at confirm now refuses).
+            setupMoonlightStepMocks(3);
 
             const result = await confirmTeleport(
                 makeAction({ automation: { effect: 'moonlight_step_teleport' } }),

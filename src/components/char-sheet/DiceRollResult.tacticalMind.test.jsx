@@ -7,10 +7,12 @@
 //   - THIS file: the offer row is gated on REMAINING Second Wind uses (the
 //     FeatureTriggerButtons store read of secondWindUses — the SAME truth the
 //     engine gate in CharSheet.handlers.handleTacticalMind consumes: the
-//     runtime bucket, an unseeded bucket IS zero uses to the engine) — at zero
-//     uses the row is never offered; and the declare faces: a refusal from the
-//     executor lands NO declared-outcome face (the declare buttons stay), an
-//     accepted declare lands the spend notice exactly once.
+//     runtime bucket, an unseeded bucket absorbing the book-granted pool via
+//     _trackedResources.secondWindUses.max — the S285 convergence, darkOnesLuck
+//     twin) — at zero remaining the row is never offered; and the declare
+//     faces: a refusal from the executor lands NO declared-outcome face (the
+//     declare buttons stay), an accepted declare lands the spend notice exactly
+//     once.
 //   - createDiceRollHandlers payload contracts (declare dispatch, refusal
 //     inertness): DiceRollResult.handlers.test.js.
 //   - The engine-side zero-uses refusal face (popup + refusal row, zero
@@ -68,9 +70,19 @@ describe('DiceRollResult — Tactical Mind offer gate (remaining Second Wind use
         expect(screen.queryByRole('button', { name: TM_BUTTON })).not.toBeInTheDocument();
     });
 
-    it('does NOT offer the row on an unseeded bucket — the engine reads null as zero uses', () => {
+    // S285 convergence (darkOnesLuck twin): an unseeded bucket is a legitimate
+    // mid-session-add state (#1317) — the engine absorbs the book-granted pool,
+    // so the #828 mirror offers the row off the SAME pool. The fail-closed
+    // falsifier: no book pool (no _trackedResources row) still offers nothing.
+    it('does NOT offer the row on an unseeded bucket with no book pool — nothing to spend (fail-closed)', () => {
         renderTacticalPopup({ playerStats: statsFighter(), onTacticalMind: vi.fn().mockResolvedValue(undefined) });
         expect(screen.queryByRole('button', { name: TM_BUTTON })).not.toBeInTheDocument();
+    });
+
+    it('offers the row on an unseeded bucket when the book pool stands — the mid-session-add Fighter (S285)', () => {
+        const stats = { ...statsFighter(), _trackedResources: { secondWindUses: { current: 1, max: 1 } } };
+        renderTacticalPopup({ playerStats: stats, onTacticalMind: vi.fn().mockResolvedValue(undefined) });
+        expect(screen.getByRole('button', { name: TM_BUTTON })).toBeInTheDocument();
     });
 
     it('offers the row while a Second Wind use remains', () => {

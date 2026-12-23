@@ -5,6 +5,10 @@
 // is covered canonically in monsterIrvUtils.test.js — only the display glue
 // is tested here. Popup strings use toContain tolerance; full-string pins for
 // the shared no-dice warning live in combatSuperiorityUtils.test.js.
+// S272 (2026-12-23): the 2024 free face is the BOOK's constant d8 — "roll 1d8"
+// (2024/classes.json lv15 row + book mirrors), never the superiority-die pool
+// size (d10 lv10 / d12 lv18). Pinned strongest-form: exact '1d8' roll
+// assertion + the expression path NOT consulted.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './knowEnemyHandler.js';
 
@@ -71,13 +75,14 @@ function makeAction(overrides = {}) {
     };
 }
 
-function makePlayerWithRelentless() {
+function makePlayerWithRelentless(overrides = {}) {
     return makePlayerStats({
         automation: {
             passives: [
                 { type: 'passive_rule', effect: 'relentless' },
             ],
         },
+        ...overrides,
     });
 }
 
@@ -94,7 +99,21 @@ describe('knowEnemyHandler', () => {
             expect(result.payload.description).toContain('No Superiority Dice remaining');
             expect(result.payload.automation).toEqual(makeAction().automation);
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // S262 (refusal-row family closure): the genuine dice-exhaustion
+            // gate now carries the fleet W13=A row (token 'no_dice_remaining'
+            // REUSED) before the unchanged popup. Flip the old not-called pin
+            // to the exact row. (The corrupt-bucket guard above stays
+            // console-only — a corrupt store is NOT a refusal row.)
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'know_enemy_refused',
+                reason: 'no_dice_remaining',
+                characterName: 'TestFighter',
+                abilityName: 'Know Enemy',
+                description: 'Know Enemy refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
 
         // ── Corrupt superiority-dice bucket (validate-first, NaN-GATE family face) ───
@@ -470,7 +489,6 @@ describe('knowEnemyHandler', () => {
                 .mockReturnValueOnce(0)   // superiorityDice
                 .mockReturnValueOnce(null); // relentlessUsedRound — never used
             getCurrentCombatRound.mockReturnValue(3);
-            evaluateAutoExpression.mockReturnValue(4);
             rollExpression.mockReturnValue({ total: 4, rolls: [4] });
             getCombatContext.mockResolvedValue(null);
 
@@ -478,7 +496,9 @@ describe('knowEnemyHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Expend 1 Superiority Die');
-            expect(result.payload.description).toContain('Rolled d4 for 4');
+            // S272: the free face is the BOOK's constant d8 — never the pool die.
+            expect(rollExpression).toHaveBeenCalledWith('1d8');
+            expect(result.payload.description).toContain('Rolled d8 for 4');
             expect(result.payload.description).toContain('(Relentless)');
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'TestFighter',
@@ -507,7 +527,64 @@ describe('knowEnemyHandler', () => {
             expect(result.payload.description).not.toContain('Relentless');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(rollExpression).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // S262 (refusal-row family closure): a Relentless holder who already
+            // spent the free d8 this round and has 0 pool dice is a genuine
+            // exhaustion denial — the gate now carries the fleet W13=A row
+            // (token 'no_dice_remaining' REUSED). Flip the old not-called pin.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'know_enemy_refused',
+                reason: 'no_dice_remaining',
+                characterName: 'TestFighter',
+                abilityName: 'Know Enemy',
+                description: 'Know Enemy refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
+        });
+
+        // ── S261 ruleset split: the free-d8 latch is the 2024 face ONLY ─────
+        // A 5e Battle Master's Relentless is the 2014 initiative-time pool
+        // regain (useInitiativeEffects regainRelentlessDie), never a free roll
+        // at press: at 0 dice the exhaustion gate REFUSES — no free-d8 rescue,
+        // no latch stamp, zero writes (the S262 refusal row rides the gate).
+        it('refuses a 5e character at 0 dice — no free-d8 rescue, zero writes (S261)', async () => {
+            getRuntimeValue
+                .mockReturnValueOnce(0)  // superiorityDice
+                .mockReturnValueOnce(null); // relentlessUsedRound — never used
+            getCurrentCombatRound.mockReturnValue(3);
+
+            const result = await handle(makeAction(), makePlayerWithRelentless({ rules: '5e' }), 'test-campaign', null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('No Superiority Dice remaining');
+            expect(result.payload.description).not.toContain('Relentless');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'know_enemy_refused',
+                reason: 'no_dice_remaining',
+                characterName: 'TestFighter',
+                abilityName: 'Know Enemy',
+                description: 'Know Enemy refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
+        });
+
+        it('a stale latch stamp cannot rescue a 5e character at 0 dice (S261)', async () => {
+            getRuntimeValue
+                .mockReturnValueOnce(0)  // superiorityDice
+                .mockReturnValueOnce({ round: 2, activeCreature: 'TestFighter' }); // stale stamp — grants a 2024 free roll
+            getCurrentCombatRound.mockReturnValue(3);
+
+            const result = await handle(makeAction(), makePlayerWithRelentless({ rules: '5e' }), 'test-campaign', null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('No Superiority Dice remaining');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(rollExpression).not.toHaveBeenCalled();
         });
 
         it('allows relentless in a new round and re-arms at the new round', async () => {
@@ -515,14 +592,15 @@ describe('knowEnemyHandler', () => {
                 .mockReturnValueOnce(0)  // superiorityDice
                 .mockReturnValueOnce({ round: 2, activeCreature: 'TestFighter' }); // relentlessUsedRound — latched last round
             getCurrentCombatRound.mockReturnValue(5);
-            evaluateAutoExpression.mockReturnValue(4);
             rollExpression.mockReturnValue({ total: 4, rolls: [4] });
             getCombatContext.mockResolvedValue(null);
 
             const result = await handle(makeAction(), makePlayerWithRelentless(), 'test-campaign', null);
 
             expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Rolled d4 for 4');
+            // S272: the re-armed free use is the constant d8 face.
+            expect(rollExpression).toHaveBeenCalledWith('1d8');
+            expect(result.payload.description).toContain('Rolled d8 for 4');
             expect(result.payload.description).toContain('(Relentless)');
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'TestFighter',
@@ -538,12 +616,16 @@ describe('knowEnemyHandler', () => {
             );
         });
 
-        it('uses dieExpression from action when available for relentless', async () => {
+        // S272 (CLA-286 family alignment): the free face is the BOOK's constant
+        // d8 — an authored `dieExpression` NEVER rides it (the canonical
+        // combatSuperiorityUtils free branch ignores the maneuver's face the
+        // same way). Strongest form: author a face and pin the roll still goes
+        // '1d8' — the expression path is not consulted at all.
+        it('free face ignores an authored dieExpression — the constant d8 governs (S272)', async () => {
             getRuntimeValue
                 .mockReturnValueOnce(0)
                 .mockReturnValueOnce(null);
             getCurrentCombatRound.mockReturnValue(1);
-            evaluateAutoExpression.mockReturnValue(4);
             rollExpression.mockReturnValue({ total: 3, rolls: [3] });
             getCombatContext.mockResolvedValue(null);
 
@@ -554,121 +636,58 @@ describe('knowEnemyHandler', () => {
                 null
             );
 
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('1d4', expect.any(Object));
-            expect(rollExpression).toHaveBeenCalledWith('1d4');
+            expect(rollExpression).toHaveBeenCalledWith('1d8');
+            expect(rollExpression).not.toHaveBeenCalledWith('1d4');
+            // The face is a constant literal — the data-derived expression path
+            // stays uncalled (evaluateAutoExpression is not even imported).
+            expect(evaluateAutoExpression).not.toHaveBeenCalled();
             // #29 (owner ruling 2026-12-20 W-LOGFAMILY): die-size slot = the
-            // actual die (d4 — the evaluated face), value slot = the roll (3).
-            // The pre-fix bytes put the roll value in BOTH slots ("Rolled d3 for 3").
-            expect(result.payload.description).toContain('Rolled d4 for 3');
-            // The LOG copy site rides the same law (the campaign-log twin of the
-            // popup face — previously unpinned): "free d4 die", never "free d3 die".
+            // actual die (d8 — the constant face), value slot = the roll (3).
+            expect(result.payload.description).toContain('Rolled d8 for 3');
+            // The LOG copy site rides the same law: "free d8 die", never "free d4 die".
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 type: 'ability_use',
-                description: expect.stringContaining('(Relentless - free d4 die)'),
+                description: expect.stringContaining('(Relentless - free d8 die)'),
             }));
         });
 
-        it('falls back to superiority_die when no dieExpression for relentless', async () => {
+        // S272: with no authored dieExpression the free face is STILL the
+        // constant d8 — the 'superiority_die' pool token is never consulted
+        // (the pre-S272 bytes resolved the pool face here: d10 at lv10+).
+        it('free face is the constant d8 with no dieExpression — the pool token is never consulted (S272)', async () => {
             getRuntimeValue
                 .mockReturnValueOnce(0)
                 .mockReturnValueOnce(null);
             getCurrentCombatRound.mockReturnValue(1);
-            evaluateAutoExpression.mockReturnValue(4);
             rollExpression.mockReturnValue({ total: 2, rolls: [2] });
             getCombatContext.mockResolvedValue(null);
 
             const result = await handle(makeAction(), makePlayerWithRelentless(), 'test-campaign', null);
 
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('superiority_die', expect.any(Object));
-            expect(rollExpression).toHaveBeenCalledWith('1d4');
-            // #29: die-size slot = the actual die (d4 — the resolved
-            // 'superiority_die' face), value slot = the roll (2).
-            expect(result.payload.description).toContain('Rolled d4 for 2');
+            expect(rollExpression).toHaveBeenCalledWith('1d8');
+            expect(evaluateAutoExpression).not.toHaveBeenCalled();
+            // #29: die-size slot = the actual die (d8 — the constant face),
+            // value slot = the roll (2).
+            expect(result.payload.description).toContain('Rolled d8 for 2');
         });
 
-        // No-fallback law (B5-13 family / charter Class A — A14 roll-tail residual
-        // wave, the A13 combatSuperiorityUtils rollManeuverDie guard (the IDENTICAL
-        // `1d<face>` + `|| dieSize` shape) + the A8 rollProtectiveFieldDie guard as
-        // template): this pin previously asserted the fabrication tail — a null
-        // roll made `relentlessRoll?.total || superiorityDieSize` substitute the
-        // die size (4) as the roll value, and the fabricated value paid the popup +
-        // campaign log ("Rolled d4 for 4" claiming a roll that never happened). The
-        // tail is gone: the roll IS attempted — its RESULT is what gets refused —
-        // and the helper returns null BEFORE the latch write; handle()'s
-        // defect-naming popup is the terminal surface: zero writes, no log row.
-        it('refuses when the relentless die roll returns no result — loud error, roll attempted, zero writes', async () => {
-            getRuntimeValue
-                .mockReturnValueOnce(0)
-                .mockReturnValueOnce(null);
-            getCurrentCombatRound.mockReturnValue(1);
-            evaluateAutoExpression.mockReturnValue(4);
-            rollExpression.mockReturnValue(null);
-            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            try {
-                const result = await handle(makeAction(), makePlayerWithRelentless(), 'test-campaign', null);
-
-                expect(consoleErrorSpy).toHaveBeenCalledWith(
-                    '[knowEnemyHandler] relentless die roll returned no valid result — refusing to fabricate a roll value:',
-                    4,
-                    null,
-                );
-                // Attempted-roll discrimination: the roll WAS attempted — its
-                // result is what gets refused.
-                expect(rollExpression).toHaveBeenCalledWith('1d4');
-                // The defect-naming refusal popup — never a fabricated "Rolled d4 for 4".
-                expect(result.type).toBe('popup');
-                expect(result.payload.type).toBe('automation_info');
-                expect(result.payload.name).toBe('Know Enemy');
-                expect(result.payload.description).toContain('could not be used');
-                expect(result.payload.description).toContain('Nothing was spent');
-                expect(result.payload.description).not.toContain('Rolled');
-                // Zero writes: no latch stamp, no bucket decrement, no log row.
-                expect(setRuntimeValue).not.toHaveBeenCalled();
-                expect(addEntry).not.toHaveBeenCalled();
-                // The refusal lands before the combat-context read.
-                expect(getCombatContext).not.toHaveBeenCalled();
-            } finally {
-                consoleErrorSpy.mockRestore();
-            }
-        });
-
-        // Data-derived corrupt-face producibility (A14 trace): an authored
-        // `dieExpression` rides evaluateAutoExpression verbatim (a dice-notation
-        // string like '2d8' is returned unevaluated — as is garbage, after its
-        // warn), and `1d2d8` fails the parse contract's integer-sides
-        // requirement → a null roll. The roll is attempted ON the corrupt face;
-        // its null result is refused — the die face never pays.
-        it('refuses when an authored dieExpression produces an unparseable roll face', async () => {
-            getRuntimeValue
-                .mockReturnValueOnce(0)
-                .mockReturnValueOnce(null);
-            getCurrentCombatRound.mockReturnValue(1);
-            evaluateAutoExpression.mockReturnValue('2d8');
-            rollExpression.mockReturnValue(null);
-            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            try {
-                const result = await handle(
-                    makeAction({ automation: { dieExpression: '2d8' } }),
-                    makePlayerWithRelentless(),
-                    'test-campaign',
-                    null
-                );
-
-                expect(evaluateAutoExpression).toHaveBeenCalledWith('2d8', expect.any(Object));
-                expect(rollExpression).toHaveBeenCalledWith('1d2d8');
-                expect(consoleErrorSpy).toHaveBeenCalledWith(
-                    '[knowEnemyHandler] relentless die roll returned no valid result — refusing to fabricate a roll value:',
-                    '2d8',
-                    null,
-                );
-                expect(result.type).toBe('popup');
-                expect(result.payload.description).toContain('could not be used');
-                expect(result.payload.description).not.toContain('Rolled');
-                expect(setRuntimeValue).not.toHaveBeenCalled();
-                expect(addEntry).not.toHaveBeenCalled();
-            } finally {
-                consoleErrorSpy.mockRestore();
-            }
-        });
+        // S272 B7 honest-pin record (the canonical's own precedent, verbatim
+        // shape: combatSuperiorityUtils.test.js "no mock-only pin of dead code
+        // remains"): the two pre-fix pins below were DELETED WITH the guard
+        // they pinned. They asserted the A14-wave validate-first refusal on a
+        // DATA-derived face (the pool token / an authored dieExpression could
+        // hand rollExpression an unparseable face → null → loud refusal, zero
+        // writes). The free face is now the constant literal '1d8', and
+        // diceRoller's parse contract always resolves it ({count:1, sides:8} —
+        // the d0/junk null class is unreachable), so rollExpression('1d8') can
+        // never return null and the guard + null-refusal leg + the caller's
+        // `spend == null` popup were dead on this face (the canonical's own
+        // B7 note: "the formula is the constant literal '1d8' — always
+        // parseable … A13's guard applies to the DATA-derived face … only").
+        // The A13/A14 guard law still governs DATA-derived faces — and this
+        // handler's PAID leg rolls no die at all (Know Your Enemy expends the
+        // die, it never adds its value). The strongest-form replacement pins
+        // ride in the two S272 tests above: the exact '1d8' roll assertion +
+        // the expression path NOT consulted (authored AND absent faces).
     });
 });

@@ -127,6 +127,17 @@ function applyBardicInspirationDefense({ context, target, campaignName, characte
     context.bardicInspirationDefenseAttackRoll = effectiveD20Roll;
     context.bardicInspirationDefenseBonus = context.effectiveBonus;
     context.bardicInspirationDefenseEffectiveAc = effectiveAc;
+    // S284 (BI-defense popup spend convergence): the gate stamps the resolved
+    // uses face — the SAME face its offer consumed (runtime bucket, falling
+    // back to the target's computedStats _trackedResources mirror when the
+    // bucket is unseeded: a mid-session-add character or an LR-null refill is
+    // a LEGITIMATE unseeded state, #1317 — never corruption). AttackResultPopup
+    // has no target-stats channel of its own; its spend fallback rides this
+    // stamp (through the contextKeys whitelist + the popup flags copy) so an
+    // unseeded bard's defense decrements from the book pool instead of reading
+    // a fabricated 0. Stored always wins at spend time — the stamp only fills
+    // the unseeded gap.
+    context.bardicInspirationDefenseUses = biUsesNum;
 }
 
 function waitForVeerConfirm(targetName) {

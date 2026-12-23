@@ -65,7 +65,7 @@ describe('multiTargetAlly lane — 5e Inspiring Leader buffExpression (fixpass#7
     vi.clearAllMocks();
   });
 
-  it('census: the 5e disk row carries buffExpression "level + CHA modifier", NO tempHpExpression, the multiTargetAlly routing marker, and the includesSelf targeting marker', () => {
+  it('census: the 5e disk row carries buffExpression "level + CHA modifier", NO tempHpExpression, the multiTargetAlly routing marker, the includesSelf targeting marker, and the book\'s 10-minute casting face with NO action-economy marker', () => {
     expect(ilRow).toBeDefined();
     expect(ilRow.automation.buffExpression).toBe('level + CHA modifier');
     expect(ilRow.automation.tempHpExpression).toBeUndefined();
@@ -82,6 +82,21 @@ describe('multiTargetAlly lane — 5e Inspiring Leader buffExpression (fixpass#7
     // zero behavioral consumers; the caster's self-grant is structural via the
     // confirm merged write). Marker accuracy, pinned against the disk row.
     expect(ilRow.automation.includesSelf).toBe(true);
+    // S238 (fixpass#1272 follow-on — Class B book-verify, 2026-12-23): the 2014
+    // book's activation face is "You can spend 10 minutes inspiring your
+    // companions, shoring up their resolve to fight" (PHB p.167 — verbatim on
+    // archive.org's PHB full-text scan, dnd5e.wikidot.com, aidedd.org,
+    // assortedmeeples.com) — NO action economy. The row's pre-fix casting_time
+    // '1 action' + action 'action' contradicted the book (and the row's OWN
+    // description); corrected to the book token (spells.json ritual '10 minutes'
+    // precedent) and the action marker deleted. Deletion is behavior-neutral —
+    // census: the rules.js feat categorizer reads casting_time only;
+    // classifyBucket's ACTION_BUCKET has no 'action' key (it fell through to
+    // casting_time anyway); Fleet Step arms on 'bonus_action' only. The 2024
+    // twin keeps 'passive' — the 2024 book states NO time/action face
+    // (dnd2024.wikidot.com, aidedd.org, roll20.net; PHB 2024 p.204).
+    expect(ilRow.automation.casting_time).toBe('10 minutes');
+    expect(ilRow.automation.action).toBeUndefined();
   });
 
   // The lane dispatches on auto.multiTargetAlly (handle :43). Owner ruling

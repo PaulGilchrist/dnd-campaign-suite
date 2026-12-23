@@ -858,13 +858,11 @@ describe('handleTacticalMind', () => {
     });
   });
 
-  it.each([
-    { label: 'zero', uses: 0 },
-    // A missing (null) uses key must read as zero — never a phantom refill.
-    { label: 'missing', uses: null },
-  ])('CLA-352: refuses at $label secondWindUses without any write', async ({ uses }) => {
+  // CLA-352 seeded-exhausted face (UNCHANGED by the S285 convergence): a
+  // STORED zero is never a phantom refill.
+  it('CLA-352: refuses at stored-zero secondWindUses without any write', async () => {
     const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
-    getRuntimeValue.mockReturnValue(uses);
+    getRuntimeValue.mockReturnValue(0);
     const setPopupHtml = vi.fn();
 
     await handleTacticalMind(
@@ -892,6 +890,36 @@ describe('handleTacticalMind', () => {
       characterName: 'Test Character',
       abilityName: 'Tactical Mind',
       description: 'Tactical Mind refused: no Second Wind uses remaining (recharges on a Short or Long Rest). Nothing spent.',
+      timestamp: expect.any(Number),
+    });
+  });
+
+  // S285 convergence (darkOnesLuck twin — handleDarkOnesLuck reads
+  // `storedUses ?? maxUses`): an UNSEEDED bucket is a legitimate mid-session-add
+  // state (#1317), NOT zero uses — the engine absorbs the BOOK-GRANTED pool
+  // (computeSecondWindMax: mockPlayerStats is a 5e Fighter → 1 use) instead of
+  // the book-untrue 'No Second Wind uses remaining' refusal, and spends from it.
+  it('S285: spends from the book-granted pool on an unseeded bucket — mid-session-add Fighter', async () => {
+    const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    getRuntimeValue.mockReturnValue(null);
+
+    await handleTacticalMind(
+      mockPlayerStats,
+      mockCampaignName,
+      { name: 'Athletics Check', rolls: [15], bonus: 3, tacticalMindDie: 7, tacticalSuccess: true },
+      vi.fn()
+    );
+
+    const { addEntry } = await import('../../services/ui/logService.js');
+    // Pool 1 (5e Fighter canon) → the declared-success spend expends the one
+    // book-granted use: the write is pool − 1 = 0.
+    expect(setRuntimeValue).toHaveBeenCalledWith('Test Character', 'secondWindUses', 0, mockCampaignName);
+    expect(addEntry).toHaveBeenCalledWith(mockCampaignName, {
+      type: 'ability_use',
+      characterName: 'Test Character',
+      abilityName: 'Tactical Mind',
+      description: 'Test Character used Tactical Mind: +7 to Athletics Check (d20 15 + 3 = 18 → 25). Check succeeded — Second Wind use expended.',
+      d10Roll: 7,
       timestamp: expect.any(Number),
     });
   });
@@ -1337,6 +1365,31 @@ describe('handlePsiBolsteredKnack', () => {
       '<b>Psi-Bolstered Knack</b><br/>Rolled d8 for 5.<br/>Athletics: 8 → <b>13</b> (+5) — Succeeded, no Psionic Energy remaining to expend'
     );
     expect(desc).not.toContain('expended');
+  });
+
+  // S279 census pin (the A3 canonical resolver shape — the hitResolution
+  // Homing Strikes twin): an ABSENT bucket is the legitimate unseeded state
+  // (#1317 mid-session add), so the spend defaults to the book-granted pool —
+  // never the `?? 0` floor that turned a mid-session Soulknife's success into
+  // a free, unexpended roll with false "no Psionic Energy remaining" copy.
+  it('spends from the book-granted pool when the bucket is ABSENT (S279 mid-session-add face)', async () => {
+    const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    getRuntimeValue.mockReturnValue(null);
+
+    await handlePsiBolsteredKnack({
+        playerStats: { ...soulknifeStats, _trackedResources: { psionicEnergy: { current: 4, max: 4 } } },
+        campaignName: mockCampaignName,
+        popupHtml: failedSkillPopup,
+        dieValue: 5,
+        dieSize: 8,
+        success: true
+      });
+
+    expect(setRuntimeValue).toHaveBeenCalledWith('Test Character', 'psionicEnergy', 3, mockCampaignName);
+    const { addEntry } = await import('../../services/ui/logService.js');
+    expect(addEntry.mock.calls[0][1].description).toBe(
+      '<b>Psi-Bolstered Knack</b><br/>Rolled d8 for 5.<br/>Athletics: 8 → <b>13</b> (+5) — Succeeded, energy expended'
+    );
   });
 
   it('allows a proficient tool check and spends on success', async () => {

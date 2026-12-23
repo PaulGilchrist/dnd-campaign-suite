@@ -136,7 +136,21 @@ describe('executeBonusActionManeuver — MN-016 Rally', () => {
         // rolls, nothing spends, nothing stamps.
         expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
+        // S262 (refusal-row family closure): the open-time exhaustion gate is a
+        // genuine Face-D denial — it now carries the fleet W13=A row (token
+        // 'no_dice_remaining' REUSED from the maneuver lane's confirm-spend
+        // twin) before the unchanged popup. Flip the old not-called pin to the
+        // exact row.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'automation',
+            automationType: 'rally_refused',
+            reason: 'no_dice_remaining',
+            characterName: 'EvasiveFighter',
+            abilityName: 'Rally',
+            description: 'Rally refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+            timestamp: expect.any(Number),
+        });
     });
 
     it('with no allies: no roll, no die spend, no Relentless latch — popup + refusal log entry only', async () => {

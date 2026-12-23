@@ -31,12 +31,12 @@ async function applyZeroDamageResults({ combatSummary, creatures, damageType, ca
     }
 }
 
-async function processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, heightenTarget, npcResults, mapData }) {
+async function processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, npcResults, mapData }) {
     const nonCarefulAffected = affected.filter(a => !isCarefulAlly(a.creature.name));
     const carefulAffected = affected.filter(a => isCarefulAlly(a.creature.name));
     // fixpass#649: processAoeNpcs is async (awaits the engine per NPC) — awaited
     // here so the spread lands the resolved results, not a Promise.
-    npcResults.push(...await processAoeNpcs({ combatSummary, affected: nonCarefulAffected, rawDamage: adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName: casterName, characters, heightenTarget, mapData }));
+    npcResults.push(...await processAoeNpcs({ combatSummary, affected: nonCarefulAffected, rawDamage: adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName: casterName, characters, mapData }));
     return carefulAffected.filter(a => a.creature.type === 'npc');
 }
 
@@ -155,9 +155,9 @@ async function resolveOverlayContext(context, campaignName) {
     return overlayId ? readAoeContext(campaignName, overlayId) : null;
 }
 
-function queuePlayerSavePrompts({ playersNeedingSave, saveDc, saveType, adjustedTotal, damageType, dcSuccess, campaignName, name, casterName, rolls, formula, heightenTarget, modifier, context, pendingSaves, setPopupHtml, mapData }) {
+function queuePlayerSavePrompts({ playersNeedingSave, saveDc, saveType, adjustedTotal, damageType, dcSuccess, campaignName, name, casterName, rolls, formula, modifier, context, pendingSaves, setPopupHtml, mapData }) {
     if (!playersNeedingSave.length || !saveDc || !saveType) return;
-    const playerPrompts = sendAoePlayerSaves({ affected: playersNeedingSave, rawDamage: adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, spellName: name, attackerName: casterName, formula, heightenTarget, mapData });
+    const playerPrompts = sendAoePlayerSaves({ affected: playersNeedingSave, rawDamage: adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, spellName: name, attackerName: casterName, formula, mapData });
     for (const pp of playerPrompts) {
         pendingSaves[pp.promptId] = buildPendingSaveEntry({ pp, name, formula, modifier, rolls, context, adjustedTotal, saveDc, saveType, dcSuccess, damageType, casterName, campaignName, setPopupHtml });
     }
@@ -197,7 +197,32 @@ export function createAoeDamageHandler(deps) {
         const casterName = attackerName || characterName;
         const isCarefulSpell = context?.metamagicCareful || false;
         const allyList = isCarefulSpell ? getAllyList(casterName) : null;
-        const heightenTarget = context?.heightenTarget || null;
+        // S270 — dead context.heightenTarget read removed (B7-A #30 family, the
+        // AoE-dice lane): this lane's only production door is the overlay-armed
+        // SP-097 cast (savePath.js buildSingleTargetSaveContext spreads metaCtx),
+        // and the cast flow (buildMetamagicCtx) stamps metamagicHeighten (a
+        // boolean), never a heightenTarget name. Heightened Spell for AoE rides
+        // SaveAttackAoeModal's picker lane; Sleep rides sleepHandler's metaCtx.
+        //
+        // S277 census verdict (2026-12-23 — charge-and-drop PROVEN, warn face):
+        // the cast flow CHARGES Heightened Spell at metamagic-confirm
+        // (spendSorceryPoints + logMetamagicUse — useActionSpellMetamagic
+        // .handleActionMetamagicConfirm / useMetamagicHandler.handleConfirm)
+        // BEFORE the target is resolved, so a pre-charge refusal is unreachable
+        // at this seam; the CLA-219-folded metamagicHeighten (paid Heightened
+        // Spell OR Magical Ambush — execution/index.js:1121) then rides
+        // buildSingleTargetSaveContext into THIS lane, which consumes NO heighten
+        // (S270 deleted the dead heightenTarget read; aoeService's disadvantage
+        // legs read corona/rider/ability sources only) — the paid resource was
+        // silently lost. The Class A honest shape here is the WARN face: loud
+        // console.error + player-visible popup copy (global .warning token,
+        // index.css:279). The cast itself proceeds — the spell is valid, only
+        // the heighten rider is refused; do NOT re-thread Heightened Spell into
+        // this lane (no producer/picker exists — slowHandler B7-A #30 precedent).
+        const heightenInapplicable = !!context?.metamagicHeighten;
+        if (heightenInapplicable) {
+            console.error(`[handleAoeDamage] overlay-armed cast "${name}" carries the heighten flag but this lane has NO heighten consumer — no picker to choose a heighten target (AoE Heightened lives in SaveAttackAoeModal's picker). A Heightened Spell paid at metamagic-confirm (spendSorceryPoints fires BEFORE the target is resolved) is silently lost here; S277 verdict — honest warn, the cast proceeds.`);
+        }
 
         const isCarefulAlly = (creatureName) => {
             if (!allyList) return false;
@@ -208,7 +233,7 @@ export function createAoeDamageHandler(deps) {
         const carefulAllyResults = [];
 
         if (saveDc && saveType) {
-            const carefulNpcs = await processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, heightenTarget, npcResults, mapData });
+            const carefulNpcs = await processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, npcResults, mapData });
             await applyZeroDamageResults({ combatSummary, creatures: carefulNpcs, damageType, campaignName, characters, casterName, results: carefulAllyResults, extra: { carefulSpell: true } });
         } else {
             await processNonSaveCreatures({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, campaignName, characters, casterName, npcResults, carefulAllyResults });
@@ -222,12 +247,17 @@ export function createAoeDamageHandler(deps) {
         await applyZeroDamageResults({ combatSummary, creatures: soulstitchProtectedPlayers, damageType, campaignName, characters, casterName, results: carefulAllyResults, extra: { soulstitchProtected: true } });
         await applyZeroDamageResults({ combatSummary, creatures: carefulSpellPlayers, damageType, campaignName, characters, casterName, results: carefulAllyResults, extra: { carefulSpell: true } });
 
-        queuePlayerSavePrompts({ playersNeedingSave, saveDc, saveType, adjustedTotal, damageType, dcSuccess, campaignName, name, casterName, rolls, formula, heightenTarget, modifier, context, pendingSaves, setPopupHtml, mapData });
+        queuePlayerSavePrompts({ playersNeedingSave, saveDc, saveType, adjustedTotal, damageType, dcSuccess, campaignName, name, casterName, rolls, formula, modifier, context, pendingSaves, setPopupHtml, mapData });
         const overlayLabel = overlay.label || overlay.shape || 'AoE';
         const allResults = [...npcResults, ...carefulAllyResults];
+        // S277 warn face, player-visible leg: the honest copy rides beside the
+        // summary (global .warning token — no new CSS, no inline style).
+        const heightenNote = heightenInapplicable
+            ? '<div class="warning"><i class="fa-solid fa-triangle-exclamation"></i> Heightened Spell is not applied — an overlay-armed cast resolves against every creature in the area, and this lane has no heighten target picker.</div>'
+            : '';
         const html = buildAoeSummaryHtml({ overlayLabel, name, formula, adjustedTotal, total, damageType, saveDc, saveType, allResults, playersNeedingSave });
         logEntry(buildAoeLogEntry({ characterName, name, formula, adjustedTotal, modifier, displayRolls, damageType, overlayLabel, affected, allResults, saveType, saveDc, dcSuccess, gwfBaseRolls, gwfDisplayRolls }));
-        setPopupHtml(html);
+        setPopupHtml(html + heightenNote);
 
         // Write lastAttack for AoE — coverspell needs this for rollback
         setRuntimeValue('campaign', 'lastAttack', buildAoeLastAttackData({ casterName, overlayLabel, saveType, saveDc, formula, name, damageType, adjustedTotal, context, affected }), campaignName);

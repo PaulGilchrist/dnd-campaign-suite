@@ -131,10 +131,40 @@ export async function applyAuraOfPurity(action, playerStats, campaignName, mapNa
 
         registerTargetEffect(campaignName, targetName, 'aura_of_purity', casterName);
 
+        // S241 (book: BOTH auras apply — the multi-caster face): the second
+        // caster's write ADDS to the first's; it must never CLOBBER it. The
+        // key is a flat condition list with NO caster stamp (#1193's census:
+        // "The key carries no caster stamp"), so the merged set is the UNION
+        // of the surviving key's conditions and this caster's validated row:
+        // existing-first, deduped via the codebase-wide union idiom (the
+        // multi-source aura merge at avengingAngelHandler.js:333 is the
+        // closest precedent). The existing contribution rides the lane's OWN
+        // reader (getAuraOfPuritySaveAdvantageConditions — its pinned
+        // non-array→[] fold: a folded bucket contributes nothing, consistent
+        // with the enforcement face), validated entry-wise with this file's
+        // condition-string predicate (#1131 resolver shape): a junk entry is
+        // not a caster's condition contribution — excluded from the union,
+        // LOUD (the no-silent-mutation law: neither silently laundered nor
+        // silently dropped). The caster's own validated cast is never refused
+        // over a pre-existing corrupt bucket. Single-caster face unchanged:
+        // no prior key → the union IS the validated row. The removal lane
+        // needs NO new shape — the #1193 liveness gate already scopes the key
+        // clear on the SURVIVING purity buff rows (no row left → aura dead →
+        // dead record cleared; a surviving row → the union stands).
+        // conditionSaveService's membership contract (saveAdvConditions
+        // .includes) is union-agnostic and survives byte-identical.
+        const existingSaveAdvantageConditions = getAuraOfPuritySaveAdvantageConditions(targetName, campaignName);
+        const validExistingConditions = existingSaveAdvantageConditions.filter(
+            c => typeof c === 'string' && c.trim() !== ''
+        );
+        if (validExistingConditions.length !== existingSaveAdvantageConditions.length) {
+            console.error(`[auraOfPurityHandler] applyAuraOfPurity: the target's ${SAVE_ADVANTAGE_CONDITIONS_KEY} bucket carries non-condition entries — excluded from the S241 union (never silently laundered); corrupt bucket for ${targetName}: ${JSON.stringify(existingSaveAdvantageConditions)}`);
+        }
+        const mergedSaveAdvantageConditions = [...new Set([...validExistingConditions, ...saveAdvantageConditions])];
         setRuntimeValue(
             targetName,
             SAVE_ADVANTAGE_CONDITIONS_KEY,
-            saveAdvantageConditions,
+            mergedSaveAdvantageConditions,
             campaignName
         );
 

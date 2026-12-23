@@ -256,6 +256,7 @@ const POPUP_CASES = [
   { spell: 'Bane', level: 1, range: '30 feet', handler: 'handleBaneConfirm', arg: ['Goblin A'], apply: automation.applyBaneEffect, popup: NO_POPUP },
   { spell: 'Heal', level: 6, range: '60 feet', handler: 'handleHealConfirm', arg: { targetName: 'Goblin A' }, apply: triggerHeal, popup: NO_POPUP },
   { spell: 'Web', level: 2, range: '60 feet', handler: 'handleWebConfirm', arg: ['Goblin A'], apply: automation.executeHandler, popup: NO_POPUP },
+  { spell: 'Grease', level: 1, range: '60 feet', handler: 'handleGreaseConfirm', arg: ['Goblin A'], apply: automation.executeHandler, popup: NO_POPUP },
 ];
 
 // ── Tests ──────────────────────────────────────────────────────────────────────

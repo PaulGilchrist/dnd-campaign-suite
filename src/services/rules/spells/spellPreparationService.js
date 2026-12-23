@@ -3,6 +3,7 @@ import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { breakConcentration, addConcentration, cleanupConcentrationEffects } from '../../../services/combat/concentration/concentrationService.js';
 import * as storageService from '../../../services/ui/storage.js';
 import { isPsionicSpell, hasPsionicSorcery } from './metamagicRules.js';
+import { getClassFeatures } from '../../character/classFeatures.js';
 import { addEntry } from '../../ui/logService.js';
 import { normalizeCastingTime } from '../../shared/castingTimeUtils.js';
 
@@ -1100,16 +1101,28 @@ function resolveConcentrationChange(spell, playerName, playerStats, campaignName
 
 // Psionic Sorcery payment — SPs cover the spell level, components waived.
 // Returns true when the payment was made (metaCtx stamps applied).
-function applyPsionicSorceryPayment(spell, playerName, effectiveSpellLevel, campaignName, metaCtx) {
-  const currentSP = Number(getRuntimeValue(playerName, 'sorceryPoints', campaignName) ?? 0);
+function applyPsionicSorceryPayment(spell, playerStats, effectiveSpellLevel, campaignName, metaCtx) {
+  // S257 idiom: playerName derives from playerStats.name (the runtime store
+  // keys on the character name — the two are the same character at this
+  // seam), keeping the signature under the max-params ceiling.
+  const playerName = playerStats.name;
+  // Absorbing read (S279 census — the S276 SP fleet canon, the
+  // getCurrentSorceryPoints(playerName, maxSP) shape): an ABSENT bucket is the
+  // legitimate unseeded state (#1317 mid-session add), so the payment defaults
+  // to the book-granted pool (the disk class_levels sorcery_points column via
+  // getClassFeatures) — never a fabricated 0 that refuses the SP payment and
+  // forces a slot until reload.
+  const maxSP = getClassFeatures(playerStats)?.maxSorceryPoints || 0;
+  const currentSP = Number(getRuntimeValue(playerName, 'sorceryPoints', campaignName) ?? maxSP);
   // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
   // run2#360 precedent): a non-numeric sorceryPoints bucket coerces to NaN
   // through Number(), and `NaN < effectiveSpellLevel` is FALSE — the payment
   // gate below would PASS and the spend would write NaN−level into
-  // sorceryPoints. The default leg is provably finite (literal 0), so
-  // non-finite can ONLY be a corrupt stored bucket. Refuse the payment loudly
-  // (return false — this leg's own refusal: the caster pays the slot instead),
-  // ZERO writes, no log row. Finiteness, not typeof.
+  // sorceryPoints. The default leg is provably finite (the book-granted maxSP
+  // pool — getClassFeatures `|| 0`), so non-finite can ONLY be a corrupt
+  // stored bucket. Refuse the payment loudly (return false — this leg's own
+  // refusal: the caster pays the slot instead), ZERO writes, no log row.
+  // Finiteness, not typeof.
   if (!Number.isFinite(currentSP)) {
     console.error('[spellPreparationService] Refusing Psionic Sorcery payment — stored sorceryPoints is not a finite number:', playerName)
     return false;
@@ -1436,7 +1449,7 @@ export async function prepareSpellCast(spell, metaCtx, { playerName, playerStats
 
   // Psionic Sorcery payment (isFreeCast derived above at the intersection seam, fix#341(a))
   if (isPsionic && hasPsionic && !isFreeCast && usePsionicPayment) {
-    applyPsionicSorceryPayment(spell, playerName, effectiveSpellLevel, campaignName, result.metaCtx);
+    applyPsionicSorceryPayment(spell, playerStats, effectiveSpellLevel, campaignName, result.metaCtx);
   }
 
   const isQuickRitualCast = isQuickRitualGrant(spell, playerStats, playerName, campaignName, isUpcast);

@@ -258,6 +258,19 @@ export async function executeBonusActionManeuver(action, playerStats, campaignNa
     const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
     if (!hasDiceRemaining) {
+        // S262 (refusal-row family closure — Class C family extension): the
+        // bonus-action press-time exhaustion gate is a genuine Face-D denial —
+        // economy exhausted AT PRESS, before any roll/spend (the roll + spend
+        // both sit below). Token 'no_dice_remaining' REUSED — this file's
+        // landed confirm-spend twin (:80) + the S258 reaction pool-0 gate are
+        // the maneuver-specific canon; why rides the popup copy
+        // first-letter-lowercased. Row before the unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, {
+            featureName: maneuver.name,
+            characterName: playerStats.name,
+            reason: 'no_dice_remaining',
+            why: 'no Superiority Dice remaining. Recharges on a Short or Long Rest.',
+        });
         return buildNoDiceRemainingPopup(maneuver.name);
     }
 
@@ -401,6 +414,20 @@ export async function executeGrantAttackManeuver(action, playerStats, campaignNa
     const { hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
     if (!hasDiceRemaining) {
+        // S262 (refusal-row family closure — Class C family extension): the
+        // Commander's Strike press-time exhaustion gate is a genuine Face-D
+        // denial — economy exhausted AT PRESS, before the range gate, the roll
+        // and the confirm-leg spend (all sit below). Token 'no_dice_remaining'
+        // REUSED — this file's landed confirm-spend twin (:80) + the S258
+        // reaction pool-0 gate are the maneuver-specific canon; why rides the
+        // popup copy first-letter-lowercased. Row before the unchanged popup,
+        // nothing spent.
+        logFeatureRefusal(campaignName, {
+            featureName: maneuver.name,
+            characterName: playerStats.name,
+            reason: 'no_dice_remaining',
+            why: 'no Superiority Dice remaining. Recharges on a Short or Long Rest.',
+        });
         return buildNoDiceRemainingPopup(maneuver.name);
     }
 
@@ -484,6 +511,19 @@ export async function executeMovementManeuver(action, playerStats, campaignName,
     const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
     if (!hasDiceRemaining) {
+        // S262 (refusal-row family closure — Class C family extension): the
+        // movement press-time exhaustion gate is a genuine Face-D denial —
+        // economy exhausted AT PRESS, before the roll/spend (both sit below).
+        // Token 'no_dice_remaining' REUSED — this file's landed confirm-spend
+        // twin (:80) + the S258 reaction pool-0 gate are the maneuver-specific
+        // canon; why rides the popup copy first-letter-lowercased. Row before
+        // the unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, {
+            featureName: maneuver.name,
+            characterName: playerStats.name,
+            reason: 'no_dice_remaining',
+            why: 'no Superiority Dice remaining. Recharges on a Short or Long Rest.',
+        });
         return buildNoDiceRemainingPopup(maneuver.name);
     }
 
@@ -620,6 +660,19 @@ export async function executeSkillCheckManeuver(action, playerStats, campaignNam
     const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
     if (!hasDiceRemaining) {
+        // S262 (refusal-row family closure — Class C family extension): the
+        // skill-check press-time exhaustion gate is a genuine Face-D denial —
+        // economy exhausted AT PRESS, before the roll/spend (both sit below).
+        // Token 'no_dice_remaining' REUSED — this file's landed confirm-spend
+        // twin (:80) + the S258 reaction pool-0 gate are the maneuver-specific
+        // canon; why rides the popup copy first-letter-lowercased. Row before
+        // the unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, {
+            featureName: maneuver.name,
+            characterName: playerStats.name,
+            reason: 'no_dice_remaining',
+            why: 'no Superiority Dice remaining. Recharges on a Short or Long Rest.',
+        });
         return buildNoDiceRemainingPopup(maneuver.name);
     }
 
@@ -670,7 +723,17 @@ export async function executeSkillCheckManeuver(action, playerStats, campaignNam
 // standard. Attack-instance latch (_Riposte_appliedAttack) closes "same lastAttack
 // reusable forever"; round latch (_Riposte_usedRound) is the Reaction economy
 // (cleared at round wrap in initiative.jsx / navigationHandlers.js). Refusals are
-// automation_info popups: no roll, no spend, no stamp, no log.
+// automation_info popups: no roll, no spend, no stamp. S253 (Class D refusal-row
+// family, #1289 follow-on): the four trigger-validity gates below are genuine
+// Face-D denials of the reaction press (prerequisite unsatisfied, nothing
+// spent), so each keeps the fleet logFeatureRefusal row + popup BY DESIGN (W13=A
+// family law; why rides the popup copy first-letter-lowercased — the
+// damageReductionHandler refuse() idiom). S256 (#1292 follow-on — census
+// remainder): the five gates after these four (ranged / out-of-range / own-turn
+// / instance latch / round latch) are the same class — genuine Face-D denials of
+// the same press — and now carry the same row idiom. The corrupt round-latch
+// face stays console-only (a corrupt store is NOT a rule refusal — carved out
+// of the family law).
 const RIPOSTE_APPLIED_ATTACK_KEY = '_Riposte_appliedAttack';
 const RIPOSTE_USED_ROUND_KEY = '_Riposte_usedRound';
 
@@ -722,24 +785,59 @@ async function gateRiposteReaction(maneuver, playerStats, campaignName) {
     // (2014 Combat Superiority; no 2024 maneuver row on disk). A non-attack stamp
     // (save, spell-save, check, …) or a missing rollType is refused — fail-closed,
     // #689 canonical shape, same refusal face as the missing record.
+    // S253: token 'no_recent_attack' REUSED (psionicStrikeHandler.js:82 /
+    // reactionDebuffHandler.js:577 / interceptionHandler.js:31 fleet twins — the
+    // compound missing-record/non-attack-stamp gate).
     if (!isTriggerAttackEvent(attackEvent) || !attackerName) {
-        return { refusal: buildRiposteRefusalPopup(name, `${name}: No recent attack found. ${name} triggers when a creature misses you with a melee attack roll.`) };
+        const refusalText = `${name}: No recent attack found. ${name} triggers when a creature misses you with a melee attack roll.`;
+        logFeatureRefusal(campaignName, { featureName: name, characterName: playerName, reason: 'no_recent_attack', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return { refusal: buildRiposteRefusalPopup(name, refusalText) };
     }
+    // S253: token 'self_attack' REUSED (reactionDamageHandler.js:235 — the
+    // attacker-direction twin: attackerName === playerName, byte-identical
+    // popup semantics; the PP33 direction-split law is satisfied — this gate
+    // IS the attacker direction, not the target-direction self_is_target face).
     if (attackerName === playerName) {
-        return { refusal: buildRiposteRefusalPopup(name, `${name}: you cannot attack yourself — the triggering attack must come from another creature.`) };
+        const refusalText = `${name}: you cannot attack yourself — the triggering attack must come from another creature.`;
+        logFeatureRefusal(campaignName, { featureName: name, characterName: playerName, reason: 'self_attack', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return { refusal: buildRiposteRefusalPopup(name, refusalText) };
     }
+    // S253: token 'not_target_of_last_attack' REUSED (reactionDamageHandler.js:239/:1515
+    // + damageReductionHandler.js:411 + spellThiefHandler.js:154 fleet twins — the
+    // exact targetName !== holder check).
     if (lastAttackResult.targetName !== playerName) {
-        return { refusal: buildRiposteRefusalPopup(name, `You were not the target of the last attack (${lastAttackResult.targetName} was). ${name} only triggers when a creature misses you.`) };
+        const refusalText = `You were not the target of the last attack (${lastAttackResult.targetName} was). ${name} only triggers when a creature misses you.`;
+        logFeatureRefusal(campaignName, { featureName: name, characterName: playerName, reason: 'not_target_of_last_attack', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return { refusal: buildRiposteRefusalPopup(name, refusalText) };
     }
+    // S253: token 'not_a_miss' MINTED — no fleet token names the miss-required
+    // blocker: 'attack_missed' (psionicStrikeHandler.js:94 / reactionDamageHandler.js:571
+    // / illusorySelfHandler.js:73) is the HIT-required direction ("the last attack
+    // missed" blocks hit-lanes); this gate is the mirror (a MISS is owed, the
+    // attack did not miss) and the PP33 direction-split law forbids cross-direction
+    // reuse. The not_a_X naming follows the fleet pattern (not_a_saving_throw /
+    // not_a_weapon_attack / not_a_dexterity_save).
     if (attackEvent.hit !== false) {
-        return { refusal: buildRiposteRefusalPopup(name, `The last attack against you was not a miss. ${name} triggers only when a creature misses you with a melee attack roll.`) };
+        const refusalText = `The last attack against you was not a miss. ${name} triggers only when a creature misses you with a melee attack roll.`;
+        logFeatureRefusal(campaignName, { featureName: name, characterName: playerName, reason: 'not_a_miss', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return { refusal: buildRiposteRefusalPopup(name, refusalText) };
     }
     if (attackEvent.weaponType === 'ranged') {
-        return { refusal: buildRiposteRefusalPopup(name, `The last attack was a Ranged attack. ${name} triggers only when a creature misses you with a melee attack roll.`) };
+        // S256: token 'attack_was_ranged' REUSED (reactionDamageHandler.js:247 —
+        // the fleet ranged-attack blocker twin). Row before the unchanged popup,
+        // why rides the popup copy first-letter-lowercased (the S253 idiom above).
+        const refusalText = `The last attack was a Ranged attack. ${name} triggers only when a creature misses you with a melee attack roll.`;
+        logFeatureRefusal(campaignName, { featureName: name, characterName: playerName, reason: 'attack_was_ranged', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return { refusal: buildRiposteRefusalPopup(name, refusalText) };
     }
     const within5ft = await isWithinRange(playerName, attackerName, 5);
     if (!within5ft) {
-        return { refusal: buildRiposteRefusalPopup(name, `${attackerName} is not within 5 feet of you. ${name} requires the attacker to be adjacent.`) };
+        // S256: token 'out_of_range' REUSED (psionicStrikeHandler.js:107 /
+        // reactionDamageHandler.js:252 fleet range twins — the adjacent-attacker
+        // 5-ft check). why rides the popup copy first-letter-lowercased.
+        const refusalText = `${attackerName} is not within 5 feet of you. ${name} requires the attacker to be adjacent.`;
+        logFeatureRefusal(campaignName, { featureName: name, characterName: playerName, reason: 'out_of_range', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return { refusal: buildRiposteRefusalPopup(name, refusalText) };
     }
     const combatContext = await getCombatContext(campaignName);
     // MN-017 Defect 2: turn-walk authority is __initiative__.lastAppliedTurnStartCreature
@@ -747,11 +845,27 @@ async function gateRiposteReaction(maneuver, playerStats, campaignName) {
     // is a ~10s-stale mirror and let Riposte fire on the holder's own turn (live
     // 2026-10-09: gate stamp "7:EvasiveFighter", mirror still "Bandit 1", press FIRED).
     if (isOwnTurn(playerName, campaignName, combatContext)) {
-        return { refusal: buildRiposteRefusalPopup(name, `${name} is a Reaction — you cannot use it on your own turn.`) };
+        // S256: token 'reaction_on_own_turn' MINTED — no fleet token names the
+        // reaction-timing blocker: 'not_your_turn' (wrathOfTheSeaHandler.js:302)
+        // is the BONUS-ACTION direction ("it is NOT your turn" blocks an action
+        // that needs your turn); this gate is the mirror (a REACTION may not be
+        // used ON your own turn) — the PP33 direction-split law forbids
+        // cross-direction reuse. why rides the popup copy first-letter-lowercased.
+        const refusalText = `${name} is a Reaction — you cannot use it on your own turn.`;
+        logFeatureRefusal(campaignName, { featureName: name, characterName: playerName, reason: 'reaction_on_own_turn', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return { refusal: buildRiposteRefusalPopup(name, refusalText) };
     }
     const identity = riposteAttackIdentity(attackEvent, attackerName);
     if (getRuntimeValue(playerName, RIPOSTE_APPLIED_ATTACK_KEY, campaignName) === identity) {
-        return { refusal: buildRiposteRefusalPopup(name, `Reaction already used — you have already riposted this attack roll. Your Reaction is spent until your next turn.`) };
+        // S256: token 'already_riposted_this_attack' MINTED — the per-attack
+        // latch blocker has no fleet token: parry's 'already_parry_this_attack'
+        // (:938) is the nearest landed sibling (the same per-attack reaction
+        // latch, feature-specific naming); the general 'already_used_this_round'
+        // / 'already_used_this_turn' name different periods. why rides the
+        // popup copy first-letter-lowercased.
+        const refusalText = `Reaction already used — you have already riposted this attack roll. Your Reaction is spent until your next turn.`;
+        logFeatureRefusal(campaignName, { featureName: name, characterName: playerName, reason: 'already_riposted_this_attack', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return { refusal: buildRiposteRefusalPopup(name, refusalText) };
     }
     const currentRound = combatContext?.round || 1;
     const usedRound = Number(getRuntimeValue(playerName, RIPOSTE_USED_ROUND_KEY, campaignName) ?? 0);
@@ -760,15 +874,22 @@ async function gateRiposteReaction(maneuver, playerStats, campaignName) {
     // `NaN === currentRound` is FALSE and the round latch FAILS OPEN (same-round
     // re-use — a DECISION leak, not a NaN write). The ?? 0 default leg is provably
     // finite, so non-finite can ONLY be a corrupt stored bucket. FAIL CLOSED: loud
-    // console.error + defect-naming popup (this lane's refusals are popup-only —
-    // no roll, no spend, no stamp, no log), ZERO writes. Bounded: the round-wrap /
+    // console.error + defect-naming popup (this corrupt face stays console-only —
+    // a corrupt store is NOT a rule refusal, so NO W13=A row per the family-law
+    // carve-out; no roll, no spend, no stamp), ZERO writes. Bounded: the round-wrap /
     // initiative-roll clear lanes null this key unconditionally. Finiteness, not typeof.
     if (!Number.isFinite(usedRound)) {
         console.error('[executeActionManeuvers] Refusing Riposte — stored round latch is not a finite number:', playerName, RIPOSTE_USED_ROUND_KEY);
         return { refusal: buildRiposteRefusalPopup(name, `${name} could not be used — its stored round latch is invalid. Nothing was spent.`) };
     }
     if (usedRound === currentRound) {
-        return { refusal: buildRiposteRefusalPopup(name, `You have already used ${name} this round — your Reaction is spent until your next turn.`) };
+        // S256: token 'already_used_this_round' REUSED (the fleet round-latch
+        // canon — reactionDamageHandler.js:280 / interceptionHandler.js:247 /
+        // damageReductionHandler.js:293; the parry twin in this file). why rides
+        // the popup copy first-letter-lowercased.
+        const refusalText = `You have already used ${name} this round — your Reaction is spent until your next turn.`;
+        logFeatureRefusal(campaignName, { featureName: name, characterName: playerName, reason: 'already_used_this_round', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return { refusal: buildRiposteRefusalPopup(name, refusalText) };
     }
     return { attackerName, identity, currentRound };
 }
@@ -783,6 +904,15 @@ async function executeRiposteReaction(maneuver, playerStats, campaignName, super
     const attack = meleeAttacks.length > 0 ? meleeAttacks[0] : (playerStats.attacks || [])[0];
 
     if (!attack) {
+        // S258 (Class C final sweep, #1298 remainder): Face-D — the press
+        // reached the counterattack leg with the trigger satisfied but the
+        // holder carries no attack to swing; nothing rolls, spends or stamps
+        // (the die spend + both latches sit after this gate). Token
+        // 'no_melee_attack_available' REUSED — reactionDamageHandler.js:1151
+        // (the fleet no-melee-attack twin; soulOfVengeanceHandler.js:105 same
+        // token). Row shape copied byte-exact from the twin; row before the
+        // unchanged popup.
+        logFeatureRefusal(campaignName, { featureName: maneuver.name, characterName: playerStats.name, reason: 'no_melee_attack_available', why: 'no melee attack available.' });
         return buildRiposteRefusalPopup(maneuver.name, `${maneuver.name}: No melee attack available.`);
     }
 
@@ -1037,6 +1167,21 @@ export async function executeReactionManeuver(action, playerStats, campaignName,
     const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
     if (!hasDiceRemaining) {
+        // S258 (Class C final sweep, #1298 remainder): Face-D — the press is
+        // denied by an exhausted Superiority Dice pool BEFORE the trigger
+        // gates or any roll/spend (nothing spent). Token 'no_dice_remaining'
+        // REUSED — this file's confirm-spend twin (:80, the same resource and
+        // popup-copy family; pinned in confirmSpend.test.js) is the maneuver-
+        // specific landed canon; the fleet plain-exhaustion canon
+        // 'resource_cost_unavailable' is the resolver-message cost shape and
+        // does not apply here. why rides the popup copy, first letter
+        // lowercased.
+        logFeatureRefusal(campaignName, {
+            featureName: maneuver.name,
+            characterName: playerStats.name,
+            reason: 'no_dice_remaining',
+            why: 'no Superiority Dice remaining. Recharges on a Short or Long Rest.',
+        });
         return buildNoDiceRemainingPopup(maneuver.name);
     }
 
@@ -1114,14 +1259,17 @@ async function collectCommandingPresenceTargets(cs, playerStats, campaignName, r
 async function buildCommandingPresenceTargetModal({ action, auto, maneuver, playerStats, campaignName, maneuverName }) {
     const cs = await getCombatContext(campaignName);
     if (!cs || !cs.creatures || cs.creatures.length === 0) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: maneuver.name,
-                description: `${maneuver.name}: No creatures available to target.`,
-            },
-        };
+        // S262 (refusal-row family closure): target-picker denial on the
+        // Commanding Presence press lane — combat context absent OR the roster
+        // empty means NO creature can be armed. Token 'no_armed_target' REUSED
+        // per the bastion precedent (bardicInspirationHandler.js:122 — "no
+        // target can be armed, whether combat context is absent or the roster
+        // is empty"); the adjacent no-creatures-in-range face is the RANGE-based
+        // denial (no_target_in_range) — this face is NOT range-based (the range
+        // filter never runs). Lane idiom: commandingPresenceRefuse (the same
+        // helper the adjacent face uses). Row before the unchanged popup, nothing spent.
+        return commandingPresenceRefuse(playerStats, maneuver.name, campaignName,
+            `${maneuver.name}: No creatures available to target.`, 'no_armed_target');
     }
 
     // BATCH 4 STAY (owner ruling 2026-12-19): rules-defined constant — 2024 PHB

@@ -144,12 +144,13 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
             continue;
         }
 
+        // B7-A #30 — dead metaCtx.heightenTarget byte removed (S268 family sweep):
+        // producers (areaExecute 'sleet_storm', sleetStormService) stamp metaCtx { targets } or none.
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,
             saveType: 'DEX',
             saveDc: dc,
             dcSuccess: 'none',
-            disadvantage: action.metaCtx?.heightenTarget === targetName,
         });
 
         addEntry(campaignName, {

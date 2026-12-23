@@ -11,6 +11,7 @@ import {
 import { executeAttackRiderManeuver } from './executeAttackRider.js';
 import { executeBonusActionManeuver, executeGrantAttackManeuver, executeMovementManeuver, executeSkillCheckManeuver, executeReactionManeuver, executeCommandingPresenceReaction } from './executeActionManeuvers.js';
 import { executeManeuver } from './executeManeuver.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // ── Main Handler (route to specific dispatchers) ────────────────────────
 
@@ -79,6 +80,22 @@ async function showCombatSuperioritySelection(action, auto, playerStats, campaig
     const { hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
     if (!hasDiceRemaining) {
+        // S266 (refusal-row family closure — Class C family extension, the LAST
+        // face): the container press-time exhaustion gate is a genuine Face-D
+        // denial — economy exhausted AT PRESS, BEFORE the modal opens (nothing
+        // spent, no roll; the modal path sits below the gate). Current-bytes
+        // home of #1301's cited "combatSuperiorityHandler.js inline copy"
+        // (that file is a pure re-export barrel). Token 'no_dice_remaining'
+        // REUSED — the fleet dice-exhaustion canon (the maneuver lane's landed
+        // confirm-spend twin executeActionManeuvers.js:80 + the S262 press-time
+        // gate rows); why rides the popup copy first-letter-lowercased. Row
+        // before the unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerStats.name,
+            reason: 'no_dice_remaining',
+            why: 'no Superiority Dice remaining. Recharges on a Short or Long Rest.',
+        });
         return {
             type: 'popup',
             payload: {

@@ -5,7 +5,7 @@
 // selectedTargets + empty-selection refusal), storeSpellLastAttack, and per-target
 // ray-dispatch counts. Does NOT pin: damage formulas (damage-regression lane),
 // ray-table internals / save-payload contents (#1942 rays), save-result application
-// incl. immunity skip & disadvantage (#1943 save-results), summary prose (#1944).
+// incl. immunity skip & dead heightenTarget byte inert (B7-A #30/S268; #1943 save-results), summary prose (#1944).
 //
 // Mechanism verified at source (prismaticSprayHandler.js):
 //   • pickRays() runs INSIDE the per-target loop — one 1d8 roll per creature,

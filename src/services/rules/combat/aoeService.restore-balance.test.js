@@ -105,10 +105,18 @@ describe('Restore Balance seam in processAoeNpcs (CLA-295, BATCH-2)', () => {
     consumeArmedRestoreBalance.mockResolvedValue(null);
   });
 
-  it('heightened-disadvantaged NPC save + armed holder ⇒ the WHOLE roll forces to normal', async () => {
+  // S270 migration: the disadvantage source moves heightenTarget → the rider te
+  // — heightenTarget was DELETED from this lane (B7-A #30 family; no production
+  // producer ever stamped it into the AoE dice context). The seam under test
+  // (Restore Balance forcing a computed-disadvantage roll to normal) is unchanged.
+  it('rider-disadvantaged NPC save + armed holder ⇒ the WHOLE roll forces to normal', async () => {
     consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
+    getRuntimeValue.mockImplementation((key, prop) =>
+      (key === 'campaign' && prop === 'targetEffects')
+        ? [{ target: 'Goblin', effect: 'disadvantage_on_next_save' }]
+        : null);
     const goblin = createNpcCreature('Goblin');
-    const args = npcArgs(goblin, { heightenTarget: 'Goblin' });
+    const args = npcArgs(goblin);
 
     await processAoeNpcs(args);
 
@@ -135,13 +143,15 @@ describe('Restore Balance seam in processAoeNpcs (CLA-295, BATCH-2)', () => {
 
   it('both flags + armed holder ⇒ BOTH clear — no partial effects', async () => {
     consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
+    // S270: the disadvantage flag now rides the rider te (heightenTarget deleted
+    // from this lane — B7-A #30 family); circle_of_power stays the advantage.
     getRuntimeValue.mockImplementation((key, prop) =>
       (key === 'campaign' && prop === 'targetEffects')
-        ? [{ target: 'Goblin', effect: 'circle_of_power' }]
+        ? [{ target: 'Goblin', effect: 'circle_of_power' }, { target: 'Goblin', effect: 'disadvantage_on_next_save' }]
         : null);
     const goblin = createNpcCreature('Goblin');
 
-    await processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Goblin' }));
+    await processAoeNpcs(npcArgs(goblin));
 
     expect(consumeArmedRestoreBalance).toHaveBeenCalledTimes(1);
     expect(rollSaveForCreature).toHaveBeenCalledWith(goblin, 'dexterity', 15, false, false);
@@ -149,8 +159,13 @@ describe('Restore Balance seam in processAoeNpcs (CLA-295, BATCH-2)', () => {
 
   it('disadvantaged save + consume miss ⇒ the computed mode stands (reaction stays armed)', async () => {
     consumeArmedRestoreBalance.mockResolvedValue(null);
+    // S270: rider-te disadvantage (heightenTarget deleted — B7-A #30 family).
+    getRuntimeValue.mockImplementation((key, prop) =>
+      (key === 'campaign' && prop === 'targetEffects')
+        ? [{ target: 'Goblin', effect: 'disadvantage_on_next_save' }]
+        : null);
     const goblin = createNpcCreature('Goblin');
-    const args = npcArgs(goblin, { heightenTarget: 'Goblin' });
+    const args = npcArgs(goblin);
 
     await processAoeNpcs(args);
 
@@ -175,7 +190,13 @@ describe('Restore Balance seam in processAoeNpcs (CLA-295, BATCH-2)', () => {
     computeDamageAfterEvasion.mockReturnValue(3);
     applyDamageToTarget.mockResolvedValue({ finalDamage: 3, newHp: 17, damageReduced: false });
     const orc = createNpcCreature('Orc');
-    const args = npcArgs(orc, { heightenTarget: 'Orc' });
+    // S270: rider-te disadvantage (heightenTarget deleted — B7-A #30 family);
+    // the row-shape contract under test is unchanged.
+    getRuntimeValue.mockImplementation((key, prop) =>
+      (key === 'campaign' && prop === 'targetEffects')
+        ? [{ target: 'Orc', effect: 'disadvantage_on_next_save' }]
+        : null);
+    const args = npcArgs(orc);
 
     const result = await processAoeNpcs(args);
 

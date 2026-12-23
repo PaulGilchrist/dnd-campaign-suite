@@ -5,6 +5,7 @@ import { getActiveBuffs } from '../../../services/combat/buffs/buffService.js';
 import { isRageActive } from '../../../services/shared/isRageActive.js';
 import { getOverchannelNecroticDamage } from '../../../services/automation/handlers/class-wizard/overchannelHandler.js';
 import { isPsionicSpell, hasPsionicSorcery } from '../../../services/rules/spells/metamagicRules.js';
+import { getClassFeatures } from '../../../services/character/classFeatures.js';
 import { isFreeCastAuthorized, isWizardRitualAdeptSpell, spentPerSpellFreeCastFeature, perSpellFreeCastLatchKey } from '../../../services/rules/spells/spellPreparationService.js';
 import { getConsumedMaterial } from '../../../services/rules/spells/materialComponents.js';
 import { hasMaterial } from '../../../services/rules/spells/materialComponents.js';
@@ -525,7 +526,13 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
     if (!isPsionicSpell(playerStats, spell.name)) return 0;
     if (!hasPsionicSorcery(playerStats)) return 0;
     if (isCantrip) return 0;
-    const currentSP = Number(getRuntimeValue(playerStats.name, 'sorceryPoints') ?? 0);
+    // Absorbing read (S279 census — the S276 SP fleet canon): an ABSENT
+    // bucket is the legitimate unseeded state (#1317 mid-session add), so the
+    // canCast gate defaults to the book-granted pool — never a fabricated 0
+    // that shows "No spell slots" and disables Cast for an unseeded Psionic
+    // Sorcerer whose SP balance covers the cost.
+    const maxSP = getClassFeatures(playerStats)?.maxSorceryPoints || 0;
+    const currentSP = Number(getRuntimeValue(playerStats.name, 'sorceryPoints') ?? maxSP);
     return currentSP;
   })();
 

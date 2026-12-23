@@ -17,7 +17,11 @@
  *   2. corrupt Focus Points — a non-finite stored bucket refuses loudly (the run2#360
  *      NaN gate: NaN <= 0 is false, so the gate must refuse on FINITENESS);
  *   3. empty Focus pool at commit — the TOCTOU backstop to the handler's open-gate;
- *   4. rejection survival — a rejecting addEntry (commit row OR refusal row) never
+ *   4. already-active at commit (S127 / #1139, charter Class A) — the CROSS-tab
+ *      backstop: the modal opened while inactive, another activation landed before
+ *      this commit ⇒ the stale commit refuses BEFORE the spend (no re-charge, no
+ *      second clock);
+ *   5. rejection survival — a rejecting addEntry (commit row OR refusal row) never
  *      crashes the lane: the commit still completes / the note still renders.
  *
  * Ownership map (siblings, do not duplicate):
@@ -164,6 +168,67 @@ describe('ElementalAttunementModal — refusal family (EAQ-2)', () => {
         expect(rows[0][1].description).toContain('No effect applied');
         expect(screen.getByText('No Focus Points remaining. Nothing was spent or stamped — cancel to close.')).toBeInTheDocument();
         // The spend must never write a negative pool.
+        expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(props.onClose).not.toHaveBeenCalled();
+    });
+
+    // S127 / #1139 (charter Class A — the commit-time validate-first re-check):
+    // the handler gates elementalAttunementActive at OPEN time, but the modal can
+    // be opened while INACTIVE and another activation lands from a different
+    // tab/device before this commit (the player lane is every-origin writable —
+    // owner ruling 2026-12-07; "not an editor-lane race"). The commit-time
+    // re-read refuses the stale modal BEFORE the spend — addExpiration APPENDS,
+    // so an unguarded stale commit would re-charge 1 FP AND queue a SECOND clock.
+    it('an attunement already active at commit refuses BEFORE the spend — the cross-tab re-charge backstop: zero spend/stamp/clock/close even with a valid pool', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 5 : key === 'elementalAttunementActive' ? true : null));
+        const props = makeProps();
+        render(<ElementalAttunementModal {...props} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+
+        // The commit-time re-read happened — the flag was consulted at commit.
+        expect(runtime.getRuntimeValue).toHaveBeenCalledWith(PLAYER, 'elementalAttunementActive', CAMPAIGN);
+        // Loud refusal (the raiseRefusal idiom — console + table-visible row + note).
+        expect(errSpy).toHaveBeenCalledWith(
+            '[ElementalAttunementModal] Elemental Attunement refused — Elemental Attunement is already active — this modal opened while the attunement was inactive and another activation landed before this commit. No effect applied — no Focus Point spent, no state stamped, no clock armed.',
+        );
+        // Table-visible refusal row (the ONLY write on the path).
+        const rows = refusalRows();
+        expect(rows).toHaveLength(1);
+        expect(rows[0][0]).toBe(CAMPAIGN);
+        expect(rows[0][1]).toMatchObject({
+            type: 'automation',
+            automationType: 'elemental_attunement_refused',
+            characterName: PLAYER,
+            abilityName: 'Elemental Attunement',
+        });
+        expect(rows[0][1].description).toContain('already active');
+        expect(rows[0][1].description).toContain('No effect applied');
+        // Honest on-screen note; the modal stays open (Cancel is the exit).
+        expect(screen.getByText('Elemental Attunement is already active. Nothing was spent or stamped — cancel to close.')).toBeInTheDocument();
+        // ZERO state writes: no spend, no flag re-stamp, no second clock, no close.
+        expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(props.onClose).not.toHaveBeenCalled();
+    });
+
+    it('the re-check precedes the pool face — an already-active attunement with an EMPTY pool still refuses on the stale-modal face, never the Focus-Points face', () => {
+        runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 0 : key === 'elementalAttunementActive' ? true : null));
+        const props = makeProps();
+        render(<ElementalAttunementModal {...props} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+
+        // The flag re-check runs BEFORE the FP spend gates (the #1139 fix shape:
+        // "re-read elementalAttunementActive before the FP spend") — the stale-
+        // modal face is the most specific defect, so it names the refusal.
+        const rows = refusalRows();
+        expect(rows).toHaveLength(1);
+        expect(rows[0][1].description).toContain('already active');
+        expect(rows[0][1].description).not.toContain('No Focus Points remaining');
+        expect(screen.getByText('Elemental Attunement is already active. Nothing was spent or stamped — cancel to close.')).toBeInTheDocument();
         expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
         expect(props.onClose).not.toHaveBeenCalled();

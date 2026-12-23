@@ -190,8 +190,9 @@ function renderFlow() {
 
 // One row per SIMPLE_SPELL_SPECS member owned by this flow lane.
 // fn = the dispatch fn the spec's runner must invoke exactly once on confirm.
-// Web/Revivify omitted: their confirm legs are owned stronger by
-// webStamp.test.js / revivifyRefusal.test.js, skip legs by skip.test.js.
+// Web/Revivify/Grease omitted: their confirm legs are owned stronger by
+// webStamp.test.js / revivifyRefusal.test.js / greaseStamp.test.js (S136),
+// skip legs by skip.test.js.
 const SPELL_ROWS = [
   { spell: 'Bane', level: 0, key: 'Bane', fn: applyBaneEffect },
   { spell: 'Bless', level: 1, key: 'Bless', fn: applyBlessEffect },

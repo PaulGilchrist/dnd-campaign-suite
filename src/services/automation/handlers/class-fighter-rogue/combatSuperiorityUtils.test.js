@@ -170,6 +170,96 @@ describe('checkSuperiorityDice — re-arm consistency', () => {
     });
 });
 
+// ── S261: the 5e face — rules:'5e' NEVER rides the CLA-286 free-d8 latch ───
+// The 2014 Relentless is a DIFFERENT feature under the same passive key: an
+// initiative-time POOL REGAIN ("When you roll initiative and have no
+// superiority dice remaining, you regain one superiority die" —
+// public/data/classes.json:6082), implemented at the initiative seam
+// (useInitiativeEffects regainRelentlessDie — pinned in
+// useInitiativeEffects.initiativeRolled.test.js). At press, a 5e character
+// always pays the level-table pool die (lv15 → d10) and an empty pool
+// genuinely blocks the offer — no free-d8 rescue, no latch stamp. The 2024
+// free-d8 latch pins above are the regression net (fixture rules: '2024').
+
+const fiveERelentlessStats = (overrides = {}) => ({
+    name: 'EvasiveFighter',
+    level: 15,
+    rules: '5e',
+    automation: { passives: [{ type: 'passive_rule', effect: 'relentless' }] },
+    ...overrides,
+});
+
+describe('S261 — rollManeuverDie — 5e face: no free-d8 latch, always pays the pool die', () => {
+    it('pays the lv15 d10 pool die — no free d8, no latch stamp', () => {
+        setCombatSummaryCache({ round: 1 }, CAMPAIGN);
+        mockStoredRound(null);
+
+        const result = rollManeuverDie({ dieExpression: 'superiority_die' }, fiveERelentlessStats(), CAMPAIGN);
+
+        expect(rollExpression).toHaveBeenCalledWith('1d10');
+        expect(rollExpression).not.toHaveBeenCalledWith('1d8');
+        expect(result.expendedDie).toBe(true);
+        expect(result.relentlessUsed).toBe(false);
+        expect(result.dieDescription).toBe('Rolled d10 for 5.');
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', expect.anything(), CAMPAIGN);
+    });
+
+    it('a stale latch stamp cannot rescue a 5e character (the latch is 2024-only)', () => {
+        setCombatSummaryCache({ round: 2 }, CAMPAIGN);
+        // Stale stamp 1 vs round 2 — grants a 2024 character a free d8; ignored for 5e.
+        mockStoredRound({ round: 1, activeCreature: 'EvasiveFighter' });
+
+        const result = rollManeuverDie({ dieExpression: 'superiority_die' }, fiveERelentlessStats(), CAMPAIGN);
+
+        expect(rollExpression).toHaveBeenCalledWith('1d10');
+        expect(result.expendedDie).toBe(true);
+        expect(result.relentlessUsed).toBe(false);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+});
+
+describe('S261 — checkSuperiorityDice — 5e face: an empty pool genuinely blocks', () => {
+    it('refuses a 5e holder at 0 dice — no latch rescue even with a stale stamp', () => {
+        setCombatSummaryCache({ round: 2 }, CAMPAIGN);
+        getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'EvasiveFighter' };
+            if (key === 'superiorityDice') return 0;
+            return undefined;
+        });
+
+        const result = checkSuperiorityDice(fiveERelentlessStats(), CAMPAIGN);
+
+        expect(result.hasDiceRemaining).toBe(false);
+        expect(result.relentlessUsed).toBe(false);
+    });
+
+    it('offers a 5e holder with dice in the pool', () => {
+        setCombatSummaryCache({ round: 1 }, CAMPAIGN);
+        getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'relentlessUsedRound') return null;
+            if (key === 'superiorityDice') return 3;
+            return undefined;
+        });
+
+        const result = checkSuperiorityDice(fiveERelentlessStats(), CAMPAIGN);
+
+        expect(result.hasDiceRemaining).toBe(true);
+    });
+
+    it('a non-Relentless 5e character keeps plain pool-only semantics', () => {
+        setCombatSummaryCache({ round: 1 }, CAMPAIGN);
+        getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'relentlessUsedRound') return null;
+            if (key === 'superiorityDice') return 0;
+            return undefined;
+        });
+
+        const result = checkSuperiorityDice(fiveERelentlessStats({ automation: { passives: [] } }), CAMPAIGN);
+
+        expect(result.hasDiceRemaining).toBe(false);
+    });
+});
+
 // ── Utils-owned popup string builders (canonical full-shape pins) ─────
 
 describe('buildNoDiceRemainingPopup — canonical full-string contract', () => {

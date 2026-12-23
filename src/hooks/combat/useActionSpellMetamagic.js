@@ -192,15 +192,23 @@ export function useActionSpellMetamagic({
         //    `level: 0` = the pipeline's no-slot/no-concentration branch — the
         //    mechanically correct shape for a feature attack (it pays no slot,
         //    concentrates on nothing) — NEVER a read of the row's level face.
+        //  - logGenericSpellCast — the cast CHRONICLE (S248, #1275 follow-on;
+        //    owner ruling: book-accuracy reaches the chronicle, not just the
+        //    mechanics). A feature attack is NOT a spell, so the chronicle must
+        //    not label it a level-0 CANTRIP. The lane's not-a-spell marker
+        //    (`_isFeatureAttack` — the `_deferChooserSlotPayment`/
+        //    `_shapechangeFormChange` lane-stamp idiom) rides the envelope so
+        //    the chronicle stamps the landed feature-use shape (ability_use):
+        //    no spellLevel, no cantrip label, no spell claim.
         const metaCtx = {};
-        const result = await prepareSpellCast({ name: attack.name, level: 0, baseLevel: 0 }, metaCtx, {
+        const result = await prepareSpellCast({ name: attack.name, level: 0, baseLevel: 0, _isFeatureAttack: true }, metaCtx, {
             playerName: playerStats.name,
             playerStats,
             campaignName,
             isUpcast: false,
             freeCastAuthorized: false,
         });
-        const castResult = await executeSpellCast({ name: attack.name, level: 0, baseLevel: 0 }, result.metaCtx, {
+        const castResult = await executeSpellCast({ name: attack.name, level: 0, baseLevel: 0, _isFeatureAttack: true }, result.metaCtx, {
             rollAttack,
             rollDamage,
             playerStats,

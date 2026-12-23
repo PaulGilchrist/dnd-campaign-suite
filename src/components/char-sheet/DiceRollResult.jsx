@@ -648,10 +648,10 @@ const TRIGGER_BUTTON_SPECS = [
         // B6-6 offer gate (owner ruling 2026-12-20 — the #828 template):
         // s.secondWindRemaining is the FeatureTriggerButtons store read below —
         // the SAME truth the engine gate consumes (CharSheet.handlers.
-        // handleTacticalMind reads the secondWindUses runtime bucket; an
-        // unseeded bucket IS zero uses to it). At zero uses the row is never
-        // offered (the engine's loud refusal stays the backstop for stale
-        // popups).
+        // handleTacticalMind: the secondWindUses runtime bucket, an unseeded
+        // bucket absorbing the book-granted pool — the S285 convergence). At
+        // zero remaining the row is never offered (the engine's loud refusal
+        // stays the backstop for stale popups).
         show: (p, s) => p.tacticalMind && !s.tacticalUsed && s.secondWindRemaining > 0 && s.isD20 && (p.rollType === 'check' || p.rollType === 'skill') && s.d20TestFailed && s.displayRoll !== 20,
         icon: 'fa-hand',
         handler: 'handleTacticalMind',
@@ -670,6 +670,17 @@ const TRIGGER_BUTTON_SPECS = [
     },
 ];
 
+// S285 convergence (the darkOnesLuck twin): the Tactical Mind offer gate mirrors
+// the engine's secondWindUses selector — the runtime bucket, unseeded falling
+// back to the producer-computed trackedResources max (the computeSecondWindMax-
+// seeded {current,max} row — #1317: absent = legitimate unseeded), else zero.
+// Module-scope helper: the selector's ??/? chains would otherwise push
+// FeatureTriggerButtons over the complexity ratchet (npm run lint is
+// --max-warnings 0 against config/complexity-baseline.js).
+function secondWindRemainingUses(playerStats, storedUses) {
+    return Number(storedUses ?? playerStats?._trackedResources?.secondWindUses?.max ?? 0);
+}
+
 function FeatureTriggerButtons({ props, state, handlers }) {
     const { availableSuperiorityManeuvers, availableMissManeuvers, superiorityDieAdded, playerStats } = props;
     const { superiorityUsed } = state;
@@ -687,14 +698,19 @@ function FeatureTriggerButtons({ props, state, handlers }) {
     // Tactical Mind row is offered only while the fighter HAS Second Wind uses
     // left — reading the SAME truth the engine gate
     // (CharSheet.handlers.handleTacticalMind) gates on: the secondWindUses
-    // runtime bucket. NO trackedResources fallback here: the engine's selector
-    // for this bucket is `?? 0` (an unseeded bucket IS zero uses to the
-    // engine — unlike darkOnesLuckUses, which ITS engine treats as rearmed),
-    // and the gate must never offer what the engine would refuse. Live
+    // runtime bucket, unseeded falling back to the producer-computed
+    // trackedResources max (rulesFactory → the addMartialResources {current,max}
+    // row seeded by computeSecondWindMax — the 5e/2024 axis math lives THERE,
+    // never re-derived here). S285 convergence (the darkOnesLuck twin above):
+    // the engine's absent-bucket face IS this book-granted pool
+    // (`?? computeSecondWindMax(playerStats)` — #1317: absent = legitimate
+    // unseeded), so the gate mirrors it with the same selector — the gate still
+    // never offers what the engine would refuse (#828 UI-mirrors-engine
+    // invariant intact; only the engine's unseeded face changed). Live
     // subscription: a spend or rest re-arm anywhere flips the offer without a
     // re-mount.
     const secondWindStoredUses = useRuntimeValue(playerStats?.name, 'secondWindUses');
-    const secondWindRemaining = Number(secondWindStoredUses ?? 0);
+    const secondWindRemaining = secondWindRemainingUses(playerStats, secondWindStoredUses);
     const gatedState = { ...state, darkOnesLuckRemaining, secondWindRemaining };
     return (
         <>

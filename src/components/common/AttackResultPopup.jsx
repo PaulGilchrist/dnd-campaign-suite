@@ -8,9 +8,18 @@ import { resolveMissManeuverStandalone } from '../char-sheet/useAttackDamageReso
 import { boonOfCombatProwessLocked } from '../../services/rules/features/boonOfCombatProwess.js';
 import { computeFinalRoll } from '../char-sheet/DiceRollResult.computed.js';
 
-function resolveInspirationUses(raw) {
+// S284 (BI-defense popup spend convergence): the runtime bucket is the live
+// truth and stored ALWAYS wins — an exhausted 0 stays 0 (never fabricates).
+// An UNSEEDED bucket is a legitimate state (mid-session-add character / LR-
+// null refill, #1317), so the fallback rides the gate-stamped uses face
+// (hitResolution applyBardicInspirationDefense — the same face its offer
+// consumed, incl. the _trackedResources mirror) through popupHtml: the
+// darkOnesLuck twin shape (DiceRollResult:685 — stored ?? tracked ?? 0).
+// Neither face present → 0: the >0 gate at the spend site refuses — the
+// never-stored falsifier stands.
+function resolveInspirationUses(raw, gateUses) {
   if (typeof raw === 'object' && raw !== null) return raw.current;
-  return raw != null ? Number(raw) : 0;
+  return Number(raw ?? gateUses ?? 0);
 }
 
 // #763 follow-on (BI-defense log face — owner ruling 2026-12-19, the twin of
@@ -126,7 +135,7 @@ function AttackResultPopup({ popupHtml, onClose, campaignName, attackerName, pla
     }
     const grantedBy = getRuntimeValue(targetName, 'bardicInspirationGrantedBy', campaignName);
     if (grantedBy !== targetName) {
-      const currentUses = resolveInspirationUses(getRuntimeValue(targetName, 'bardicInspirationUses', campaignName));
+      const currentUses = resolveInspirationUses(getRuntimeValue(targetName, 'bardicInspirationUses', campaignName), popupHtml.bardicInspirationDefenseUses);
       if (currentUses > 0) {
         await setRuntimeValue(targetName, 'bardicInspirationUses', currentUses - 1, campaignName);
       }

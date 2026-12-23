@@ -766,6 +766,7 @@ describe('computeFeatBuffs — 2024 structured path (single-feat parser)', () =>
 
     it('rewrites Tavern Brawler name probes (Damage Rerolls→Tavern Brawler Damage Reroll, Push→Tavern Brawler Push) and never attaches the feat-level automation on the 2024 path', () => {
       const feat = pickFeat('Tavern Brawler');
+      const enhanced = diskBenefit(feat, 'Enhanced Unarmed Strike');
       const reroll = diskBenefit(feat, 'Damage Rerolls');
       const push = diskBenefit(feat, 'Push');
       // Disk sanity: feat-level automation exists and must NOT surface on this path.
@@ -777,13 +778,33 @@ describe('computeFeatBuffs — 2024 structured path (single-feat parser)', () =>
         { name: 'Improvised Weapons', type: 'proficiency' },
       ]);
       expect(result.features).toEqual([
-        // Enhanced Unarmed Strike hits the damage-table name probe first (disk omits the automation key → parser pushes automation:undefined).
-        { name: 'Enhanced Unarmed Strike', description: diskBenefit(feat, 'Enhanced Unarmed Strike').description, type: 'damage', automation: undefined },
+        // Enhanced Unarmed Strike hits the damage-table name probe first — its OWN
+        // benefit-level attack_rider automation passes through verbatim, byte-for-byte
+        // (the :598 Unarmed Fighting pin twin). S255: the disk row authors the book's
+        // 1d4 + STR instead-of rider (2024 PHB p.202) mirroring the Unarmed Fighting
+        // face — the shape pin below holds the book rule against disk drift.
+        { name: 'Enhanced Unarmed Strike', description: enhanced.description, type: 'damage', automation: enhanced.automation },
         // 'Damage Rerolls' (disk name, plural) substring-matches 'Damage Reroll' → hardcoded rewrite.
         { name: 'Tavern Brawler Damage Reroll', description: reroll.description, type: 'passive', automation: { type: 'tavern_brawler_reroll_ones' } },
         // type 'action' + name includes 'Push' → hardcoded push automation.
         { name: 'Tavern Brawler Push', description: push.description, type: 'action', automation: { type: 'tavern_brawler_push', oncePerTurn: true } },
       ]);
+
+      // S255 shape pin — the authored rider carries the BOOK rule (2024 PHB p.202:
+      // "1d4 plus your Strength modifier instead of the normal damage of an Unarmed
+      // Strike"), mirroring the Unarmed Fighting face's automated shape
+      // (2024/feats.json 'Unarmed Fighting' → Enhanced Unarmed Strike) with the
+      // feat's own 1d4 die. toMatchObject disk-shape idiom (the grappler
+      // automationCollector test precedent): reddens on disk drift of any book
+      // marker — die, modifier token, type, or trigger.
+      expect(enhanced.automation).toMatchObject({
+        type: 'attack_rider',
+        trigger: 'unarmed_strike_hit',
+        chooseOne: true,
+        options: [
+          { name: '1d4 Damage', effect: 'damage_bonus', damageExpression: '1d4 + STR modifier', damageType: 'Bludgeoning' },
+        ],
+      });
     });
 
     it('falls back to FEAT-level automation when the benefit has none, verbatim disk Medium Armor Master', () => {

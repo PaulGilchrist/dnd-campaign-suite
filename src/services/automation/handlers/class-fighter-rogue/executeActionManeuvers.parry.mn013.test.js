@@ -6,6 +6,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
+import { addEntry } from '../../../ui/logService.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -368,6 +369,19 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
         expect(result.payload.description).toContain('No Superiority Dice remaining');
         expect(findLastAttack).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S258 (Class C final sweep): the pool-0 press gate carries the fleet
+        // exhaustion row — automationType follows the maneuver name
+        // (parry_refused); token REUSED from executeActionManeuvers.js's
+        // confirm-spend twin (no_dice_remaining); nothing spent.
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'automation',
+            automationType: 'parry_refused',
+            reason: 'no_dice_remaining',
+            characterName: 'EvasiveFighter',
+            abilityName: 'Parry',
+            description: 'Parry refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+            timestamp: expect.any(Number),
+        });
     });
 
     it('heal read-modify-write rides SERVER-FRESH change-data HP, not the stale local store', async () => {

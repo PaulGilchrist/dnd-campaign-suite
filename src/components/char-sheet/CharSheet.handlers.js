@@ -16,6 +16,7 @@ import { loadCombatSummary } from '../../services/encounters/combatData.js'
 import * as storageService from '../../services/ui/storage.js'
 import { addEntry } from '../../services/ui/logService.js'
 import { isProficientSkillOrToolCheck } from '../../services/rules/psiBolsteredKnack.js'
+import { computeSecondWindMax } from '../../services/rules/trackedResources.js'
 import { markBoonOfCombatProwessUsed } from '../../services/rules/features/boonOfCombatProwess.js'
 import { clearInitiativeArrival } from '../../services/combat/creaturePresence.js'
 import { computeFinalRoll } from './DiceRollResult.computed.js'
@@ -595,7 +596,14 @@ export async function handleTacticalMind(playerStats, campaignName, popupHtml, s
         logFeatureRefusal(campaignName, { featureName: 'Tactical Mind', characterName: playerName, reason: 'check_already_succeeded', why: 'the ability check already succeeded — this feature can only be used when the check fails.' });
         return;
     }
-    const currentUses = Number(getRuntimeValue(playerName, 'secondWindUses', campaignName) ?? 0);
+    // S285 convergence (darkOnesLuck twin — handleDarkOnesLuck below reads
+    // `storedUses ?? maxUses`): an UNSEEDED bucket is a legitimate mid-session-add
+    // state (#1317), NOT zero uses — it absorbs the BOOK-GRANTED pool
+    // (computeSecondWindMax: 5e Fighter = 1 use at every level; 2024 reads the
+    // disk second_wind ladder), so a mid-session-add Fighter is never refused
+    // with the book-untrue 'No Second Wind uses remaining'. A STORED zero stays
+    // zero — CLA-352 never auto-refills a zeroed pool.
+    const currentUses = Number(getRuntimeValue(playerName, 'secondWindUses', campaignName) ?? computeSecondWindMax(playerStats));
     if (!(currentUses > 0)) {
         // CLA-352 zero-uses face — token/why twin: tacticalMindHandler.js:44.
         showRefusalPopup('No Second Wind uses remaining.');
@@ -766,8 +774,20 @@ export async function handleSuperiorityManeuver({ playerStats, campaignName, set
 
         const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
         if (!hasDiceRemaining) {
-            // Canonical refusal face (buildNoDiceRemainingPopup copy — single
-            // source) on the lane's own popup channel; zero writes, zero log.
+            // S262 (refusal-row family closure): a genuine dice-exhaustion
+            // refusal at press (the spend sits below). Canonical refusal face
+            // (buildNoDiceRemainingPopup copy — single source) on the lane's own
+            // popup channel; token 'no_dice_remaining' REUSED — the fleet
+            // dice-exhaustion canon (the maneuver lane's landed confirm-spend
+            // twin executeActionManeuvers.js:80); why rides the popup copy
+            // first-letter-lowercased. Row before the popup; ZERO game-state
+            // writes (the null return keeps the maneuver offered).
+            logFeatureRefusal(campaignName, {
+                featureName: maneuverName,
+                characterName: playerStats.name,
+                reason: 'no_dice_remaining',
+                why: 'no Superiority Dice remaining. Recharges on a Short or Long Rest.',
+            });
             setPopupHtml(buildNoDiceRemainingPopup(maneuverName).payload);
             return null;
         }
@@ -835,9 +855,15 @@ function refusePsiBolsteredKnack(campaignName, name, popupName, popupHtml, setPo
 }
 
 // Returns whether a point was ACTUALLY expended (zero-energy success expends nothing).
-async function expendPsiEnergyOnSuccess(campaignName, name, success) {
+async function expendPsiEnergyOnSuccess(campaignName, name, success, playerStats) {
     if (!success) return false;
-    const currentEnergy = Number(getRuntimeValue(name, 'psionicEnergy', campaignName) ?? 0);
+    // Absorbing read (S279 census — the A3 canonical resolver shape, the
+    // hitResolution.js Homing Strikes twin): an ABSENT bucket is the
+    // legitimate unseeded state (#1317 mid-session add), so fall back to the
+    // book-granted pool — never a fabricated 0 that turns a mid-session
+    // Soulknife's Knack success into a free, unexpended roll.
+    const defaultMax = playerStats._trackedResources?.psionicEnergy?.max ?? 0;
+    const currentEnergy = Number(getRuntimeValue(name, 'psionicEnergy', campaignName) ?? defaultMax);
     if (currentEnergy > 0) {
         await setRuntimeValue(name, 'psionicEnergy', currentEnergy - 1, campaignName);
         return true;
@@ -902,7 +928,7 @@ export async function handlePsiBolsteredKnack({ playerStats, campaignName, popup
     const oldTotal = psiKnackBaseTotal(popupHtml);
     const newTotal = oldTotal == null ? null : oldTotal + dieValue;
 
-    const energyExpended = await expendPsiEnergyOnSuccess(campaignName, name, success);
+    const energyExpended = await expendPsiEnergyOnSuccess(campaignName, name, success, playerStats);
 
     // Honest-state law (#49 fourth-arm / #1517 family): prose describes truth —
     // at zero energy nothing was expended (siblings: 'No HP Change',

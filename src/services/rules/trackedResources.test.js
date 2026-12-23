@@ -89,7 +89,7 @@ function expectPool(stats, key, expected, label) {
 // ── public surface ──────────────────────────────────────────────
 
 describe('ALL_TRACKED_RESOURCES (registry golden)', () => {
-  it('is the exact 60-key registry, byte-for-byte, in declaration order', () => {
+  it('is the exact 59-key registry, byte-for-byte, in declaration order', () => {
     expect(ALL_TRACKED_RESOURCES).toEqual([
       'currentHitPoints',
       'hitPoints',
@@ -118,7 +118,9 @@ describe('ALL_TRACKED_RESOURCES (registry golden)', () => {
       'naturalRecoverySlots',
       'arcaneWardHp',
       'arcaneWardMax',
-      'warlockPactMagic',
+      // S267 (Class E): 'warlockPactMagic' is RETIRED from the registry — a
+      // phantom counter with zero spend-side consumers post-S257; the canonical
+      // Pact Magic pool is the universal spell_slots_level_N lane below.
       'sorcerousRestorationUses',
       'uncannyMetabolismUses',
       'rageOfTheGodsUses',
@@ -216,8 +218,9 @@ describe('computeTrackedResources', () => {
     // Registry keys absent from this compute = every GATED key the fixture
     // does NOT own, plus the handler/exec-owned latches that are NEVER
     // seeded (restored by restRules seams). Exact seeded set for this
-    // fixture: the 12 universal core keys + warlockPactMagic + the four
-    // Mystic Arcanum levels (Fiend grants no arcanum-free cast here).
+    // fixture: the 12 universal core keys + the four Mystic Arcanum levels
+    // (the retired warlockPactMagic phantom — S267 — is seeded for NOBODY,
+    // owner included; see the not.toHaveProperty pin below).
     const UNSEEDED_LATCHES = [
       'actionSurgeUsedThisRound',
       'dreadAmbushUses',
@@ -226,13 +229,15 @@ describe('computeTrackedResources', () => {
       'tamedSurgeUses',
     ];
     const expectRegistryOnly = ALL_TRACKED_RESOURCES.filter(
-      (k) => (GATED_TRACKED_KEYS.includes(k) && k !== 'warlockPactMagic' && !k.startsWith('mysticArcanum'))
+      (k) => (GATED_TRACKED_KEYS.includes(k) && !k.startsWith('mysticArcanum'))
         || UNSEEDED_LATCHES.includes(k),
     ).sort();
     expect(registryOnly).toEqual(expectRegistryOnly);
     // Every gated key listed above is genuinely unowned by this fixture
-    // (no accidental gate-open), and the universal core lane is fully seeded:
-    expect(result).toHaveProperty('warlockPactMagic', { current: 0, max: 0 });
+    // (no accidental gate-open), the universal core lane is fully seeded,
+    // and the RETIRED warlockPactMagic phantom (S267) is never seeded —
+    // not even for its own class owner:
+    expect(result).not.toHaveProperty('warlockPactMagic');
     expect(result.darkOnesLuckUses).toEqual({ current: 1, max: 1 });
   });
 
@@ -358,6 +363,18 @@ describe('computeTrackedResources', () => {
     expect(bm5e.description).toContain('You have four superiority dice, which are d8s');
     expect(bm5e.description).toContain('You gain another superiority die at 7th level and one more at 15th level.');
     expect(bm5e.description).not.toMatch(/at 11th level and one more at 17th level/);
+    // S264 FACE 2 (2026-12-23 — UNCONDITIONAL Class B typo, #1311-reported): the
+    // lv10 Improved Combat Superiority row carried 'd1Os' — a capital-O text
+    // corruption of the book's 'd10s' (2014 PHB p.74: "At 10th level, your
+    // superiority dice turn into d10s."; mirrors: dnd5e.wikidot.com/fighter:battle-master,
+    // dnd5ecompendium.wikidot.com/battle-master, pocketdm.com.br Battle Master 2014).
+    // The die-size semantics always matched the book (the ladder above) — only the
+    // TEXT was corrupt; fixed markers-only. Pinned beside the lv3 dice-prose
+    // citations — the same disk dice-progression lane #1311 book-verified.
+    const bmIcs5e = f5e.subclasses.find((s) => s.name === 'Battle Master')
+      .class_levels.find((cl) => cl.level === 10).features.find((f) => f.name === 'Improved Combat Superiority');
+    expect(bmIcs5e.description).toBe('Your superiority dice turn into d10s.');
+    expect(bmIcs5e.description).not.toMatch(/d1Os/);
     // 2024 BM with no class_levels row -> classLevel undefined -> ABSENT (no crash)
     expect(computeTrackedResources(basePlayerStats({
       rules: '2024', class: wizardClass({ name: 'Fighter', major: { name: 'Battle Master' } }),
@@ -371,21 +388,21 @@ describe('computeTrackedResources', () => {
     }))).not.toHaveProperty('superiorityDice');
   });
 
-  it('warlockPactMagic: 5e class_specific.pact_slots, 2024 pact_slot_levels, owner missing row {0,0}, non-warlock ABSENT', () => {
-    let result = computeTrackedResources(basePlayerStats({
+  it('warlockPactMagic is RETIRED (S267): never seeded even WITH the old 5e pact_slots / 2024 pact_slot_levels inputs — the spell-slot ladder is the canonical Pact Magic pool', () => {
+    // The phantom counter's former seed inputs are present and WOULD have
+    // seeded {2,2} / {3,3} / {0,0} pre-retirement — the key must now be
+    // absent for EVERY warlock, owner or not. The registry/override faces
+    // are pinned by the golden + the two-way Venn (this file); this pins
+    // the SEED face at the exact inputs the retired seed read.
+    expect(computeTrackedResources(basePlayerStats({
       rules: '5e', class: wizardClass({ name: 'Warlock', class_levels: [{ level: 5, class_specific: { pact_slots: 2 } }] }),
-    }));
-    expect(result.warlockPactMagic).toEqual({ current: 2, max: 2 });
-    result = computeTrackedResources(basePlayerStats({
+    }))).not.toHaveProperty('warlockPactMagic');
+    expect(computeTrackedResources(basePlayerStats({
       rules: '2024', class: wizardClass({ name: 'Warlock', class_levels: [{ level: 5, pact_slot_levels: 3 }] }),
-    }));
-    expect(result.warlockPactMagic).toEqual({ current: 3, max: 3 });
-    result = computeTrackedResources(basePlayerStats({
-      rules: '2024', class: wizardClass({ name: 'Warlock', class_levels: [{ level: 5 }] }),
-    }));
-    expect(result.warlockPactMagic).toEqual({ current: 0, max: 0 }); // owner data-hole keeps the row
-    result = computeTrackedResources(basePlayerStats());
-    expect(result).not.toHaveProperty('warlockPactMagic'); // non-warlock ABSENT
+    }))).not.toHaveProperty('warlockPactMagic');
+    expect(computeTrackedResources(basePlayerStats({
+      class: wizardClass({ name: 'Warlock' }),
+    }))).not.toHaveProperty('warlockPactMagic');
   });
 
   it('mysticArcanum keys appear ONLY when BOTH warlock AND features.arcanumLevels (absence half; presence owned by Additional)', () => {

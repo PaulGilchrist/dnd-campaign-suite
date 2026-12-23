@@ -8,7 +8,8 @@
  *        combat-summary-updated dispatch), storeSpellLastAttack wiring,
  *        target selection (metaCtx / empty-metaCtx / caster-exclusion fallback /
  *        name-resolution skip), createSaveListener prompt options (exact object:
- *        WIS, dcSuccess 'none', heightenTarget→disadvantage — 4.3: NO condition
+ *        WIS, dcSuccess 'none', dead heightenTarget byte inert (B7-A #30/S268) —
+ *        4.3: NO condition
  *        param; the save is not charm-keyed),
  *        ability_use log CONTENT (exact own-composition entry incl. promptId),
  *        action-name flow-through, and popup summary strings (full own-composition
@@ -50,7 +51,9 @@
  *  - 'does not apply disadvantage when target does not match heightenTarget'
  *        folded into 'applies disadvantage only to the heightenTarget' (pins
  *        true AND false in one cast); disadvantage:false default also pinned by
- *        the exact createSaveListener options object.
+ *        the exact createSaveListener options object. — SUPERSEDED by B7-A #30/
+ *        S268: the dead read was DELETED; the fold now pins the byte's inertness
+ *        (identical configs with NO disadvantage key on both rows).
  *  - 'dispatches combat-summary-updated' + 'stores combatSummary via storage'
  *        merged — same concentration-added seam.
  *  - 'uses WIS save type and computed DC' + 'passes condition as charmed'
@@ -492,14 +495,14 @@ describe('confusionHandler.handle', () => {
       await handle(action, ps, campaignName, null);
 
       // Exact full options object — WIS type, DC from buildSaveDc,
-      // dcSuccess 'none', no heightenTarget → disadvantage false. 4.3: no
-      // condition key — the save is not charm-keyed.
+      // dcSuccess 'none', and NO disadvantage key (B7-A #30/S268: the dead
+      // heightenTarget read is gone). 4.3: no condition key — the save is
+      // not charm-keyed.
       expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
         saveType: 'WIS',
         saveDc: 15,
         dcSuccess: 'none',
-        disadvantage: false,
       });
     });
 
@@ -523,7 +526,7 @@ describe('confusionHandler.handle', () => {
       }
     });
 
-    it('applies disadvantage only to the heightenTarget', async () => {
+    it('dead heightenTarget byte never reaches the prompts — identical configs on both rows (B7-A #30/S268)', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
       const ctx = makeCombatContext([{ name: 'Goblin' }, { name: 'Orc' }]);
@@ -535,14 +538,23 @@ describe('confusionHandler.handle', () => {
 
       await handle(action, ps, campaignName, null);
 
+      // The lane's producers (runConfusion, handleConfusionEarly→
+      // triggerConfusion) stamp metaCtx { targets[, metamagicHeighten] } — no
+      // heightenTarget — so the deleted read is gone and even a fixture-stamped
+      // dead byte leaves BOTH rows on the identical exact config (no key).
       const calls = createSaveListener.mock.calls.map(c => ({
         targetName: c[1].targetName,
-        disadvantage: c[1].disadvantage,
+        saveType: c[1].saveType,
+        saveDc: c[1].saveDc,
+        dcSuccess: c[1].dcSuccess,
       }));
       expect(calls).toEqual([
-        { targetName: 'Goblin', disadvantage: true },
-        { targetName: 'Orc', disadvantage: false },
+        { targetName: 'Goblin', saveType: 'WIS', saveDc: 13, dcSuccess: 'none' },
+        { targetName: 'Orc', saveType: 'WIS', saveDc: 13, dcSuccess: 'none' },
       ]);
+      for (const call of createSaveListener.mock.calls) {
+        expect(call[1]).not.toHaveProperty('disadvantage');
+      }
     });
   });
 

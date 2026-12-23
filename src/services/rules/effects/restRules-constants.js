@@ -133,6 +133,23 @@ export const SHORT_REST_RESOURCES = [
         '_Hamstring_usedRound',
         '_friendsCastTargets',
    'illusorySelfUses',
+   // S265: 2014 Archfey Misty Escape — PHB "Once you use this feature, you
+   // can't use it again until you finish a short or long rest" (three mirrors:
+   // sage5e/dnd5e.wikidot/tgla). The 2014 row declares uses:1 +
+   // recharge:'short_or_long_rest'; mistyEscapeHandler latches the spend on
+   // mistyEscapeUses and BOTH seams must re-arm it (CLA-130: a latch missing
+   // from the reset lists dies permanently). The 2024 leg rides the Steps-of-
+   // the-Fey pool instead — a different key, LR-only cadence.
+   'mistyEscapeUses',
+   // S275: the 2014 Archfey Fey Presence + Dark Delirium siblings — same
+   // book rest clause ("Once you use this feature, you can't use it again
+   // until you finish a short or long rest" / "You must finish a short or
+   // long rest before you can use this feature again"; three mirrors). The
+   // 2014 rows declare uses:1 + recharge:'short_or_long_rest';
+   // archfeyPresenceHandlers latches the spends on feyPresenceUses /
+   // darkDeliriumUses and BOTH seams must re-arm them (CLA-130).
+   'feyPresenceUses',
+   'darkDeliriumUses',
    'relentlessRageUses',
    // CLA-140: Fiendish Resilience re-chooses on a Short OR Long Rest (classes.json
    // "when you finish a Short or Long Rest"). Short Rest clears ONLY the re-choose
@@ -169,7 +186,6 @@ export const LONG_REST_RESOURCES = [
   'layOnHandsPool',
   'preserveLifePool',
   'gloriousDefenseUses',
-   'warlockPactMagic',
   'luckyPoints',
   'adrenalineRushUses',
   '_celestialRevelationUses',
@@ -276,6 +292,15 @@ export const LONG_REST_RESOURCES = [
      '_Detect_Thoughts_freeCastCount',
      'beguilingDefensesUses',
      'illusorySelfUses',
+     // S265: 2014 Archfey Misty Escape once-per-rest latch (see the
+     // SHORT_REST_RESOURCES entry) — the long-rest half of the
+     // short-OR-long cadence.
+     'mistyEscapeUses',
+     // S275: the 2014 Archfey Fey Presence + Dark Delirium once-per-rest
+     // latches (see the SHORT_REST_RESOURCES entry) — the long-rest half of
+     // their short-OR-long cadence (CLA-130).
+     'feyPresenceUses',
+     'darkDeliriumUses',
      'healinglightPool',
      'searingVengeanceUses',
     // Dark One's Own Luck: LR re-arm for BOTH rulesets. The 5e row text

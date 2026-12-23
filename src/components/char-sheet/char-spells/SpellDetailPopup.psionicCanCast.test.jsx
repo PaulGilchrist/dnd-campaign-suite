@@ -136,6 +136,28 @@ describe('SpellDetailPopup - Psionic Sorcery canCast', () => {
       },
     );
 
+    // S279 census pin (the S276 SP fleet canon): an ABSENT sorceryPoints
+    // bucket is the legitimate unseeded state (#1317 mid-session add), so the
+    // canCast gate defaults to the book-granted pool — never the `?? 0` floor
+    // that showed "No spell slots" and disabled Cast for an unseeded Psionic
+    // Sorcerer whose SP balance covers the cost.
+    it('enables casting when the sorceryPoints bucket is ABSENT (unseeded book-full pool — S279 mid-session-add face)', () => {
+      withRuntime({ spell_slots_level_1: 0 }); // sorceryPoints deliberately absent → null
+      const stats = {
+        ...createPsionicStats(),
+        class: {
+          name: 'Sorcerer',
+          major: { name: 'Sorcerer' },
+          class_levels: [{ level: 5, class_specific: { sorcery_points: 5 } }],
+        },
+      };
+
+      renderPopup({ spell: flatSpell(1) }, stats);
+
+      expect(castButton()).toBeEnabled();
+      expect(screen.queryByText(NO_SLOTS_TEXT)).not.toBeInTheDocument();
+    });
+
     it('blocks casting while raging even when SP covers the cost', () => {
       withRuntime({ sorceryPoints: 5, spell_slots_level_1: 0 });
       vi.mocked(getActiveBuffs).mockReturnValue([{ name: 'Rage' }]);

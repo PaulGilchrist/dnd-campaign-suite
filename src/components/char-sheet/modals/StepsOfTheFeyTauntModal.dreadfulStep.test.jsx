@@ -127,7 +127,7 @@ describe('StepsOfTheFeyTauntModal - Dreadful Step', () => {
         expect(createSaveListener).not.toHaveBeenCalled();
     });
 
-    it('skip resolves the free cast — exact CLA-037 log row — to the no-targets result, no saves, uses intact', async () => {
+    it('skip resolves the free cast — exact CLA-037 log row — to the no-targets result, no saves, no counter write (null key — the handler owns that spend)', async () => {
         render(<StepsOfTheFeyTauntModal {...makeProps({ newCount: 3 })} />);
         openDreadfulSelection();
         fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
@@ -138,15 +138,20 @@ describe('StepsOfTheFeyTauntModal - Dreadful Step', () => {
         const body = screen.getByText('Done').closest('.sp-modal').querySelector('.sp-body');
         // Fix pin: modeLabel derives from the skipped CHOICE ('dreadful'),
         // not the modal's mode — exact bytes of the full result description.
+        // S274 + #258 honesty: baseProps carries NO freeCastCountKey (the
+        // 2014 mistyEscape-leg shape — the handler owns that spend, #1308),
+        // so decrementCount lands no write and the result renders NO count
+        // text (pre-S274 this lane hardcoded the pre-spend "(3 remaining)"
+        // claim over a zero write).
         // Wave B (#11, injection-wave-triage §3): the sp-body sink is now
         // sanitizeHtml-wrapped; <br>/<b> are allowlisted (sanitize.js:19), so
         // this innerHTML toBe pin SURVIVES byte-identically (comment-only
-        // migration — the assertion is unchanged).
+        // migration — the assertion shape is unchanged).
         expect(body.textContent).toBe(
-            'Steps of the Fey: Cast Misty Step without expending a spell slot (3 remaining).Dreadful Step: No targets selected.'
+            'Steps of the Fey: Cast Misty Step without expending a spell slot.Dreadful Step: No targets selected.'
         );
         expect(body.innerHTML).toBe(
-            'Steps of the Fey: Cast Misty Step without expending a spell slot (3 remaining).<br><br><b>Dreadful Step:</b> No targets selected.'
+            'Steps of the Fey: Cast Misty Step without expending a spell slot.<br><br><b>Dreadful Step:</b> No targets selected.'
         );
         // CLA-037 (every resolution logs — the chooser-skip resolution IS a
         // resolution): handleSkip emits the handleFreeCastSkip idiom row.
@@ -159,9 +164,10 @@ describe('StepsOfTheFeyTauntModal - Dreadful Step', () => {
             abilityName: 'Steps of the Fey',
             description: 'FeyTrickster cast Misty Step for free via Steps of the Fey — no spell slot consumed — teleporting up to 30 feet to an unoccupied space they can see (GM-positioned).',
         }));
-        // "Leaves uses intact" backed by real writes, not just the (3) text:
-        // no save dispatched, no counter decrement (free-cast-only canon —
-        // the skip resolution consumes no use).
+        // Null-key canon: no save dispatched and no counter write — the modal
+        // never fabricates a pool write for the keyless (2014) leg; the
+        // KEYED decrement face of this lane is pinned in integration.test.jsx
+        // (S274) and the confirm lane's write in the pin below.
         expect(createSaveListener).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });

@@ -196,7 +196,12 @@ async function handleWildShapeRegenOnInitiative(action, auto, playerStats, campa
         const maxWS = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.wild_shape || 0;
         if (maxWS === 0) return null;
 
-        const currentWS = Number(getRuntimeValue(playerStats.name, resourceKey, campaignName) ?? 0);
+        // Absorbing read (S279 census — the wildShapeUses family canon
+        // `?? maxWS`): an ABSENT bucket is the legitimate unseeded/full state
+        // (#1317 mid-session add), never fabricated emptiness — a mid-session
+        // Archdruid at full Wild Shape gets the honest "No need to regain"
+        // face, never a written-DOWN 1-use pool.
+        const currentWS = Number(getRuntimeValue(playerStats.name, resourceKey, campaignName) ?? maxWS);
         if (currentWS > 0) {
             return {
                 type: 'popup',

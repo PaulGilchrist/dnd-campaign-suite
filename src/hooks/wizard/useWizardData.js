@@ -9,17 +9,6 @@ function useWizardData(ruleset) {
   const [feats, setFeats] = useState([]);
   const [magicItems, setMagicItems] = useState([]);
 
-  // Load-lifecycle counters (owner ruling 2026-12-17, backlog run2#1717):
-  // isDataLoading used to be derived from racesData/classSubtypes lengths,
-  // so a failed or empty load left it stuck true forever — array lengths
-  // cannot distinguish "still loading" from "settled empty". Counting
-  // in-flight vs settled fetches gives the flag an explicit terminal state:
-  // it settles false on BOTH success and failure (event-driven via the
-  // fetch promise chain; no timers). loadsSettled === 0 keeps the flag true
-  // for the pre-effect render, before any fetch has started.
-  const [loadsInFlight, setLoadsInFlight] = useState(0);
-  const [loadsSettled, setLoadsSettled] = useState(0);
-
   useEffect(() => {
     // Ruleset-switch cancellation guard (backlog useWizardData ruleset-switch
     // DATA RACE, fixpass#817 follow-on; owner ruling 2026-12-19 BATCH 1):
@@ -28,16 +17,12 @@ function useWizardData(ruleset) {
     // the failure [] writes — call setData with OLD-ruleset content and
     // overwrite the fresh slice the new run's fetches applied. Cleanup runs
     // before the new run's fetches are issued, so a late settle from the
-    // cancelled run is discarded at the write. The load counters keep
-    // ticking UNCONDITIONALLY: the honest isDataLoading flag lives in the
-    // counter lane (#468, confirmed honest by fixpass#817) and skipping a
-    // decrement on cancellation would leak it back to perpetual loading.
-    // Effect-local closure flag — the same idiom as useCampaignMeta and
-    // useTravelChallengeLanes (no timers, no refs, no compat branches).
+    // cancelled run is discarded at the write. Effect-local closure flag —
+    // the same idiom as useCampaignMeta and useTravelChallengeLanes (no
+    // timers, no refs, no compat branches).
     let cancelled = false;
 
     const loadData = async (url, setData) => {
-      setLoadsInFlight(n => n + 1);
       try {
         const response = await fetch(url);
         const data = await response.json();
@@ -45,9 +30,6 @@ function useWizardData(ruleset) {
       } catch (error) {
         console.error(`Failed to load ${url}:`, error);
         if (!cancelled) setData([]);
-      } finally {
-        setLoadsSettled(n => n + 1);
-        setLoadsInFlight(n => n - 1);
       }
     };
 
@@ -98,7 +80,6 @@ function useWizardData(ruleset) {
     allClassesData,
     feats,
     magicItems,
-    isDataLoading: loadsInFlight > 0 || loadsSettled === 0,
   };
 }
 

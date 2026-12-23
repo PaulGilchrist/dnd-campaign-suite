@@ -102,7 +102,7 @@ function selectSprayTargets(action, cs, casterName) {
 }
 
 async function queueRaySave(ctx) {
-    const { action, auto, campaignName, casterName, targetName, ray, rollDescription, immunityList, disadvantage, dc, savePromises, saveResults, roster } = ctx;
+    const { action, auto, campaignName, casterName, targetName, ray, rollDescription, immunityList, dc, savePromises, saveResults, roster } = ctx;
     // fixpass#1158 (S84a): the `|| '12d6'` fabrication tail is RETIRED — the
     // handle() ENTRY guard validates the row face before any write (the
     // production-dead census + the flipped pin are recorded in
@@ -119,7 +119,6 @@ async function queueRaySave(ctx) {
             saveType: 'DEX',
             saveDc: dc,
             dcSuccess: 'half',
-            disadvantage,
             damageFormula,
             damageType: ray.type,
         });
@@ -173,7 +172,6 @@ async function queueRaySave(ctx) {
             saveType: 'DEX',
             saveDc: dc,
             dcSuccess: 'none',
-            disadvantage,
         });
 
         addEntry(campaignName, {
@@ -527,12 +525,15 @@ export async function handle(action, playerStats, campaignName, _mapName, roster
     for (const targetName of targetNames) {
         const targetCreature = cs.creatures.find(c => c.name === targetName);
         const immunityList = resolveTargetImmunityList(targetCreature);
-        const disadvantage = action.metaCtx?.heightenTarget === targetName;
+        // B7-A #30 — dead metaCtx.heightenTarget byte removed (S268 family sweep):
+        // the lane's producer (useSimpleSpellHandlers prismatic_spray spec →
+        // handleGenericAutomation) stamps metaCtx { selectedTargets } — no heightenTarget;
+        // the queueRaySave disadvantage threading died with the read.
 
         const { rays, rollDescription } = pickRays();
 
         for (const ray of rays) {
-            const immune = await queueRaySave({ action, auto, campaignName, casterName, targetName, ray, rollDescription, immunityList, disadvantage, dc, savePromises, saveResults, roster });
+            const immune = await queueRaySave({ action, auto, campaignName, casterName, targetName, ray, rollDescription, immunityList, dc, savePromises, saveResults, roster });
             if (immune) {
                 immuneCount++;
                 const noun = rayImmunityNoun(ray);

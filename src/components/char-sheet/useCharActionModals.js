@@ -21,7 +21,7 @@ export default function useCharActionModals({
     const [pendingDamage, setPendingDamage] = useSyncedState('campaign', 'pipeline-pause', null, campaignName);
     const pipelineRef = useRef(null);
 
-    const { resolveAttackDamage, resumeAttackPipeline, proceedWithDamage, handleAttackRiderManeuverUse, handleAttackRiderManeuverSkip, handleAttackRiderOptionSelect } = useAttackDamageResolution({
+    const { resolveAttackDamage, resumeAttackPipeline, proceedWithDamage, handleAttackRiderManeuverUse, handleAttackRiderManeuverSkip } = useAttackDamageResolution({
         playerStats, campaignName, mapName,
         popupHtml, setPopupHtml, rollDamage, buildCtx, buildCtxSync,
         setModalState, modalState,
@@ -80,7 +80,6 @@ export default function useCharActionModals({
         resumeAttackPipeline,
         handleAttackRiderManeuverUse,
         handleAttackRiderManeuverSkip,
-        handleAttackRiderOptionSelect,
         handleMasteryClose,
         handleWeaponMasteryChoice,
         handleDivineFuryDamageType,

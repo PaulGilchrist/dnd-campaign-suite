@@ -507,6 +507,43 @@ describe('createLogAndShow - Bardic Inspiration Defense context', () => {
         expect(setRuntimeValue.mock.calls.filter((call) => typeof call[1] === 'string' && (call[1] === 'biPrompt' || call[1].endsWith('-biPrompt')))).toHaveLength(0);
     });
 
+    // S284 (BI-defense popup spend convergence): the gate stamps the resolved
+    // uses face — the SAME face its offer consumed (runtime bucket ??
+    // _trackedResources mirror ?? 0) — and the stamp rides BOTH the
+    // contextKeys whitelist (back to the caller context, asserted below) and
+    // the popup flags copy (into popupHtml), so AttackResultPopup's spend
+    // fallback can decrement an unseeded bucket from the book pool.
+    it('stamps the resolved uses face — the seeded runtime bucket wins, and it rides to context + popupHtml', async () => {
+        mockBardicInspiration(true, 'd6', 3);
+        const context = attackContext();
+        const fn = createLogAndShow(wizardDeps);
+        await fn('Fire Bolt', 3, 'attack', context);
+
+        expect(context.bardicInspirationDefenseUses).toBe(3);
+        expect(defaultDeps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+            bardicInspirationDefenseUses: 3,
+        }));
+    });
+
+    it('stamps the _trackedResources face for an unseeded bucket (mid-session-add) — the offer stays live', async () => {
+        mockBardicInspiration(true, 'd6', null); // runtime bucket unseeded
+        const fn = createLogAndShow({
+            ...wizardDeps,
+            characters: [{ name: 'Bard', computedStats: { armorClass: 14, evasionEffects: [], _trackedResources: { bardicInspirationUses: { current: 2, max: 2 } } } }],
+        });
+        const context = attackContext();
+        await fn('Fire Bolt', 3, 'attack', context);
+
+        // The gate's offer face: the tracked mirror fills the unseeded gap —
+        // the offer fires AND the face is stamped, so the popup spend
+        // decrements from the book pool (no fail-open undercount).
+        expect(context.bardicInspirationDefense).toBe(true);
+        expect(context.bardicInspirationDefenseUses).toBe(2);
+        expect(defaultDeps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+            bardicInspirationDefenseUses: 2,
+        }));
+    });
+
     it.each([
         // miss => the on-hit lane never runs, keys stay unset
         { label: 'unset on a miss', ac: 25, hasDefense: true, dieSize: 'd6', uses: 3, expected: undefined },

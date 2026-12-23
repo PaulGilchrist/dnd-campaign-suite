@@ -23,7 +23,7 @@
 //     success strings there are pinned against processSleetStormAreaSave —
 //     this lane never absorbs that foreign lane.
 //   #1963 .test (main) — handle() early returns, target selection, save-prompt
-//     shape (heightenTarget disadvantage), isProneImmune + its ability_use
+//     shape (dead heightenTarget byte inert — B7-A #30/S268), isProneImmune + its ability_use
 //     immunity-entry rejection
 // Liveness (grep-verified 2026-10-16): LIVE — automation/index.js:585 dispatches
 //   'sleet_storm' → handle(). (index.js:558 routes 'sleet_storm_area_save' to

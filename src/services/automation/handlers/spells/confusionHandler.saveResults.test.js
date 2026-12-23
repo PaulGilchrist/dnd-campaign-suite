@@ -25,7 +25,7 @@
  *        no-creatures popup, concentration registration + storage/event,
  *        storeSpellLastAttack, target selection (metaCtx / caster-exclusion /
  *        name-resolution), createSaveListener prompt params (WIS, dcSuccess 'none',
- *        heightenTarget→disadvantage), ability_use log CONTENT, and popup summary
+ *        dead heightenTarget byte inert — B7-A #30/S268), ability_use log CONTENT, and popup summary
  *        strings. Both lanes mock the same seams; ownership split by assertion
  *        target, not file — see overlap flags below.
  *  - #1891 confusionTurnStartHandler.test.js — DIFFERENT module

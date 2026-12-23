@@ -346,6 +346,10 @@ describe('executeSpellCast attack-spell lane — exactly ONE `spell` chronicle r
     // popup stacks on top of that seam.
     expect(rollAttack).toHaveBeenCalledTimes(1);
     expect(result ?? null).toBeNull();
+
+    // S281 contrast: the REAL spell face still consults the spellbook — the
+    // feature-attack marker guard in lookupFullSpell is marker-only.
+    expect(globalThis.fetch).toHaveBeenCalledWith('/data/2024/spells.json');
   });
 
   it('Fire Bolt cantrip rung payload ({level: 17, baseLevel: 0}): still exactly ONE type:spell row (the current canonical shape, spellLevel 17 byte kept)', async () => {
@@ -372,5 +376,115 @@ describe('executeSpellCast attack-spell lane — exactly ONE `spell` chronicle r
     expect(addEntry.mock.calls.length).toBe(1);
     expect(addEntry.mock.calls[0][1].type).toBe('spell');
     expect(result ?? null).toBeNull();
+  });
+});
+
+// S248 (#1275 follow-on — owner ruling: book rules honestly + accurately):
+// the castNoSpellAttack lane's feature-attack envelope ({name, level: 0,
+// baseLevel: 0, _isFeatureAttack: true} — useActionSpellMetamagic.js) must
+// NOT land the cantrip-labeled `spell` row (#1275 retired the lane-side level
+// fabrication, but the chronicle kept stamping `spellLevel: 0` + the cantrip
+// label downstream). The hub reacts to the lane's not-a-spell marker with the
+// landed feature-use chronicle shape — `ability_use` — exact fields pinned
+// here. The REAL cantrip/spell faces above stay byte-identical: no marker →
+// the `spell`-row path is untouched.
+//
+// S281 (#1322 follow-on #1 — bounded pipeline face) rides the SAME marker:
+// lookupFullSpell now SKIPS the spellbook consultation for the lane envelope
+// (a not-a-spell shouldn't be spellbook-looked-up; census: the failed lookup
+// returned the envelope unchanged — noise-only false alarm, output-identical
+// skip). Pinned below at strongest form: zero fetch + zero 'Spell not found'
+// console.error on the lane, the cast still proceeding to its ability_use row,
+// and the boundary face (an UNMARKED spell missing from the spellbook keeps
+// the loud data-hole alarm).
+describe('executeSpellCast feature-attack lane (S248 + S281) — the not-a-spell chronicle shape + the skipped spellbook lookup', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    addEntry.mockResolvedValue(undefined);
+    resolveSpellDamageWithTypes.mockReturnValue({ formula: '3d8', primaryType: 'Fire' });
+    vi.stubGlobal('fetch', vi.fn(async (url) => ({
+      ok: true,
+      json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
+    })));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('the lane envelope (_isFeatureAttack): ONE ability_use chronicle row — no spell row, no spellLevel, no cantrip label; the attack machinery is unchanged', async () => {
+    // "Wrath of the Sea" — a REAL disk feature attack (2024/classes.json,
+    // saveDc: ability + damage), absent from spells.json BY CATEGORY LAW (a
+    // feature attack is not a spell — that absence is why the lane runs).
+    // S281 (#1322 follow-on #1): the marker now ALSO skips the spellbook
+    // consultation (pinned below — zero fetch, zero 'Spell not found' error);
+    // the chronicle row is this pin's job.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const envelope = { name: 'Wrath of the Sea', level: 0, baseLevel: 0, _isFeatureAttack: true };
+      const { result } = await castAttackSpell(envelope);
+
+      // One-row law holds on this lane too: exactly ONE chronicle row.
+      expect(addEntry.mock.calls.length).toBe(1);
+      const [campaign, entry] = addEntry.mock.calls[0];
+      expect(campaign).toBe(CAMPAIGN);
+
+      // The honest landed shape — ability_use (AbilityUseEntry), exact fields:
+      // the feature-use idiom (autoRerollHandler.js:694 variant), no
+      // description (the envelope carries no honest source text).
+      const { timestamp, ...rest } = entry;
+      expect(typeof timestamp).toBe('number');
+      expect(rest).toEqual({
+        type: 'ability_use',
+        characterName: 'TestCaster',
+        targetName: 'ElderPaladin',
+        abilityName: 'Wrath of the Sea',
+      });
+
+      // The cantrip label is DEAD on this row: never a spell row, never a
+      // level stamp, never a casting-time claim.
+      expect(entry.type).not.toBe('spell');
+      expect(entry.spellLevel).toBeUndefined();
+      expect(entry.castingTime).toBeUndefined();
+
+      // The marker is a chronicle + spellbook-lookup stamp — the combat
+      // mechanics are UNCHANGED: the name-only envelope flows through the same
+      // gates it always did (the no-save lane's attack_type/damage gate at
+      // noSavePath.js:110 declines it exactly as pre-marker — the mechanics
+      // face is #1275's adjudicated territory, untouched by this fix), and
+      // the hub still returns no popup payload.
+      expect(result ?? null).toBeNull();
+
+      // S281 (#1322 follow-on #1) strongest form: the marker ALSO skips the
+      // spellbook consultation — the lane issues ZERO spells.json fetches
+      // (lookupFullSpell was the execution dir's ONLY fetch face) and ZERO
+      // 'Spell not found in spells.json' console.error (the noise-only false
+      // alarm that fired on EVERY production feature-attack cast pre-fix).
+      // Census: a failed lookup returned the envelope unchanged, so the skip
+      // is output-identical — the cast above still proceeded to its row.
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(errorSpy.mock.calls.filter(c => String(c[0]).includes('Spell not found in spells.json'))).toHaveLength(0);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('S281 boundary: an UNMARKED spell missing from spells.json still fires the loud data-hole alarm (the guard is marker-only)', async () => {
+    // A real (unmarked) cast whose name is absent from the spellbook is a DATA
+    // HOLE, not a category-law absence — the S281 guard must NOT silence it.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { result } = await castAttackSpell({ name: 'Not A Real Spell', level: 1, baseLevel: 1 });
+
+      // The spellbook consultation ran (fetch fired) and the miss logged loudly.
+      expect(globalThis.fetch).toHaveBeenCalledWith('/data/2024/spells.json');
+      expect(errorSpy.mock.calls.some(c => String(c[0]).includes('Spell not found in spells.json'))).toBe(true);
+
+      // The cast still proceeded on the unmerged envelope — the alarm is
+      // noise-only for the cast flow, the same graceful face pre-S281.
+      expect(result ?? null).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

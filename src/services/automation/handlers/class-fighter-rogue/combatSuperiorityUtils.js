@@ -79,12 +79,24 @@ export function computeMaxOptions(playerStats, auto) {
 
 export function rollManeuverDie(maneuver, playerStats, campaignName, featureDieExpression) {
     const relentless = hasRelentless(playerStats);
+    // S261 ruleset split (the dual-ruleset architecture — 2014 PHB vs 2024 PHB
+    // are DIFFERENT features sharing one passive effect key): the CLA-286
+    // free-d8 roll is the 2024 face ONLY ("Once per turn, when you use a
+    // maneuver, roll 1d8 and use the number instead of expending a Superiority
+    // Die" — 2024/classes.json Battle Master lv15). The 2014 Relentless is an
+    // initiative-time POOL REGAIN — "When you roll initiative and have no
+    // superiority dice remaining, you regain one superiority die"
+    // (public/data/classes.json:6082) — implemented at the initiative seam
+    // (useInitiativeEffects regainRelentlessDie), never a free roll at press.
+    // rules:'5e' therefore NEVER rides the latch; every other ruleset value
+    // (the app-wide `rules || '2024'` default included) does.
+    const freeRollFace = relentless && playerStats.rules !== '5e';
     // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
     const storedRound = getRelentlessUsedRound(playerStats, campaignName);
     const currentRound = getCurrentCombatRound(campaignName);
     // CLA-286: round-keyed self-re-arming latch (CLA-109 pattern) — free use
     // once per round; re-arms automatically when the round advances.
-    const relentlessUsed = relentless && storedRound != null && Number(storedRound.round) >= Number(currentRound);
+    const relentlessUsed = freeRollFace && storedRound != null && Number(storedRound.round) >= Number(currentRound);
 
     let dieValue;
     let dieDescription;
@@ -98,7 +110,7 @@ export function rollManeuverDie(maneuver, playerStats, campaignName, featureDieE
         ? explicitFace
         : evaluateAutoExpression(maneuver.dieExpression || 'superiority_die', playerStats);
 
-    if (relentless && !relentlessUsed) {
+    if (freeRollFace && !relentlessUsed) {
         // CLA-286: canonical Relentless rolls a fixed d8, not the superiority die size.
         // B7 dead-code deletion: the formula is the constant literal '1d8' — always
         // parseable, so rollExpression can never return null here and the old
@@ -186,12 +198,17 @@ export function resolveManeuverModifierAbility(maneuver, playerStats) {
 export function checkSuperiorityDice(playerStats, campaignName) {
     const superiorityDice = getSuperiorityDice(playerStats, campaignName);
     const relentless = hasRelentless(playerStats);
+    // S261: the latch rescue is the 2024 free-d8 face ONLY (the rollManeuverDie
+    // mirror — rules:'5e' never rides the latch). A 5e character at 0 dice is
+    // REFUSED here: the 2014 Relentless regains the pool at the initiative seam,
+    // so an empty 5e pool genuinely blocks the offer (no free-d8 rescue).
+    const freeRollFace = relentless && playerStats.rules !== '5e';
     // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
     const storedRound = getRelentlessUsedRound(playerStats, campaignName);
     const currentRound = getCurrentCombatRound(campaignName);
     // CLA-286: mirror the self-re-arming latch used by rollManeuverDie.
-    const relentlessUsed = relentless && storedRound != null && Number(storedRound.round) >= Number(currentRound);
-    const hasDiceRemaining = superiorityDice > 0 || (relentless && !relentlessUsed);
+    const relentlessUsed = freeRollFace && storedRound != null && Number(storedRound.round) >= Number(currentRound);
+    const hasDiceRemaining = superiorityDice > 0 || (freeRollFace && !relentlessUsed);
     return { superiorityDice, relentless, relentlessUsed, hasDiceRemaining };
 }
 

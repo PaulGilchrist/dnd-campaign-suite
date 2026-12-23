@@ -104,7 +104,9 @@ const APPLIERS = {
 
 /**
  * Apply a confirmed ruling. Returns { applied, detail } — the console shows
- * the detail and everything is audit-logged either way.
+ * the detail; a typed ruling audit-logs either way (applied or refused).
+ * Null/missing-type and unknown-type rulings return BEFORE audit() — no
+ * adjudicable payload, no row (see the module contract above).
  */
 export async function applyRuling({ campaignName, ruling, enforcement }) {
     if (!ruling || !ruling.type) return { applied: false, detail: 'no ruling to apply' }

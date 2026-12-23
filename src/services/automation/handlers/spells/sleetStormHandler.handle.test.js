@@ -30,7 +30,7 @@
 //     entries, summary popup, handle()-body SUCCESS block (save_result-success,
 //     addTargetResult-success). NOT pinned positively here.
 //   #1963 .test (main) — early returns, target selection, prompt shape
-//     (heightenTarget), isProneImmune + its addEntry rejection.
+//     (dead heightenTarget byte inert — B7-A #30/S268), isProneImmune + its addEntry rejection.
 // Consumed/liveness (re-verified 2026-12-13 vs current bytes):
 //   LIVE: dispatch 'sleet_storm' (index.js:561) AND 'sleet_storm_area_save'
 //     (index.js:539) → handle(); tracking key consumed by

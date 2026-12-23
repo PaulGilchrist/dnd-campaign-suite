@@ -987,6 +987,28 @@ function gateWeb({ spell, campaignName, cfSetPending, playerStats, setPopupHtml 
   return false;
 }
 
+// S136 (owner "WIRE IT" 2026-11-19 dispatch wiring, 9d9bd0c01 follow-on): the
+// zone-writer family gate — the gateWeb twin. Before this gate the grease cast
+// fell through to executeSpellCast, whose lanes consume only the SAVE half of
+// the two-entry [save_only, grease_area_save] disk row (the generic gate's
+// `!row.automation.type` screen skips arrays; executeHandler's array branch
+// filters both halves) — handleGreaseAreaSave.handle() was production-
+// unreachable and the `_grease_` tracking key (the recurring lane's sole
+// writer) never armed. The gate hands the cast to the chooser → confirm →
+// areaExecute('grease_area_save') leg (the SIMPLE_SPELL_SPECS web/sleet
+// shape), so the zone writer fires.
+function gateGrease({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
+  // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
+  const range = resolveGateRange(spell);
+  if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
+  const { creatureTargets } = getCsAndTargets(campaignName);
+  if (creatureTargets.length > 0) {
+    cfSetPending('grease', makePending('grease', spell, { range, creatureTargets }));
+    return true;
+  }
+  return false;
+}
+
 function gateSleetStorm({ spell, campaignName, cfSetPending, metaCtx, playerStats, setPopupHtml }) {
   // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
   const range = resolveGateRange(spell);
@@ -1334,6 +1356,7 @@ const spellGateMap = {
   'stinkingcloud': gateStinkingCloud,
   'confusion': gateConfusion,
   'web': gateWeb,
+  'grease': gateGrease,
   'sleetstorm': gateSleetStorm,
   'animalfriendship': gateAnimalFriendship,
   'regenerate': gateRegenerate,

@@ -9,6 +9,7 @@ import { rollExpression } from '../../../dice/diceRoller.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
+import { addEntry } from '../../../ui/logService.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -88,6 +89,22 @@ function mockKeys(extra = {}) {
     });
 }
 
+// S253 (Class D refusal-row family): strongest-form pin for a Riposte
+// trigger-gate W13=A refusal row — exact token/why/stamps. The why rides the
+// popup copy first-letter-lowercased (single source); "Nothing spent." stays
+// honest (every gated refusal precedes the die roll, spend and stamp).
+function expectRiposteRefusalRow(reason, why) {
+    expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+        type: 'automation',
+        automationType: 'riposte_refused',
+        reason,
+        characterName: 'EvasiveFighter',
+        abilityName: 'Riposte',
+        description: `Riposte refused: ${why} Nothing spent.`,
+        timestamp: expect.any(Number),
+    });
+}
+
 describe('executeReactionManeuver — MN-017 Riposte gates', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -118,7 +135,7 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.logEntries[0].targetName).toBe('Thug 1');
     });
 
-    it('refuses with no recent attack: no roll, no spend, no stamp, no log', async () => {
+    it('refuses with no recent attack: no roll, no spend, no stamp — W13=A refusal row + popup', async () => {
         findLastAttack.mockResolvedValue({ attackEvent: null, attackerName: null, targetName: null, totalDamage: 0 });
 
         const result = await executeReactionManeuver({ name: 'Riposte' }, makePlayerStats(), 'test-campaign', 'Riposte');
@@ -127,7 +144,9 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.payload.description).toContain('No recent attack found');
         expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // The W13=A row rides addEntry — the popup's own logEntries stays empty.
         expect(result.logEntries).toBeUndefined();
+        expectRiposteRefusalRow('no_recent_attack', 'riposte: No recent attack found. Riposte triggers when a creature misses you with a melee attack roll.');
     });
 
     it.each([
@@ -152,6 +171,9 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(result.logEntries).toBeUndefined();
+        // S253: the #803 non-attack-stamp face shares gate 1's one refusal face
+        // → the same 'no_recent_attack' W13=A row as the missing record.
+        expectRiposteRefusalRow('no_recent_attack', 'riposte: No recent attack found. Riposte triggers when a creature misses you with a melee attack roll.');
     });
 
     it('refuses when holder was not the target of the last attack', async () => {
@@ -162,6 +184,7 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('You were not the target of the last attack');
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        expectRiposteRefusalRow('not_target_of_last_attack', 'you were not the target of the last attack (HexWarlock was). Riposte only triggers when a creature misses you.');
     });
 
     it('refuses self-trigger (stale self-overwritten lastAttack)', async () => {
@@ -172,6 +195,7 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('you cannot attack yourself');
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        expectRiposteRefusalRow('self_attack', 'riposte: you cannot attack yourself — the triggering attack must come from another creature.');
     });
 
     it('refuses when the last attack HIT (hit !== false)', async () => {
@@ -182,6 +206,9 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('was not a miss');
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // 'not_a_miss' MINTED — the fleet 'attack_missed' is the hit-required
+        // direction; this gate is the mirror (a miss is owed, the attack hit).
+        expectRiposteRefusalRow('not_a_miss', 'the last attack against you was not a miss. Riposte triggers only when a creature misses you with a melee attack roll.');
     });
 
     it('refuses a ranged triggering attack (weaponType ranged)', async () => {
@@ -192,6 +219,8 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('Ranged attack');
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S256: 'attack_was_ranged' REUSED (reactionDamageHandler.js:247 fleet twin).
+        expectRiposteRefusalRow('attack_was_ranged', 'the last attack was a Ranged attack. Riposte triggers only when a creature misses you with a melee attack roll.');
     });
 
     it('refuses when attacker is out of 5 ft on a mapped combat', async () => {
@@ -202,6 +231,8 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('not within 5 feet');
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S256: 'out_of_range' REUSED (reactionDamageHandler.js:252 adjacent-attacker twin).
+        expectRiposteRefusalRow('out_of_range', 'thug 1 is not within 5 feet of you. Riposte requires the attacker to be adjacent.');
     });
 
     it("refuses on the holder's own turn (reaction timing)", async () => {
@@ -212,6 +243,9 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('own turn');
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S256: 'reaction_on_own_turn' MINTED (the mirror of wrathOfTheSea's
+        // bonus-action 'not_your_turn' — direction-split, no cross-direction reuse).
+        expectRiposteRefusalRow('reaction_on_own_turn', 'riposte is a Reaction — you cannot use it on your own turn.');
     });
 
     it('refuses a second riposte against the SAME attack instance (attack-instance latch)', async () => {
@@ -222,6 +256,9 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('already riposted this attack roll');
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S256: 'already_riposted_this_attack' MINTED (parry's
+        // 'already_parry_this_attack' is the per-attack-latch naming twin).
+        expectRiposteRefusalRow('already_riposted_this_attack', 'reaction already used — you have already riposted this attack roll. Your Reaction is spent until your next turn.');
     });
 
     it('refuses a second riposte in the SAME round on a different attack (reaction economy)', async () => {
@@ -232,6 +269,8 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('already used Riposte this round');
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S256: 'already_used_this_round' REUSED (the fleet round-latch canon).
+        expectRiposteRefusalRow('already_used_this_round', 'you have already used Riposte this round — your Reaction is spent until your next turn.');
     });
 
     // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
@@ -291,6 +330,30 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(result.payload.description).toContain('No Superiority Dice remaining');
         expect(findLastAttack).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S258 (Class C final sweep): the pool-0 press gate carries the fleet
+        // exhaustion row — token REUSED from this file's confirm-spend twin
+        // (no_dice_remaining, :80); why rides the popup copy first-letter-
+        // lowercased; nothing spent (the gate precedes every roll/spend).
+        expectRiposteRefusalRow('no_dice_remaining', 'no Superiority Dice remaining. Recharges on a Short or Long Rest.');
+    });
+
+    // S258 (Class C final sweep, #1298 remainder): the counterattack leg with
+    // no attack to swing — a genuine Face-D denial AFTER the trigger gates
+    // (the press is valid; the holder simply carries no attack). Nothing
+    // rolls, spends or stamps; the row copies the reactionDamageHandler.js:1151
+    // twin shape (token no_melee_attack_available REUSED).
+    it('no melee attack available: refusal row + popup after the trigger gates — no roll, no spend, no stamp', async () => {
+        const stats = makePlayerStats();
+        stats.attacks = [];
+
+        const result = await executeReactionManeuver({ name: 'Riposte' }, stats, 'test-campaign', 'Riposte');
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('No melee attack available');
+        expectRiposteRefusalRow('no_melee_attack_available', 'no melee attack available.');
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(setRuntimeBatch).not.toHaveBeenCalled();
     });
 
     it('rolls a free Relentless d8 without spending a die on a valid trigger', async () => {
@@ -319,6 +382,8 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('already riposted this attack roll');
+        // S256: the timestamped-identity face shares the instance-latch row.
+        expectRiposteRefusalRow('already_riposted_this_attack', 'reaction already used — you have already riposted this attack roll. Your Reaction is spent until your next turn.');
     });
 
     it('refuses on the holder\'s own turn via __initiative__ authority even when the cs mirror is stale (live defect 2)', async () => {
@@ -336,6 +401,8 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('you cannot use it on your own turn');
+        // S256: the __initiative__-authority face shares the own-turn row.
+        expectRiposteRefusalRow('reaction_on_own_turn', 'riposte is a Reaction — you cannot use it on your own turn.');
         expect(setRuntimeBatch).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), 'test-campaign');
     });

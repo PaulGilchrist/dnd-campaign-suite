@@ -1,10 +1,12 @@
 // @maintained-by-ai 2026-10-15: 2026-10-15
-// Canonical lane for the useSpellUpcastFlow upcast-choice hook seam: the slot-level
-// picker state machine (gateUpcast arms pendingUpcast, handleUpcastConfirm pays the
-// slot via runtime store + hands the level-stamped spell to afterUpcast, cancel rolls
-// back without paying) plus ladder building for damage / heal / upcast_at_slot_level /
-// summon-HP rows and cantrip auto-level resolution. Consumed live by CharSpells.jsx
-// (picker) and CharActions/CharBonusActions/CharReactions (buildUpcastLevels).
+// Canonical lane for the useSpellUpcastFlow hook seam: ladder building for
+// damage / heal / upcast_at_slot_level / summon-HP rows plus cantrip
+// auto-level resolution. Consumed live by CharActions/CharBonusActions/
+// CharReactions and CharSpells (via SpellDetailPopup) for buildUpcastLevels.
+// (The slot-level picker state machine — gateUpcast/pendingUpcast/
+// handleUpcastConfirm/Cancel — was a producerless retired lane, deleted
+// 2026-12-23 per the S224 producerless-lane census; the live upcast
+// selector is SpellDetailPopup's own.)
 // NOT covered here (sibling lanes): CLA-050 fixed-level clamp (cla050 file), metamagic
 // gate maxTargets parsing (useSpellMetamagicFlow.upcast), Magic Missile darts (sp075),
 // heal-slot seam (cla086), Aid ladder (sp127). Fixtures mirror real spells.json rows:
@@ -12,7 +14,7 @@
 // Mark 1d6 ladder (Foe Slayer d6→d10 at Ranger 20), Eldritch Blast 1/5/11/17 tiers,
 // Bestial Spirit +5 HP per slot above 2.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
 import { useSpellUpcastFlow } from './useSpellUpcastFlow.js';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
@@ -135,24 +137,6 @@ describe('useSpellUpcastFlow', () => {
     vi.clearAllMocks();
   });
 
-  // ── isUpcastable ───────────────────────────────────────────────────────
-
-  describe('isUpcastable', () => {
-    it.each([
-      ['multi-rung damage ladder', BURNING_HANDS, true],
-      ['multi-rung heal ladder', CURE_WOUNDS, true],
-      ['multi-rung upcast_at_slot_level ladder', TARGETS_LADDER_SPELL, true],
-      ['cantrip with character-level ladder', ELDRITCH_BLAST, false],
-      ['cantrip with slot ladder', SLOT_LADDER_CANTRIP, false],
-      ['single-rung spell', { name: 'Single', level: 2, damage: { damage_at_slot_level: { 2: '2d6' } } }, false],
-      ['spell with no damage data', { name: 'Shield', level: 1 }, false],
-      ['null spell', null, false],
-    ])('%s → %s', (_label, spell, expected) => {
-      const { result } = renderFlow();
-      expect(result.current.isUpcastable(spell)).toBe(expected);
-    });
-  });
-
   // ── buildUpcastLevels ──────────────────────────────────────────────────
 
   describe('buildUpcastLevels', () => {
@@ -226,94 +210,6 @@ describe('useSpellUpcastFlow', () => {
     ])('leaves summon %s inert (no ladder)', (_label, spell) => {
       const { result } = renderFlow();
       expect(result.current.buildUpcastLevels(spell)).toEqual([]);
-    });
-  });
-
-  // ── picker state machine: gate → confirm (pay) / cancel (rollback) ─────
-
-  describe('gateUpcast', () => {
-    it('arms pendingUpcast with the spell, callback, and deductSlot=true by default', () => {
-      const { result } = renderFlow();
-      const afterUpcast = vi.fn();
-
-      let retVal;
-      act(() => { retVal = result.current.gateUpcast(BURNING_HANDS, afterUpcast); });
-
-      expect(retVal).toBe(true);
-      expect(result.current.pendingUpcast).toMatchObject({
-        spell: BURNING_HANDS,
-        afterUpcast,
-        deductSlot: true,
-      });
-    });
-
-    it.each([
-      ['non-upcastable spell', { name: 'Shield', level: 1 }],
-      ['null spell', null],
-    ])('does not arm for %s', (_label, spell) => {
-      const { result } = renderFlow();
-      const afterUpcast = vi.fn();
-
-      let retVal;
-      act(() => { retVal = result.current.gateUpcast(spell, afterUpcast); });
-
-      expect(retVal).toBe(false);
-      expect(result.current.pendingUpcast).toBeNull();
-      expect(afterUpcast).not.toHaveBeenCalled();
-    });
-
-    it('honours deductSlot=false on the armed pending', () => {
-      const { result } = renderFlow();
-      act(() => { result.current.gateUpcast(BURNING_HANDS, vi.fn(), false); });
-      expect(result.current.pendingUpcast.deductSlot).toBe(false);
-    });
-  });
-
-  describe('handleUpcastConfirm', () => {
-    it('pays the slot via the runtime store, casts level-stamped, clears pending', () => {
-      const { result } = renderFlow(makePlayerStats(), { 3: 3 });
-      const afterUpcast = vi.fn();
-
-      act(() => { result.current.gateUpcast(BURNING_HANDS, afterUpcast); });
-      act(() => { result.current.handleUpcastConfirm(3); });
-
-      expect(mockSetRuntimeValue).toHaveBeenCalledWith('TestWizard', 'spell_slots_level_3', 2, 'TestCampaign');
-      expect(afterUpcast).toHaveBeenCalledWith(expect.objectContaining({ name: 'Burning Hands', level: 3 }));
-      expect(result.current.pendingUpcast).toBeNull();
-    });
-
-    it.each([
-      ['deductSlot=false', { deductSlot: false }, {}, 'never'],
-      ['zero slots available', { deductSlot: true }, { 3: 0 }, 'never'],
-    ])('still casts but pays %s', (_label, { deductSlot }, runtimeSlots, _expectation) => {
-      const { result } = renderFlow(makePlayerStats(), runtimeSlots);
-      const afterUpcast = vi.fn();
-
-      act(() => { result.current.gateUpcast(BURNING_HANDS, afterUpcast, deductSlot); });
-      act(() => { result.current.handleUpcastConfirm(3); });
-
-      expect(mockSetRuntimeValue).not.toHaveBeenCalled();
-      expect(afterUpcast).toHaveBeenCalledWith(expect.objectContaining({ level: 3 }));
-    });
-
-    it('is a no-op when nothing is armed', () => {
-      const { result } = renderFlow();
-      act(() => { result.current.handleUpcastConfirm(3); });
-      expect(mockSetRuntimeValue).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('handleUpcastCancel', () => {
-    it('clears pendingUpcast without paying or casting', () => {
-      const { result } = renderFlow();
-      const afterUpcast = vi.fn();
-
-      act(() => { result.current.gateUpcast(BURNING_HANDS, afterUpcast); });
-      act(() => { result.current.handleUpcastCancel(); });
-
-      expect(result.current.pendingUpcast).toBeNull();
-      expect(mockSetRuntimeValue).not.toHaveBeenCalled();
-      expect(afterUpcast).not.toHaveBeenCalled();
     });
   });
 

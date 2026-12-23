@@ -115,11 +115,78 @@ describe('tacticalMindHandler.handle', () => {
         });
     });
 
-    describe('CLA-352 early exit — secondWindUses exhausted or null (no phantom refill)', () => {
-        it.each([0, -1, null, undefined])('refuses, spends nothing and writes nothing when secondWindUses is %s', async (uses) => {
+    // CLA-352 seeded-exhausted face (UNCHANGED by the S285 convergence): a
+    // STORED zero/negative is never a phantom refill. The unseeded (null/
+    // undefined) face moved to the S285 convergence describe below — an absent
+    // bucket is a legitimate mid-session-add state (#1317), not exhaustion.
+    describe('CLA-352 early exit — secondWindUses stored exhausted (no phantom refill)', () => {
+        it.each([0, -1])('refuses, spends nothing and writes nothing when secondWindUses is stored %s', async (uses) => {
             getRuntimeValue.mockImplementation((name, key, _campaign) => {
                 if (name === 'campaign' && key === 'lastAttack') return mockCheck({ d20: 8 });
                 if (name === 'TestFighter' && key === 'secondWindUses') return uses;
+                return undefined;
+            });
+
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+
+            expectRefusal(result,
+                'Tactical Mind: No Second Wind uses remaining.',
+                'no_uses_remaining',
+                'no Second Wind uses remaining (recharges on a Short or Long Rest).');
+        });
+    });
+
+    // S285 convergence (darkOnesLuck twin — CharSheet.handlers.handleDarkOnesLuck
+    // reads `storedUses ?? maxUses`): an UNSEEDED bucket is a legitimate
+    // mid-session-add state (#1317) and absorbs the BOOK-GRANTED pool
+    // (computeSecondWindMax) — the engine face matches its
+    // CharSheet.handlers.handleTacticalMind twin exactly.
+    describe('S285 convergence — unseeded bucket absorbs the book-granted pool', () => {
+        const fighterStats = (overrides = {}) => ({
+            ...makePlayerStats(),
+            class: { name: 'Fighter', class_levels: [{ level: 2, second_wind: 2 }] },
+            ...overrides,
+        });
+
+        it.each([
+            { label: '5e Fighter — one use at every level', stats: fighterStats({ rules: '5e' }), stored: null, spent: 0 },
+            { label: '2024 Fighter — disk second_wind ladder', stats: fighterStats({ rules: '2024' }), stored: undefined, spent: 1 },
+        ])('spends from the book pool when the bucket is unseeded ($label)', async ({ stats, stored, spent }) => {
+            getRuntimeValue.mockImplementation((name, key, _campaign) => {
+                if (name === 'campaign' && key === 'lastAttack') return mockCheck({ d20: 8 });
+                if (name === 'TestFighter' && key === 'secondWindUses') return stored;
+                return undefined;
+            });
+            const randomSpy = mockRandom(7);
+
+            const result = await handle(makeAction(), stats, 'test-campaign', null);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Tactical Mind',
+                    description: '<b>Tactical Mind</b><br/>Insight: d20(8) + 3 = 11 → +1d10(7) = <b>18</b>',
+                    automation: makeAction().automation,
+                },
+            });
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'secondWindUses', spent, 'test-campaign');
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'ability_use',
+                characterName: 'TestFighter',
+                abilityName: 'Tactical Mind',
+                description: 'TestFighter used Tactical Mind: +7 to Insight (d20 8 + 3 = 11 → 18). Second Wind use expended; if the check still fails the GM restores the use.',
+                d10Roll: 7,
+                timestamp: expect.any(Number),
+            });
+
+            randomSpy.mockRestore();
+        });
+
+        it('a non-Fighter with no book pool still refuses on an unseeded bucket — fail-closed, zero writes', async () => {
+            getRuntimeValue.mockImplementation((name, key, _campaign) => {
+                if (name === 'campaign' && key === 'lastAttack') return mockCheck({ d20: 8 });
+                if (name === 'TestFighter' && key === 'secondWindUses') return null;
                 return undefined;
             });
 

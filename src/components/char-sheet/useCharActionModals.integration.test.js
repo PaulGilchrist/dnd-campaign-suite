@@ -48,7 +48,6 @@ const makeDamageResolutionResult = () => ({
   proceedWithDamage: vi.fn(),
   handleAttackRiderManeuverUse: vi.fn(),
   handleAttackRiderManeuverSkip: vi.fn(),
-  handleAttackRiderOptionSelect: vi.fn(),
 });
 
 const makeModalHandlersResult = () => ({
@@ -100,7 +99,7 @@ describe('useCharActionModals — integration', () => {
     useModalHandlers.mockReturnValue(mhResult);
   });
 
-  it('exposes exactly the 34 public keys consumers rely on, each by same-instance identity', () => {
+  it('exposes exactly the 33 public keys consumers rely on, each by same-instance identity', () => {
     const args = makeArgs();
     const { result } = renderHook(() => useCharActionModals(args));
 
@@ -112,7 +111,6 @@ describe('useCharActionModals — integration', () => {
       'combatSuperiorityModal',
       'handleAttackRiderManeuverSkip',
       'handleAttackRiderManeuverUse',
-      'handleAttackRiderOptionSelect',
       'handleCombatSuperiorityConfirm',
       'handleCombatSuperiorityReopenSelection',
       'handleConstellationSelect',
@@ -158,7 +156,6 @@ describe('useCharActionModals — integration', () => {
       resumeAttackPipeline: adrResult.resumeAttackPipeline,
       handleAttackRiderManeuverUse: adrResult.handleAttackRiderManeuverUse,
       handleAttackRiderManeuverSkip: adrResult.handleAttackRiderManeuverSkip,
-      handleAttackRiderOptionSelect: adrResult.handleAttackRiderOptionSelect,
       // synced-store setter (pendingDamage null default pinned in sub-hook args)
       setPendingDamage: syncedStore.setter,
       // every useModalHandlers output

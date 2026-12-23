@@ -10,7 +10,7 @@ import { playerIsImmuneToCondition } from '../../../combat/automation/automation
 import { addTargetResult } from '../../common/damageRollback.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
-import { resolveSelectedSpellTargets } from './areaSpellUtils.js';
+import { spellNoticePopup, resolveSelectedSpellTargets } from './areaSpellUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function getAreaRadius(auto) {
@@ -118,7 +118,63 @@ function stampGreaseZoneEffects(campaignName, casterName, targets, dc, duration)
     writeTargetEffectsBucket(zoneEffects, campaignName);
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+// S263 hoist — caster map position for the zone tracking store (the
+// stinkingCloudHandler.buildStinkingCloudSummary complexity-ceiling idiom the
+// web/sleet handlers share): the caster's grid cell when found on the active
+// map, null otherwise — and null on map-load failure (the cast proceeds
+// position-less; the tracking store's center leg is pinned null in
+// greaseAreaSaveHandler.handle.test.js).
+async function resolveCasterPosition(campaignName, playerStats, mapName) {
+    if (!mapName) return null;
+    try {
+        const mapData = await mapsService.loadMapData(campaignName, mapName);
+        const casterPlayer = mapData?.players?.find(p => p.name === playerStats.name);
+        return casterPlayer ? { gridX: casterPlayer.gridX, gridY: casterPlayer.gridY } : null;
+    } catch (error) {
+        console.warn('[greaseAreaSaveHandler] Caster position unavailable:', error);
+        return null;
+    }
+}
+
+// Roster resolution for the cast-time immunity gate (#34(iii) — the
+// webAreaSaveHandler.resolveCastTargetStats / stinkingCloudHandler twin): the
+// caller's characters roster (App computedCharacters, threaded as handle()'s
+// 5th arg via areaExecute → executeHandler) per target, `computedStats ||
+// character` — the runtime 'computedStats' bucket has NO producer
+// (bug-zone-save-computedstats-bucket-has-no-producer).
+function resolveCastTargetStats(targetName, characters) {
+    const targetCharacter = (characters || []).find(ch => ch && ch.name === targetName);
+    return targetCharacter?.computedStats || targetCharacter;
+}
+
+// S263 — #34(iii) cast-time condition-immunity gate (fixpass #1046 idiom — the
+// webCastTargetIsImmune / sleetCastTargetIsImmune twin): mirrors the recurring
+// lane's greaseTargetIsImmune so CAST time and TURN START agree on the same
+// immunity (the #995 lane-divergence fix). Player-only + roster-resolved stats;
+// conditionKey derives from the applied condition token (fixpass#441 — the SAME
+// token recordGreaseFailure applies via addCondition).
+function greaseCastTargetIsImmune(target, targetName, conditionName, characters, campaignName) {
+    if (target.type !== 'player') return false;
+    return playerIsImmuneToCondition({
+        conditionKey: conditionName.toLowerCase(),
+        playerStats: resolveCastTargetStats(targetName, characters),
+        getRuntimeValue,
+        campaignName,
+    });
+}
+
+// S263 — summary construction (webAreaSaveHandler.buildWebSummary /
+// sleetStormHandler twin idiom), hoisted to module scope to keep handle() under
+// the complexity ceiling. Pure function of the cast-loop tallies; the condition
+// word DERIVES from conditionName (fixpass#441 prose law — the same token the
+// loop applies).
+function buildGreaseSummary(affectedCount, savedCount, results, conditionName) {
+    return affectedCount > 0
+        ? `Grease affects ${affectedCount} creature(s). ${results.join(' ')} ${savedCount} creature(s) saved. Affected creatures are ${conditionName}.`
+        : `No creatures affected by Grease. ${savedCount} creature(s) saved.`;
+}
+
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation;
 
     // Class A #1082: validate-first — a corrupt/missing duration refuses here
@@ -134,17 +190,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const cs = await getCombatContext(campaignName);
 
-    let casterPos = null;
-    let mapData = null;
-    if (_mapName) {
-        try {
-            mapData = await mapsService.loadMapData(campaignName, _mapName);
-            const casterPlayer = mapData?.players?.find(p => p.name === playerStats.name);
-            if (casterPlayer) {
-                casterPos = { gridX: casterPlayer.gridX, gridY: casterPlayer.gridY };
-            }
-        } catch (error) { console.warn('[greaseAreaSaveHandler] Caster position unavailable:', error); }
-    }
+    const casterPos = await resolveCasterPosition(campaignName, playerStats, _mapName);
 
     addEntry(campaignName, {
         type: 'ability_use',
@@ -155,7 +201,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // Store grease area tracking for recurring saves
     const trackingKey = getGreaseTrackingKey(playerStats.name);
-    setRuntimeValue(playerStats.name, trackingKey, {
+    // S263: hoisted to a const — the SAME tracking object feeds the runtime
+    // store (the recurring lane's reader) AND the cast-time save loop's
+    // recordGreaseFailure/recordGreaseSuccess calls (one canonical shape).
+    const tracking = {
         caster: playerStats.name,
         center: casterPos,
         mapName: _mapName,
@@ -169,7 +218,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         // proven duration (the retired `|| '1 minute'` fabrication; the #1074
         // faces idiom).
         duration,
-    }, campaignName);
+    };
+    setRuntimeValue(playerStats.name, trackingKey, tracking, campaignName);
 
     // Zone marker te for every creature in the area — the expireStaleEffects
     // Phase 6 seam re-forces a save for each carrier at its turn start while
@@ -178,10 +228,16 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     if (!getEffectDefinition('grease')) {
         console.error('[greaseAreaSaveHandler] "grease" missing from targetEffectDefinitions registry');
     }
-    if (cs?.creatures?.length) {
+    // S263: ONE target resolution feeds BOTH the te stamp's carrier list and
+    // the cast-time save face's prompt list — the web/sleet shape
+    // (webAreaSaveHandler.handle's single `targets` const; areaSpellUtils.js:19-22
+    // — no-metaCtx default is ALL creatures INCLUDING the caster).
+    const hasCombat = Boolean(cs?.creatures?.length);
+    const targets = hasCombat ? resolveSelectedSpellTargets(cs, action) : [];
+    if (hasCombat) {
         // Class A #1082: bare pass-through of the validated duration (the
         // retired `|| '1 minute'` fabrication; the #1074 faces idiom).
-        stampGreaseZoneEffects(campaignName, playerStats.name, resolveSelectedSpellTargets(cs, action), saveDc, duration);
+        stampGreaseZoneEffects(campaignName, playerStats.name, targets, saveDc, duration);
     }
 
     // Set expiration for the grease area — finite count + owner-law sweep
@@ -194,24 +250,73 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         ], campaignName, rounds: durationRounds, until: zoneExpirationUntil(durationRounds) });
     }
 
-    return {
-        type: 'modal',
-        modalName: 'setCondition',
-        payload: {
-            combatSummary: cs,
-            attackerName: playerStats.name,
-            attackerPos: casterPos,
-            saveDc,
-            campaignName,
-            mapData,
-            featureName: action.name,
-            conditionName,
+    // ── CAST-TIME SAVE FACE (S263 — the book's "when the grease appears" clause,
+    // BOTH rulesets: each creature standing in the area makes the DEX save or
+    // falls Prone THE MOMENT the grease appears) ──
+    // The gated areaExecute lane has NO modal transport: the setCondition modal
+    // this handle() used to return rode areaExecute's DISCARDED return, so the
+    // cast-time face was orphaned (pre-wiring it was served by savePath's
+    // aoeCondition modal — now only the empty-board fallthrough). This loop is
+    // the web/sleet inline twin (webAreaSaveHandler.handle /
+    // sleetStormHandler.handle): per selected target, in target order —
+    // cast-time immunity gate → save prompt → awaited outcome → condition/log
+    // commit. The recurring lane above stays armed (tracking + te + clock);
+    // this loop is the APPEARANCE-MOMENT face. No heightenTarget disadvantage
+    // read: B7-A #30 (2026-12-20) ruled the byte dead in the areaExecute lane
+    // (areaAction's metaCtx is { targets } only — no producer stamps it).
+    let affectedCount = 0;
+    let savedCount = 0;
+    const results = [];
+
+    for (const target of targets) {
+        const targetName = target.name;
+
+        // #34(iii) cast-time condition-immunity gate — the hoisted
+        // greaseCastTargetIsImmune sibling (player-only, roster-resolved;
+        // mirrors the recurring lane's greaseTargetIsImmune). An immune
+        // creature is never put through the save: honest skip row, no condition.
+        if (greaseCastTargetIsImmune(target, targetName, conditionName, characters, campaignName)) {
+            addEntry(campaignName, {
+                type: 'ability_use',
+                characterName: playerStats.name,
+                abilityName: action.name,
+                description: `${targetName} is immune to Grease (${conditionName} immunity).`,
+            }).catch((e) => { console.error("[greaseAreaSave] Error:", e); });
+            results.push(`${targetName} is immune.`);
+            savedCount++;
+            continue;
+        }
+
+        const { promptId, promise } = createSaveListener(campaignName, {
+            targetName,
             saveType,
-            rangeFeet,
-            durationRounds,
-            expirationUntil: zoneExpirationUntil(durationRounds),
-        },
-    };
+            saveDc,
+            // Book-true binary face: both disk Grease rows author dc_success
+            // 'none' (the web/sleet cast-lane literal twin).
+            dcSuccess: 'none',
+        });
+
+        addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: playerStats.name,
+            abilityName: action.name,
+            description: `${playerStats.name} casts Grease! ${targetName} must make a ${saveType} save (DC ${saveDc}) or become ${conditionName}.`,
+            promptId,
+        }).catch((e) => { console.error("[greaseAreaSave] Error:", e); });
+
+        const saveResult = await promise;
+
+        if (saveResult.success) {
+            savedCount++;
+            await recordGreaseSuccess(campaignName, playerStats.name, targetName, tracking, saveResult);
+        } else {
+            affectedCount++;
+            await recordGreaseFailure(campaignName, playerStats.name, targetName, tracking, saveResult);
+            results.push(`${targetName} is ${conditionName}.`);
+        }
+    }
+
+    return spellNoticePopup(action.name, buildGreaseSummary(affectedCount, savedCount, results, conditionName));
 }
 
 async function greaseTargetIsImmune(targetName, tracking, campaignName, targetStats) {

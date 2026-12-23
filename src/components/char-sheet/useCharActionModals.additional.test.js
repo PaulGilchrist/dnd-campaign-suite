@@ -65,7 +65,6 @@ const makeDamageResolutionResult = () => ({
   proceedWithDamage: vi.fn(),
   handleAttackRiderManeuverUse: vi.fn(),
   handleAttackRiderManeuverSkip: vi.fn(),
-  handleAttackRiderOptionSelect: vi.fn(),
 });
 
 const makeSuperiorityResult = () => ({

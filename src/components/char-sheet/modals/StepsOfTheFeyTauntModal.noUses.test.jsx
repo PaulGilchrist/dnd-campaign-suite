@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-23
 // NoUses lane: exhausted-uses gating (newCount: 0, unlimited unset) for the
 // normal-mode chooser — the "No uses remaining" copy, four inert step options
-// (clicks never advance, nothing dispatches), and the free-cast Skip that stays
-// open as the only resolution at zero uses (exact log, "0 remaining", no
-// counter write). Gate-less chooser copy is owned by render.test.jsx; skip
-// seams with uses available by integration.test.jsx; bewitching lane by
-// bewitching.test.jsx.
+// (clicks never advance, nothing dispatches), and the free-cast Skip REFUSING
+// at zero uses (S274: the 2024 book cap — "a number of times equal to your
+// Charisma modifier (minimum of once)" — exhaustion copy as the terminal
+// result, no cast, no log row, no counter write; pre-S274 this lane cast
+// freely at zero, the unlimited-free-cast gap). Gate-less chooser copy is
+// owned by render.test.jsx; skip seams with uses available by
+// integration.test.jsx; bewitching lane by bewitching.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StepsOfTheFeyTauntModal from './StepsOfTheFeyTauntModal.jsx';
@@ -111,23 +113,18 @@ describe('StepsOfTheFeyTauntModal - No Uses (newCount: 0)', () => {
         expect(baseProps.onClose).not.toHaveBeenCalled();
     });
 
-    it('keeps the free-cast Skip open at zero uses: logs the cast exactly once, shows "0 remaining", writes no counter', async () => {
+    it('refuses the free-cast Skip at zero uses — the book cap holds: exhaustion copy as the terminal result, no cast, no log row, no counter write', async () => {
         render(<StepsOfTheFeyTauntModal {...makeProps()} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
 
-        // §8.1 seam: the skip leg now awaits the (self-gating) token-move seam
-        // before resolving — the OFF degrade lands as microtasks, not zero.
         await waitFor(() => { expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument(); });
-        expect(screen.getByText(/Cast Misty Step without expending a spell slot \(0 remaining\)/)).toBeInTheDocument();
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            type: 'ability_use',
-            characterName: 'FeyTrickster',
-            abilityName: 'Steps of the Fey',
-            description: 'FeyTrickster cast Misty Step for free via Steps of the Fey — no spell slot consumed — teleporting up to 30 feet to an unoccupied space they can see (GM-positioned).',
-        }));
-        // A free cast at zero uses consumes nothing and rolls no saves.
+        expect(screen.getByText('No uses remaining — finish a Long Rest to regain.')).toBeInTheDocument();
+        // S274: the free-cast lane is the pool's spend face — at zero the 2024
+        // book grants nothing, so the cast REFUSES: no ability_use row (a refusal
+        // is not a resolution), no decrement write (a -1 pool would be
+        // fabricated), no saves. The result view's Done is the exit.
+        expect(addEntry).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(createSaveListener).not.toHaveBeenCalled();
         expect(baseProps.onClose).not.toHaveBeenCalled();

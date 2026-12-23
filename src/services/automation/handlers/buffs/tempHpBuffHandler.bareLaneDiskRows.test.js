@@ -111,3 +111,27 @@ describe('bare-lane disk rows — house-vocabulary migration (PP5)', () => {
     },
   );
 });
+
+// S264 FACE 3 (2026-12-23 — book-verify-first Class B, #1313 follow-on): the 2014
+// Dark One's Blessing text states NO action cost — "Starting at 1st level, when you
+// reduce a hostile creature to 0 hit points, you gain temporary hit points equal to
+// your Charisma modifier + your warlock level (minimum of 1)." (2014 PHB, The Fiend;
+// SRD 5.1 mirrors: dnd-wiki.org/wiki/SRD5:The_Fiend · app.roll20.net Compendium ·
+// farreachco.com/dnd/5e/srd). The disk row formerly carried casting_time
+// "1 bonus action" — a book-contradicted value the categorizer CONSUMED as a
+// value-reading: featureCategorizationUtils.js CASTING_TIME_CATEGORY (:20) routed it
+// to bonusActions (the fix#221 carrier-#2 path in darkOnesBlessingService.js) and
+// classifyBucket's CASTING_BUCKET charged it as a bonus-action slot. Migrated to
+// "passive" — the app's no-cost dialect (the same subclass's siblings Fiendish
+// Resilience + Hurl Through Hell both declare "passive"): the categorizer has no
+// 'passive' entry, so the row falls through to the specialActions default (:74) —
+// the PRIMARY carrier read (#1188 producer census — the 2024 row's documented
+// shape) — and classifyBucket maps 'passive' → FREE (never charges). Kill-trigger
+// lane is carrier-invariant (specialActions PRIMARY + bonusActions legacy fallback
+// both resolve the row); the temp.js:78 `|| '1 bonus action'` builder tail (filed
+// #1313 follow-on) no longer fires on this row — 'passive' rides verbatim.
+describe('S264 FACE 3 — DOB casting_time book-faithful face (2014 PHB: no action cost)', () => {
+  it('the 5e DOB disk row declares casting_time "passive" — never a charged economy token', () => {
+    expect(dobRows[0].automation.casting_time).toBe('passive');
+  });
+});

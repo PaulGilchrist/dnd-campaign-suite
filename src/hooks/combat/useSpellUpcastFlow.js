@@ -1,5 +1,5 @@
 import React from 'react'
-import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js'
+import { getRuntimeValue } from '../runtime/useRuntimeState.js'
 
 // SP-015: summon_spirit HP ladder (Bestial Spirit "plus 5 per spell level
 // above 2") — no damage/heal table, so the automation HP ladder builds the
@@ -43,25 +43,12 @@ function fixedLevelRow(spell, getAvailableSlotCount) {
   return [{ level: fixed, formula, availableSlots: getAvailableSlotCount(fixed) }];
 }
 
-export function useSpellUpcastFlow(playerStats, campaignName) {
-  const [pendingUpcast, setPendingUpcast] = React.useState(null);
-
+export function useSpellUpcastFlow(playerStats, _campaignName) {
   const getAvailableSlotCount = React.useCallback((level) => {
     const runtime = getRuntimeValue(playerStats.name, `spell_slots_level_${level}`);
     const max = playerStats.spellAbilities?.[`spell_slots_level_${level}`] || 0;
     return runtime != null ? runtime : max;
   }, [playerStats.name, playerStats.spellAbilities]);
-
-  const isUpcastable = React.useCallback((spell) => {
-    if (!spell || spell.level === 0) return false;
-    const slotDmg = spell.damage?.damage_at_slot_level;
-    if (slotDmg && Object.keys(slotDmg).length > 1) return true;
-    const healAtSlotLevel = spell.heal_at_slot_level;
-    if (healAtSlotLevel && Object.keys(healAtSlotLevel).length > 1) return true;
-    const upcastAtSlotLevel = spell.upcast_at_slot_level;
-    if (upcastAtSlotLevel && Object.keys(upcastAtSlotLevel).length > 1) return true;
-    return false;
-  }, []);
 
   const buildUpcastLevels = React.useCallback((spell) => {
     const fixedRow = fixedLevelRow(spell, getAvailableSlotCount);
@@ -103,33 +90,6 @@ export function useSpellUpcastFlow(playerStats, campaignName) {
     return summonHpLadderLevels(spell, getAvailableSlotCount);
   }, [getAvailableSlotCount, playerStats.class?.name, playerStats.level]);
 
-  const gateUpcast = React.useCallback((spell, afterUpcast, deductSlot = true) => {
-    if (!isUpcastable(spell)) return false;
-    setPendingUpcast({ spell, afterUpcast, deductSlot });
-    return true;
-  }, [isUpcastable]);
-
-  const handleUpcastConfirm = React.useCallback((upcastLevel) => {
-    const pending = pendingUpcast;
-    setPendingUpcast(null);
-    if (!pending) return;
-
-    if (pending.deductSlot) {
-      const slotKey = `spell_slots_level_${upcastLevel}`;
-      const currentSlots = getAvailableSlotCount(upcastLevel);
-      if (currentSlots > 0) {
-        setRuntimeValue(playerStats.name, slotKey, currentSlots - 1, campaignName);
-      }
-    }
-
-    const modifiedSpell = { ...pending.spell, level: upcastLevel };
-    pending.afterUpcast(modifiedSpell);
-  }, [pendingUpcast, playerStats.name, campaignName, getAvailableSlotCount]);
-
-  const handleUpcastCancel = React.useCallback(() => {
-    setPendingUpcast(null);
-  }, []);
-
   const getCantripAutoLevel = React.useCallback((spell, playerLevel) => {
     const charDmg = spell.damage?.damage_at_character_level;
     const slotDmg = spell.damage?.damage_at_slot_level;
@@ -141,12 +101,7 @@ export function useSpellUpcastFlow(playerStats, campaignName) {
   }, []);
 
   return {
-    pendingUpcast,
-    isUpcastable,
     buildUpcastLevels,
-    gateUpcast,
-    handleUpcastConfirm,
-    handleUpcastCancel,
     getCantripAutoLevel,
   };
 }

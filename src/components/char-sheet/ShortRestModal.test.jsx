@@ -386,6 +386,23 @@ describe('ShortRestModal', () => {
       expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'sorcerousRestorationUses', 0, mockCampaignName);
     });
 
+    // S279 census pin (the SP fleet canon `stored ?? max`): an ABSENT
+    // sorceryPoints bucket is the legitimate unseeded state (#1317
+    // mid-session add) — the regain falls back to the book-granted pool, so
+    // min(maxSp, maxSp + restore) = maxSp, the honest no-op at full. The pre-
+    // convergence `: 0` floor wrote a full sorcerer DOWN to restoreAmount.
+    it('materializes the book pool (not the restore amount) when sorceryPoints is ABSENT (S279 mid-session-add face)', async () => {
+      setupGetRuntimeValue({ sorcerousRestorationUses: 1 }); // sorceryPoints absent → null
+      renderModal(SORCERER);
+      fireEvent.click(screen.getByRole('button', { name: 'Regain 2 Sorcery Points' }));
+      completeRest();
+      await flush();
+      // maxSorceryPoints 5, restore 2 → min(5, 5+2) = 5 (full stays full).
+      expect(setRuntimeValueMock.mock.calls.filter(c => c[1] === 'sorceryPoints')).toHaveLength(1);
+      expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'sorceryPoints', 5, mockCampaignName);
+      expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'sorcerousRestorationUses', 0, mockCampaignName);
+    });
+
     // NaN-GATE family corrupt-face pin (fixpass#18 idiom, #361 pattern) — the
     // validate-first guard in applySorcerousRestorationState: pre-fix, a corrupt
     // sorceryPoints bucket coerced to NaN and Math.min(maxSp, NaN + restore)

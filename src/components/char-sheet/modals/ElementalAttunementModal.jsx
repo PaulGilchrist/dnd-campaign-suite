@@ -83,6 +83,26 @@ export default function ElementalAttunementModal({ action, playerStats, campaign
     const handleActivate = useCallback(() => {
         if (committedRef.current) return;
 
+        // Commit-time validate-first re-check (S127 / #1139 — charter Class A, the
+        // no-fallback law at the write seam): the handler gates the flag at OPEN
+        // time, but the modal can be opened while the attunement is INACTIVE and
+        // another activation lands from a different tab/device before this commit
+        // (the player-character lane is every-origin writable — owner ruling
+        // 2026-12-07; the ticket: "not an editor-lane race"). Without this
+        // re-read the stale commit would RE-CHARGE the 1 Focus Point and queue a
+        // SECOND expiration clock on top of the live attunement (addExpiration
+        // APPENDS — expirationQueue.js; the single-tab double-tap face is the
+        // committedRef guard above, this is the CROSS-tab face). Re-read the flag
+        // BEFORE the spend; already active ⇒ loud refusal (raiseRefusal idiom —
+        // the refusal row is the ONLY write on the path), ZERO spend/stamp/clock.
+        if (getRuntimeValue(playerStats.name, 'elementalAttunementActive', campaignName)) {
+            raiseRefusal(
+                'Elemental Attunement is already active — this modal opened while the attunement was inactive and another activation landed before this commit. No effect applied — no Focus Point spent, no state stamped, no clock armed.',
+                'Elemental Attunement is already active. Nothing was spent or stamped — cancel to close.',
+            );
+            return;
+        }
+
         // Unparseable authored duration ⇒ LOUD ABORT BEFORE any write (no-clock law:
         // never fabricate one; dragonWings loud-detect precedent — abort rather than
         // throw so the Activate handler can never crash the sheet on a data hole).

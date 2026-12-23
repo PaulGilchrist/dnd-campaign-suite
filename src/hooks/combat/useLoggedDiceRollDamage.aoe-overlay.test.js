@@ -435,7 +435,6 @@ describe('AoE overlay path', () => {
             campaignName: 'test-campaign',
             attackerName: 'Ally2',
             characters: deps.characters,
-            heightenTarget: null,
             mapData: { players: defaultOverlayCtx.players, placedItems: defaultOverlayCtx.npcs },
         });
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
@@ -464,7 +463,6 @@ describe('AoE overlay path', () => {
             spellName: 'Fireball',
             attackerName: 'TestWizard',
             formula: '8d6',
-            heightenTarget: null,
             mapData: { players: defaultOverlayCtx.players, placedItems: defaultOverlayCtx.npcs },
         });
         expect(deps.pendingSaves).toEqual({
@@ -547,5 +545,43 @@ describe('AoE overlay path', () => {
             npcResults: ['CarefulGoblin', 'Ally1'],
         }));
         expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('(Careful Spell)'));
+    });
+
+    // ── S277 census pins (charge-and-drop PROVEN — warn face) ──────────────
+    // The cast flow pays Heightened Spell at metamagic-confirm (spendSorceryPoints
+    // + logMetamagicUse — BEFORE the target is resolved), and the CLA-219-folded
+    // metamagicHeighten rides buildSingleTargetSaveContext into this lane, which
+    // has NO heighten consumer. MUTANT: delete the heightenInapplicable
+    // console.error → pin 1 RED; revert the popup hunk → pin 1 RED (no
+    // player-visible copy); fire the warning unconditionally → the control pin RED.
+    it('S277 — paid Heightened Spell riding into the overlay-armed lane warns loudly + player-visibly; the cast itself proceeds', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await cast({ ...saveCtx, metamagicHeighten: true });
+
+        // Loud dev-side record naming the paid-and-dropped face.
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Heightened Spell'));
+        // Player-visible honest copy in the popup — ONE popup call, the note
+        // concatenated beside the summary (global .warning token).
+        expect(deps.setPopupHtml).toHaveBeenCalledTimes(1);
+        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Heightened Spell is not applied'));
+        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('class="warning"'));
+        // The cast is NOT refused: the aoe-damage row + NPC save pipeline land.
+        expect(deps.logEntry).toHaveBeenCalledTimes(1);
+        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({ rollType: 'aoe-damage' }));
+        expect(processAoeNpcs).toHaveBeenCalledTimes(1);
+
+        errorSpy.mockRestore();
+    });
+
+    it('S277 control — without the heighten flag the lane stays silent (no warn console.error, no popup copy)', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await cast(saveCtx);
+
+        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('Heightened Spell'));
+        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.not.stringContaining('Heightened Spell is not applied'));
+
+        errorSpy.mockRestore();
     });
 });

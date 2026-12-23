@@ -285,6 +285,73 @@ describe('auraOfPurityHandler', () => {
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally2', 'auraOfPuritySaveAdvantageConditions', conditions, campaignName);
         });
 
+        // S241 (book: BOTH auras apply — the multi-caster face): the second
+        // caster's write ADDS to the first's — the flat key holds the UNION,
+        // never a clobber of the first caster's contribution. The removal
+        // lane's surviving-rows standard (#1193 liveness gate) composes as-is:
+        // no purity buff row left → aura dead → key cleared as a dead record;
+        // a surviving row → the union stands (pinned in
+        // cleanupConcentrationEffects.test.js S172/#1193).
+        it('S241: a second caster merging onto an existing key writes the UNION (variant rows — deduped, existing-first), never clobbers the first caster', async () => {
+            combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
+            // Caster A already purified Ally1: the key carries A's conditions
+            // and A's buff row is there (the name-only existingAura gate means
+            // caster B adds NO second buff row — pinned below). B's variant
+            // row shares 'charmed' with A's.
+            const A_CONDITIONS = ['blinded', 'charmed'];
+            const B_CONDITIONS = ['charmed', 'deafened'];
+            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'auraOfPuritySaveAdvantageConditions') return A_CONDITIONS;
+                if (key === 'activeBuffs') return [{ name: 'Aura of Purity', effect: 'aura_of_purity', sourceCharacter: 'ClericA' }];
+                return [];
+            });
+
+            await applyAuraOfPurity(
+                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: B_CONDITIONS } },
+                makePlayerStats(),
+                campaignName,
+                null,
+                ['Ally1']
+            );
+
+            // Exact merged-key assertion: the union — existing-first, deduped.
+            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+                'Ally1',
+                'auraOfPuritySaveAdvantageConditions',
+                ['blinded', 'charmed', 'deafened'],
+                campaignName
+            );
+            // The second caster adds NO second buff row (the existingAura
+            // gate) — the merged key is the ONLY accumulation channel.
+            const buffsCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(call => call[1] === 'activeBuffs');
+            expect(buffsCalls).toHaveLength(0);
+        });
+
+        it('S241: the production two-caster face — identical 7-condition rows merge to the SAME list (no duplication, order-stable)', async () => {
+            combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
+            const SEVEN = ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned'];
+            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'auraOfPuritySaveAdvantageConditions') return SEVEN;
+                if (key === 'activeBuffs') return [{ name: 'Aura of Purity', effect: 'aura_of_purity', sourceCharacter: 'ClericA' }];
+                return [];
+            });
+
+            await applyAuraOfPurity(
+                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['poison'], saveAdvantageConditions: SEVEN } },
+                makePlayerStats(),
+                campaignName,
+                null,
+                ['Ally1']
+            );
+
+            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+                'Ally1',
+                'auraOfPuritySaveAdvantageConditions',
+                SEVEN,
+                campaignName
+            );
+        });
+
         // Class A #1131 (S46 — the #1089/#1125 validate-first twins on the
         // Aura of Purity automation faces): the retired `|| ['Poison']` /
         // `|| []` tails FABRICATED the resistance grant + silently half-applied

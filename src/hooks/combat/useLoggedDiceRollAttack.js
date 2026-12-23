@@ -362,6 +362,10 @@ function buildLuckInspirationEmpoweredFlags(context, ctx, characterName, campaig
     flags.bardicInspirationDefense = ctx.bardicInspirationDefense;
     flags.bardicInspirationDefenseDieSize = ctx.bardicInspirationDefenseDieSize;
     flags.bardicInspirationDefenseTargetName = ctx.bardicInspirationDefenseTargetName;
+    // S284: the gate-resolved uses face rides to the popup so its spend
+    // fallback can decrement an unseeded runtime bucket from the book pool
+    // (the popup has no target-stats channel of its own).
+    flags.bardicInspirationDefenseUses = ctx.bardicInspirationDefenseUses;
     return { ...flags, ...buildInspirationOffenseFlags(context, stats, characterName, campaignName), ...buildEmpoweredSpellFlags(context, stats) };
 }
 
@@ -504,7 +508,7 @@ function propagateContextMutations(ctx, context) {
     // roll-time ctx; the cover trio rides back so the log row and popup
     // annotate the enforcement-folded shot in the furniture lane's
     // vocabulary (raw targetAc + stated coverAcBonus).
-    const contextKeys = ['notice', 'bardicInspirationDefense', 'bardicInspirationDefenseDieSize', 'bardicInspirationDefenseTargetName', 'bardicInspirationDefenseAttackRoll', 'bardicInspirationDefenseBonus', 'bardicInspirationDefenseEffectiveAc', 'forcedMode', 'coverAcBonus', 'coverLevel', 'coverReason'];
+    const contextKeys = ['notice', 'bardicInspirationDefense', 'bardicInspirationDefenseDieSize', 'bardicInspirationDefenseTargetName', 'bardicInspirationDefenseAttackRoll', 'bardicInspirationDefenseBonus', 'bardicInspirationDefenseEffectiveAc', 'bardicInspirationDefenseUses', 'forcedMode', 'coverAcBonus', 'coverLevel', 'coverReason'];
     for (const key of contextKeys) {
         if (ctx[key] !== undefined) {
             context[key] = ctx[key];

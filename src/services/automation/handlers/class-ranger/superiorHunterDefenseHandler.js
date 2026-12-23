@@ -143,27 +143,51 @@ function refusalPopup({ featureName, refusalText, reason, playerName, campaignNa
 
 // B2-9(a): the no-event refusal copy is edition-honest — the 2014 trigger is
 // an attack hit, the 2024 trigger is taking damage (ruleset gate in handle()).
-function checkHunterDefenseTrigger(lastAttack, playerName, featureName, auto, is2024) {
+// S253 (Class D refusal-row family, #1289 follow-on): both gates are GENUINE
+// rule refusals (Face-D — press-lane prerequisite denials BEFORE any spend or
+// latch stamp), so per the W13=A family law each keeps the fleet
+// logFeatureRefusal row + popup BY DESIGN. The file's refusalPopup helper is
+// not reused: its why rides the raw popup copy un-lowercased and altering it
+// would change the two already-landed callers' rows — this family applies the
+// refuse() lowercasing idiom (damageReductionHandler.js
+// interveneShieldTriggerRefusal) instead, keeping the row copy byte-derived
+// from the popup copy (single source). Object param: a 6th positional would
+// breach the max-params@5 ratchet (zero-warning lint); the sibling
+// resolveHunterDefenseTrigger takes the same object shape.
+function checkHunterDefenseTrigger({ lastAttack, playerName, featureName, auto, is2024, campaignName }) {
     if (!lastAttack.attackEvent) {
+        // Token 'no_recent_attack' REUSED (damageReductionHandler.js:396 — the
+        // byte-identical Dampen-lane gate; psionicStrikeHandler.js:82 /
+        // reactionDebuffHandler.js:577 / interceptionHandler.js:31 fleet
+        // twins). The 2024 copy names the missing DAMAGE record (the 2024
+        // trigger is damage-based) but the blocker is the same absent
+        // lastAttack record — one blocker, one token (Class D).
+        const refusalText = is2024
+            ? `No recent damage found. ${featureName} can only be used after taking damage in combat.`
+            : `No recent attack found. ${featureName} can only be used after taking damage in combat.`;
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_recent_attack', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: featureName,
-                description: is2024
-                    ? `No recent damage found. ${featureName} can only be used after taking damage in combat.`
-                    : `No recent attack found. ${featureName} can only be used after taking damage in combat.`,
+                description: refusalText,
                 automation: auto,
             },
         };
     }
     if (lastAttack.targetName !== playerName) {
+        // Token 'not_target_of_last_attack' REUSED (damageReductionHandler.js:411
+        // non-halving variant — the exact targetName !== holder check; the why
+        // rides the variant copy per that lane's precedent).
+        const refusalText = `The last attack did not target you. ${featureName} can only be used shortly after taking damage.`;
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'not_target_of_last_attack', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: featureName,
-                description: `The last attack did not target you. ${featureName} can only be used shortly after taking damage.`,
+                description: refusalText,
                 automation: auto,
             },
         };
@@ -215,7 +239,7 @@ function buildHalvePopup(featureName, auto, rawDamage, damageType, actualHeal) {
 // 2024: "When you take damage" (any source; zero damage is not a trigger).
 // 5e: CLA-371 hit gate ("When an attacker ... hits you with an attack").
 function resolveHunterDefenseTrigger({ lastAttack, playerName, featureName, campaignName, auto, is2024 }) {
-    const triggerRefusal = checkHunterDefenseTrigger(lastAttack, playerName, featureName, auto, is2024);
+    const triggerRefusal = checkHunterDefenseTrigger({ lastAttack, playerName, featureName, auto, is2024, campaignName });
     if (triggerRefusal) return triggerRefusal;
 
     if (is2024) {

@@ -630,6 +630,23 @@ describe('initiativeHandler.handle', () => {
         campaignName,
       );
     });
+
+    // S279 census pin (wildShapeUses family canon `?? maxWS`): an ABSENT
+    // bucket is the legitimate unseeded/FULL state (#1317 mid-session add) —
+    // the regen must take the honest "No need to regain" face, never read
+    // the absent face as fabricated emptiness and write the druid DOWN to 1.
+    it('takes the "No need to regain" face when the bucket is ABSENT (unseeded full pool — S279 mid-session-add face)', async () => {
+      const ps = makeDruidStats();
+      const action = makeAction({ effect: 'wild_shape_regen_on_initiative' });
+      setupRuntimeMocks({});
+
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('No need to regain');
+      expect(result.payload.description).toContain('3 Wild Shape use');
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    });
   });
 
   describe('effect: regain_bardic_inspiration_on_initiative', () => {

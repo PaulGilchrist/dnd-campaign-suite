@@ -241,7 +241,7 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
     });
 
-    it('handleFreeCastSkip: same-tick double-press on the chooser Skip (via handleSkipChoice) resolves the free cast once — one token move, one log row, no counter write', async () => {
+    it('handleFreeCastSkip: same-tick double-press on the chooser Skip (via handleSkipChoice) resolves the free cast once — one token move, one log row, ONE decrement (S274: the lane is the pool spend face)', async () => {
         const move = deferredMove();
         render(<StepsOfTheFeyTauntModal {...makeProps()} />);
 
@@ -259,7 +259,10 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
         expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(freeCastRows()).toHaveLength(1);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S274: the latch still casts ONCE — and the pool decrement rides that
+        // single dispatch (pre-S274 this lane wrote nothing: the gap).
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', 2, 'test-campaign');
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
     });
 
@@ -282,7 +285,10 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
         expect(freeCastRows()).toHaveLength(1);
         const body = screen.getByRole('button', { name: 'Done' }).closest('.sp-modal').querySelector('.sp-body');
         expect(body.textContent).toContain('Taunting Step: No targets selected.');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S274: one decrement rides the single skip dispatch (3 → 2) — the
+        // double-press must not double-spend the pool.
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', 2, 'test-campaign');
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
     });
 
@@ -343,7 +349,7 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
     });
 
-    it('CROSS-face Skip→Taunt (same tick): handleSkip dispatches and handleTauntConfirm stands down on the SHARED latch — zero save prompts, zero decrement, one free-cast row (the picker Confirm re-entry guard mutant lane)', async () => {
+    it('CROSS-face Skip→Taunt (same tick): handleSkip dispatches and handleTauntConfirm stands down on the SHARED latch — zero save prompts, ONE decrement (the skip leg owns it — S274), one free-cast row (the picker Confirm re-entry guard mutant lane)', async () => {
         const move = deferredMove();
         render(<StepsOfTheFeyTauntModal {...makeProps()} />);
         fireEvent.click(screen.getByText('Taunting Step'));
@@ -359,10 +365,12 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
         // The skip leg owns the whole window. The picker's handleConfirm DID
         // run (its own latch is untouched by Skip; confirmDisabled is stale in
         // this tick) and reached onConfirm — this modal's ref guard is the only
-        // thing standing the confirm leg down: no save prompt, no decrement
-        // (the skip resolution consumes no use), one move.
+        // thing standing the confirm leg down: no save prompt, no SECOND
+        // decrement (the skip resolution spends exactly one use — S274), one
+        // move.
         expect(createSaveListener).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', 2, 'test-campaign');
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
 
         await act(async () => { move.resolve(DEGRADE); });
@@ -370,11 +378,11 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
         expect(freeCastRows()).toHaveLength(1);
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(createSaveListener).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
     });
 
-    it('CROSS-face Skip→Dreadful (same tick): handleDreadfulConfirm stands down on the SHARED latch — zero save prompts, zero decrement, one free-cast row', async () => {
+    it('CROSS-face Skip→Dreadful (same tick): handleDreadfulConfirm stands down on the SHARED latch — zero save prompts, ONE decrement (the skip leg owns it — S274), one free-cast row', async () => {
         const move = deferredMove();
         render(<StepsOfTheFeyTauntModal {...makeProps()} />);
         fireEvent.click(screen.getByText('Dreadful Step'));
@@ -388,7 +396,10 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
         });
 
         expect(createSaveListener).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S274: the skip leg's single decrement rides the window (3 → 2); the
+        // stood-down confirm leg adds no second spend.
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', 2, 'test-campaign');
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
 
         await act(async () => { move.resolve(DEGRADE); });

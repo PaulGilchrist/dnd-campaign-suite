@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-10-17
 // #1943 .save-results lane — save-result event flow for prismaticSprayHandler.js.
 // SEXTET seam map lives in prismaticSprayHandler.damage-regression.test.js — READ FIRST.
-// Owns: immunity-skip plumbing, disadvantage flags, save_result/addTargetResult log
+// Owns: immunity-skip plumbing, dead heightenTarget byte inert (B7-A #30/S268),
+// save_result/addTargetResult log
 // wiring, zero/null-damage guards, ability_use entries, per-target save-outcome flow.
 // Does NOT pin: 12d6 fix sites (damage-regression lane), ray-table payloads / status
 // writes (#1942 rays), dispatch counts (#1940 handle), summary prose (#1944).
@@ -214,7 +215,12 @@ describe('prismaticSprayHandler.handle - save results', () => {
   });
 
   describe('disadvantage handling', () => {
-    it('applies disadvantage when target is heightenTarget', async () => {
+    // B7-A #30 (S268 family sweep): the metaCtx.heightenTarget disadvantage read
+    // was DELETED as dead — the lane's producer (useSimpleSpellHandlers
+    // prismatic_spray spec → handleGenericAutomation) stamps metaCtx
+    // { selectedTargets } only — so the prompts carry NO disadvantage key even
+    // when a fixture stamps the dead byte.
+    it('dead heightenTarget byte never reaches the prompts (match AND non-match fixtures)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
       diceRoller.rollExpression.mockReturnValue({ total: 30 });
@@ -227,21 +233,7 @@ describe('prismaticSprayHandler.handle - save results', () => {
         campaignName,
         null,
       );
-
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          targetName: 'Goblin',
-          disadvantage: true,
-        }),
-      );
-    });
-
-    it('does not apply disadvantage when target is not heightenTarget', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      diceRoller.rollExpression.mockReturnValue({ total: 30 });
-      savePrompt.createSaveListener.mockReturnValue(failSaveListener());
+      vi.mocked(savePrompt.createSaveListener).mockClear();
 
       forceRoll(1, 8); // Red (fire)
       await handle(
@@ -251,13 +243,16 @@ describe('prismaticSprayHandler.handle - save results', () => {
         null,
       );
 
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          targetName: 'Goblin',
-          disadvantage: false,
-        }),
-      );
+      const exactConfig = {
+        targetName: 'Goblin',
+        saveType: 'DEX',
+        saveDc: 15,
+        dcSuccess: 'half',
+        damageFormula: '12d6',
+        damageType: 'fire',
+      };
+      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, exactConfig);
     });
   });
 

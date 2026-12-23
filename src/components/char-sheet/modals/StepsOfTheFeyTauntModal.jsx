@@ -87,6 +87,16 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
     // CLA-037: Bewitching Magic rides this modal with NO uses limit — unlimited
     // keeps every lane selectable and decrementCount a no-op (no freeCastCountKey).
     const isBewitching = mode === 'bewitchingMagic';
+    // S273 ruleset gate (B2-9 idiom — the SAME split S265 landed in
+    // mistyEscapeHandler.js): the 2014 book's Misty Escape is invisibility +
+    // teleport ONLY — "When you take damage, you can use your reaction to turn
+    // invisible and teleport up to 60 feet to an unoccupied space you can see"
+    // (sage5e/dnd5e.wikidot mirrors, verbatim) — NO save, NO damage rider, NO
+    // step options. The four-step chooser is the 2024 Steps-of-the-Fey economy
+    // ("the following effects are now among your Steps of the Fey options").
+    // Rules absent → '5e' (rulesFactory.js:27 app-wide canonical; #695/B5-7).
+    const is2024 = (playerStats.rules || '5e') === '2024';
+    const is5eMistyEscape = mode === 'mistyEscape' && !is2024;
     const hasUses = unlimited === true || newCount > 0;
 
     const remainingText = unlimited === true ? 'unlimited — no uses limit' : `${newCount} remaining`;
@@ -97,8 +107,10 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
     // Step's 30-ft destination resolves honestly via teleportService and the
     // move is broadcast to open maps. Enforcement off / gridless / no target
     // ⇒ moved:false and each leg keeps its pre-seam "(GM-positioned)" prose
-    // byte-identical.
-    const applyMistyStepTokenMove = async (stepName) => {
+    // byte-identical. maxFeet: the Misty Step range (30) is the default for
+    // every 2024/pool lane (byte-identical); the 2014 Misty Escape face passes
+    // 60 — the 2014 book's own distance ("teleport up to 60 feet").
+    const applyMistyStepTokenMove = async (stepName, maxFeet = 30) => {
         const cs = await getCombatContext(campaignName);
         const anchor = getTargetFromAttacker(cs, playerName);
         const move = await applyTeleportTokenMove({
@@ -106,7 +118,7 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
             mapName: null,
             creatureName: playerName,
             anchorName: anchor?.name || null,
-            maxFeet: 30,
+            maxFeet,
         });
         if (move.moved) {
             addEntry(campaignName, {
@@ -114,7 +126,7 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                 characterName: playerName,
                 automationType: 'teleport_token_move',
                 name: stepName,
-                description: `${stepName}: token relocated (${move.from.gridX},${move.from.gridY}) → (${move.to.gridX},${move.to.gridY}) within 30 feet.`,
+                description: `${stepName}: token relocated (${move.from.gridX},${move.from.gridY}) → (${move.to.gridX},${move.to.gridY}) within ${maxFeet} feet.`,
                 timestamp: Date.now(),
             }).catch((e) => { console.error('[stepsOfTheFey] Error logging token move:', e); });
         }
@@ -213,9 +225,11 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
     // uses counter, so the '(N remaining)' display suffix is its RETURN value — lanes
     // append the suffix only when a decrement write actually landed. With a null
     // freeCastCountKey the lane resolves with NO count text (previously the result
-    // claimed '(newCount-1) remaining' while writing nothing). Defensive branch only
-    // today: both live producers always pass the key (stepsOfTheFeyHandler.js:69,
-    // mistyEscapeHandler.js:59) — latent display fix, zero live behavior change.
+    // claimed '(newCount-1) remaining' while writing nothing). The null-key branch is
+    // LIVE since S265/#1308: the 2014 mistyEscape leg hands the modal a null key (the
+    // handler owns that spend at activation), so its lanes never write the Steps pool
+    // and never claim a count. S274: ALL pool-bearing commit faces now route through
+    // here — the free-cast/chooser-skip lanes were the never-decrementing gap.
     const decrementCount = async () => {
         if (freeCastCountKey) {
             const remaining = newCount - 1;
@@ -259,11 +273,14 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         setApplied(true);
     };
 
-    const applyDisappearingStep = async () => {
-        if (dispatchedRef.current) return;
-        dispatchedRef.current = true;
-        setDispatched(true);
-        const remainingSuffix = await decrementCount();
+    // Shared invisibility grant face — both editions' vanish lanes carry the
+    // same duration (2024 Disappearing Step: "the Invisible condition until
+    // the start of your next turn"; 2014 Misty Escape: "You remain invisible
+    // until the start of your next turn or until you attack or cast a spell").
+    // The expiration seam (expireOnCreatureName, rounds undefined) is the
+    // landed until-start-of-next-turn idiom; the attack/cast exit clause is
+    // GM-adjudicated prose, not a stored clock (No Game Timers law).
+    const grantInvisibleUntilNextTurn = async () => {
         const storedConditions = getRuntimeValue(playerName, 'activeConditions', campaignName) || [];
         const conditions = Array.isArray(storedConditions) ? storedConditions : [];
         if (!conditions.some(c => String(c).toLowerCase() === 'invisible')) {
@@ -273,6 +290,14 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         addExpiration({ attackerName: playerName, targetName: playerName, effects: [
             { type: 'condition', condition: 'invisible' }
         ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
+    };
+
+    const applyDisappearingStep = async () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
+        const remainingSuffix = await decrementCount();
+        await grantInvisibleUntilNextTurn();
 
         const move = await applyMistyStepTokenMove('Disappearing Step');
 
@@ -289,13 +314,48 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         setApplied(true);
     };
 
+    // S273 — the 2014 book-true resolution face (NO step-chooser): the 2014
+    // Misty Escape IS the invisibility + 60-ft teleport ("you can use your
+    // reaction to turn invisible and teleport up to 60 feet") — no save, no
+    // damage rider, no options. The handler already gated + SPENT the use at
+    // activation (S265 — handler-owned spend, null freeCastCountKey), so this
+    // face carries NO decrementCount and NO Cancel (a cancel face would strand
+    // the spent use with no effect). Book-true log/result text — no spell-slot
+    // language (the 2014 feature is not a spell cast) and no 2024 step claims.
+    const applyMistyEscape5e = async () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
+        await grantInvisibleUntilNextTurn();
+        const move = await applyMistyStepTokenMove(featureName, 60);
+        const teleportClause = move.moved
+            ? `teleported up to 60 feet to an unoccupied space they can see. ${movedClause(move)}`
+            : 'teleported up to 60 feet to an unoccupied space they can see (GM-positioned).';
+
+        addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: playerName,
+            abilityName: featureName,
+            description: `${playerName} used ${featureName} — turned invisible and ${teleportClause} Invisible until the start of ${playerName}'s next turn.`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error('[mistyEscape5e] Error logging resolution:', e); });
+
+        const description = `${featureName}: Turned invisible and ${teleportClause} You remain invisible until the start of your next turn or until you attack or cast a spell.`;
+        setResult({ description });
+        setApplied(true);
+    };
+
     const handleSkip = async () => {
         // CLA-037: every resolution logs — the taunting/dreadful chooser-skip
         // resolves the free cast exactly like handleFreeCastSkip, so it shares
-        // its §8.1 token-move seam and its every-resolution-logs row. Pre-fix
-        // this lane set the free-cast result prose only — no log row, no seam
-        // call (a resolution the log never saw; the claimed teleport never
-        // resolved through teleportService).
+        // its §8.1 token-move seam, its every-resolution-logs row, AND its pool
+        // decrement (S274: this lane was one of the two never-decrementing
+        // skip faces — the hardcoded pre-spend "(N remaining)" claim is
+        // replaced by decrementCount's post-spend suffix, #258 honesty; the
+        // null-key 2014 leg resolves with no count text, the handler owning
+        // that spend — #1308/S265). No zero gate here: this face is reachable
+        // only from the taunting/dreadful pickers, which the hasUses-gated
+        // option cards can never open at zero uses.
         // Label the feature actually being acted on: the skipped CHOICE
         // (handleSkip is only reachable from the taunting/dreadful choosers),
         // mirroring the hardcoded labels in handleTauntConfirm/handleDreadfulConfirm.
@@ -307,6 +367,7 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         dispatchedRef.current = true;
         setDispatched(true);
         const modeLabel = choice === 'dreadful' ? 'Dreadful Step' : 'Taunting Step';
+        const remainingSuffix = await decrementCount();
         const move = await applyMistyStepTokenMove(featureName);
         addEntry(campaignName, {
             type: 'ability_use',
@@ -315,7 +376,7 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
             description: `${playerName} cast Misty Step for free via ${featureName} — no spell slot consumed — ${mistyStepProse(move)}`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[stepsOfTheFey] Error logging chooser skip:', e); });
-        const description = `${featureName}: Cast Misty Step without expending a spell slot (${newCount} remaining).<br/><br/><b>${modeLabel}:</b> No targets selected.${move.moved ? ` ${movedClause(move)}` : ''}`;
+        const description = `${featureName}: Cast Misty Step without expending a spell slot${remainingSuffix}.<br/><br/><b>${modeLabel}:</b> No targets selected.${move.moved ? ` ${movedClause(move)}` : ''}`;
         setResult({ description });
         setApplied(true);
     };
@@ -324,9 +385,26 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         // CLA-037: every resolution logs — the plain free-cast lane previously set
         // result text only, violating the app-wide "every automation must log" rule.
         // Latched (shared 7-face latch; also guards the handleSkipChoice wrapper).
+        // S274 book-cap gate (2024 Archfey Steps of the Fey — "a number of times
+        // equal to your Charisma modifier (minimum of once)"): this lane is the
+        // pool's spend face, and the chooser's hasUses gate NEVER covered it (the
+        // four option cards go inert at zero uses, but this button stayed live —
+        // the unlimited-free-cast gap). At zero the chooser's OWN exhaustion
+        // condition (!hasUses with a finite key) refuses here: the exhaustion copy
+        // as the terminal result (its Done is the exit — the chooser has no other
+        // close face at zero uses), ZERO writes (a decrement would fabricate a -1
+        // pool), NO cast row (a refusal is not a resolution). NOT a commit face —
+        // no latch. The 2014 mistyEscape leg carries a null key and never reaches
+        // this gate (the handler owns that spend at activation — #1308/S265).
+        if (freeCastCountKey && !hasUses) {
+            setResult({ description: 'No uses remaining — finish a Long Rest to regain.' });
+            setApplied(true);
+            return;
+        }
         if (dispatchedRef.current) return;
         dispatchedRef.current = true;
         setDispatched(true);
+        const remainingSuffix = await decrementCount();
         const move = await applyMistyStepTokenMove(featureName);
         addEntry(campaignName, {
             type: 'ability_use',
@@ -335,7 +413,7 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
             description: `${playerName} cast Misty Step for free via ${featureName} — no spell slot consumed — ${mistyStepProse(move)}`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[stepsOfTheFey] Error logging free cast:', e); });
-        const description = `${featureName}: Cast Misty Step without expending a spell slot (${remainingText}).${move.moved ? ` ${movedClause(move)}` : ''}`;
+        const description = `${featureName}: Cast Misty Step without expending a spell slot${remainingSuffix}.${move.moved ? ` ${movedClause(move)}` : ''}`;
         setResult({ description });
         setApplied(true);
     };
@@ -673,6 +751,38 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         </div>
     );
 
+    // S273 — the 2014 book-true face: invisibility + 60-ft teleport ONLY (no
+    // step-chooser — that is the 2024 Steps-of-the-Fey economy). Single action:
+    // the handler spent the use at activation (S265), so there is nothing to
+    // decline — no Cancel face (a cancel would strand the spent use). Header
+    // carries featureName (the book's "Misty Escape"), not the handler's
+    // 2024-framed title payload.
+    const renderMistyEscape5e = () => (
+        <div className="sp-overlay" ref={overlayRef}>
+            <div className="sp-modal">
+                <div className="sp-header">
+                    <i className="fa-solid fa-eye-slash"></i> {featureName}
+                </div>
+                <div className="sp-body">
+                    <p>Use <b>{featureName}</b>?</p>
+                    <p className="fey-taunt-confirm-detail">Turn invisible and teleport up to 60 feet to an unoccupied space you can see. You remain invisible until the start of your next turn or until you attack or cast a spell.</p>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why the accept face is inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
+                </div>
+                <div className="sp-actions">
+                    <button className="sp-roll-btn" onClick={applyMistyEscape5e} disabled={dispatched} data-testid="misty-escape-5e-btn" type="button">
+                        <i className="fa-solid fa-eye-slash"></i> Vanish
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+
     const renderRefreshingConfirm = () => (
         <div className="sp-overlay" ref={overlayRef}>
             <div className="sp-modal">
@@ -756,6 +866,12 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                 </div>
             </div>
         );
+    }
+
+    // S273 ruleset split: the 2014 leg renders the book-true invisibility +
+    // teleport face (no step-chooser); the 2024 leg keeps the chooser below.
+    if (is5eMistyEscape) {
+        return renderMistyEscape5e();
     }
 
     if (choice === 'refreshing') {

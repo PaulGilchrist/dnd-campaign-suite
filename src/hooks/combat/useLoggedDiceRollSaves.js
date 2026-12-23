@@ -18,6 +18,7 @@ import { writeTargetEffectsBucket } from '../../services/combat/conditions/targe
 import { consumeArmedRestoreBalance } from '../../services/combat/restoreBalanceState.js';
 import { computeSaveAdvantage } from '../../services/shared/saveRollAdvantage.js';
 import { consumeResistanceSaveBonus } from '../../services/automation/handlers/buffs/resistanceHandler.js';
+import { logFeatureRefusal } from '../../services/automation/common/refusalLog.js';
 
 function consumeSaveDisadvantage(targetEffects, pending, campaignName, saveType) {
     let disadvantage = pending.metamagicHeighten || false;
@@ -307,6 +308,13 @@ export function createSaves(deps) {
         }
 
         if (currentUses <= 0) {
+            // S256 (Class C sibling gap, #1292 follow-on): Face-D — the reaction
+            // press is denied by an exhausted uses pool BEFORE the spend below
+            // (nothing spent). The handler twin gloriousDefenseHandler.js:54
+            // ALREADY logs this exact face — the row shape is COPIED from the
+            // twin (token + why byte-exact). The corrupt-bucket guard above stays
+            // console-only (a corrupt store is NOT an exhaustion face).
+            logFeatureRefusal(campaignName, { featureName: 'Glorious Defense', characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
             setPopupHtml(buildGloriousDefenseBlockPopup(characterName, `${characterName} has no uses remaining for Glorious Defense. Recharges on a Long Rest.`));
             return;
         }
@@ -314,7 +322,17 @@ export function createSaves(deps) {
         const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
 
         if (!lastAttack || lastAttack.targetName !== playerName) {
-            setPopupHtml(buildGloriousDefenseBlockPopup(characterName, `${characterName}: The last attack did not target you.`));
+            // S253 (Class D refusal-row family, #1289 follow-on): Face-D — the
+            // reaction press is denied by a rule prerequisite BEFORE the uses
+            // spend below (nothing spent). Compound gate (missing record / wrong
+            // target) shares the one refusal face. Token 'not_target_of_last_attack'
+            // REUSED (reactionDamageHandler.js:239/:1515 + damageReductionHandler.js:411
+            // fleet twins). No lane refusal helper here → fleet canon (PP32
+            // interception precedent); why rides the popup copy
+            // first-letter-lowercased (the damageReductionHandler refuse() idiom).
+            const refusalText = `${characterName}: The last attack did not target you.`;
+            logFeatureRefusal(campaignName, { featureName: 'Glorious Defense', characterName: playerName, reason: 'not_target_of_last_attack', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+            setPopupHtml(buildGloriousDefenseBlockPopup(characterName, refusalText));
             return;
         }
 
@@ -333,7 +351,17 @@ export function createSaves(deps) {
         const attack = pickGloriousDefenseAttack(playerCreature);
 
         if (!attack) {
-            setPopupHtml(buildGloriousDefenseBlockPopup(characterName, `${characterName} has no melee attack available.`));
+            // S258 (Class C final sweep, #1298 remainder): Face-D — the block
+            // leg ran (the CHA bonus turned the hit into a miss) but the
+            // counterattack has no weapon to swing; the uses spend below never
+            // runs (nothing spent). Token 'no_melee_attack_available' REUSED
+            // (reactionDamageHandler.js:1151 — the fleet no-melee-attack twin,
+            // the same pre-spend denial face). Row before the unchanged popup;
+            // why rides the popup copy first-letter-lowercased (this file's
+            // S253 row idiom above).
+            const refusalText = `${characterName} has no melee attack available.`;
+            logFeatureRefusal(campaignName, { featureName: 'Glorious Defense', characterName: playerName, reason: 'no_melee_attack_available', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+            setPopupHtml(buildGloriousDefenseBlockPopup(characterName, refusalText));
             return;
         }
 

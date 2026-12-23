@@ -160,12 +160,13 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
             continue;
         }
 
+        // B7-A #30 — dead metaCtx.heightenTarget byte removed (S268 family sweep):
+        // the lane's producer (handleGenericAutomation) forwards the cast-flow metaCtx — no heightenTarget.
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,
             saveType: 'WIS',
             saveDc: dc,
             dcSuccess: 'none',
-            disadvantage: action.metaCtx?.heightenTarget === targetName,
             condition: 'frightened',
         });
 

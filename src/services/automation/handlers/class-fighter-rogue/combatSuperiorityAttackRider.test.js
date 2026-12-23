@@ -221,6 +221,20 @@ describe('executeAttackRiderManeuver', () => {
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('No Superiority Dice remaining');
+        // S262 (refusal-row family closure): the press-time exhaustion gate is a
+        // genuine Face-D denial (before the size/ally/damageType gates and the
+        // roll/spend) — it now carries the fleet W13=A row (token
+        // 'no_dice_remaining' REUSED from the maneuver lane's confirm-spend twin).
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'automation',
+            automationType: 'trip_attack_refused',
+            reason: 'no_dice_remaining',
+            characterName: 'TestFighter',
+            abilityName: 'Trip Attack',
+            description: 'Trip Attack refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+            timestamp: expect.any(Number),
+        });
     });
 
     it('rolls die, deducts superiority die, and returns popup with description', async () => {

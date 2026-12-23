@@ -9,8 +9,8 @@
  *        filter popup), storeSpellLastAttack payload, per-target loop
  *        SHAPE: immunity gate counts and prompt-skip (hasDexImmunity case
  *        normalization 'dex'/'Dexterity' — the trio has no helpers lane, so the variant
- *        table pins here), exact-key createSaveListener option pins incl. heightenTarget
- *        disadvantage, and mixed-outcome branch dispatch proven by reaches-applier
+ *        table pins here), exact-key createSaveListener option pins incl. dead
+ *        heightenTarget byte inert (B7-A #30/S268), and mixed-outcome branch dispatch proven by reaches-applier
  *        smoke (failed leg lands the campaign targetEffects write, saved leg lands none).
  *  - #1908 faerieFireHandler.save-handling.test.js — owns save-handling OUTCOMES:
  *        outlineTarget internals (te SHAPE, activeBuffs shape, addExpiration
@@ -286,7 +286,7 @@ describe('faerieFireHandler.handle', () => {
   });
 
   describe('save prompt wiring', () => {
-    it('should build exact DEX save-prompt options per target with heightenTarget disadvantage', async () => {
+    it('should build exact DEX save-prompt options per target; dead heightenTarget byte never reaches them (B7-A #30/S268)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(14);
       mockEmptyStores();
@@ -295,15 +295,20 @@ describe('faerieFireHandler.handle', () => {
       const action = { ...makeAction(), metaCtx: { heightenTarget: 'Goblin' } };
       await handle(action, makePlayerStats(), campaignName, null);
 
+      // B7-A #30 (S268 family sweep): the metaCtx.heightenTarget disadvantage
+      // read was DELETED as dead — the lane's producer (triggerFaerieFire ←
+      // handleFaerieFire) forwards the cast-flow metaCtx, which never carries
+      // heightenTarget — so BOTH prompts carry the identical exact config with
+      // NO disadvantage key, even when a fixture stamps the dead byte.
       expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(
         1,
         campaignName,
-        { targetName: 'Goblin', saveType: 'DEX', saveDc: 14, dcSuccess: 'none', disadvantage: true },
+        { targetName: 'Goblin', saveType: 'DEX', saveDc: 14, dcSuccess: 'none' },
       );
       expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(
         2,
         campaignName,
-        { targetName: 'Orc', saveType: 'DEX', saveDc: 14, dcSuccess: 'none', disadvantage: false },
+        { targetName: 'Orc', saveType: 'DEX', saveDc: 14, dcSuccess: 'none' },
       );
     });
   });

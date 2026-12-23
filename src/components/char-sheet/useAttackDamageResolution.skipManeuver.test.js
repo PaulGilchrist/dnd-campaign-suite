@@ -4,7 +4,6 @@
 // stash-exists gate, and the `stash.ctx.hit !== false` key-absent semantics).
 // Lane ownership (do not duplicate here):
 // - skip hit/miss dispatch with byte-exact resume args → useAttackDamageResolution.maneuvers.test.js
-// - handleAttackRiderOptionSelect full lane → useAttackDamageResolution.optionSelect.test.js
 // - applyPauseState stash shapes byte-exact → useAttackDamageResolution.pausedStates.test.js
 //
 // Mocking: the hook's eight static imports are stubbed only to stop the real

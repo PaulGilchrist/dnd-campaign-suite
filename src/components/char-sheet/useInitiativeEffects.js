@@ -9,6 +9,7 @@ import { revertPolymorph } from '../../services/automation/handlers/spells/polym
 import { revertShapechange } from '../../services/automation/handlers/spells/shapechangeService.js';
 import { BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY } from '../../services/rules/features/boonOfCombatProwess.js';
 import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
+import { addEntry } from '../../services/ui/logService.js';
 
 // INITIATIVE RESET: When adding a new once-per-turn tracker, reset it with
 // setRuntimeValue(playerStats.name, '_TrackerName_usedRound', null, campaignName)
@@ -126,9 +127,14 @@ function buildInitiativeUpdates(playerStats) {
     // Reset Portent once-per-turn flag on initiative (new combat)
     updates.portentUsedThisTurn = null;
 
-    // Reset Relentless (Battle Master level 15) when the player rolls initiative
+    // Reset the Relentless (Battle Master level 15) round latch when the player
+    // rolls initiative — the 2024 free-d8 latch face ONLY (S261: the 2014
+    // Relentless is an initiative-time pool regain with NO latch; a 5e
+    // character never writes the key, so scoping the reset keeps ghost rows out
+    // of their bucket). rules:'5e' excluded; every other ruleset value (the
+    // app-wide `rules || '2024'` default included) resets as before.
     const hasRelentless = (playerStats.automation?.passives ?? []).some(p => p.type === 'passive_rule' && p.effect === 'relentless');
-    if (hasRelentless) {
+    if (hasRelentless && playerStats.rules !== '5e') {
         updates.relentlessUsedRound = null;
     }
 
@@ -323,7 +329,12 @@ function recoverPerfectFocus(playerStats, campaignName) {
     const focusPointsThreshold = 3;
     const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
     const maxFP = classLevel?.focus_points || 0;
-    const currentFP = Number(getRuntimeValue(playerStats.name, 'focusPoints', campaignName) ?? 0);
+    // Absorbing read (S279 census — the autoRerollHandler consumeFocusPoints
+    // `?? maxFocus` family canon + this file's regainRelentlessDie law: an
+    // ABSENT bucket is the legitimate unseeded/full state (#1317), never
+    // fabricated emptiness — a mid-session monk at full Focus must not be
+    // written DOWN to the 4-point target.
+    const currentFP = Number(getRuntimeValue(playerStats.name, 'focusPoints', campaignName) ?? maxFP);
     if (currentFP > focusPointsThreshold || currentFP >= maxFP) return;
 
     const newFP = Math.min(focusPointsTarget, maxFP);
@@ -341,7 +352,12 @@ function recoverWildShapeUse(playerStats, campaignName) {
     const maxWS = druidLevel?.wild_shape || 0;
     if (maxWS <= 0) return;
 
-    const currentWS = Number(getRuntimeValue(playerStats.name, 'wildShapeUses', campaignName) ?? 0);
+    // Absorbing read (S279 census — the wildShapeUses family canon
+    // (`?? maxWS`: wrathOfTheSea/oceanicGift/buffHandler/naturesSanctuary) +
+    // this file's regainRelentlessDie law: an ABSENT bucket is the legitimate
+    // unseeded/full state (#1317), never fabricated emptiness — a mid-session
+    // Archdruid at full Wild Shape must not be written DOWN to 1).
+    const currentWS = Number(getRuntimeValue(playerStats.name, 'wildShapeUses', campaignName) ?? maxWS);
     if (currentWS === 0) {
         setRuntimeValue(playerStats.name, 'wildShapeUses', 1, campaignName);
     }
@@ -359,6 +375,44 @@ function regainBardicInspiration(playerStats, campaignName) {
         const newBI = Math.min(maxBI, minTarget);
         setRuntimeValue(playerStats.name, 'bardicInspirationUses', newBI, campaignName);
     }
+}
+
+// S261: 5e Relentless regain (2014 PHB Battle Master lv15): "When you roll
+// initiative and have no superiority dice remaining, you regain one superiority
+// die." (public/data/classes.json:6082 — book-verified; the 2024 free-d8
+// latch is a DIFFERENT feature under the same passive key — 2024/classes.json
+// Battle Master lv15 — and keeps its own path). The regained die is the pool's
+// CURRENT die size (d10 from lv10, d12 from lv18 — the level-table face the
+// pool rolls), never a fixed d8. The pool write is the REAL regain: +1 to the
+// superiorityDice counter, fired ONLY at an empty pool — stored 0. An ABSENT
+// bucket is never-spent/full (getSuperiorityDice's `stored != null ? stored :
+// max` contract), never "empty"; a corrupt non-finite bucket is refused loudly
+// (NaN-GATE family idiom — executeActionManeuvers.js:62 / knowEnemyHandler.js:141
+// mirrors) — no fabricated emptiness, no fabricated regain. rules:'5e' ONLY.
+// Logged in the regainLegendaryUses resource-regain family
+// (monsterLegendaryUses.js:509 — ability_use row).
+function regainRelentlessDie(playerStats, campaignName) {
+    if (playerStats.rules !== '5e') return;
+    const hasRelentless = (playerStats.automation?.passives ?? []).some(p => p.type === 'passive_rule' && p.effect === 'relentless');
+    if (!hasRelentless) return;
+
+    const storedDice = getRuntimeValue(playerStats.name, 'superiorityDice', campaignName);
+    if (storedDice == null) return; // absent bucket = never-spent/full pool — not "empty"
+    const currentDice = Number(storedDice);
+    if (!Number.isFinite(currentDice)) {
+        console.error('[useInitiativeEffects] Relentless regain refused — stored superiorityDice is not a finite number (corrupt bucket):', playerStats.name, storedDice);
+        return;
+    }
+    if (currentDice !== 0) return; // the 2014 regain fires ONLY at an empty pool
+
+    setRuntimeValue(playerStats.name, 'superiorityDice', 1, campaignName);
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerStats.name,
+        abilityName: 'Relentless',
+        description: `${playerStats.name} regains one Superiority Die — Relentless (rolled initiative with no Superiority Dice remaining).`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[useInitiativeEffects:log-error]', e); });
 }
 
 export default function useInitiativeEffects(playerStats, campaignName, rollDamage) {
@@ -478,6 +532,11 @@ export default function useInitiativeEffects(playerStats, campaignName, rollDama
 
             // Regain Bardic Inspiration on initiative (Bard level 18/20 Superior Inspiration)
             regainBardicInspiration(playerStats, campaignName);
+
+            // S261: 5e Relentless — regain one Superiority Die at an empty pool
+            // (2014 PHB Battle Master lv15; the 2024 free-d8 latch face rides
+            // its own ruleset branch and is untouched here)
+            regainRelentlessDie(playerStats, campaignName);
 
             // Always fires: buildInitiativeUpdates (:93) unconditionally sets 9
             // keys; the batch payload is pinned byte-exact by batchResets.test.js.

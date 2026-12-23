@@ -274,7 +274,6 @@ function CharActionModals({
     handleCombatSuperiorityConfirm,
     handleAttackRiderManeuverUse,
     handleAttackRiderManeuverSkip,
-    handleAttackRiderOptionSelect,
     handleSweepingAttackConfirm,
     handleBaitAndSwitchChoiceConfirm,
     handleCommanderStrikeChoiceConfirm,
@@ -673,7 +672,6 @@ function CharActionModals({
                 handleElementalStrikesSkip={handleElementalStrikesSkip}
                 handleFeatureChoiceConfirm={handleFeatureChoiceConfirm}
                 handleFeatureChoiceSkip={handleFeatureChoiceSkip}
-                handleAttackRiderOptionSelect={handleAttackRiderOptionSelect}
                 handleClockworkCavalcadeRepairConfirm={handleClockworkCavalcadeRepairConfirm}
                 sanitizeHtml={sanitizeHtml}
                 handleSweepingAttackConfirm={handleSweepingAttackConfirm}

@@ -84,18 +84,24 @@ function applySorcerousRestorationState(playerStats, campaignName, restoreAmount
     // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a corrupt
     // sorceryPoints bucket coerces to NaN through the `!= null` selector in the write
     // below (it only catches null/undefined), Math.min(maxSp, NaN + restoreAmount)
-    // RETURNS NaN → NaN written to the bucket. Two-operand: the absent face legitimately
-    // grants from the 0 fallback, so only a PRESENT non-finite bucket refuses. Refuse
-    // loudly naming the defect and skip the WHOLE leg (both writes — the SP grant and
-    // the uses reset — refuse together so the feature stays armed for a re-rest after
-    // the GM repairs the bucket), zero writes, no W13=A refusal row. Finite faces
-    // (numeric strings included) are untouched — this checks finiteness, not typeof.
+    // RETURNS NaN → NaN written to the bucket. Two-operand: the absent face grants
+    // from the maxSp fallback (the book-granted pool — an unseeded FULL sorcerer
+    // stays full, S279 census SP-fleet canon), so only a PRESENT non-finite bucket
+    // refuses. Refuse loudly naming the defect and skip the WHOLE leg (both writes —
+    // the SP grant and the uses reset — refuse together so the feature stays armed
+    // for a re-rest after the GM repairs the bucket), zero writes, no W13=A refusal
+    // row. Finite faces (numeric strings included) are untouched — this checks
+    // finiteness, not typeof.
     if (curSorcery != null && !Number.isFinite(Number(curSorcery))) {
         console.error('[ShortRestModal] Refusing Sorcerous Restoration — stored sorceryPoints bucket is not a finite number:', playerStats.name, curSorcery);
         return;
     }
     const maxSp = getClassFeatures(playerStats)?.maxSorceryPoints || 0;
-    setRuntimeValue(playerStats.name, 'sorceryPoints', Math.min(maxSp, (curSorcery != null ? Number(curSorcery) : 0) + restoreAmount), campaignName);
+    // Absorbing read (S279 census — the SP fleet canon `stored ?? max`): the
+    // absent face (mid-session add, #1317) falls back to the book-granted
+    // pool — min(maxSp, maxSp + restore) = maxSp, the honest no-op at full —
+    // never the 0 floor that wrote a full sorcerer DOWN to restoreAmount.
+    setRuntimeValue(playerStats.name, 'sorceryPoints', Math.min(maxSp, (curSorcery != null ? Number(curSorcery) : maxSp) + restoreAmount), campaignName);
     setRuntimeValue(playerStats.name, 'sorcerousRestorationUses', 0, campaignName);
 }
 

@@ -3043,7 +3043,23 @@
       {
         "name": "Enhanced Unarmed Strike",
         "description": "When you hit with your Unarmed Strike and deal damage, you can deal Bludgeoning damage equal to 1d4 plus your Strength modifier instead of the normal damage of an Unarmed Strike.",
-        "type": "damage"
+        "type": "damage",
+        "automation": {
+          "type": "attack_rider",
+          "trigger": "unarmed_strike_hit",
+          "weaponTypes": [
+            "unarmed"
+          ],
+          "chooseOne": true,
+          "options": [
+            {
+              "name": "1d4 Damage",
+              "effect": "damage_bonus",
+              "damageExpression": "1d4 + STR modifier",
+              "damageType": "Bludgeoning"
+            }
+          ]
+        }
       },
       {
         "name": "Damage Rerolls",

@@ -8,17 +8,13 @@ import MagicMissileTargetPopup from '../popups/MagicMissileTargetPopup.jsx';
 import { getTargetFromAttacker } from '../../../services/rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../services/rules/combat/rangeValidation.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
-import UpcastPopup from './UpcastPopup.jsx';
 
 const SpellTargetPopups = function SpellTargetPopups({
     playerStats,
     campaignName,
     selectedSpell,
     setSelectedSpell,
-    pendingUpcast,
     buildUpcastLevels,
-    handleUpcastConfirm,
-    handleUpcastCancel,
     pendingMetamagic,
     handleConfirm,
     handleSkip,
@@ -51,14 +47,6 @@ const SpellTargetPopups = function SpellTargetPopups({
                         }}
                     />
                 </Popup>
-            )}
-            {pendingUpcast && (
-                <UpcastPopup
-                    spell={pendingUpcast.spell}
-                    levels={buildUpcastLevels(pendingUpcast.spell)}
-                    onConfirm={handleUpcastConfirm}
-                    onCancel={handleUpcastCancel}
-                />
             )}
             {pendingMetamagic && (
                 <MetamagicPopup

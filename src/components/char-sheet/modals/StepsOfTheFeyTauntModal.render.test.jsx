@@ -116,11 +116,15 @@ describe('StepsOfTheFeyTauntModal - base chooser render', () => {
     });
 
     it.each([
-        { mode: 'normal', title: 'Fey Shenanigans', expected: 'Skip', other: 'Misty Step only (free cast)' },
-        { mode: 'mistyEscape', title: 'Fey Shenanigans', expected: 'Misty Step only (free cast)', other: 'Skip' },
-        { mode: 'normal', title: 'Bewitching Magic', expected: 'Misty Step only (free cast)', other: 'Skip' },
-    ])('labels the exit button "$expected" for mode $mode with title "$title"', ({ mode, title, expected, other }) => {
-        render(<StepsOfTheFeyTauntModal {...makeProps({ mode, title })} />);
+        { mode: 'normal', title: 'Fey Shenanigans', expected: 'Skip', other: 'Misty Step only (free cast)', playerStats: { name: 'FeyTrickster' } },
+        // S273: the step-chooser + free-cast exit are the 2024 Steps-of-the-Fey
+        // economy — this label case pins the 2024 mistyEscape leg (rules '2024');
+        // the 2014 mistyEscape leg renders the book-true invisibility+teleport
+        // face instead (pinned in the S273 group below).
+        { mode: 'mistyEscape', title: 'Fey Shenanigans', expected: 'Misty Step only (free cast)', other: 'Skip', playerStats: { name: 'FeyTrickster', rules: '2024' } },
+        { mode: 'normal', title: 'Bewitching Magic', expected: 'Misty Step only (free cast)', other: 'Skip', playerStats: { name: 'FeyTrickster' } },
+    ])('labels the exit button "$expected" for mode $mode with title "$title"', ({ mode, title, expected, other, playerStats }) => {
+        render(<StepsOfTheFeyTauntModal {...makeProps({ mode, title, playerStats })} />);
         expect(screen.getByRole('button', { name: expected })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: other })).toBeNull();
     });
@@ -154,5 +158,57 @@ describe('StepsOfTheFeyTauntModal - base chooser render', () => {
         }
         expect(document.querySelector('.fey-taunt-no-uses')).toBeTruthy();
         expect(document.querySelectorAll('.sp-body [style]')).toHaveLength(0);
+    });
+});
+
+describe('StepsOfTheFeyTauntModal - 2014 Misty Escape book-true face (S273)', () => {
+    // The 2014 book's Misty Escape (two mirrors verbatim — sage5e.wikidot.com/
+    // subclass:the-archfey + dnd5e.wikidot.com/warlock:archfey): "When you take
+    // damage, you can use your reaction to turn invisible and teleport up to 60
+    // feet to an unoccupied space you can see. You remain invisible until the
+    // start of your next turn or until you attack or cast a spell." — NO save,
+    // NO damage rider, NO step options. The B2-9 ruleset gate (the same idiom
+    // S265 landed in mistyEscapeHandler.js) splits the lanes: 2014 gets this
+    // face; 2024 keeps the four-step chooser (the Steps-of-the-Fey economy).
+    const mistyEscapeProps = {
+        mode: 'mistyEscape',
+        title: 'Misty Step',
+        featureName: 'Misty Escape',
+        action: { name: 'Misty Escape', automation: { type: 'misty_escape' } },
+        // rules absent → '5e' (rulesFactory.js:27 app-wide canonical).
+        playerStats: { name: 'FeyTrickster' },
+        newCount: 1,
+        // The S265 2014-leg shape: the handler owns the spend (null key).
+        freeCastCountKey: null,
+    };
+
+    it('renders the book-true face — invisibility + 60-ft teleport copy and a single Vanish action, with no chooser, no free-cast exit, and no Cancel', () => {
+        const { container } = render(<StepsOfTheFeyTauntModal {...makeProps(mistyEscapeProps)} />);
+
+        // Book-true header: the feature name, not the handler's 2024-framed title.
+        const header = container.querySelector('.sp-header');
+        expect(header).toHaveTextContent('Misty Escape');
+        expect(header).not.toHaveTextContent('Misty Step');
+
+        // No 2024 chooser machinery.
+        expect(screen.queryAllByTestId(/step-option-/)).toHaveLength(0);
+        expect(screen.queryByText(/Choose how you use/)).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Misty Step only (free cast)' })).toBeNull();
+        // No decline face — the handler spent the use at activation (S265), so
+        // a Cancel would strand the spent use with no effect.
+        expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+
+        // Book-true copy + the single action.
+        expect(screen.getByText('Turn invisible and teleport up to 60 feet to an unoccupied space you can see. You remain invisible until the start of your next turn or until you attack or cast a spell.')).toBeInTheDocument();
+        expect(screen.getByTestId('misty-escape-5e-btn')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Vanish/ })).toBeEnabled();
+    });
+
+    it('keeps the four-step chooser for the 2024 leg (rules "2024") — no book-true face', () => {
+        render(<StepsOfTheFeyTauntModal {...makeProps({ ...mistyEscapeProps, playerStats: { name: 'FeyTrickster', rules: '2024' } })} />);
+
+        expect(screen.getAllByTestId(/step-option-/)).toHaveLength(4);
+        expect(screen.getByRole('button', { name: 'Misty Step only (free cast)' })).toBeInTheDocument();
+        expect(screen.queryByTestId('misty-escape-5e-btn')).toBeNull();
     });
 });

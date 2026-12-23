@@ -17,8 +17,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 //   • area enumeration: caster excluded by name, first-N slice, DEFAULT cap
 //     of 12 exercised with 13 candidates (the real || 12 branch, not a
 //     vacuous 4-under-cap re-run of the limit test)
-//   • per-target WIS prompt configs as EXACT strict call-tables, including
-//     the heightenTarget disadvantage table
+//   • per-target WIS prompt configs as EXACT strict call-tables, incl. the
+//     dead heightenTarget byte inert (B7-A #30/S268)
 //   • charmed runtime writes canon: fresh ['charmed'], dedupe-by-move-to-end
 //     (filter-then-append), case-insensitive replace, non-array stored-value
 //     guard; addExpiration registration as a strict table (finite 14,400
@@ -147,13 +147,13 @@ const baseCombatContext = {
 
 // The one canonical per-target prompt config (buildSaveDc stub returns 16).
 // Every strict call-table in this file is composed from this helper so the
-// shape lives in exactly one place.
-const promptConfig = (targetName, disadvantage = false) => ({
+// shape lives in exactly one place. (B7-A #30/S268: the dead heightenTarget
+// disadvantage key is gone — the handler no longer emits it.)
+const promptConfig = (targetName) => ({
   targetName,
   saveType: 'WIS',
   saveDc: 16,
   dcSuccess: 'none',
-  disadvantage,
   condition: 'charmed',
 });
 
@@ -277,16 +277,19 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
   });
 
   describe('per-target save prompts', () => {
-    it('heightenTarget flips disadvantage ONLY on the matched target — strict table', async () => {
+    it('dead heightenTarget byte never reaches the prompts — strict table, identical configs (B7-A #30/S268)', async () => {
       const action = makeAction();
       action.metaCtx = { heightenTarget: 'Goblin' };
 
       await handle(action, makePlayerStats(), campaignName, null);
 
-      const expected = [true, false, false, false];
-      expect(createSaveListener.mock.calls).toEqual(TARGETS.map((targetName, i) => [
+      // The live lane is the modalSpells intercept (no metaCtx on the modal
+      // descriptor; the heighten face is modal-local) — so even when a fixture
+      // stamps the dead byte, EVERY row carries the identical exact config
+      // with NO disadvantage key.
+      expect(createSaveListener.mock.calls).toEqual(TARGETS.map(targetName => [
         campaignName,
-        promptConfig(targetName, expected[i]),
+        promptConfig(targetName),
       ]));
     });
 

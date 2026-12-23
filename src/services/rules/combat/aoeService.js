@@ -62,7 +62,7 @@ export function getAffectedCreatures(overlay, players, placedItems, combatSummar
   return affected;
 }
 
-function resolveNpcSaveDisadvantage({ creature, campaignName, damageType, heightenTarget, saveType, mapData }) {
+function resolveNpcSaveDisadvantage({ creature, campaignName, damageType, saveType, mapData }) {
   // CLA-063 + 2026-11-04 range fix: sync lane measures bearer↔victim distance
   // from the active-map tokens carried in mapData (aoeCtx); gridless/unplaced
   // pairs stay consulted-and-passes lenient inside the util.
@@ -73,7 +73,9 @@ function resolveNpcSaveDisadvantage({ creature, campaignName, damageType, height
     mapData,
   });
   if (coronaResult.disadvantage) return true;
-  if (heightenTarget && creature.name === heightenTarget) return true;
+  // S270 — dead heightenTarget disadvantage leg removed (B7-A #30 family): no
+  // production producer stamps heightenTarget into the AoE dice context (the
+  // overlay door's metaCtx carries metamagicHeighten — a boolean — never a name).
   const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
   const idx = targetEffects.findIndex(te => te.target === creature.name && te.effect === 'disadvantage_on_next_save');
   if (idx !== -1) {
@@ -87,11 +89,11 @@ function resolveNpcSaveDisadvantage({ creature, campaignName, damageType, height
   return false;
 }
 
-export async function processAoeNpcs({ combatSummary, affected, rawDamage, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName, characters, heightenTarget, mapData }) {
+export async function processAoeNpcs({ combatSummary, affected, rawDamage, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName, characters, mapData }) {
   const results = [];
   for (const { creature } of affected) {
     if (creature.type !== 'npc') continue;
-    const disadvantage = resolveNpcSaveDisadvantage({ creature, campaignName, damageType, heightenTarget, saveType, mapData });
+    const disadvantage = resolveNpcSaveDisadvantage({ creature, campaignName, damageType, saveType, mapData });
     const advantage = isCircleOfPowerActive(creature.name, campaignName);
     // Restore Balance (CLA-295, BATCH-2): the armed flag is consumed here too —
     // saves are d20 rolls, so the reaction answers them like the attack lane.
@@ -126,7 +128,7 @@ export async function processAoeNpcs({ combatSummary, affected, rawDamage, damag
   return results;
 }
 
-export function sendAoePlayerSaves({ affected, rawDamage, damageType, saveDc, saveType, dcSuccess, campaignName, spellName, attackerName, formula, heightenTarget, mapData }) {
+export function sendAoePlayerSaves({ affected, rawDamage, damageType, saveDc, saveType, dcSuccess, campaignName, spellName, attackerName, formula, mapData }) {
   const pendingList = [];
   for (const { creature } of affected) {
     if (creature.type !== 'player') continue;
@@ -144,13 +146,14 @@ export function sendAoePlayerSaves({ affected, rawDamage, damageType, saveDc, sa
       damageType,
       mapData,
     });
-    const heightenDisadvantage = !!(heightenTarget && creature.name === heightenTarget);
     const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const hasRiderDisadvantage = targetEffects.some(te => te.target === creature.name && te.effect === 'disadvantage_on_next_save');
     // MA-1352: ability-scoped ability_save_disadvantage te (MA-0016 hit-clause
     // producer) — disadvantage only on saves of the te's ability.
     const hasAbilitySaveDisadvantage = abilitySaveDisadvantageActive(targetEffects, creature.name, saveType);
-    const disadvantage = coronaResult.disadvantage || heightenDisadvantage || hasRiderDisadvantage || hasAbilitySaveDisadvantage;
+    // S270 — the heightenDisadvantage fold term was removed with the dead
+    // heightenTarget param (B7-A #30 family — no producer ever stamped it).
+    const disadvantage = coronaResult.disadvantage || hasRiderDisadvantage || hasAbilitySaveDisadvantage;
 
     sendSavePrompt(campaignName, {
       promptId,

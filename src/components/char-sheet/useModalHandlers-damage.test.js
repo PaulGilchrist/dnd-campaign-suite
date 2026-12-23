@@ -435,12 +435,13 @@ describe('useModalHandlers - damage type handlers', () => {
         // fixpass#1159 (S87 — #1148's 6a/6b ruling shape on this lane's option
         // label): the retired `|| 'same_as_weapon'` tail FABRICATED the
         // declaration token whenever the option omitted damageType. Census: the
-        // ONLY disk row reaching this lane (2024/feats.json 'Unarmed Fighting' →
-        // Enhanced Unarmed Strike) authors an EXPLICIT type on both options
-        // ('Bludgeoning'), so the absent face is corrupt-only and the
-        // DECLARED-token face is hand-built-runtime-only. Row 1 is the explicit
-        // byte-identity control; row 2 is the declared-token name-leg resolution
-        // (#1148's resolver shape — the rider's OWN name as authored).
+        // disk rows reaching this lane (2024/feats.json 'Unarmed Fighting' →
+        // Enhanced Unarmed Strike, 1d6/1d8 options; 'Tavern Brawler' → Enhanced
+        // Unarmed Strike, 1d4 option — S255) ALL author an EXPLICIT type on
+        // every option ('Bludgeoning'), so the absent face is corrupt-only and
+        // the DECLARED-token face is hand-built-runtime-only. Row 1 is the
+        // explicit byte-identity control; row 2 is the declared-token name-leg
+        // resolution (#1148's resolver shape — the rider's OWN name as authored).
         it.each([
             ['annotates the option damageType', 'force', '1d4 [force]'],
             ['resolves a declared same_as_weapon through the rider name leg', 'same_as_weapon', '1d4 [Unarmed Fighting]'],

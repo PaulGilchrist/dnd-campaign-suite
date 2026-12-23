@@ -1,20 +1,20 @@
 // @maintained-by-ai 2026-11-26
 // Stable data-loading contract for the character wizard: deterministic mocked
 // fetch of static JSON paths with pure mapping to hook state. Update only if
-// the hook's URLs, output shape, or ruleset branches change. isDataLoading is
-// lifecycle-derived (in-flight/settled fetch counters), NOT data-length-
-// derived: failed and empty loads are terminal (settled false) since
-// owner ruling 2026-12-17 (backlog run2#1717). Ruleset-switch settles are
-// CANCELLATION-GUARDED (backlog DATA RACE, fixpass#817 follow-on; owner
-// ruling 2026-12-19 BATCH 1): a fetch from the ruleset we LEFT that settles
-// after the switch is discarded — its payload never reaches the slice —
-// while the load counters keep ticking (flag honesty is the #468 lane).
+// the hook's URLs, output shape, or ruleset branches change. The return shape
+// is EXACTLY the data slice — the isDataLoading flag was deleted as dead
+// (#321/PP91 audit: zero consumers; the perpetual-loading defect class that
+// motivated its counter lane, owner ruling 2026-12-17 backlog run2#1717,
+// died with it). Ruleset-switch settles are CANCELLATION-GUARDED (backlog
+// DATA RACE, fixpass#817 follow-on; owner ruling 2026-12-19 BATCH 1): a
+// fetch from the ruleset we LEFT that settles after the switch is discarded
+// — its payload never reaches the slice.
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useWizardData from './useWizardData.js';
 
-// Full data slice of the hook's output shape (CharacterCreationWizard
-// destructures all of these plus isDataLoading).
+// Full data slice of the hook's output shape — CharacterCreationWizard
+// destructures exactly these keys, and nothing else.
 const DATA_KEYS = [
   'backgrounds',
   'racesData',
@@ -24,6 +24,12 @@ const DATA_KEYS = [
   'feats',
   'magicItems',
 ];
+
+// The hook returns EXACTLY the data slice: the dead isDataLoading flag
+// (#321/PP91 audit) is absent, and no extra field may creep back in.
+function expectExactDataShape(shape) {
+  expect(Object.keys(shape).sort()).toEqual([...DATA_KEYS].sort());
+}
 
 function createMockFetch(responses) {
   return vi.fn().mockImplementation((url) => {
@@ -71,7 +77,7 @@ describe('useWizardData', () => {
     vi.restoreAllMocks();
   });
 
-  it('5e: starts empty and loading, loads /data/ URLs, maps subclasses, clears backgrounds, one races GET', async () => {
+  it('5e: starts empty, loads /data/ URLs, maps subclasses, clears backgrounds, one races GET', async () => {
     const races = [{ name: 'Human' }, { name: 'Elf' }];
     const classes = [
       { name: 'Fighter', subclasses: ['Battle Master', 'Champion'] },
@@ -88,26 +94,29 @@ describe('useWizardData', () => {
 
     const { result } = renderHook(() => useWizardData('5e'));
 
-    // Contract before any fetch resolves: empty data slice, loading flag set.
+    // Contract before any fetch resolves: the return shape is EXACTLY the
+    // data slice (the dead isDataLoading flag is absent — #321/PP91 audit)
+    // and every slice starts empty.
+    expectExactDataShape(result.current);
     for (const key of DATA_KEYS) {
       expect(result.current[key]).toEqual([]);
     }
-    expect(result.current.isDataLoading).toBe(true);
 
+    // All-settled gate — every fetch's payload has landed before the
+    // contract assertions below (was: isDataLoading settles false).
     await waitFor(() => {
-      expect(result.current.isDataLoading).toBe(false);
+      expect(result.current.racesData).toEqual(races);
+      expect(result.current.allClassesData).toEqual(classes);
+      expect(result.current.feats).toEqual(feats);
+      expect(result.current.magicItems).toEqual(magicItems);
     });
 
-    expect(result.current.racesData).toEqual(races);
     expect(result.current.allRacesData).toEqual(races);
     expect(result.current.classSubtypes).toEqual([
       { className: 'Fighter', subtypes: ['Battle Master', 'Champion'] },
       { className: 'Wizard', subtypes: ['School of Evocation'] },
       { className: 'Barbarian', subtypes: [] },
     ]);
-    expect(result.current.allClassesData).toEqual(classes);
-    expect(result.current.feats).toEqual(feats);
-    expect(result.current.magicItems).toEqual(magicItems);
     // 5e has no backgrounds — the hook explicitly clears them
     expect(result.current.backgrounds).toEqual([]);
     // One GET feeds both race views; magic items come from the shared
@@ -132,21 +141,21 @@ describe('useWizardData', () => {
 
     const { result } = renderHook(() => useWizardData('2024'));
 
+    // All-settled gate (was: isDataLoading settles false).
     await waitFor(() => {
-      expect(result.current.isDataLoading).toBe(false);
+      expect(result.current.backgrounds).toEqual(backgrounds);
+      expect(result.current.racesData).toEqual(races);
+      expect(result.current.allClassesData).toEqual(classes);
+      expect(result.current.feats).toEqual(feats);
+      expect(result.current.magicItems).toEqual(magicItems);
     });
 
-    expect(result.current.backgrounds).toEqual(backgrounds);
-    expect(result.current.racesData).toEqual(races);
     expect(result.current.allRacesData).toEqual(races);
     // majors fill the gap; subclasses win when both keys are present
     expect(result.current.classSubtypes).toEqual([
       { className: 'Rogue', subtypes: ['Thief', 'Assassin'] },
       { className: 'Wizard', subtypes: ['Transmutation'] },
     ]);
-    expect(result.current.allClassesData).toEqual(classes);
-    expect(result.current.feats).toEqual(feats);
-    expect(result.current.magicItems).toEqual(magicItems);
     expect(fetchCountFor(fetchMock, '/data/2024/races.json')).toBe(1);
   });
 
@@ -169,21 +178,20 @@ describe('useWizardData', () => {
     for (const key of DATA_KEYS) {
       expect(result.current[key]).toEqual([]);
     }
-    // Regression pin — perpetual loading (owner ruling 2026-12-17,
-    // backlog run2#1717): a fully failed load is a TERMINAL state.
-    // isDataLoading must settle to false; the old length-derived flag
-    // stuck true forever here because the fail-loud []s were
-    // indistinguishable from "still loading".
-    await waitFor(() => {
-      expect(result.current.isDataLoading).toBe(false);
-    });
+    // Terminal by construction: the hook carries no loading flag at all
+    // (isDataLoading deleted — #321/PP91 audit, zero consumers), so a fully
+    // failed load cannot be "stuck loading" the way the old length-derived
+    // flag did (owner ruling 2026-12-17, backlog run2#1717). The return
+    // shape is EXACTLY the data slice.
+    expectExactDataShape(result.current);
     consoleSpy.mockRestore();
   });
 
-  it('settles to not-loading when every URL resolves with an empty array', async () => {
-    // "Loaded but empty" is terminal too — the run2#1717 defect class was
-    // that ANY zero-length outcome (failed OR legitimately empty) read as
-    // perpetual loading.
+  it('leaves the data slice empty when every URL resolves with an empty array', async () => {
+    // "Loaded but empty" is just another settled load — the hook carries no
+    // loading flag to be terminal about (isDataLoading deleted — #321/PP91
+    // audit; the run2#1717 perpetual-loading defect class died with it), so
+    // empty payloads simply map to empty slices.
     const fetchMock = createMockFetch({
       '/data/races.json': createJsonResponse([]),
       '/data/classes.json': createJsonResponse([]),
@@ -194,13 +202,14 @@ describe('useWizardData', () => {
 
     const { result } = renderHook(() => useWizardData('5e'));
 
-    await waitFor(() => {
-      expect(result.current.isDataLoading).toBe(false);
-    });
+    // Flush the fetch chains so the empty payloads are fully processed.
+    await act(async () => {});
 
+    expectExactDataShape(result.current);
     for (const key of DATA_KEYS) {
       expect(result.current[key]).toEqual([]);
     }
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it('reloads and swaps data when the ruleset changes from 5e to 2024', async () => {
@@ -251,7 +260,7 @@ describe('useWizardData', () => {
   // fixpass#817 follow-on; owner ruling 2026-12-19 BATCH 1): the #321 stamp
   // sketched a cancellation guard that was never built, so an old-ruleset
   // fetch settling AFTER the switch overwrote the fresh slice with
-  // stale-ruleset content (the flag stayed honest; the DATA was the hazard).
+  // stale-ruleset content — the DATA was the hazard.
   // Deterministic: every GET stays pending until this test resolves it, so
   // the settle order is pinned — the NEW ruleset's fetches land first, the
   // cancelled run's fetches land LAST, with one rejecting to cover the
@@ -324,12 +333,11 @@ describe('useWizardData', () => {
       staleMagicItems.resolve(createJsonResponse([{ name: '+1 Longsword 5e' }]));
     });
 
-    // The stale settles ARE processed — the counters tick in finally, so
-    // the honest flag settles false even though every stale payload was
-    // discarded (counter-honesty must not regress with the guard).
-    await waitFor(() => {
-      expect(result.current.isDataLoading).toBe(false);
-    });
+    // The stale settles ARE processed and DISCARDED by the guard — they
+    // produce zero state writes (the counter lane that used to make this
+    // observable is gone with the dead flag, #321/PP91 audit), so the
+    // slice assertions below run straight off the act() flush above.
+    expectExactDataShape(result.current);
 
     // No stale content landed anywhere in the slice.
     expect(result.current.backgrounds).toEqual([{ name: 'Acolyte 2024' }]);
@@ -389,9 +397,8 @@ describe('useWizardData', () => {
         );
       });
     });
-    await waitFor(() => {
-      expect(result.current.isDataLoading).toBe(false);
-    });
+    // Stale 2024 settles processed and discarded — zero state writes.
+    expectExactDataShape(result.current);
 
     expect(result.current.backgrounds).toEqual([]);
   });

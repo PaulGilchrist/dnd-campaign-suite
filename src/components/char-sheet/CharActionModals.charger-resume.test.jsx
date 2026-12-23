@@ -94,7 +94,6 @@ function makeProps(overrides = {}) {
     handleCombatSuperiorityConfirm: vi.fn(),
     handleAttackRiderManeuverUse: vi.fn(),
     handleAttackRiderManeuverSkip: vi.fn(),
-    handleAttackRiderOptionSelect: vi.fn(),
     pendingDamage: null,
     resumeAttackPipeline: vi.fn(() => Promise.resolve()),
     buildCtx: vi.fn(() => Promise.resolve({})),

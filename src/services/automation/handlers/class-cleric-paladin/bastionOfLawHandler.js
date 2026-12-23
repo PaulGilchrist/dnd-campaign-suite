@@ -1,9 +1,12 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getCurrentSorceryPoints } from '../../../../hooks/combat/useMetamagic.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
+import { getClassFeatures } from '../../../../services/character/classFeatures.js';
 import { infoPopup } from '../../common/infoPopup.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const WARD_DICE_KEY = 'bastionOfLawWardDice';
 const WARD_TARGET_KEY = 'bastionOfLawWardTarget';
@@ -19,13 +22,6 @@ export async function handle(action, playerStats, campaignName) {
 
     const maxSP = auto.maxSP || 5;
     const minSP = auto.minSP || 1;
-
-    // Live sorcery-point sheet max for the modal's pool-aware bound (W16
-    // ruling — backlog #404 Face A). RAW thread — no `|| 0`: the falsy-clamp
-    // class on the handleApply fall-through is FG-fenced (rank 84 TRACE-FIRST,
-    // W18 ruling). An absent resource key threads undefined and the modal's
-    // finiteness gate fails closed to zero spendable — the backstop's landing.
-    const sorceryPointMax = playerStats.resources?.sorceryPoints?.max;
 
     // Get ally list for the player (includes self if no allies selected)
     const allyNames = getAllyList(playerName);
@@ -46,17 +42,37 @@ export async function handle(action, playerStats, campaignName) {
         .filter(Boolean);
 
     if (creatureTargets.length === 0) {
+        // S258 (Class C final sweep, #1298 remainder): Face-D — the activation
+        // press is denied at the target-picker face: the ally roster (always
+        // ≥ self via getAllyList) resolves to ZERO creatures in the combat
+        // summary (combat context absent, or no listed ally is in combat), so
+        // no target can be armed BEFORE the modal opens (nothing spent — the
+        // spend rides handleApply, downstream of this gate). Token
+        // 'no_armed_target' REUSED — the fleet canon for "no target can be
+        // armed, whether combat context is absent or the roster is empty"
+        // (bardicInspirationHandler.js:122/:145 + psionicStrikeHandler.js:512
+        // twins). Row before the unchanged popup; why rides the popup copy
+        // first-letter-lowercased (this file's resource_cost_unavailable row
+        // idiom in handleApply).
+        const refusalText = `${featureName}: No creatures available to select.`;
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_armed_target', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: featureName,
-                description: `${featureName}: No creatures available to select.`,
+                description: refusalText,
                 automation: auto,
             },
         };
     }
 
+    // S269 (Class E, S267 #1307 family extension): the former `sorceryPointMax`
+    // payload leg read `playerStats.resources?.sorceryPoints?.max` — DEAD
+    // (playerStats.resources is never assigned in src; rulesFactory stamps
+    // _trackedResources), so it threaded undefined on every production press
+    // and the modal's finiteness gate already fails closed to zero spendable.
+    // The dead read + leg retire; behavior unchanged.
     return {
         type: 'modal',
         modalName: 'bastionOfLaw',
@@ -68,7 +84,6 @@ export async function handle(action, playerStats, campaignName) {
             auto,
             maxSP,
             minSP,
-            sorceryPointMax,
         },
     };
 }
@@ -82,25 +97,36 @@ export async function handleApply(action, playerStats, campaignName, spAmount, t
     const minSP = auto.minSP || 1;
     const sp = Math.min(maxSP, Math.max(minSP, Number(spAmount) || 1));
 
-    // Check sorcery points availability
-    const spPool = getRuntimeValue(playerName, 'sorceryPoints');
-    // WHY the `|| 0` (ruling 2026-12-19 [1] rank 84 — STAYS): a truthy default
-    // on a DERIVATION CHAIN (the malformed-sheet face: no resource max ⇒ the
-    // spend is honestly unaffordable, "have 0"), NOT the NaN-gate corrupt-row
-    // vector below (the finiteness gate is that — ruling-confirmed distinct).
-    // Dropping it would thread undefined into spCurrent and misroute the sheet
-    // defect into the corrupt-bucket refusal. FG rank 63 left it riding.
-    const spMax = playerStats.resources?.sorceryPoints?.max || 0;
-    const spCurrent = spPool != null ? Number(spPool) : spMax;
+    // Check sorcery points availability — FLEET SP-spend canon (S276 census
+    // convergence, #1312 follow-on): getCurrentSorceryPoints(playerName,
+    // sheetMaxSP) with the sheet max as the absent-bucket fallback — the exact
+    // shape the 7-handler fleet rides (revelationInFlesh / clockworkCavalcade /
+    // dragonWings / warpingImplosion / tranceOfOrder / reactionBonus /
+    // sorceryHandler). Census: an absent bucket is a LEGITIMATE healthy state,
+    // not corruption — (1) a mid-session wizard add never rides the
+    // tracked-resource seed lane (App.jsx useRuntimeSeedAndRebake's
+    // seededCampaignRef guard early-returns for the same campaign), and (2) a
+    // Long Rest nulls the gated sorceryPoints key for its owner
+    // (restRules-longRest.js buildLongRestCharData) — the sheet-max fallback
+    // IS the book refill (regain all expended Sorcery Points on a Long Rest).
+    // maxSorceryPoints derives from the disk class_levels sorcery_points column
+    // (classRules2024.js:302 / classRules.js:141) — the book-granted pool
+    // expression; a sheet the book grants no pool to derives 0, so the honest
+    // "have 0" refusal stands there unchanged. The S269 falsifier holds: the
+    // dead playerStats.resources leg stays retired — the fallback rides
+    // getClassFeatures, never the phantom resources field.
+    const sheetMaxSP = getClassFeatures(playerStats)?.maxSorceryPoints || 0;
+    const spCurrent = getCurrentSorceryPoints(playerName, sheetMaxSP);
 
     // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
     // run2#360 precedent): a non-numeric sorceryPoints bucket coerces to NaN
     // through Number(), and `NaN < sp` is FALSE — the gate below would PASS and
     // the deduction would write NaN−sp into sorceryPoints. The default leg is
-    // provably finite (|| 0), so non-finite can ONLY be a corrupt stored
-    // bucket. Refuse loudly naming the defect (static copy — no corrupt value
-    // in player-facing text), ZERO writes, no refusal-log row. Finiteness, not
-    // typeof.
+    // provably finite (maxSorceryPoints || 0), so non-finite can ONLY be a
+    // corrupt stored bucket — the corrupt face still refuses loudly while the
+    // unseeded face falls back to the book pool above. Refuse loudly naming the
+    // defect (static copy — no corrupt value in player-facing text), ZERO
+    // writes, no refusal-log row. Finiteness, not typeof.
     if (!Number.isFinite(spCurrent)) {
         console.error('[bastionOfLaw] Refusing Sorcery Point spend — stored sorceryPoints is not a finite number:', playerName)
         return {
@@ -115,12 +141,22 @@ export async function handleApply(action, playerStats, campaignName, spAmount, t
     }
 
     if (spCurrent < sp) {
+        // S256 (Class D refusal-row family, #1292 follow-on): Face-D — plain
+        // resource exhaustion at the activation spend, BEFORE the deduction
+        // below (nothing spent). Token 'resource_cost_unavailable' REUSED — the
+        // fleet plain-exhaustion canon (damageReductionHandler.js:711, the
+        // resolveRedirectCost "{ ok:false, message } — plain exhaustion" face;
+        // the corrupt-bucket guard above stays console-only per PP143 — a
+        // corrupt store is NOT an exhaustion face). Row before the unchanged
+        // popup, why rides the popup copy first-letter-lowercased.
+        const refusalText = `${featureName}: Not enough Sorcery Points. Need ${sp}, have ${spCurrent}.`;
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'resource_cost_unavailable', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: featureName,
-                description: `${featureName}: Not enough Sorcery Points. Need ${sp}, have ${spCurrent}.`,
+                description: refusalText,
                 automation: auto,
             },
         };
@@ -217,14 +253,36 @@ export async function handleSpendDice(action, playerStats, campaignName, _mapNam
     // Check that this character is the target of the last attack
     const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
     if (!lastAttack || lastAttack.targetName !== playerName) {
-        return infoPopup(featureName, `${featureName}: The last attack did not target you.`, auto);
+        // S253 (Class D refusal-row family, #1289 follow-on): Face-D — the
+        // ward-dice reaction press is denied by a rule prerequisite BEFORE any
+        // ward write/heal in this call (nothing spent here; the SP spend
+        // happened at the earlier handleApply activation). Compound gate
+        // (missing record / wrong target) shares the one refusal face. Token
+        // 'not_target_of_last_attack' REUSED (reactionDamageHandler.js:239/:1515
+        // + damageReductionHandler.js:411 fleet twins — the exact
+        // targetName !== holder check). Row before the unchanged popup, why
+        // rides the popup copy first-letter-lowercased (the damageReductionHandler
+        // refuse() idiom).
+        const refusalText = `${featureName}: The last attack did not target you.`;
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'not_target_of_last_attack', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return infoPopup(featureName, refusalText, auto);
     }
 
     const wardDice = getRuntimeValue(playerName, WARD_DICE_KEY) || [];
     const wardActive = getRuntimeValue(playerName, WARD_ACTIVE_KEY);
 
     if (!wardActive || wardDice.length === 0) {
-        return infoPopup(featureName, `${featureName}: No ward active.`, auto);
+        // S256: Face-D — the ward-dice reaction press is denied BEFORE any ward
+        // write/heal in this call (nothing spent here; the SP spend happened at
+        // the earlier handleApply activation). Compound gate (ward inactive /
+        // dice exhausted) shares the one refusal face. Token 'ward_not_active'
+        // MINTED — no fleet token names the missing-ward blocker; the
+        // 'illusion_not_active' (tempTeleportHandler.js:112) X_not_active naming
+        // twin. Row before the unchanged popup, why rides the popup copy
+        // first-letter-lowercased (the S253 row above).
+        const refusalText = `${featureName}: No ward active.`;
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'ward_not_active', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return infoPopup(featureName, refusalText, auto);
     }
 
     // If no dice count specified, return modal for user to choose

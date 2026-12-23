@@ -7,6 +7,7 @@
 // pinned once in ../../common/refusalLog.test.js — the gate table below pins each
 // handler-specific machine `reason` token and the one-row-before-popup contract instead.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 import { handle } from './hurlThroughHellHandler.js';
 
@@ -213,6 +214,14 @@ describe('hurlThroughHellHandler.handle', () => {
                 stats: { spellAbilities: {} },
                 automation: { pactMagicRecharge: true },
                 popup: 'No Pact Magic slots available',
+                // S150 strongest-form copy pins: this gate's popup reason AND the
+                // refusal row's human `why` clause are the faces flipped off the
+                // proven-false "restore a use" claim (fixpass#324 family,
+                // #581644fe5 — the pact arm PAYS the slot for the activation and
+                // never writes the uses key, so "restore" was never true). A
+                // fragment pin alone would not falsify a flip-back.
+                popupExact: 'Hurl Through Hell: No uses remaining. Recharges on a Long Rest, or expend a Pact Magic spell slot to use Hurl Through Hell. No Pact Magic slots available.',
+                refusalDescription: 'Hurl Through Hell refused: no uses remaining and no Pact Magic spell slot available to use Hurl Through Hell (recharges on a Long Rest). Nothing spent.',
                 token: 'no_uses_remaining_no_slots',
             },
         ];
@@ -227,7 +236,14 @@ describe('hurlThroughHellHandler.handle', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toContain(gate.popup);
+            // Entries carrying popupExact assert the exact copy bytes (S150
+            // strongest-form pin — a fragment cannot falsify a flip-back of the
+            // retired "restore a use" claim); the rest keep the fragment pin.
+            if (gate.popupExact) {
+                expect(result.payload.description).toBe(gate.popupExact);
+            } else {
+                expect(result.payload.description).toContain(gate.popup);
+            }
             expect(result.payload.automation).toEqual(action.automation);
             if (gate.readPin) expect(getRuntimeValue).toHaveBeenCalledWith(...gate.readPin);
             // W13=A: exactly one refusal row is logged before the popup. Row
@@ -241,6 +257,14 @@ describe('hurlThroughHellHandler.handle', () => {
                 characterName: PLAYER_NAME,
                 abilityName: 'Hurl Through Hell',
             }));
+            // The refusal row's human `why` clause (framed by refusalLog.js as
+            // "<feature> refused: <why> Nothing spent.") is the log twin of the
+            // popup reason — same flipped-copy family, exact bytes (S150).
+            if (gate.refusalDescription) {
+                expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                    description: gate.refusalDescription,
+                }));
+            }
         });
     });
 
@@ -548,5 +572,45 @@ describe('hurlThroughHellHandler.handle', () => {
                 consoleErrorSpy.mockRestore();
             }
         });
+    });
+});
+
+// ── Disk-row census: the pactMagicRecharge ruleset split (S254 —
+// data-vs-book divergence, filed 2026-12-23) ─────────────────────────
+// The field arms the pact-slot restore arm (this handler's canUse pact leg,
+// the refusal copy, and the modal's expend-a-slot face). BOOK LAW per row:
+//   PHB 2014, Fiend 14 'Hurl Through Hell': "Once you use this feature, you
+//     can't use it again until you finish a long rest." — NO slot clause
+//     (mirrors: rogers-personal-dnd-5e-wiki.fandom.com/wiki/Warlock §The
+//     Fiend; corkdnd.com/srd/5e-2014/classes/warlock — both quote the
+//     sentence verbatim) → the 2014 disk row carries FALSE (the S254 flip).
+//   PHB 2024, Fiend Patron 14 (aidedd.org/en/warlock-2024): "Once you use
+//     this feature, you can't use it again until you finish a Long Rest
+//     unless you expend a Pact Magic spell slot (no action required) to
+//     restore your use of it." — the slot lane IS granted → the 2024 row
+//     stays TRUE.
+// The pins falsify a flip-back in EITHER direction and tie each row's value
+// to its own description's book text.
+describe('disk rows — pactMagicRecharge ruleset split (S254)', () => {
+    it('the 2014 Fiend Hurl Through Hell row carries pactMagicRecharge false — its own description is the book once-per-long-rest text with NO slot clause', () => {
+        const row = JSON.parse(readFileSync('public/data/classes.json', 'utf8'))
+            .find((c) => c.name === 'Warlock')
+            .subclasses.find((s) => s.name === 'Fiend')
+            .class_levels.find((l) => l.level === 14)
+            .features.find((f) => f.name === 'Hurl Through Hell');
+
+        expect(row.automation.pactMagicRecharge).toBe(false);
+        expect(row.description).toContain("Once you use this feature, you can't use it again until you finish a long rest.");
+        expect(row.description).not.toMatch(/Pact Magic/i);
+    });
+
+    it('the 2024 Fiend Patron Hurl Through Hell row carries pactMagicRecharge true — the 2024 book grants the slot restore', () => {
+        const row = JSON.parse(readFileSync('public/data/2024/classes.json', 'utf8'))
+            .find((c) => c.name === 'Warlock')
+            .majors.find((m) => m.name === 'Fiend Patron')
+            .features.find((f) => f.name === 'Hurl Through Hell');
+
+        expect(row.automation.pactMagicRecharge).toBe(true);
+        expect(row.description).toContain('expend Pact Magic spell slot');
     });
 });

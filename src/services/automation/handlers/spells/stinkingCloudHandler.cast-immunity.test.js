@@ -200,12 +200,12 @@ describe('stinkingCloudHandler cast-time immunity gate', () => {
 
       const result = await handle(makeAction(), makeCaster(), campaignName, null, [notImmuneRosterRow()]);
 
+      // B7-A #30/S268: the dead heightenTarget read is gone — no disadvantage key.
       expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: DRUID,
         saveType: 'CON',
         saveDc: 19,
         dcSuccess: 'none',
-        disadvantage: false,
       });
       expect(setRuntimeValue).toHaveBeenCalledWith(DRUID, 'activeConditions', ['poisoned'], campaignName);
       expect(result.payload.description).toContain('is Poisoned');

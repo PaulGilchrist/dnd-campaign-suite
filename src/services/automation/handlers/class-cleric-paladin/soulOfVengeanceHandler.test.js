@@ -102,6 +102,19 @@ describe('soulOfVengeanceHandler', () => {
       expect(result.payload.name).toBe('Soul of Vengeance');
       expect(result.payload.automationType).toBe('soul_of_vengeance');
       expect(result.payload.description).toContain('Vow of Enmity is not active');
+      // S256 (Class D refusal-row family): 'vow_not_active' MINTED (the
+      // X_not_active naming twin — tempTeleportHandler.js:112 illusion_not_active);
+      // exact row before the unchanged popup, nothing spent (the counterattack
+      // dispatch + ability_use are downstream of the gate).
+      expect(addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'automation',
+        automationType: 'soul_of_vengeance_refused',
+        reason: 'vow_not_active',
+        characterName: 'TestHero',
+        abilityName: 'Soul of Vengeance',
+        description: 'Soul of Vengeance refused: soul of Vengeance — Vow of Enmity is not active. Nothing spent.',
+        timestamp: expect.any(Number),
+      });
     });
 
     it('should return popup when no recent attack was found', async () => {
@@ -112,6 +125,18 @@ describe('soulOfVengeanceHandler', () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('No recent attack found');
+      // S253 (Class D refusal-row family): the W13=A refusal row rides the
+      // popup — exact token/why/stamps; nothing spent (the counterattack
+      // dispatch + ability_use are downstream of the gate).
+      expect(addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'automation',
+        automationType: 'soul_of_vengeance_refused',
+        reason: 'no_recent_attack',
+        characterName: 'TestHero',
+        abilityName: 'Soul of Vengeance',
+        description: 'Soul of Vengeance refused: soul of Vengeance — No recent attack found. This reaction must be used when a creature under Vow of Enmity makes an attack. Nothing spent.',
+        timestamp: expect.any(Number),
+      });
     });
 
     it.each([
@@ -136,6 +161,17 @@ describe('soulOfVengeanceHandler', () => {
       // Exact refusal face: the "No recent attack found" popup — NOT an attack_roll.
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('No recent attack found');
+      // S253: the compound gate (missing record / #803 non-attack stamp) shares
+      // the one refusal face → the same W13=A row on every face.
+      expect(addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'automation',
+        automationType: 'soul_of_vengeance_refused',
+        reason: 'no_recent_attack',
+        characterName: 'TestHero',
+        abilityName: 'Soul of Vengeance',
+        description: 'Soul of Vengeance refused: soul of Vengeance — No recent attack found. This reaction must be used when a creature under Vow of Enmity makes an attack. Nothing spent.',
+        timestamp: expect.any(Number),
+      });
       // No counterattack logged (ability_use is the success path only).
       expect(addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ type: 'ability_use' }));
     });
@@ -150,6 +186,18 @@ describe('soulOfVengeanceHandler', () => {
       expect(result.payload.description).toContain('Goblin');
       expect(result.payload.description).toContain('Orc');
       expect(result.payload.description).toContain('last attacker');
+      // S256: 'attacker_not_vow_target' MINTED ('not_your_attack' would
+      // misdescribe — the attacker may BE the holder; the blocker is attacker
+      // ≠ the Vow target). Exact row before the unchanged popup.
+      expect(addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'automation',
+        automationType: 'soul_of_vengeance_refused',
+        reason: 'attacker_not_vow_target',
+        characterName: 'TestHero',
+        abilityName: 'Soul of Vengeance',
+        description: 'Soul of Vengeance refused: soul of Vengeance — The last attacker (Goblin) is not your Vow of Enmity target (Orc). Nothing spent.',
+        timestamp: expect.any(Number),
+      });
     });
 
     it('should return popup when no attacks are available', async () => {
@@ -161,6 +209,18 @@ describe('soulOfVengeanceHandler', () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('No melee attack available');
+      // S256: 'no_melee_attack_available' REUSED (reactionDamageHandler.js:1151
+      // fleet twin). Exact row before the unchanged popup; the counterattack
+      // dispatch + ability_use never run (nothing spent).
+      expect(addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'automation',
+        automationType: 'soul_of_vengeance_refused',
+        reason: 'no_melee_attack_available',
+        characterName: 'TestHero',
+        abilityName: 'Soul of Vengeance',
+        description: 'Soul of Vengeance refused: soul of Vengeance: No melee attack available for the counterattack. Nothing spent.',
+        timestamp: expect.any(Number),
+      });
     });
   });
 

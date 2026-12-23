@@ -93,7 +93,46 @@ describe('superiorHunterDefenseHandler', () => {
             expect(result.payload.description).toContain('can only be used after taking damage');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(setRuntimeObject).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // S253 (Class D refusal-row family): the W13=A refusal row rides the
+            // popup — exact token/why/stamps. "Nothing spent." stays honest (the
+            // refusal sits BEFORE the latch stamp and any spend).
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'superior_hunters_defense_refused',
+                reason: 'no_recent_attack',
+                characterName: 'Test Ranger',
+                abilityName: "Superior Hunter's Defense",
+                description: "Superior Hunter's Defense refused: no recent attack found. Superior Hunter's Defense can only be used after taking damage in combat. Nothing spent.",
+                timestamp: expect.any(Number),
+            });
+        });
+
+        it('2024: returns the damage-variant no-attack popup and logs the matching refusal row', async () => {
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: null,
+                attackerName: null,
+                targetName: null,
+                primaryDamage: 0,
+                secondaryDamage: 0,
+                totalDamage: 0,
+                damageTypes: [],
+            });
+
+            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('No recent damage found');
+            // S253: one blocker (absent lastAttack record), one token — the 2024
+            // copy names the missing DAMAGE record, the why rides the variant copy.
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'superior_hunters_defense_refused',
+                reason: 'no_recent_attack',
+                characterName: 'Test Ranger',
+                abilityName: "Superior Hunter's Defense",
+                description: "Superior Hunter's Defense refused: no recent damage found. Superior Hunter's Defense can only be used after taking damage in combat. Nothing spent.",
+                timestamp: expect.any(Number),
+            });
         });
 
         it('returns error when last attack did not target the player', async () => {
@@ -116,7 +155,17 @@ describe('superiorHunterDefenseHandler', () => {
             expect(result.payload.description).toContain('can only be used shortly after taking damage');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(setRuntimeObject).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // S253: exact W13=A refusal row — 'not_target_of_last_attack' (the
+            // Dampen-lane non-halving twin token), why rides the variant popup copy.
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'superior_hunters_defense_refused',
+                reason: 'not_target_of_last_attack',
+                characterName: 'Test Ranger',
+                abilityName: "Superior Hunter's Defense",
+                description: "Superior Hunter's Defense refused: the last attack did not target you. Superior Hunter's Defense can only be used shortly after taking damage. Nothing spent.",
+                timestamp: expect.any(Number),
+            });
         });
 
         // B2-9(a) lane split (owner ruling 2026-12-20): the resistance buff +

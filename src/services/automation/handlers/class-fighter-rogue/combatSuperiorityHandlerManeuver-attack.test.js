@@ -13,6 +13,7 @@ import { executeManeuver } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
+import { addEntry } from '../../../../services/ui/logService.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -144,6 +145,41 @@ const makePlayerStats = (overrides = {}) => ({
 describe('executeManeuver — attack/bonus action effects', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    // S262 (refusal-row family closure — Class C family extension): the RUNNER
+    // press-time exhaustion gate (executeManeuver.js — the non-grant_attack /
+    // non-damage_reduction lane) is a genuine Face-D denial — economy exhausted
+    // AT PRESS, before the roll/spend. Token 'no_dice_remaining' REUSED — the
+    // maneuver lane's landed confirm-spend twin (executeActionManeuvers.js:80)
+    // + the S258 reaction pool-0 gate. This runner gate had NO no-dice pin
+    // before; added strongest-form.
+    it('refuses with zero spend when no superiority dice remain', async () => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'superiorityDice') return 0;
+            return undefined;
+        });
+
+        const result = await executeManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Trip Attack'
+        );
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('No Superiority Dice remaining');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'automation',
+            automationType: 'trip_attack_refused',
+            reason: 'no_dice_remaining',
+            characterName: 'TestFighter',
+            abilityName: 'Trip Attack',
+            description: 'Trip Attack refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+            timestamp: expect.any(Number),
+        });
     });
 
     it('handles ally_movement effect', async () => {

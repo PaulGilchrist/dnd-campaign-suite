@@ -168,6 +168,29 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
         expect(result.payload.featureDescription).toContain('WIS');
     });
 
+    // S262 (refusal-row family closure — the in-lane ambiguity #1301 returned):
+    // the "No creatures available to target." face is the TARGET-PICKER denial
+    // (combat context absent OR roster empty), NOT the range-based denial. Token
+    // 'no_armed_target' REUSED per the bastion precedent (bardicInspirationHandler
+    // .js:122 — "no target can be armed, whether combat context is absent or the
+    // roster is empty"); the adjacent no-creatures-in-range face keeps
+    // 'no_target_in_range' (pinned above). Row before the unchanged popup.
+    it('empty combat roster refuses with the no_armed_target row (target-picker denial — bastion precedent), popup unchanged, nothing spent', async () => {
+        const { getCombatContext } = await import('../../../rules/combat/damageUtils.js');
+        getCombatContext.mockResolvedValueOnce({ creatures: [] });
+        const result = await executeCommandingPresenceReaction(ACTION, STATS, CAMPAIGN, 'Commanding Presence');
+        expect(result.type).toBe('popup');
+        expect(result.payload).toMatchObject({ type: 'automation_info', name: 'Commanding Presence' });
+        expect(result.payload.description).toBe('Commanding Presence: No creatures available to target.');
+        const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'commanding_presence_refused');
+        expect(refusal).toBeDefined();
+        expect(refusal.reason).toBe('no_armed_target');
+        expect(refusal.name).toBe('Commanding Presence');
+        expect(refusal.characterName).toBe(PLAYER);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(createSaveListener).not.toHaveBeenCalled();
+    });
+
     it('confirm offers a forced WIS save at DC 17 and stamps the round latch before the save resolves', async () => {
         const promise = executeCommandingPresenceReaction(
             { automation: { ...AUTO, targetName: 'Bandit' } }, STATS, CAMPAIGN, 'Commanding Presence');

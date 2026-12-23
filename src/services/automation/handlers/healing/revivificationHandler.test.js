@@ -206,6 +206,31 @@ describe('revivificationHandler', () => {
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 
+  // S279 census pin (the zealousPresence/saveAttack rage-twin canon): an
+  // ABSENT bucket is the legitimate unseeded state (#1317 mid-session add),
+  // so the gate falls back to the book-granted pool instead of refusing a
+  // rested Barbarian until reload. The pre-convergence `: 0` floor refused
+  // this face with "No Rage remaining" — book-untrue for an owner.
+  it('absent bucket + book-granted tracked pool passes the gate and spends from the pool (S279 mid-session-add face)', async () => {
+    seedRuntime({ rage: null, targetHp: 0 });
+    damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Ally', type: 'player' });
+
+    const result = await handle(
+      makeAction(),
+      makePlayerStats({ level: 5, _trackedResources: { ragePoints: { current: 2, max: 2 } } }),
+      campaignName,
+      null,
+    );
+
+    expect(result).toEqual(infoPopup(
+      'TestHero uses Revivification to save Ally, setting their Hit Points to 5 and expending 1 Rage.',
+      true,
+    ));
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
+      [playerName, 'ragePoints', 1, campaignName],
+    ]);
+  });
+
   it('refuses with "No combat active." before target resolution, paying nothing', async () => {
     seedRuntime({ rage: 1 });
     damageUtils.getCombatContext.mockResolvedValue(null);

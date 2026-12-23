@@ -23,7 +23,7 @@
 //   #1962 .handleResults  — handle() outcome reporting: storeSpellLastAttack,
 //     per-target ability_use entries, summary popup text, mixed multi-target
 //   #1963 .test (main)    — handle() early returns, target selection, save
-//     prompt shape (heightenTarget disadvantage), prone immunity via
+//     prompt shape (dead heightenTarget byte inert — B7-A #30/S268), prone immunity via
 //     weaknessesAndResistivities (isProneImmune, cast-time lane)
 // Split is honest by content: this is the ONLY quartet file that imports
 // processSleetStormAreaSave; siblings all import handle().

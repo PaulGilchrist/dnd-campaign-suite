@@ -25,25 +25,6 @@ import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFoc
 // release against (#528), and a new popup is a new key.
 const moonlightStepSlotInFlight = new WeakSet();
 
-// Copy-honesty census (fixpass#1251, S221 H5): the next_attack_bonus chooser
-// hint reads the AUTHORED option value instead of the retired hardcoded "+5"
-// — the lane's display idiom (fix#167, useAttackDamageResolution.js
-// :1429-1438: authored value → exact wording; no parseable number → general
-// wording + loud error, never a fabricated bonus). Live rows author value: 5
-// (2024/classes.json:581/:745 Sundering Blow — the book's "+5 bonus to the
-// roll"); a divergent authored value (upcast, homebrew) now renders honestly.
-// Census note: this lane's modal producer was removed 2026-08-10 (563f5e3fb —
-// the brutal-strike rider now applies immediate), so the face is
-// test-exercised only today; record: fixpass-1251.
-function nextAttackBonusHint(value) {
-    const bonus = Number(value);
-    if (Number.isFinite(bonus) && bonus > 0) {
-        return `— Next attack against target gains +${bonus} bonus`;
-    }
-    console.error('[attackRiderOptions] next_attack_bonus option carries no valid authored value — logging the hint without a fabricated bonus (B5-13):', value);
-    return '— Next attack against target gains a bonus to the roll';
-}
-
 export default function InlineChoiceModals({
     mergedModalState,
     setModalState,
@@ -67,25 +48,23 @@ export default function InlineChoiceModals({
     handleElementalStrikesSkip,
     handleFeatureChoiceConfirm,
     handleFeatureChoiceSkip,
-    handleAttackRiderOptionSelect,
     handleClockworkCavalcadeRepairConfirm,
     sanitizeHtml,
 }) {
     const {
         moonlightStepFallbackModal,
-        attackRiderOptionsModal,
         divineFuryChoice,
         damageTypeChoice,
         featureChoice,
         clockworkCavalcadeRepairModal,
     } = mergedModalState;
-    const anyInlineModalOpen = [moonlightStepFallbackModal, attackRiderOptionsModal, divineFuryChoice, damageTypeChoice, featureChoice, clockworkCavalcadeRepairModal].some(Boolean);
+    const anyInlineModalOpen = [moonlightStepFallbackModal, divineFuryChoice, damageTypeChoice, featureChoice, clockworkCavalcadeRepairModal].some(Boolean);
 
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = React.useRef(null);
     useOverlayEntranceFocus(overlayRef, anyInlineModalOpen);
 
-    if (!moonlightStepFallbackModal && !attackRiderOptionsModal && !divineFuryChoice && !damageTypeChoice && !featureChoice && !clockworkCavalcadeRepairModal) {
+    if (!moonlightStepFallbackModal && !divineFuryChoice && !damageTypeChoice && !featureChoice && !clockworkCavalcadeRepairModal) {
         return null;
     }
 
@@ -126,44 +105,6 @@ export default function InlineChoiceModals({
                             <button className="sp-dismiss-btn" onClick={() => setModalState({ moonlightStepFallbackModal: null })}>
                                 <i className="fa-solid fa-times"></i> No
                             </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-            {attackRiderOptionsModal && (
-                <div className="sp-overlay" ref={overlayRef}>
-                    <div className="sp-modal" onClick={(e) => {
-                        if (isInteractive(e.target)) return;
-                        setModalState({ attackRiderOptionsModal: null });
-                    }}>
-                        <div className="sp-header">
-                            <i className="fa-solid fa-bolt"></i> {attackRiderOptionsModal.maneuver.name} — Choose Effect
-                        </div>
-                        <div className="sp-body">
-                            <p>Select the effect to apply:</p>
-                            <div style={{ textAlign: 'left', marginTop: '12px' }}>
-                                {attackRiderOptionsModal.riderOptions.map((opt, i) => (
-                                    <label
-                                        key={i}
-                                        style={{
-                                            display: 'block', padding: '8px 12px', margin: '4px 0',
-                                            borderRadius: '6px', cursor: 'pointer',
-                                            background: 'transparent',
-                                            border: '1px solid var(--color-link)',
-                                        }}
-                                        onClick={() => handleAttackRiderOptionSelect(opt.name, attackRiderOptionsModal)}
-                                    >
-                                        <strong>{opt.name}</strong>
-                                        {opt.effect === 'disadvantage_on_next_save' && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>— Target has Disadvantage on next saving throw</span>}
-                                        {opt.effect === 'next_attack_bonus' && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>{nextAttackBonusHint(opt.value)}</span>}
-                                        {opt.effect === 'push_15ft' && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>— Push target 15 feet</span>}
-                                        {opt.effect === 'speed_reduction' && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>— Reduce target's speed by 15 feet</span>}
-                                    </label>
-                                ))}
-                            </div>
-                        </div>
-                        <div className="sp-actions">
-                            <button className="sp-dismiss-btn" onClick={() => setModalState({ attackRiderOptionsModal: null })}>Skip</button>
                         </div>
                     </div>
                 </div>

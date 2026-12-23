@@ -59,7 +59,6 @@ vi.mock('../../../hooks/combat/useSpellMetamagicFlow.js', () => ({
 // buildUpcastLevels must be callable: the open SpellDetailPopup receives it.
 vi.mock('../../../hooks/combat/useSpellUpcastFlow.js', () => ({
   useSpellUpcastFlow: vi.fn(() => ({
-    pendingUpcast: null,
     buildUpcastLevels: vi.fn(() => []),
   })),
 }));

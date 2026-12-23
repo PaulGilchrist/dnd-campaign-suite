@@ -111,9 +111,13 @@ describe('(a) ownership census on the real 2024 disk: gated keys ride owners onl
     // this is the only pin that a divine-lane character carries zero
     // sorcerer/martial/primal/warlock keys — a class gate widened to admit a
     // second class would escape every single-class gate row in the siblings.
+    // (S267: 'warlockPactMagic' was removed from this live-key list with the
+    // key's retirement — its absence is now pinned GLOBALLY stronger: golden
+    // registry 59-key + seed-face not.toHaveProperty pins in
+    // trackedResources.test.js cover owner and non-owner alike.)
     for (const key of [
       'sorceryPoints', 'ragePoints', 'kiPoints', 'focusPoints',
-      'healinglightPool', 'preserveLifePool', 'warlockPactMagic',
+      'healinglightPool', 'preserveLifePool',
       'secondWindUses', 'actionSurgeUses', 'superiorityDice',
       'wildShapeUses', 'luckyPoints',
     ]) {

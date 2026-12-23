@@ -206,12 +206,12 @@ const saveResultLog = (target, success) => [campaignName, {
     : `${target} failed CON save against Stinking Cloud and is Poisoned.`,
 }];
 
-const savePrompt = (target, disadvantage = false) => [campaignName, {
+// (B7-A #30/S268: the dead heightenTarget disadvantage key is gone.)
+const savePrompt = (target) => [campaignName, {
   targetName: target,
   saveType: 'CON',
   saveDc: 13,
   dcSuccess: 'none',
-  disadvantage,
 }];
 
 const writesFor = (key, field) =>
@@ -577,7 +577,7 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
   });
 
   describe('multi-target adjudication', () => {
-    it('heightened target saves with disadvantage and fails while the plain target saves clean (per-target pairing)', async () => {
+    it('dead heightenTarget byte is inert; per-target save pairing still holds (B7-A #30/S268)', async () => {
       getCombatContext.mockResolvedValue(multiTargetCombat);
       createSaveListener.mockImplementation((campaign, opts) => ({
         promptId: `prompt-${++promptSeq}`,
@@ -591,9 +591,12 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
         null
       );
 
-      // Both legs of the heightenTarget ternary, in arming order.
+      // B7-A #30 (S268 family sweep): the dead metaCtx.heightenTarget read was
+      // DELETED — producers (runStinkingCloud, stinkingCloudService) stamp
+      // metaCtx { targets } or none — so BOTH prompts carry the identical exact
+      // config with NO disadvantage key, even with the fixture-stamped byte.
       expect(createSaveListener.mock.calls).toEqual([
-        savePrompt('EnemyGoblin', true),
+        savePrompt('EnemyGoblin'),
         savePrompt('EnemyOrc'),
       ]);
       // Only the failing goblin receives writes — and its rows carry its OWN

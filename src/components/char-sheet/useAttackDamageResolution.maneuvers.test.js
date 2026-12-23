@@ -417,18 +417,11 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
             expectedModalState: { sweepingAttackTargetModal: { title: 'Select Target' } },
             shouldResume: true,
         },
-        {
-            branch: 'attackRiderOptions opens the option chooser and keeps damage stashed',
-            serviceResult: { type: 'modal', modalName: 'attackRiderOptions', payload: { options: ['Option A', 'Option B'] } },
-            expectedResult: { formula: '1d8+3', total: 8, rolls: [5, 3], pendingOptions: true },
-            expectedModalState: { attackRiderOptionsModal: { options: ['Option A', 'Option B'] } },
-            shouldResume: false,
-        },
     ])('modal rider dispatch $branch', async ({ serviceResult, expectedResult, expectedModalState, shouldResume }) => {
         executeAttackRiderManeuver.mockResolvedValue(serviceResult);
         const { resume, stashCtx, resumeRef } = pausedAtManeuvers(true);
         const { api, setModalState, setPopupHtml } = UseAttackDamageResolution({ resumeRef });
-        const maneuver = { name: serviceResult.modalName === 'attackRiderOptions' ? 'Brutal Strike' : 'Sweeping Attack' };
+        const maneuver = { name: 'Sweeping Attack' };
 
         const result = await api.handleAttackRiderManeuverUse(
             maneuver, ATTACK, { isMiss: false, hit: true, targetName: 'Goblin' },

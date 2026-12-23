@@ -106,7 +106,6 @@ vi.mock('../useAttackDamageResolution.js', () => ({
 // fail nor pollute the queries these tests make.
 vi.mock('./CharSpellSlots.jsx', () => ({ default: () => null }));
 vi.mock('./SpellDetailPopup.jsx', () => ({ default: () => null }));
-vi.mock('./UpcastPopup.jsx', () => ({ default: () => null }));
 vi.mock('../popups/MetamagicPopup.jsx', () => ({ default: () => null }));
 vi.mock('../popups/MultiTargetPopup.jsx', () => ({ default: () => null }));
 vi.mock('../popups/MagicMissileTargetPopup.jsx', () => ({ default: () => null }));
@@ -208,10 +207,7 @@ describe('CharSpells - Restoration Spells', () => {
     vi.resetAllMocks();
     flow = createRestorationFlowStub();
     upcastFlow = {
-      pendingUpcast: null,
       buildUpcastLevels: () => [],
-      handleUpcastConfirm: vi.fn(),
-      handleUpcastCancel: vi.fn(),
     };
     targetRuntimeState();
     vi.mocked(getCombatSummary).mockResolvedValue({ creatures: [] });

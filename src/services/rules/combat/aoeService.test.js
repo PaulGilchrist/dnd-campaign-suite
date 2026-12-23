@@ -15,7 +15,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // roll→compute→apply wiring with full-output goldens (#1160), te rider apply
 // (NPC lane) vs never-consume (player lane) byte-distinct legs (#903),
 // soulstitch zero-damage, prompt payload + guid allocation, degenerate honest
-// refusals (#945), heightenTarget legs, circle_of_power advantage leg, corona
+// refusals (#945), heightenTarget inert-byte leg (S270 — the leg was deleted),
+// circle_of_power advantage leg, corona
 // mapData-threading + damage-type threading into the sync lane (both faces).
 // Old->new map: getAffectedCreatures 8→2; processAoeNpcs 15→9 (happy golden +
 // fail/precedence/null folded; dcSuccess+evasion folded; multi+mixed folded;
@@ -445,14 +446,18 @@ describe('processAoeNpcs', () => {
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Goblin' }), 'dexterity', 15, false, false);
   });
 
-  it('heightenTarget disadvantages the named target only', async () => {
+  // S270 (B7-A #30 family, AoE-dice lane): the heightenTarget disadvantage leg
+  // was DELETED — no production producer stamps heightenTarget into the AoE dice
+  // context (the overlay door's metaCtx carries metamagicHeighten, a boolean).
+  // A fixture-stamped byte must stay inert: no disadvantage from it, match or not.
+  it('a heightenTarget byte in args is inert — never a disadvantage source (S270: leg deleted)', async () => {
     rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
     computeDamageAfterEvasion.mockReturnValue(6);
     applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
 
     const goblin = createNpcCreature('Goblin');
     await processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Goblin' }));
-    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, true, false);
+    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
 
     await processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Someone Else' }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
@@ -530,7 +535,9 @@ describe('sendAoePlayerSaves', () => {
   // Every disadvantage source on the player lane folds into the prompt
   // payload — and unlike the NPC lane (where the rider is consumed), NONE of
   // them are ever written back: the store stays read-only for the roller.
-  it('prompt disadvantage folds rider te, heightenTarget and ability-scoped te (MA-1352) — never consumed', () => {
+  // S270: the heightenTarget fold term was DELETED (B7-A #30 family) — the
+  // fixture-stamped byte must stay inert, match AND non-match.
+  it('prompt disadvantage folds rider te and ability-scoped te (MA-1352) — never consumed; heightenTarget byte inert (S270)', () => {
     const hero = createPlayerCreature('Hero');
     utils.guid.mockReturnValue('guid-fold');
     const seedTe = (rows) => getRuntimeValue.mockImplementation((key, prop) =>
@@ -546,7 +553,7 @@ describe('sendAoePlayerSaves', () => {
     expect(setRuntimeValue).not.toHaveBeenCalled();
 
     seedTe(null);
-    expect(promptDisadvantage({ heightenTarget: 'Hero' })).toBe(true);
+    expect(promptDisadvantage({ heightenTarget: 'Hero' })).toBe(false);
     expect(promptDisadvantage({ heightenTarget: 'Someone Else' })).toBe(false);
 
     // Ability-scoped te (Psychic Gray Ooze 1): pays on the scoped ability only.

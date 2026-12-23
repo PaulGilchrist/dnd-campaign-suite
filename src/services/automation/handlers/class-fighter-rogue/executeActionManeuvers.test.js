@@ -194,7 +194,20 @@ describe('executeBonusActionManeuver — MN-007 Evasive Footwork', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('No Superiority Dice remaining');
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
+        // S262 (refusal-row family closure): the press-time exhaustion gate is a
+        // genuine Face-D denial — it now carries the fleet W13=A row (token
+        // 'no_dice_remaining' REUSED from this file's confirm-spend twin) before
+        // the unchanged popup. Flip the old not-called pin to the exact row.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'automation',
+            automationType: 'evasive_footwork_refused',
+            reason: 'no_dice_remaining',
+            characterName: 'EvasiveFighter',
+            abilityName: 'Evasive Footwork',
+            description: 'Evasive Footwork refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+            timestamp: expect.any(Number),
+        });
     });
 
     it('returns the not-found popup without rolling or spending when the maneuver is not in the loaded list', async () => {

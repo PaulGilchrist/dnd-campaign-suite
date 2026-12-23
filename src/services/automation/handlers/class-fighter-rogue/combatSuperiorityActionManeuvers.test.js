@@ -21,6 +21,7 @@ import {
 } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { rollExpression } from '../../../../services/dice/diceRoller.js';
+import { addEntry } from '../../../../services/ui/logService.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -210,5 +211,36 @@ describe('executeSkillCheckManeuver', () => {
         expect(result.payload.description).toBe('<b>Ambush</b><br/>Rolled d8 for 4. Add 4 to your next Initiative roll or Dexterity (Stealth) check.');
         expect(result.logEntries).toHaveLength(1);
         expect(result.logEntries[0].description).toBe('Used Ambush. Rolled d8 for 4. Added 4 to the next Initiative or Stealth check.');
+    });
+
+    // S262 (refusal-row family closure — Class C family extension): the
+    // skill-check press-time exhaustion gate is a genuine Face-D denial —
+    // economy exhausted AT PRESS, before the roll/spend (both sit below the
+    // gate). Token 'no_dice_remaining' REUSED — the maneuver lane's landed
+    // confirm-spend twin (executeActionManeuvers.js:80) + the S258 reaction
+    // pool-0 gate. This executor had NO no-dice pin before; added strongest-form.
+    it('refuses with zero spend when no superiority dice remain', async () => {
+        mockRuntime({ 'TestFighter.superiorityDice': 0 });
+        const result = await executeSkillCheckManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Tactical Assessment'
+        );
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('No Superiority Dice remaining');
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'automation',
+            automationType: 'tactical_assessment_refused',
+            reason: 'no_dice_remaining',
+            characterName: 'TestFighter',
+            abilityName: 'Tactical Assessment',
+            description: 'Tactical Assessment refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+            timestamp: expect.any(Number),
+        });
     });
 });

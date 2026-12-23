@@ -1,11 +1,11 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
-import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { getMonsterData } from '../../../../services/npcs/monsterUtils.js';
 import { resolveMonsterIRV } from '../../../../services/npcs/monsterIrvUtils.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../../services/rules/combat/damageUtils.js';
 import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 async function resolveTargetName(playerStats, campaignName) {
     try {
@@ -71,48 +71,51 @@ function buildLogDescription({ playerName, auto, targetName, usedRelentless, die
 }
 
 // CLA-286: round-keyed self-re-arming latch (CLA-109 pattern).
+// S261 ruleset split: the latch is the 2024 free-d8 face ONLY. A 5e Battle
+// Master's Relentless is the 2014 initiative-time pool regain (2014 PHB: "When
+// you roll initiative and have no superiority dice remaining, you regain one
+// superiority die" — useInitiativeEffects regainRelentlessDie), never a free
+// roll at press: a 5e character at 0 dice hits the exhaustion gate below and
+// is REFUSED (no free-d8 rescue, no latch stamp). rules:'5e' never rides the
+// latch; every other ruleset value (the app-wide `rules || '2024'` default
+// included) does — the combatSuperiorityUtils rollManeuverDie/checkSuperiorityDice
+// mirror.
 function resolveRelentlessState(playerStats, campaignName) {
     const hasRelentless = (playerStats.automation?.passives ?? []).some(p => p.type === 'passive_rule' && p.effect === 'relentless');
+    const latchFace = hasRelentless && playerStats.rules !== '5e';
     // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
     const storedRound = getRuntimeValue(playerStats.name, 'relentlessUsedRound', campaignName);
     const currentRound = getCurrentCombatRound(campaignName);
-    const relentlessUsed = hasRelentless && storedRound != null && Number(storedRound.round) >= Number(currentRound);
-    return { relentlessAvailable: hasRelentless && !relentlessUsed, currentRound };
+    const relentlessUsed = latchFace && storedRound != null && Number(storedRound.round) >= Number(currentRound);
+    return { relentlessAvailable: latchFace && !relentlessUsed, currentRound };
 }
 
-async function spendSuperiorityOrRelentless({ auto, playerStats, campaignName, usesKey, currentUses, relentlessAvailable, currentRound }) {
+async function spendSuperiorityOrRelentless({ playerStats, campaignName, usesKey, currentUses, relentlessAvailable, currentRound }) {
     if (relentlessAvailable && currentUses <= 0) {
-        const superiorityDieSize = evaluateAutoExpression(auto.dieExpression || 'superiority_die', playerStats);
-        const relentlessRoll = rollExpression(`1d${superiorityDieSize}`);
-        // No-fallback law (B5-13 family / charter Class A — A14 roll-tail residual
-        // wave, the A13 combatSuperiorityUtils rollManeuverDie guard (the IDENTICAL
-        // `1d<face>` + `|| dieSize` shape) + the A8 rollProtectiveFieldDie guard
-        // as template): validate-first on the roll RESULT. The die face is
-        // DATA-derived — the 'superiority_die' token resolves a level-table
-        // integer, but an authored `auto.dieExpression` can ride a dice-notation
-        // string ('2d8' passes evaluateAutoExpression verbatim), a non-integer
-        // face, or garbage (returned verbatim after its warn) — and any face
-        // that makes `1d<face>` unparseable (the parse contract's integer-sides
-        // requirement refuses it) returns null. The old `|| superiorityDieSize`
-        // tail FABRICATED the die face as the roll value into the popup and the
-        // campaign log ("Rolled dX for X" claiming a roll that never happened).
-        // A null/invalid roll is refused LOUDLY here (the error names the face +
-        // the roll face) and returns null BEFORE the latch write — the caller's
-        // refusal popup is the terminal surface: zero writes, no log row
-        // (developer guard: a corrupt roll is not a feature face). The roll IS
-        // attempted — its RESULT is what gets refused.
-        const rolledTotal = relentlessRoll?.total;
-        if (!Number.isFinite(rolledTotal)) {
-            console.error('[knowEnemyHandler] relentless die roll returned no valid result — refusing to fabricate a roll value:', superiorityDieSize, relentlessRoll);
-            return null;
-        }
+        // S272 (CLA-286 family alignment): the 2024 free face rolls the BOOK's
+        // constant d8 — "Once per turn, when you use a maneuver, you can roll
+        // 1d8 and use the number rolled instead of expending a Superiority Die"
+        // (2024/classes.json Battle Master lv15 row; book mirrors verbatim) —
+        // NOT the superiority-die pool size (d10 at lv10 / d12 at lv18: a lv15+
+        // character's pool die would have rolled d10/d12 here, diverging from
+        // the book). The canonical CLA-286 face (combatSuperiorityUtils
+        // rollManeuverDie) already rolls the constant '1d8'; this free leg was
+        // the divergent twin. B7 dead-code deletion (the canonical's precedent):
+        // the formula is the constant literal '1d8' — diceRoller's parse
+        // contract always resolves it ({count:1, sides:8}; the d0/junk null
+        // class is unreachable), so rollExpression can never return null here
+        // and the validate-first guard + null-refusal leg are dead on this face
+        // (the A13/A14 guard law applies to DATA-derived faces only — and this
+        // handler's PAID leg rolls no die at all: Know Your Enemy expends the
+        // die, it never adds its value).
+        const relentlessRoll = rollExpression('1d8');
         // W11(a): canonical { round, activeCreature } record shape.
         await setRuntimeValue(playerStats.name, 'relentlessUsedRound', { round: currentRound, activeCreature: playerStats.name }, campaignName);
         // #29 (owner ruling 2026-12-20 W-LOGFAMILY): the die SIZE rides out with
-        // the roll — the copy sites' die-size slot is the actual die, the value
-        // slot the roll (the pre-fix bytes put the roll value in BOTH slots: a
-        // d4 roll of 3 rendered "Rolled d3 for 3").
-        return { dieValue: rolledTotal, usedRelentless: true, dieSize: superiorityDieSize };
+        // the roll — the copy sites' die-size slot is the actual die (here the
+        // constant d8 face), the value slot the roll (the pre-fix bytes put the
+        // roll value in BOTH slots: a d4 roll of 3 rendered "Rolled d3 for 3").
+        return { dieValue: relentlessRoll.total, usedRelentless: true, dieSize: 8 };
     }
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
     return { dieValue: 0, usedRelentless: false };
@@ -153,6 +156,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const { relentlessAvailable, currentRound } = resolveRelentlessState(playerStats, campaignName);
 
     if (currentUses <= 0 && !relentlessAvailable) {
+        // S262 (refusal-row family closure): a genuine dice-exhaustion refusal
+        // at press (the spend sits below). Token 'no_dice_remaining' REUSED —
+        // the fleet dice-exhaustion canon (the maneuver lane's landed
+        // confirm-spend twin executeActionManeuvers.js:80); why rides the popup
+        // copy first-letter-lowercased. Row before the unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerStats.name,
+            reason: 'no_dice_remaining',
+            why: 'no Superiority Dice remaining. Recharges on a Short or Long Rest.',
+        });
         return {
             type: 'popup',
             payload: {
@@ -164,26 +178,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const spend = await spendSuperiorityOrRelentless({ auto, playerStats, campaignName, usesKey, currentUses, relentlessAvailable, currentRound });
-    // No-fallback law (B5-13 family / charter Class A — A14 roll-tail residual
-    // wave): null is the helper's corrupt-roll refusal (it logged the defect
-    // loudly) — refuse with the defect-naming popup idiom (the A8
-    // protectiveFieldHandler / A13 hurlThroughHell templates) BEFORE the log row
-    // and every write. Nothing was spent: the roll precedes the latch write and
-    // the relentless leg never decrements the bucket. Explicit face: null is a
-    // refusal, never a coercible spend shape (an unchecked `spend.dieValue`
-    // would crash the lane instead of refusing it).
-    if (spend == null) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: `${action.name} could not be used — its Relentless die roll could not be resolved. Nothing was spent.`,
-                automation: auto,
-            },
-        };
-    }
+    const spend = await spendSuperiorityOrRelentless({ playerStats, campaignName, usesKey, currentUses, relentlessAvailable, currentRound });
     const dieValue = spend.dieValue;
     const usedRelentless = spend.usedRelentless;
 

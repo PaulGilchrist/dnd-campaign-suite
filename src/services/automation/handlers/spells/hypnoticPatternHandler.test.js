@@ -194,13 +194,14 @@ describe('hypnoticPatternHandler.handle', () => {
 
       expect(getCombatContext).toHaveBeenCalledWith(campaignName);
       expect(createSaveListener).toHaveBeenCalledTimes(2);
+      // B7-A #30/S268: the dead heightenTarget read is gone — no disadvantage key.
       expect(createSaveListener).toHaveBeenNthCalledWith(1, campaignName, {
         targetName: 'Goblin', saveType: 'WIS', saveDc: 15,
-        dcSuccess: 'none', disadvantage: false, condition: 'charmed',
+        dcSuccess: 'none', condition: 'charmed',
       });
       expect(createSaveListener).toHaveBeenNthCalledWith(2, campaignName, {
         targetName: 'Orc', saveType: 'WIS', saveDc: 15,
-        dcSuccess: 'none', disadvantage: false, condition: 'charmed',
+        dcSuccess: 'none', condition: 'charmed',
       });
 
       // ability_use log per prompt (no timestamp field on this entry)
@@ -214,7 +215,7 @@ describe('hypnoticPatternHandler.handle', () => {
       });
     });
 
-    it('imposes disadvantage only on the metaCtx.heightenTarget', async () => {
+    it('dead heightenTarget byte never reaches the prompts (B7-A #30/S268: read deleted)', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(15);
       const actionWithHeighten = {
@@ -229,12 +230,18 @@ describe('hypnoticPatternHandler.handle', () => {
 
       await handle(actionWithHeighten, makePlayerStats(), campaignName, null);
 
-      expect(createSaveListener).toHaveBeenNthCalledWith(1, campaignName, expect.objectContaining({
-        targetName: 'Goblin', disadvantage: true,
-      }));
-      expect(createSaveListener).toHaveBeenNthCalledWith(2, campaignName, expect.objectContaining({
-        targetName: 'Orc', disadvantage: false,
-      }));
+      // The live lane is the modalSpells intercept (no metaCtx on the modal
+      // descriptor; the heighten face is modal-local) — so even when a fixture
+      // stamps the dead byte, both prompts carry the identical exact config
+      // with NO disadvantage key.
+      expect(createSaveListener).toHaveBeenNthCalledWith(1, campaignName, {
+        targetName: 'Goblin', saveType: 'WIS', saveDc: 15,
+        dcSuccess: 'none', condition: 'charmed',
+      });
+      expect(createSaveListener).toHaveBeenNthCalledWith(2, campaignName, {
+        targetName: 'Orc', saveType: 'WIS', saveDc: 15,
+        dcSuccess: 'none', condition: 'charmed',
+      });
     });
 
     it('issues no prompts and reports zero saved when every creature is the caster', async () => {

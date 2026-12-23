@@ -242,12 +242,13 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
         // ("advantage vs being charmed") fired on confusion saves — a charm
         // interaction the re-model makes inert. Tasha's precedent: the
         // condition-imposing sibling carries no condition param either.
+        // B7-A #30 — dead metaCtx.heightenTarget byte removed (S268 family sweep):
+        // producers (runConfusion, handleConfusionEarly→triggerConfusion) stamp metaCtx { targets[, metamagicHeighten] } — no heightenTarget.
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,
             saveType: 'WIS',
             saveDc: dc,
             dcSuccess: 'none',
-            disadvantage: action.metaCtx?.heightenTarget === targetName,
         });
 
         addEntry(campaignName, {

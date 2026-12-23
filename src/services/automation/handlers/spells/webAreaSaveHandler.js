@@ -344,12 +344,13 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
             continue;
         }
 
+        // B7-A #30 — dead metaCtx.heightenTarget byte removed (S268 family sweep):
+        // the lane's only producer (areaExecute 'web_area_save') stamps metaCtx { targets } only.
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,
             saveType: 'DEX',
             saveDc: dc,
             dcSuccess: 'none',
-            disadvantage: action.metaCtx?.heightenTarget === targetName,
         });
 
         addEntry(campaignName, {

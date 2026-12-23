@@ -6,7 +6,8 @@
 // this lane owns the rest of handle():
 //   • target resolution (caster excluded, survivors prompted in order)
 //   • WIS prompt shape (exact-key createSaveListener payload; stub DC is a
-//     passthrough, not a derivation pin) + heightenTarget disadvantage
+//     passthrough, not a derivation pin) + dead heightenTarget byte inert
+//     (B7-A #30/S268)
 //   • frightened condition write (lowercase dedupe + append, exact array)
 //   • te producer 'fear_end_on_los' full shape incl. duration:'concentration'
 //     via writeTargetEffectsBucket (MOCKED — the bucket writer's own
@@ -198,7 +199,7 @@ describe('fearHandler.handle', () => {
   });
 
   describe('save prompts', () => {
-    it('prompts every non-caster creature once, in context order, with the exact WIS/frightened shape; disadvantage only for heightenTarget', async () => {
+    it('prompts every non-caster creature once, in context order, with the exact WIS/frightened shape; dead heightenTarget byte never reaches the prompts', async () => {
       const action = { ...makeAction(), metaCtx: { heightenTarget: 'Orc' } };
       const ctx = makeCombatContext('Goblin', 'Orc', casterName);
       stubCast(ctx, failedAll);
@@ -209,13 +210,17 @@ describe('fearHandler.handle', () => {
       expect(createSaveListener).toHaveBeenCalledTimes(2);
       expect(createSaveListener.mock.calls.map(c => [c[0], c[1].targetName]))
         .toEqual([[campaignName, 'Goblin'], [campaignName, 'Orc']]);
+      // B7-A #30 (S268 family sweep): the metaCtx.heightenTarget disadvantage read
+      // was DELETED as dead — the lane's producer (handleGenericAutomation) forwards
+      // the cast-flow metaCtx, which never carries heightenTarget — so BOTH prompts
+      // carry the identical exact config with NO disadvantage key, even when this
+      // fixture stamps the dead byte.
       const promptFor = name => createSaveListener.mock.calls.find(c => c[1].targetName === name)[1];
       expect(promptFor('Goblin')).toEqual({
         targetName: 'Goblin',
         saveType: 'WIS',
         saveDc: STUB_DC,
         dcSuccess: 'none',
-        disadvantage: false,
         condition: 'frightened',
       });
       expect(promptFor('Orc')).toEqual({
@@ -223,7 +228,6 @@ describe('fearHandler.handle', () => {
         saveType: 'WIS',
         saveDc: STUB_DC,
         dcSuccess: 'none',
-        disadvantage: true,
         condition: 'frightened',
       });
     });

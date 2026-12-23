@@ -12,6 +12,7 @@ import { executeMovementManeuver } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import { rollExpression } from '../../../../services/dice/diceRoller.js';
+import { addEntry } from '../../../../services/ui/logService.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -326,5 +327,20 @@ describe('executeMovementManeuver', () => {
         expect(result.logEntries).toBeUndefined();
         expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        // S262 (refusal-row family closure): the press-time exhaustion gate is a
+        // genuine Face-D denial (before the roll/spend) — it now carries the
+        // fleet W13=A row (token 'no_dice_remaining' REUSED from the maneuver
+        // lane's confirm-spend twin). The popup carries no logEntries, so the
+        // row is the direct addEntry call.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'automation',
+            automationType: 'bait_and_switch_refused',
+            reason: 'no_dice_remaining',
+            characterName: 'TestFighter',
+            abilityName: 'Bait and Switch',
+            description: 'Bait and Switch refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+            timestamp: expect.any(Number),
+        });
     });
 });

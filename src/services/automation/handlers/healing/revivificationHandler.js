@@ -5,12 +5,23 @@ import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
 import { resolveReviveTargetHp, reviveTargetIsLiving, stripUnconsciousOnRevive } from '../../../shared/reviveTargetHp.js';
 
+// S279 census — the zealousPresenceHandler/saveAttackHandler rage-twin canon:
+// an ABSENT bucket is the legitimate unseeded state (#1317 mid-session add),
+// so the gate falls back to the book-granted pool
+// (_trackedResources.ragePoints.current — rulesFactory computes it fresh for
+// EVERY character), never a fabricated 0 that refuses a rested Barbarian's
+// Revivification until reload. EXTRACTED to hold handle() under the
+// complexity ratchet (#295 law — the fleet's own idiom).
+function resolveRageFallback(playerStats) {
+    return playerStats._trackedResources?.ragePoints?.current ?? 0;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
 
     const storedRage = getRuntimeValue(playerName, 'ragePoints', campaignName);
-    const currentRage = storedRage != null ? Number(storedRage) : 0;
+    const currentRage = storedRage != null ? Number(storedRage) : resolveRageFallback(playerStats);
     // Validate-first guard (vowOfEnmityHandler fix#354(b) idiom): a
     // non-numeric ragePoints bucket coerces to NaN through Number(), and
     // `NaN <= 0` is FALSE — the exhaustion gate below would PASS and the

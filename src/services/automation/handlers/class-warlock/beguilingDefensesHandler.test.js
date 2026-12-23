@@ -7,6 +7,7 @@
 // beguilingDefensesHandler.save-results.test.js — not covered here.
 // Deterministic: all seams mocked, no game timers.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { handle } from './beguilingDefensesHandler.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -101,10 +102,12 @@ function makeAction(overrides = {}) {
         automation: {
             type: 'beguiling_defenses',
             saveDc: 15,
-            // Disk shape (fixpass#1118 S49 face [b] no-legacy migration): BOTH
-            // disk rows (classes.json + 2024/classes.json Beguiling Defenses)
-            // DECLARE uses 1 — the retired `auto.uses || 1` handler tail is
-            // gone, so fixtures carry the declared face like production rows.
+            // Disk shape (S260 — 2026-12-23): the 2024 disk row DECLARES
+            // uses 1 (the capped face — the fixture default models it). The
+            // 2014 disk row declares NO uses key at all (book-verified
+            // unlimited — pinned in the S260 unlimited-face describe below).
+            // The retired `auto.uses || 1` handler tail is gone, so fixtures
+            // carry the declared face like production rows.
             uses: 1,
             // Disk shape (fixpass#1160 S94a no-legacy migration): BOTH disk
             // rows AUTHOR saveType 'WIS' — the retired `auto.saveType || 'WIS'`
@@ -205,12 +208,12 @@ describe('beguilingDefensesHandler', () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
             getRuntimeValue.mockImplementation((_name, key) => {
                 if (key === 'beguilingDefensesUses') return 1;
-                if (key === 'warlockPactMagic') return 0;
+                if (key === 'spell_slots_level_5') return 0;
                 return null;
             });
 
             const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
-            const result = await handle(action, makePlayerStats(), campaignName, null, []);
+            const result = await handle(action, makePlayerStats({ spellAbilities: { spell_slots_level_5: 2 } }), campaignName, null, []);
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('no uses remaining');
@@ -219,19 +222,94 @@ describe('beguilingDefensesHandler', () => {
             expect(createSaveListener).not.toHaveBeenCalled();
         });
 
-        it('spends a pact magic slot to restore a use when available', async () => {
+        // S257 census (2026-12-23): the spend lane draws from the universal
+        // spell_slots_level_N ladder — the ONE pool the book's pact-slot
+        // economy maps to (the landed majority shape: pactMagicUtils, the
+        // Hurl/Clairvoyant modals, magicalCunningHandler and the short-rest
+        // warlock recovery all read/spend it). The retired raw
+        // warlockPactMagic key was a DISTINCT counter — a cross-lane
+        // double-dip. Falsifier: the phantom key is never READ and never
+        // WRITTEN, even when a stale warlockPactMagic value would say
+        // something different from the ladder.
+        it('spends a pact magic slot from the ONE ladder pool to restore a use when available', async () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
             getRuntimeValue.mockImplementation((_name, key) => {
                 if (key === 'beguilingDefensesUses') return 1;
-                if (key === 'warlockPactMagic') return 1;
+                if (key === 'spell_slots_level_5') return 1; // one of the two lv5 slots already spent on a spell
+                if (key === 'warlockPactMagic') return 5; // stale phantom — must NOT steer the restore
                 return null;
             });
 
             const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
-            await handle(action, makePlayerStats(), campaignName, null, []);
+            await handle(action, makePlayerStats({ spellAbilities: { spell_slots_level_5: 2 } }), campaignName, null, []);
 
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'warlockPactMagic', 0, campaignName);
+            // The ladder pool draws down (2 max, 1 stored → 0 after the spend)
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'spell_slots_level_5', 0, campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'beguilingDefensesUses', 0, campaignName);
+            // Double-dip falsifier: the phantom pool is neither read nor spent
+            expect(getRuntimeValue).not.toHaveBeenCalledWith(playerName, 'warlockPactMagic', campaignName);
+            expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, 'warlockPactMagic', expect.anything(), campaignName);
+        });
+
+        // S257 census (2026-12-23) — the spend-lane pool faces (the landed
+        // two-operand read shape: stored ?? data ?? 0).
+        it('restore draws the DATA max when the stored slot bucket is absent (the unset baseline flows, rules-true)', async () => {
+            setupHappyPath(makeHitAttack('Goblin', playerName));
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'beguilingDefensesUses') return 1;
+                return null; // spell_slots_level_5 absent from the store
+            });
+
+            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
+            await handle(action, makePlayerStats({ spellAbilities: { spell_slots_level_5: 2 } }), campaignName, null, []);
+
+            // The data max (2) flows through the absent stored leg; spend → 1
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'spell_slots_level_5', 1, campaignName);
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'beguilingDefensesUses', 0, campaignName);
+        });
+
+        it('refuses loudly with zero writes on a corrupt stored slot bucket (the readPactSlotSpend fence twin)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            setupHappyPath(makeHitAttack('Goblin', playerName));
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'beguilingDefensesUses') return 1;
+                if (key === 'spell_slots_level_5') return 'abc';
+                return null;
+            });
+
+            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
+            const result = await handle(action, makePlayerStats({ spellAbilities: { spell_slots_level_5: 2 } }), campaignName, null, []);
+
+            expect(result.type).toBe('popup');
+            // A corrupt store is NOT an exhaustion face — the defect copy rides,
+            // never the no-slots copy.
+            expect(result.payload.description).toContain('could not be used');
+            expect(result.payload.description).toContain('spell_slots_level_5');
+            expect(result.payload.description).not.toContain('no uses remaining');
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            // Zero writes: no slot spend, no use restore, no heal, no save
+            // listener, no log row.
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            consoleError.mockRestore();
+        });
+
+        it('refuses with the no-slots popup when the character data carries no pact slots (the findPactSlotLevel 0 sentinel)', async () => {
+            setupHappyPath(makeHitAttack('Goblin', playerName));
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'beguilingDefensesUses') return 1;
+                return null;
+            });
+
+            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
+            // No spellAbilities at all — findPactSlotLevel's 0 sentinel.
+            const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('No Pact Magic slots available');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
         it('increments use counter on activation from zero', async () => {
@@ -267,12 +345,12 @@ describe('beguilingDefensesHandler', () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
             getRuntimeValue.mockImplementation((_name, key) => {
                 if (key === 'beguilingDefensesUses') return 'abc';
-                if (key === 'warlockPactMagic') return 2;
+                if (key === 'spell_slots_level_5') return 2;
                 return null;
             });
 
             const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
-            const result = await handle(action, makePlayerStats(), campaignName, null, []);
+            const result = await handle(action, makePlayerStats({ spellAbilities: { spell_slots_level_5: 2 } }), campaignName, null, []);
 
             expect(result).toEqual({
                 type: 'popup',
@@ -284,7 +362,7 @@ describe('beguilingDefensesHandler', () => {
                 },
             });
             expect(consoleError).toHaveBeenCalledTimes(1);
-            // Zero writes: NO warlockPactMagic spend, NO beguilingDefensesUses
+            // Zero writes: NO spell_slots_level_5 spend, NO beguilingDefensesUses
             // write (the NaN+1 hole), no heal, no save listener, no log row.
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
@@ -325,17 +403,18 @@ describe('beguilingDefensesHandler', () => {
 
         // No-fallback law (charter Class A — fixpass#1118 S49 face [b]): the
         // retired `auto.uses || 1` gate tail re-fabricated the honest null the
-        // builder passes for a corrupt row (#1111 resolveUsesFace). A row whose
-        // uses face is not a positive finite number now refuses LOUDLY at
-        // handle() entry — console.error + uses_invalid refusal row + popup —
-        // BEFORE the combat read, with ZERO writes (no heal, no save prompt,
-        // no slot spend). Both disk rows DECLARE uses 1, so every face below is
-        // corrupt-only; the healthy control is the migrated makeAction default
-        // (uses: 1, disk shape). The guard sits in handle() so BOTH ruleset
-        // lanes share it (the 5e lane's pins ride the same entry).
+        // builder passes for an undeclared uses face. S260 (book-verified
+        // 2026-12-23) split that null: the 2014 row's UNDECLARED cap is the
+        // unlimited face (the S260 describe below pins it — never a refusal),
+        // while a PRESENT but corrupt declared cap (0 / negative /
+        // non-numeric) still refuses LOUDLY at handle() entry — console.error
+        // + uses_invalid refusal row + popup — BEFORE the combat read, with
+        // ZERO writes (no heal, no save prompt, no slot spend). The 2024 disk
+        // row DECLARES uses 1, so the healthy control is the migrated
+        // makeAction default (uses: 1, disk shape). The guard sits in handle()
+        // so BOTH ruleset lanes share it (the 5e lane's pins ride the same
+        // entry).
         it.each([
-            ['absent', undefined],
-            ['null (the builder\'s honest absence for a corrupt row)', null],
             ['zero', 0],
             ['negative', -1],
             ['a non-numeric string', 'abc'],
@@ -377,6 +456,105 @@ describe('beguilingDefensesHandler', () => {
             } finally {
                 consoleError.mockRestore();
             }
+        });
+    });
+
+    // ── S260: the unlimited face — a row that declares NO uses cap ─────────
+    // PHB 2014 Archfey 'Beguiling Defenses' carries NO uses/recharge clause
+    // (three mirrors: sage5e.wikidot.com/subclass:the-archfey ·
+    // tgla.wikidot.com/warlock:archfey · dnd5e.wikidot.com/warlock:archfey —
+    // the sibling Fey Presence / Misty Escape / Dark Delirium rows DO carry
+    // rest clauses; Beguiling carries none). The 2014 disk row therefore
+    // declares no cap keys (the landed no-limit shape — 146 of 156
+    // classes.json automation rows carry no uses key), and the gate degrades
+    // honestly to UNLIMITED: repeated use passes, NO counter write, NO uses
+    // claim. The gate is ROW-driven, not ruleset-driven — a capless row is
+    // unlimited on either lane. Mutant: restore the old `maxUses == null`
+    // refusal (or a `|| 1` cap tail) → every pin below reddens.
+    describe('S260 unlimited face — row declares no uses cap', () => {
+        // The 2014 disk shape: no uses key (the landed no-limit shape).
+        const UNLIMITED_ROW = { saveDc: 15, saveType: 'WIS' };
+
+        it('2024 lane: undeclared cap proceeds — no refusal, no counter write, no uses claim', async () => {
+            setupHappyPath(makeHitAttack('Goblin', playerName));
+            getRuntimeValue.mockReturnValue(null);
+
+            const action = makeAction({ automation: { ...UNLIMITED_ROW } });
+            const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('Attacker: <b>Goblin</b>');
+            expect(result.payload.description).not.toContain('Uses remaining');
+            expect(result.payload.description).not.toContain('no uses remaining');
+            // Zero counter writes — the unlimited face has no counter to spend.
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).toHaveBeenCalled();
+        });
+
+        it('the ticket face: repeated use within a rest period passes — a stale spent bucket cannot refuse the unlimited face, and no counter accumulates', async () => {
+            setupHappyPath(makeHitAttack('Goblin', playerName));
+            // The bucket reads spent (1) — leftover from the pre-S260 capped
+            // row. The unlimited gate NEVER reads the bucket, so the stale
+            // face cannot refuse a use the book grants.
+            getRuntimeValue.mockImplementation((_name, key) => (key === 'beguilingDefensesUses' ? 1 : null));
+
+            const action = makeAction({ automation: { ...UNLIMITED_ROW } });
+            const first = await handle(action, makePlayerStats(), campaignName, null, []);
+            const second = await handle(action, makePlayerStats(), campaignName, null, []);
+
+            expect(first.type).toBe('popup');
+            expect(second.type).toBe('popup');
+            expect(first.payload.description).not.toContain('no uses remaining');
+            expect(second.payload.description).not.toContain('no uses remaining');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+        });
+
+        it('the builder\'s honest-absence face (uses: null — what the production built face carries for a capless row) is the same unlimited face', async () => {
+            setupHappyPath(makeHitAttack('Goblin', playerName));
+            getRuntimeValue.mockReturnValue(null);
+
+            // The press path delivers the BUILT face (CharReactions ← playerStats
+            // .automation.reactions): resolveUsesFace passes a capless row's
+            // absence through as uses: null — the production unlimited face.
+            // Same honest unlimited face as the raw key-absent row.
+            const action = makeAction({ automation: { ...UNLIMITED_ROW, uses: null } });
+            const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('Attacker: <b>Goblin</b>');
+            expect(result.payload.description).not.toContain('Uses remaining');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+        });
+
+        it('a corrupt bucket cannot refuse the unlimited face either (dead state — the gate never reads it)', async () => {
+            setupHappyPath(makeHitAttack('Goblin', playerName));
+            getRuntimeValue.mockImplementation((_name, key) => (key === 'beguilingDefensesUses' ? 'abc' : null));
+
+            const action = makeAction({ automation: { ...UNLIMITED_ROW } });
+            const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).not.toContain('could not be used');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+        });
+
+        it('5e lane: the 2014 charm reflection rides the unlimited face — proceeds, no counter write, no uses claim', async () => {
+            findLastAttack.mockResolvedValue(makeAttackResult({
+                attackEvent: { timestamp: Date.now(), targetName: playerName, rollType: 'save', saveResult: 'failure', saveConditions: ['charmed'] },
+                attackerName: 'Dryad',
+                targetName: playerName,
+            }));
+            getRuntimeValue.mockReturnValue(null);
+            buildSaveDc.mockReturnValue(16);
+            createSaveListener.mockReturnValue({ promptId: '5e-prompt-id' });
+
+            const action = makeAction({ automation: { ...UNLIMITED_ROW } });
+            const result = await handle(action, make5ePlayerStats(), campaignName, null, []);
+
+            expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'Dryad' }));
+            expect(result.payload.description).toContain('Charmer: <b>Dryad</b>');
+            expect(result.payload.description).not.toContain('Uses remaining');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
         });
     });
 
@@ -915,5 +1093,59 @@ describe('beguilingDefensesHandler', () => {
             }));
             errorSpy.mockRestore();
         });
+    });
+});
+
+// ── Disk-row census: the pactMagicRecharge ruleset split (S254 —
+// data-vs-book divergence, filed 2026-12-23) + the S260 uses-cap drop ────
+// The field arms the uses-gate's pact-slot restore arm (gateBeguilingUses —
+// the shared gate BOTH activation lanes call: the 2024 retaliation lane and
+// the 5e charm-reflection lane). BOOK LAW per row:
+//   PHB 2014, The Archfey 10 'Beguiling Defenses' (mirrors:
+//   sage5e.wikidot.com/subclass:the-archfey + tgla.wikidot.com/warlock:archfey,
+//   both quoting the PHB): "...The creature must succeed on a Wisdom saving
+//   throw against your warlock spell save DC or be charmed by you for 1 minute
+//   or until the creature takes any damage." — NO uses clause AND NO slot
+//   clause (unlike the sibling Fey Presence / Misty Escape / Dark Delirium
+//   rows, which DO carry rest clauses). S254 flipped pactMagicRecharge to
+//   FALSE; the row's uses/recharge model was reported as a follow-on — and
+//   that follow-on LANDED as S260 (book-verified 2026-12-23, third mirror
+//   dnd5e.wikidot.com/warlock:archfey): the 2014 row now declares NO cap keys
+//   at all (the landed no-limit shape — key absence; 146 of 156 classes.json
+//   automation rows carry no uses key). The S254 "slot arm NOT armed" intent
+//   is carried structurally: with no declared cap the gate's pact-slot arm is
+//   unreachable on this row.
+//   PHB 2024, Archfey Patron 10 (aidedd.org/en/warlock-2024): "Once you use
+//   this Reaction, you can't use it again until you finish a Long Rest unless
+//   you expend a Pact Magic spell slot (no action required) to restore your
+//   use of it." — the slot lane IS granted → the 2024 row stays TRUE.
+describe('disk rows — pactMagicRecharge ruleset split (S254) + S260 unlimited 2014 row', () => {
+    it('the 2014 Archfey Beguiling Defenses row declares NO cap keys — its book text carries NO uses, NO slot, NO rest clause (S260)', () => {
+        const row = JSON.parse(readFileSync('public/data/classes.json', 'utf8'))
+            .find((c) => c.name === 'Warlock')
+            .subclasses.find((s) => s.name === 'The Archfey')
+            .class_levels.find((l) => l.level === 10)
+            .features.find((f) => f.name === 'Beguiling Defenses');
+
+        const auto = row.automation.find((a) => a.type === 'beguiling_defenses');
+        // S260: the cap keys are GONE — the landed no-limit shape (key
+        // absence). Strongest form of the S254 "not armed" intent: an
+        // unreachable arm, not a disarmed one.
+        expect(auto.uses).toBeUndefined();
+        expect(auto.recharge).toBeUndefined();
+        expect(auto.pactMagicRecharge).toBeUndefined();
+        expect(row.description).not.toMatch(/Pact Magic/i);
+        expect(row.description).not.toMatch(/long rest/i);
+    });
+
+    it('the 2024 Archfey Patron Beguiling Defenses row carries pactMagicRecharge true — the 2024 book grants the slot restore', () => {
+        const row = JSON.parse(readFileSync('public/data/2024/classes.json', 'utf8'))
+            .find((c) => c.name === 'Warlock')
+            .majors.find((m) => m.name === 'Archfey Patron')
+            .features.find((f) => f.name === 'Beguiling Defenses');
+
+        const auto = row.automation.find((a) => a.type === 'beguiling_defenses');
+        expect(auto.pactMagicRecharge).toBe(true);
+        expect(row.description).toContain('expend Pact Magic spell slot');
     });
 });

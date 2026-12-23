@@ -225,7 +225,11 @@ describe('useActionSpellMetamagic - castClick (handleActionSpellDamageClick)', (
 // producers stamp attack.spellLevel — the #1218 census re-verified at current
 // bytes; the only stamper is the makeAttack fixture). These pins falsify that
 // mutant: the lane consumes NO level from the row, and the level-keyed
-// free-cast face REFUSES a non-spell (never consulted). The 2024/spell
+// free-cast face REFUSES a non-spell (never consulted). S248 follow-on (#1275
+// chronicle face): the lane's not-a-spell marker (`_isFeatureAttack`) rides
+// BOTH pipeline envelope faces so the cast chronicle stamps the landed
+// feature-use shape (ability_use) instead of the cantrip-labeled spell row —
+// pinned below; the #1275 retirement itself stays intact. The 2024/spell
 // metamagic controls (castKnownSpell / sorcery queue /
 // castSpellAttackWithoutMetamagic) stay byte-identical — owned by the sibling
 // lanes above + attackClick.test.js.
@@ -272,5 +276,28 @@ describe('useActionSpellMetamagic - castNoSpellAttack category law (no spell lev
     expect(executeSpellCast.mock.calls[0][0].level).toBe(0);
     expect(prepareSpellCast.mock.calls[0][2].freeCastAuthorized).toBe(false);
     expect(result.current.pendingActionMetamagic).toBeNull();
+  });
+
+  it('S248: the not-a-spell marker (_isFeatureAttack) rides BOTH pipeline faces — the chronicle can tell a feature attack from a real cantrip, and the #1275 retirement stays intact', async () => {
+    const { prepareSpellCast, executeSpellCast } = await services();
+    prepareSpellCast.mockClear();
+    executeSpellCast.mockClear();
+
+    await clickDamage({
+      playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
+    });
+
+    // One canonical shape on both faces: the marker rides the lane's
+    // no-spell-level envelope into prepare AND execute, so
+    // logGenericSpellCast stamps the landed ability_use chronicle shape
+    // (pinned at the hub in execution/attackLane-cast-row-count.test.js)
+    // instead of the cantrip-labeled `spell` row.
+    expect(prepareSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
+    expect(executeSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
+    // The #1275 retirement stays intact — the marker never launders a level.
+    expect(prepareSpellCast.mock.calls[0][0].level).toBe(0);
+    expect(executeSpellCast.mock.calls[0][0].level).toBe(0);
+    expect(prepareSpellCast.mock.calls[0][0].baseLevel).toBe(0);
+    expect(executeSpellCast.mock.calls[0][0].baseLevel).toBe(0);
   });
 });

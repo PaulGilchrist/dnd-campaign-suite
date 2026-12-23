@@ -7,7 +7,8 @@
 // THIS FILE owns the cast lane: combat-context gate; target selection
 //   (areaSpellUtils.js:19-22 resolveSelectedSpellTargets — no-metaCtx default
 //   is ALL creatures INCLUDING the caster, run honestly); exact
-//   createSaveListener config + heightenTarget disadvantage flip; success/fail
+//   createSaveListener config + dead heightenTarget byte inert (B7-A #30,
+//   S268 sweep); success/fail
 //   commit censuses (activeConditions + recurring-STR activeConditionMeta —
 //   the cast lane owns the meta, the recurring lane never writes it;
 //   addTargetResult ledgers; ordered ability_use/condition/save_result
@@ -241,7 +242,7 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
     expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
   });
 
-  it('createSaveListener gets the exact cast-lane config; heightenTarget flips disadvantage', async () => {
+  it('createSaveListener gets the exact cast-lane config; the dead heightenTarget byte never reaches it', async () => {
     await handle(makeAction({ targets: ['Goblin'] }), makePlayerStats(), campaignName, null);
     await handle(
       makeAction({ targets: ['Goblin'], heightenTarget: 'Goblin' }),
@@ -250,20 +251,20 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
       null,
     );
 
-    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin',
-      saveType: 'DEX',
-      saveDc: 15,
-      dcSuccess: 'none',
-      disadvantage: false,
-    });
-    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin',
-      saveType: 'DEX',
-      saveDc: 15,
-      dcSuccess: 'none',
-      disadvantage: true,
-    });
+    // B7-A #30 (S268 family sweep): the metaCtx.heightenTarget disadvantage read
+    // was DELETED as dead — the lane's only producer (areaExecute) stamps metaCtx
+    // { targets } only — so BOTH calls carry the identical exact config with NO
+    // disadvantage key, even when a fixture stamps the dead byte (buildPromptPayload
+    // normalizes the absent key to false).
+    expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
+    for (const call of savePrompt.createSaveListener.mock.calls) {
+      expect(call[1]).toEqual({
+        targetName: 'Goblin',
+        saveType: 'DEX',
+        saveDc: 15,
+        dcSuccess: 'none',
+      });
+    }
   });
 
   it('success leg: no Restrained writes, exact success ledger and save_result row', async () => {

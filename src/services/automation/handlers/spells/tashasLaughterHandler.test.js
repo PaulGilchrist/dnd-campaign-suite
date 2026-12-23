@@ -140,15 +140,16 @@ describe('tashasLaughterHandler.handle', () => {
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
+      // B7-A #30/S268: the dead heightenTarget read is gone — no disadvantage key.
       expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(1, campaignName, {
-        targetName: 'Goblin', saveType: 'WIS', saveDc: 14, dcSuccess: 'none', disadvantage: false,
+        targetName: 'Goblin', saveType: 'WIS', saveDc: 14, dcSuccess: 'none',
       });
       expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(2, campaignName, {
-        targetName: 'Orc', saveType: 'WIS', saveDc: 14, dcSuccess: 'none', disadvantage: false,
+        targetName: 'Orc', saveType: 'WIS', saveDc: 14, dcSuccess: 'none',
       });
     });
 
-    it('should mark the heightenTarget save with disadvantage', async () => {
+    it('dead heightenTarget byte never reaches the prompts (B7-A #30/S268: read deleted)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(14);
       succeedListener('laughter-heighten');
@@ -159,10 +160,13 @@ describe('tashasLaughterHandler.handle', () => {
       };
       await handle(action, makePlayerStats(), campaignName, null);
 
+      // The live lane is the service modal descriptor (no metaCtx; the heighten
+      // face is modal-local) — so even when a fixture stamps the dead byte, both
+      // prompts carry the identical exact config with NO disadvantage key.
       expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(1, campaignName,
-        expect.objectContaining({ targetName: 'Goblin', disadvantage: true }));
+        { targetName: 'Goblin', saveType: 'WIS', saveDc: 14, dcSuccess: 'none' });
       expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(2, campaignName,
-        expect.objectContaining({ targetName: 'Orc', disadvantage: false }));
+        { targetName: 'Orc', saveType: 'WIS', saveDc: 14, dcSuccess: 'none' });
     });
 
     it.each([

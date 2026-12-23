@@ -562,7 +562,7 @@ describe('handleSuperiorityManeuver', () => {
     expect(entry.description).toContain('Rolled d8 for 8 (Relentless).');
   });
 
-  it('refuses with the canonical no-dice face when checkSuperiorityDice reports no dice — no roll, no spend, no log, null result (maneuver stays offered)', async () => {
+  it('refuses with the canonical no-dice face when checkSuperiorityDice reports no dice — no roll, no spend, W13=A refusal row, null result (maneuver stays offered)', async () => {
     const { addEntry } = await import('../../services/ui/logService.js');
     const { setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
     const { getManeuversForRules } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
@@ -588,7 +588,20 @@ describe('handleSuperiorityManeuver', () => {
     expect(rollManeuverDie).not.toHaveBeenCalled();
     expect(expendSuperiorityDie).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
+    // S262 (refusal-row family closure): the genuine dice-exhaustion gate now
+    // carries the fleet W13=A row (token 'no_dice_remaining' REUSED) before the
+    // popup. Flip the old not-called pin to the exact row; the null return still
+    // keeps the maneuver offered.
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+      type: 'automation',
+      automationType: 'pushing_attack_refused',
+      reason: 'no_dice_remaining',
+      characterName: 'Test Character',
+      abilityName: 'Pushing Attack',
+      description: 'Pushing Attack refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+      timestamp: expect.any(Number),
+    });
     expect(result).toBeNull();
   });
 

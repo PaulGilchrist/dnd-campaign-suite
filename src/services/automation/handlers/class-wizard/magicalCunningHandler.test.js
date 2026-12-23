@@ -37,7 +37,6 @@ function makePlayerStats(overrides = {}) {
         level: 5,
         abilities: [{ name: 'Charisma', bonus: 2 }],
         class: { name: 'Warlock', major: {} },
-        resources: { warlockPactMagic: { max: 2 } },
         spellAbilities: { spell_slots_level_1: 2 },
         ...overrides,
     }
@@ -76,7 +75,7 @@ describe('magicalCunningHandler', () => {
             for (const spellAbilities of [{}, undefined]) {
                 const result = await handle(
                     defaultAction,
-                    makePlayerStats({ resources: { warlockPactMagic: { max: 0 } }, spellAbilities }),
+                    makePlayerStats({ spellAbilities }),
                     campaignName,
                     null,
                 )
@@ -181,7 +180,7 @@ describe('magicalCunningHandler', () => {
 
             const result = await handle(
                 defaultAction,
-                makePlayerStats({ resources: { warlockPactMagic: { max: 3 } }, spellAbilities: { spell_slots_level_1: 3 } }),
+                makePlayerStats({ spellAbilities: { spell_slots_level_1: 3 } }),
                 campaignName,
                 null,
             )
@@ -199,7 +198,7 @@ describe('magicalCunningHandler', () => {
 
             const result = await handle(
                 { ...defaultAction, automation: { type: 'magical_cunning', eldritchMaster: true } },
-                makePlayerStats({ resources: { warlockPactMagic: { max: 2 } }, spellAbilities: { spell_slots_level_1: 2 } }),
+                makePlayerStats({ spellAbilities: { spell_slots_level_1: 2 } }),
                 campaignName,
                 null,
             )
@@ -219,7 +218,6 @@ describe('magicalCunningHandler', () => {
             const result = await handle(
                 defaultAction,
                 makePlayerStats({
-                    resources: { warlockPactMagic: { max: 2 } },
                     spellAbilities: { spell_slots_level_1: 2 },
                     specialActions: [{ name: 'Eldritch Master' }],
                 }),
@@ -239,7 +237,7 @@ describe('magicalCunningHandler', () => {
 
             const result = await handle(
                 defaultAction,
-                makePlayerStats({ resources: { warlockPactMagic: { max: 4 } }, spellAbilities: { spell_slots_level_1: 4 } }),
+                makePlayerStats({ spellAbilities: { spell_slots_level_1: 4 } }),
                 campaignName,
                 null,
             )
@@ -259,7 +257,6 @@ describe('magicalCunningHandler', () => {
             const result = await handle(
                 defaultAction,
                 makePlayerStats({
-                    resources: { warlockPactMagic: { max: 2 } },
                     spellAbilities: { spell_slots_level_1: 2, spell_slots_level_2: 1, spell_slots_level_3: 2 },
                 }),
                 campaignName,
@@ -272,7 +269,13 @@ describe('magicalCunningHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith('TestWarlock', 'spell_slots_level_3', 1, campaignName)
         })
 
-        it('uses warlockPactMagic max when available, falling back to spell slot max', async () => {
+        it('ignores a stale resources.warlockPactMagic — the spell-slot ladder is the SOLE regain source (S267 falsifier)', async () => {
+            // S267 Class E: the handler's `playerStats.resources?.warlockPactMagic?.max`
+            // read was DEAD (playerStats.resources is never assigned in src —
+            // rulesFactory stamps _trackedResources) and is REMOVED. Falsifier:
+            // a phantom resources.warlockPactMagic with a DISCRIMINATING max
+            // (9 vs ladder 4 — the phantom would regain ceil(9/2)=5) must NOT
+            // steer the math; a re-added dead read fails this test.
             getRuntimeValue.mockImplementation((_name, key) => {
                 if (key === 'spell_slots_level_1') return 0
                 return null
@@ -280,30 +283,13 @@ describe('magicalCunningHandler', () => {
 
             const result = await handle(
                 defaultAction,
-                makePlayerStats({ resources: { warlockPactMagic: { max: 4 } }, spellAbilities: { spell_slots_level_1: 4 } }),
+                makePlayerStats({ resources: { warlockPactMagic: { max: 9 } }, spellAbilities: { spell_slots_level_1: 4 } }),
                 campaignName,
                 null,
             )
 
             expect(result.payload.description).toContain('Regained 2')
             expect(result.payload.description).toContain('(2/4 slots available)')
-        })
-
-        it('falls back to spell slot max when warlockPactMagic is missing or incomplete', async () => {
-            getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'spell_slots_level_1') return 0
-                return null
-            })
-
-            const result = await handle(
-                defaultAction,
-                makePlayerStats({ resources: {} }),
-                campaignName,
-                null,
-            )
-
-            expect(result.payload.description).toContain('Regained 1')
-            expect(result.payload.description).toContain('(1/2 slots available)')
         })
 
         it('applies Celestial Resilience info when warlock has Celestial Patron', async () => {

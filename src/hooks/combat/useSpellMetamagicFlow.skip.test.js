@@ -261,6 +261,7 @@ const skipCases = [
   { spell: 'Healing Word', pending: 'pendingHealingWord', handler: 'handleHealingWordSkip' },
   { spell: 'Cure Wounds', pending: 'pendingCureWounds', handler: 'handleCureWoundsSkip' },
   { spell: 'Web', pending: 'pendingWeb', handler: 'handleWebSkip' },
+  { spell: 'Grease', pending: 'pendingGrease', handler: 'handleGreaseSkip' },
   { spell: 'Pass Without Trace', pending: 'pendingPassWithoutTrace', handler: 'handlePassWithoutTraceSkip' },
   { spell: 'Barkskin', pending: 'pendingBarkskin', handler: 'handleBarkskinSkip' },
   { spell: 'Revivify', pending: 'pendingRevivify', handler: 'handleRevivifySkip' },

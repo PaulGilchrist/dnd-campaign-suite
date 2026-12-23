@@ -191,6 +191,21 @@ describe('MN-003 handleCombatSuperiorityGrantAttack row lane', () => {
         expect(result.payload.description).toContain('No Superiority Dice remaining');
         expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+        // S262 (refusal-row family closure): the press-time exhaustion gate is a
+        // genuine Face-D denial — it now carries the fleet W13=A row (token
+        // 'no_dice_remaining' REUSED from the maneuver lane's confirm-spend
+        // twin; the apostrophe slug law → commanders_strike_refused). Direct
+        // addEntry row (the buildNoDiceRemainingPopup popup carries no logEntries).
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'automation',
+            automationType: 'commanders_strike_refused',
+            reason: 'no_dice_remaining',
+            characterName: 'EvasiveFighter',
+            abilityName: "Commander's Strike",
+            description: "Commander's Strike refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.",
+            timestamp: expect.any(Number),
+        });
     });
 
     it('second attempt in the same turn is refused zero-spend (once-per-Attack-action latch)', async () => {

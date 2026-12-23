@@ -6050,7 +6050,7 @@
                 "description": "If you spend at least 1 minute observing or interacting with another creature outside combat, you can learn certain information about its capabilities compared to your own. The DM tells you if the creature is your equal, superior, or inferior in regard to two of the following characteristics of your choice: strength score, dexterity score, constitution score, armor class, current hit points, total class levels (if any), or fighter class levels (if any)",
                 "automation": {
                   "type": "know_enemy",
-                  "casting_time": "1 bonus action",
+                  "casting_time": "passive",
                   "range": "30_ft"
                 }
               }
@@ -6063,7 +6063,7 @@
                 "name": "Improved Combat Superiority",
                 "level": 10,
                 "prerequisites": [],
-                "description": "Your superiority dice turn into d1Os.",
+                "description": "Your superiority dice turn into d10s.",
                 "automation": {
                   "type": "passive_rule",
                   "effect": "superiority_die_scaling",
@@ -12438,7 +12438,7 @@
                 "automation": {
                   "type": "temp_hp_buff",
                   "buffExpression": "CHA modifier + warlock level",
-                  "casting_time": "1 bonus action"
+                  "casting_time": "passive"
                 }
               }
             ]
@@ -12505,7 +12505,7 @@
                   "saveAbility": "CHA",
                   "oncePerTurn": true,
                   "uses": 1,
-                  "pactMagicRecharge": true,
+                  "pactMagicRecharge": false,
                   "casting_time": "passive"
                 }
               }
@@ -12649,7 +12649,19 @@
                 "name": "Fey Presence",
                 "level": 1,
                 "prerequisites": [],
-                "description": "Your patron bestows upon you the ability to project the beguiling and fearsome presence of the fey. As an action, you can cause each creature in a 10-foot cube originating from you to make a Wisdom saving throw against your warlock spell save DC. The creatures that fail their saving throws are all charmed or frightened by you (your choice) until the end of your next turn. Once you use this feature, you can't use it again until you finish a short or long rest."
+                "description": "Your patron bestows upon you the ability to project the beguiling and fearsome presence of the fey. As an action, you can cause each creature in a 10-foot cube originating from you to make a Wisdom saving throw against your warlock spell save DC. The creatures that fail their saving throws are all charmed or frightened by you (your choice) until the end of your next turn. Once you use this feature, you can't use it again until you finish a short or long rest.",
+                "automation": {
+                  "type": "fey_presence",
+                  "casting_time": "1 action",
+                  "saveType": "WIS",
+                  "saveDc": "ability",
+                  "saveAbility": "CHA",
+                  "condition": "Charmed or Frightened",
+                  "range": "10 ft",
+                  "duration": "until_end_of_next_turn",
+                  "uses": 1,
+                  "recharge": "short_or_long_rest"
+                }
               }
             ]
           },
@@ -12664,11 +12676,8 @@
                 "automation": {
                   "type": "misty_escape",
                   "spell": "Misty Step",
-                  "saveType": "WIS",
-                  "saveDc": "ability",
-                  "saveAbility": "CHA",
-                  "damageExpression": "2d10",
-                  "damageType": "Psychic",
+                  "uses": 1,
+                  "recharge": "short_or_long_rest",
                   "condition": "invisible",
                   "casting_time": "1 reaction"
                 }
@@ -12695,10 +12704,7 @@
                     "saveType": "WIS",
                     "saveDc": "ability",
                     "saveAbility": "CHA",
-                    "damageType": "Psychic",
-                    "uses": 1,
-                    "recharge": "long_rest",
-                    "pactMagicRecharge": true
+                    "damageType": "Psychic"
                   }
                 ]
               }
@@ -12711,7 +12717,19 @@
                 "name": "Dark Delirium",
                 "level": 14,
                 "prerequisites": [],
-                "description": "You can plunge a creature into an illusory realm. As an action, choose a creature that you can see within 60 feet of you. It must make a Wisdom saving throw against your warlock spell save DC. On a failed save, it is charmed or frightened by you (your choice) for 1 minute or until your concentration is broken (as if you are concentrating on a spell). This effect ends early if the creature takes any damage. Until this illusion ends, the creature thinks it is lost in a misty realm, the appearance of which you choose. The creature can see and hear only itself, you, and the illusion. You must finish a short or long rest before you can use this feature again."
+                "description": "You can plunge a creature into an illusory realm. As an action, choose a creature that you can see within 60 feet of you. It must make a Wisdom saving throw against your warlock spell save DC. On a failed save, it is charmed or frightened by you (your choice) for 1 minute or until your concentration is broken (as if you are concentrating on a spell). This effect ends early if the creature takes any damage. Until this illusion ends, the creature thinks it is lost in a misty realm, the appearance of which you choose. The creature can see and hear only itself, you, and the illusion. You must finish a short or long rest before you can use this feature again.",
+                "automation": {
+                  "type": "dark_delirium",
+                  "casting_time": "1 action",
+                  "saveType": "WIS",
+                  "saveDc": "ability",
+                  "saveAbility": "CHA",
+                  "condition": "Charmed or Frightened",
+                  "range": "60 ft",
+                  "duration": "1_minute",
+                  "uses": 1,
+                  "recharge": "short_or_long_rest"
+                }
               }
             ]
           }

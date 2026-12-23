@@ -218,6 +218,19 @@ function applyPsychicComponentReduction(spell, psychicSpellsConfig) {
 // Full spell data lookup
 async function lookupFullSpell(spell, playerStats) {
     let fullSpell = spell;
+    // S281 (#1322 follow-on #1 — bounded pipeline face): a feature attack is NOT
+    // a spell (book's category law, S243/#1275), so the lane's not-a-spell marker
+    // (`_isFeatureAttack` — the S248 chronicle idiom, stamped by
+    // useActionSpellMetamagic castNoSpellAttack) skips the spellbook consultation
+    // HERE. Census at current bytes: the lookup could only MISS for a feature
+    // attack (absent from spells.json by category law) and a failed lookup returns
+    // the envelope UNCHANGED (:220/:237 — the merge below runs only on a hit), so
+    // the skip is output-identical: it removes the noise-only false alarm (the
+    // loud '[spellCast] Spell not found' console.error fired on EVERY production
+    // feature-attack cast) plus the wasted spells.json fetch. Real spells never
+    // carry the marker — their spellbook consultation is untouched, and the
+    // data-hole alarm for a genuinely-missing spell row stays loud.
+    if (spell._isFeatureAttack) return fullSpell;
     const needsLookup = !spell.area_of_effect || (spell.automation?.type && !spell.automation?.effects);
     if (!needsLookup) return fullSpell;
     try {
@@ -358,6 +371,23 @@ async function logGenericSpellCast({ spell, fullSpell, metaCtx, playerStats, cam
     if (spell._shapechangeFormChange) return;
     const resolvedTarget = await getTargetInfo();
     const resolvedTargetName = metaCtx?.targetName || resolvedTarget?.name || null;
+    // S248 (#1275 follow-on — owner ruling: book rules honestly + accurately):
+    // a no-spellbook feature attack is NOT a spell (book's category law,
+    // S243/#1275), so its chronicle row must not carry the cantrip label the
+    // spell-row shape fabricates (`spellLevel: 0` renders "Level 0" = this
+    // app's cantrip label). The honest landed shape is the feature-use
+    // chronicle idiom every feature producer stamps — `ability_use`
+    // (autoRerollHandler.js:694's targetName-carrying variant; rendered by
+    // AbilityUseEntry). The castNoSpellAttack lane stamps `_isFeatureAttack`
+    // on its envelope; real cantrips/spells never carry the marker, so their
+    // rows stay byte-identical.
+    if (spell._isFeatureAttack) {
+        addEntry(campaignName, {
+            type: 'ability_use', characterName: playerStats.name, targetName: resolvedTargetName,
+            abilityName: spell.name, timestamp: Date.now(),
+        }).catch((e) => { console.error("[index:log-error]", e); });
+        return;
+    }
     const spellDescription = fullSpell.description ? fullSpell.description.join(' ') : '';
     addEntry(campaignName, {
         type: 'spell', characterName: playerStats.name, targetName: resolvedTargetName,

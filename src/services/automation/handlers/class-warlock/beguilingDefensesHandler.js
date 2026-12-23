@@ -10,31 +10,51 @@ import { addCondition } from '../../../combat/conditions/conditionSaveService.js
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
+import { findPactSlotLevel } from './pactMagicUtils.js';
 
 const USES_KEY = 'beguilingDefensesUses';
-const PACT_SLOT_KEY = 'warlockPactMagic';
 
 // No-fallback law (charter Class A — fixpass#1118 S49 face [b], the
 // illusorySelfHandler resolveRowUses / searing resolveRowUsesCap sibling): the
 // retired `auto.uses || 1` tail at the gate re-fabricated the honest null the
-// builder now passes for a corrupt row (#1111 face-[b] resolveUsesFace masker
-// retirement — the builder seam passes `uses: null` through and THIS handler
-// tail laundered it back into a fabricated single use). Census: BOTH disk rows
-// (public/data/classes.json + public/data/2024/classes.json Beguiling
-// Defenses — the only two rulesets that author this feature) DECLARE uses 1,
-// so the tail is corrupt-only. Strict typeof + finiteness + >= 1 (the searing
+// builder passes for an UNDECLARED uses face (#1111 face-[b] resolveUsesFace
+// masker retirement). S260 (book-verified 2026-12-23) split that honest null
+// in two: the 2014 Archfey disk row DECLARES NO uses cap — the PHB 2014 text
+// carries no uses/recharge clause (three mirrors: sage5e.wikidot.com/subclass:
+// the-archfey · tgla.wikidot.com/warlock:archfey · dnd5e.wikidot.com/warlock:
+// archfey; the sibling Fey Presence / Misty Escape / Dark Delirium rows DO
+// carry rest clauses, Beguiling carries none) — and the landed no-limit shape
+// is key-absence (census: 146 of 156 classes.json automation rows carry no
+// uses key). So an absent uses face means UNLIMITED (null return) — the gate
+// never fabricates a cap the row does not declare. A PRESENT uses face must
+// still be a positive finite number (the 2024 row declares uses 1); anything
+// else is a CORRUPT declared cap (undefined return — the Class A loud refusal
+// at handle() entry). Strict typeof + finiteness + >= 1 (the searing
 // resolveRowUsesCap ROW-face discipline — no pinned coercion face exists for
 // the ROW uses).
 function resolveRowUses(automation) {
     const uses = automation?.uses;
-    return typeof uses === 'number' && Number.isFinite(uses) && uses >= 1 ? uses : null;
+    if (uses == null) return null; // no declared cap — UNLIMITED (S260)
+    return typeof uses === 'number' && Number.isFinite(uses) && uses >= 1 ? uses : undefined; // corrupt declared cap
 }
 
-// Uses gate (1 per Long Rest): a Pact Magic slot can restore a use.
-// maxUses is the validate-first-proven ROW face resolved at handle() entry
-// (the S49 face-[b] guard — the gate never re-derives it). Returns { popup }
-// to refuse, or { currentUses, maxUses } to proceed.
-async function gateBeguilingUses(auto, maxUses, playerName, featureName, campaignName) {
+// Uses gate. maxUses is the validate-first-proven ROW face resolved at
+// handle() entry (the S49 face-[b] guard — the gate never re-derives it):
+// a positive number = the declared per-rest cap (the 2024 row: uses 1 — a
+// Pact Magic slot can restore a use); null = NO declared cap (the 2014 row —
+// S260 book-verified unlimited). The unlimited face degrades honestly: NO
+// counter read (the bucket is dead state on an unlimited row, so a stale or
+// corrupt stored bucket must NOT refuse a use the book grants), no slot arm,
+// no writes. Returns { popup } to refuse, { unlimited: true } to proceed
+// uncapped, or { currentUses, maxUses } to proceed capped.
+async function gateBeguilingUses(auto, maxUses, playerStats, featureName, campaignName) {
+    if (maxUses == null) return { unlimited: true };
+
+    // playerName is playerStats.name (the handle() entry derivation — the
+    // fleet idiom; both activation lanes pass the same playerStats, so the
+    // derived face is byte-identical to the retired explicit parameter and
+    // keeps the gate under the max-params ceiling).
+    const playerName = playerStats.name;
     const currentUses = Number(getRuntimeValue(playerName, USES_KEY, campaignName) ?? 0);
 
     // Validate-first guard (fixpass#842 census NaN-GATE TIER-2 FENCE W lane 6 —
@@ -59,13 +79,38 @@ async function gateBeguilingUses(auto, maxUses, playerName, featureName, campaig
         return { popup: infoPopup(featureName, `${featureName} has no uses remaining. Recharges on a Long Rest.`, auto) };
     }
 
-    const currentPactSlots = Number(getRuntimeValue(playerName, PACT_SLOT_KEY, campaignName) ?? 0);
-    if (currentPactSlots <= 0) {
+    // S257 census (2026-12-23): the book grants ONE pact-slot pool, and this
+    // app's model maps it to the universal spell_slots_level_N ladder — the
+    // pool EVERY other pact lane reads and spends (pactMagicUtils
+    // findPactSlotLevel/hasPactSlotAvailable, the HurlThroughHellModal /
+    // ClairvoyantCombatantModal pact spend, magicalCunningHandler's slot
+    // regain, restRules-shortRest's addPactMagicUpdates warlock recovery).
+    // The retired raw warlockPactMagic key was a DISTINCT counter — seeded
+    // from the class row's pact-slot field, never decremented by an actual
+    // slot spend, never recovered on a short rest — so this lane restored a
+    // use without charging (or drawing from) the book's pool: a cross-lane
+    // double-dip (spellcast + short-rest recovery run the ladder; this arm
+    // ran the phantom). The two-operand read + presence guard is the landed
+    // readPactSlotSpend fence shape (the modal twin, #842/#859): a PRESENT
+    // non-finite stored bucket refuses loudly, ZERO writes; an absent key
+    // keeps the rules-true data/0 default. findPactSlotLevel's 0 sentinel
+    // (data carries no slots) folds into the same honest no-slots refusal —
+    // the spell_slots_level_0 lookup is inert (nothing ever writes that key;
+    // both legs resolve to 0/absent).
+    const pactSlotLevel = findPactSlotLevel(playerStats);
+    const slotKey = `spell_slots_level_${pactSlotLevel}`;
+    const storedSlots = getRuntimeValue(playerName, slotKey, campaignName);
+    const currentSlots = Number(storedSlots ?? playerStats.spellAbilities?.[slotKey] ?? 0);
+    if (storedSlots != null && !Number.isFinite(currentSlots)) {
+        console.error(`[beguilingDefensesHandler] Refusing Beguiling Defenses slot restore — stored ${slotKey} is not a finite number:`, playerName, storedSlots);
+        return { popup: infoPopup(featureName, `${featureName} could not be used — its stored ${slotKey} counter is invalid. Nothing was spent.`, auto) };
+    }
+    if (pactSlotLevel <= 0 || currentSlots <= 0) {
         return { popup: infoPopup(featureName, `${featureName} has no uses remaining. Recharges on a Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.`, auto) };
     }
 
-    // Spend one Pact Magic slot to restore a use
-    await setRuntimeValue(playerName, PACT_SLOT_KEY, currentPactSlots - 1, campaignName);
+    // Spend one Pact Magic slot from the ONE ladder pool to restore a use
+    await setRuntimeValue(playerName, slotKey, currentSlots - 1, campaignName);
     await setRuntimeValue(playerName, USES_KEY, 0, campaignName);
     await addEntry(campaignName, {
         type: 'ability_use',
@@ -276,11 +321,13 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
     // No-fallback law (charter Class A — fixpass#1118 S49 face [b]): the row's
     // uses face is validated at handle() ENTRY — BEFORE the combat read and
     // every spend (the resolveDreadAmbushRowFaces placement canon; both
-    // activations read combat state first). A corrupt row refuses loudly
-    // naming the defect: console.error + refusal row + popup, ZERO writes
-    // (no heal, no save prompt, no slot spend).
+    // activations read combat state first). A CORRUPT declared cap refuses
+    // loudly naming the defect: console.error + refusal row + popup, ZERO
+    // writes (no heal, no save prompt, no slot spend). S260: an UNDECLARED
+    // cap (resolveRowUses null — the 2014 row, book-verified unlimited) is
+    // NOT a refusal face — it rides the unlimited leg of the shared gate.
     const maxUses = resolveRowUses(auto);
-    if (maxUses == null) {
+    if (maxUses === undefined) {
         console.error('[beguilingDefensesHandler] Refusing — automation row carries no usable uses count (never fabricate):', auto);
         logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'uses_invalid', why: "the automation row's use count could not be resolved" });
         return infoPopup(featureName, `${featureName} refused: the automation row's use count could not be resolved. Nothing spent.`, auto);
@@ -364,14 +411,17 @@ async function activateBeguilingDefenses2024(action, playerStats, campaignName, 
     const damageTypesLabel = (attackEvent.damageTypes || []).join(', ');
     const damageTypeClaim = damageTypesLabel ? ` (${damageTypesLabel})` : '';
 
-    // 2. Check uses remaining (1 per Long Rest) — shared gate; maxUses is the
-    // validate-first-proven row face from handle() entry.
-    const useGate = await gateBeguilingUses(auto, maxUses, playerName, featureName, campaignName);
+    // 2. Uses gate — shared; maxUses is the validate-first-proven row face
+    // from handle() entry. S260: a row declaring NO cap (the 2014 face) rides
+    // the unlimited leg — no counter read, no writes.
+    const useGate = await gateBeguilingUses(auto, maxUses, playerStats, featureName, campaignName);
     if (useGate.popup) return useGate.popup;
-    const { currentUses } = useGate;
+    const { currentUses, unlimited } = useGate;
 
-    // 3. Increment use counter
-    await setRuntimeValue(playerName, USES_KEY, currentUses + 1, campaignName);
+    // 3. Increment use counter — declared-cap rows only (the unlimited face
+    // has no counter to spend; a cap the row does not declare is never
+    // fabricated, in either direction).
+    if (!unlimited) await setRuntimeValue(playerName, USES_KEY, currentUses + 1, campaignName);
 
     const cs = await getCombatContext(campaignName);
     const healedAmount = await applyBeguilingHeal({ cs, halfDamage, playerName, playerStats, campaignName, featureName, attackerName });
@@ -410,7 +460,9 @@ async function activateBeguilingDefenses2024(action, playerStats, campaignName, 
     description += `Attack dealt <b>${totalDamage}</b> damage${damageTypeClaim}.<br/>`;
     description += `<b>Damage Halved:</b> You heal for <b>${halfDamage}</b> HP (half of ${totalDamage}).<br/><br/>`;
     description += `<b>Psychic Retaliation:</b> ${targetName} must make a <b>${saveType}</b> saving throw (DC ${saveDc}). On a failure, they take <b>${halfDamage} Psychic damage</b>.<br/><br/>`;
-    description += `<em>Uses remaining: ${maxUses - currentUses - 1} / ${maxUses} (Long Rest).</em>`;
+    // S260: the uses-remaining claim rides the DECLARED cap only — the
+    // unlimited face (the 2014 row) states no cap, so the popup states none.
+    if (!unlimited) description += `<em>Uses remaining: ${maxUses - currentUses - 1} / ${maxUses} (Long Rest).</em>`;
 
     return {
         type: 'popup',
@@ -424,7 +476,7 @@ async function activateBeguilingDefenses2024(action, playerStats, campaignName, 
             damageType: 'Psychic',
             targetName,
         },
-        resolved: true, // ledger #21 Design I — heal applied + retaliation save armed + use spent (committed use); charges the reaction
+        resolved: true, // ledger #21 Design I — heal applied + retaliation save armed + use spent on a declared-cap row (committed use; the S260 unlimited row spends no use); charges the reaction
     };
 }
 
@@ -454,14 +506,16 @@ async function activateBeguilingDefenses5e(action, playerStats, campaignName, ma
         return infoPopup(featureName, `${featureName} could not be used — the charm attempt against you carries no identifiable creature. Nothing was spent.`, auto);
     }
 
-    // 2. Check uses remaining (1 per Long Rest) — shared gate; maxUses is the
-    // validate-first-proven row face from handle() entry.
-    const useGate = await gateBeguilingUses(auto, maxUses, playerName, featureName, campaignName);
+    // 2. Uses gate — shared; maxUses is the validate-first-proven row face
+    // from handle() entry. S260: the 2014 row declares NO cap — the unlimited
+    // leg proceeds with no counter read and no writes.
+    const useGate = await gateBeguilingUses(auto, maxUses, playerStats, featureName, campaignName);
     if (useGate.popup) return useGate.popup;
-    const { currentUses } = useGate;
+    const { currentUses, unlimited } = useGate;
 
-    // 3. Increment use counter — shared.
-    await setRuntimeValue(playerName, USES_KEY, currentUses + 1, campaignName);
+    // 3. Increment use counter — shared; declared-cap rows only (the
+    // unlimited face has no counter to spend).
+    if (!unlimited) await setRuntimeValue(playerName, USES_KEY, currentUses + 1, campaignName);
 
     // 4. The reflection save — the charmer's WIS save vs your warlock spell
     // DC ("your warlock spell save DC" — the row's saveDc:'ability' +
@@ -496,7 +550,9 @@ async function activateBeguilingDefenses5e(action, playerStats, campaignName, ma
     let description = `Charmer: <b>${charmerName}</b><br/>`;
     description += `The charm is turned back on them: <b>${charmerName}</b> must make a <b>${saveType}</b> saving throw (DC ${saveDc}).<br/>`;
     description += `On a failure, they are <b>Charmed by you for 1 minute</b> — or until they take any damage (GM-adjudicated).<br/><br/>`;
-    description += `<em>Uses remaining: ${maxUses - currentUses - 1} / ${maxUses} (Long Rest).</em>`;
+    // S260: the uses-remaining claim rides the DECLARED cap only — the
+    // unlimited face (the 2014 row) states no cap, so the popup states none.
+    if (!unlimited) description += `<em>Uses remaining: ${maxUses - currentUses - 1} / ${maxUses} (Long Rest).</em>`;
 
     return {
         type: 'popup',
@@ -509,6 +565,6 @@ async function activateBeguilingDefenses5e(action, playerStats, campaignName, ma
             saveDc,
             targetName: charmerName,
         },
-        resolved: true, // ledger #21 Design I — reflection save armed + use spent (committed use); charges the reaction
+        resolved: true, // ledger #21 Design I — reflection save armed + use spent on a declared-cap row (committed use; the S260 unlimited row spends no use); charges the reaction
     };
 }

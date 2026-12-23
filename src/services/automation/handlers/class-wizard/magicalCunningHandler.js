@@ -17,13 +17,15 @@ function findHighestSlotLevel(playerStats) {
 }
 
 function resolveRegainPlan(playerStats, highestSlotLevel, isEldritchMaster, campaignName) {
-    // Get max Pact Magic slots: from resource if available, otherwise derive from highest spell slot level
-    const maxPactMagic = playerStats.resources?.warlockPactMagic?.max ?? 0;
+    // Max Pact Magic slots come from the spell-slot ladder ALONE (S267 Class E:
+    // the former `playerStats.resources?.warlockPactMagic?.max` read was DEAD —
+    // playerStats.resources is never assigned in src; rulesFactory stamps
+    // _trackedResources — so the ladder branch always governed; the dead read
+    // and the phantom key are retired, behavior unchanged).
     const maxSlots = playerStats.spellAbilities?.[`spell_slots_level_${highestSlotLevel}`] ?? 0;
-    const effectiveMaxPactMagic = maxPactMagic > 0 ? maxPactMagic : maxSlots;
 
     // Calculate max regain: half maximum (round up)
-    const maxRegain = Math.ceil(effectiveMaxPactMagic / 2);
+    const maxRegain = Math.ceil(maxSlots / 2);
 
     const slotKey = `spell_slots_level_${highestSlotLevel}`;
     const storedSlots = getRuntimeValue(playerStats.name, slotKey, campaignName);

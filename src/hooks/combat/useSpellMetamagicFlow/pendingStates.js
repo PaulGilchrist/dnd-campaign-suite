@@ -36,6 +36,7 @@ export function buildPendingStates(getPending) {
     pendingCureWounds: getPending('cureWounds'),
     pendingStinkingCloud: getPending('stinkingCloud'),
     pendingWeb: getPending('web'),
+    pendingGrease: getPending('grease'),
     pendingAnimalFriendship: getPending('animalFriendship'),
     pendingAuraOfLife: getPending('auraOfLife'),
     pendingAuraOfPurity: getPending('auraOfPurity'),

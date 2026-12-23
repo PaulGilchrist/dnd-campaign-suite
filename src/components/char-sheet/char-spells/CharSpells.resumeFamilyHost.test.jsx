@@ -69,10 +69,7 @@ vi.mock('../../../hooks/combat/useSpellMetamagicFlow.js', () => ({
 
 vi.mock('../../../hooks/combat/useSpellUpcastFlow.js', () => ({
   useSpellUpcastFlow: () => ({
-    pendingUpcast: null,
     buildUpcastLevels: () => [],
-    handleUpcastConfirm: () => {},
-    handleUpcastCancel: () => {},
   }),
 }));
 
@@ -144,7 +141,6 @@ vi.mock('./CharSpellSlots.jsx', () => ({ default: () => null }));
 vi.mock('../popups/MetamagicPopup.jsx', () => ({ default: () => null }));
 vi.mock('../popups/MultiTargetPopup.jsx', () => ({ default: () => null }));
 vi.mock('../popups/MagicMissileTargetPopup.jsx', () => ({ default: () => null }));
-vi.mock('./UpcastPopup.jsx', () => ({ default: () => null }));
 
 const CAMPAIGN = 'test-campaign';
 

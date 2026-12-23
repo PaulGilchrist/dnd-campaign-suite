@@ -96,7 +96,7 @@ const ARRAY_TRANSPORT = [
     'beaconOfHope', 'heroesFeast', 'auraOfLife', 'auraOfPurity', 'circleOfPower',
     'compulsion', 'auraOfVitality', 'deathWard', 'heroism', 'mageArmor', 'foresight',
     'sanctuary', 'sleetStorm', 'holdMonster', 'holdPerson', 'polymorph', 'charmPerson',
-    'charmMonster', 'banishment', 'hex', 'stinkingCloud', 'confusion', 'web',
+    'charmMonster', 'banishment', 'hex', 'stinkingCloud', 'confusion', 'web', 'grease',
 ];
 const OBJECT_TRANSPORT = [
     'heal', 'spareTheDying', 'greaterRestoration', 'lesserRestoration', 'removeCurse',

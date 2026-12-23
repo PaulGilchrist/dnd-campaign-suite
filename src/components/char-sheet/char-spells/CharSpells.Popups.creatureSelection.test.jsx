@@ -63,10 +63,7 @@ vi.mock('../../../hooks/combat/useSpellMetamagicFlow.js', () => ({
 
 vi.mock('../../../hooks/combat/useSpellUpcastFlow.js', () => ({
   useSpellUpcastFlow: vi.fn(() => ({
-    pendingUpcast: null,
     buildUpcastLevels: vi.fn(() => []),
-    handleUpcastConfirm: vi.fn(),
-    handleUpcastCancel: vi.fn(),
   })),
 }));
 

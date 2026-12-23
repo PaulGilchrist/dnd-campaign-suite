@@ -130,12 +130,12 @@ const d8 = dieValue => (dieValue - 0.5) / 8;
 
 // Full exact save-listener payload per row type. damageFormula '12d6' is pinned
 // as exact row content here; formula-threading/regression is .damage-regression's.
+// (B7-A #30/S268: the dead heightenTarget disadvantage key is gone.)
 const damagePayload = damageType => ({
   targetName,
   saveType: 'DEX',
   saveDc: 15,
   dcSuccess: 'half',
-  disadvantage: false,
   damageFormula: '12d6',
   damageType,
 });
@@ -147,7 +147,6 @@ const statusPayload = {
   saveType: 'DEX',
   saveDc: 15,
   dcSuccess: 'none',
-  disadvantage: false,
 };
 
 // Canonical 7-row table, verified byte-for-byte against PRISMATIC_RAYS at source.

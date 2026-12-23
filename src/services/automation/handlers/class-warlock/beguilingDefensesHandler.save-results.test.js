@@ -111,10 +111,12 @@ function makeAction(overrides = {}) {
         automation: {
             type: 'beguiling_defenses',
             saveDc: 15,
-            // Disk shape (fixpass#1118 S49 face [b] no-legacy migration): BOTH
-            // disk rows (classes.json + 2024/classes.json Beguiling Defenses)
-            // DECLARE uses 1 — the retired `auto.uses || 1` handler tail is
-            // gone, so fixtures carry the declared face like production rows.
+            // Disk shape (S260 — 2026-12-23): the 2024 disk row DECLARES
+            // uses 1 (the capped face this file's fixtures model). The 2014
+            // disk row declares NO uses key (book-verified unlimited — pinned
+            // in beguilingDefensesHandler.test.js). The retired
+            // `auto.uses || 1` handler tail is gone, so fixtures carry the
+            // declared face like production rows.
             uses: 1,
             // Disk shape (fixpass#1160 S94a no-legacy migration): BOTH disk
             // rows AUTHOR saveType 'WIS' — the retired `auto.saveType || 'WIS'`

@@ -4,7 +4,7 @@
 //   early returns (spellNoticePopup on empty/missing combat context, empty
 //   selection), target selection (metaCtx.targets vs all-creatures fallback
 //   via resolveSelectedSpellTargets), save-prompt SHAPE (exact createSave-
-//   Listener options incl. the heightenTarget→disadvantage legs), and the
+//   Listener options, dead heightenTarget byte inert — B7-A #30/S268), and the
 //   cast-time isProneImmune lane (weaknessesAndResistivities skip, immunity
 //   ability_use entry full shape, its addEntry rejection).
 // Canonical-home honors (zero shed — content audit at arrival 2026-10-16
@@ -32,12 +32,11 @@
 //   triggerSleetStorm (L3-19) which builds the action with NO metaCtx.
 //   Arity: dispatch at index.js:743 passes 5 args; handle takes 4 — the 5th
 //   (characters) is ignored, tests call the real 4-arg signature.
-// DORMANT-CONTRACT FLAG (honest): no sleet-storm producer emits metaCtx.
-//   heightenTarget (grep: producers are areaExecute/useAreaEffectHandlers
-//   with targets only; contrast confusion/faerieFire services which DO emit
-//   it). The key is shared across ~10 area handlers and triggerSpells
-//   forwards it generically — both legs pinned as contract preservation,
-//   disadvantage stays false on every currently-production shape.
+// DORMANT-CONTRACT FLAG (honest): RESOLVED by B7-A #30 (2026-12-20) + the S268
+//   family sweep (2026-12-23) — no sleet-storm producer emits metaCtx.
+//   heightenTarget (producers: areaExecute with targets only; sleetStormService
+//   builds the action with NO metaCtx), so the dead read was DELETED from the
+//   handler; the pins below assert the byte never reaches the config.
 // Quirk pinned honestly: unselected cast targets ALL cs.creatures INCLUDING
 //   the caster (areaSpellUtils.js:19-22 preserves order; handleResults
 //   header L31-34 same basis) — not sanitized.
@@ -254,7 +253,7 @@ describe('sleetStormHandler.handle', () => {
   });
 
   describe('save prompt shape', () => {
-    it('exact prompt options: buildSaveDc(auto, playerStats) → DEX/DC 15/dcSuccess none/disadvantage false', async () => {
+    it('exact prompt options: buildSaveDc(auto, playerStats) → DEX/DC 15/dcSuccess none, no disadvantage key (B7-A #30/S268)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       armPromptPath();
       const playerStats = makePlayerStats();
@@ -265,16 +264,16 @@ describe('sleetStormHandler.handle', () => {
       expect(savePrompt.buildSaveDc).toHaveBeenCalledTimes(1);
       expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(action.automation, playerStats);
       // exact-key pin — catches any missing OR extra option
+      // (B7-A #30/S268: the dead heightenTarget read is gone — no disadvantage key)
       expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
         saveType: 'DEX',
         saveDc: 15,
         dcSuccess: 'none',
-        disadvantage: false,
       });
     });
 
-    it('heightenTarget MATCH flips disadvantage true (DORMANT contract: no sleet producer emits it — pinned as-is)', async () => {
+    it('dead heightenTarget byte never reaches the config (B7-A #30/S268: read deleted)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       armPromptPath();
 
@@ -287,11 +286,11 @@ describe('sleetStormHandler.handle', () => {
 
       expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
         campaignName,
-        expect.objectContaining({ targetName: 'Goblin', disadvantage: true }),
+        { targetName: 'Goblin', saveType: 'DEX', saveDc: 15, dcSuccess: 'none' },
       );
     });
 
-    it('heightenTarget applies ONLY to the matched target — strict two-row table', async () => {
+    it('dead heightenTarget byte is inert per-target — strict two-row table, identical configs', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       armPromptPath();
 
@@ -307,12 +306,12 @@ describe('sleetStormHandler.handle', () => {
       expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(
         1,
         campaignName,
-        expect.objectContaining({ targetName: 'Goblin', disadvantage: false }),
+        { targetName: 'Goblin', saveType: 'DEX', saveDc: 15, dcSuccess: 'none' },
       );
       expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(
         2,
         campaignName,
-        expect.objectContaining({ targetName: 'Orc', disadvantage: true }),
+        { targetName: 'Orc', saveType: 'DEX', saveDc: 15, dcSuccess: 'none' },
       );
     });
   });

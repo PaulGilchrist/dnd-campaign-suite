@@ -159,6 +159,78 @@ function isSpellSlotAvailable(playerName, playerStats, campaignName, slotLevel) 
     return available > 0;
 }
 
+// S246 (#1265 F2) — Moonlight Step USES face (main lane), confirm-time
+// spend atomicity. The book's law: every execution spends. handle() gates
+// uses at DISPATCH; the shared runtime store can change between dispatch and
+// confirm (cross-tab echo / manual TrackedResourceInput edit / GM counter
+// adjust). The pre-fix post-execution decrement (applyStepTeleportAdvantage)
+// re-read the store but SILENTLY SKIPPED at 0 — a mid-modal drain executed
+// the teleport unspent. PP120 "this lane either pays or refuses" (the ruling
+// #692 applied to the slot face) extends to the uses face: re-validate
+// against the confirming state at confirm time and spend NOW — the spend IS
+// the validator (mirror of the #692 guard + consumeSpellSlot seam), atomic
+// with the gate in the same synchronous tick: pool empty → loud refusal,
+// ZERO writes, ZERO execution; otherwise spend the correct remainder of the
+// confirming state, never the stale dispatch-era count. The fallback lane
+// (consumedSlotLevel) pays the SLOT instead — the book's regain economy
+// (slot → regain a use → spend it) implemented as slot → teleport; no use
+// is charged there, so this leg is the main lane only.
+// Returns the refusal popup when the pool cannot pay (or the stored bucket
+// is corrupt); null when the use is spent (or the face is not this lane).
+function spendMoonlightStepUse({ action, playerStats, playerName, campaignName, consumedSlotLevel }) {
+    const auto = action?.automation || {};
+    if (auto.effect !== 'moonlight_step_teleport' || consumedSlotLevel) return null;
+
+    const usesKey = 'moonlightStepUses';
+    const usesMax = evaluateAutoExpression('WIS modifier_min_1', playerStats);
+    const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = Number(storedUses ?? usesMax);
+    // #842 NaN-GATE mirror (two-operand presence form — dispatch-gate twin):
+    // a corrupt stored bucket coerces to NaN and `NaN <= 0` is FALSE — the
+    // gate below would PASS and write NaN. A corrupt store is NOT an
+    // exhaustion face: refuse loudly naming the defect, ZERO writes, no
+    // refusal row (fleet law: data-hole guards stay console-only).
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error('[tempTeleportHandler] Refusing Moonlight Step confirm — stored moonlightStepUses is not a finite number:', playerName, storedUses);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
+    if (currentUses <= 0) {
+        // W13=A refusal row + the dispatch face's own wording (byte-identical
+        // popup) — the no_uses_remaining fleet idiom (darkOnesLuckHandler:78
+        // twin). Gate BEFORE any spend: nothing spent.
+        const refusalText = `${action.name} has no uses remaining. Recharges on a Long Rest.`;
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerName,
+            reason: 'no_uses_remaining',
+            why: 'no uses remaining (recharges on a Long Rest).',
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: refusalText,
+                automation: auto,
+            },
+        };
+    }
+    // Spend at confirm time — atomic with the gate (same synchronous tick;
+    // the read above IS the confirming state).
+    setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
+    return null;
+}
+
 // CLA-366: swap must persist a state mirror + campaign log like the
 // verified CLA-357 telekinetic_movement model — popup text alone was inert.
 // The illusion has no token/position entity, so the distance cap is
@@ -299,7 +371,12 @@ async function applySharedMoonlight(playerStats, playerName, campaignName) {
     return ` Shared Moonlight: ${targetName} also gains Advantage on their next attack roll.`;
 }
 
-function applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, slotConsumed, auto }) {
+// NOTE: the moonlight-step USES spend does NOT live here — it moved to
+// confirmTeleport's synchronous gate (S246: pay-or-refuse at confirm time,
+// atomic with the availability read). A post-execution decrement re-read the
+// store after the token-move await and silently skipped at 0 — the free-
+// execution face the S246 gate closed.
+function applyStepTeleportAdvantage({ action, playerName, campaignName, distance, consumedSlotLevel, slotConsumed }) {
     let logDescription = `${playerName} used ${action.name} to teleport ${distance}. Gains Advantage on next attack roll.`;
     // run2#1795: gated on ACTUAL consumption — consumeSpellSlot silently
     // consumes nothing when the pool is empty, so the zero-slot face logs the
@@ -319,18 +396,6 @@ function applyStepTeleportAdvantage({ action, playerStats, playerName, campaignN
     addExpiration({ attackerName: playerName, targetName: playerName, effects: [
         { type: 'remove_target_effect', effectKey: 'next_attack_advantage', source: action.name, target: playerName }
     ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
-
-    if (auto.effect === 'moonlight_step_teleport') {
-        const usesKey = 'moonlightStepUses';
-        // fixpass#1269: same floored default as the dispatch gate — an unfloored
-        // spend leg would skip the decrement (currentUses ≤ 0) and re-grant the
-        // book use on every dispatch (free-teleport loop).
-        const usesMax = evaluateAutoExpression('WIS modifier_min_1', playerStats);
-        const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? usesMax);
-        if (currentUses > 0) {
-            setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
-        }
-    }
 }
 
 // Effects whose cast row is already logged elsewhere in confirmTeleport
@@ -434,6 +499,12 @@ export async function confirmTeleport(action, playerStats, campaignName, useExte
         };
     }
 
+    // S246 (#1265 F2): the moonlight-step USES face spends here, atomically
+    // against the confirming state — refusal popup or null (the helper
+    // documents the law + the mid-modal stale-read window it closes).
+    const usesRefusal = spendMoonlightStepUse({ action, playerStats, playerName, campaignName, consumedSlotLevel });
+    if (usesRefusal) return usesRefusal;
+
     consumeSpellSlot(playerName, playerStats, campaignName, consumedSlotLevel);
 
     const distance = useExtended
@@ -452,10 +523,10 @@ export async function confirmTeleport(action, playerStats, campaignName, useExte
     }
 
     if (auto.effect === 'shadow_step_teleport') {
-        applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, slotConsumed, auto });
+        applyStepTeleportAdvantage({ action, playerName, campaignName, distance, consumedSlotLevel, slotConsumed });
         description += await applyImprovedShadowStep(action, playerStats, playerName, campaignName, characters);
     } else if (auto.effect === 'moonlight_step_teleport') {
-        applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, slotConsumed, auto });
+        applyStepTeleportAdvantage({ action, playerName, campaignName, distance, consumedSlotLevel, slotConsumed });
         description += await applySharedMoonlight(playerStats, playerName, campaignName);
     }
 

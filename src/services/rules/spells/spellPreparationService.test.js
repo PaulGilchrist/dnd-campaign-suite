@@ -510,3 +510,48 @@ describe('prepareSpellCast — CLA-398/SP-068 Hunter\'s Mark re-mark', () => {
     }
   });
 });
+
+// S279 census lane (the S276 SP fleet canon — getCurrentSorceryPoints
+// `stored ?? maxSP` shape): the Psionic Sorcery payment reads the
+// sorceryPoints bucket with the absorbing fallback — an ABSENT bucket
+// (#1317 mid-session add) defaults to the book-granted pool (the disk
+// class_levels sorcery_points column via getClassFeatures), never a
+// fabricated 0 that refuses the payment and forces a slot until reload.
+describe('prepareSpellCast — Psionic Sorcery payment (absent-bucket absorption)', () => {
+  beforeEach(resetLane);
+
+  function psionicSorcererStats() {
+    return {
+      name: CASTER,
+      level: 5,
+      class: { name: 'Sorcerer', class_levels: [{ level: 5, class_specific: { sorcery_points: 5 } }] },
+      abilities: [{ name: 'Charisma', bonus: 3 }],
+      proficiency: 3,
+      spellAbilities: { spellCastingAbility: 'Charisma', spell_slots_level_3: 0 },
+      automation: {
+        actions: [], bonusActions: [], specialActions: [],
+        passives: [{ type: 'psionic_sorcery', psionicSpells: [DISK.fireball.name] }],
+      },
+      hitPoints: 40,
+    };
+  }
+
+  it('pays from the book-granted pool when the sorceryPoints bucket is ABSENT (S279 mid-session-add face)', async () => {
+    // __mem deliberately holds NO sorceryPoints → getRuntimeValue undefined.
+    const result = await cast(DISK.fireball, psionicSorcererStats(), { usePsionicPayment: true });
+
+    expect(setRuntimeValue).toHaveBeenCalledWith(CASTER, 'sorceryPoints', 2, CAMPAIGN);
+    expect(result.metaCtx.psionicSorcery).toBe('sorceryPoints');
+    expect(result.metaCtx.psionicCost).toBe(3);
+  });
+
+  it('stored-0 face unchanged: payment refused, no SP write, no stamp (the caster pays the slot instead)', async () => {
+    __mem.set('sorceryPoints', 0);
+
+    const result = await cast(DISK.fireball, psionicSorcererStats(), { usePsionicPayment: true });
+
+    expect(setRuntimeValue).not.toHaveBeenCalledWith(CASTER, 'sorceryPoints', expect.anything(), CAMPAIGN);
+    expect(result.metaCtx.psionicSorcery).toBeUndefined();
+    expect(result.slotConsumed).toBe(false); // fixture sits at 0 slots — honest no-consume
+  });
+});

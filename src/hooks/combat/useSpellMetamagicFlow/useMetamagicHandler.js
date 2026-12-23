@@ -55,9 +55,6 @@ async function prepareMetamagicCast(playerStats, campaignName, pending, metaCtx,
     freeCastAuthorized,
     usePsionicPayment,
   })
-  if (!metaCtx.slotLevel && upcastLevel) {
-    metaCtx.slotLevel = upcastLevel
-  }
   const sorcMaterial = getConsumedMaterial(pending.spell)
   if (sorcMaterial) await consumeMaterial(playerStats, sorcMaterial.itemName, campaignName)
   return result

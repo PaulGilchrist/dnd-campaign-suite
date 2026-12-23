@@ -135,6 +135,20 @@ export async function executeManeuver(action, playerStats, campaignName, maneuve
     const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
     if (!hasDiceRemaining) {
+        // S262 (refusal-row family closure — Class C family extension): the
+        // RUNNER press-time exhaustion gate is a genuine Face-D denial — economy
+        // exhausted AT PRESS, before the roll/spend (both sit below; the
+        // grant_attack/damage_reduction funnels above already returned). Token
+        // 'no_dice_remaining' REUSED — the maneuver lane's landed confirm-spend
+        // twin (executeActionManeuvers.js:80) + the S258 reaction pool-0 gate;
+        // why rides the popup copy first-letter-lowercased. Row before the
+        // unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, {
+            featureName: maneuver.name,
+            characterName: playerStats.name,
+            reason: 'no_dice_remaining',
+            why: 'no Superiority Dice remaining. Recharges on a Short or Long Rest.',
+        });
         return buildNoDiceRemainingPopup(maneuver.name);
     }
 

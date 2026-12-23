@@ -15,6 +15,7 @@ import { handle } from './combatSuperiorityHandler.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
 import * as dataLoader from '../../../../services/ui/dataLoader.js';
+import { addEntry } from '../../../ui/logService.js';
 import * as queries from './combatSuperiorityQueries.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -121,6 +122,23 @@ describe('combatSuperiorityHandler.handle', () => {
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe('Combat Superiority');
             expect(result.payload.description).toBe('No Superiority Dice remaining. Recharges on a Short or Long Rest.');
+
+            // S266 (refusal-row family closure — the LAST face): the container
+            // gate now carries the fleet no_dice_remaining row (token REUSED —
+            // the fleet dice-exhaustion canon, the maneuver lane's landed
+            // confirm-spend twin executeActionManeuvers.js:80 + the S262
+            // press-time gate rows); why rides the popup copy
+            // first-letter-lowercased. Strongest form: exact token/why/stamps.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'combat_superiority_refused',
+                reason: 'no_dice_remaining',
+                characterName: 'TestFighter',
+                abilityName: 'Combat Superiority',
+                description: 'Combat Superiority refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
 
         it('returns modal when relentless passive exists and dice are zero but not used this round', async () => {

@@ -6,8 +6,8 @@
 // written, and the pause persists after task flush (prompts wait indefinitely —
 // no auto-resolve timers, per no-game-timers policy).
 // Consumer lanes own completion effects and are not restated here:
-// ctxOverrides.test.js (invocation contract), maneuvers.test.js (pendingOptions),
-// optionSelect.test.js (resume loop), cunningStrikeResume.test.js /
+// ctxOverrides.test.js (invocation contract), maneuvers.test.js,
+// cunningStrikeResume.test.js /
 // tacticalMaster.test.js / shieldBashResume.test.js / stalkersFlurryResume.test.js
 // (resume + roll payloads), automations.test.jsx (real-pipeline divineFury).
 import { describe, it, expect, vi, beforeEach } from 'vitest';

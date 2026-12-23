@@ -179,3 +179,54 @@ describe('S114 corrupt-round portent (resolver-lane end-to-end)', () => {
     expect(state[`${ORACLE}.${PORTENT_POOL_KEY}`][0]).toMatchObject({ roll: 14, round: 0 });
   });
 });
+
+// fixpass#1184 face 8 (S167 — the portent spend-log `|| 4` display guard): the
+// disk row authors '4-6'→4 so the tail was DEAD on every healthy face; a
+// corrupt/absent recharge face no longer fabricates "Recharge 4-6" — the
+// builder OMITS the Recharge clause + loud console.error (#1168 honest
+// absence, display variant). Display-only: the pool write + the ungated
+// recharge spend are unchanged. Mutant: restore `|| 4` → the corrupt-face
+// descriptions re-fabricate "Recharge 4-6: ..." → the exact-description pins
+// redden; delete the guard's null leg → the healthy face loses its clause.
+describe('S167 corrupt-recharge portent spend-log (Class A #1184 face 8)', () => {
+  it.each([
+    ['recharge absent', { ...PORTENT_ACTION, recharge: undefined }, null, undefined],
+    ['unparseable recharge', { ...PORTENT_ACTION, recharge: 'bogus' }, null, 'bogus'],
+    ['zero-face recharge "0-6"', { ...PORTENT_ACTION, recharge: '0-6' }, 0, '0-6'],
+  ])('corrupt face (%s): honest pool spend, spend-log OMITS the Recharge clause (no fabricated 4) + loud console.error', async (_label, action, gateThreshold, recharge) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { state, logs, deps } = makePortentDeps({ round: 2, rollTotal: 17 });
+      const result = await resolveMonsterGatedReaction({ action, monsterName: ORACLE, campaignName: CAMPAIGN, deps });
+      expect(result.ok).toBe(true);
+      expect(state[`${ORACLE}.${PORTENT_POOL_KEY}`][0]).toMatchObject({ roll: 17, round: 2 });
+      const spend = logs.find(l => l.type === 'ability_use' && l.abilityName === 'Portent' && /rolled 17/.test(l.description));
+      // Exact absence: the description ENDS at the pool clause — no Recharge
+      // claim of any kind (the retired `|| 4` tail printed "Recharge 4-6: ...").
+      expect(spend.description).toBe(
+        `${ORACLE} uses Portent — rolled 17 (GM applies 17 in place of a D20 Test made by ${ORACLE} or an ally it can see — replacement is GM-enforced advisory, no d20-replacement consumer). Pool holds 1 portent roll(s).`,
+      );
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0544] Portent — row carries no usable recharge threshold (absent/non-finite/zero); the spend-log omits the Recharge clause rather than fabricating one (display-only; pool write + recharge spend unchanged):',
+        { monsterName: ORACLE, gateThreshold, recharge },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('healthy face (disk row "4-6") is byte-unchanged — the Recharge clause prints and the guard stays SILENT', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { logs, deps } = makePortentDeps({ round: 2, rollTotal: 17 });
+      const result = await resolveMonsterGatedReaction({ action: PORTENT_ACTION, monsterName: ORACLE, campaignName: CAMPAIGN, deps });
+      expect(result.ok).toBe(true);
+      const spend = logs.find(l => l.type === 'ability_use' && l.abilityName === 'Portent' && /rolled 17/.test(l.description));
+      expect(spend.description).toMatch(/Recharge 4-6: unavailable until a d6 4\+/);
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});

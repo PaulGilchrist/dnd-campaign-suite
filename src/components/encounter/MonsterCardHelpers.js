@@ -3757,11 +3757,19 @@ function buildPortentRefusalLog({ monsterName, reason, message }) {
 }
 
 function buildPortentSpendLog({ monsterName, roll, poolSize, rechargeThreshold }) {
+  // Class A #1184 face 8 (S167 — the portent spend-log `|| 4` display guard):
+  // the Recharge clause prints ONLY on a usable VALIDATED threshold (the
+  // caller's validate-first guard) — a null face OMITS the clause rather than
+  // print a fabricated one (#1168 honest absence, display variant). The
+  // healthy '4-6' face stays byte-identical (clause + leading space).
+  const rechargeClause = Number.isFinite(rechargeThreshold)
+    ? ` Recharge ${rechargeThreshold}-6: unavailable until a d6 ${rechargeThreshold}+ at the start of ${monsterName}'s next turn.`
+    : '';
   return {
     type: 'ability_use',
     characterName: monsterName,
     abilityName: 'Portent',
-    description: `${monsterName} uses Portent — rolled ${roll.total} (GM applies ${roll.total} in place of a D20 Test made by ${monsterName} or an ally it can see — replacement is GM-enforced advisory, no d20-replacement consumer). Pool holds ${poolSize} portent roll(s). Recharge ${rechargeThreshold}-6: unavailable until a d6 ${rechargeThreshold}+ at the start of ${monsterName}'s next turn.`,
+    description: `${monsterName} uses Portent — rolled ${roll.total} (GM applies ${roll.total} in place of a D20 Test made by ${monsterName} or an ally it can see — replacement is GM-enforced advisory, no d20-replacement consumer). Pool holds ${poolSize} portent roll(s).${rechargeClause}`,
     timestamp: Date.now(),
   };
 }
@@ -3809,7 +3817,23 @@ async function resolveMonsterPortentReaction({ action, monsterName, campaignName
   }
   const pool = [...portentPoolOf(getRV(monsterName, PORTENT_POOL_KEY)), { roll: roll.total, round, timestamp: Date.now() }];
   await setRV(monsterName, PORTENT_POOL_KEY, pool, campaignName);
-  const entry = buildPortentSpendLog({ monsterName, roll, poolSize: pool.length, rechargeThreshold: gate.threshold || 4 });
+  // Class A #1184 face 8 (S167 — the portent spend-log `|| 4` display guard):
+  // the disk Portent row (Cyclops Oracle, monsters.json) authors recharge
+  // '4-6' → parseRechargeThreshold → 4, so the retired `|| 4` tail was DEAD on
+  // every healthy face; on a corrupt/absent recharge face (no usable gate →
+  // gate.threshold null, or a '0-6' row → 0) it silently FABRICATED "Recharge
+  // 4-6" in the spend-log. #1168 honest absence, DISPLAY variant: validate-
+  // first — no usable threshold → the builder OMITS the Recharge clause rather
+  // than print a fabricated one + loud console.error. Display-only: the pool
+  // write above is real, and the recharge spend stays honest on its own (the
+  // spend leg stamps nothing when the row carries no usable gate). Negative
+  // parsed faces pass through byte-identical (out of this family — the tail
+  // never fired on them; the Split minHp precedent).
+  const rechargeThreshold = Number.isFinite(gate.threshold) && gate.threshold !== 0 ? gate.threshold : null;
+  if (rechargeThreshold == null) {
+    console.error('[MA-0544] Portent — row carries no usable recharge threshold (absent/non-finite/zero); the spend-log omits the Recharge clause rather than fabricating one (display-only; pool write + recharge spend unchanged):', { monsterName, gateThreshold: gate.threshold, recharge: action?.recharge });
+  }
+  const entry = buildPortentSpendLog({ monsterName, roll, poolSize: pool.length, rechargeThreshold });
   await log(campaignName, entry);
   await spendMonsterRecharge({ monsterName, action, campaignName, deps: { getRuntimeValue: getRV, setRuntimeValue: setRV, addEntry: log } });
   return { ok: true, message: entry.description, rollTotal: roll.total, pool, popupHtml: buildPortentPopupHtml({ monsterName, roll, poolSize: pool.length }) };

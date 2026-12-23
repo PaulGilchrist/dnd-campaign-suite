@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-10-14
 /**
- * Scope: the CharSpells/SpellTargetPopups boundary for the four popup widgets it
- * renders — MetamagicPopup, MultiTargetPopup, MagicMissileTargetPopup, UpcastPopup.
+ * Scope: the CharSpells/SpellTargetPopups boundary for the three popup widgets it
+ * renders — MetamagicPopup, MultiTargetPopup, MagicMissileTargetPopup.
  *
  * Verifies only what this boundary owns:
  * - pending state → popup prop mapping (spellName → spell.name, _currentSP →
@@ -20,7 +20,7 @@
  * - cast flow via SpellDetailPopup, innate sorcery → CharSpells.Popups.spellCast.test.jsx
  * - restoration modals → CharSpells.Popups.restoration.test.jsx
  * - shapechange creature selection → CharSpells.Popups.creatureSelection.test.jsx
- * - popup internals (auto-assign, fallbacks, keyboard) → ../popups/ and UpcastPopup.*.test.jsx
+ * - popup internals (auto-assign, fallbacks, keyboard) → ../popups/
  */
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -194,19 +194,6 @@ vi.mock('../popups/MagicMissileTargetPopup.jsx', () => ({
   },
 }));
 
-vi.mock('./UpcastPopup.jsx', () => ({
-  default: function UpcastPopup({ spell, levels, onConfirm, onCancel }) {
-    return (
-      <div role="dialog" aria-label="Upcast spell">
-        <span>{spell?.name}</span>
-        <span>{(levels || []).join(',')}</span>
-        <button onClick={onConfirm}>Confirm</button>
-        <button onClick={onCancel}>Cancel</button>
-      </div>
-    );
-  },
-}));
-
 import { useSpellMetamagicFlow } from '../../../hooks/combat/useSpellMetamagicFlow.js';
 import { useSpellUpcastFlow } from '../../../hooks/combat/useSpellUpcastFlow.js';
 import { getTargetFromAttacker } from '../../../services/rules/combat/damageUtils.js';
@@ -234,10 +221,7 @@ function createFlow() {
 
 function createUpcastFlow() {
   return {
-    pendingUpcast: null,
     buildUpcastLevels: vi.fn(() => []),
-    handleUpcastConfirm: vi.fn(),
-    handleUpcastCancel: vi.fn(),
   };
 }
 
@@ -382,28 +366,6 @@ describe('CharSpells - Spell target popup widgets', () => {
       fireEvent.click(getButton('Skip'));
       expect(flow.handleMagicMissileSkip).toHaveBeenCalledTimes(1);
       expect(flow.handleMagicMissileConfirm).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('UpcastPopup', () => {
-    it('shows the pending spell with levels from the upcast flow and routes confirm/cancel to its own handlers', () => {
-      const spell = { name: 'Cure Wounds', level: 1 };
-      upcastFlow.pendingUpcast = { spell };
-      upcastFlow.buildUpcastLevels = vi.fn(s => (s === spell ? [2, 3] : []));
-      renderCharSpells();
-
-      const dialog = screen.getByRole('dialog', { name: 'Upcast spell' });
-      expect(within(dialog).getByText('Cure Wounds')).toBeInTheDocument();
-      expect(within(dialog).getByText('2,3')).toBeInTheDocument();
-      expect(upcastFlow.buildUpcastLevels).toHaveBeenCalledWith(spell);
-
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-      expect(upcastFlow.handleUpcastConfirm).toHaveBeenCalledTimes(1);
-      expect(upcastFlow.handleUpcastCancel).not.toHaveBeenCalled();
-
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-      expect(upcastFlow.handleUpcastCancel).toHaveBeenCalledTimes(1);
-      expect(flow.handleConfirm).not.toHaveBeenCalled();
     });
   });
 });

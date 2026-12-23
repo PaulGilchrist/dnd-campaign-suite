@@ -39,7 +39,6 @@ export const ALL_TRACKED_RESOURCES = [
   'naturalRecoverySlots',
   'arcaneWardHp',
   'arcaneWardMax',
-  'warlockPactMagic',
   'sorcerousRestorationUses',
   'uncannyMetabolismUses',
   'rageOfTheGodsUses',
@@ -141,8 +140,10 @@ export const GATED_TRACKED_KEYS = [
   'telekineticThrustUses',    // telekinetic_thrust reaction present (CLA-355)
   'adrenalineRushUses',       // bonus_action_dash specialAction present (UA Thief lane)
   // warlock lane — owner = Warlock + patron identity
+  // (S267: the former 'warlockPactMagic' entry is RETIRED — a phantom counter
+  // with zero spend-side consumers post-S257; the canonical Pact Magic pool is
+  // the universal spell_slots_level_N ladder, never a separate tracked key.)
   'darkOnesLuckUses',         // Fiend patron
-  'warlockPactMagic',         // class Warlock (0-row pre-data-row kept for owners)
   'mysticArcanumLevel6',      // class Warlock + features.arcanumLevels (already conditional)
   'mysticArcanumLevel7',
   'mysticArcanumLevel8',
@@ -435,14 +436,16 @@ function arcanumPool(levelUses) {
   return { current: value, max: value }
 }
 
-function addPactAndArcanum(resources, { features, classLevel, is2024, isWarlock }) {
-  // Owned-only (GATED_TRACKED_KEYS): Pact Magic is a Warlock class feature.
-  // A Warlock whose class_levels row lacks the pact fields keeps the key at
-  // {0,0} — ownership decides presence, the formula decides value.
-  if (isWarlock) {
-    const pactSlots = is2024 ? (classLevel?.pact_slot_levels || 0) : (classLevel?.class_specific?.pact_slots || 0)
-    resources.warlockPactMagic = { current: pactSlots, max: pactSlots }
-  }
+function addArcanumResources(resources, { features, isWarlock }) {
+  // S267 (Class E): this function's former `warlockPactMagic` seed lived here —
+  // a PHANTOM counter, retired repo-wide: S257 (#1305) retired its only writer
+  // (beguilingDefenses now spends the canonical spell_slots_level_N ladder via
+  // findPactSlotLevel), and its only remaining reader (magicalCunningHandler)
+  // read it off `playerStats.resources`, a field NEVER assigned in src
+  // (rulesFactory stamps _trackedResources) — a dead read. The key has zero
+  // consumers: no seed, no ALL_TRACKED_RESOURCES/GATED_TRACKED_KEYS entry, no
+  // LONG_REST_RESOURCES membership. Pact Magic slots ARE tracked — by the
+  // universal spell_slots_level_N lane seeded in addCoreResources.
 
   // Mystic Arcanum: one free cast per long rest for levels 6-9
   if (isWarlock && features?.arcanumLevels) {
@@ -493,7 +496,7 @@ function addWarlockResources(resources, ctx) {
   const isWarlock = ctx.playerStats.class?.name === 'Warlock'
   const scoped = { ...ctx, isWarlock }
   addFiendBlessing(resources, scoped)
-  addPactAndArcanum(resources, scoped)
+  addArcanumResources(resources, scoped)
   addPatronPoolResources(resources, scoped)
 }
 

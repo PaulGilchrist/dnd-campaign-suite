@@ -74,11 +74,7 @@ vi.mock('../../../hooks/combat/DiceRollContext.js', () => ({
 
 vi.mock('../../../hooks/combat/useSpellUpcastFlow.js', () => ({
   useSpellUpcastFlow: () => ({
-    pendingUpcast: null,
     buildUpcastLevels: () => [],
-    gateUpcast: () => false,
-    handleUpcastConfirm: vi.fn(),
-    handleUpcastCancel: vi.fn(),
     getCantripAutoLevel: () => null,
   }),
 }));
@@ -141,7 +137,6 @@ vi.mock('../useAttackDamageResolution.js', () => ({
 
 vi.mock('./CharSpellSlots.jsx', () => ({ default: () => null }));
 vi.mock('./SpellDetailPopup.jsx', () => ({ default: () => null }));
-vi.mock('./UpcastPopup.jsx', () => ({ default: () => null }));
 vi.mock('../popups/MetamagicPopup.jsx', () => ({ default: () => null }));
 vi.mock('../popups/MultiTargetPopup.jsx', () => ({ default: () => null }));
 vi.mock('../popups/MagicMissileTargetPopup.jsx', () => ({ default: () => null }));
@@ -381,6 +376,7 @@ const CREATURE_MODAL_SPELLS = [
   { pending: 'pendingStinkingCloud', title: 'Stinking Cloud', confirm: 'handleStinkingCloudConfirm', skip: 'handleStinkingCloudSkip' },
   { pending: 'pendingConfusion', title: 'Confusion', confirm: 'handleConfusionConfirm', skip: 'handleConfusionSkip' },
   { pending: 'pendingWeb', title: 'Web', confirm: 'handleWebConfirm', skip: 'handleWebSkip' },
+  { pending: 'pendingGrease', title: 'Grease', confirm: 'handleGreaseConfirm', skip: 'handleGreaseSkip' },
   { pending: 'pendingAnimalFriendship', title: 'Animal Friendship', confirm: 'handleAnimalFriendshipConfirm', skip: 'handleAnimalFriendshipSkip' },
   { pending: 'pendingAuraOfLife', title: 'Aura of Life', confirm: 'handleAuraOfLifeConfirm', skip: 'handleAuraOfLifeSkip' },
   { pending: 'pendingAuraOfPurity', title: 'Aura of Purity', confirm: 'handleAuraOfPurityConfirm', skip: 'handleAuraOfPuritySkip' },

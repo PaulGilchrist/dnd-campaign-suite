@@ -578,6 +578,12 @@ const SIMPLE_SPELL_SPECS = [
   { name: 'confusion', key: 'Confusion', run: runConfusion, confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'healingWord', key: 'HealingWord', run: runHealingWord, confirmTargets: (d, pending, sel) => [sel.targetName] },
   { name: 'web', key: 'Web', run: areaExecute('web_area_save', 'DEX'), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // S136 (owner "WIRE IT" 2026-11-19 dispatch wiring): the zone-writer twin of
+  // web/sleet — areaExecute fires 'grease_area_save' through the registry
+  // (automation/index.js HANDLER_MAP → greaseAreaSaveHandler.handle), the sole
+  // writer of the `_grease_<caster>` tracking key the turn-start reader lane
+  // (expireStaleEffects Phase 6) consumes.
+  { name: 'grease', key: 'Grease', run: areaExecute('grease_area_save', 'DEX'), confirmTargets: (d, pending, sel) => toArray(sel) },
 ]
 
 export function useSimpleSpellHandlers({ createConfirmHandler, createSkipHandler, playerStats, campaignName, setPopupHtml, getPending, cfClearPending, onExecute, characters }) {

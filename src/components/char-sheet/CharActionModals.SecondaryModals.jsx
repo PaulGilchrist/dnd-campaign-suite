@@ -679,7 +679,6 @@ function SecondaryModals({
     handleElementalStrikesSkip,
     handleFeatureChoiceConfirm,
     handleFeatureChoiceSkip,
-    handleAttackRiderOptionSelect,
     handleClockworkCavalcadeRepairConfirm,
     sanitizeHtml,
     handleSweepingAttackConfirm,
@@ -917,7 +916,6 @@ function SecondaryModals({
                 handleElementalStrikesSkip={handleElementalStrikesSkip}
                 handleFeatureChoiceConfirm={handleFeatureChoiceConfirm}
                 handleFeatureChoiceSkip={handleFeatureChoiceSkip}
-                handleAttackRiderOptionSelect={handleAttackRiderOptionSelect}
                 handleClockworkCavalcadeRepairConfirm={handleClockworkCavalcadeRepairConfirm}
                 sanitizeHtml={sanitizeHtml}
             />

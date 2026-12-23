@@ -221,12 +221,13 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
             continue;
         }
 
+        // B7-A #30 — dead metaCtx.heightenTarget byte removed (S268 family sweep):
+        // the live lane is the service modal descriptor (no metaCtx); the heighten face is modal-local.
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,
             saveType: 'WIS',
             saveDc: dc,
             dcSuccess: 'none',
-            disadvantage: action.metaCtx?.heightenTarget === targetName,
         });
 
         addEntry(campaignName, {

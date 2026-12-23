@@ -53,6 +53,13 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
     evaluateAutoExpression: vi.fn(),
 }));
 
+// S253 (Class D refusal-row family): the Glorious Defense trigger gate now
+// rides the fleet W13=A refusal row (logFeatureRefusal → logService.addEntry).
+// Mock the seam so the block tests below can pin the exact row.
+vi.mock('../../services/ui/logService.js', () => ({
+    addEntry: vi.fn(() => Promise.resolve()),
+}));
+
 // #57: the consumer seam is mocked — the once-then-ends lifecycle (roll the
 // d4, strip the te, end the caster's Resistance concentration, log) is owned
 // by resistanceHandler.test.js; the quick-roll seam pins the wiring only.
@@ -66,6 +73,7 @@ import { computeDamageAfterEvasion, rollSaveForCreature, applyDamageToTarget } f
 import { sendSaveResult } from '../../services/combat/conditions/savePromptService.js';
 import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
 import { hasIgnoreResistance } from '../../services/combat/automation/automationService.js';
+import { addEntry } from '../../services/ui/logService.js';
 import { createSaves } from './useLoggedDiceRollSaves.js';
 
 describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
@@ -359,6 +367,19 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
             expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
                 popupMessage: expect.stringContaining('no uses remaining'),
             }));
+            // S256 (Class C sibling gap): the handler twin gloriousDefenseHandler.js:54
+            // ALREADY logs this face — the row shape is COPIED from the twin
+            // (token + why byte-exact); the uses spend is downstream (nothing
+            // spent on the refusal).
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'glorious_defense_refused',
+                reason: 'no_uses_remaining',
+                characterName: 'TestFighter',
+                abilityName: 'Glorious Defense',
+                description: 'Glorious Defense refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
 
         // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
@@ -435,6 +456,20 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
             expect(deps.setPopupHtml).toHaveBeenLastCalledWith(expect.objectContaining({
                 popupMessage: expect.stringContaining('did not target you'),
             }));
+            // S253 (Class D refusal-row family): the compound gate (missing
+            // record / wrong target) shares the one refusal face → the same
+            // exact W13=A row on both faces; the uses spend is downstream
+            // (nothing spent on the refusal).
+            expect(addEntry).toHaveBeenCalledTimes(2);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'glorious_defense_refused',
+                reason: 'not_target_of_last_attack',
+                characterName: 'TestFighter',
+                abilityName: 'Glorious Defense',
+                description: 'Glorious Defense refused: testFighter: The last attack did not target you. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
 
         it('blocks when the CHA bonus is not enough to change the outcome', async () => {
@@ -445,6 +480,44 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
                 popupMessage: expect.stringContaining('not enough to change the outcome'),
             }));
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // S258 census: the CHA-outcome face is an OUTCOME notice, not a
+            // rule refusal — the feature activated (the bonus applied; the
+            // attack still hits; the conditional counterattack clause simply
+            // does not fire). No W13=A row, matching the handler twin
+            // (gloriousDefenseHandler.js outcome popup, no refusal row).
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        // S258 (Class C final sweep, #1298 remainder): Face-D — the block leg
+        // ran (the CHA bonus turned the hit into a miss) but the counterattack
+        // has no weapon to swing; the uses spend is downstream (nothing spent).
+        // Token 'no_melee_attack_available' REUSED from the fleet no-melee
+        // twin (reactionDamageHandler.js:1151 — the same pre-spend denial).
+        it('blocks when the block succeeds but no melee attack is available for the counterattack', async () => {
+            mockRuntime({
+                'TestFighter|gloriousDefenseUses': 2,
+                'campaign|lastAttack': lastAttack(9),
+            });
+            mockCreatures({
+                type: 'player',
+                name: 'TestFighter',
+                attacks: [],
+            });
+            const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
+            await triggerGloriousDefenseCounterAttack();
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+                popupMessage: expect.stringContaining('no melee attack available'),
+            }));
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'glorious_defense_refused',
+                reason: 'no_melee_attack_available',
+                characterName: 'TestFighter',
+                abilityName: 'Glorious Defense',
+                description: 'Glorious Defense refused: testFighter has no melee attack available. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
 
         it('counters the last attacker, spends a use, and logs the ability use', async () => {

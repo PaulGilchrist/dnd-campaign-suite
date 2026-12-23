@@ -379,16 +379,37 @@ async function attackTriggerRefusal(auto, lastAttack, playerName, featureName, c
         return triggerNoticePopup(featureName, auto, `${featureName}: its trigger "${auto.trigger}" is not recognized — no damage reduction applies. Nothing spent.`);
     }
 
+    // S168 census (#1185 O-2 — W13=A refusal-row family, Class D): the two notice
+    // faces below are GENUINE game refusals (a missing prerequisite / an out-of-scope
+    // attack target), not corrupt/data-hole faces — and both gates sit BEFORE every
+    // spend/write in handle() = Face-D. Per the family law they keep the fleet
+    // logFeatureRefusal row + popup BY DESIGN (the console-only carve-out is for
+    // corrupt faces only — none here). Tokens REUSED byte-exact from the landed
+    // fleet twins; the why rides the popup copy, first letter lowercased (this
+    // file's refuse() idiom — interveneShieldTriggerRefusal).
     if (!lastAttack.attackEvent) {
-        return triggerNoticePopup(featureName, auto, `No recent attack found. ${featureName} can only be used after taking damage in combat.`);
+        // Token 'no_recent_attack' REUSED (psionicStrikeHandler:82 /
+        // reactionDebuffHandler:577 / interceptionHandler:31 — the attack-domain
+        // twins; this lane's record is the attack event, so the interveneShield
+        // lane's 'no_recent_roll' — reserved for its SAVE record — does not apply).
+        const refusalText = `No recent attack found. ${featureName} can only be used after taking damage in combat.`;
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_recent_attack', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return triggerNoticePopup(featureName, auto, refusalText);
     }
     const isHalvingRow = auto.reductionExpression === RESISTANCE_HALVING_SENTINEL;
     if (lastAttack.targetName !== playerName) {
         const inAllyScope = isHalvingRow && await isWithinRange(playerName, lastAttack.targetName, RESISTANCE_ALLY_RANGE_FT);
         if (!inAllyScope) {
-            return triggerNoticePopup(featureName, auto, isHalvingRow
+            // Token 'not_target_of_last_attack' REUSED (this file's
+            // interveneShield gate — "targetName !== holder — the exact fleet
+            // check semantics"; reactionDamageHandler:239/:1515 + spellThiefHandler:154
+            // twins). The why rides the variant copy — the 30-ft ally clause names
+            // the halving row's book scope ("you or a creature within 30 feet").
+            const refusalText = isHalvingRow
                 ? `The last attack did not target you or a creature within 30 feet of you. ${featureName} can only be used when you or a creature within 30 feet of you takes the triggering damage.`
-                : `The last attack did not target you. ${featureName} can only be used when you are the target.`);
+                : `The last attack did not target you. ${featureName} can only be used when you are the target.`;
+            logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'not_target_of_last_attack', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+            return triggerNoticePopup(featureName, auto, refusalText);
         }
     }
     if (!matchesTrigger(lastAttack, auto.trigger)) {

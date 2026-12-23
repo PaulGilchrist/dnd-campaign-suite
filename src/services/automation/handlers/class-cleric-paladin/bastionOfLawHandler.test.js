@@ -6,8 +6,12 @@
 // unwarded damage and max HP), ward-used accumulation, and full deactivation cleanup.
 // Ruling 2026-12-19 [1] (rank 84) pins: the falsy-derived-max face heals UNCLAMPED
 // (the b2879e042 zeroing face stays dead), the damage-taken cap binds regardless of
-// max, the roll + pool write precede the heal (rejected-option-(b) ordering stays),
-// and the handleApply spMax || 0 derivation default refuses honestly.
+// max, and the roll + pool write precede the heal (rejected-option-(b) ordering stays).
+// S276 census convergence (#1312 follow-on): the handleApply absent-bucket face rides
+// the FLEET SP-spend canon — getCurrentSorceryPoints(playerName, sheetMaxSP) with the
+// book-granted sheet max as fallback (a mid-session wizard add / Long-Rest null is a
+// LEGITIMATE unseeded state; S269's dead playerStats.resources leg stays retired and
+// the corrupt-bucket NaN gate still refuses loudly).
 // Long-rest cleanup of these keys is covered by restRules-longRest.test.js; modal UI
 // wiring lives in CharActionModals/CharReactions suites (handler mocked there).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -34,23 +38,27 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
 }));
 
+vi.mock('../../../../services/character/classFeatures.js', () => ({
+    getClassFeatures: vi.fn(),
+}));
+
 const { getRuntimeValue, setRuntimeValue } = await import('../../../../hooks/runtime/useRuntimeState.js');
 const { getAllyList } = await import('../../../../hooks/useAllySelection.js');
 const { rollExpression } = await import('../../../dice/diceRoller.js');
 const { addEntry } = await import('../../../ui/logService.js');
 const { getCombatContext } = await import('../../../rules/combat/damageUtils.js');
+const { getClassFeatures } = await import('../../../../services/character/classFeatures.js');
 
 const campaignName = 'test-campaign';
 const playerName = 'PaladinRogue';
 const targetName = 'AllyWarrior';
 
+// S269: production playerStats carries NO `resources` field (rulesFactory
+// stamps _trackedResources) — the fixture must model that shape.
 function makePlayerStats(overrides = {}) {
     return {
         name: playerName,
         level: 5,
-        resources: {
-            sorceryPoints: { max: 5 },
-        },
         ...overrides,
     };
 }
@@ -115,6 +123,12 @@ function setupDefaultMocks() {
 describe('bastionOfLawHandler', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        // S276: default = the classless-sheet face (the fixture's shape) — the
+        // real getClassFeatures returns null when no FEATURE_GETTERS entry
+        // matches, so the sheet max derives 0. vi.clearAllMocks does NOT clear
+        // mockReturnValue, so this per-test reset keeps a sorcerer fixture's
+        // { maxSorceryPoints: N } from leaking into later tests.
+        getClassFeatures.mockReturnValue(null);
         setupDefaultMocks();
     });
 
@@ -132,18 +146,20 @@ describe('bastionOfLawHandler', () => {
             expect(result.payload.minSP).toBe(1);
             expect(result.payload.campaignName).toBe(campaignName);
             expect(result.payload.auto).toEqual(makeAction().automation);
-            // Live sheet max for the modal's pool-aware bound (W16 ruling —
-            // backlog #404 Face A): the cross-file wiring payload leg.
-            expect(result.payload.sorceryPointMax).toBe(5);
+            // S269 (Class E): the payload carries NO sheet-max leg — the
+            // former `playerStats.resources?.sorceryPoints?.max` read was
+            // dead (the field is never assigned in src) and is retired.
+            expect(result.payload.sorceryPointMax).toBeUndefined();
         });
 
-        it('threads the live sheet sorcery-point max raw — no fallback clamp on the payload leg', async () => {
-            // FG fence: the falsy `|| 0` clamp class on the handleApply
-            // fall-through is rank 84 TRACE-FIRST territory (W18 ruling) —
-            // the payload leg threads playerStats.resources.sorceryPoints.max
-            // untouched; an absent resource key carries undefined and the
-            // modal's finiteness gate fails closed to zero spendable.
-            const result = await handle(makeAction(), makePlayerStats({ resources: {} }), campaignName);
+        it('ignores a phantom resources.sorceryPoints.max — the payload carries no sheet-max leg (S269 falsifier)', async () => {
+            // S269 Class E: the handler's `playerStats.resources?.sorceryPoints?.max`
+            // payload read was DEAD (playerStats.resources is never assigned in
+            // src — rulesFactory stamps _trackedResources) and is REMOVED.
+            // Falsifier: a phantom resources.sorceryPoints.max with a
+            // DISCRIMINATING value must NOT surface on the payload; a re-added
+            // dead read fails this test.
+            const result = await handle(makeAction(), makePlayerStats({ resources: { sorceryPoints: { max: 99 } } }), campaignName);
 
             expect(result.type).toBe('modal');
             expect(result.payload.sorceryPointMax).toBeUndefined();
@@ -167,6 +183,23 @@ describe('bastionOfLawHandler', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toContain('No creatures available');
+            // S258 (Class C final sweep, #1298 remainder): Face-D — the roster
+            // resolves to zero creatures, so no target can be armed BEFORE the
+            // modal opens; the fleet no_armed_target canon
+            // (bardicInspirationHandler.js:122/:145 twins — "no target can be
+            // armed, whether combat context is absent or the roster is
+            // empty"). Exact row before the unchanged popup; zero writes (the
+            // spend rides handleApply, downstream of this gate).
+            expect(addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'automation',
+                automationType: 'bastion_of_law_refused',
+                reason: 'no_armed_target',
+                characterName: playerName,
+                abilityName: 'Bastion of Law',
+                description: 'Bastion of Law refused: bastion of Law: No creatures available to select. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
+            expect(setRuntimeValue).not.toHaveBeenCalled();
         });
     });
 
@@ -181,6 +214,19 @@ describe('bastionOfLawHandler', () => {
             expect(result.payload.description).toContain('Not enough Sorcery Points');
             expect(result.payload.description).toContain('Need 4, have 2');
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // S256 (Class D refusal-row family): 'resource_cost_unavailable'
+            // REUSED — the fleet plain-exhaustion canon (damageReductionHandler.js:711).
+            // Exact row before the unchanged popup; zero writes (the deduction
+            // is downstream of the gate).
+            expect(addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'automation',
+                automationType: 'bastion_of_law_refused',
+                reason: 'resource_cost_unavailable',
+                characterName: playerName,
+                abilityName: 'Bastion of Law',
+                description: 'Bastion of Law refused: bastion of Law: Not enough Sorcery Points. Need 4, have 2. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
 
         it('refuses with honest "have 0" and zero writes when stored sorceryPoints is 0 (all SP spent)', async () => {
@@ -195,6 +241,16 @@ describe('bastionOfLawHandler', () => {
             expect(result.payload.description).toContain('Not enough Sorcery Points');
             expect(result.payload.description).toContain('Need 1, have 0');
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // S256: the same exhaustion row on the honest "have 0" face.
+            expect(addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'automation',
+                automationType: 'bastion_of_law_refused',
+                reason: 'resource_cost_unavailable',
+                characterName: playerName,
+                abilityName: 'Bastion of Law',
+                description: 'Bastion of Law refused: bastion of Law: Not enough Sorcery Points. Need 1, have 0. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
 
         // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric sorceryPoints
@@ -320,30 +376,95 @@ describe('bastionOfLawHandler', () => {
             );
         });
 
-        it('uses sorceryPoints.max from playerStats when runtime value not set', async () => {
+        it('ignores a phantom resources.sorceryPoints.max with the runtime pool unset — the honest "have 0" refusal stands (S269 falsifier)', async () => {
+            // S269 Class E: the handleApply `playerStats.resources?.sorceryPoints?.max
+            // || 0` derivation was DEAD (the field is never assigned in src) and
+            // is REMOVED. S276 census convergence: the absent-bucket fallback
+            // now rides the FLEET canon (getClassFeatures sheet max), but this
+            // fixture is a classless sheet — the book grants it NO pool
+            // (maxSorceryPoints derives 0) — so the absent bucket still refuses
+            // "have 0". Falsifier: a phantom sheet max of 10 (which a re-added
+            // dead playerStats.resources read would have spent from — 10−3=7)
+            // must NOT fabricate currency; the refusal stands with zero writes.
             getRuntimeValue.mockReturnValue(null);
             const playerStats = makePlayerStats({ resources: { sorceryPoints: { max: 10 } } });
 
-            await handleApply(makeAction(), playerStats, campaignName, 3, targetName);
+            const result = await handleApply(makeAction(), playerStats, campaignName, 3, targetName);
 
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'sorceryPoints', 7, campaignName);
+            expect(result.payload.description).toContain('Need 3, have 0');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it('refuses honestly with zero writes when the SP pool AND the sheet max are both absent — the spMax || 0 derivation-default face', async () => {
-            // Ruling 2026-12-19 [1] rank 84: the `|| 0` is a truthy default on
-            // the DERIVATION CHAIN (the malformed-sheet face ⇒ honestly
-            // unaffordable), NOT the NaN-gate corrupt-row vector — ruling-
-            // confirmed distinct, and it STAYS: dropping it would thread
-            // undefined into spCurrent and misroute the sheet defect into the
-            // corrupt-bucket refusal above.
+        it('refuses honestly with zero writes when the SP pool is absent and the sheet grants no pool — the book-grants-no-pool face', async () => {
+            // S276 census convergence: the absent bucket falls back to the
+            // FLEET canon's sheet max (getClassFeatures.maxSorceryPoints — the
+            // book-granted pool expression), NOT a literal 0 floor. This
+            // fixture is a classless sheet: the book grants it NO pool
+            // (maxSorceryPoints derives 0), so the absent bucket honestly
+            // refuses "have 0". A SORCERER sheet's absent bucket spends from
+            // the full pool instead — pinned by the unseeded-fresh test below.
+            // The S269 constraint still holds: the fallback never threads
+            // undefined into the corrupt-bucket NaN gate.
             getRuntimeValue.mockReturnValue(null);
 
-            const result = await handleApply(makeAction(), makePlayerStats({ resources: {} }), campaignName, 2, targetName);
+            const result = await handleApply(makeAction(), makePlayerStats(), campaignName, 2, targetName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toContain('Not enough Sorcery Points');
             expect(result.payload.description).toContain('Need 2, have 0');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            // S256: the no-pool face is the same resource_cost_unavailable
+            // exhaustion row.
+            expect(addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'automation',
+                automationType: 'bastion_of_law_refused',
+                reason: 'resource_cost_unavailable',
+                characterName: playerName,
+                abilityName: 'Bastion of Law',
+                description: 'Bastion of Law refused: bastion of Law: Not enough Sorcery Points. Need 2, have 0. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
+        });
+
+        it('spends from the full book pool when the bucket is absent on a sorcerer sheet — the unseeded-fresh face (S276 census)', async () => {
+            // S276 census convergence: an absent bucket is a LEGITIMATE healthy
+            // state — a mid-session wizard add never rides the tracked-resource
+            // seed lane (App.jsx useRuntimeSeedAndRebake's seededCampaignRef
+            // guard), and a Long Rest nulls the gated sorceryPoints key for its
+            // owner (restRules-longRest.js buildLongRestCharData) — so the
+            // fleet canon's sheet-max fallback IS the book refill. The 2024
+            // Clockwork Sorcerer lv6 grant (disk class_levels sorcery_points:
+            // 6) is the pool the fresh/rested character spends from: 6 − 3 = 3.
+            getClassFeatures.mockReturnValue({ maxSorceryPoints: 6 });
+            getRuntimeValue.mockReturnValue(null);
+
+            const result = await handleApply(makeAction(), makePlayerStats(), campaignName, 3, targetName);
+
+            // SP deducted from the FULL book pool (the bucket materializes at
+            // the post-spend value — the spend persists)
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'sorceryPoints', 3, campaignName);
+            // Ward created on the target with 3d8
+            expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'bastionOfLawWardDice', ['1d8', '1d8', '1d8'], campaignName);
+            expect(result.payload.description).toContain('Ward has 3d8');
+            // The ability_use log row rides the spend (no refusal row)
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'ability_use',
+                description: expect.stringContaining('spending 3 Sorcery Points'),
+            }));
+        });
+
+        it('never fabricates currency from the sheet max on a stored-0 face — the fallback is absence-only (S276 census)', async () => {
+            // The stored-0 face is a LEGITIMATE spent-pool state (every writer
+            // clamps to >= 0): a sorcerer sheet with 0 stored must refuse
+            // "have 0", NOT fall back to the 6-point sheet max — that would
+            // fabricate currency and pass affordability.
+            getClassFeatures.mockReturnValue({ maxSorceryPoints: 6 });
+            getRuntimeValue.mockReturnValue(0);
+
+            const result = await handleApply(makeAction(), makePlayerStats(), campaignName, 1, targetName);
+
+            expect(result.payload.description).toContain('Need 1, have 0');
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
@@ -372,6 +493,19 @@ describe('bastionOfLawHandler', () => {
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toContain('did not target you');
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // S253 (Class D refusal-row family): the compound gate (missing
+            // record / wrong target) shares the one refusal face → the same
+            // W13=A row on both faces; nothing spent in this call (the ward
+            // writes/heal are downstream of the gate).
+            expect(addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'automation',
+                automationType: 'bastion_of_law_refused',
+                reason: 'not_target_of_last_attack',
+                characterName: playerName,
+                abilityName: 'Bastion of Law',
+                description: 'Bastion of Law refused: bastion of Law: The last attack did not target you. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
 
         it.each([
@@ -386,6 +520,19 @@ describe('bastionOfLawHandler', () => {
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toContain('No ward active');
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // S256: 'ward_not_active' MINTED (the X_not_active naming twin —
+            // tempTeleportHandler.js:112 illusion_not_active); the compound gate
+            // (inactive / dice exhausted) shares the one refusal face → the same
+            // exact row on both faces; nothing spent in this call.
+            expect(addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'automation',
+                automationType: 'bastion_of_law_refused',
+                reason: 'ward_not_active',
+                characterName: playerName,
+                abilityName: 'Bastion of Law',
+                description: 'Bastion of Law refused: bastion of Law: No ward active. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
 
         it('returns modal when no dice count specified and initializes tracking', async () => {

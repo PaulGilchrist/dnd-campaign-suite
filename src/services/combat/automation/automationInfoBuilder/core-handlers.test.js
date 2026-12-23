@@ -285,11 +285,17 @@ const CASES = [
         // public/data/2024/classes.json Misty Escape anchor + poison: damage
         // pair verbatim ('2d10'/'Psychic' vs '' defaults); spell/saveType/
         // saveDc/saveAbility/condition/casting_time amended (disk mirrors the
-        // defaults there).
+        // defaults there). uses/recharge: the 2014 disk row's S265 pair
+        // (classes.json — uses:1 + 'short_or_long_rest') fed as discriminating
+        // synthetics — S282 face #1 pins the VERBATIM pass-through (the
+        // production reaction lane hands the HANDLER this info row; the
+        // builder must not drop the pair).
         automation: {
             type: 'poison_type',
             name: 'poison_name',
             spell: 'Thunder Step',
+            uses: 2,
+            recharge: 'short_or_long_rest',
             saveType: 'CON',
             saveDc: 'flat',
             saveAbility: 'CON',
@@ -302,6 +308,8 @@ const CASES = [
             type: 'misty_escape',
             name: 'Real Name',
             spell: 'Thunder Step',
+            uses: 2,
+            recharge: 'short_or_long_rest',
             saveType: 'CON',
             saveDc: 'flat',
             saveAbility: 'CON',
@@ -311,13 +319,20 @@ const CASES = [
             casting_time: '1 bonus action',
             hasAutomation: true
         },
+        // S282 face #2 — honest absence: the empty/stripped row (the 2014 disk
+        // row carries no save faces post-S273) rides undefined save faces and
+        // uses — the retired fabrication tails ('WIS'/'ability'/'CHA') and any
+        // uses default are GONE (mistyEscapeHandler's resolveRowUses stays the
+        // 2014 defect gate).
         expectedDefaults: {
             type: 'misty_escape',
             name: 'Test Feature',
             spell: 'Misty Step',
-            saveType: 'WIS',
-            saveDc: 'ability',
-            saveAbility: 'CHA',
+            uses: undefined,
+            recharge: undefined,
+            saveType: undefined,
+            saveDc: undefined,
+            saveAbility: undefined,
             damageExpression: '',
             damageType: '',
             condition: 'invisible',

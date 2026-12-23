@@ -197,6 +197,46 @@ describe('AttackResultPopup — Bardic Inspiration (Defense)', () => {
     });
   });
 
+  // S284 (BI-defense popup spend convergence): the gate stamps the resolved
+  // uses face (hitResolution applyBardicInspirationDefense — runtime bucket
+  // ?? _trackedResources mirror ?? 0) and it rides popupHtml; the spend
+  // fallback rides the stamp so an unseeded bucket (mid-session-add character
+  // / LR-null refill — #1317: absence is legitimate, never corruption)
+  // decrements from the book pool instead of reading a fabricated 0. Stored
+  // ALWAYS wins — the stamp fills the unseeded gap, never overrides a seeded
+  // or exhausted bucket (the never-stored falsifier above stands: no stamp +
+  // no bucket → refusal, zero writes).
+  describe('gate-stamped uses face (mid-session-add convergence)', () => {
+    it('decrements from the gate-stamped tracked face when the runtime bucket is unseeded', async () => {
+      mockBardReads(); // unseeded: every runtime read is null
+      renderPopup({ popupHtml: biDefensePopup({ bardicInspirationDefenseUses: 2 }) });
+      clickBiDefense();
+
+      await waitFor(() => {
+        expect(setRuntimeValue).toHaveBeenCalledWith('Bard', 'bardicInspirationUses', 1, 'test-campaign');
+      });
+    });
+
+    it('lets the stored bucket win over the stamp when both are present (the seeded face is unchanged)', async () => {
+      mockBardReads({ bardicInspirationUses: { current: 1 } });
+      renderPopup({ popupHtml: biDefensePopup({ bardicInspirationDefenseUses: 5 }) });
+      clickBiDefense();
+
+      await waitFor(() => {
+        expect(setRuntimeValue).toHaveBeenCalledWith('Bard', 'bardicInspirationUses', 0, 'test-campaign');
+      });
+    });
+
+    it('never fabricates a spend from the stamp when the stored bucket is exhausted (0 wins — absence-only fallback)', async () => {
+      mockBardReads({ bardicInspirationUses: 0 });
+      renderPopup({ popupHtml: biDefensePopup({ bardicInspirationDefenseUses: 5 }) });
+      clickBiDefense();
+
+      await waitFor(defenseResolved);
+      expect(usesWrites()).toHaveLength(0);
+    });
+  });
+
   describe('popup result rewrite', () => {
     it('rewrites the popup as a guaranteed auto-miss when the boosted AC beats the attack', async () => {
       const popupHtml = biDefensePopup(); // 21 < 25 + 4

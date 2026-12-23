@@ -6,10 +6,11 @@ import useInitiativeEffects from './useInitiativeEffects.js';
 // Lane map (#346-#353 family): this file owns the initiative-rolled EVENT GUARD
 // CLAUSES (useInitiativeEffects.js:311/:315/:318 — whole-handler not.toHaveBeenCalled
 // strong form, cited owner by buffClearing:12 and activeStateClearing:52) and the
-// three RECOVERY lanes: recoverPerfectFocus positive + above-threshold +
-// uncannyMetabolismUsed guards (:258-275), recoverWildShapeUse incl. the CLA-013
-// specialActions-vs-actions routing regression (:278-290), and regainBardicInspiration
-// incl. the proficiency fallback (:293-305). Not restated here (owned by siblings):
+// FOUR RECOVERY lanes: recoverPerfectFocus positive + above-threshold +
+// uncannyMetabolismUsed guards, recoverWildShapeUse incl. the CLA-013
+// specialActions-vs-actions routing regression, regainBardicInspiration
+// incl. the proficiency fallback, and the S261 5e Relentless pool regain
+// (rules:'5e'-only — the 2024 free-d8 latch face is untouched here). Not restated here (owned by siblings):
 // activeStateClearing #346 snapshot+tracker loop; batchResets #347 exact batch
 // payloads; buffClearing #348 clearBuffByName mechanics incl. 'Superior Defense'
 // (that test's old duplicate here was dropped — #348 pins it byte-exactly WITH the
@@ -68,7 +69,15 @@ vi.mock('../../services/automation/handlers/spells/shapechangeService.js', () =>
     revertShapechange: vi.fn(),
 }));
 
+// S261: the 5e Relentless regain logs its pool write (ability_use row — the
+// regainLegendaryUses resource-regain family). The real logService is
+// import-safe (no module side effects), but the lane pins the row, so mock it.
+vi.mock('../../services/ui/logService.js', () => ({
+    addEntry: vi.fn(() => Promise.resolve()),
+}));
+
 import { getRuntimeValue, setRuntimeValue, setRuntimeBatch } from '../../hooks/runtime/useRuntimeState.js';
+import { addEntry } from '../../services/ui/logService.js';
 
 describe('useInitiativeEffects - initiative-rolled guards and recoveries', () => {
     const campaignName = 'test-campaign';
@@ -194,6 +203,24 @@ describe('useInitiativeEffects - initiative-rolled guards and recoveries', () =>
             }
             expect(store.get(`TestMonk|${FOCUS}`)).toBe(expected ?? storedFP);
         });
+
+        // S279 census pin (family canon `?? maxFP` + this file's Relentless
+        // law): an ABSENT bucket is the legitimate unseeded/FULL state
+        // (#1317 mid-session add) — the recovery must no-op, never read the
+        // absent face as fabricated emptiness and write the monk DOWN to 4.
+        it('writes nothing when the bucket is ABSENT (unseeded full pool — S279 mid-session-add face)', () => {
+            // store deliberately NOT seeded for FOCUS → getRuntimeValue null.
+            const stats = {
+                ...withPassive('perfect_focus'),
+                class: { name: 'Monk', class_levels: [{ level: 15, focus_points: 6 }] },
+            };
+
+            renderHook(() => useInitiativeEffects(stats, campaignName, vi.fn()));
+            rollInitiative();
+
+            expect(writesTo(FOCUS)).toHaveLength(0);
+            expect(store.has(`TestMonk|${FOCUS}`)).toBe(false);
+        });
     });
 
     describe('Wild Shape recovery (Archdruid Evergreen, CLA-013 routing)', () => {
@@ -225,6 +252,22 @@ describe('useInitiativeEffects - initiative-rolled guards and recoveries', () =>
             }
             expect(store.get(`TestMonk|${WS}`)).toBe(expected ?? storedWS);
         });
+
+        // S279 census pin (family canon `?? maxWS` + this file's Relentless
+        // law): an ABSENT bucket is the legitimate unseeded/FULL state
+        // (#1317 mid-session add) — the recovery must no-op, never read the
+        // absent face as fabricated emptiness and write the Archdruid DOWN to 1.
+        it('writes nothing when the bucket is ABSENT (unseeded full pool — S279 mid-session-add face)', () => {
+            // store deliberately NOT seeded for WS → getRuntimeValue null.
+            const action = { type: 'initiative_action', effect: 'wild_shape_regen_on_initiative' };
+            const stats = withSpecialAction(action.effect, [{ level: 15, wild_shape: 3 }]);
+
+            renderHook(() => useInitiativeEffects(stats, campaignName, vi.fn()));
+            rollInitiative();
+
+            expect(writesTo(WS)).toHaveLength(0);
+            expect(store.has(`TestMonk|${WS}`)).toBe(false);
+        });
     });
 
     describe('Bardic Inspiration recovery (Superior Inspiration)', () => {
@@ -255,6 +298,102 @@ describe('useInitiativeEffects - initiative-rolled guards and recoveries', () =>
                 expect(setRuntimeValue).toHaveBeenCalledWith('TestMonk', BI, expected, campaignName);
             }
             expect(store.get(`TestMonk|${BI}`)).toBe(expected ?? storedBI);
+        });
+    });
+
+    // S261: the 5e Relentless regain (2014 PHB Battle Master lv15): "When you
+    // roll initiative and have no superiority dice remaining, you regain one
+    // superiority die." A REAL pool write (+1 to superiorityDice at an EMPTY
+    // pool) + an ability_use log row (the regainLegendaryUses family). The
+    // 2024 free-d8 latch face never regains the pool — rules:'5e' only. The
+    // latch-RESET scoping (relentlessUsedRound batch key) is pinned in
+    // batchResets.test.js; the press-side refusal in combatSuperiorityUtils/
+    // knowEnemyHandler suites.
+    describe('5e Relentless regain (S261 — 2014 PHB Battle Master lv15)', () => {
+        const SD = 'superiorityDice';
+        const relentless5eStats = {
+            ...baseStats,
+            name: 'TestFighter',
+            rules: '5e',
+            level: 15,
+            class: { name: 'Fighter', class_levels: [{ level: 15 }] },
+            automation: { passives: [{ type: 'passive_rule', effect: 'relentless' }], actions: [] },
+        };
+
+        function rollFighterInitiative(stats) {
+            renderHook(() => useInitiativeEffects(stats, campaignName, vi.fn()));
+            rollInitiative({ characterName: 'TestFighter', roll: 15 });
+        }
+
+        it('regains one Superiority Die at an empty pool — real pool write + ability_use log row', () => {
+            store.set(`TestFighter|${SD}`, 0);
+
+            rollFighterInitiative(relentless5eStats);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', SD, 1, campaignName);
+            expect(store.get(`TestFighter|${SD}`)).toBe(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'ability_use',
+                characterName: 'TestFighter',
+                abilityName: 'Relentless',
+                description: expect.stringContaining('regains one Superiority Die'),
+                timestamp: expect.any(Number),
+            }));
+        });
+
+        it.each([
+            ['the pool still has dice (3)', 3],
+            ['the bucket is absent (never-spent/full — NOT "empty")', null],
+        ])('does not regain when %s', (_label, storedDice) => {
+            if (storedDice !== null) store.set(`TestFighter|${SD}`, storedDice);
+
+            rollFighterInitiative(relentless5eStats);
+
+            expect(writesTo(SD)).toHaveLength(0);
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        it('does not regain for a 5e character WITHOUT the Relentless passive', () => {
+            store.set(`TestFighter|${SD}`, 0);
+
+            rollFighterInitiative({
+                ...relentless5eStats,
+                automation: { passives: [], actions: [] },
+            });
+
+            expect(writesTo(SD)).toHaveLength(0);
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["rules: '2024' (the free-d8 latch face — no pool regain)", '2024'],
+            ['an unset rules field (the app-wide `rules || 2024` default)', undefined],
+        ])('does not regain for %s', (_label, rules) => {
+            store.set(`TestFighter|${SD}`, 0);
+            const stats = { ...relentless5eStats };
+            if (rules === undefined) delete stats.rules;
+            else stats.rules = rules;
+
+            rollFighterInitiative(stats);
+
+            expect(writesTo(SD)).toHaveLength(0);
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        it('refuses loudly on a corrupt bucket — no regain, no fabricated emptiness', () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            store.set(`TestFighter|${SD}`, 'abc');
+
+            rollFighterInitiative(relentless5eStats);
+
+            expect(writesTo(SD)).toHaveLength(0);
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalledWith(
+                '[useInitiativeEffects] Relentless regain refused — stored superiorityDice is not a finite number (corrupt bucket):',
+                'TestFighter',
+                'abc'
+            );
+            errorSpy.mockRestore();
         });
     });
 });

@@ -25,7 +25,8 @@
  *   store + commit-exit discipline.
  * - .duration-clock.test.jsx — disk-anchored duration parsing and the release-clock drain
  *   matrix on the real expirationQueue.
- * - .error-handling.test.jsx — the refusal family (duration / corrupt FP / empty FP) +
+ * - .error-handling.test.jsx — the refusal family (duration / corrupt FP / empty FP /
+ *   already-active-at-commit — the S127/#1139 cross-tab re-charge backstop) +
  *   rejection survival.
  *
  * Anti-vacuity: exact full-line text and role-scoped queries; fresh vi.fn onClose per render

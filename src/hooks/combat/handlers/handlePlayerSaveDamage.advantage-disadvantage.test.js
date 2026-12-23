@@ -97,6 +97,7 @@ import { getCoronaSaveDisadvantage } from '../../../services/combat/auras/corona
 import { getElderChampionSaveDisadvantage } from '../../../services/combat/auras/elderChampionAuraUtils.js';
 import { isCircleOfPowerActive } from '../../../services/automation/handlers/buffs/circleOfPowerHandler.js';
 import { getHolyAuraTargets } from '../../../services/automation/handlers/buffs/holyAuraHandler.js';
+import { getRuntimeValue } from '../../runtime/useRuntimeState.js';
 import { createPlayerSaveDamageHandler } from './handlePlayerSaveDamage.js';
 import { computeConditionEffects } from '../../../services/combat/conditions/conditionEffects.js';
 import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
@@ -231,6 +232,32 @@ describe('handlePlayerSaveDamage - advantage/disadvantage calculation', () => {
         // Owner ruling 2026-12-19 Q1: the dead restoreBalance counter (which
         // re-gated stacked sources through a >1 count) is deleted; the OR chain
         // is the one canonical shape — every source rides, stack or single.
+        expect(deps.pendingSaves['test-guid-1234']).toHaveProperty('metamagicHeighten', true);
+        expect(sendSavePrompt).toHaveBeenCalledWith(
+            'test-campaign',
+            expect.objectContaining({ disadvantage: true })
+        );
+    });
+
+    // S160 (run2#1661 — census-first 2026-12-23): the ticket's exact defect
+    // shape — rider + one aura counted as 1, cancelling the disadvantage while
+    // the rider source was still live — lived in the deleted dead counter
+    // (owner ruling 2026-12-19 Q1). The counter-free successor pins the
+    // stacked face itself: the rider te AND the aura OR into the same prompt
+    // boolean — no count, no partial cancellation; a count-based cancellation
+    // creeping back fails this row. The prompt lane never drains the te (the
+    // rider source stays live through the prompt; the roll lane's drain-to-
+    // evict face is pinned in useLoggedDiceRollSaves.restore-balance.test.js).
+    it('stacked rider + aura disadvantage sources ride the save prompt (no count, no counter can cancel)', async () => {
+        getRuntimeValue.mockImplementation((key, subKey) =>
+            key === 'campaign' && subKey === 'targetEffects'
+                ? [{ target: 'TestWizard', effect: 'disadvantage_on_next_save' }]
+                : null);
+        getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: true });
+
+        const handler = createPlayerSaveDamageHandler(deps);
+        await invokeHandler(handler);
+
         expect(deps.pendingSaves['test-guid-1234']).toHaveProperty('metamagicHeighten', true);
         expect(sendSavePrompt).toHaveBeenCalledWith(
             'test-campaign',

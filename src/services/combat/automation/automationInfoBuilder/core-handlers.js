@@ -97,12 +97,31 @@ export const coreHandlers = {
             type: 'misty_escape',
             name: feature.name,
             spell: auto.spell || 'Misty Step',
-            saveType: auto.saveType || 'WIS',
-            // ?? not ||: an authored numeric saveDc: 0 must ride through the
-            // info row (CharReactions wraps it as the executable .automation)
-            // to buildSaveDc as 0 (savePrompt.js contract — #495 idiom).
-            saveDc: auto.saveDc ?? 'ability',
-            saveAbility: auto.saveAbility || 'CHA',
+            // S282 face #1 — uses/recharge pass through VERBATIM (no fallback):
+            // the 2014 disk row (classes.json Archfey Misty Escape) declares
+            // uses:1 + recharge:'short_or_long_rest' (S265), and the production
+            // reaction lane hands the HANDLER this info row (collector →
+            // builder → CharReactions wraps it as the executable .automation) —
+            // mistyEscapeHandler's S265 entry validation (resolveRowUses) reads
+            // uses HERE. Pre-S282 the builder dropped the pair → every 2014
+            // activation was refused in production. The handler's fail-closed
+            // entry validation stays the defect gate (an absent/corrupt face on
+            // a 2014 row is a true data defect); the 2024 row authors neither
+            // (its economy is the Steps-of-the-Fey pool) and rides absent.
+            uses: auto.uses,
+            recharge: auto.recharge,
+            // S282 face #2 — save faces pass through VERBATIM (honest absence):
+            // the stripped 2014 row (S273 — no saveType/saveDc/saveAbility;
+            // the 2014 book grants this feature NO save) legitimately authors
+            // none, and the retired `|| 'WIS'` / `?? 'ability'` / `|| 'CHA'`
+            // tails fabricated 2024 save faces onto the book-true 2014 row.
+            // The 2024 row authors all three, so its lane is unchanged. A bare
+            // pass-through also keeps the #495 idiom: an authored numeric
+            // saveDc: 0 rides through the info row (CharReactions wraps it as
+            // the executable .automation) to buildSaveDc as 0.
+            saveType: auto.saveType,
+            saveDc: auto.saveDc,
+            saveAbility: auto.saveAbility,
             damageExpression: auto.damageExpression || '',
             damageType: auto.damageType || '',
             condition: auto.condition || 'invisible',
@@ -130,6 +149,50 @@ export const coreHandlers = {
             // ?? not ||: an authored numeric saveDc: 0 must ride through the
             // info row to the save-DC lane as 0 (buildSaveDc contract — #495 idiom).
             saveDc: auto.saveDc ?? 'ability',
+            hasAutomation: true
+        }
+    },
+
+    // S275 — the 2014 Archfey Fey Presence / Dark Delirium builder faces.
+    // S282 lesson applied across the board: EVERY face passes through
+    // VERBATIM (no `||`/`??` fallback) — the 2014 disk rows author
+    // uses:1 + recharge:'short_or_long_rest' + the save/condition/range/
+    // duration faces, and a fallback here would fabricate a face the row never
+    // authored (charter Class A). The handler's fail-closed entry validation
+    // (validateRowFaces) stays the defect gate: an absent/corrupt face on
+    // either row refuses loudly rather than riding a laundered default.
+    'fey_presence': (feature, _playerStats) => {
+        const auto = feature.automation
+        return {
+            type: 'fey_presence',
+            name: feature.name,
+            uses: auto.uses,
+            recharge: auto.recharge,
+            saveType: auto.saveType,
+            saveDc: auto.saveDc,
+            saveAbility: auto.saveAbility,
+            condition: auto.condition,
+            range: auto.range,
+            duration: auto.duration,
+            casting_time: auto.casting_time,
+            hasAutomation: true
+        }
+    },
+
+    'dark_delirium': (feature, _playerStats) => {
+        const auto = feature.automation
+        return {
+            type: 'dark_delirium',
+            name: feature.name,
+            uses: auto.uses,
+            recharge: auto.recharge,
+            saveType: auto.saveType,
+            saveDc: auto.saveDc,
+            saveAbility: auto.saveAbility,
+            condition: auto.condition,
+            range: auto.range,
+            duration: auto.duration,
+            casting_time: auto.casting_time,
             hasAutomation: true
         }
     },

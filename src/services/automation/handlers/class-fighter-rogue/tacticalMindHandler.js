@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { computeSecondWindMax } from '../../../rules/trackedResources.js';
 import { infoPopup } from '../../common/infoPopup.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 
@@ -38,7 +39,11 @@ async function handle(action, playerStats, campaignName, _mapName) {
         ` → +1d10(${d10Roll}) = <b>${modifiedTotal}</b>`;
 
     // CLA-352: never auto-refill a zeroed pool — spend only real remaining uses.
-    const currentUses = Number(getRuntimeValue(playerName, 'secondWindUses', campaignName) ?? 0);
+    // S285 convergence (darkOnesLuck twin + the CharSheet.handlers.handleTacticalMind
+    // twin): an UNSEEDED bucket is a legitimate mid-session-add state (#1317) and
+    // absorbs the BOOK-GRANTED pool (computeSecondWindMax) — both engine faces read
+    // the same truth.
+    const currentUses = Number(getRuntimeValue(playerName, 'secondWindUses', campaignName) ?? computeSecondWindMax(playerStats));
 
     if (!(currentUses > 0)) {
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no Second Wind uses remaining (recharges on a Short or Long Rest).' });

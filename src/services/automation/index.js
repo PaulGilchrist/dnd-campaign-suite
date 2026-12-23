@@ -163,6 +163,9 @@ import { handle as handleHurlThroughHell } from './handlers/class-warlock/hurlTh
 import { handle as handleClairvoyantCombatant } from './handlers/class-warlock/clairvoyantCombatantHandler.js';
 import { handle as handlePsychicSpells } from './handlers/class-warlock/psychicSpellsHandler.js';
 import { handle as handleCreateThrallTempHp } from './handlers/class-warlock/createThrallTempHpHandler.js';
+// S275: the 2014 Archfey Fey Presence + Dark Delirium siblings (book-mandated
+// build, owner ruling 2026-12-23) — one family file, two exported faces.
+import { handleFeyPresence, handleDarkDelirium } from './handlers/class-warlock/archfeyPresenceHandlers.js';
 import { handle as handleSpellMastery } from './handlers/class-wizard/spellMasteryHandler.js';
 import { handle as handleSignatureSpells } from './handlers/class-wizard/signatureSpellsHandler.js';
 import { handle as handleArcaneWard } from './handlers/class-wizard/arcaneWardHandler.js';
@@ -481,6 +484,11 @@ const HANDLER_MAP = {
                 clairvoyant_combatant: handleClairvoyantCombatant,
                 psychic_spells: handlePsychicSpells,
                 create_thrall_temp_hp: handleCreateThrallTempHp,
+                // S275: 2014 Archfey Fey Presence / Dark Delirium — the
+                // book-mandated save+condition+rest-cadence build (the S265
+                // latch shape; 2014-only types — no B2-9 split exists).
+                fey_presence: handleFeyPresence,
+                dark_delirium: handleDarkDelirium,
                 spell_mastery: handleSpellMastery,
                 signature_spells: handleSignatureSpells,
                 portent: handlePortent,

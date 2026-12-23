@@ -209,6 +209,11 @@ assign(ROUTES, pushTo('actions'), [
     'telekinetic_movement', 'primal_companion_command',
     'primal_companion_restore', 'remove_curse', 'spare_the_dying', 'bastion_of_law',
     'contact_patron', 'dragon_companion', 'stealth_attack',
+    // S275: the 2014 Archfey Fey Presence / Dark Delirium siblings — both book
+    // texts open "As an action" (three mirrors), so the collector bucket is
+    // actions (the display lane routes them via casting_time '1 action' the
+    // same way — featureCategorizationUtils CASTING_TIME_CATEGORY).
+    'fey_presence', 'dark_delirium',
 ])
 
 assign(ROUTES, routeBonusByCt, [

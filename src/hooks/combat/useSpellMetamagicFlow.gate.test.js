@@ -164,6 +164,9 @@ const gateRegistry = [
   { name: 'Stinking Cloud', level: 3, pendingKey: 'pendingStinkingCloud' },
   { name: 'Confusion', level: 4, pendingKey: 'pendingConfusion' },
   { name: 'Web', level: 2, pendingKey: 'pendingWeb' },
+  // S136 (owner "WIRE IT" 2026-11-19 dispatch wiring): the zone-writer gate —
+  // the gateWeb twin (deep pin: useSpellMetamagicFlow.greaseStamp.test.js).
+  { name: 'Grease', level: 1, pendingKey: 'pendingGrease' },
   { name: 'Regenerate', level: 7, pendingKey: 'pendingRegenerate' },
   { name: 'Healing Word', level: 1, pendingKey: 'pendingHealingWord' },
   { name: 'Cure Wounds', level: 1, pendingKey: 'pendingCureWounds' },

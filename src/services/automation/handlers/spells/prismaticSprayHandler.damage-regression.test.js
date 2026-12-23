@@ -21,7 +21,7 @@
 //   #1941 .helpers  — isPrismaticSprayBlocked pure function (attackBlockers.js)
 //   #1942 .rays     — per-ray save payloads (all 7 rays incl. indigo/violet),
 //                     status application, targetEffects registry writes, expirations
-//   #1943 .save-results — immunity skip, disadvantage, save_result/addTargetResult
+//   #1943 .save-results — immunity skip, dead heightenTarget byte inert (B7-A #30/S268), save_result/addTargetResult
 //                     log plumbing, zero-damage guards, ability_use entries
 //   #1944 .summaries    — summary popup text, mixed outcomes, custom-damage passthrough
 //   lane (this) — .damage-regression: 12d6 fix locks only (queue continues: rayOfEnfeeblement)

@@ -19,6 +19,10 @@
 //     fail-open) flips the 'When hit by an attack' success-popup pin to a
 //     RECOGNIZED trigger and adds the fail-closed regression pair (loud
 //     refusal + validate-first ordering) in the triggerTests table's scope.
+//     S168 census (#1185 O-2 — W13=A refusal-row family, Class D) adds to THIS
+//     FILE: the fleet refusal row on the two attackTriggerRefusal notice faces
+//     (no-attack record → 'no_recent_attack'; target-scope → 'not_target_of_last_attack'),
+//     pinned in the attack-trigger-refusal + Dampen sentinel blocks.
 // Turn-based only; no game timers.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -337,6 +341,22 @@ describe('damageReductionHandler - normal damage reduction', () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('No recent attack found');
+      // S168 census (#1185 O-2 — W13=A family): the genuine no-attack-record refusal
+      // keeps the fleet row + popup BY DESIGN — token 'no_recent_attack' REUSED
+      // byte-exact (psionicStrike/reactionDebuff/interception attack-domain twins);
+      // why = the popup copy, first letter lowercased. The refusal row is the ONLY
+      // logged row: zero ability_use/hp_change writes on the refusal path.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'defensive_reaction_refused',
+        reason: 'no_recent_attack',
+        characterName: 'TestHero',
+        abilityName: 'Defensive Reaction',
+        description: 'Defensive Reaction refused: no recent attack found. Defensive Reaction can only be used after taking damage in combat. Nothing spent.',
+      }));
+      const loggedTypes = logService.addEntry.mock.calls.map(c => c[1].type);
+      expect(loggedTypes).toEqual(['automation']);
     });
 
     it('returns popup when lastAttack targetName does not match player', async () => {
@@ -350,6 +370,21 @@ describe('damageReductionHandler - normal damage reduction', () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('The last attack did not target you');
+      // S168 census: the genuine target-scope refusal keeps the fleet row — token
+      // 'not_target_of_last_attack' REUSED (this lane's interveneShield gate — the
+      // exact targetName !== holder check; reactionDamageHandler/spellThief twins).
+      // Holder variant why; the refusal row is the ONLY logged row.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'defensive_reaction_refused',
+        reason: 'not_target_of_last_attack',
+        characterName: 'TestHero',
+        abilityName: 'Defensive Reaction',
+        description: 'Defensive Reaction refused: the last attack did not target you. Defensive Reaction can only be used when you are the target. Nothing spent.',
+      }));
+      const loggedTypes = logService.addEntry.mock.calls.map(c => c[1].type);
+      expect(loggedTypes).toEqual(['automation']);
     });
   });
 
@@ -596,6 +631,18 @@ describe('damageReductionHandler - normal damage reduction', () => {
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('did not target you or a creature within 30 feet');
       expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+      // S168 census: the halving variant's refusal row — token 'not_target_of_last_attack'
+      // REUSED; the why carries the 30-ft ally clause (the book scope), and the
+      // feature slug law gives dampen_elements_refused for this named row.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'dampen_elements_refused',
+        reason: 'not_target_of_last_attack',
+        characterName: 'TestHero',
+        abilityName: 'Dampen Elements',
+        description: 'Dampen Elements refused: the last attack did not target you or a creature within 30 feet of you. Dampen Elements can only be used when you or a creature within 30 feet of you takes the triggering damage. Nothing spent.',
+      }));
     });
 
     it('never consults the range check for static-expression rows — the holder-only gate is unchanged (rider 4 boundary)', async () => {
@@ -611,6 +658,17 @@ describe('damageReductionHandler - normal damage reduction', () => {
       expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
       expect(result.payload.description).toContain('The last attack did not target you');
       expect(result.payload.description).not.toContain('within 30 feet');
+      // S168 census: the holder variant's refusal row on a static-expression row
+      // (no range consult — the holder-only gate is the unchanged rider-4 boundary).
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'defensive_reaction_refused',
+        reason: 'not_target_of_last_attack',
+        characterName: 'TestHero',
+        abilityName: 'Defensive Reaction',
+        description: 'Defensive Reaction refused: the last attack did not target you. Defensive Reaction can only be used when you are the target. Nothing spent.',
+      }));
     });
   });
 });
