@@ -200,7 +200,15 @@ describe('superiorHunterDefenseHandler', () => {
             expect(shdBuffs[0].resistanceTypes).toEqual(['acid']);
         });
 
-        it('defaults to untyped when attackEvent has no damageType', async () => {
+        // fixpass#1142 (S80 face [b]) FLIP — the old pin blessed the
+        // `|| 'untyped'` fabrication (resistanceTypes: ['untyped'] + popup
+        // copy). The resistance-meaningfulness census: 'untyped' is a
+        // DISPLAY-only token (handleAoeDamage.js:97), ZERO 'untyped'
+        // resistances exist in public/data, this handler was its ONLY
+        // resistanceTypes writer, and typeless damage never resolves through
+        // resistance matching — the buff could NEVER halve anything. MUTANT:
+        // revert the tail → the not.toHaveBeenCalledSetObject census reddens.
+        it('2024 typeless record: refuses BEFORE the spend — no untyped buff, no latch, loud refusal', async () => {
             getRuntimeValue.mockReturnValue([]);
             damageRollback.findLastAttack.mockResolvedValue({
                 attackEvent: { primaryDamage: 5, targetName: 'Test Ranger' },
@@ -211,19 +219,52 @@ describe('superiorHunterDefenseHandler', () => {
                 totalDamage: 5,
                 damageTypes: [],
             });
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
 
-            expect(result.payload.description).toContain('untyped');
-            expect(setRuntimeObject).toHaveBeenCalledWith(
-                'Test Ranger',
-                expect.objectContaining({
-                    activeBuffs: expect.arrayContaining([
-                        expect.objectContaining({ resistanceTypes: ['untyped'] }),
-                    ]),
-                }),
-                'test-campaign'
-            );
+            // The meaningless resistanceTypes: ['untyped'] write is GONE.
+            expect(setRuntimeObject).not.toHaveBeenCalled();
+            // Pre-spend refusal: the latch is NOT stamped (refusals do not charge).
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('no damage type');
+            expect(result.payload.description).not.toContain('untyped');
+            // W13=A refusal row: machine reason + honest Nothing spent.
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                reason: 'no_damage_type',
+                description: expect.stringContaining('Nothing spent.'),
+            }));
+            expect(errSpy).toHaveBeenCalled();
+            errSpy.mockRestore();
+        });
+
+        // fixpass#1142 (S80 face [b]): the 5e halving leg is TYPE-BLIND — a
+        // typeless record proceeds (unlike the 2024 resistance grant) and every
+        // claim surface carries NO type word (honest absence; the heal-log note
+        // is the Class D face: same row class → same claims).
+        it('5e typeless record: halves and proceeds — claims carry no type word', async () => {
+            getRuntimeValue.mockReturnValue([]);
+            applyHealingToTarget.mockResolvedValue({ actualHeal: 2, oldHp: 10, newHp: 12 });
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { primaryDamage: 5, targetName: 'Test Ranger' },
+                attackerName: 'Skeleton',
+                targetName: 'Test Ranger',
+                primaryDamage: 5,
+                secondaryDamage: 0,
+                totalDamage: 5,
+                damageTypes: [],
+            });
+
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign'); // rules absent → '5e'
+
+            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Test Ranger', 2, 'test-campaign');
+            expect(result.payload.description).toContain("halved the attack's damage");
+            expect(result.payload.description).not.toContain('untyped');
+            const notes = addEntry.mock.calls.map(c => c[1]?.note).filter(Boolean);
+            expect(notes.join(' ')).toContain('from 5 damage halved');
+            expect(notes.join(' ')).not.toContain('untyped');
         });
 
         it('uses totalDamage in the popup description', async () => {

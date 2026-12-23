@@ -66,7 +66,17 @@ function buildNoDamageRefusal(featureName, playerName, campaignName, auto) {
 
 function resolveResistedDamage(lastAttack, primaryDamage) {
     const secondaryDamage = lastAttack.secondaryDamage || 0;
-    const primaryDamageType = lastAttack.primaryDamageType || lastAttack.attackEvent?.damageType || 'untyped';
+    // fixpass#1142 (S80 face [b]): the `|| 'untyped'` fabrication is RETIRED —
+    // an absent type rides as honest null (#658's `|| null` canon). Census:
+    // 'untyped' is a DISPLAY-only token app-wide (handleAoeDamage.js:97 renders
+    // it for typeless AOE; the AOE record stamps null/[]); ZERO 'untyped'
+    // resistances exist in public/data (the 13-type vocabulary is the whole
+    // authoring surface), this handler was its ONLY resistanceTypes writer, and
+    // typeless damage never resolves through resistance matching (the engine
+    // throws on [] / skips absent entries — applyDamage.js:66/:82). A
+    // `resistanceTypes: ['untyped']` buff could therefore never halve anything
+    // — a meaningless write (the resistance-meaningfulness verdict: DEAD).
+    const primaryDamageType = lastAttack.primaryDamageType || lastAttack.attackEvent?.damageType || null;
     const secondaryDamageType = lastAttack.secondaryDamageType || null;
 
     let damageType = primaryDamageType;
@@ -86,6 +96,15 @@ function resolveResistedDamage(lastAttack, primaryDamage) {
     return { damageType, rawDamage, resistedAmount };
 }
 
+// fixpass#1142 (S80 face [b]): honest-absence claim helper — a typeless record
+// carries NO type word in any claim surface ("8 damage", never "8 untyped
+// damage"); the typed face is byte-identical to the old interpolation
+// ("8 fire damage"). Same row class → same claims (Class D): the heal log,
+// the heal text, and the halve popup all render through this one shape.
+function damageTypeWord(damageType) {
+    return damageType ? ` ${damageType}` : '';
+}
+
 async function logHunterDefenseHeal({ campaignName, playerName, playerStats, featureName, actualHeal, resistedAmount, damageType }) {
     if (actualHeal <= 0) return;
     const currentHp = getRuntimeValue(playerName, 'currentHitPoints', campaignName) ?? playerStats.computedStats?.currentHp ?? 0;
@@ -98,7 +117,7 @@ async function logHunterDefenseHeal({ campaignName, playerName, playerStats, fea
         maxHp,
         isHealing: true,
         sourceName: featureName,
-        note: `${Math.floor(resistedAmount / 2)} HP from ${resistedAmount} ${damageType} damage halved by ${featureName}`,
+        note: `${Math.floor(resistedAmount / 2)} HP from ${resistedAmount}${damageTypeWord(damageType)} damage halved by ${featureName}`,
     }).catch((e) => { console.error("[superiorHunterDefense] Error logging heal:", e); });
 }
 
@@ -177,12 +196,15 @@ function buildResistancePopup(featureName, auto, rawDamage, damageType) {
 
 function buildHalvePopup(featureName, auto, rawDamage, damageType, actualHeal) {
     const healText = actualHeal > 0 ? `<br/>Retroactively healed for ${actualHeal} HP.` : '';
+    // fixpass#1142 (S80 face [b]): honest-absence claims — a typeless record
+    // carries no type word (the 2024 resistance popup is unreachable typeless:
+    // the pre-spend gate refuses that face instead).
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: featureName,
-            description: `You halved the attack's ${damageType} damage against you. (Last damage taken: ${rawDamage} ${damageType})${healText}`,
+            description: `You halved the attack's${damageTypeWord(damageType)} damage against you. (Last damage taken: ${rawDamage}${damageTypeWord(damageType)})${healText}`,
             automation: auto,
         },
         resolved: true, // ledger #21 Design I — damage halved/healed + latch stamped (committed use); charges the reaction
@@ -277,7 +299,9 @@ async function applyHalveEffect({ cs, playerName, playerStats, featureName, resi
 
     const actualHeal = await applyHunterDefenseHeal(cs, playerName, healAmount, campaignName);
 
-    const healText = actualHeal > 0 ? ` Retroactively healed for ${actualHeal} HP (half of ${resistedAmount} ${damageType} damage).` : '';
+    // fixpass#1142 (S80 face [b]): honest-absence claims (damageTypeWord) —
+    // the halve is type-blind, so a typeless record proceeds with no type word.
+    const healText = actualHeal > 0 ? ` Retroactively healed for ${actualHeal} HP (half of ${resistedAmount}${damageTypeWord(damageType)} damage).` : '';
 
     await logHunterDefenseHeal({ campaignName, playerName, playerStats, featureName, actualHeal, resistedAmount, damageType });
 
@@ -285,7 +309,7 @@ async function applyHalveEffect({ cs, playerName, playerStats, featureName, resi
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} used ${featureName}, halving the attack's ${damageType} damage against you.${healText}`,
+        description: `${playerName} used ${featureName}, halving the attack's${damageTypeWord(damageType)} damage against you.${healText}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[superiorHunterDefense] Error:", e); });
 
@@ -335,6 +359,34 @@ export async function handle(action, playerStats, campaignName) {
         });
     }
 
+    // fixpass#1142 (S80 face [b]): the resisted-damage resolution hoists ABOVE
+    // the latch stamp (pure read — zero behavior change on its own) so the 2024
+    // type gate below can refuse BEFORE the spend (the "refusals do not charge"
+    // law, ledger #21 Design I).
+    const { damageType, rawDamage, resistedAmount } = resolveResistedDamage(lastAttack, primaryDamage);
+
+    // fixpass#1142 (S80 face [b] — resistance-meaningfulness verdict DEAD): the
+    // 2024 effect IS "Resistance to that damage type" — with no type on the
+    // record there is nothing to grant. The retired `|| 'untyped'` tail wrote a
+    // `resistanceTypes: ['untyped']` buff that could never halve anything (no
+    // damage lane ever stamps 'untyped' as a type; typeless damage never
+    // resolves through resistance matching — see resolveResistedDamage). Honest
+    // face: loud console.error (post-#1138 this is a corrupt/runtime-typeless
+    // data hole on a lane whose rows author types) + pre-spend refusal (the
+    // B2-9(a) refusal family). The 5e halving leg is type-blind and proceeds —
+    // its claims drop the type word (honest absence, damageTypeWord).
+    if (is2024 && !damageType) {
+        console.error('[superiorHunterDefense] 2024 resistance grant refused — the last event carries no resolvable damage type (corrupt or runtime-typeless record):', lastAttack);
+        return refusalPopup({
+            featureName,
+            refusalText: `${featureName} grants Resistance to the type of damage taken — the last event carried no damage type, so there is no type to resist. Your Reaction is not spent.`,
+            reason: 'no_damage_type',
+            playerName,
+            campaignName,
+            auto,
+        });
+    }
+
     // CLA-371: Serialize the latch — stamp at the TRIGGER, before any spend
     // (heal/buff/expiration/logs). setRuntimeValue commits to the local store
     // synchronously, so a second same-round click now reads the stamped round at
@@ -343,8 +395,6 @@ export async function handle(action, playerStats, campaignName) {
     // CLA-342/CLA-353 "stamp at trigger" recipe). W11(a): canonical
     // markOncePerTurn writer ({ round, activeCreature }).
     await markOncePerTurn(featureName, usedRoundKey, playerStats, campaignName);
-
-    const { damageType, rawDamage, resistedAmount } = resolveResistedDamage(lastAttack, primaryDamage);
 
     if (is2024) {
         await applyResistanceEffect({ playerName, featureName, damageType, campaignName });

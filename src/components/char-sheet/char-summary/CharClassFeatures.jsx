@@ -436,14 +436,8 @@ const FighterFeatures = function FighterFeatures({ playerStats, campaignName, on
 };
 
 /* ─── Monk ─── */
-const MONK_STRIDE_LABELS = {
-    'ice_walk': 'Ice Walk',
-    'speed_boost': '+10 Speed',
-    'fly_speed_equals_walk_speed': 'Fly Speed',
-    'teleport_ready': 'Teleport 30 ft',
-};
 
-function MonkElementalBadges({ elementalAttunementActive, strideBuff, elementalEpitomeActive, epitomeResistanceType, destructiveStrideActive }) {
+function MonkElementalBadges({ elementalAttunementActive, elementalEpitomeActive, epitomeResistanceType, destructiveStrideActive }) {
     return (
         <>
             {/* fixpass#1058 (ledger #26 — BOOK-TRUE completion): the attunement badge carries
@@ -453,8 +447,6 @@ function MonkElementalBadges({ elementalAttunementActive, strideBuff, elementalE
                 stamp (elementalAttunementElement) is dead and the badge renders the bare
                 active state. */}
             {elementalAttunementActive && <span className="automation-badge automation-badge--active"><i className="fa-solid fa-wand-magic-sparkles"></i> Elemental Attunement</span>}
-            <div className="automation-spacer"></div>
-            {strideBuff && <span className="automation-badge automation-badge--active"><i className="fa-solid fa-person-walking"></i> Stride: {MONK_STRIDE_LABELS[strideBuff.effect] || 'Stride'}</span>}
             <div className="automation-spacer"></div>
             {elementalEpitomeActive && <span className="automation-badge automation-badge--active"><i className="fa-solid fa-shield-halved"></i> Elemental Epitome: Resistance to {epitomeResistanceType || 'not chosen'}</span>}
             <div className="automation-spacer"></div>
@@ -478,7 +470,6 @@ function monkBuffFlags(activeBuffs) {
     const buffs = Array.isArray(activeBuffs) ? activeBuffs : [];
     return {
         cloakOfShadowsActive: buffs.some(b => b.effect === 'cloak_of_shadows'),
-        strideBuff: buffs.find(b => b.name === 'Stride of the Elements') || null,
     };
 }
 
@@ -498,7 +489,7 @@ function monkMartialArtsDieText(martialArtsDie) {
 const MonkFeatures = function MonkFeatures({ playerStats, campaignName }) {
     const monkFeatures = getClassFeatures(playerStats);
     const activeBuffs = useRuntimeValue(playerStats.name, 'activeBuffs', campaignName);
-    const { cloakOfShadowsActive, strideBuff } = monkBuffFlags(activeBuffs);
+    const { cloakOfShadowsActive } = monkBuffFlags(activeBuffs);
     const elementalAttunementActive = useRuntimeValue(playerStats.name, 'elementalAttunementActive', campaignName);
     const elementalEpitomeActive = useRuntimeValue(playerStats.name, 'elementalEpitomeActive', campaignName);
     const epitomeResistanceType = useRuntimeValue(playerStats.name, 'epitomeResistanceType', campaignName);
@@ -516,7 +507,6 @@ const MonkFeatures = function MonkFeatures({ playerStats, campaignName }) {
                 <div className="automation-spacer"></div>
                 <MonkElementalBadges
                     elementalAttunementActive={elementalAttunementActive}
-                    strideBuff={strideBuff}
                     elementalEpitomeActive={elementalEpitomeActive}
                     epitomeResistanceType={epitomeResistanceType}
                     destructiveStrideActive={destructiveStrideActive}

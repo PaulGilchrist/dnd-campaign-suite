@@ -4,7 +4,6 @@ import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // Class A #1082 (the #1078 duration sibling — shieldOfFaithHandler
 // resolveShieldOfFaithDuration / refuseMissingShieldOfFaithDuration idiom,
@@ -19,23 +18,28 @@ function resolveWardingBondDuration(auto) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingWardingBondDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// handle() IS the applier here (single call site — no separate apply leg, no
+// picker popup), and the live dispatch is the pay-at-confirm chooser lane
+// (useCustomHandlers handleWardingBondConfirm: consumeWardingBondSlot —
+// prepareSpellCast — PRECEDES the executeHandler dispatch that reaches this
+// guard; the ungated registry fallthrough route pays at the metamagic
+// confirm/skip before executeSpellCast). The W13=A refusal row
+// (logFeatureRefusal — its "Nothing spent." tail at refusalLog.js:44 is TRUE
+// only BEFORE a spend) would be a FALSE claim here. Loud console.error + honest
+// popup carrying NO spend claim + ZERO writes (no target/caster buff rows, no
+// ward clocks, no log) — the #1153 post-spend reference shape (one row class →
+// one shape). (The lane's no-target refusal — handleWardingBondConfirm's
+// pre-spend guard — is a DIFFERENT row class, true pre-spend, untouched.)
+function refuseMissingWardingBondDuration(action) {
     console.error('[wardingBondHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${action.name} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -71,10 +75,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const casterName = playerStats.name;
 
     // Class A #1082: validate-first — a corrupt/missing duration refuses here
-    // (loud + refusal row + popup, zero writes), so the fabricated '1 hour'
+    // (loud + honest popup, zero writes), so the fabricated '1 hour'
     // never launders onto the target/caster buff rows (the #1078 idiom).
     const duration = resolveWardingBondDuration(auto);
-    if (!duration) return refuseMissingWardingBondDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingWardingBondDuration(action);
 
     // 2024 rules: target selected via SecondaryTargetModal (passed through metaCtx)
     let targetName = action.metaCtx?.wardingBondTargetName;

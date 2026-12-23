@@ -972,10 +972,14 @@ async function applySaveOutcome({ context, characterName, campaignName, attacker
         // log/popup and the threshold-kill popup. Census (2026-12-22): every
         // disk row that authors save damage authors its type (ability rows,
         // Eye Rays, save_damage_dice, damage_dice_secondary — zero typeless);
-        // the only typeless damage formula in the spell DB is Prismatic Spray
-        // (seven rays, seven types — no single type exists), cast by no
-        // monster Spellcasting row. Corrupt-only: refuse loudly BEFORE both
-        // legs, zero fabricated writes (no roll, no damage, no log/popup rows)
+        // the spell DB's lone typeless formula — Prismatic Spray (seven rays,
+        // seven types — no single type exists, cast by no monster Spellcasting
+        // row) — was RETIRED by fixpass #1145's B4 sub-option-damage schema
+        // (the 5e row joined the 2024 twin's prismatic_spray automation lane,
+        // per-ray types resolved in prismaticSprayHandler; its typeless damage
+        // face retired to null). ZERO typeless formula rows remain, so this
+        // face is corrupt-only: refuse loudly BEFORE both legs, zero
+        // fabricated writes (no roll, no damage, no log/popup rows)
         // — console-only per refusalLog.js:7-8 (a data-hole guard is never a
         // campaign-log row; the MA-0427 secondary-leg twin below). The N/Day
         // spend + authored clause grants above are real outcomes of the
@@ -1748,7 +1752,27 @@ async function applySecondarySaveDamageLeg({ context, combatSummary, attackerNam
     const secondaryFormula = context?.autoDamageSecondaryFormula;
     if (!secondaryFormula) return null;
     const secondaryDamageType = context?.autoDamageSecondaryDamageType || null;
-    if (!secondaryDamageType) console.error(`[saveProcessing] MA-0427 secondary formula "${secondaryFormula}" has no authored damage_type_secondary — applying typeless.`);
+    // fixpass#1152 (S83 face [c] — the CLAIM-THEN-CRASH twin): the old face
+    // claimed "applying typeless" then passed `[null].filter(Boolean)` → []
+    // into applyDamageToTarget — the engine THROWS on an empty damageTypes
+    // (applyDamage.js:82 'damageTypes is required'), so the claim was followed
+    // by an unhandled crash AFTER the primary leg had already applied (no
+    // popup, no fail-conditions). Reachability at dispatch: DEAD/corrupt-only
+    // — every producer emits the type beside the formula: MonsterCardModal
+    // buildSecondaryDamageTransport reads damage_dice_secondary/
+    // flat_damage_secondary + damage_type_secondary (census: zero disk rows
+    // carry a secondary formula without its type — the four null-type rows
+    // carry null dice too; the lone flat row Ritual Sickle authors Necrotic),
+    // the hardcoded Poisoned-Weapons rider sets '2d8'+'Poison' together
+    // (attackRollPostDamage.js:487-489), and the save handlers pass through.
+    // Guarded per this file's own idiom (the applySaveOutcome primary type
+    // gate — loud console.error + refuse + zero writes, console-only per
+    // refusalLog.js:7-8 fabricate-bans): refuse BEFORE the roll — nothing
+    // rolled, no damage, no log row. The primary leg is untouched.
+    if (!secondaryDamageType) {
+        console.error(`[saveProcessing] Refusing MA-0427 secondary save-damage leg — formula "${secondaryFormula}" has no authored damage_type_secondary (never fabricate): no roll, no damage, no log row.`);
+        return null;
+    }
     const secondaryRollResult = rollExpression(secondaryFormula);
     if (!secondaryRollResult) {
         console.error(`[saveProcessing] MA-0427 unparseable secondary formula "${secondaryFormula}" — GM adjudicate manually.`);
@@ -1757,7 +1781,10 @@ async function applySecondarySaveDamageLeg({ context, combatSummary, attackerNam
     const secondarySaveDamage = computeDamageAfterEvasion(secondaryRollResult.total, saveSuccess, context?.dcSuccess, hasEvasion);
     const attackerChar = (characters || []).find(c => c.name === attackerName);
     const secondaryIgnoreResistance = (attackerChar?.computedStats && hasIgnoreResistance(attackerChar.computedStats, secondaryDamageType)) || false;
-    const secondaryApplyResult = await applyDamageToTarget(combatSummary, applyTarget, secondarySaveDamage, [secondaryDamageType].filter(Boolean), { campaignName, characters, ignoreResistance: secondaryIgnoreResistance, attackerName, suppressHpLog: false, ...{ isSpellDamage: true } });
+    // fixpass#1152 (S83 face [c]): the guard above guarantees a typed leg —
+    // the bare array matches the primary leg's apply shape (:2018); the old
+    // `filter(Boolean)` existed only to launder the typeless crash face.
+    const secondaryApplyResult = await applyDamageToTarget(combatSummary, applyTarget, secondarySaveDamage, [secondaryDamageType], { campaignName, characters, ignoreResistance: secondaryIgnoreResistance, attackerName, suppressHpLog: false, ...{ isSpellDamage: true } });
     logEntry(buildSaveDamageLogData({
         attackerName,
         context,

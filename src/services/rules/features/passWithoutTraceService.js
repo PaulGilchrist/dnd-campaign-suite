@@ -38,6 +38,21 @@ export async function applyPassWithoutTraceEffect(spell, playerStats, campaignNa
 
     writeTargetEffectsBucket(effects, campaignName);
 
+    // Class A #1156 (S90 — the PWT twin of the #1151[b] log-row family): the
+    // retired `|| '1 action'` tail is DELETED. Disk census: BOTH rulesets
+    // author casting_time on the Pass Without Trace row (5e '1 action' / 2024
+    // 'Action'), and the sole production lane passes the bare disk row by
+    // reference (useCustomHandlers.js handlePassWithoutTraceConfirm —
+    // pending.spell, pinned in useCustomHandlers.passWithoutTrace.test.js), so
+    // a row WITHOUT casting_time is corrupt-only. Validate-first: loud guard;
+    // the cast log omits castingTime (honest absence — LogSpellEntry renders
+    // an empty slot); no fabricated '1 action' claim. The cast itself is
+    // unaffected (the automation log + popup carry no castingTime field).
+    const castingTime = spell.casting_time;
+    if (!castingTime) {
+        console.error('[passWithoutTrace] applyPassWithoutTraceEffect: spell row carries no casting_time — cast log row omits castingTime (honest absence; no fabricated "1 action").');
+    }
+
     addEntry(campaignName, {
         type: 'spell',
         characterName: casterName,
@@ -45,7 +60,7 @@ export async function applyPassWithoutTraceEffect(spell, playerStats, campaignNa
         targets: targetNames,
         spellName: 'Pass Without Trace',
         spellLevel: slotLevel,
-        castingTime: spell.casting_time || '1 action',
+        castingTime: castingTime,
         description: `${casterName} casts Pass Without Trace on ${targetNames.join(', ')}.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[passWithoutTrace] Error logging cast:', e); });

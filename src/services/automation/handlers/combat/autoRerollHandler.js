@@ -11,6 +11,24 @@ import { evaluateAutoExpression } from '../../../combat/automation/automationSer
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 
+// fixpass#1147 (S82 — the #1142 face [a] outcome-faithful #661 shape, Class C
+// twin of reactionBonusHandler's landed restoreTypelessReversalStamp): after
+// a TYPELESS apply the engine stamps the campaign lastAttack record VERBATIM
+// (buildLastAttackUpdate, applyDamage.js:218) — the bare [undefined] single-
+// entry apply array would persist as damageTypes: [null], a shape #658
+// forbids ("honest, never [null]") that the Thought Shield reader crashes on
+// (reactionDamageHandler.js:1309). The typeless face restores the honest []
+// record after the apply (the #661 AOE-summary overwrite shape); typed faces
+// get zero extra calls — byte-identical.
+async function restoreTypelessRerollStamp(campaignName, targetName) {
+    const record = await getRuntimeValue('campaign', 'lastAttack', campaignName);
+    if (record) {
+        await setRuntimeValue('campaign', 'lastAttack', { ...record, damageTypes: [] }, campaignName);
+    } else {
+        console.error('[autoReroll] Typeless reroll record read-back missing — the lastAttack damageTypes stamp could not be restored to honest []:', targetName);
+    }
+}
+
 async function applyMissTurnedHitDamage({ campaignName, attackEvent, playerStats, characterName, logName }) {
     const damageFormula = attackEvent.damageFormula;
     if (!damageFormula) return;
@@ -26,8 +44,24 @@ async function applyMissTurnedHitDamage({ campaignName, attackEvent, playerStats
         // attackerName = null, ... }. Unscrambled + result-read law fix#116: await so
         // appliedDmg.finalDamage (:34) is the real number, rejection lands in catch(:37),
         // and the damage log cannot race ahead of combatSummary persistence (applyDamage.js:1082).
-        const appliedDmg = await applyDamageToTarget(cs, attackEvent.targetName, damageResult.total, [attackEvent.damageType || 'unknown'], { campaignName, characters, ignoreResistance: false, attackerName: characterName });
+        // fixpass#1147 (S82 — the #658/#661 honest-absence idiom): the
+        // `[attackEvent.damageType || 'unknown']` fabrication is RETIRED. A real
+        // type rides byte-identically; an ABSENT type rides as the bare
+        // single-entry array, which the engine's classifyDamageTypeDetails skips
+        // (applyDamage.js:66) — nothing resists "nothing", mechanically identical
+        // to the old fabricated 'unknown'. NEVER pass the filter(Boolean) empty
+        // list through this seam: the engine THROWS on an empty damageTypes
+        // (computeDamageAfterResistancesWithDetails, applyDamage.js:82). The
+        // typeless face restores the honest [] record after the apply (the #661
+        // overwrite shape — see restoreTypelessRerollStamp), and the damage log
+        // row stamps the honest null absence (the fleet's single-type-field
+        // null idiom — damageRollback.js:193 / savePrompt.js:76 / the engine's
+        // own primaryDamageType stamp, applyDamage.js:214), never 'unknown'.
+        const appliedDmg = await applyDamageToTarget(cs, attackEvent.targetName, damageResult.total, [attackEvent.damageType], { campaignName, characters, ignoreResistance: false, attackerName: characterName });
         if (appliedDmg) {
+            if (!attackEvent.damageType) {
+                await restoreTypelessRerollStamp(campaignName, attackEvent.targetName);
+            }
             addEntry(campaignName, {
                 type: 'roll',
                 characterName,
@@ -37,7 +71,7 @@ async function applyMissTurnedHitDamage({ campaignName, attackEvent, playerStats
                 rolls: damageResult.rolls,
                 total: damageResult.total,
                 modifier: damageResult.modifier,
-                damageType: attackEvent.damageType || 'unknown',
+                damageType: attackEvent.damageType || null,
                 targetName: attackEvent.targetName,
                 finalDamage: appliedDmg.finalDamage,
             }).catch((e) => { console.error("[autoReroll] Damage log error:", e); });

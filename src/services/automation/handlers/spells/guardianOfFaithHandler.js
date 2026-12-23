@@ -7,7 +7,6 @@ import { loadCombatSummary, getCurrentCombatRound } from '../../../encounters/co
 import { createSaveListener, buildSaveDc } from '../../common/savePrompt.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { addEntry } from '../../../ui/logService.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 /**
  * LANE GZ (GX4=C owner ruling 2026-11-30) — Guardian of Faith engine lane.
@@ -206,25 +205,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // spell row into the damage-ladder rung pick AND the stored buff row's
     // slotLevel (the summons log copy quotes it). The disk rows (BOTH rulesets,
     // quoted above) author level 4, so a row without a finite level is corrupt.
-    // Validate-first with the identical sibling shape (the duration + buff-face
-    // guards below — same cast lane, same data-hole class): loud console.error +
-    // refusal row + popup, ZERO state writes — no buff row, no clock, no
+    // S98/#1169 post-spend doctrine: handle() runs AFTER the slot pay on every
+    // production route (the executeSpellCast early chain — execution/index.js:
+    // 1204 — is downstream of gateMetamagic → prepareSpellCast → runCast
+    // charge:true, useSpellCastExecutor.js:61-68; the Divine Intervention lane
+    // pays divineInterventionUses before executeSpellCast too), so the W13=A
+    // refusal row's "Nothing spent." tail would be a FALSE claim here.
+    // Validate-first with the identical sibling shape (the guards below — same
+    // cast lane, same data-hole class): loud console.error + honest popup
+    // carrying NO spend claim + ZERO state writes — no buff row, no clock, no
     // summons log.
     const slotLevel = parseFiniteFace(spell.level);
     if (slotLevel == null) {
         console.error('[guardianOfFaithHandler] Spell row carries no finite level — no guardian, no clock (never fabricate):', spell);
-        logFeatureRefusal(campaignName, {
-            featureName: GUARDIAN_BUFF_NAME,
-            characterName: playerStats.name,
-            reason: 'slot_level_missing',
-            why: "the spell row's level could not be resolved",
-        });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's level could not be resolved. Nothing spent.`,
+                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's level could not be resolved — zero writes.`,
             },
         };
     }
@@ -234,21 +233,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     if (damage == null) {
         // MA-1215 data hole — the row must author the 20-Radiant ladder.
         console.error(`[guardianOfFaithHandler] Disk damage ladder unresolvable for slot level ${slotLevel} — no guardian, no clock (never fabricate).`);
-        // W13=A (owner ruling 2026-11-30) refusal row — the identical
-        // unresolvable-ladder class as armorOfAgathysHandler MA-1215 (token +
-        // why byte-exact); popup kept, zero state writes, row BEFORE the return.
-        logFeatureRefusal(campaignName, {
-            featureName: GUARDIAN_BUFF_NAME,
-            characterName: playerStats.name,
-            reason: 'damage_ladder_unresolvable',
-            why: 'the spell row\'s damage ladder could not be resolved for the cast slot level',
-        });
+        // S98/#1169 post-spend doctrine (the slot-level guard's comment above —
+        // same cast lane, same spend proof): the W13=A refusal row's
+        // "Nothing spent." tail is FALSE here (the identical unresolvable-
+        // ladder class as armorOfAgathysHandler MA-1215). Loud console.error +
+        // honest popup carrying NO spend claim + ZERO state writes.
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's damage ladder could not be resolved. Nothing spent.`,
+                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's damage ladder could not be resolved — zero writes.`,
             },
         };
     }
@@ -258,25 +253,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // is DELETED. The disk rows (both rulesets, quoted above) author duration
     // '8 hours', so the face only ever fired on a corrupt/missing spell row —
     // laundering a fabricated duration into the {4800,'rest'} expiration clock
-    // and the summons log copy. Validate-first with the MA-1215 sibling shape
-    // directly above (same cast lane, same data-hole class): loud console.error
-    // + refusal row + popup, ZERO state writes — no buff row, no clock, no
-    // summons log.
+    // and the summons log copy. S98/#1169 post-spend doctrine: this guard sits
+    // AFTER the slot pay (the slot-level guard's comment above — same cast
+    // lane, same spend proof), so the W13=A refusal row's "Nothing spent." tail
+    // would be a FALSE claim here. Validate-first with the MA-1215 sibling shape
+    // directly above: loud console.error + honest popup carrying NO spend claim
+    // + ZERO state writes — no buff row, no clock, no summons log.
     const durationText = resolveGuardianDurationText(spell);
     if (!durationText) {
         console.error('[guardianOfFaithHandler] Spell row carries no duration — no guardian, no clock (never fabricate):', spell);
-        logFeatureRefusal(campaignName, {
-            featureName: GUARDIAN_BUFF_NAME,
-            characterName: playerStats.name,
-            reason: 'duration_missing',
-            why: "the spell row's duration could not be resolved",
-        });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
             },
         };
     }
@@ -290,25 +281,20 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // corrupt/missing spell row — laundering fabricated faces into the stored
     // buff row the turn-start lane rolls through (computeDamageAfterSave's
     // dc_success gate, applyDamageToTarget's damageTypes, createSaveListener's
-    // saveType). Validate-first with the identical sibling shape (the ladder
-    // + duration guards above — same cast lane, same data-hole class): loud
-    // console.error + refusal row + popup, ZERO state writes — no buff row,
-    // no clock, no summons log.
+    // saveType). S98/#1169 post-spend doctrine (same cast lane, same spend
+    // proof as the guards above): the W13=A refusal row's "Nothing spent." tail
+    // would be a FALSE claim here. Validate-first with the identical sibling
+    // shape: loud console.error + honest popup carrying NO spend claim + ZERO
+    // state writes — no buff row, no clock, no summons log.
     const buffFaces = resolveGuardianBuffFaces(spell);
     if (!buffFaces) {
         console.error('[guardianOfFaithHandler] Spell row carries no damage_type/dc_type/dc_success — no guardian, no buff row (never fabricate):', spell);
-        logFeatureRefusal(campaignName, {
-            featureName: GUARDIAN_BUFF_NAME,
-            characterName: playerStats.name,
-            reason: 'spell_faces_missing',
-            why: "the spell row's damage type and saving-throw faces could not be resolved",
-        });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's damage type and saving-throw faces could not be resolved. Nothing spent.`,
+                description: `${GUARDIAN_BUFF_NAME} refused: the spell row's damage type and saving-throw faces could not be resolved — zero writes.`,
             },
         };
     }

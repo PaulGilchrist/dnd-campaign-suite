@@ -24,7 +24,9 @@
 // Test map (6, all distinct source branches): t1 condition truth-table x4; t2 offer-guard
 // arm table x4 + zero-writes/zero-log/zero-modal pins; t3 gridless offer — exact pipeline
 // modal bytes + exact UI-setter bytes (featureDescription incl.) + _cleaveAttackInfo strip;
-// t4 map-lane adjacency gate (Goblin in, Kobold out) + same_as_weapon fallback; t5 resolve
+// t4 map-lane adjacency gate (Goblin in, Kobold out) + honest-null damage type
+// on a typeless record (fixpass#1159 S87 — the fabricated same_as_weapon tail
+// is retired); t5 resolve
 // hit — exact rollDamage payload + exact full addEntry call list; t6 resolve guard arms
 // (no rollDamage / empty name) consume nothing.
 // Old->new (this pass): loose stubRuntime -> strict keyed store; t3 redundant objectContaining
@@ -320,7 +322,7 @@ describe('cleaveMastery step (assembled)', () => {
     });
   });
 
-  it('t4 map lane: gates candidates by 5 ft of first target and 8 ft reach; missing damageType falls back to same_as_weapon', async () => {
+  it('t4 map lane: gates candidates by 5 ft of first target and 8 ft reach; missing damageType carries an honest null — never fabricates same_as_weapon', async () => {
     seed('campaign', 'lastAttack', { hit: true, targetName: 'Orc', attackName: 'Greataxe', damageFormula: '1d12+4' });
     collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave', extraMasteries: [] });
     loadCombatSummary.mockResolvedValue({
@@ -345,7 +347,14 @@ describe('cleaveMastery step (assembled)', () => {
     expect(ctx.setSecondaryTargetModal.mock.calls[0][0].targets).toEqual([
       { name: 'Goblin', position: { x: 3, y: 0 }, currentHp: 5, maxHp: 7 },
     ]);
-    expect(ctx._cleaveAttackInfo.damageType).toBe('same_as_weapon');
+    expect(ctx._cleaveAttackInfo.damageType).toBeNull();
+    // fixpass#1159 (S87 — the pipeline cleave stamp): the old face fabricated
+    // 'same_as_weapon' here. No declaration source exists on this lane and the
+    // record's own damageType IS the source field (nothing to borrow — the 6a
+    // ruling), so the corrupt-only absent face carries the honest null (#628's
+    // absent-face idiom); the healthy typed record rides verbatim (t3's
+    // 'slashing' pin is the byte-identity control).
+    // MUTANT: restore the `|| 'same_as_weapon'` tail → this pin reddens.
   });
 
   it('t5 resolve: selecting a target — stripped weapon dice only (no ability modifier), exact rollDamage payload and exact both-log-entry bytes', async () => {

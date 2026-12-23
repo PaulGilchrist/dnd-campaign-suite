@@ -309,6 +309,12 @@ describe('reactionDamageHandler', () => {
             { label: 'no recent attack exists', chosen: ['Fire'], cs: {}, lastAttack: null, csCalls: 1, description: "No recent attack found. Energy Redirection requires you to have taken damage of a type you've chosen resistance against.", refusalReason: 'no_recent_attack', refusalWhy: 'no recent attack found.' },
             { label: 'the holder was not the target', chosen: ['Fire'], cs: {}, lastAttack: { targetName: 'OtherPC', damageTypes: ['Fire'] }, csCalls: 1, description: 'You were not the target of the last attack (OtherPC was). Energy Redirection only works when you take damage.', refusalReason: 'not_target_of_last_attack', refusalWhy: 'you were not the target of the last attack.' },
             { label: 'the damage type is not one of the chosen types', chosen: ['Fire'], cs: {}, lastAttack: { targetName: 'TestHero', damageTypes: ['Psychic'] }, csCalls: 1, description: 'The last attack dealt Psychic damage, not one of your chosen resistance types (Fire).', refusalReason: 'damage_type_not_chosen', refusalWhy: 'the last attack did not deal one of your chosen resistance types.' },
+            // fixpass#1154 (S88 twin 2): typeless record — honest absence. The
+            // retired `|| 'unknown'` tail fabricated "dealt unknown damage.";
+            // the typeless face carries NO type word. The [] shape is the #668
+            // canonical typeless stamp (handlePlainDamage.js:737). MUTANT:
+            // revert the tail → the exact-match description reddens.
+            { label: 'the last attack is typeless (no fabricated type word)', chosen: ['Fire'], cs: {}, lastAttack: { targetName: 'TestHero', damageTypes: [] }, csCalls: 1, description: 'The last attack dealt damage, not one of your chosen resistance types (Fire).', refusalReason: 'damage_type_not_chosen', refusalWhy: 'the last attack did not deal one of your chosen resistance types.' },
             { label: 'no other creature exists to redirect to', chosen: ['Fire'], cs: { creatures: [{ name: 'TestHero', type: 'player', currentHp: 20 }] }, csCalls: 1, description: 'Reaction Strike: No other creatures available to redirect to.', withAutomation: true, refusalReason: 'no_redirect_target', refusalWhy: 'no other creatures available to redirect to.' },
         ])('refuses when $label — full popup shape, zero spend, log census per row', async (c) => {
             armEnergy({ chosenTypes: c.chosen, lastAttack: c.lastAttack });

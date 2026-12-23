@@ -1291,10 +1291,15 @@ export async function confirmPsychicWhispers(action, playerStats, campaignName, 
             await setRuntimeValue(playerName, 'psionicEnergy', poolBefore - 1, campaignName);
         }
 
+        // Class A #1151 (S67): the retired `casting_time: auto?.casting_time ||
+        // '1 action'` face is DELETED — INERT census: ZERO consumers read a buff
+        // row's castingTime anywhere (the log-row entry.castingTime and the
+        // metamagic pending.castingTime are separate lanes; the telepathic_speech
+        // buff expiry is duration-driven). The buff row now carries buffToggle's
+        // honest castingTime: '' mapping for the absent field.
         const buffAuto = {
             effect: 'telepathic_speech',
             duration: hoursLabel(hours),
-            casting_time: auto?.casting_time || '1 action',
         };
 
         relinkTelepathicTargets(playerName, featureName, buffAuto, finalTargets, campaignName);

@@ -811,7 +811,22 @@ export function parseGrappleOngoingDamage(action) {
   if (!rider || typeof rider !== 'object') return null;
   const dice = String(rider.dice || '').trim().toLowerCase();
   if (!dice) return null;
-  return { dice, damageType: String(rider.damage_type || 'Bludgeoning').trim() || 'Bludgeoning' };
+  // fixpass#1142 (S80 face [c]): the `|| 'Bludgeoning'` fabrication is RETIRED
+  // — it masked the landed consumer guard (constrictGrappleService.js:152-156,
+  // #1055: "a fabricated damage type is forbidden") exactly the way #1107[d]'s
+  // builder maskers masked their handlers. A damage rider without an authored
+  // type is structurally incomplete for the tick (the type stamps every tick
+  // log): the rider disarms to null — the file's own invalid-rider idiom, and
+  // the sibling parseSaveDamageFields (:976) rides honest null for a missing
+  // type. The grapple CONDITION lives on its own hit_conditions field and
+  // still arms. Disk census: both grapple_ongoing_damage rows (Apep/Ladon
+  // Constrict) author Bludgeoning → corrupt-only.
+  const damageType = String(rider.damage_type || '').trim();
+  if (!damageType) {
+    console.error('[MonsterCardHelpers] parseGrappleOngoingDamage: grapple_ongoing_damage row carries dice but NO damage_type — the ongoing-damage rider is disarmed (a fabricated damage type is forbidden):', action?.name, rider);
+    return null;
+  }
+  return { dice, damageType };
 }
 
 // MA-1451: Shadow "Draining Swipe" numeric ability-score drain rider —
@@ -1698,7 +1713,30 @@ export function hellishRebukeSpec(action) {
   if (!Number.isFinite(saveDc) || saveDc <= 0) return { reason: 'dc', message: 'Hellish Rebuke: no authored numeric spell save DC on the row — no save rolled, nothing spent.' };
   const formula = auto.damageExpression;
   if (!formula) return { reason: 'formula', message: 'Hellish Rebuke: no authored damage formula on the row — nothing rolled, nothing spent.' };
-  return { spec: { saveDc, formula, saveType: auto.saveType || 'DEX', damageType: auto.damageType || 'Fire', dcSuccess: auto.dcSuccess || 'half', rangeFt: rangeToFeet(auto.range ?? action?.range) ?? 60 } };
+  // fixpass#1142 (S80 face [c]): the `|| 'Fire'` fabrication is RETIRED — the
+  // type refusal joins this function's own validate-first spec legs (the caller
+  // refuses loud + nothing spent at :2939-2943). Disk census: both Hellish
+  // Rebuke rows (Azer Pyromancer / Fiend Cultist) author Fire → corrupt-only.
+  if (!auto.damageType) return { reason: 'damageType', message: 'Hellish Rebuke: no authored damage type on the row — nothing rolled, nothing spent.' };
+  // fixpass#1152 (S83 faces [b]+[d]): the saveType/dcSuccess/rangeFt tails join
+  // the same validate-first legs. Census at COMMITTED bytes: BOTH disk rows
+  // author saveType 'DEX' + dcSuccess 'half' in automation, AND the top-level
+  // range '60 ft.' — the fallback read `auto.range ?? action?.range` resolves
+  // it (rangeToFeet → 60), so the `?? 60` tail was NOT load-bearing: #1142's
+  // LOAD-BEARING verdict is FALSIFIED (its census read auto.range only and
+  // missed the top-level fallback this read already consumes — this file's own
+  // HR data-lock pins range '60 ft.' on both rows). Book-true (8 sources,
+  // 2014 SRD + 2024 PHB): Hellish Rebuke range = 60 feet — the rows already
+  // carry the book-true value on the consumed field, so NO data authoring is
+  // owed (monsters.json stays fenced this pass; races.json's Tiefling grant
+  // carries no automation/range and this spec is never consumed by the
+  // spell-cast lane). All three faces are corrupt-only → validate-first refuse,
+  // nothing rolled, nothing spent.
+  if (!auto.saveType) return { reason: 'saveType', message: 'Hellish Rebuke: no authored saving throw on the row — nothing rolled, nothing spent.' };
+  if (!auto.dcSuccess) return { reason: 'dcSuccess', message: 'Hellish Rebuke: no authored save-success treatment on the row — nothing rolled, nothing spent.' };
+  const rangeFt = rangeToFeet(auto.range ?? action?.range);
+  if (rangeFt == null) return { reason: 'range', message: 'Hellish Rebuke: no authored range on the row — nothing rolled, nothing spent.' };
+  return { spec: { saveDc, formula, saveType: auto.saveType, damageType: auto.damageType, dcSuccess: auto.dcSuccess, rangeFt } };
 }
 
 // MA-1354: event-identity probe (mirrors hellishRebukeIdentityRefusal
@@ -1751,7 +1789,12 @@ export function mindCorrosionSpec(action) {
   const auto = action?.automation || {};
   const formula = auto.damageExpression;
   if (!formula) return { reason: 'formula', message: 'Mind Corrosion: no authored damage formula on the row — nothing rolled, nothing spent.' };
-  return { spec: { formula, damageType: auto.damageType || 'Psychic' } };
+  // fixpass#1142 (S80 face [c]): the `|| 'Psychic'` fabrication is RETIRED —
+  // the same validate-first spec-leg shape as hellishRebukeSpec (the caller
+  // refuses loud + nothing spent at :2995-2999). Disk census: the Psychic Gray
+  // Ooze row authors Psychic → corrupt-only.
+  if (!auto.damageType) return { reason: 'damageType', message: 'Mind Corrosion: no authored damage type on the row — nothing rolled, nothing spent.' };
+  return { spec: { formula, damageType: auto.damageType } };
 }
 
 // MA-1407: event-identity probe (mirrors parryIdentityRefusal MA-0341 hit
@@ -1802,7 +1845,26 @@ export function reflexiveAntennaeSpec(action) {
   const auto = action?.automation || {};
   const saveDc = Number(auto.saveDc ?? action?.save_dc);
   if (!Number.isFinite(saveDc) || saveDc <= 0) return { reason: 'dc', message: 'Reflexive Antennae: no authored numeric save DC on the row — no save rolled, nothing spent.' };
-  return { spec: { saveDc, saveType: auto.saveType || 'DEX', dcSuccess: auto.dcSuccess || 'none', corrosion: auto.saveEffect || null } };
+  // fixpass#1158 (S89): the saveType/dcSuccess tails join the same
+  // validate-first spec legs (#1152 S83[b] hellishRebukeSpec idiom — the
+  // caller refuses loud + nothing spent at the reflexive_antennae resolver's
+  // specRead leg). Census at current bytes: the sole disk row (Rust Monster
+  // reactions[0], MA-1407) AUTHORS saveType 'DEX' + dcSuccess 'none' +
+  // saveDc 11 + saveEffect — the design-note numerics above ARE the row's
+  // authored values (locked by the ma1407 disk-lock pin), so the tails were
+  // corrupt-only, never load-bearing. Nothing rolled, nothing spent on a
+  // corrupt face; the spec return rides the authored values verbatim.
+  if (!auto.saveType) return { reason: 'saveType', message: 'Reflexive Antennae: no authored saving throw on the row — nothing rolled, nothing spent.' };
+  if (!auto.dcSuccess) return { reason: 'dcSuccess', message: 'Reflexive Antennae: no authored save-success treatment on the row — nothing rolled, nothing spent.' };
+  // fixpass#1160 S96 (Class E — dead-code delete, 100%-sure bar): the dead
+  // `corrosion: auto.saveEffect || null` spec field is DELETED. Trace: BORN
+  // dead at 630d1f292 (MA-1407 birth commit — the resolver born in the SAME
+  // commit already wrote hardcoded advisory corrosion text) and consumed by
+  // NO revision ever (git log --all -S 'spec.corrosion' is empty; the sole
+  // production consumer resolveMonsterReflexiveAntennae reads saveDc/
+  // saveType/dcSuccess only). The row's saveEffect stays on disk as
+  // GM-advisory data; the spec simply no longer copies it.
+  return { spec: { saveDc, saveType: auto.saveType, dcSuccess: auto.dcSuccess } };
 }
 
 // MA-0341: event-identity probe (mirrors hellishRebukeIdentityRefusal) — the
@@ -2046,10 +2108,31 @@ function splitBloodied(monster, minHp) {
   return hp >= minHp && hp > 0 && maxHp > 0 && hp <= Math.floor(maxHp / 2);
 }
 
+// Class A #1168 (S68 — the trigger-type fabrication tail, the #1125[d]/#1131-face-1
+// family, Split face): the validated trigger type set (null = corrupt/missing —
+// the caller refuses the elemental leg honestly, never fabricates; the
+// #1125/#1131/#1153 validator shape VERBATIM). Census at current bytes — BOTH
+// Split disk rows (Black Pudding + Ochre Jelly, monsters.json) author damageTypes
+// ['Lightning','Slashing'] on the reaction automation, so a row without a usable
+// face is CORRUPT-ONLY: the retired `: ['Lightning', 'Slashing']` tail FABRICATED
+// the trigger type set (a book-true literal is still a fabrication — the Death
+// Ward lesson). A corrupt row refuses the ELEMENTAL leg honestly (empty set → no
+// match → the existing 'trigger' refusal); the bloodied leg is independently
+// row-authored (minHp) and unaffected. Loud, zero writes.
+function resolveSplitTriggerTypes(auto) {
+  const damageTypes = auto?.damageTypes;
+  if (!Array.isArray(damageTypes) || damageTypes.length === 0) return null;
+  return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
+}
+
 export function splitTriggerEvidence({ lastAttack, monster, auto }) {
   if (!monster) return { satisfied: false, reason: 'combatant' };
   const minHp = Number(auto?.minHp) || 10;
-  const damageTypes = Array.isArray(auto?.damageTypes) && auto.damageTypes.length > 0 ? auto.damageTypes : ['Lightning', 'Slashing'];
+  const authoredTypes = resolveSplitTriggerTypes(auto);
+  if (!authoredTypes) {
+    console.error('[MonsterCardHelpers] Split row carries no usable damageTypes — the elemental trigger leg refuses honestly (bloodied leg unaffected; zero writes):', auto);
+  }
+  const damageTypes = authoredTypes || [];
   const size = String(monster.size || '').toLowerCase();
   if (size !== 'large' && size !== 'medium') return { satisfied: false, reason: 'size', size: size || null };
   const hp = Number(monster.currentHp ?? 0);
@@ -2158,10 +2241,23 @@ export async function resolveMonsterSplit({ action, monsterName, campaignName, l
 // 10 THP then absorbs the halved instance before HP (absorbWithTempHp).
 // Refusals log elemental_absorption_refused and spend nothing.
 function elementalAbsorptionTypes(auto) {
-  const list = Array.isArray(auto?.damageTypes) && auto.damageTypes.length > 0
-    ? auto.damageTypes
-    : ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
-  return list.map(t => String(t).toLowerCase());
+  // Class A #1168 (S68 — the trigger-type fabrication tail, the
+  // #1125[d]/#1131-face-1 family): census at current bytes — the Elemental
+  // Cultist disk row (monsters.json) authors damageTypes
+  // ['Acid','Cold','Fire','Lightning','Thunder'] on the reaction automation, so a
+  // row without a usable face is CORRUPT-ONLY: the retired
+  // `: ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder']` tail FABRICATED the
+  // trigger type set (a book-true literal is still a fabrication — the Death Ward
+  // lesson). A corrupt row now refuses the reaction honestly (empty set → no type
+  // match → the existing 'type' refusal; zero writes). Loud, zero writes.
+  const damageTypes = auto?.damageTypes;
+  const valid = Array.isArray(damageTypes) && damageTypes.length > 0
+    && damageTypes.every(t => typeof t === 'string' && t.trim() !== '');
+  if (!valid) {
+    console.error('[MonsterCardHelpers] Elemental Absorption row carries no usable damageTypes — the reaction refuses honestly (no types match; zero writes):', auto);
+    return [];
+  }
+  return damageTypes.map(t => String(t).toLowerCase());
 }
 
 function elementalAbsorptionIncomingTypes(lastAttack) {

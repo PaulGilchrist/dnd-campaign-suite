@@ -340,11 +340,13 @@ describe('aidHandler', () => {
     });
 
     // No-fallback law (charter Class A — fixpass#1062, the #1060 faithfulHound
-    // cast-face duration sibling): the retired `spell.duration || '8 hours'` face
-    // laundered a fabricated duration into the target-selection popup for a
-    // corrupt/missing-duration spell row (the disk rows author '8 hours' — BOTH
-    // rulesets). handle() now validates FIRST: refusal row + popup before any
-    // map/combat work, ZERO writes.
+    // cast-face duration sibling) → S98/#1163 post-spend re-shape: the retired
+    // `spell.duration || '8 hours'` face laundered a fabricated duration into
+    // the target-selection popup for a corrupt/missing-duration spell row (the
+    // disk rows author '8 hours' — BOTH rulesets). handle() now validates
+    // FIRST: honest popup (NO spend claim — POST-spend site: the W13=A "Nothing
+    // spent." refusal row would be a FALSE claim, #1119/#1157/#1163 doctrine),
+    // ZERO writes. Strongest form: addEntry NOT called + exact console.error.
     it('Class A #1062: handle refuses a missing-duration spell before target selection (never fabricated 8 hours)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
@@ -352,26 +354,21 @@ describe('aidHandler', () => {
 
         const result = await handle(action, makePlayerStats(), campaignName, mapName);
 
-        expect(errSpy).toHaveBeenCalled();
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('Nothing spent.');
+        expect(result.payload.description).toContain('— zero writes.');
         // Validate-first: refused before ANY map/combat work or writes.
         expect(resolveMapPositions).not.toHaveBeenCalled();
         expect(getCombatContext).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        // Exactly-one-call + full row census, the MA-1215/#1060 sibling idiom.
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, {
-          type: 'automation',
-          automationType: 'aid_refused',
-          reason: 'duration_missing',
-          characterName: 'TestCleric',
-          abilityName: 'Aid',
-          description: "Aid refused: the spell row's duration could not be resolved Nothing spent.",
-          timestamp: expect.any(Number),
-        });
+        // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+        // guard writes NOTHING (cast log AND refusal log both absent).
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledWith(
+          '[aidHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+          action.spell,
+        );
       } finally {
         errSpy.mockRestore();
       }
@@ -624,11 +621,14 @@ describe('aidHandler', () => {
     });
 
     // No-fallback law (charter Class A — fixpass#1062, the #1060 faithfulHound
-    // cast-face duration sibling): the retired `spell.duration || '8 hours'` face
-    // laundered a fabricated duration into the buff-row write for a
-    // corrupt/missing-duration spell row (the disk rows author '8 hours' — BOTH
-    // rulesets). applyAid() now validates FIRST: refusal row + popup, ZERO writes
-    // — no HP-max bump, no current-HP bump, no expiration, no buff row.
+    // cast-face duration sibling) → S98/#1163 post-spend re-shape: the retired
+    // `spell.duration || '8 hours'` face laundered a fabricated duration into
+    // the buff-row write for a corrupt/missing-duration spell row (the disk
+    // rows author '8 hours' — BOTH rulesets). applyAid() now validates FIRST:
+    // honest popup (NO spend claim — POST-spend site, the confirm lane pays
+    // BEFORE applyFn: the W13=A "Nothing spent." row would be a FALSE claim,
+    // #1119/#1157/#1163 doctrine), ZERO writes — no HP-max bump, no current-HP
+    // bump, no expiration, no buff row. Strongest form: addEntry NOT called.
     it('Class A #1062: applyAid refuses a missing-duration spell with zero writes (never fabricated 8 hours)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
@@ -646,21 +646,16 @@ describe('aidHandler', () => {
 
         const result = await applyAid(action, makePlayerStats(), campaignName, mapName, ['Ally1']);
 
-        expect(errSpy).toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
-        expect(result.payload.description).toContain('Nothing spent.');
-        // Exactly-one-call + full row census, the MA-1215/#1060 sibling idiom.
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, {
-          type: 'automation',
-          automationType: 'aid_refused',
-          reason: 'duration_missing',
-          characterName: 'TestCleric',
-          abilityName: 'Aid',
-          description: "Aid refused: the spell row's duration could not be resolved Nothing spent.",
-          timestamp: expect.any(Number),
-        });
+        expect(result.payload.description).toContain('— zero writes.');
+        // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+        // guard writes NOTHING (cast log AND refusal log both absent).
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledWith(
+          '[aidHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+          action.spell,
+        );
       } finally {
         errSpy.mockRestore();
       }

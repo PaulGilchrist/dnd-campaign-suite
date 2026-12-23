@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-10-17
 // modalOnClose quartet seam map (#76-79):
-//   elemental (this file) — Elemental Affinity / Wild Magic Surge / Destructive Stride:
+//   elemental (this file) — Elemental Affinity / Wild Magic Surge:
 //                           Close-dismiss rows (unmount + inertness: no executeHandler
 //                           re-dispatch, no runtime-store writes) + reopen-after-close
 //                           ordering (owned here; weapons owns same-modal reopen).
@@ -8,8 +8,9 @@
 //   combat  — CharSpecialActions.modalOnClose.combat.test.jsx
 //   weapons — CharSpecialActions.modalOnClose.weapons.test.jsx
 // Not duplicated here:
-//   Stride of the Elements open/close is subsumed by CharSpecialActions.elementalEffects.test.jsx
-//   (#72): chip-click → stride modal open, each option's confirm → buff write + modal unmount.
+//   (S77 fixpass#1144: the Stride of the Elements open/close face is GONE with the
+//   fabricated lv6 row + its retired lane — the book lv6 is Elemental Burst, and the
+//   book Stride is the lv11 passive row.)
 //   Open routing (executeHandler args + modal render) lives in CharSpecialActions.modals.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -47,12 +48,6 @@ const elementalModalTests = [
     modalName: 'wildMagicSurge',
     automation: { type: 'wild_magic_surge' },
     testId: 'wild-magic-surge-modal',
-  },
-  {
-    name: 'Destructive Stride',
-    modalName: 'destructiveStride',
-    automation: { type: 'destructive_stride' },
-    testId: 'destructive-stride-modal',
   },
 ];
 
@@ -98,8 +93,7 @@ describe('CharSpecialActions - Elemental modal onClose handlers', () => {
   });
 
   // Unique seam: after a Close, a DIFFERENT elemental modal can open (the first
-  // modal slot is fully cleared). Same-modal reopen lives in weapons.test.jsx;
-  // stride confirm-dismiss in elementalEffects.test.jsx.
+  // modal slot is fully cleared). Same-modal reopen lives in weapons.test.jsx.
   it('opens a different elemental modal after closing the previous one', async () => {
     executeHandler
       .mockResolvedValueOnce({

@@ -29,10 +29,20 @@ const HALF_CASTER_SLOTS = {
 };
 
 // Stamp an existing spell row as always prepared, or push a new always-prepared row.
-function stampAlwaysPrepared(spellAbilities, spellName) {
+// spellCastingAbility (#1140 / S76 Shape A — the 2024 twin's CLA-212 per-spell
+// carry, spellCalc2024.js:220-224): the granting source's book-true ability,
+// stamped ON the row so cast resolution (execution/index.js:1143 + helpers.js:158
+// stamp-first read) honours it BELOW the container's class-ability override.
+// Undefined = the honest unstamped path — a missing book-ability encoding never
+// fabricates one (the row falls through to the container ability, loudly flagged
+// at the resolution site).
+function stampAlwaysPrepared(spellAbilities, spellName, spellCastingAbility) {
     const existing = spellAbilities.spells.find(spell => spell.name === spellName);
     if (existing) {
         existing.prepared = 'Always';
+        if (spellCastingAbility) existing.spellCastingAbility = spellCastingAbility;
+    } else if (spellCastingAbility) {
+        spellAbilities.spells.push({ name: spellName, prepared: 'Always', spellCastingAbility });
     } else {
         spellAbilities.spells.push({ name: spellName, prepared: 'Always' });
     }
@@ -112,6 +122,45 @@ function applyClassSpellListAndSubclassBonus(spellAbilities, playerStats) {
     }
 }
 
+// 2014 PHB Magic Initiate (the disk row's OWN prose, public/data/feats.json):
+// "Your spellcasting ability for these spells depends on the class you chose:
+// Charisma for bard, sorcerer, or warlock; Wisdom for cleric or druid; or
+// Intelligence for wizard." The chosen class is persisted per instance
+// (magicInitiateInstances — the modal's save shape; the same field rules.js:261
+// consumes for the free-cast synth), so the feat-list book ability is
+// resolvable per granted row. The map covers exactly the modal's six 5e class
+// choices (MagicInitiateModal FIVE_E_CLASSES) — the book's complete list.
+const MAGIC_INITIATE_CLASS_ABILITIES = {
+    Bard: 'Charisma',
+    Cleric: 'Wisdom',
+    Druid: 'Wisdom',
+    Sorcerer: 'Charisma',
+    Warlock: 'Charisma',
+    Wizard: 'Intelligence',
+};
+
+// #1140 (S76 feat-grant sibling — the SAME per-spell stamp shape as the race
+// lane): spell name → book-true ability from the persisted Magic Initiate
+// instances. An instance whose class has no book mapping (corrupt row) lands
+// its spells UNSTAMPED + LOUD (no-fallback law — never invent). Two instances
+// granting the same spell name: last wins (the merged row cannot carry two
+// abilities — the twin's stamp-by-name shape).
+function magicInitiateRowAbilities(playerStats) {
+    const abilitiesByName = new Map();
+    for (const inst of playerStats.magicInitiateInstances || []) {
+        const ability = MAGIC_INITIATE_CLASS_ABILITIES[inst.class];
+        if (!ability) {
+            console.error(`[spellCalc] Magic Initiate instance class '${inst.class}' has no book-true spellcasting ability — its spells land unstamped`);
+            continue;
+        }
+        const cantrips = Array.isArray(inst.cantrips) ? inst.cantrips : [];
+        for (const name of [...cantrips, inst.level1Spell]) {
+            if (name) abilitiesByName.set(name, ability);
+        }
+    }
+    return abilitiesByName;
+}
+
 // Fallback: if no spellcasting from class/subclass but character has spells from feats/races/etc
 // (e.g. Magic Initiate / racial caster rows on the sheet carrier). #1348 flip of the honest
 // #1263 drop-pin: the feat/race caster rows LAND in the container exactly like the class
@@ -120,10 +169,19 @@ function applyClassSpellListAndSubclassBonus(spellAbilities, playerStats) {
 // idioms) and finalizeSpellList (:330) expands them by name against the disk catalog.
 // Nothing invented (fix#209). Known-counters count only catalog-resolved rows; a catalog-less
 // name lands name-only, LOUD, uncounted (no-fallback law, #1268 loud-skip precedent).
+// #1140 (S76 feat-grant sibling): feat-granted rows carry the feat-list book
+// ability (Magic Initiate's chosen-class mapping) so the class-field container
+// ability (:157-159 + computeCastingAbilityStats) cannot drag them onto the
+// class ability — a Magic Initiate (Cleric) Fighter's Bless saves against WIS,
+// not the Fighter's INT. The container ability stays for the display header
+// (the accepted residual split — the 2024 twin's shape); casts read the stamp
+// first. Rows with no resolvable feat ability land UNSTAMPED (honest container
+// fall-through — never invented).
 function buildFallbackSpellAbilities(playerStats, allSpells) {
     let highestSpellLevel = 0;
     let cantripsKnown = 0;
     let spellsKnown = 0;
+    const featAbilities = magicInitiateRowAbilities(playerStats);
     const spells = playerStats.spells.map(spellName => {
         const spellDetail = allSpells.find(s => s.name === spellName);
         if (!spellDetail) {
@@ -138,7 +196,10 @@ function buildFallbackSpellAbilities(playerStats, allSpells) {
                 highestSpellLevel = spellDetail.level;
             }
         }
-        return { name: spellName, prepared: '' };
+        const featAbility = featAbilities.get(spellName);
+        return featAbility
+            ? { name: spellName, prepared: '', spellCastingAbility: featAbility }
+            : { name: spellName, prepared: '' };
     });
 
     const baseSlots = HALF_CASTER_SLOTS[playerStats.level] || {};
@@ -164,18 +225,20 @@ function buildFallbackSpellAbilities(playerStats, allSpells) {
     return spellAbilities;
 }
 
-// Book-sourced spellcasting abilities for the race-grant container (#1032):
+// Book-sourced spellcasting abilities for the race-grant lane (#1032):
 // the 5e disk rows carry NO structured spellcasting-ability face — the trait
 // prose ("Charisma is your spellcasting ability…", public/data/races.json) is
 // human copy, never parsed (Ruling 5.5(2)) — so this table is the SOLE carrier
-// of the preserved per-race container-ability semantic, on the getResistances
-// sole-carrier precedent (5e.js:98-108: a name check where the disk carries no
-// face is a carrier, not a fallback). The retired hardcode's values are
-// unchanged (High Elf / Forest Gnome Intelligence); Dark Elf / Earth Genasi
-// follow the Drow Magic / Merge With Stone book text. #1121 adds the RACE-LEVEL
-// key 'Tiefling' (PHB Infernal Legacy: "Charisma is your spellcasting ability
-// for these spells") — race-level traits resolve their container ability by
-// race name, subrace traits by subrace name.
+// of the preserved per-race spellcasting-ability semantic, on the
+// getResistances sole-carrier precedent (5e.js:98-108: a name check where the
+// disk carries no face is a carrier, not a fallback). #1140 (S76 Shape A)
+// extended its role from container-seeding to per-ROW stamping (see
+// applyTraitSpellGrants) — same authored knowledge, one carrier, two consumers.
+// The retired hardcode's values are unchanged (High Elf / Forest Gnome
+// Intelligence); Dark Elf / Earth Genasi follow the Drow Magic / Merge With
+// Stone book text. #1121 adds the RACE-LEVEL key 'Tiefling' (PHB Infernal
+// Legacy: "Charisma is your spellcasting ability for these spells") —
+// race-level traits resolve by race name, subrace traits by subrace name.
 const RACE_SPELLCASTING_ABILITIES = {
     'Dark Elf': 'Charisma',
     'Earth Genasi': 'Constitution',
@@ -184,23 +247,26 @@ const RACE_SPELLCASTING_ABILITIES = {
     'Tiefling': 'Charisma',
 };
 
-// Resolve the subrace's book-true container ability; a missing entry (a future
-// grant-bearing subrace) is LOUD and the container lands ability-less —
-// computeCastingAbilityStats then resolves the DC from proficiency alone (the
-// honest no-ability path, buildFallbackSpellAbilities precedent).
-function resolveSubraceSpellcastingAbility(subraceName, context) {
-    const ability = RACE_SPELLCASTING_ABILITIES[subraceName];
+// Resolve the book-true spellcasting ability encoded for a race/subrace key
+// (race-level traits by race name, subrace traits by subrace name — the
+// #1121 dual-key shape). A missing entry (a future grant-bearing race/subrace)
+// is LOUD and BOTH the container and the granted rows land ability-less /
+// unstamped — computeCastingAbilityStats then resolves the DC from proficiency
+// alone (the honest no-ability path, buildFallbackSpellAbilities precedent).
+// Never an invented ability (no-fallback law).
+function resolveRaceSpellcastingAbility(abilityName, context) {
+    const ability = RACE_SPELLCASTING_ABILITIES[abilityName];
     if (!ability) {
-        console.error(`[spellCalc] no book-true spellcasting ability encoded for ${context} — container lands ability-less (DC resolves from proficiency alone)`);
+        console.error(`[spellCalc] no book-true spellcasting ability encoded for ${abilityName} (${context}) — container lands ability-less and granted rows land unstamped (DC resolves from proficiency alone)`);
     }
     return ability;
 }
 
-// Ensure a race-grant container exists, creating it with the subrace's
-// book-true spellcasting ability when the character has no casting of their own.
-function ensureRaceGrantContainer(spellAbilities, subraceName, context) {
+// Ensure a race-grant container exists, creating it with the race-book
+// spellcasting ability when the character has no casting of their own.
+function ensureRaceGrantContainer(spellAbilities, spellCastingAbility) {
     if (spellAbilities) return spellAbilities;
-    return newSpellcastingContainer(resolveSubraceSpellcastingAbility(subraceName, context));
+    return newSpellcastingContainer(spellCastingAbility);
 }
 
 // #1032 (F-993-A / ledger #36) — the DATA-DRIVEN grant lane: the structured
@@ -216,12 +282,22 @@ function ensureRaceGrantContainer(spellAbilities, subraceName, context) {
 // picks; the pick lands via the wizard selection lane). min_character_level
 // gates the ladder rows at the character level.
 // One trait's structured face → the (possibly newly created) container.
-// abilityName resolves the race-grant container's book-true spellcasting
-// ability (RACE_SPELLCASTING_ABILITIES) when the character has no casting of
-// their own: the RACE name for race-level traits, the SUBRACE name for subrace
-// racial_traits.
+// abilityName resolves the race-book spellcasting ability
+// (RACE_SPELLCASTING_ABILITIES): the RACE name for race-level traits, the
+// SUBRACE name for subrace racial_traits. #1140 (S76 Shape A): the resolved
+// ability now plays BOTH roles — it seeds the container when the character has
+// no casting of their own AND stamps each granted ROW below the container (the
+// 2024 twin's CLA-212 per-spell carry), so the class-field override
+// (computeCastingAbilityStats) can no longer drag race grants onto the class
+// ability (a Tiefling Fighter's Hellish Rebuke saves against CHA — PHB p.42,
+// not the Fighter's INT).
 function applyTraitSpellGrants(spellAbilities, trait, context, abilityName, { playerStats, allSpells }) {
     const { grants, choiceCount } = readSubraceSpellGrants(trait, context);
+    // Resolve once per trait — a trait with no grant face resolves nothing (the
+    // reader's honest-absence silence stays correct for every non-granting trait).
+    const raceBookAbility = (grants.length > 0 || choiceCount > 0)
+        ? resolveRaceSpellcastingAbility(abilityName, context)
+        : undefined;
     for (const grant of grants) {
         if (grant.minCharacterLevel !== null) {
             // The 2024 twin's precedent (spellCalc2024.js:214-217): a missing
@@ -234,8 +310,8 @@ function applyTraitSpellGrants(spellAbilities, trait, context, abilityName, { pl
             }
             if (playerStats.level < grant.minCharacterLevel) continue;
         }
-        spellAbilities = ensureRaceGrantContainer(spellAbilities, abilityName, context);
-        stampAlwaysPrepared(spellAbilities, grant.name);
+        spellAbilities = ensureRaceGrantContainer(spellAbilities, raceBookAbility);
+        stampAlwaysPrepared(spellAbilities, grant.name, raceBookAbility);
         const spellDetail = allSpells.find(spell => spell.name === grant.name);
         if (!spellDetail) {
             console.error(`[spellCalc] grant '${grant.name}' absent from catalog — row lands name-only, uncounted`);
@@ -248,7 +324,7 @@ function applyTraitSpellGrants(spellAbilities, trait, context, abilityName, { pl
         }
     }
     if (choiceCount > 0) {
-        spellAbilities = ensureRaceGrantContainer(spellAbilities, abilityName, context);
+        spellAbilities = ensureRaceGrantContainer(spellAbilities, raceBookAbility);
         bumpCounterIfTracked(spellAbilities, 'cantrips_known', choiceCount, abilityName);
     }
     return spellAbilities;
@@ -458,6 +534,14 @@ function finalizeSpellList(spellAbilities, allSpells) {
         if (spellDetail) {
             const copy = cloneDeep(spellDetail);
             copy.prepared = spellDetail.level === 0 ? 'Always' : spell.prepared;
+            // #1140 (S76 Shape A — the twin's remapSpellRow carry,
+            // spellCalc2024.js:780-782): the per-spell casting-ability stamp
+            // (race-book / feat-list book ability) rides the row across the
+            // catalog remap so cast resolution honours the grant source below
+            // the container's class-ability override.
+            if (spell.spellCastingAbility) {
+                copy.spellCastingAbility = spell.spellCastingAbility;
+            }
             return copy;
         }
         return cloneDeep(spell);

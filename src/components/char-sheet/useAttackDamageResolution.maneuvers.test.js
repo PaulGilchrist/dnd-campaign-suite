@@ -349,6 +349,64 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
         expect(resume).toHaveBeenCalledWith(stashCtx, resumeRef);
     });
 
+    // ── fixpass#1159 (S87) — the die-fold label gate on THIS lane ─────────
+    // The retired `|| 'same_as_weapon'` tail FABRICATED the declaration token as
+    // the folded maneuver die's formula label whenever the attack row lacked a
+    // damageType (corrupt-only: attack rows derive damage_type from equipment.json
+    // — #1123 census). #1154 ruled the attackRiderDieValue sticky family a
+    // CONTEXT-TYPE source with NO authored legs — both unresolvable faces
+    // (absent + declared) refuse loud: zero formula bytes, zero total/rolls
+    // mutation, ZERO setRuntimeValue writes (the sticky stays untouched/re-armable,
+    // #1148 doctrine). The typed ATTACK pins above are the byte-identity controls.
+
+    it('refuses the die fold on a TYPELESS attack row — byte-identical pass-through, attackRiderDieValue unwritten, loud err', async () => {
+        const result = goadingPopup();
+        executeAttackRiderManeuver.mockResolvedValue(result);
+        const { resumeRef } = pausedAtManeuvers(true);
+        const { api } = UseAttackDamageResolution({ resumeRef });
+        const maneuver = { name: 'Goading Attack', damageBonus: true, dieExpression: 'superiority_die' };
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const resolved = await api.handleAttackRiderManeuverUse(
+                maneuver,
+                { name: 'Longsword', damage: '1d8+3', weaponType: 'melee', properties: [] },
+                { isMiss: false, hit: true, targetName: 'Goblin' },
+                { formula: '1d8+3', total: 8, rolls: [5, 3] },
+            );
+            // The fold refused: byte-identical pass-through (no append, no inflation).
+            expect(resolved).toEqual({ formula: '1d8+3', total: 8, rolls: [5, 3] });
+            // validate-first: the sticky write never happens on a refusal face.
+            expect(setRuntimeValue).not.toHaveBeenCalledWith(CHAR, 'attackRiderDieValue', expect.anything(), CAMPAIGN);
+            expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+
+    it('refuses the die fold on a DECLARED same_as_weapon attack row — no authored legs on this sticky family (#1154), zero writes', async () => {
+        // The declared-token face is hand-built-runtime-only (equipment rows never
+        // carry the token) — #1154's no-legs ruling applies verbatim: refusal.
+        const result = goadingPopup();
+        executeAttackRiderManeuver.mockResolvedValue(result);
+        const { resumeRef } = pausedAtManeuvers(true);
+        const { api } = UseAttackDamageResolution({ resumeRef });
+        const maneuver = { name: 'Goading Attack', damageBonus: true, dieExpression: 'superiority_die' };
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const resolved = await api.handleAttackRiderManeuverUse(
+                maneuver,
+                { name: 'Longsword', damage: '1d8+3', damageType: 'same_as_weapon', weaponType: 'melee', properties: [] },
+                { isMiss: false, hit: true, targetName: 'Goblin' },
+                { formula: '1d8+3', total: 8, rolls: [5, 3] },
+            );
+            expect(resolved).toEqual({ formula: '1d8+3', total: 8, rolls: [5, 3] });
+            expect(setRuntimeValue).not.toHaveBeenCalledWith(CHAR, 'attackRiderDieValue', expect.anything(), CAMPAIGN);
+            expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+
     // ── Modal-returning rider dispatch ──────────────────────────────────────
 
     it.each([

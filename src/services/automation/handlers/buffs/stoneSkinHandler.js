@@ -4,7 +4,6 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const STONE_SKIN_KEY = 'stoneSkinDamageTypes';
 
@@ -16,32 +15,85 @@ const STONE_SKIN_KEY = 'stoneSkinDamageTypes';
 // (useCustomHandlers handleStoneSkinConfirm — the ONLY production dispatch)
 // now reads that byte off the row instead of hardcoding it. The retired
 // `|| 'Concentration, up to 1 hour'` tail is DELETED — a row without a
-// duration is corrupt and refuses. (The damageTypes fallback below is a
-// SEPARATE unfiled face — out of this pass's scope.)
+// duration is corrupt and refuses.
 function resolveStoneSkinDuration(auto) {
     const duration = auto?.duration;
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingStoneSkinDuration(action, playerStats, campaignName) {
+// Class A #1153 (S26 — the #1089 duration-face sibling; the #1131 gate-lane
+// resolver shape VERBATIM — spellGates resolveGateProtectionFromEnergyDamageTypes):
+// the validated damageTypes face (null = corrupt/missing — the caller refuses
+// loudly, never fabricates). Census at current bytes: the 2024 'Stone Skin'
+// disk row authors damageTypes ['Bludgeoning','Piercing','Slashing'] on its
+// automation; the 5e 'Stoneskin' row's automation is DURATION-ONLY (#1143)
+// and the gate+confirm lane (useCustomHandlers handleStoneSkinConfirm — the
+// ONLY production dispatch) stamps the book-true B/P/S trio as a lane
+// constant. The `|| ['Bludgeoning', 'Piercing', 'Slashing']` tail was
+// CORRUPT-ONLY (the lane always stamps) — DELETED: the handler never authors
+// the resistance types (a book-true default is still a fabrication — the
+// Death Ward lesson). Note the retired `||` never caught an EMPTY array
+// ([] is truthy) — this validator does (length === 0 refuses).
+function resolveStoneSkinDamageTypes(auto) {
+    const damageTypes = auto?.damageTypes;
+    if (!Array.isArray(damageTypes) || damageTypes.length === 0) return null;
+    return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
+}
+
+// §45-hoist → S66/#1119 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// The confirm lane pays the lv4 slot + Diamond Dust (consumeStoneSkinSlot /
+// consumeMaterial at useCustomHandlers.js) BEFORE calling applyStoneSkin, so
+// the W13=A refusal row (logFeatureRefusal — its "Nothing spent." tail at
+// refusalLog.js:44 is TRUE only BEFORE a spend) would be a FALSE claim here.
+// Loud console.error + honest popup carrying NO spend claim + ZERO writes —
+// the #1153 post-spend reference shape (the refuseMissingStoneSkinDamageTypes
+// sibling below). Corrupt-only face — production never fires it (the disk rows
+// author the duration).
+function refuseMissingStoneSkinDuration(action) {
     console.error('[stoneSkinHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${action.name} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
+}
+
+// §45-hoist: the missing-damageTypes refusal. POST-SPEND SITE — the confirm
+// lane pays the lv4 slot + Diamond Dust (consumeStoneSkinSlot / consumeMaterial)
+// BEFORE calling applyStoneSkin, so the W13=A refusal row (logFeatureRefusal —
+// its "Nothing spent." tail at refusalLog.js:44 is TRUE only BEFORE a spend;
+// the #1119/S66 doctrine + the W13=A header: developer-only data-hole guards
+// stay console-only) would be a FALSE claim here. Loud console.error + honest
+// popup carrying NO spend claim + ZERO writes (no buff, no key, no clock, no
+// concentration, no log row). Corrupt-only face — production never fires it
+// (the confirm lane always stamps the trio).
+function refuseMissingStoneSkinDamageTypes(action) {
+    console.error('[stoneSkinHandler] Automation carries no usable damageTypes — refusing the apply with zero writes (never fabricate):', action);
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name} refused: the automation carries no usable damageTypes — zero writes.`,
+        },
+    };
+}
+
+// Class D #1153 (S26 prose face — same row class → same stamps/claims): the
+// resistance claim DERIVES from the PROVEN damageTypes (the exact bytes
+// stamped onto the buff row + the stoneSkinDamageTypes key) — never the
+// retired hardcoded 'Bludgeoning, Piercing, and Slashing' string (a variant
+// row would make the log claim types the ward does not grant). Oxford join
+// keeps the production trio byte-identical ("Bludgeoning, Piercing, and
+// Slashing damage.").
+function formatResistanceTypes(types) {
+    if (types.length === 1) return types[0];
+    if (types.length === 2) return `${types[0]} and ${types[1]}`;
+    return `${types.slice(0, -1).join(', ')}, and ${types[types.length - 1]}`;
 }
 
 export async function applyStoneSkin(action, playerStats, campaignName, targetName) {
@@ -55,8 +107,15 @@ export async function applyStoneSkin(action, playerStats, campaignName, targetNa
     // 'Concentration, up to 1 hour' never launders onto the buff row or the
     // backstop clock (the #1082 idiom).
     const duration = resolveStoneSkinDuration(auto);
-    if (!duration) return refuseMissingStoneSkinDuration(action, playerStats, campaignName);
-    const damageTypes = auto.damageTypes || ['Bludgeoning', 'Piercing', 'Slashing'];
+    if (!duration) return refuseMissingStoneSkinDuration(action);
+    // Class A #1153 (S26): validate-first — a corrupt/missing damageTypes
+    // refuses here (loud + honest popup, zero writes), so the retired
+    // fabricated B/P/S trio never launders onto the buff row or the
+    // stoneSkinDamageTypes key (the #1089 duration-guard sibling; the #1131
+    // gate-lane validator shape).
+    const damageTypes = resolveStoneSkinDamageTypes(auto);
+    if (!damageTypes) return refuseMissingStoneSkinDamageTypes(action);
+    const resistanceClaim = formatResistanceTypes(damageTypes);
 
     const stored = getRuntimeValue(targetName, 'activeBuffs', campaignName);
     const activeBuffs = Array.isArray(stored) ? stored : [];
@@ -100,7 +159,7 @@ export async function applyStoneSkin(action, playerStats, campaignName, targetNa
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: action.name,
-        description: `${playerStats.name} cast ${action.name} on ${targetName}. Target has Resistance to Bludgeoning, Piercing, and Slashing damage.`,
+        description: `${playerStats.name} cast ${action.name} on ${targetName}. Target has Resistance to ${resistanceClaim} damage.`,
         targetName,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[stoneSkinHandler] Error:", e); });
@@ -111,7 +170,7 @@ export async function applyStoneSkin(action, playerStats, campaignName, targetNa
             type: 'automation_info',
             name: action.name,
             automationType: auto.type,
-            description: `${action.name} applied to ${targetName}. They now have Resistance to Bludgeoning, Piercing, and Slashing damage.`,
+            description: `${action.name} applied to ${targetName}. They now have Resistance to ${resistanceClaim} damage.`,
             automation: auto,
         },
     };

@@ -178,7 +178,12 @@ describe('useActionSpellMetamagic - castClick (handleActionSpellDamageClick)', (
       expect(pending, `psionic=${c.psionic} sorcery=${c.sorcery}`).not.toBeNull();
       expect(pending.spellName).toBe('Fireball');
       expect(pending.spellLevel).toBe(3);
-      expect(pending.castingTime).toBe('1 Action');
+      // #1171 (S91 F2) pin flip — was `expect(pending.castingTime).toBe('1 Action')`,
+      // satisfied ONLY by the retired `attack.castingTime || 'Action'` tail (the
+      // makeAttack fixture's castingTime is a deletion falsifier: the value exists
+      // on the attack row and provably no longer rides the pending). The field is
+      // INERT (zero consumers) — the pending shape no longer carries castingTime.
+      expect(pending).not.toHaveProperty('castingTime');
       expect(pending.isPsionic).toBe(c.isPsionic);
       expect(pending.psionicCost).toBe(c.cost);
     }

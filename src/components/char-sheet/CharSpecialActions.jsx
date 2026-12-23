@@ -4,7 +4,6 @@ import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
 import { useDiceRollPopup } from '../../hooks/combat/DiceRollContext.js';
 import { useCombatSuperiorityModal } from '../../hooks/combat/useCombatSuperiorityModal.js';
 import { normalizeAutoDamage, resolveAttackDamageStandalone } from './useAttackDamageResolution.js';
-import { applyTargetChoice as applyDestructiveStrideTargetChoice } from '../../services/automation/handlers/combat/destructiveStrideHandler.js';
 import { getCategories } from '../../services/character/featureCategories.js';
 import { renderMarkdownInline } from '../../services/ui/sanitize.js';
 import { loadFightingStyles } from '../../services/ui/dataLoader.js';
@@ -65,10 +64,7 @@ const MODAL_DISPATCH = {
     // (start-of-turn activation, not a bonus action — Superior Defense
     // precedent); the handler's modal result hosts in this lane's local bag.
     elementalAttunement: (payload, d) => d.setElementalAttunementModal(payload),
-    strideOfTheElements: (payload, d) => d.setStrideModal(payload),
     elementalEpitome: (payload, d) => d.setEpitomeModal(payload),
-    destructiveStride: (payload, d) => d.setDestructiveStrideModal(payload),
-    destructiveStrideTarget: (payload, d) => d.setDestructiveStrideTargetModal(payload),
     quiveringPalm: (payload, d) => d.setQuiveringPalmModal(payload),
     stepsOfTheFeyTaunt: (payload, d) => d.setStepsOfTheFeyTauntModal(payload),
     mistyWanderer: (payload, d) => d.setMistyWandererModal(payload),
@@ -573,77 +569,7 @@ function useAspectOfTheWildsHandlers({ setAspectOfTheWildsModal, playerStats, ca
 // key.
 const moonlightStepSlotInFlight = new WeakSet();
 
-// Lane-level in-flight latch for the Stride of the Elements confirm on THIS
-// host (fixpass#570 — the #526 audit-dup residual filed from the fixpass#568
-// follow-on 1 census). handleStrideConfirm below is UNMOUNT-FIRST
-// (setStrideModal(null) clears the lane BEFORE the awaits) behind a nullish
-// guard on the closure state — the same-tick window between the press and
-// React's unmount flush leaves the face rendered and unlatched, so a double-
-// confirm re-enters against the stale closure and both dispatches pass the
-// guard. The commit is an idempotent BUFF MERGE (a same-option re-press maps
-// onto the existing entry — NOT a decrement, so this is OUTSIDE the #546
-// double-consume class), but the ability_use audit row is written per
-// dispatch: a same-tick double-confirm writes a DUPLICATE audit row (the
-// #526 audit-dup class — cosmetic; the real-user window is closed by the host
-// unmount + React 19 discrete flush, but the program's standard regression
-// shape treats the same-tick window as real exposure per the #526/#561/#564
-// precedents). The carrier is the #568 lane-keyed WeakSet shape: the lane's
-// state object IS the per-lane-instance key — a re-render during the await
-// still reads the SAME object, so every generation of the callback sees the
-// claim; a fresh modal open builds a FRESH payload object
-// (strideOfTheElementsHandler.js:32), free by construction — so a second
-// DELIBERATE use during the first's await is its own lane and is NOT
-// conflated (contrast a plain boolean ref, #561's shape, which would wedge a
-// concurrent second lane).
-// The entry is deleted on settle (finally) so the set never accumulates
-// (#510-#512 honest-unlatch law). HOLDS — no catch-release leg (#519 per-
-// member assessment): setRuntimeValue CAN reject (fetch), but the host
-// unmounts this modal BEFORE the dispatch and never re-renders it — a reject
-// settles only after this instance is gone, so no observable settle exists to
-// release against (#528); the finally delete is hygiene, never a retry face.
-const strideConfirmInFlight = new WeakSet();
-
-function useStrideMovementHandlers({ strideModal, setStrideModal, moonlightStepFallback, setMoonlightStepFallback, setPopupHtml }) {
-    const handleStrideConfirm = useCallback(async (optionName, buffEntry) => {
-        if (!strideModal) return;
-        const { action, playerStats: modalPlayerStats, campaignName: modalCampaign } = strideModal;
-        // fixpass#570: the guard above reads the CLOSURE state and the clear
-        // below is unmount-first — a same-tick double-confirm re-enters
-        // against the stale closure (the clear has not flushed) and both
-        // dispatches pass. The lane-keyed WeakSet claim, set synchronously
-        // before the await, is the only guard in that window (census +
-        // reject-trace at the declaration above).
-        if (strideConfirmInFlight.has(strideModal)) return;
-        strideConfirmInFlight.add(strideModal);
-        try {
-            setStrideModal(null);
-            const stored = getRuntimeValue(modalPlayerStats.name, 'activeBuffs', modalCampaign);
-            const activeBuffs = Array.isArray(stored) ? stored : [];
-            const existingStride = activeBuffs.find(b => b.name === 'Stride of the Elements');
-            const newBuffs = existingStride
-                ? activeBuffs.map(b => b.name === 'Stride of the Elements' ? { ...b, ...buffEntry } : b)
-                : [...activeBuffs, { name: 'Stride of the Elements', ...buffEntry }];
-            await setRuntimeValue(modalPlayerStats.name, 'activeBuffs', newBuffs, modalCampaign);
-            const descriptions = {
-                'Ice Walk': 'You can walk across and climb icy or wet surfaces without needing to make an Ability Check. You ignore difficult terrain that is composed of ice or snow.',
-                '+10 Speed': 'Your Speed increases by 10 feet.',
-                'Fly Speed': 'You gain a Fly Speed equal to your Speed.',
-                'Teleport 30 ft': 'You can teleport up to 30 ft to an unoccupied space you can see.',
-            };
-            const description = `Chose ${optionName}: ${descriptions[optionName] || optionName}`;
-            await addEntry(modalCampaign, {
-                type: 'ability_use',
-                characterName: modalPlayerStats.name,
-                abilityName: action.name,
-                description,
-                timestamp: Date.now(),
-            }).catch((e) => { console.error('[StrideOfTheElements] Error logging:', e); });
-            const html = `<b>${action.name}</b><br/>Chose <strong>${optionName}</strong>. ${descriptions[optionName] || optionName}<br/><span class="dice-roll-hint">click to dismiss</span>`;
-            setPopupHtml(html);
-        } finally {
-            strideConfirmInFlight.delete(strideModal);
-        }
-    }, [strideModal, setPopupHtml, setStrideModal]);
+function useStrideMovementHandlers({ moonlightStepFallback, setMoonlightStepFallback, setPopupHtml }) {
     const handleMoonlightStepFallbackConfirm = useCallback(async () => {
         if (!moonlightStepFallback) return;
         // fixpass#558 follow-on 3: the guard above reads the CLOSURE state and
@@ -668,7 +594,7 @@ function useStrideMovementHandlers({ strideModal, setStrideModal, moonlightStepF
             moonlightStepSlotInFlight.delete(lane);
         }
     }, [moonlightStepFallback, setPopupHtml, setMoonlightStepFallback]);
-    return { handleStrideConfirm, handleMoonlightStepFallbackConfirm };
+    return { handleMoonlightStepFallbackConfirm };
 }
 
 function useCelestialResilienceHandlers({ celestialResilienceModal, setCelestialResilienceModal, setPopupHtml }) {
@@ -706,43 +632,6 @@ function useCelestialResilienceHandlers({ celestialResilienceModal, setCelestial
         setCelestialResilienceModal(null);
     }, [celestialResilienceModal, setPopupHtml, setCelestialResilienceModal]);
     return { handleCelestialResilienceConfirm, handleCelestialResilienceSkip };
-}
-
-function useDestructiveStrideHandlers({ setDestructiveStrideModal, destructiveStrideTargetModal, setDestructiveStrideTargetModal, setPopupHtml }) {
-    const handleDestructiveStrideConfirm = useCallback(async (result) => {
-        setDestructiveStrideModal(null);
-        if (result?.type === 'modal' && result.modalName === 'destructiveStrideTarget') {
-            setDestructiveStrideTargetModal(result.payload);
-        } else if (result?.type === 'popup') {
-            const html = `<b>${result.payload?.name || 'Destructive Stride'}</b><br/>${result.payload?.description || ''}<br/><span class="dice-roll-hint">click to dismiss</span>`;
-            setPopupHtml(html);
-        }
-    }, [setPopupHtml, setDestructiveStrideModal, setDestructiveStrideTargetModal]);
-    const handleDestructiveStrideTargetConfirm = useCallback(async (targetName) => {
-        if (!destructiveStrideTargetModal) return;
-        const { action, playerStats: modalPlayerStats, campaignName: modalCampaign, chosenType, martialArtsDie } = destructiveStrideTargetModal;
-        setDestructiveStrideTargetModal(null);
-        // CLA-113: applyTargetChoice has an OBJECT-destructure signature — the
-        // positional call made every arg land in `action` (campaignName undefined →
-        // getCombatSummary(undefined)=null → silent zero damage). Object shape twin
-        // of the CharActionModals (host 1) call site.
-        const result = await applyDestructiveStrideTargetChoice({
-            action,
-            playerStats: modalPlayerStats,
-            campaignName: modalCampaign,
-            targetName,
-            chosenType,
-            martialArtsDie,
-        });
-        if (result?.type === 'popup') {
-            const html = `<b>${result.payload?.name || 'Destructive Stride'}</b><br/>${result.payload?.description || ''}<br/><span class="dice-roll-hint">click to dismiss</span>`;
-            setPopupHtml(html);
-        }
-    }, [destructiveStrideTargetModal, setPopupHtml, setDestructiveStrideTargetModal]);
-    const handleDestructiveStrideTargetSkip = useCallback(() => {
-        setDestructiveStrideTargetModal(null);
-    }, [setDestructiveStrideTargetModal]);
-    return { handleDestructiveStrideConfirm, handleDestructiveStrideTargetConfirm, handleDestructiveStrideTargetSkip };
 }
 
 function useWizardSpellConfirms({ signatureSpellsModal, setSignatureSpellsModal, spellMasteryModal, setSpellMasteryModal, savantModal, setSavantModal, playerStats, campaignName, setPopupHtml }) {
@@ -864,10 +753,9 @@ function useSpecialActionsDamageSeam({ playerStats, campaignName, characters, se
 // the start-of-turn activation modal hosted by this lane (the row left the
 // bonus-action economy — MODAL_DISPATCH's elementalAttunement entry).
 function useWarriorOfTheElementsModals() {
-    const [strideModal, setStrideModal] = useState(null);
     const [epitomeModal, setEpitomeModal] = useState(null);
     const [elementalAttunementModal, setElementalAttunementModal] = useState(null);
-    return { strideModal, setStrideModal, epitomeModal, setEpitomeModal, elementalAttunementModal, setElementalAttunementModal };
+    return { epitomeModal, setEpitomeModal, elementalAttunementModal, setElementalAttunementModal };
 }
 
 function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, mapName, conditionAttackMode }) {
@@ -886,12 +774,9 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
     const [elementalAffinityModal, setElementalAffinityModal] = useState(null);
     const [wildMagicSurgeModal, setWildMagicSurgeModal] = useState(null);
     const {
-        strideModal, setStrideModal,
         epitomeModal, setEpitomeModal,
         elementalAttunementModal, setElementalAttunementModal,
     } = useWarriorOfTheElementsModals();
-    const [destructiveStrideModal, setDestructiveStrideModal] = useState(null);
-    const [destructiveStrideTargetModal, setDestructiveStrideTargetModal] = useState(null);
     const [quiveringPalmModal, setQuiveringPalmModal] = useState(null);
     const [celestialResilienceModal, setCelestialResilienceModal] = useState(null);
     const [fiendishResilienceModal, setFiendishResilienceModal] = useState(null);
@@ -1011,7 +896,7 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
                 setCombatSuperiorityModal, setWeaponKindMasteryModal, setWeaponMasteryChoiceModal,
                 setResourcePoolModal, setNaturalRecoveryModal, setCircleOfTheLandSpellsModal,
                 setMoonlightStepFallback, setElementalAffinityModal, setWildMagicSurgeModal,
-                setStrideModal, setEpitomeModal, setElementalAttunementModal, setDestructiveStrideModal, setDestructiveStrideTargetModal,
+                setEpitomeModal, setElementalAttunementModal,
                 setQuiveringPalmModal, setStepsOfTheFeyTauntModal, setMistyWandererModal,
                 setTwinklingConstellationModal, setHurlThroughHellModal, setClairvoyantCombatantModal,
                 setPortentModal, setCelestialResilienceModal, setFiendishResilienceModal,
@@ -1021,11 +906,10 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
         } else if (result.type === 'popup') {
             setPopupHtml(buildAutomationPopupHtml(result.payload, action));
         }
-    }, [playerStats, campaignName, cannotAct, mapName, characters, setCombatSuperiorityModal, setPopupHtml, handleReplenishingMealClick, handleBolsteringTreatsClick, handleBrewPoisonClick, handleShapeShiftClick, setFeyReinforcementsModal, setGnomishLineageModal, setStrideModal, setEpitomeModal, setElementalAttunementModal]);
+    }, [playerStats, campaignName, cannotAct, mapName, characters, setCombatSuperiorityModal, setPopupHtml, handleReplenishingMealClick, handleBolsteringTreatsClick, handleBrewPoisonClick, handleShapeShiftClick, setFeyReinforcementsModal, setGnomishLineageModal, setEpitomeModal, setElementalAttunementModal]);
     const {
-        handleStrideConfirm,
         handleMoonlightStepFallbackConfirm,
-    } = useStrideMovementHandlers({ strideModal, setStrideModal, moonlightStepFallback, setMoonlightStepFallback, setPopupHtml });
+    } = useStrideMovementHandlers({ moonlightStepFallback, setMoonlightStepFallback, setPopupHtml });
     const {
         handleCelestialResilienceConfirm,
         handleCelestialResilienceSkip,
@@ -1034,11 +918,6 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
         handleEpitomeConfirm,
         handleEpitomeClose,
     } = useEpitomeHandlers({ epitomeModal, setEpitomeModal, setPopupHtml });
-    const {
-        handleDestructiveStrideConfirm,
-        handleDestructiveStrideTargetConfirm,
-        handleDestructiveStrideTargetSkip,
-    } = useDestructiveStrideHandlers({ setDestructiveStrideModal, destructiveStrideTargetModal, setDestructiveStrideTargetModal, setPopupHtml });
     const {
         handleSignatureSpellsConfirm,
         handleSpellMasteryConfirm,
@@ -1069,10 +948,7 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
                 circleOfTheLandSpellsModal={circleOfTheLandSpellsModal} setCircleOfTheLandSpellsModal={setCircleOfTheLandSpellsModal}
                 elementalAffinityModal={elementalAffinityModal} setElementalAffinityModal={setElementalAffinityModal}
                 wildMagicSurgeModal={wildMagicSurgeModal} setWildMagicSurgeModal={setWildMagicSurgeModal}
-                strideModal={strideModal} setStrideModal={setStrideModal}
                 epitomeModal={epitomeModal} setEpitomeModal={setEpitomeModal}
-                destructiveStrideModal={destructiveStrideModal} setDestructiveStrideModal={setDestructiveStrideModal}
-                destructiveStrideTargetModal={destructiveStrideTargetModal} setDestructiveStrideTargetModal={setDestructiveStrideTargetModal}
                 quiveringPalmModal={quiveringPalmModal} setQuiveringPalmModal={setQuiveringPalmModal}
                 celestialResilienceModal={celestialResilienceModal} setCelestialResilienceModal={setCelestialResilienceModal}
                 fiendishResilienceModal={fiendishResilienceModal} setFiendishResilienceModal={setFiendishResilienceModal}
@@ -1100,12 +976,8 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
                 handleSavantConfirm={handleSavantConfirm}
                 handleCombatSuperiorityConfirm={handleCombatSuperiorityConfirm}
                 handleCombatSuperiorityReopenSelection={handleCombatSuperiorityReopenSelection}
-                handleStrideConfirm={handleStrideConfirm}
                 handleEpitomeConfirm={handleEpitomeConfirm}
                 handleEpitomeClose={handleEpitomeClose}
-                handleDestructiveStrideConfirm={handleDestructiveStrideConfirm}
-                handleDestructiveStrideTargetConfirm={handleDestructiveStrideTargetConfirm}
-                handleDestructiveStrideTargetSkip={handleDestructiveStrideTargetSkip}
                 handleCelestialResilienceConfirm={handleCelestialResilienceConfirm}
                 handleCelestialResilienceSkip={handleCelestialResilienceSkip}
                 handlePortentModalClose={handlePortentModalClose}

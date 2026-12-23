@@ -3,12 +3,12 @@
 // assembled for which action shape, and the no-write pin for the removed SSE
 // milestone lane.
 // Step internals are CITED, never re-pinned here: attack census lives in
-// attackRollDamageSteps.test.js (#1039 template), spell census in
-// directSpellDamageSteps-structure.test.js (#1039/#1048 golden), observer bodies in
-// observers.test.js.
+// attackRollDamageSteps.test.js (#1039 template), observer bodies in observers.test.js.
+// (The spell-lane census lane directSpellDamageSteps-structure.test.js was deleted
+// 2026-12-22 WITH the dead spell lane — S72/#1149, record in index.js:37-57.)
 //
-// Mock discipline (#744/#786): the two step-builders and the log-observer factory are
-// inert spies returning distinguishable sentinel lanes (two chained steps each, unique
+// Mock discipline (#744/#786): the step-builder and the log-observer factory are
+// inert spies returning a distinguishable sentinel lane (two chained steps, unique
 // recorder names). No real step body ever executes here; routing is falsifiable because
 // the RIGHT spy must be called once (zero args — builders take none, exact-bytes #993),
 // the WRONG spies never, and the executed recorder must byte-equal the lane's sentinel
@@ -24,23 +24,29 @@
 // Routing table census (every reachable branch of selectStepBuilders):
 //   attack : type==='weapon_attack' | weaponType | (damage|damageExpression|hasDamage
 //            when not spell) — attack wins precedence even when spellType also present
-//   spell  : type==='spell' | spellType | autoDamageSchool (also when damage present —
-//            the :39 non-spell guard keeps spell damage out of the attack lane)
-//   none   : no damage, no spell/weapon flags (and degenerate undefined action) → zero
-//            steps, log observers still registered.
+//   none   : no damage, no weapon flags (and degenerate undefined action) → zero
+//            steps, log observers still registered. ALSO every spell-flagged raw
+//            shape (type==='spell' | spellType | autoDamageSchool, with or without
+//            damage): the direct-spell lane was DELETED 2026-12-22 (S72/#1149, owner
+//            ruling — production-dead on two bars: never assembled [buildNormalizedAttack
+//            stamps weaponType unconditionally → the attack lane always wins] and never
+//            run ['spell:do' had no emitter; both production run() sites start
+//            'housekeeping:do']). The four former spell-arm shapes are pinned below as
+//            zero-step rows; isAttackRollAction's spell guards keep spell-flavored
+//            damage OUT of the attack lane (they fall to zero steps, not attack steps).
 //   generic: REMOVED (fix #1063/#1064, verified dead-by-removal here). buildGenericSteps
 //            was aspirational-from-birth: wired in the same commit that added it
 //            (9447923a2) yet unreachable at every predicate since — :39 claims ALL bare
 //            damage (damage/damageExpression/hasDamage rows above are permanent ABSORPTION
-//            pins of the generic lane's former target shapes), :45 captures every
+//            pins of the generic lane's former target shapes), :45 captured every
 //            spell-flagged escape, so the old :47 arm was the empty set; and its chain
 //            started at 'generic:do', never run by production callers ('housekeeping:do'
-//            only, useAttackDamageResolution.js:102/:447). Builder file genericSteps.js +
-//            lane golden genericSteps.test.js (#1063) removed with it; the lane's roll
-//            contract is absorbed verbatim by attackRollDamageCalc.js:62-67 and
-//            directSpellDamageSteps.js:126/:142. The genericBuilder spy/mock is removed
-//            with the module — re-adding a generic lane requires re-adding a routed
-//            producer plus fresh falsifiable rows here, not a resurrected empty arm.
+//            only). Builder file genericSteps.js + lane golden genericSteps.test.js
+//            (#1063) removed with it; the lane's roll contract is absorbed verbatim by
+//            attackRollDamageCalc.js:62-67 (the spell-lane twin of that absorption was
+//            deleted with the spell lane, S72/#1149). The genericBuilder spy/mock is
+//            removed with the module — re-adding a generic lane requires re-adding a
+//            routed producer plus fresh falsifiable rows here, not a resurrected empty arm.
 //
 // old→new map (old 9 tests → new 2):
 //   :5-11 toHaveProperty smoke + :13-16/:18-21/:23-26/:75-81 expect(run).toBeDefined()
@@ -51,7 +57,8 @@
 //   :38-47 'spell pipeline includes featureRiders step' weak toContain + one lessThan →
 //   REMOVED per applied rec #1048: strictly subsumed by the golden census in
 //   directSpellDamageSteps-structure.test.js (exact ordered [name, subscribe, emit] for
-//   all 6 spell steps, spellFeatureRiders idx 3 before spellOverchannel idx 4).
+//   all 6 spell steps, spellFeatureRiders idx 3 before spellOverchannel idx 4) — that
+//   file was deleted 2026-12-22 with the spell lane itself (S72/#1149).
 //   :67-73 'runs through weapon damage steps without error' → REMOVED: it executed REAL
 //   step bodies (illegal here #744); the sentinel-chain run below proves wiring instead.
 //   2026-11-28 pass: audit confirms 12 routing rows map 1:1 to selectStepBuilders
@@ -59,6 +66,14 @@
 //   toHaveBeenCalledWith(ctx, expect.anything(), …) to the full literal call list
 //   (both steps, exact (ctx, result, event) bytes) — registration now proven LIVE,
 //   not just invoked.
+//   2026-12-22 pass (S72/#1149): the direct-spell lane was DELETED (owner ruling,
+//   Class E — production-dead: never assembled + never run; full record in index.js
+//   and .opencode/plans/fixpass-1149-spell-lane-dead-code-delete.md). The four
+//   spell routing rows are NOT deleted-to-pass — they are the falsifiers of the
+//   removal: each former spell shape now assembles ZERO steps (rows flipped to 'none'
+//   below, exact same action bytes), and the spellBuilder spy/mock went with the
+//   module. Re-adding a spell lane requires re-adding a routed producer plus fresh
+//   falsifiable rows here.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -82,7 +97,6 @@ const S = vi.hoisted(() => {
   return {
     executed,
     attackBuilder: vi.fn(() => lane('attack')),
-    spellBuilder: vi.fn(() => lane('spell')),
     logObserverHandler,
     createObservers: vi.fn(() => [{ event: '*', handler: logObserverHandler }]),
   };
@@ -91,12 +105,10 @@ const S = vi.hoisted(() => {
 import { buildPipelineForAction } from './index.js';
 
 vi.mock('./attackRollDamageSteps.js', () => ({ buildAttackRollDamageSteps: S.attackBuilder }));
-vi.mock('./directSpellDamageSteps.js', () => ({ buildDirectSpellDamageSteps: S.spellBuilder }));
 vi.mock('./observers.js', () => ({ createObservers: S.createObservers }));
 
 const BUILDERS = {
   attack: S.attackBuilder,
-  spell: S.spellBuilder,
 };
 
 // Distinguishable fixtures (#1022): each row pins ONE router branch, verbatim.
@@ -107,19 +119,22 @@ const ROUTING_ROWS = [
   ['damageExpression → attack', { name: 'Shortsword', damageExpression: '1d6+3' }, 'attack'],
   ['hasDamage flag → attack', { name: 'Unarmed Strike', hasDamage: true }, 'attack'],
   ['weapon+spell flags → attack wins precedence', { name: 'Shadow Blade', weaponType: 'longsword', spellType: 'spell' }, 'attack'],
-  ['type spell → spell', { name: 'Magic Missile', type: 'spell' }, 'spell'],
-  ['spellType alone → spell', { name: 'Fireball', spellType: 'spell' }, 'spell'],
-  ['autoDamageSchool alone → spell', { name: 'Sacred Flame', autoDamageSchool: 'radiant' }, 'spell'],
-  ['spell damage stays out of attack lane → spell', { name: 'Green-Flame Blade', damage: '2d8', autoDamageSchool: 'fire' }, 'spell'],
+  // S72/#1149 removal falsifiers — the four former spell-arm shapes, same action bytes,
+  // now ZERO steps (the spell lane is gone; the attack-lane spell guards keep
+  // spell-flavored damage out of the attack lane).
+  ['type spell (no damage) → no builder, no steps', { name: 'Magic Missile', type: 'spell' }, 'none'],
+  ['spellType alone (no damage) → no builder, no steps', { name: 'Fireball', spellType: 'spell' }, 'none'],
+  ['autoDamageSchool alone (no damage) → no builder, no steps', { name: 'Sacred Flame', autoDamageSchool: 'radiant' }, 'none'],
+  ['spell damage stays out of attack lane → no builder, no steps', { name: 'Green-Flame Blade', damage: '2d8', autoDamageSchool: 'fire' }, 'none'],
   ['non-damage action → no builder, no steps', { name: 'Dash' }, 'none'],
   ['degenerate undefined action → no builder, no steps', undefined, 'none'],
 ];
 
 function reArm() {
   // determinism re-arm (#1057): mockClear() wipes call history but preserves the
-  // sentinel implementations (clearAllMocks would destroy the builder factories).
+  // sentinel implementations (clearAllMocks would destroy the builder factory).
   [
-    S.attackBuilder, S.spellBuilder,
+    S.attackBuilder,
     S.createObservers,
     S.logObserverHandler,
   ].forEach((spy) => spy.mockClear());

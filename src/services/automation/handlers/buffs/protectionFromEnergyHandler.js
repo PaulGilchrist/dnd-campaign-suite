@@ -64,23 +64,25 @@ function refuseMissingProtectionFromEnergyDamageTypes(action, playerStats, campa
     };
 }
 
-// §45-hoist: the missing-duration refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingProtectionFromEnergyDuration(action, playerStats, campaignName) {
+// §45-hoist → S66/#1119 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// applyProtectionFromEnergy runs AFTER the SP-093 slot spend (the two-stage
+// chooser lane pays via prepareSpellCast at type-select confirm, before the
+// apply — useTwoStageHandlers.protectionFromEnergy.test.js pins the
+// invocation order), so the W13=A refusal row (logFeatureRefusal — its
+// "Nothing spent." tail at refusalLog.js:44 is TRUE only BEFORE a spend) would
+// be a FALSE claim here. Loud console.error + honest popup carrying NO spend
+// claim + ZERO writes — the #1153 post-spend reference shape. (Contrast: the
+// handle() picker lane's damageTypes guard above stays the PRE-SPEND W13=A
+// shape — handle() is the target-selection stage and spends nothing.)
+function refuseMissingProtectionFromEnergyDuration(action) {
     console.error('[protectionFromEnergyHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${action.name} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -133,7 +135,7 @@ export async function applyProtectionFromEnergy(action, playerStats, campaignNam
     // 'Concentration, up to 1 hour' never launders onto the buff row or the
     // backstop clock (the #1082 idiom).
     const duration = resolveProtectionFromEnergyDuration(auto);
-    if (!duration) return refuseMissingProtectionFromEnergyDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingProtectionFromEnergyDuration(action);
     const damageType = chosenDamageType.charAt(0).toUpperCase() + chosenDamageType.slice(1).toLowerCase();
 
     const stored = getRuntimeValue(targetName, 'activeBuffs', campaignName);

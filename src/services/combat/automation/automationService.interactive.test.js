@@ -20,12 +20,17 @@
 // Registration census (audited 2026-10-19; +1 PP133 R1 kit_stabilize 2026-12-16;
 // +1 B2 elemental_attunement 2026-12-22 fixpass#1133 — the EA fu1 row-economy
 // re-route: the row's hosting left the bonus-action economy for the
-// specialActions lane, so its type joins the interactive set):
-// INTERACTIVE_HANDLER_TYPES holds 52 types; 48 dispatch through HANDLER_MAP
-// (src/services/automation/index.js:313 — elemental_attunement registered :476),
+// specialActions lane, so its type joins the interactive set; −2 S77
+// fixpass#1144 2026-12-22 — stride_of_the_elements + destructive_stride REMOVED:
+// their disk rows were deleted (the fabricated lv6 'Stride of the Elements' row —
+// book lv6 is Elemental Burst; the standalone lv17 'Destructive Stride' row —
+// the book grants it inside Elemental Epitome, whose mechanic re-homed onto the
+// Epitome row via stepOfTheWindHandler), so both types are dead registrations):
+// INTERACTIVE_HANDLER_TYPES holds 50 types; 46 dispatch through HANDLER_MAP
+// (src/services/automation/index.js:311 — elemental_attunement registered :472),
 // and 4 are authored to dispatch through
-// CharSpecialActions' row-click branches instead (animal_aspect :360, brew_poison :377,
-// memorize_spell :379, shapechange_form_change :381) — authored asymmetry, pinned below.
+// CharSpecialActions' row-click branches instead (animal_aspect :359, brew_poison :376,
+// memorize_spell :378, shapechange_form_change :380) — authored asymmetry, pinned below.
 // Interactive-but-undispatched: none (would be a SOURCE BUG).
 // Both registries are module-private (not exported), so the census is pinned through the
 // observable predicate only — no hardcoded oracle beyond the consulted bytes themselves.

@@ -16,6 +16,19 @@ import { foldConditionAttackMode } from '../../services/automation/contextBuilde
 
 const MONK_KI_FEATURES = ['Flurry of Blows', 'Patient Defense', 'Step of the Wind', 'Heightened Flurry of Blows', 'Heightened Patient Defense', 'Heightened Step of the Wind', 'Hand of Healing', 'Stunning Strike'];
 
+// Class A #1168 (S68 — the chooser-menu fabrication tail, the #1125[d]/#1131-face-1
+// family, dispatch-lane shape): the validated chooser-menu thread (null =
+// corrupt/missing — the dispatch threads honest absence, never a fabricated menu;
+// the #1125/#1131/#1153 validator shape VERBATIM). Census at current bytes: every
+// feeding row (Fiendish Resilience + Elemental Affinity, both editions; Elemental
+// Adept 2024) authors damageTypes, and the producer handlers validate the row
+// before returning a modal payload — so a dispatch payload without a usable face
+// is CORRUPT-ONLY (a malformed dispatch): loud + zero writes either way.
+function resolveChooserDamageTypesMenu(damageTypes) {
+    if (!Array.isArray(damageTypes) || damageTypes.length === 0) return null;
+    return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
+}
+
 // Target-validity leg of gateStunningStrike (hoisted for the complexity ceiling):
 // the armed target can go stale between the qualifying hit and this click (GM
 // empties the dropdown) or be self-armed. Refuses with the SAME resolution
@@ -417,12 +430,24 @@ export default function useCharActionsAutomation({
             bastionOfLaw: simpleModal('bastionOfLawModal'),
             elementalAffinity: (payload) => {
                 const affAction = payload?.action;
-                const affTypes = payload?.damageTypes || ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'];
+                // Class A #1168 (S68): the validated menu thread — a corrupt
+                // payload refuses to fabricate the five-type menu (loud + honest
+                // absence in state; zero writes).
+                const affTypes = resolveChooserDamageTypesMenu(payload?.damageTypes);
+                if (!affTypes) {
+                    console.error('[useCharActionsAutomation] elementalAffinity modal dispatch carries no usable damageTypes — threading honest absence (zero writes, never fabricate a chooser menu):', payload);
+                }
                 setModalState({ elementalAffinityModal: { action: affAction, playerStats, campaignName, damageTypes: affTypes, existingType: payload?.existingType } });
             },
             fiendishResilience: (payload) => {
                 const frAction = payload?.action;
-                const frTypes = payload?.damageTypes || ['Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning', 'Necrotic', 'Piercing', 'Poison', 'Psychic', 'Radiant', 'Slashing', 'Thunder'];
+                // Class A #1168 (S68): the validated menu thread — a corrupt
+                // payload refuses to fabricate the twelve-type menu (loud +
+                // honest absence in state; zero writes).
+                const frTypes = resolveChooserDamageTypesMenu(payload?.damageTypes);
+                if (!frTypes) {
+                    console.error('[useCharActionsAutomation] fiendishResilience modal dispatch carries no usable damageTypes — threading honest absence (zero writes, never fabricate a chooser menu):', payload);
+                }
                 setModalState({ fiendishResilienceModal: { action: frAction, playerStats, campaignName, damageTypes: frTypes, existingType: payload?.existingType } });
             },
             dragonCompanion: simpleModal('dragonCompanionModal'),

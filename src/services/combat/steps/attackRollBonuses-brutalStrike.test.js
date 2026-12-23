@@ -124,9 +124,12 @@ describe('CLA-182: attackRollBonuses hit-time brutal strike application (pipelin
         // Selected rider (dice-count first per #986 canon) — its dice rolled once, exact bytes.
         expect(rollExpression).toHaveBeenCalledTimes(1);
         expect(rollExpression).toHaveBeenCalledWith('2d10');
-        // Hand-derived: '1d8+5' + ' + 2d10 [same_as_weapon]', stubbed roll 6 → total 15.
+        // Hand-derived: '1d8+5' + ' + 2d10 [Brutal Strike (Level 17)]' — the
+        // DECLARED same_as_weapon resolves through the rider's OWN name leg
+        // (S70 6b, #1123 two-authored-leg precedent; the fabricated token
+        // label is retired). Stubbed roll 6 → total 15.
         expect(result.data).toEqual({
-            formula: '1d8+5 + 2d10 [same_as_weapon]',
+            formula: '1d8+5 + 2d10 [Brutal Strike (Level 17)]',
             total: 15,
             rolls: [8, 6],
         });
@@ -183,5 +186,115 @@ describe('CLA-182: attackRollBonuses hit-time brutal strike application (pipelin
             effect: 'disadvantage_on_next_save',
             noOpportunityAttacks: true,
         })]);
+    });
+
+    // ── S70 (owner rulings 6a+6b, fixpass#1148) — the formula-label face:
+    // the DECLARED same_as_weapon token RESOLVES through #1123's two authored
+    // legs (name leg pinned in t1 above; borrow leg below), and the
+    // fabricated 'same_as_weapon' tail is RETIRED — an absent declaration
+    // refuses loud with zero writes and the sticky untouched.
+    it('S70 6b: a nameless same_as_weapon rider borrows the attack row type (second authored leg)', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        getRuntimeValue.mockImplementation((key, rk) => {
+            if (rk === '_brutalStrikeActive') return true;
+            if (rk === '_brutalStrikeEffects') return [];
+            if (rk === 'targetEffects') return [];
+            return null;
+        });
+
+        const ctx = makeCtx();
+        // No name on the rider — the benefit-name leg is absent (a hand-built
+        // runtime row); the attack row's authored type is the second leg.
+        ctx.playerStats.automation.passives = [
+            { type: 'attack_rider', damageExpression: '1d6', damageType: 'same_as_weapon', trigger: 'strength_attack_hit_after_reckless' },
+        ];
+        ctx.attack = { damageType: 'Slashing' };
+        const step = buildAutomationBonusesStep();
+        const result = await step.handler(ctx);
+
+        expect(result.data).toEqual({
+            formula: '1d8+5 + 1d6 [slashing]',
+            total: 15,
+            rolls: [8, 6],
+        });
+        expect(errSpy).not.toHaveBeenCalled();
+    });
+
+    it('S70 6b: a same_as_weapon rider with NO name AND a typeless attack row declines loud — zero writes, sticky untouched', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        getRuntimeValue.mockImplementation((key, rk) => {
+            if (rk === '_brutalStrikeActive') return true;
+            if (rk === '_brutalStrikeEffects') return ['Forceful Blow'];
+            if (rk === 'targetEffects') return [];
+            return null;
+        });
+
+        const ctx = makeCtx();
+        // makeCtx carries NO attack row — NEITHER authored leg exists
+        // (corrupt-only: healthy rows ride their benefit name).
+        ctx.playerStats.automation.passives = [
+            { type: 'attack_rider', damageExpression: '1d6', damageType: 'same_as_weapon', trigger: 'strength_attack_hit_after_reckless' },
+        ];
+        const step = buildAutomationBonusesStep();
+        const result = await step.handler(ctx);
+
+        expect(result.data).toEqual({ formula: '1d8+5', total: 9, rolls: [8] });
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+        // Zero fabricated writes: no targetEffects, no log claim, no consumption.
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('S70 6a: an ABSENT damageType refuses loud — the fabricated token tail is retired (zero writes, sticky untouched)', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        getRuntimeValue.mockImplementation((key, rk) => {
+            if (rk === '_brutalStrikeActive') return true;
+            if (rk === '_brutalStrikeEffects') return ['Forceful Blow'];
+            if (rk === 'targetEffects') return [];
+            return null;
+        });
+
+        const ctx = makeCtx();
+        // The OLD face fabricated '[same_as_weapon]' here; a TYPED attack row
+        // does NOT launder an absent declaration (the ruling guards it — no
+        // borrow-on-absent on this lane).
+        ctx.playerStats.automation.passives = [
+            { type: 'attack_rider', name: 'Brutal Strike', damageExpression: '1d6', trigger: 'strength_attack_hit_after_reckless' },
+        ];
+        ctx.attack = { damageType: 'Slashing' };
+        const step = buildAutomationBonusesStep();
+        const result = await step.handler(ctx);
+
+        expect(result.data).toEqual({ formula: '1d8+5', total: 9, rolls: [8] });
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('S70 6a: an EMPTY-string damageType (the builder absence idiom) refuses on the same gate', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        getRuntimeValue.mockImplementation((key, rk) => {
+            if (rk === '_brutalStrikeActive') return true;
+            if (rk === '_brutalStrikeEffects') return [];
+            if (rk === 'targetEffects') return [];
+            return null;
+        });
+
+        const ctx = makeCtx();
+        // The attack_rider builder stamps `damageType: auto.damageType || ''`
+        // (attack.js:111) — '' is how an unauthored row actually arrives.
+        ctx.playerStats.automation.passives = [
+            { type: 'attack_rider', name: 'Brutal Strike', damageExpression: '1d6', damageType: '', trigger: 'strength_attack_hit_after_reckless' },
+        ];
+        const step = buildAutomationBonusesStep();
+        const result = await step.handler(ctx);
+
+        expect(result.data).toEqual({ formula: '1d8+5', total: 9, rolls: [8] });
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 });

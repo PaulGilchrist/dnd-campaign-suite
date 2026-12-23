@@ -127,10 +127,12 @@ describe('feignDeathHandler', () => {
       });
     });
 
-    // Class A #1078 (the #1062 duration sibling): the retired
+    // Class A #1078 → S98/#1163 (the #1062 duration sibling): the retired
     // `|| '1 hour'` tail is DELETED — a missing/blank duration refuses LOUD
-    // with the refusal popup + refusal row; the modal never carries a
-    // fabricated duration.
+    // with the honest popup, NO spend claim (POST-spend site: the W13=A
+    // "Nothing spent." row would be a FALSE claim, #1119/#1157/#1163 doctrine);
+    // the modal never carries a fabricated duration. Strongest form: addEntry
+    // NOT called.
     it.each([
       { label: 'spell object is absent', action: { name: 'Feign Death', automation: { type: 'feign_death' } } },
       { label: 'spell object is empty', action: { name: 'Feign Death', spell: {}, automation: { type: 'feign_death' } } },
@@ -145,17 +147,16 @@ describe('feignDeathHandler', () => {
         payload: {
           type: 'automation_info',
           name: 'Feign Death',
-          description: "Feign Death refused: the spell row's duration could not be resolved. Nothing spent.",
+          description: "Feign Death refused: the spell row's duration could not be resolved — zero writes.",
         },
       });
       expect(errSpy).toHaveBeenCalledWith(
         '[feignDeathHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
         action.spell,
       );
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        automationType: 'feign_death_refused',
-        reason: 'duration_missing',
-      }));
+      // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+      // guard writes NOTHING (cast log AND refusal log both absent).
+      expect(addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });
 
@@ -311,8 +312,8 @@ describe('feignDeathHandler', () => {
       expect(buffsCall[2][0].duration).toBe('8 hours');
     });
 
-    // Class A #1078 (the #1062 idiom — the apply face refuses LOUD with ZERO
-    // writes when the spell row carries no duration; the retired
+    // Class A #1078 → S98/#1163 (the #1062 idiom — the apply face refuses LOUD
+    // with ZERO writes when the spell row carries no duration; the retired
     // `|| '1 hour'` tail launders the fabrication into the buff row).
     it('refuses with zero writes when the spell row carries no duration', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -322,19 +323,17 @@ describe('feignDeathHandler', () => {
         makePlayerStats(), campaignName, null, ['AllyB'],
       );
 
-      expect(result.payload.description).toBe("Feign Death refused: the spell row's duration could not be resolved. Nothing spent.");
+      expect(result.payload.description).toBe("Feign Death refused: the spell row's duration could not be resolved — zero writes.");
       expect(errSpy).toHaveBeenCalledWith(
         '[feignDeathHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
         undefined,
       );
       expect(setRuntimeValue).not.toHaveBeenCalled();
       expect(addExpiration).not.toHaveBeenCalled();
-      // The ONLY log row is the refusal row (no ability_use cast row).
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        automationType: 'feign_death_refused',
-        reason: 'duration_missing',
-      }));
+      // Post-spend site (the confirm lane pays BEFORE applyFn): the false
+      // "Nothing spent." W13=A row is GONE — ZERO log rows (cast log AND
+      // refusal log both absent).
+      expect(addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });
 

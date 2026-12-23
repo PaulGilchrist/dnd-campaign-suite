@@ -107,6 +107,13 @@ describe('5e Tiefling — real-lane race-grant ladder (Fighter, race-only contai
     // computeCastingAbilityStats (the Fighter row carries 'Intelligence' —
     // the SAME precedence the retired carrier produced; the Charisma seeding
     // itself is pinned on the null-ability scaffold shape in spellCalc.test.js).
+    // #1140 (S76 Shape A): that container-level precedence STAYS TRUE — the fix
+    // operates BELOW it: every granted row carries the race-book CHA stamp
+    // (stampAlwaysPrepared's spellCastingAbility, carried across the catalog
+    // remap by finalizeSpellList), and cast resolution reads the stamp ahead of
+    // the container (execution/index.js:1143 + helpers.js:158), so Hellish
+    // Rebuke/Darkness/Thaumaturgy resolve against CHA per PHB p.42 while the
+    // Fighter's own container math is untouched.
     const fighterAt = (level) => getSpellAbilities(LADDER_CATALOG, tieflingStats('Fighter', level));
 
     it('level 1-2: the Thaumaturgy cantrip only — both ladder rows gated', () => {
@@ -116,6 +123,8 @@ describe('5e Tiefling — real-lane race-grant ladder (Fighter, race-only contai
             expect(result.cantrips_known, `level ${level}`).toBe(1);
             expect(result.spells_known, `level ${level}`).toBe(0);
             expect(result.spells[0].prepared, `level ${level}`).toBe('Always');
+            // #1140: the granted cantrip row carries the race-book CHA stamp.
+            expect(result.spells[0].spellCastingAbility, `level ${level}`).toBe('Charisma');
         }
     });
 
@@ -125,6 +134,8 @@ describe('5e Tiefling — real-lane race-grant ladder (Fighter, race-only contai
             expect(names(result), `level ${level}`).toEqual(['Thaumaturgy', 'Hellish Rebuke']);
             expect(result.cantrips_known, `level ${level}`).toBe(1);
             expect(result.spells_known, `level ${level}`).toBe(1);
+            // #1140: both granted rows carry the race-book CHA stamp.
+            expect(result.spells.every(s => s.spellCastingAbility === 'Charisma'), `level ${level}`).toBe(true);
         }
     });
 
@@ -143,6 +154,26 @@ describe('5e Tiefling — real-lane race-grant ladder (Fighter, race-only contai
         expect(result.spells.find(s => s.name === 'Darkness').level).toBe(2);
         expect(result.spells.find(s => s.name === 'Hellish Rebuke').level).toBe(1);
         expect(result.spells.find(s => s.name === 'Thaumaturgy').level).toBe(0);
+        // #1140 (S76 Shape A — pin [1]): every catalog-expanded row carried the
+        // race-book CHA stamp ACROSS the finalizeSpellList remap.
+        expect(result.spells.map(s => [s.name, s.spellCastingAbility])).toEqual([
+            ['Thaumaturgy', 'Charisma'],
+            ['Hellish Rebuke', 'Charisma'],
+            ['Darkness', 'Charisma'],
+        ]);
+    });
+
+    it('#1140: the container stays the class ability while the granted rows carry the race-book stamp', () => {
+        // The bug's strongest form: the Fighter's INT class-field override STILL
+        // wins at the CONTAINER level (load-bearing Shape C — untouched), but the
+        // granted rows carry the race-book CHA stamp, and the cast lane reads the
+        // stamp first (execution/index.js:1143 + helpers.js:158) — so Hellish
+        // Rebuke resolves 8+CHA+prof, not the pre-fix 8+INT+prof (PHB p.42).
+        const result = fighterAt(5);
+        expect(result.spellCastingAbility).toBe('Intelligence'); // container: the class override, unchanged
+        expect(result.saveDc).toBe(8 + 4 + 3); // INT +4, prof +3 at level 5 — container math untouched
+        const rebuke = result.spells.find(s => s.name === 'Hellish Rebuke');
+        expect(rebuke.spellCastingAbility).toBe('Charisma'); // the row stamp — cast resolution reads this first
     });
 
     it('a missing character level refuses the gated rows LOUD — never ungated', () => {
@@ -187,6 +218,11 @@ describe('5e Tiefling — real-lane grants stack on a class caster (Warlock)', (
         expect(result.cantrips_known).toBe(3); // 2 class + Thaumaturgy
         expect(result.spells_known).toBe(5); // 4 class + Hellish Rebuke
         expect(result.spellCastingAbility).toBe('Charisma'); // the Warlock row's ability — the book Tiefling ability
+        // #1140: the granted rows carry the race-book CHA stamp (same value as
+        // the Warlock container here — the stamp still rides the row, so the
+        // grant stays correct under any future container re-resolution).
+        expect(result.spells.find(s => s.name === 'Thaumaturgy').spellCastingAbility).toBe('Charisma');
+        expect(result.spells.find(s => s.name === 'Hellish Rebuke').spellCastingAbility).toBe('Charisma');
     });
 
     it('level 5: the full ladder — Darkness joins, counters track both rungs', () => {

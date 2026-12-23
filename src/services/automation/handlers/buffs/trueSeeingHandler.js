@@ -69,24 +69,27 @@ function resolveTrueSeeingDurationText(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal shared by handle() and
-// applyTrueSeeing() (validate-first guard + loud console.error +
-// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingTrueSeeingDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// applyTrueSeeing runs AFTER the gated confirm lane pays the slot
+// (useConfirmableFlow createConfirmHandler → prepareSpellCast BEFORE applyFn —
+// the SIMPLE_SPELL_SPECS trueSeeing spec), and handle()'s picker popup
+// (true_seeing_target_selection) has ZERO JSX consumers — a dead-end reached
+// only via the slot-charging trigger/pipeline route. The W13=A refusal row
+// (logFeatureRefusal — its "Nothing spent." tail at refusalLog.js:44 is TRUE
+// only BEFORE a spend) would be a FALSE claim here. Loud console.error + honest
+// popup carrying NO spend claim + ZERO writes (no buff row, no clock, no log) —
+// the #1153 post-spend reference shape. Shared by handle() (the picker lane) +
+// applyTrueSeeing() (the post-spend confirm lane); both call sites take the
+// console-only shape (one row class → one shape).
+function refuseMissingTrueSeeingDuration(action) {
     console.error('[trueSeeingHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: TRUE_SEEING_BUFF_NAME,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${TRUE_SEEING_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${TRUE_SEEING_BUFF_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -145,10 +148,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
 
     // Class A #1078: validate-first — a corrupt/missing duration refuses here
-    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // (loud + honest popup, zero writes), never laundered onto the
     // picker popup or (via apply) the clock derivation / log copy.
     const durationText = resolveTrueSeeingDurationText(spell);
-    if (!durationText) return refuseMissingTrueSeeingDuration(action, playerStats, campaignName);
+    if (!durationText) return refuseMissingTrueSeeingDuration(action);
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
     // here (loud + refusal row + popup, zero writes), never laundered onto the
@@ -200,7 +203,7 @@ export async function applyTrueSeeing(action, playerStats, campaignName, _mapNam
     // writes on refusal). An authored-but-unparseable duration keeps the
     // MA-1215 leg below (loud, no clock).
     const durationText = resolveTrueSeeingDurationText(spell);
-    if (!durationText) return refuseMissingTrueSeeingDuration(action, playerStats, campaignName);
+    if (!durationText) return refuseMissingTrueSeeingDuration(action);
     // Owner duration law: the ladder clock is DERIVED from the authored disk
     // duration text via the canonical parser (1 hour ⇒ {rounds:600,
     // until:'rest'}). Unparseable text arms NO clock (MA-1215).

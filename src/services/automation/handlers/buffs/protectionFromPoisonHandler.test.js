@@ -3,10 +3,15 @@
 // handle() popup payloads, applyProtectionFromPoison() runtime-store writes (exact payloads),
 // expiration registration, campaign log, and isProtectionFromPoisonActive() lookup.
 // All deps are mocked; no app churn required unless the handler's contract changes.
-// Scope note: the 600/'rest' class×seam drain matrix and maturity-boundary semantics
-// are canonically owned by rules/effects/expirationQueue.test.js and
+// Scope note: the class×seam drain matrix and maturity-boundary semantics are
+// canonically owned by rules/effects/expirationQueue.test.js and
 // concentrationBackstopDrainMatrix.test.js — this file pins only the handler's
-// exact armed-row args (same scope split as longstriderHandler.test.js).
+// exact armed-row args (same scope split as longstriderHandler.test.js). Since
+// S27/#1153 the armed args + the cast-log duration claim are DERIVED from the
+// row's PROVEN duration (the retired hardcoded 600/'rest' + 'Duration 1 hour'
+// prose are DELETED); the production '1 hour' row pins {600,'rest'}
+// byte-identically, and the variant ladder classes / unparseable durations get
+// their own threading pins below.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────────────────
@@ -205,11 +210,15 @@ describe('protectionFromPoisonHandler', () => {
             expect(logService.addEntry).not.toHaveBeenCalled();
         });
 
-        it('Class A #1089: refuses with zero writes when the automation carries no duration (the retired `|| \'1 hour\'` fabrication is DELETED)', async () => {
+        it('S66/#1119 re-shape: refuses console-only with zero writes when the automation carries no duration (the retired `|| \'1 hour\'` fabrication is DELETED)', async () => {
             // validate-first guard inside applyProtectionFromPoison — before ANY
-            // store write. Loud console.error + logFeatureRefusal (reason
-            // duration_missing) + refusal popup; the fabricated '1 hour' never
-            // launders onto the buff/te rows.
+            // store write. POST-SPEND SITE (the confirm lane pays the slot via
+            // prepareSpellCast before the apply), so the console-only shape per
+            // the #1119/S66 doctrine: loud console.error + honest popup with NO
+            // spend claim + NO logFeatureRefusal row (a "Nothing spent." W13=A
+            // row is a false claim once the slot is paid) — the #1153 post-spend
+            // reference shape; the fabricated '1 hour' never launders onto the
+            // buff/te rows.
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
             const corruptAction = { name: SPELL_NAME, automation: { type: 'protection_from_poison', range: 'Touch' } };
 
@@ -223,7 +232,7 @@ describe('protectionFromPoisonHandler', () => {
                 '[protectionFromPoisonHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):',
                 corruptAction
             );
-            expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ reason: 'duration_missing' }));
+            expect(logService.addEntry).not.toHaveBeenCalled();
             expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
             expect(expirations.addExpiration).not.toHaveBeenCalled();
             consoleSpy.mockRestore();
@@ -254,10 +263,12 @@ describe('protectionFromPoisonHandler', () => {
                 ['campaign', 'targetEffects', [expectedTargetEffect(target)], CAMPAIGN_NAME],
             ]);
 
-            // OWNER-LAW lane-5 (2026-11-29; lane D ladder flip): disk authors
-            // 1 hour, no concentration ⇒ FINITE 600-round backstop at 1 round
-            // = 6 seconds + the class DERIVED via the canonical
-            // sweepClassForRounds (600 ⇒ 'rest'). This file pins only the
+            // S27/#1153: the armed clock RIDE THE PROVEN DURATION (the retired
+            // hardcoded 600/'rest' is DELETED). Disk authors 1 hour, no
+            // concentration ⇒ clauseDurationClock ⇒ FINITE 600-round backstop
+            // at 1 round = 6 seconds + the class DERIVED via the canonical
+            // sweepClassForRounds (600 ⇒ 'rest') — BYTE-IDENTICAL to the
+            // retired hardcode for the production row. This file pins only the
             // handler's exact armed-row args; the class×seam drain matrix and
             // maturity boundary are canonically owned by
             // rules/effects/expirationQueue.test.js and
@@ -278,7 +289,7 @@ describe('protectionFromPoisonHandler', () => {
                 type: 'ability_use',
                 characterName: PLAYER_NAME,
                 abilityName: SPELL_NAME,
-                description: `${PLAYER_NAME} cast ${SPELL_NAME} on ${target}. Poisoned condition removed. Target has Advantage on saving throws vs Poisoned and Resistance to Poison damage. Duration 1 hour (600 rounds at 1 round = 6 seconds), no concentration. Expires at a short rest or a long rest — or when the 600-round count matures, whichever seam hits first.`,
+                description: `${PLAYER_NAME} cast ${SPELL_NAME} on ${target}. Poisoned condition removed. Target has Advantage on saving throws vs Poisoned and Resistance to Poison damage. Duration 1 hour (600 rounds at 1 round = 6 seconds), no concentration. A rest ends it earlier.`,
                 targetName: target,
                 timestamp: 1700000000000,
             });
@@ -293,6 +304,56 @@ describe('protectionFromPoisonHandler', () => {
                     automation: { duration: '1 hour', range: 'Touch', type: 'buff' },
                 },
             });
+        });
+
+        it('S27/#1153: the expiry clock + log claim ride the PROVEN duration through the law parser (the retired hardcoded 600/\'rest\' is DELETED)', async () => {
+            // Byte-identity control: the production '1 hour' row arms
+            // {600,'rest'} (pinned in the happy path above). Variants: a
+            // ≥1-minute clause re-derives the ladder class (clauseDurationClock
+            // + sweepClassForRounds); a sub-minute count stays a PLAIN finite
+            // clock (no marker); an unparseable duration arms NO clock at all
+            // (designed-immortal dead-hold ruling) and the log claims honest
+            // absence. The class-true early-end copy is the fleet Q9 single
+            // source (sweepClassEarlyEndCopy) — each class names its own seams.
+            const variants = [
+                {
+                    duration: 'Concentration, up to 10 minutes',
+                    clock: { rounds: 100, until: 'combat' },
+                    claim: 'Duration Concentration, up to 10 minutes (100 rounds at 1 round = 6 seconds), no concentration. A new combat or a rest ends it earlier.',
+                },
+                {
+                    duration: '2 rounds',
+                    clock: { rounds: 2, until: null },
+                    claim: 'Duration 2 rounds, no concentration. Lasts 2 rounds.',
+                },
+                {
+                    duration: 'soon',
+                    clock: null,
+                    claim: 'Duration soon, no concentration. No expiry clock armed — the authored duration does not parse to a finite count; the ward stands until manual removal.',
+                },
+            ];
+
+            for (const v of variants) {
+                useRuntimeState.setRuntimeValue.mockClear();
+                expirations.addExpiration.mockClear();
+                logService.addEntry.mockClear();
+                mockReads();
+
+                await applyProtectionFromPoison(
+                    makeAction({ duration: v.duration }), makePlayerStats(), CAMPAIGN_NAME, null, { targetName: 'Ally1' }
+                );
+
+                if (v.clock) {
+                    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+                        targetName: 'Ally1', rounds: v.clock.rounds, until: v.clock.until,
+                    }));
+                } else {
+                    expect(expirations.addExpiration).not.toHaveBeenCalled();
+                }
+                expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+                    description: expect.stringContaining(v.claim),
+                }));
+            }
         });
 
         it('skips activeConditions write and still applies buff when target is not poisoned', async () => {

@@ -6,7 +6,6 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 import { addEntry } from '../../../ui/logService.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 
 const AID_BUFF_NAME = 'Aid';
@@ -58,24 +57,27 @@ function resolveAidDuration(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal shared by handle() and applyAid()
-// (validate-first guard + loud console.error + logFeatureRefusal + popup, ZERO
-// writes) — the #1060 faithfulHound cast-face duration idiom. Returns the
-// refusal popup for the caller to return.
-function refuseMissingAidDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1060
+// faithfulHound cast-face duration idiom, re-shaped to the POST-SPEND doctrine.
+// applyAid runs AFTER the gated confirm lane pays the slot
+// (useConfirmableFlow createConfirmHandler → prepareSpellCast BEFORE applyFn —
+// the SIMPLE_SPELL_SPECS aid spec), and handle()'s picker popup
+// (aid_target_selection) has ZERO JSX consumers — a dead-end reached only via
+// the slot-charging trigger/pipeline route. The W13=A refusal row
+// (logFeatureRefusal — its "Nothing spent." tail at refusalLog.js:44 is TRUE
+// only BEFORE a spend) would be a FALSE claim here. Loud console.error + honest
+// popup carrying NO spend claim + ZERO writes (no HP-max bump, no buff row, no
+// clock, no log) — the #1153 post-spend reference shape. Shared by handle()
+// (the picker lane) + applyAid() (the post-spend confirm lane); both call
+// sites take the console-only shape (one row class → one shape).
+function refuseMissingAidDuration(action) {
     console.error('[aidHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: AID_BUFF_NAME,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${AID_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${AID_BUFF_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -89,9 +91,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // rulesets) author '8 hours' (owner ruling D4=A), so the face only ever
     // fired on a corrupt/missing spell row — laundering a fabricated duration
     // into the target-selection popup and (via applyAid) the buff-row write.
-    // Validate-first: loud console.error + refusal row + popup, ZERO writes.
+    // Validate-first: loud console.error + honest popup, zero writes.
     const duration = resolveAidDuration(spell);
-    if (!duration) return refuseMissingAidDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingAidDuration(action);
 
     // Class A #1077: the retired `action.spellSlotLevel || spell.level || 2`
     // fabrication is DELETED — validate-first via the shared slot guard (loud
@@ -160,7 +162,7 @@ export async function applyAid(action, playerStats, campaignName, _mapName, targ
     // disk rows author '8 hours', so this face only ever fired on corrupt
     // rows, laundering the fabricated duration into the buff-row write below).
     const duration = resolveAidDuration(spell);
-    if (!duration) return refuseMissingAidDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingAidDuration(action);
 
     for (const targetName of targetNames) {
         const stored = getRuntimeValue(targetName, 'aidHpMaxIncrease', campaignName);

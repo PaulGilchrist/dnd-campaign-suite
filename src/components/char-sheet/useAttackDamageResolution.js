@@ -8,6 +8,7 @@ import { addEntry } from '../../services/ui/logService.js';
 // imports them alongside this seam's graph — cycle-safe).
 import { createSaveListener } from '../../services/automation/common/savePrompt.js';
 import { applyMasteryEffect } from '../../services/automation/handlers/combat/weaponMasteryHandler.js';
+import { applyElementalStrikesSave } from '../../services/automation/handlers/combat/elementalStrikesHandler.js';
 import { getEmpoweredEvocationFeatures, getEmpoweredEvocationIntModifier } from '../../services/rules/spells/postCastRiderService.js';
 import { executeAttackRiderManeuver as executeAttackRiderManeuverService, applyManeuveringAllyGrant } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 // W10(a) spend-on-confirm gate (owner ruling 2026-12-20 B4-4b — the B4-4
@@ -128,8 +129,38 @@ function buildDivineFuryPayload(paused, { playerStats, campaignName, setModalSta
 //     formerly bare) — mirror handleGenericDamageTypeChoice.
 // Skip faces mirror the hook twins exactly (generic skip stamps nothing; the
 // modifier + rider skips stamp the record latch).
+
+// fixpass#1159 (S87 cleave/option-modal token family — #1148's 6a/6b ruling
+// shape composed for this lane's option-label face; the step/hook twins are
+// resolveUnarmedRiderOption in attackRollPostDamage.js and
+// handleEnhancedUnarmedChoice in useModalHandlers.js — same gate, same legs).
+// The retired `|| 'same_as_weapon'` tail FABRICATED the declaration token as
+// the rider formula's type label whenever the option omitted damageType. A
+// token is a DECLARATION, never a default. Census: the ONLY disk row reaching
+// this lane (2024/feats.json 'Unarmed Fighting' → Enhanced Unarmed Strike)
+// authors an EXPLICIT type on both options ('Bludgeoning'), so the absent face
+// is corrupt-only and the DECLARED-token face is hand-built-runtime-only. When
+// declared, the token resolves through #1148's TWO AUTHORED legs — the rider's
+// OWN name as authored (the builder's `name: feature.name` stamp) else the
+// attack row's OWN damageType, lowercased — and NEITHER leg authored (or
+// absent/empty/non-string) is null = the caller's loud zero-contribution
+// refusal (this lane's base() fall-through lands the original payload with the
+// record latch UNTOUCHED — #1148 doctrine: re-armable). Explicit types ride
+// VERBATIM (byte-identical to the old interpolation — the disk 'Bludgeoning'
+// Title-case face is unchanged; no case normalization is added).
+function unarmedOptionDamageLabel(opt, rider, attack) {
+    const authored = opt.damageType;
+    if (typeof authored !== 'string' || authored.trim() === '') return null;
+    if (authored === 'same_as_weapon') {
+        if (typeof rider?.name === 'string' && rider.name.trim() !== '') return rider.name;
+        const attackType = attack?.damageType;
+        return typeof attackType === 'string' && attackType.trim() !== '' ? attackType.toLowerCase() : null;
+    }
+    return authored;
+}
+
 function buildDamageTypeChoicePayload(paused, { playerStats, campaignName, setModalState, proceedWithDamage }) {
-    const { attack, formula, total, rolls, modifier, bonusExpr, bonusTotal, bonusRolls, _weaponHitOnceKey, _damageTypeModifier, _attackRider, isCrit } = paused;
+    const { attack, formula, total, rolls, modifier, bonusExpr, bonusTotal, bonusRolls, _weaponHitOnceKey, _damageTypeModifier, _attackRider, _elementalStrikes, isCrit } = paused;
     const close = () => setModalState({ damageTypeChoice: null });
     const recordStamp = (key) => setRuntimeValue(playerStats.name, key, { round: getCurrentCombatRound(campaignName), activeCreature: playerStats.name }, campaignName);
     const base = () => { close(); proceedWithDamage({ attack, formula, total, rolls, modifier }); };
@@ -138,22 +169,49 @@ function buildDamageTypeChoicePayload(paused, { playerStats, campaignName, setMo
         if (_attackRider) {
             const chosenOption = _attackRider.options.find(o => o.name === chosen);
             if (chosenOption && chosenOption.effect === 'damage_bonus') {
-                const resolved = resolveDiceExpression(chosenOption.damageExpression, playerStats);
-                const riderResult = isCrit ? rollExpressionDoubled(resolved) : rollExpression(resolved);
-                if (riderResult) {
-                    const newFormula = `${isCrit ? markCritDoubledGroups(resolved) : resolved} [${chosenOption.damageType || 'same_as_weapon'}]`;
-                    recordStamp(`_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`);
-                    close();
-                    proceedWithDamage({ attack, formula: newFormula, total: riderResult.total, rolls: [...riderResult.rolls], modifier });
-                    return;
+                // fixpass#1159: validate-first label gate (#1148's ordering —
+                // BEFORE the roll): an unresolvable type label refuses the rider's
+                // contribution and falls through to base() (the expression-refusal
+                // path below does the same) — the record latch stays UNTOUCHED
+                // (#1148 doctrine: re-armable).
+                const label = unarmedOptionDamageLabel(chosenOption, _attackRider, attack);
+                if (label === null) {
+                    console.error(`[standalonePause] unarmed rider option "${chosenOption.name}" carries no resolvable damage-type label (damageType absent/empty/non-string, or same_as_weapon with no rider name and no attack-row damageType) — zero contribution, latch untouched`);
+                } else {
+                    const resolved = resolveDiceExpression(chosenOption.damageExpression, playerStats);
+                    const riderResult = isCrit ? rollExpressionDoubled(resolved) : rollExpression(resolved);
+                    if (riderResult) {
+                        const newFormula = `${isCrit ? markCritDoubledGroups(resolved) : resolved} [${label}]`;
+                        recordStamp(`_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`);
+                        close();
+                        proceedWithDamage({ attack, formula: newFormula, total: riderResult.total, rolls: [...riderResult.rolls], modifier });
+                        return;
+                    }
+                    console.error(`[standalonePause] Unresolvable unarmed rider damage expression "${chosenOption.damageExpression}" (resolved: "${resolved}")`);
                 }
-                console.error(`[standalonePause] Unresolvable unarmed rider damage expression "${chosenOption.damageExpression}" (resolved: "${resolved}")`);
             }
         } else if (_damageTypeModifier) {
             attack.damageType = chosen.toLowerCase();
             recordStamp(`_${_damageTypeModifier.name.replace(/\s+/g, '_')}_usedRound`);
             close();
             proceedWithDamage({ attack, formula: formula.replace(/\[[^\]]+\]/, `[${chosen.toLowerCase()}]`), total, rolls, modifier });
+            return;
+        } else if (_elementalStrikes) {
+            // B3 (fixpass#1137) — Elemental Strikes (standalone twin of the hook lane's
+            // handleElementalStrikesChoice): swap the type — NO once-per-turn latch (the
+            // book grants the choice on EVERY Unarmed Strike hit) — land the typed damage,
+            // then force the shared save-or-move leg.
+            attack.damageType = chosen.toLowerCase();
+            close();
+            proceedWithDamage({ attack, formula: formula.replace(/\[[^\]]+\]/, `[${chosen.toLowerCase()}]`), total, rolls, modifier });
+            applyElementalStrikesSave({
+                targetName: _elementalStrikes.targetName,
+                saveType: _elementalStrikes.saveType,
+                saveDc: _elementalStrikes.saveDc,
+                playerName: playerStats.name,
+                featureName: _elementalStrikes.featureName,
+                campaignName,
+            }).catch((e) => { console.error('[standalonePause] elementalStrikesSave error:', e); });
             return;
         } else {
             if (_weaponHitOnceKey) {
@@ -911,6 +969,30 @@ async function openManeuveringAllyModal({ result, popupHtmlData, attackInfo, pla
     }
 }
 
+// fixpass#1159 (S87 cleave/option-modal token family — #1154's S86 resolver
+// shape composed VERBATIM for this lane's die-fold label face). The retired
+// `|| 'same_as_weapon'` tail FABRICATED the declaration token as the folded
+// maneuver die's formula label whenever the attack row lacked a damageType. A
+// token is a DECLARATION, never a default. This fold belongs to the SAME
+// attackRiderDieValue sticky family #1154 ruled on: the fold wrapper
+// (handleSuperiorityBonuses SUPERIORITY_BONUS_SOURCES) treats it as a
+// CONTEXT-TYPE source with NO authored legs — the die sources carry no name
+// stamp, and the maneuver-name label system belongs to the labelKey sources
+// (MN-003 commander's-die), not to this die. Census: attack rows derive
+// damage_type from equipment.json (#1123 census — typeless zero), so the
+// absent face is corrupt-only and the declared-token face is
+// hand-built-runtime-only; BOTH unresolvable faces refuse. Explicit types ride
+// VERBATIM (byte-identical to the old interpolation — no case normalization
+// is added; production Title-case equipment types must not change). null =
+// the caller's loud zero-contribution refusal: zero formula bytes, zero
+// total/rolls mutation, ZERO setRuntimeValue writes — the sticky stays
+// untouched/re-armable (#1148 latch/uses-untouched doctrine).
+function riderDieFoldLabel(authored) {
+    if (typeof authored !== 'string' || authored.trim() === '') return null;
+    if (authored === 'same_as_weapon') return null;
+    return authored;
+}
+
 // MN-015: a size-gate refusal must NOT ride the maneuver die onto damage.
 // fixpass#332: the other two refusal faces (not-found, no-dice) carry NEITHER
 // the MN-015 `refused` marker NOR a dieValue — all three refusal producers
@@ -939,9 +1021,18 @@ async function applyRiderDieBonusToFormula({ result, maneuver, attack, playerSta
     // nothing.
     const dieValue = Number(result.dieValue);
     if (dieValue > 0) {
+        // fixpass#1159: validate-first label gate (#1148/#1154 ordering —
+        // BEFORE the sticky write): an unresolvable type label refuses the WHOLE
+        // die carry — no stamp (the sticky stays untouched/re-armable), no
+        // formula bytes, no total/rolls mutation.
+        const label = riderDieFoldLabel(attack.damageType);
+        if (label === null) {
+            console.error(`[useAttackDamageResolution] maneuver die cannot fold — attack row carries no resolvable damage-type label (damageType absent/empty, or the same_as_weapon token which this lane has no authored legs to resolve): zero contribution, sticky untouched`);
+            return { updatedFormula, updatedTotal, updatedRolls };
+        }
         await setRuntimeValue(playerStats.name, 'attackRiderDieValue', dieValue, campaignName);
         if (updatedFormula != null) {
-            updatedFormula += ` + ${dieValue} [${attack.damageType || 'same_as_weapon'}]`;
+            updatedFormula += ` + ${dieValue} [${label}]`;
             updatedTotal += dieValue;
             updatedRolls = [...updatedRolls, dieValue];
         }
@@ -1205,6 +1296,13 @@ export default function useAttackDamageResolution({
                     // damageTypeChoice pause (stashed-undefined discipline —
                     // only the rider modal consumes it).
                     isCrit: paused.isCrit,
+                    // B3 (fixpass#1137): the Elemental Strikes pause carries its
+                    // `_elementalStrikes` token (feature name + the row's save contract
+                    // + the hit target) so handleElementalStrikesChoice can swap the
+                    // type and force the shared save-or-move leg. Stashed on every
+                    // damageTypeChoice pause (stashed-undefined discipline — only the
+                    // EA modal consumes it).
+                    _elementalStrikes: paused._elementalStrikes,
                 });
             } else if (paused._modalType === 'divineFury') {
                 setModalState({ divineFuryChoice: paused._modalProps });

@@ -263,10 +263,25 @@ export function useActionSpellMetamagic({
         const isPsionic = isPsionicSpell(playerStats, attack.name);
         const hasPsionic = hasPsionicSorcery(playerStats);
 
+        // Class A #1171 (S91 F2 — casting_time synth-tail family): the retired
+        // `attack.castingTime || 'Action'` tail is DELETED (INERT census, the
+        // #1092/#1151[a] method). pendingActionMetamagic.castingTime has ZERO
+        // consumers: the shape's sole reader (ActionMetamagicHost,
+        // CharActionSpellPopups.jsx:104) forwards only spellName/spellLevel/
+        // _currentSP/isPsionic/psionicCost to MetamagicPopup, and the confirm/
+        // skip handlers read none of them; the cast's log row is stamped
+        // separately by logGenericSpellCast (execution/index.js:364, the bare
+        // `spell.casting_time` passthrough). The tail was ALSO wrong on the
+        // healthy lane: the production attack row (resolveActionSpellRow,
+        // CharActions.jsx:68) spreads the disk-cloned spellbook row, which
+        // carries snake_case casting_time — camelCase castingTime is NEVER
+        // stamped, so `|| 'Action'` fired on EVERY healthy damage-lane cast
+        // (the #1151 bless entanglement class) into a field nobody reads.
+        // Retiring removes both the dead field and the always-firing fabrication
+        // (the #1151[a] valve: inert → retire, not guard-into-blankness).
         setPendingActionMetamagic({
             spellName: attack.name,
             spellLevel: spellLevel,
-            castingTime: attack.castingTime || 'Action',
             _currentSP: currentSP,
             isPsionic: isPsionic && hasPsionic,
             psionicCost: isPsionic && hasPsionic ? spellLevel : 0,
@@ -362,10 +377,18 @@ export function useActionSpellMetamagic({
         const isPsionic = isPsionicSpell(playerStats, spell.name);
         const hasPsionic = hasPsionicSorcery(playerStats);
 
+        // Class A #1171 (S91 F2): the retired `spell.casting_time || 'Action'`
+        // tail is DELETED — same INERT census as the damage-lane twin above
+        // (resolveSpellDamage): pendingActionMetamagic.castingTime has ZERO
+        // consumers (ActionMetamagicHost forwards none of it; the cast's log
+        // row is stamped by logGenericSpellCast from the cast row's bare
+        // casting_time). The spellbook row here IS a disk clone
+        // (finalizeSpellList / remapSpellRow), so the tail only ever fired on
+        // unknown/bare rows — corrupt-only — but the field fed NOTHING, so
+        // retiring (not guarding) is the honest shape (#1151[a] valve).
         setPendingActionMetamagic({
             spellName: attack.name,
             spellLevel: spell.level || 0,
-            castingTime: spell.casting_time || 'Action',
             _currentSP: currentSP,
             isPsionic: isPsionic && hasPsionic,
             psionicCost: isPsionic && hasPsionic ? (spell.level || 0) : 0,

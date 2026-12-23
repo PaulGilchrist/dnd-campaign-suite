@@ -91,7 +91,19 @@ export async function applyBaneEffect(spell, playerStats, campaignName, mapName,
         throw new Error('spell level is required for bane');
     }
     const slotLevel = spell.level;
-    const castingTime = spell.casting_time || '1 action';
+    // Class A #1151 (S67): the retired `|| '1 action'` tails are DELETED — this
+    // const fed the per-target cast row, and the summary row carried its own
+    // inline copy of the same fabrication. Disk census: BOTH rulesets author
+    // casting_time on the Bane row (5e '1 action' / 2024 'Action'), and the
+    // confirm-lane envelope forwards the disk face bare (useSimpleSpell-
+    // Handlers.js:403 `casting_time: p.castingTime`) → a row WITHOUT
+    // casting_time is corrupt-only. Validate-first: loud guard; the log rows
+    // omit castingTime (honest absence — LogSpellEntry renders an empty slot);
+    // no fabricated '1 action' claim. The cast itself is unaffected.
+    const castingTime = spell.casting_time;
+    if (!castingTime) {
+        console.error('[baneService] applyBaneEffect: spell row carries no casting_time — cast + summary log rows omit castingTime (honest absence; no fabricated "1 action").');
+    }
     // SP-011: buildSaveDc's missing-saveDc default (10) is truthy, so the old
     // `|| computedStats` fallback was dead and prompts baked DC 10. Stamp the
     // canonical caster spell-save-DC token (Hold Person / Banishment lane shape)
@@ -157,7 +169,10 @@ export async function applyBaneEffect(spell, playerStats, campaignName, mapName,
         targets: targetNames,
         spellName: 'Bane',
         spellLevel: slotLevel,
-        castingTime: spell.casting_time || '1 action',
+        // Class A #1151 (S67): the summary row now shares the guarded const
+        // (its inline `|| '1 action'` twin is retired) — honest absence on a
+        // corrupt row, disk value verbatim on a healthy one.
+        castingTime: castingTime,
         description: `Bane cast: ${failedTargets.length} target(s) affected, ${succeededTargets.length} succeeded. Targets: ${targetNames.join(', ')}.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[baneSpell] Error logging summary:', e); });

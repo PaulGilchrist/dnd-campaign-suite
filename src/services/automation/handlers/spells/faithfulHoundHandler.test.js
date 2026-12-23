@@ -144,7 +144,7 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       expect(expWrite[2]).toEqual([{ effects: [{ type: 'remove_active_buff', buffName: 'Bless' }] }]);
     });
 
-    it('MA-1215 data hole: missing damage ladder refuses with a refusal row and zero state writes', async () => {
+    it('MA-1215 data hole: missing damage ladder refuses console-only with zero state writes (no false post-spend row)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Faithful Hound', spell: { ...HOUND_SPELL, damage: undefined } };
 
@@ -153,21 +153,14 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       expect(errSpy).toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // W13=A flip (unlogged-refusal residue part (ii), session-6 handoff):
-      // the zero-log pin becomes exactly-one-call + full row census — the
-      // armorOfAgathys MA-1215 idiom for the identical unresolvable-ladder
-      // class (token + why byte-exact). console.error ≠ campaign log.
-      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-        type: 'automation',
-        automationType: 'faithful_hound_refused',
-        reason: 'damage_ladder_unresolvable',
-        characterName: PLAYER_NAME,
-        abilityName: 'Faithful Hound',
-        description: "Faithful Hound refused: the spell row's damage ladder could not be resolved for the cast slot level Nothing spent.",
-        timestamp: expect.any(Number),
-      });
-      expect(result.payload.description).toContain('Nothing spent.');
+      // S98/#1169 post-spend doctrine: handle() runs AFTER the slot pay on
+      // every production route (executeSpellCast early chain ← runCast
+      // charge:true), so the W13=A refusal row's "Nothing spent." tail was a
+      // FALSE claim — the guard is console-only now: the refusal path writes
+      // NOTHING to the campaign log (the armorOfAgathys MA-1215 sibling
+      // idiom). console.error ≠ campaign log.
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain(' — zero writes.');
       errSpy.mockRestore();
     });
 
@@ -177,7 +170,7 @@ describe('faithfulHoundHandler (lane GZ)', () => {
     // ladder resolves, the damage_type face is gone. Same refusal family as
     // MA-1215 above (the ladder guard fires first for a wholly absent damage
     // object; this guard catches the type-only hole), ZERO state writes.
-    it('Class A #1055: ladder present but damage_type missing refuses with a refusal row and zero state writes (never fabricated Piercing)', async () => {
+    it('Class A #1055: ladder present but damage_type missing refuses console-only with zero state writes (never fabricated Piercing)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Faithful Hound', spell: { ...HOUND_SPELL, damage: { damage_at_slot_level: { '4': '4d8' } } } };
 
@@ -186,18 +179,11 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       expect(errSpy).toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // Exactly-one-call + full row census, the MA-1215 sibling idiom.
-      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-        type: 'automation',
-        automationType: 'faithful_hound_refused',
-        reason: 'damage_type_missing',
-        characterName: PLAYER_NAME,
-        abilityName: 'Faithful Hound',
-        description: "Faithful Hound refused: the spell row's damage type could not be resolved Nothing spent.",
-        timestamp: expect.any(Number),
-      });
-      expect(result.payload.description).toContain('Nothing spent.');
+      // S98/#1169 post-spend doctrine — flipped to not-called (the slot is paid
+      // BEFORE this guard runs, so the "Nothing spent." row was a false claim;
+      // the guard writes nothing on the refusal path).
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain(' — zero writes.');
       errSpy.mockRestore();
     });
 
@@ -207,7 +193,7 @@ describe('faithfulHoundHandler (lane GZ)', () => {
     // and the summons log copy for a corrupt/missing-duration spell row (the
     // disk row authors '8 hours' — 5e-only census). Same refusal family as
     // MA-1215 + #1055 above, ZERO state writes.
-    it('Class A #1060: missing duration refuses with a refusal row and zero state writes (never fabricated 8 hours)', async () => {
+    it('Class A #1060: missing duration refuses console-only with zero state writes (never fabricated 8 hours)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Faithful Hound', spell: { ...HOUND_SPELL, duration: undefined } };
 
@@ -216,18 +202,11 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       expect(errSpy).toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // Exactly-one-call + full row census, the MA-1215/#1055 sibling idiom.
-      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-        type: 'automation',
-        automationType: 'faithful_hound_refused',
-        reason: 'duration_missing',
-        characterName: PLAYER_NAME,
-        abilityName: 'Faithful Hound',
-        description: "Faithful Hound refused: the spell row's duration could not be resolved Nothing spent.",
-        timestamp: expect.any(Number),
-      });
-      expect(result.payload.description).toContain('Nothing spent.');
+      // S98/#1169 post-spend doctrine — flipped to not-called (the slot is paid
+      // BEFORE this guard runs, so the "Nothing spent." row was a false claim;
+      // the guard writes nothing on the refusal path).
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain(' — zero writes.');
       errSpy.mockRestore();
     });
   });

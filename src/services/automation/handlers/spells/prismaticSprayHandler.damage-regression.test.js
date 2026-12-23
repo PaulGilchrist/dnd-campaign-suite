@@ -1,6 +1,9 @@
 // @maintained-by-ai 2026-10-17
 // SP-092 regression: 2024 canonical Prismatic Spray damage rays roll 12d6,
-// half on a successful DEX save. 5e twin stays 10d6 (RAW, unautomated).
+// half on a successful DEX save. 5e twin stays 10d6 (RAW) — as of fixpass
+// #1145's B4 sub-option-damage schema the 5e row JOINS the prismatic_spray
+// automation lane (auto.damage '10d6' carries the 5e book formula; its
+// typeless damage face retired to null, mirroring the 2024 twin).
 //
 // ── prismaticSpray SEXTET seam map (shared subject: prismaticSprayHandler.js) ──
 // Fix SP-092 (commit 2dec3eff3): damage rays rolled 10d6 instead of canonical
@@ -8,6 +11,11 @@
 // fallback in queueRaySave, ③ public/data/2024/spells.json. This lane locks all
 // three plus ray→damage-type routing and save-half semantics (12d6 in payload,
 // log, AND rolled formula; never 10d6).
+// fixpass#1158 (S84a): fix-site ②'s tail is RETIRED — production-dead since
+// #1145 (BOTH disk rows author auto.damage), corrupt-only; the handle() ENTRY
+// guard now refuses a damage-less row loud + zero writes, and this lane's
+// "falls back to 12d6" pin FLIPPED to the corrupt-row refusal (strongest
+// form). The lane locks ① + ③ + the refusal guard.
 //   #1940 .handle   — core flow: combat-context popups, target selection,
 //                     storeSpellLastAttack, ray-roll dispatch counts (no formula pins)
 //   #1941 .helpers  — isPrismaticSprayBlocked pure function (attackBlockers.js)
@@ -19,8 +27,9 @@
 //   lane (this) — .damage-regression: 12d6 fix locks only (queue continues: rayOfEnfeeblement)
 // Handoff:
 //   • summaries "falls back to 12d6 when damage is not in automation" duplicates
-//     this lane's "falls back to 12d6 when automation omits damage" — fix-site ②
-//     pin lives HERE; that sibling is a trim candidate.
+//     this lane's fix-site ② pin — that sibling was trimmed (see its header);
+//     this lane's pin FLIPPED to the #1158 corrupt-row refusal when the tail
+//     was retired.
 //   • save-results "applies half/full damage…" stub computeDamageAfterSave to canned
 //     totals; this lane pins its exact args + real half semantics + options object —
 //     siblings now cover the options-object lane only, keep for that.
@@ -75,6 +84,7 @@ import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as diceRoller from '../../../dice/diceRoller.js';
 import * as applyDamage from '../../../rules/combat/applyDamage.js';
 import * as logService from '../../../ui/logService.js';
+import * as damageRollback from '../../common/damageRollback.js';
 
 const campaignName = 'TestCampaign';
 const casterName = 'AberrantSorcerer';
@@ -138,10 +148,16 @@ describe('SP-092 rule data is truth', () => {
     expect(prose).not.toMatch(/Failed Save: 10d6/);
   });
 
-  it('5e twin stays 10d6 per RAW and carries no 2024 automation block', () => {
+  // B4 schema (#1145) migration — strongest form: the 5e twin's old pins
+  // (no automation + typeless damage_at_slot_level['7']) pinned the PRE-schema
+  // typeless face. The schema retires that face honestly: the row joins the
+  // 2024 twin's prismatic_spray automation lane (per-ray typed rays in
+  // prismaticSprayHandler; auto.damage carries the 5e book formula) and the
+  // typeless damage field retires to null — one canonical shape per edition.
+  it('5e twin stays 10d6 per RAW via the prismatic_spray automation lane (B4 schema) — typeless damage face retired to null', () => {
     const spell = spells5e.find(s => s.index === 'prismatic-spray');
-    expect(spell.automation).toBeFalsy();
-    expect(spell.damage.damage_at_slot_level['7']).toBe('10d6');
+    expect(spell.automation).toMatchObject({ type: 'prismatic_spray', saveType: 'DEX', damage: '10d6', saveDc: 'spell_save_dc' });
+    expect(spell.damage).toBeNull();
     expect(spell.description.join(' ')).toMatch(/10d6 fire damage/);
   });
 });
@@ -208,25 +224,41 @@ describe('SP-092 handler dispatches 12d6 per damage ray (2024 lane)', () => {
     );
   });
 
-  it('falls back to 12d6 when automation omits damage', async () => {
+  // fixpass#1158 (S84a) PIN FLIP — this pin was "falls back to 12d6 when
+  // automation omits damage", blessing the queueRaySave `|| '12d6'`
+  // fabrication tail. The tail is RETIRED: production-dead since #1145 (BOTH
+  // disk rows author auto.damage — 2024 '12d6' / 5e '10d6'; the census is
+  // recorded in the handle() ENTRY guard comment), and it would fabricate the
+  // 2024 formula for a hypothetical 5e row. The corrupt face now refuses
+  // loud + zero writes. Mutant: restore the tail → 12d6 rolls + the save
+  // prompt arms → every not.toHaveBeenCalled assertion below reddens.
+  it('corrupt row without automation.damage refuses loudly — never fabricates 12d6', async () => {
     forceRoll(1, 8);
-    savePrompt.createSaveListener.mockReturnValue({
-      promptId: 'p1',
-      promise: Promise.resolve({ success: false, roll: 1, total: 1 }),
-    });
-    diceRoller.rollExpression.mockReturnValue({ total: 20 });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await handle(
+    const result = await handle(
       { name: 'Prismatic Spray', automation: { type: 'prismatic_spray', saveType: 'DEX', saveDc: 13 } },
       makePlayerStats(), campaignName, null,
     );
 
-    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({ damageFormula: '12d6' }),
+    expect(consoleSpy).toHaveBeenCalledWith(
+      expect.stringContaining('never fabricate'),
+      expect.objectContaining({ type: 'prismatic_spray' }),
     );
-    // The fallback must reach the actual roll too, not just the prompt payload.
-    expect(diceRoller.rollExpression).toHaveBeenCalledWith('12d6');
+    // Zero-write census: nothing rolled, no save prompt, no lastAttack stamp.
+    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+    expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+    expect(damageRollback.storeSpellLastAttack).not.toHaveBeenCalled();
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toContain('Nothing rolled, nothing spent.');
+    // The press-facing refusal row (refusalLog W13=A — the guard fires on a
+    // press, before any spend).
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'prismatic_spray_refused',
+      reason: 'damage_missing',
+    }));
+    consoleSpy.mockRestore();
   });
 });
 

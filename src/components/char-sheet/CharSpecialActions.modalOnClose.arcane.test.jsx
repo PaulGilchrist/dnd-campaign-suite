@@ -5,8 +5,8 @@
 //                         modals whose confirm paths live nowhere else.
 //   combat              — CharSpecialActions.modalOnClose.combat.test.jsx (quivering palm, fey taunt,
 //                         hurl through hell, clairvoyant combatant close rows + cannotAct guard)
-//   elemental           — CharSpecialActions.modalOnClose.elemental.test.jsx (affinity, wild magic,
-//                         stride, destructive stride close rows + reopen-after-close ordering)
+//   elemental           — CharSpecialActions.modalOnClose.elemental.test.jsx (affinity,
+//                         wild magic close rows + reopen-after-close ordering)
 //   weapons             — CharSpecialActions.modalOnClose.weapons.test.jsx (mastery reopen rows)
 // Not duplicated here:
 //   Signature Spells confirm path (handler args + popup HTML + close) lives in

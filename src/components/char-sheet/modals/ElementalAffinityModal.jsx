@@ -1,7 +1,24 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { applyTypeChoice } from '../../../services/automation/handlers/class-sorcerer/elementalAffinityHandler.js';
 import '../CharSheet.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+
+// Class A #1168 (S68 — the chooser-menu fabrication tail, the #1125[d]/#1131-face-1
+// family, modal-lane shape): the validated chooser menu (null = corrupt/missing —
+// the modal refuses to render a fabricated option set; the #1125/#1131/#1153
+// validator shape VERBATIM). Census at current bytes: the Elemental Affinity disk
+// rows (both editions — Acid/Cold/Fire/Lightning/Poison) and the 2024 Elemental
+// Adept feat row (Acid/Cold/Fire/Lightning/Thunder) all author damageTypes, so a
+// chooser action without a usable face is CORRUPT-ONLY: the retired
+// `|| ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison']` tail FABRICATED the five-
+// type menu (a book-true literal is still a fabrication — the Death Ward lesson).
+// Note the retired `||` never caught an EMPTY array ([] is truthy) — this
+// validator does (length === 0 refuses).
+function resolveChooserDamageTypes(action) {
+    const damageTypes = action?.automation?.damageTypes;
+    if (!Array.isArray(damageTypes) || damageTypes.length === 0) return null;
+    return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
+}
 
 function affinityIntroText(action, existingType) {
     if (existingType) return 'Change damage type (currently ' + existingType + '):';
@@ -39,9 +56,17 @@ function ElementalAffinityModal({ action, playerStats, campaignName, onClose }) 
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
-    const damageTypes = action?.automation?.damageTypes || ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'];
+    const damageTypes = resolveChooserDamageTypes(action);
     const existingType = action?.existingType;
     const title = action?.name || 'Elemental Affinity';
+
+    // Class A #1168 (S68): loud data-hole logging for the corrupt-chooser face —
+    // once per mount (healthy rows log nothing; deps are exhaustive-deps-legal).
+    useEffect(() => {
+        if (!damageTypes) {
+            console.error('[ElementalAffinityModal] Chooser action carries no usable damageTypes — refusing to render a fabricated menu (zero writes):', action);
+        }
+    }, [damageTypes, action]);
 
     const handleApply = async () => {
         if (!selected || dispatchedRef.current) return;
@@ -57,6 +82,28 @@ function ElementalAffinityModal({ action, playerStats, campaignName, onClose }) 
         setResult(res);
         setApplied(true);
     };
+
+    // Class A #1168 (S68): honest absence — a chooser whose row carries no usable
+    // damageTypes renders NO option set and no apply face (the retired
+    // `|| [5 types]` tail fabricated the five-type menu — the chooser offers only
+    // what the rows author). Close-only: the hosts unmount via onClose.
+    if (!damageTypes) {
+        return (
+            <div className="sp-overlay" ref={overlayRef}>
+                <div className="sp-modal">
+                    <div className="sp-header">
+                        <i className="fa-solid fa-bolt"></i> {title}
+                    </div>
+                    <div className="sp-body">
+                        <p>The damage-type chooser refused: the row carries no usable damageTypes — no options are offered and nothing is written (zero writes).</p>
+                    </div>
+                    <div className="sp-actions">
+                        <button className="sp-dismiss-btn" onClick={onClose}>Close</button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     if (applied && result) {
         return (

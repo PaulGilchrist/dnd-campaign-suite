@@ -219,6 +219,23 @@ describe('Thought Shield — manual reaction handler (CLA-361)', () => {
         fragment: 'not psychic damage',
       },
       {
+        // fixpass#1154 (S88 twin 1): typeless record — honest absence. The old
+        // `|| 'unknown'` tail fabricated "dealt unknown damage."; the typeless
+        // face carries NO type word. The [] shape is the #668 canonical
+        // typeless stamp (handlePlainDamage.js:737; the #1138-deferred
+        // prose-only rows produce it). MUTANT: revert the tail → the copy
+        // becomes "dealt unknown damage, ..." and the fragment no longer
+        // matches → RED.
+        title: 'damage was not psychic (typeless [] record — no fabricated type word)',
+        lastAttack: { ...VALID_LAST_ATTACK, damageTypes: [] },
+        fragment: 'dealt damage, not psychic damage',
+      },
+      {
+        title: 'damage was not psychic (no damageTypes stamp at all — no fabricated type word)',
+        lastAttack: { ...VALID_LAST_ATTACK, damageTypes: undefined },
+        fragment: 'dealt damage, not psychic damage',
+      },
+      {
         title: 'attacker dealt zero damage (immune)',
         lastAttack: { ...VALID_LAST_ATTACK, actualDamage: 0, rawDamage: 0 },
         fragment: 'dealt no damage',

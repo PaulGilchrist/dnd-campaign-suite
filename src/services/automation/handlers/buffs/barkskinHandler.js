@@ -1,5 +1,5 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { addExpiration } from '../../../rules/effects/expirations.js';
+import { addExpiration, KEY } from '../../../rules/effects/expirations.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -8,6 +8,28 @@ import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effect
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const BARKSKIN_BUFF_NAME = 'Barkskin';
+
+// S73 (fixpass #1139 — owner ruling 2026-12-22 #4→(a)): clock-replace-on-stamp.
+// Drop any queued remove_active_buff expiry for THIS buff on THIS target from
+// the CASTER's store BEFORE arming the fresh one, so a lingering old clock (the
+// buff was consumed early — manual removal — and its entry rode on) can never
+// strip the re-granted buff at its older seam. The landed re-grant-hygiene
+// shape — foresightService.js:86-101 revert-then-arm, the dropQueuedBuffExpiry
+// idiom (armorOfAgathysHandler/trueSeeingHandler), and its TARGET-SCOPED twin
+// protectionFromPoisonHandler:208-213 — extended to the skip-if-exists lanes;
+// scoped to (targetName, buffName) because this lane is multi-target: a sibling
+// target's live clock is NOT stale and must survive byte-identical. Idempotent:
+// no matching entry ⇒ zero writes; the arm proceeds regardless.
+function dropQueuedBuffExpiry(casterName, targetName, buffName, campaignName) {
+    const expirations = getRuntimeValue(casterName, KEY, campaignName);
+    if (!Array.isArray(expirations) || !expirations.length) return;
+    const kept = expirations.filter(e => !(e?.target === targetName
+        && Array.isArray(e?.effects)
+        && e.effects.some(ef => ef.type === 'remove_active_buff' && ef.buffName === buffName)));
+    if (kept.length !== expirations.length) {
+        setRuntimeValue(casterName, KEY, kept, campaignName);
+    }
+}
 
 // AC floor is RULESET-AWARE (owner ruling W5(a), SESSION 25 adjudication):
 // neither disk automation row carries a floor field — the numbers live in the
@@ -171,6 +193,10 @@ function processBarkskinTarget({ targetName, targetCharacter, casterName, durati
     // hold is never written; the buff still stands until manual removal
     // (precedent: monsterSummon.js armDurationClockIfEnforced).
     if (expiry) {
+        // S73: clock-replace-on-stamp — the old clock for this buff on this
+        // target dies BEFORE the fresh one arms (dropQueuedBuffExpiry above;
+        // foresight re-grant-hygiene shape).
+        dropQueuedBuffExpiry(casterName, targetName, BARKSKIN_BUFF_NAME, campaignName);
         addExpiration({ attackerName: casterName, targetName, effects: [
             { type: 'remove_active_buff', buffName: BARKSKIN_BUFF_NAME }
         ], campaignName, rounds: expiry.rounds, until: expiry.until });

@@ -26,24 +26,28 @@ function resolveFeignDeathDuration(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal shared by handle() and
-// applyFeignDeath() (validate-first guard + loud console.error +
-// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingFeignDeathDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// applyFeignDeath runs AFTER the gated confirm lane pays the slot
+// (useConfirmableFlow createConfirmHandler → prepareSpellCast BEFORE applyFn —
+// the SIMPLE_SPELL_SPECS feignDeath spec), and handle()'s picker modal
+// (feignDeathTargetSelection → the feignDeathModal state key) has ZERO JSX
+// renderers — a dead-end reached only via the slot-charging trigger/pipeline
+// route. The W13=A refusal row (logFeatureRefusal — its "Nothing spent." tail
+// at refusalLog.js:44 is TRUE only BEFORE a spend) would be a FALSE claim
+// here. Loud console.error + honest popup carrying NO spend claim + ZERO writes
+// (no buff row, no conditions, no clock, no log) — the #1153 post-spend
+// reference shape. Shared by handle() (the picker lane) + applyFeignDeath()
+// (the post-spend confirm lane); both call sites take the console-only shape
+// (one row class → one shape).
+function refuseMissingFeignDeathDuration(action) {
     console.error('[feignDeathHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${action.name} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -89,10 +93,10 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
     const spell = action.spell || {};
 
     // Class A #1078: validate-first — a corrupt/missing duration refuses here
-    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // (loud + honest popup, zero writes), never laundered onto the
     // target-selection modal payload or (via apply) the buff row.
     const duration = resolveFeignDeathDuration(spell);
-    if (!duration) return refuseMissingFeignDeathDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingFeignDeathDuration(action);
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
     // here (loud + refusal row + popup, zero writes), never laundered onto the
@@ -172,7 +176,7 @@ export async function applyFeignDeath(action, playerStats, campaignName, _mapNam
     // Class A #1078: validate-first — the fabricated duration never launders
     // into the buff row (the #1062 idiom; zero writes on refusal).
     const duration = resolveFeignDeathDuration(spell);
-    if (!duration) return refuseMissingFeignDeathDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingFeignDeathDuration(action);
     const sourceName = playerStats.name;
     const targets = [];
 

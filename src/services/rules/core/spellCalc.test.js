@@ -168,9 +168,13 @@ describe('spellCalc', () => {
       // face (the retired race-name carrier's successor): min_character_level
       // gates the ladder rows at the character level; the catalog level buckets
       // the counters (level 0 → cantrips_known, above → spells_known).
-      const catalog = [diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke'), diskSpell('Darkness')];
+      // #1140 (S76 Shape A — pin [2], the class-caster variant): the bag carries
+      // a CLASS spell (Magic Missile) beside the race grants — the Infernal
+      // Legacy rows carry the race-book CHA stamp while the class row stays
+      // unstamped and resolves against the INT container.
+      const catalog = [diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke'), diskSpell('Darkness'), diskSpell('Magic Missile')];
       const tieflingAt = (level) => {
-        const stats = makePlayerStats({ level, race: diskRace('Tiefling') });
+        const stats = makePlayerStats({ level, race: diskRace('Tiefling'), spells: ['Magic Missile'] });
         setSpellcasting(stats, spellcasting());
         return getSpellAbilities(catalog, stats);
       };
@@ -178,7 +182,7 @@ describe('spellCalc', () => {
       const lvl2 = tieflingAt(2);
       expect(lvl2.cantrips_known).toBe(4); // 3 class + Thaumaturgy
       expect(lvl2.spells_known).toBe(0);
-      expect(names(lvl2)).toEqual(['Thaumaturgy']);
+      expect(names(lvl2)).toEqual(['Thaumaturgy', 'Magic Missile']);
 
       // Level 3 boundary: + Hellish Rebuke (leveled → spells_known).
       const lvl3 = tieflingAt(3);
@@ -187,13 +191,21 @@ describe('spellCalc', () => {
       expect(lvl3.spells.map(s => [s.name, s.prepared])).toEqual([
         ['Thaumaturgy', 'Always'],
         ['Hellish Rebuke', 'Always'],
+        ['Magic Missile', ''],
       ]);
+      // #1140: race-grant rows carry the CHA stamp; the class row stays unstamped
+      // (container INT — the Wizard's own spellcasting).
+      expect(lvl3.spells.find(s => s.name === 'Thaumaturgy').spellCastingAbility).toBe('Charisma');
+      expect(lvl3.spells.find(s => s.name === 'Hellish Rebuke').spellCastingAbility).toBe('Charisma');
+      expect(lvl3.spells.find(s => s.name === 'Magic Missile').spellCastingAbility).toBeUndefined();
+      expect(lvl3.spellCastingAbility).toBe('Intelligence'); // the container — untouched
 
       // Level 5: + Darkness — the full book ladder (PHB 2014 Tiefling; the
       // retired carrier never granted this rung, the disk face does).
       const lvl5 = tieflingAt(5);
       expect(lvl5.spells_known).toBe(2);
-      expect(names(lvl5)).toEqual(['Thaumaturgy', 'Hellish Rebuke', 'Darkness']);
+      expect(names(lvl5)).toEqual(['Thaumaturgy', 'Hellish Rebuke', 'Magic Missile', 'Darkness']);
+      expect(lvl5.spells.filter(s => s.name !== 'Magic Missile').every(s => s.spellCastingAbility === 'Charisma')).toBe(true);
     });
 
     it('grants High Elf cantrip count and Forest Gnome Minor Illusion while casting', () => {
@@ -210,6 +222,8 @@ describe('spellCalc', () => {
       const fgResult = getSpellAbilities([diskSpell('Minor Illusion')], gnome);
       expect(fgResult.cantrips_known).toBe(4);
       expect(fgResult.spells.map(s => [s.name, s.prepared])).toEqual([['Minor Illusion', 'Always']]);
+      // #1140: the granted row carries the race-book INT stamp (Forest Gnome).
+      expect(fgResult.spells[0].spellCastingAbility).toBe('Intelligence');
     });
 
     it('creates a race-only spellcasting container for non-caster classes', () => {
@@ -231,6 +245,10 @@ describe('spellCalc', () => {
         ['Hellish Rebuke', 'Always'],
         ['Darkness', 'Always'],
       ]);
+      // #1140: every granted row carries the race-book CHA stamp (here equal to
+      // the container — the Barbarian fixture's null class field leaves the
+      // race-seeded ability in place; the stamp still rides the row).
+      expect(tiefling.spells.every(s => s.spellCastingAbility === 'Charisma')).toBe(true);
       // Container ability resolves through the ability rows: CHA +2, prof +3.
       expect(tiefling).toMatchObject({ modifier: 2, toHit: 5, saveDc: 13 });
 
@@ -251,6 +269,8 @@ describe('spellCalc', () => {
       expect(gnome.spellCastingAbility).toBe('Intelligence');
       expect(gnome.cantrips_known).toBe(1);
       expect(gnome.spells.map(s => [s.name, s.prepared])).toEqual([['Minor Illusion', 'Always']]);
+      // #1140: the granted row carries the race-book INT stamp.
+      expect(gnome.spells[0].spellCastingAbility).toBe('Intelligence');
     });
 
     it('#1032: Dark Elf Drow Magic grants go live — level-gated and catalog-bucketed on a class caster', () => {
@@ -300,6 +320,9 @@ describe('spellCalc', () => {
         ['Faerie Fire', 'Always'],
         ['Darkness', 'Always'],
       ]);
+      // #1140 (pin [6]): every granted row carries the race-book CHA stamp
+      // (Drow Magic: "Charisma is your spellcasting ability for these spells").
+      expect(result.spells.every(s => s.spellCastingAbility === 'Charisma')).toBe(true);
       // Container ability resolves through the ability rows: CHA +2, prof +3.
       expect(result).toMatchObject({ modifier: 2, toHit: 5, saveDc: 13 });
     });
@@ -314,6 +337,10 @@ describe('spellCalc', () => {
       expect(result.cantrips_known).toBe(0);
       expect(result.spells_known).toBe(1);
       expect(result.spells.map(s => [s.name, s.prepared, s.level])).toEqual([['Pass Without Trace', 'Always', 2]]);
+      // #1140 (pin [6]): the granted row carries the race-book CON stamp
+      // (Merge With Stone: "Constitution is your spellcasting ability for
+      // this spell").
+      expect(result.spells[0].spellCastingAbility).toBe('Constitution');
       // CON -1, prof +2 at level 3.
       expect(result).toMatchObject({ modifier: -1, toHit: 1, saveDc: 9 });
     });
@@ -660,6 +687,120 @@ describe('spellCalc', () => {
       expect(names(overlap)).toEqual(['Thaumaturgy', 'Hellish Rebuke', 'Darkness']);
       expect(new Set(names(overlap)).size).toBe(3);
       expect(overlap.spells[0].prepared).toBe('Always');
+      // #1140: the overlapping row is race-granted — it carries the race-book
+      // CHA stamp (the grant lane stamps by name, the twin's shape).
+      expect(overlap.spells[0].spellCastingAbility).toBe('Charisma');
+    });
+
+    // #1140 (S76 Shape A — the owner-ruled per-spell ability stamps on the 5e
+    // grant lane): the race lane's stamps are pinned beside (the Tiefling
+    // ladder + the Dark Elf / Earth Genasi / Forest Gnome faces above); this
+    // describe pins the FOLDED FEAT-GRANT SIBLING (#1136 §8 — the Magic
+    // Initiate family: the feat-list book ability per the disk row's own prose)
+    // and the honest no-ability paths on BOTH lanes (pin [7]).
+    describe('#1140 (S76) — per-spell ability stamps: Magic Initiate feat lane + honest gaps', () => {
+      // A no-table Fighter host (the fallback container's only host shape) with
+      // persisted feat spells + the modal's instance provenance. makePlayerStats
+      // is a whitelist builder — the instances ride alongside it.
+      const miFighter = (spells, instances) => ({
+        ...makePlayerStats({
+          level: 1,
+          class: { name: 'Fighter', spell_casting_ability: 'Intelligence' },
+          spells,
+        }),
+        magicInitiateInstances: instances,
+      });
+
+      it('Magic Initiate (Cleric): granted rows carry the feat-list WIS stamp while the container stays the class INT', () => {
+        const catalog = [diskSpell('Guidance'), diskSpell('Sacred Flame'), diskSpell('Bless')];
+        const result = getSpellAbilities(catalog, miFighter(
+          ['Guidance', 'Sacred Flame', 'Bless'],
+          [{ class: 'Cleric', cantrips: ['Guidance', 'Sacred Flame'], level1Spell: 'Bless' }]
+        ));
+        expect(names(result)).toEqual(['Guidance', 'Sacred Flame', 'Bless']);
+        // The container keeps the Fighter's class-field ability (the display
+        // header — the accepted residual split, the 2024 twin's shape).
+        expect(result.spellCastingAbility).toBe('Intelligence');
+        // Every feat-granted row carries the book WIS stamp (2014 PHB Magic
+        // Initiate: "Wisdom for cleric or druid") — cast resolution reads the
+        // stamp first (execution/index.js:1143 + helpers.js:158), so the
+        // spells resolve against WIS, not the Fighter's INT.
+        expect(result.spells.every(s => s.spellCastingAbility === 'Wisdom')).toBe(true);
+      });
+
+      it('Magic Initiate (Wizard) / (Bard): the INT / CHA legs of the book mapping', () => {
+        const catalog = [diskSpell('Fire Bolt'), diskSpell('Magic Missile'), diskSpell('Minor Illusion'), diskSpell('Mending'), diskSpell('Charm Person')];
+        const wizard = getSpellAbilities(catalog, miFighter(
+          ['Fire Bolt', 'Magic Missile'],
+          [{ class: 'Wizard', cantrips: ['Fire Bolt', null], level1Spell: 'Magic Missile' }]
+        ));
+        expect(names(wizard)).toEqual(['Fire Bolt', 'Magic Missile']);
+        expect(wizard.spells.every(s => s.spellCastingAbility === 'Intelligence')).toBe(true);
+        const bard = getSpellAbilities(catalog, miFighter(
+          ['Minor Illusion', 'Mending', 'Charm Person'],
+          [{ class: 'Bard', cantrips: ['Minor Illusion', 'Mending'], level1Spell: 'Charm Person' }]
+        ));
+        expect(names(bard)).toEqual(['Mending', 'Minor Illusion', 'Charm Person']);
+        expect(bard.spells.every(s => s.spellCastingAbility === 'Charisma')).toBe(true);
+      });
+
+      it('a persisted spell with NO instance provenance lands UNSTAMPED (honest container fall-through)', () => {
+        const catalog = [diskSpell('Fire Bolt'), diskSpell('Shield')];
+        const result = getSpellAbilities(catalog, miFighter(
+          ['Fire Bolt', 'Shield'],
+          [{ class: 'Wizard', cantrips: ['Fire Bolt', null], level1Spell: null }]
+        ));
+        expect(result.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBe('Intelligence'); // feat stamp (wizard leg)
+        expect(result.spells.find(s => s.name === 'Shield').spellCastingAbility).toBeUndefined(); // no provenance — unstamped
+      });
+
+      it('a corrupt instance class lands its spells UNSTAMPED + LOUD (no-fallback law)', () => {
+        // 'Monk' is NOT a Magic Initiate class choice (the modal's six) — a
+        // corrupt persisted row: loud, and its spells never invent an ability.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const catalog = [diskSpell('Fire Bolt'), diskSpell('Magic Missile')];
+        const result = getSpellAbilities(catalog, miFighter(
+          ['Fire Bolt', 'Magic Missile'],
+          [{ class: 'Monk', cantrips: ['Fire Bolt', null], level1Spell: 'Magic Missile' }]
+        ));
+        expect(errSpy.mock.calls.some(c => String(c[0]).includes('no book-true spellcasting ability'))).toBe(true);
+        expect(result.spells.every(s => s.spellCastingAbility === undefined)).toBe(true);
+        errSpy.mockRestore();
+      });
+
+      it('multi-source union: MI (Cleric) feat rows carry WIS while the Tiefling race rows carry CHA', () => {
+        const catalog = [diskSpell('Bless'), diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke')];
+        const result = getSpellAbilities(catalog, {
+          ...makePlayerStats({
+            level: 3,
+            class: { name: 'Fighter', spell_casting_ability: 'Intelligence' },
+            race: diskRace('Tiefling'),
+            spells: ['Bless'],
+          }),
+          magicInitiateInstances: [{ class: 'Cleric', cantrips: [], level1Spell: 'Bless' }],
+        });
+        expect(names(result)).toEqual(['Thaumaturgy', 'Bless', 'Hellish Rebuke']);
+        expect(result.spells.find(s => s.name === 'Bless').spellCastingAbility).toBe('Wisdom');
+        expect(result.spells.find(s => s.name === 'Thaumaturgy').spellCastingAbility).toBe('Charisma');
+        expect(result.spells.find(s => s.name === 'Hellish Rebuke').spellCastingAbility).toBe('Charisma');
+      });
+
+      it('an unmapped grant-bearing subrace lands ability-less + UNSTAMPED + LOUD (pin [7] honest path)', () => {
+        // The resolver's documented gap face (a future grant-bearing subrace):
+        // LOUD, container ability-less, rows unstamped — never an invented
+        // ability; the DC resolves from proficiency alone (the twin's
+        // no-choice-yet honest-absence shape, spellCalc2024.js:215-216).
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const result = getSpellAbilities([diskSpell('Minor Illusion')], makePlayerStats({
+          class: { name: 'Fighter', spell_casting_ability: null },
+          race: { name: 'Gith', subrace: { name: 'Unmapped Subrace', racial_traits: [{ name: 'Granted Trick', spells: [{ name: 'Minor Illusion' }] }] } },
+        }));
+        expect(errSpy.mock.calls.some(c => String(c[0]).includes('no book-true spellcasting ability'))).toBe(true);
+        expect(result.spells[0].spellCastingAbility).toBeUndefined();
+        // Container ability-less: DC = 8 + prof (prof +3 at level 5).
+        expect(result.saveDc).toBe(11);
+        errSpy.mockRestore();
+      });
     });
 
     it('catalog-less fallback spell lands name-only, LOUD, uncounted, and invents no slot tier', () => {

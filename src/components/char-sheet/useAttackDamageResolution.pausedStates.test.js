@@ -170,6 +170,10 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
                 // damageTypeChoice pause (stashed-undefined discipline — this
                 // fixture's pause carries no crit).
                 isCrit: undefined,
+                // B3 (fixpass#1137): _elementalStrikes is stashed on EVERY
+                // damageTypeChoice pause (same stashed-undefined discipline —
+                // this fixture's pause is not an EA strike).
+                _elementalStrikes: undefined,
             },
         },
         {
@@ -199,6 +203,7 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
                 _damageTypeModifier: EMPOWERED_MOD,
                 _attackRider: undefined,
                 isCrit: undefined,
+                _elementalStrikes: undefined,
             },
         },
         {
@@ -238,6 +243,7 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
                 _damageTypeModifier: undefined,
                 _attackRider: UNARMED_FIGHTING_RIDER,
                 isCrit: true,
+                _elementalStrikes: undefined,
             },
         },
         {

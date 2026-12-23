@@ -152,7 +152,13 @@ function buildBeguilingSaveHandler({ promptId, cs, halfDamage, campaignName, pla
                 total: psychicDamage,
                 saveResult: 'failure',
                 saveDc,
-                saveType: 'WIS',
+                // fixpass#1160 S94b (Class D — log-row honesty): the stamp
+                // rides the ROW-SOURCED saveType (the closure's), matching the
+                // description's interpolation below. The hardcoded 'WIS'
+                // diverged from the row's authored type on non-WIS rows —
+                // same row class → same claims. Healthy WIS rows: the stamp
+                // is byte-identical to the retired hardcode.
+                saveType,
                 saveRoll: roll,
                 saveBonus: bonus,
                 description: `${targetName} failed ${saveType} save (DC ${saveDc}) against ${featureName}. Takes ${psychicDamage} Psychic damage.`,
@@ -280,6 +286,23 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
         return infoPopup(featureName, `${featureName} refused: the automation row's use count could not be resolved. Nothing spent.`, auto);
     }
 
+    // No-fallback law (charter Class A — fixpass#1160 S94a): the row's
+    // saveType face is validated at handle() ENTRY alongside uses — BOTH
+    // ruleset lanes consume it (the 2024 retaliation save + the 5e charm
+    // reflection), so one entry guard serves both (the S49 face-[b] shape).
+    // Census: BOTH disk rows (public/data/classes.json +
+    // public/data/2024/classes.json Beguiling Defenses) AUTHOR saveType 'WIS'
+    // → the retired `auto.saveType || 'WIS'` tails in both activation lanes
+    // were corrupt-only. Truthiness guard = the exact inverse of the retired
+    // tail's trigger (the tail fired on any falsy). A corrupt row refuses
+    // loudly naming the defect: console.error + refusal row + popup, ZERO
+    // writes (no heal, no save prompt, no slot spend), BEFORE the combat read.
+    if (!auto.saveType) {
+        console.error('[beguilingDefensesHandler] Refusing — automation row carries no saving throw type (never fabricate):', auto);
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'saveType_missing', why: "the automation row's saving throw type could not be resolved" });
+        return infoPopup(featureName, `${featureName} refused: the automation row's saving throw type could not be resolved. Nothing spent.`, auto);
+    }
+
     // B2-9(b) ruleset gate (owner ruling 2026-12-20): this handler implemented
     // the 2024 behavior ONLY. The two editions' Beguiling Defenses are
     // different reactions:
@@ -312,9 +335,34 @@ async function activateBeguilingDefenses2024(action, playerStats, campaignName, 
     }
 
     const attackerName = attackResult.attackerName || 'Attacker';
-    const totalDamage = attackResult.totalDamage || 0;
+    // Validate-first guard (charter Class A — fixpass#1166 S100[a], the #842
+    // NaN-GATE family idiom this file's uses gate already carries): the
+    // findLastAttack producer ALWAYS authors totalDamage as a number (the null
+    // stamp resolves to a zeroed record; the record leg coerces primary/
+    // secondary through `|| 0`), so a non-finite face can ONLY be a corrupt
+    // stored lastAttack. The retired `|| 0` tail laundered that corrupt NaN
+    // into an honest-looking "0 damage" claim on the activation log + popup
+    // and armed a 0-stakes retaliation save. Refuse loudly naming the defect,
+    // ZERO writes (no heal, no save prompt, no use spend) — a corrupt store is
+    // NOT a no-damage face, so per the refusalLog W13=A header this developer
+    // data-hole guard stays console-only (no refusal row). Finiteness, not
+    // typeof. The healthy zero face (totalDamage 0 — an attack that dealt no
+    // damage) stays byte-identical: 0 is finite and proceeds exactly as before.
+    if (!Number.isFinite(attackResult.totalDamage)) {
+        console.error('[beguilingDefensesHandler] Refusing Beguiling Defenses — the last attack record carries no finite totalDamage:', playerName);
+        return infoPopup(featureName, `${featureName} could not be used — the recent attack record carries no usable damage total. Nothing was spent.`, auto);
+    }
+    const totalDamage = attackResult.totalDamage;
     const halfDamage = Math.floor(totalDamage / 2);
-    const damageTypesLabel = (attackEvent.damageTypes || []).length > 0 ? attackEvent.damageTypes.join(', ') : 'unknown';
+    // #1152[a]/#1142 typeWord honest-absence lineage (#1154's array adaptation,
+    // fixpass#1158 S92): the fabricated 'unknown' label is RETIRED — the
+    // activation log-row + popup claims carry the type parenthetical ONLY when
+    // the attack record is typed (byte-identical to before); a typeless record
+    // (the #668 canonical [] stamp, a degenerate [null] array, or a missing
+    // face — the #1138-deferred prose-only rows keep these LIVE in production)
+    // claims the damage with NO type word and NO empty parens.
+    const damageTypesLabel = (attackEvent.damageTypes || []).join(', ');
+    const damageTypeClaim = damageTypesLabel ? ` (${damageTypesLabel})` : '';
 
     // 2. Check uses remaining (1 per Long Rest) — shared gate; maxUses is the
     // validate-first-proven row face from handle() entry.
@@ -332,7 +380,10 @@ async function activateBeguilingDefenses2024(action, playerStats, campaignName, 
 
     // 6. Build save DC and create save listener for the attacker
     const saveDc = buildSaveDc(auto, playerStats);
-    const saveType = auto.saveType || 'WIS';
+    // fixpass#1160 S94a: the `|| 'WIS'` tail is RETIRED — saveType is the
+    // validate-first-proven row face from handle() entry (the S49 face-[b]
+    // placement canon: single validate, single refusal; both lanes share it).
+    const saveType = auto.saveType;
 
     const { promptId } = createSaveListener(campaignName, {
         targetName,
@@ -344,7 +395,7 @@ async function activateBeguilingDefenses2024(action, playerStats, campaignName, 
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} activated ${featureName} against ${attackerName}. Attack dealt ${totalDamage} damage (${damageTypesLabel}). Damage halved — ${playerName} healed for ${healedAmount} HP. ${targetName} must make ${saveType} save (DC ${saveDc}) or take ${halfDamage} Psychic damage.`,
+        description: `${playerName} activated ${featureName} against ${attackerName}. Attack dealt ${totalDamage} damage${damageTypeClaim}. Damage halved — ${playerName} healed for ${healedAmount} HP. ${targetName} must make ${saveType} save (DC ${saveDc}) or take ${halfDamage} Psychic damage.`,
         targetName,
         promptId,
         timestamp: Date.now(),
@@ -356,7 +407,7 @@ async function activateBeguilingDefenses2024(action, playerStats, campaignName, 
 
     // 7. Build the popup description
     let description = `Attacker: <b>${targetName}</b><br/>`;
-    description += `Attack dealt <b>${totalDamage}</b> damage (${damageTypesLabel}).<br/>`;
+    description += `Attack dealt <b>${totalDamage}</b> damage${damageTypeClaim}.<br/>`;
     description += `<b>Damage Halved:</b> You heal for <b>${halfDamage}</b> HP (half of ${totalDamage}).<br/><br/>`;
     description += `<b>Psychic Retaliation:</b> ${targetName} must make a <b>${saveType}</b> saving throw (DC ${saveDc}). On a failure, they take <b>${halfDamage} Psychic damage</b>.<br/><br/>`;
     description += `<em>Uses remaining: ${maxUses - currentUses - 1} / ${maxUses} (Long Rest).</em>`;
@@ -416,7 +467,10 @@ async function activateBeguilingDefenses5e(action, playerStats, campaignName, ma
     // DC ("your warlock spell save DC" — the row's saveDc:'ability' +
     // saveAbility:'CHA' resolves through buildSaveDc).
     const saveDc = buildSaveDc(auto, playerStats);
-    const saveType = auto.saveType || 'WIS';
+    // fixpass#1160 S94a: the `|| 'WIS'` tail is RETIRED — saveType is the
+    // validate-first-proven row face from handle() entry (the S49 face-[b]
+    // placement canon: single validate, single refusal; both lanes share it).
+    const saveType = auto.saveType;
 
     const { promptId } = createSaveListener(campaignName, {
         targetName: charmerName,

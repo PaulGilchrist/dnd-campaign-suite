@@ -64,9 +64,26 @@ export default function useCharActionsCleave({
         }
 
         if (hit && damageResult) {
+            // fixpass#1159 (S87 cleave/option-modal token family — #1148's 6a
+            // ruling on the stamp face): the retired `|| 'same_as_weapon'` tail
+            // FABRICATED the declaration token as the cleave context's damageType
+            // whenever lastAttack lacked one. A token is a DECLARATION, never a
+            // default — and this lane carries NO authored resolution legs (no
+            // rider; the record's own damageType IS the source field, so there is
+            // nothing to borrow — the 6a ruling forbids borrow-on-absent). Census:
+            // the cleave lane fires only after a typed weapon hit (attack rows
+            // derive damage_type from equipment.json — #1123 census) and the
+            // attack-roll lane stamps lastAttack.damageType from the attack
+            // context, so the absent face is a malformed/overwritten record
+            // (corrupt-only). The honest face is null — #628's absent-face idiom
+            // on this exact read (attackRollPostDamage.js poisonSavePromptData
+            // twin) — the downstream #1154 resolver refuses the fold loudly when
+            // a sticky is armed, and typeless damage resolves exactly like the
+            // token did (nothing resists it). Explicit types ride VERBATIM
+            // (byte-identical healthy face). The miss-face twin sits below.
             const context = {
                 targetName: cleaveTargetName,
-                damageType: lastAttack.damageType || 'same_as_weapon',
+                damageType: lastAttack.damageType || null,
                 attackerName: playerStats.name,
             };
             rollDamage({ name: `${lastAttack.attackName} (Cleave)`, formula: cleaveDamageFormula, total: damageResult.total, rolls: damageResult.rolls, modifier: 0, context: context });
@@ -78,9 +95,10 @@ export default function useCharActionsCleave({
                 targetName: cleaveTargetName,
             }).catch((e) => { console.error("[useCharActionsCleave:log-error]", e); });
         } else {
+            // fixpass#1159 S87 honest-absence twin — see the hit-face comment above.
             const context = {
                 targetName: cleaveTargetName,
-                damageType: lastAttack.damageType || 'same_as_weapon',
+                damageType: lastAttack.damageType || null,
                 attackerName: playerStats.name,
                 isAutoMiss: true,
             };

@@ -841,6 +841,10 @@ describe('attackRiderHandler', () => {
             [{ hit: false }, 'Hamstring requires a hit. Your last attack missed.'],
             [{ hit: true, attackerName: 'Orc', damageType: 'Slashing', targetName: 'Goblin' }, 'Hamstring only works on your own attacks.'],
             [{ hit: true, attackerName: 'TestHero', damageType: 'Piercing', targetName: 'Goblin' }, 'Hamstring requires Slashing damage. Your last attack dealt Piercing damage.'],
+            // fixpass#1152 (S83 face [a]): typeless record → honest-absence copy
+            // (NO type word — never "dealt unknown damage"). MUTANT: revert the
+            // `|| 'unknown'` tail → this row reddens.
+            [{ hit: true, attackerName: 'TestHero', targetName: 'Goblin' }, 'Hamstring requires Slashing damage. Your last attack dealt damage.'],
         ])('should reject when lastAttack is %j', async (lastAttack, description) => {
             getRuntimeValue.mockReturnValue(lastAttack);
 

@@ -526,10 +526,11 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
     // Probe by MOUNT testId: the row label's node text is `Name:` (name and
     // colon are separate text nodes), so a plain-name text matcher would never
     // match and the negative assertion would be VACUOUS. Positive controls
-    // exist for both testIds: DestructiveStrideModal in modals.test.jsx's
-    // census, PortentBlock in the Portent Modal suite above.
+    // exist for the Portent testId: PortentBlock in the Portent Modal suite above.
+    // (S77 fixpass#1144: the Destructive Stride null-case is GONE with the
+    // CharSpecialActions DS row-click host — the standalone row was deleted and
+    // the mechanic re-homed onto the Step-of-the-Wind flow.)
     const nullCases = [
-      { name: 'Destructive Stride', automation: { type: 'destructive_stride' }, testId: 'destructive-stride-modal' },
       { name: 'Portent', automation: { type: 'portent' }, testId: 'portent-modal' },
     ];
 

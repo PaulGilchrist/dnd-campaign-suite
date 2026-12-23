@@ -20,9 +20,12 @@
 // monsterAbilityUses.vrock-stunning-scream.test.js — this lane pins only the
 // dc_success seam. Generic half/none arithmetic at this seam is owned verbatim
 // by applyDamage.helpers.test.js (:88-104 save half/none, :184-196 evasion).
-// #1083 byte check verified against disk: Spores/Stunning Scream carry NO
-// damage_type_primary byte (type lives in prose — "Poison damage",
-// "Thunder damage"); only Whelm carries damage_type_primary:"Bludgeoning".
+// #1083 byte check verified against disk: Spores/Stunning Scream carried NO
+// damage_type_primary byte at #1083 time (type lived in prose — "Poison
+// damage", "Thunder damage"). S79/#1138 (2026-12-22) AUTHORED the structured
+// type on disk (damage_type_primary "Poison"/"Thunder" after damage_dice_primary,
+// prose-anchored); the pins below now assert the authored value (strongest form).
+// Whelm carries damage_type_primary:"Bludgeoning" (unchanged).
 import { describe, it, expect } from 'vitest';
 import { computeDamageAfterEvasion, computeDamageAfterSave } from './applyDamage.js';
 import { extractConditionsFromSaveEffect } from '../../../components/encounter/MonsterCardHelpers.js';
@@ -41,7 +44,7 @@ describe('MA-1673/1674/1689 monsters.json data locks — three block-save rows, 
     expect(s.save_type).toBe('Constitution');
     expect(s.range).toBe('20-foot Emanation');
     expect(s.damage_dice_primary).toBe('1d10');
-    expect(s.damage_type_primary).toBeUndefined(); // #1083 disk truth: type is prose-only here
+    expect(s.damage_type_primary).toBe('Poison'); // S79/#1138 authored on disk (prose anchor: "takes 5 (1d10) Poison damage")
     expect(s.description).toMatch(/ending the effect on itself on a success/i);
     expect(s.description).toMatch(/takes 5 \(1d10\) Poison damage/);
     expect(s.save_effect).toMatch(/ending the effect on itself on a success/i);
@@ -58,7 +61,7 @@ describe('MA-1673/1674/1689 monsters.json data locks — three block-save rows, 
     expect(c.save_type).toBe('Constitution');
     expect(c.range).toBe('20-foot Emanation');
     expect(c.damage_dice_primary).toBe('3d6');
-    expect(c.damage_type_primary).toBeUndefined(); // #1083 disk truth: type is prose-only here
+    expect(c.damage_type_primary).toBe('Thunder'); // S79/#1138 authored on disk (prose anchor: "Failure: 10 (3d6) Thunder damage")
     expect(c.description).toMatch(/Failure: 10 \(3d6\) Thunder damage/);
     expect(c.save_effect).toMatch(/Stunned condition until the end of the vrock's next turn/i);
     expect(c.description).not.toMatch(/Success:/i);

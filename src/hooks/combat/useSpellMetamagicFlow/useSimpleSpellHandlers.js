@@ -401,7 +401,14 @@ const SIMPLE_SPELL_SPECS = [
   // lv2 upcast stamps te slotLevel:2 and logs spellLevel:2 instead of resolving at
   // the base makePending level.
   { name: 'bane', key: 'Bane', run: applySpell(() => applyBaneEffect, p => ({ automation: { type: 'bane', range: p.range, maxTargets: p.maxTargets }, level: p.metaCtx?.slotLevel || p.spellLevel, casting_time: p.castingTime })), confirmTargets: (d, pending, sel) => toArray(sel) },
-  { name: 'bless', key: 'Bless', run: applySpell(() => applyBlessEffect, p => ({ automation: { type: 'bless', range: p.range, maxTargets: p.maxTargets }, level: p.metaCtx?.slotLevel || p.spellLevel })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // Class A #1156 (S90 — completes #1151[b]'s bless face): the envelope now
+  // stamps casting_time from the pending's bare disk passthrough (makePending
+  // — the bane spec's own one-token shape), retiring the #1151 PENDING-FIX
+  // entanglement: the bless spec stamped NOTHING, so blessService read
+  // undefined on EVERY healthy cast and its `|| '1 action'` tail falsely
+  // claimed '1 action' on 2024 rows (disk authors 'Action' — a live Class D
+  // false-claim). The service tails are now guarded (honest absence).
+  { name: 'bless', key: 'Bless', run: applySpell(() => applyBlessEffect, p => ({ automation: { type: 'bless', range: p.range, maxTargets: p.maxTargets }, level: p.metaCtx?.slotLevel || p.spellLevel, casting_time: p.castingTime })), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'faerieFire', key: 'FaerieFire', run: triggerSpell(() => triggerFaerieFire, (p, r) => ({ targets: toArray(r) }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'holyAura', key: 'HolyAura', run: applySpell(() => applyHolyAuraEffect, p => ({ automation: { type: 'holy_aura', duration: p.spell.duration, auraRange: 30, casting_time: p.castingTime } }), showPopupIfPresent), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'slow', key: 'Slow', run: runSlow, confirmTargets: (d, pending, sel) => toArray(sel) },

@@ -3,6 +3,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc, createSaveListener } from '../../../automation/common/savePrompt.js';
 import { buildResultMessage } from '../../../automation/common/buildResultMessage.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import utils from '../../../../services/ui/utils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
@@ -56,9 +57,38 @@ export async function applyOpenHandTechnique({ action, playerStats, campaignName
     const chosenOption = options.find(o => o.name === selectedOptionName);
     if (!chosenOption) return null;
 
+    // No-fallback law (charter Class A — fixpass#1166 S100[e]): the option's
+    // saveType is validated before ANY consumption. Census: BOTH disk rows
+    // (public/data/classes.json + 2024/classes.json Open Hand Technique)
+    // AUTHOR saveType on the two SAVE-bearing options — Push 'STR' / Topple
+    // 'DEX' — and Addle authors NONE (book-true: Addle imposes no saving
+    // throw in either ruleset), and the addled lane never consumes
+    // optionSaveType. The retired `|| 'STR'` tail fabricated STR for any
+    // save-bearing option whose row lost its saveType. A save-bearing option
+    // without one refuses loudly naming the defect: console.error + refusal
+    // row + popup, ZERO writes (before the rider-choice clear, the immunity
+    // gate, the use row, and the save prompt).
+    if (chosenOption.effect !== 'addled' && !chosenOption.saveType) {
+        console.error('[openHandTechniqueHandler] Refusing — option row carries no saveType on a save-bearing option (never fabricate):', chosenOption);
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'option_saveType_missing', why: "the chosen option's saving throw could not be resolved" });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${chosenOption.name} refused: the option row defines no saving throw. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
+
     // fixpass#1073 — hoisted (#1064's hoist precedent): the option's save type
     // feeds BOTH the #34(i) immunity gate's save_result row and the save path.
-    const optionSaveType = chosenOption.saveType || 'STR';
+    // fixpass#1166 S100[e]: the `|| 'STR'` tail is RETIRED — saveType is the
+    // validate-first-proven option face from the guard above (the save-bearing
+    // disk options author STR/DEX; Addle is exempt and never consumes it).
+    const optionSaveType = chosenOption.saveType;
 
     setRuntimeValue(playerStats.name, 'pendingRiderChoice', null, campaignName);
 
@@ -275,11 +305,28 @@ async function applyOpenHandEffect({ action, playerStats, campaignName, targetNa
 
     if (option.effect === 'prone') {
         const conditionDef = { key: 'prone', label: 'Prone' };
-        addCondition({ combatSummary, creatureName: targetName, conditionDef, dc: saveDc, ability: saveType || 'STR', getRuntimeValue, setRuntimeValue, campaignName, playerStats: findOpenHandTargetStats(playerStats, campaignName, targetName) });
+        // fixpass#1166 S100[e]: the `|| 'STR'` tail is RETIRED (Class E — the
+        // 100%-sure bar). applyOpenHandEffect is module-private with exactly
+        // two call sites: the addled face (:173, no saveType — effect 'addled'
+        // can never be 'prone') and the save face (:220, saveType = the
+        // validate-first-proven optionSaveType — the S100[e] guard refuses a
+        // save-bearing option without one, so a prone option always carries
+        // it). The tail was provably dead; an honest absence would now flow to
+        // stampConditionMeta instead of a fabricated STR.
+        addCondition({ combatSummary, creatureName: targetName, conditionDef, dc: saveDc, ability: saveType, getRuntimeValue, setRuntimeValue, campaignName, playerStats: findOpenHandTargetStats(playerStats, campaignName, targetName) });
     }
 
     if (option.noOpportunityAttacks) {
         const conditionDef = { key: 'addled', label: 'Addled' };
+        // fixpass#1166 S100[e] REPORTED (owner short-list — NOT flipped): this
+        // tail is LOAD-BEARING on the healthy Addle path. The addled caller
+        // (:173) passes no saveType, so EVERY healthy disk-Addle use launders
+        // undefined → 'STR' into the Addled condition's activeConditionMeta
+        // ({ dc, ability: 'STR' }); meta.ability feeds the condition-save lane
+        // (rollConditionSave reads condition.ability). The book carries NO
+        // save for Addle in either ruleset, so retiring the tail would change
+        // the healthy face's meta stamp — the honest shape (should addled carry
+        // save-backed meta at all?) is an owner ruling, not a leaf flip.
         addCondition({ combatSummary, creatureName: targetName, conditionDef, dc: saveDc, ability: saveType || 'STR', getRuntimeValue, setRuntimeValue, campaignName, playerStats: findOpenHandTargetStats(playerStats, campaignName, targetName) });
     }
 }

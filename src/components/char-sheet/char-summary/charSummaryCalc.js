@@ -261,12 +261,22 @@ function findAutomationPassive(playerStats, effect) {
     return (playerStats.automation?.passives || []).find(p => p.effect === effect)
 }
 
-function applyMovementPassives(playerStats, acc, hasArmorOrShield, wrathOfTheSeaActive) {
+function applyMovementPassives(playerStats, acc, hasArmorOrShield, wrathOfTheSeaActive, campaignName) {
     let acrobaticMovementActive = false
     if (findAutomationPassive(playerStats, 'acrobatic_movement') && !hasArmorOrShield) acrobaticMovementActive = true
 
-    const elementalMovementPassive = (playerStats.passives || []).find(p => p.effect === 'elemental_attunement_movement')
-    if (elementalMovementPassive) {
+    // S77 (fixpass#1144 — WOtE lineage book-honest pass): the lv11 Stride of the
+    // Elements passive ("While your Elemental Attunement is active, you also have
+    // a Fly Speed and a Swim Speed equal to your Speed" — 2024 PHB) now reads the
+    // PRODUCTION passive lane (automation.passives — the collector/router land the
+    // row's passive_buff envelope there; the top-level playerStats.passives lane
+    // this face previously read has NEVER had a production producer, so the book
+    // grant was dead on every sheet) and enforces the book's Elemental-Attunement-
+    // active condition via the runtime flag (the same gate shape as the EA reach
+    // face in contextBuilder-map's applyElementalAttunementReach).
+    const elementalMovementPassive = findAutomationPassive(playerStats, 'elemental_attunement_movement')
+    const elementalAttunementActive = getRuntimeValue(playerStats.name, 'elementalAttunementActive', campaignName)
+    if (elementalMovementPassive && elementalAttunementActive) {
         acc.hasFlySpeedBuff = true
         acc.swimSpeed = acc.speed
     }
@@ -287,7 +297,7 @@ function deriveAspectSpeeds(aspectOption, totalSpeed, acc, playerStats) {
     return climbSpeed
 }
 
-function computeMovementSection({ playerStats, activeBuffs, hasArmorOrShield, speed, totalSpeed, buffSpeedBonus, auraSpeedBonus, wrathOfTheSeaActive }) {
+function computeMovementSection({ playerStats, activeBuffs, hasArmorOrShield, speed, totalSpeed, buffSpeedBonus, auraSpeedBonus, wrathOfTheSeaActive, campaignName }) {
     const largeFormActive = Array.isArray(activeBuffs) && activeBuffs.some(b => b.effect === 'large_form')
     const huntersMarkActive = Array.isArray(activeBuffs) && activeBuffs.some(b => b.name === "Hunter's Mark")
     const aspectOption = Array.isArray(activeBuffs) ? (activeBuffs.find(b => b.name === 'Aspect of the Wilds')?.optionName || null) : null
@@ -313,7 +323,7 @@ function computeMovementSection({ playerStats, activeBuffs, hasArmorOrShield, sp
     const shieldOfFaithActive = activeBuffs.some(b => b.effect === 'shield_of_faith')
     const shieldOfFaithBonus = shieldOfFaithActive ? 2 : 0
 
-    const acrobaticMovementActive = applyMovementPassives(playerStats, acc, hasArmorOrShield, wrathOfTheSeaActive)
+    const acrobaticMovementActive = applyMovementPassives(playerStats, acc, hasArmorOrShield, wrathOfTheSeaActive, campaignName)
 
     const totalSpeedWithBuff = totalSpeedWithHaste + acc.buffSpeedBonus
     if (acc.hasFlySpeedBuff) acc.flySpeed = totalSpeedWithBuff
@@ -423,7 +433,7 @@ export function computeCharSummaryContext({ playerStats, campaignName, character
     const totalSpeed = speed + auraSpeedBonus
 
     const resistances = computeResistances(playerStats, activeBuffs, campaignName, auraComboEffects)
-    const movement = computeMovementSection({ playerStats, activeBuffs, hasArmorOrShield, speed, totalSpeed, buffSpeedBonus, auraSpeedBonus, wrathOfTheSeaActive: resistances.wrathOfTheSeaActive })
+    const movement = computeMovementSection({ playerStats, activeBuffs, hasArmorOrShield, speed, totalSpeed, buffSpeedBonus, auraSpeedBonus, wrathOfTheSeaActive: resistances.wrathOfTheSeaActive, campaignName })
     buffSpeedBonus = movement.buffSpeedBonus
 
     const baitAndSwitch = computeBaitAndSwitch(playerStats, campaignName)

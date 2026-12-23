@@ -1,8 +1,10 @@
 // @maintained-by-ai 2026-10-15
 // Canonical internals home for Fiendish Resilience (2024 Warlock Fiend Patron):
-// handle() modal payload + default DAMAGE_TYPES fallback, the once-per-rest refusal
-// latch, applyTypeChoice store + used-latch writes, invalid/falsy rejection with
-// no-side-effect guards, and the "set to"/"changed to" own-composition log copy.
+// handle() modal payload + the corrupt-row damageTypes refusal (Class A #1168 /
+// S68 — the chooser-menu fabrication family; the retired `|| DAMAGE_TYPES` tail
+// is dead), the once-per-rest refusal latch, applyTypeChoice store + used-latch
+// writes, invalid/falsy rejection with no-side-effect guards, and the
+// "set to"/"changed to" own-composition log copy.
 // Owned elsewhere: CLA-140 short/long-rest clearing of _fiendishResilienceUsed is
 // pinned in restRules-constants.cla140-fiendish-resilience.test.js; passive
 // resistance collection in automationPassives.test.js; consumer modal routing in
@@ -128,16 +130,57 @@ describe('fiendishResilienceHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
+        // Class A #1168 (S68 — FLIPPED from the fabrication-blessing pin: the old
+        // arm asserted `handle()` fell back to the 12-type DAMAGE_TYPES menu for a
+        // row without automation.damageTypes; the disk rows author the list in
+        // BOTH editions, so that face was corrupt-only and the chooser refuses
+        // loud instead — the #1125 pre-spend W13=A shape, zero writes, and the
+        // guard precedes the latch/choice reads).
         it.each([
             { chosenType: null, label: 'no type chosen' },
             { chosenType: 'Fire', label: 'existing type chosen' },
-        ])('falls back to default DAMAGE_TYPES when automation has no damageTypes (%s)', async ({ chosenType }) => {
+        ])('refuses a corrupt row (no usable automation.damageTypes) with the W13=A popup and zero writes, before any latch/choice read (%s)', async ({ chosenType }) => {
             getChosenRuntimeValue.mockReturnValue(chosenType);
             getRuntimeValue.mockReturnValue(null);
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const result = await handle(makeFeature({ automation: {} }), makeStats(), CAMPAIGN);
 
-            expect(result.payload.damageTypes).toEqual(DEFAULT_DAMAGE_TYPES);
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Fiendish Resilience');
+            expect(result.payload.description).toContain('refused');
+            expect(result.payload.description).toContain('damageTypes');
+            expect(result.payload.description).toContain('Nothing spent.');
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'fiendish_resilience_refused',
+                reason: 'damage_types_missing',
+                characterName: 'TestCharacter',
+            }));
+            // The guard precedes the latch/choice reads: zero store writes, no modal.
+            expect(setChosenRuntimeValue).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalledWith(
+                expect.stringContaining('[fiendishResilienceHandler]'),
+                expect.objectContaining({ name: 'Fiendish Resilience' }),
+            );
+            errorSpy.mockRestore();
+        });
+
+        it('refuses an EMPTY damageTypes array the same way — the retired || never caught [] (truthy)', async () => {
+            getChosenRuntimeValue.mockReturnValue(null);
+            getRuntimeValue.mockReturnValue(null);
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handle(makeFeature({ automation: { damageTypes: [] } }), makeStats(), CAMPAIGN);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('refused');
+            expect(setChosenRuntimeValue).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalled();
+            errorSpy.mockRestore();
         });
     });
 
@@ -230,8 +273,14 @@ describe('fiendishResilienceHandler', () => {
             expect(addEntry).not.toHaveBeenCalled();
         });
 
-        it('uses default DAMAGE_TYPES when automation has no damageTypes', async () => {
+        // Class A #1168 (S68 — FLIPPED from the fabrication-blessing pin: the old
+        // arm asserted `applyTypeChoice` accepted 'Fire' against the fabricated
+        // 12-type fallback for a row without automation.damageTypes; the apply
+        // lane now refuses a corrupt row loud with the #1153 zero-writes popup
+        // shape — NO spend claim, no logFeatureRefusal — and writes nothing).
+        it('refuses a corrupt row on the apply lane with a zero-writes popup (no spend claim) and loud console.error', async () => {
             getChosenRuntimeValue.mockReturnValue(null);
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const result = await applyTypeChoice(
                 makeFeature({ automation: {} }),
@@ -240,8 +289,20 @@ describe('fiendishResilienceHandler', () => {
                 'Fire',
             );
 
-            expect(result).not.toBeNull();
-            expect(setChosenRuntimeValue).toHaveBeenCalled();
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Fiendish Resilience');
+            expect(result.payload.description).toContain('refused');
+            expect(result.payload.description).toContain('zero writes');
+            expect(result.payload.description).not.toContain('Nothing spent.');
+            expect(setChosenRuntimeValue).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalledWith(
+                expect.stringContaining('[fiendishResilienceHandler]'),
+                expect.objectContaining({ name: 'Fiendish Resilience' }),
+            );
+            errorSpy.mockRestore();
         });
     });
 });

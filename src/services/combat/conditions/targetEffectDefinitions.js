@@ -706,6 +706,20 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source'],
   },
   {
+    // S102 (2026-12-22, #1162 follow-on [3]) KEEP-WITH-EVIDENCE census: this
+    // description is a STATIC DEFINITIONAL constant — the #820 golden-once
+    // registry contract (label/description/icon/group per effect key; fields
+    // ['source'] — the registry cannot carry per-row faces, the #905 manual-add
+    // census). The claim is book-true for the app's ONLY Aura of Purity row
+    // (2024 spells.json 'aura-of-purity' — the spell is 2024-only, #1162
+    // census; no 5e row ships): 2024 PHB "Resistance to Poison damage and
+    // Advantage on saving throws to avoid or end effects that include the
+    // Blinded, Charmed, Deafened, Frightened, Paralyzed, Poisoned, or Stunned
+    // condition" (dnd2024.wikidot.com + aidedd.org — both byte-match the row's
+    // own book-sourced description field). The "against" compression mirrors
+    // the #1162 face-[3] landed popup phrasing. The row's automation faces
+    // interpolate at the cast popup (CreatureTargetPopups, S102) + the handler
+    // log/popup; the registry stays the static effect-key definition.
     effect: 'aura_of_purity',
     label: 'Aura of Purity',
     description: 'Resistance to Poison damage, Advantage on saving throws against Blinded, Charmed, Deafened, Frightened, Paralyzed, Poisoned, or Stunned condition.',

@@ -11,6 +11,9 @@
 // both faces refuse LOUD with zero writes when the spell row carries no duration
 // (the disk rows author it on BOTH rulesets); makeAction() now carries the honest
 // disk row and dedicated refusal pins cover the corrupt face.
+// Class A #1151 (S67): the retired `casting_time || '1 action'` buff-row tail is
+// DELETED (INERT census — zero consumers of a buff row's castingTime); the buff
+// row carries buffToggle's honest castingTime: '' (see the flipped pins).
 // The buff-entry shape itself is owned by buffToggle.test.js; consumer seams
 // (contextBuilder-sync.pfeg, automationImmunities, badges, registry) mock this
 // handler and live in their own lanes.
@@ -184,10 +187,13 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(result.payload.duration).toBe('Up to 1 hour');
     });
 
-    // Class A #1078 (the #1062 duration sibling): the retired
+    // Class A #1078 → S98/#1163 (the #1062 duration sibling): the retired
     // `|| 'Concentration, up to 10 minutes'` tail is DELETED — a
-    // missing/blank duration refuses LOUD with the refusal popup + refusal
-    // row; the picker never carries a fabricated duration.
+    // missing/blank duration refuses LOUD with the honest popup (NO spend claim
+    // — POST-spend site, the lane DOUBLY paid [holy water + slot]: the W13=A
+    // "Nothing spent." row would be a FALSE claim, #1119/#1157/#1163 doctrine);
+    // the picker never carries a fabricated duration. Strongest form: addEntry
+    // NOT called.
     it.each([
       { label: 'spell object is absent', action: { name: SPELL_NAME, automation: { type: 'protection_from_evil_and_good' } } },
       { label: 'spell object is empty', action: { name: SPELL_NAME, spell: {}, automation: { type: 'protection_from_evil_and_good' } } },
@@ -202,17 +208,16 @@ describe('protectionFromEvilAndGoodHandler', () => {
         payload: {
           type: 'automation_info',
           name: SPELL_NAME,
-          description: `${SPELL_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+          description: `${SPELL_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
         },
       });
       expect(errSpy).toHaveBeenCalledWith(
         '[protectionFromEvilAndGoodHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
         action.spell,
       );
-      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'protection_from_evil_and_good_refused',
-        reason: 'duration_missing',
-      }));
+      // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+      // guard writes NOTHING (cast log AND refusal log both absent).
+      expect(logService.addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });
 
@@ -278,6 +283,11 @@ describe('protectionFromEvilAndGoodHandler', () => {
       // SP-094: activeBuffs + warded types land in ONE merged store write
       // (no racing per-key toggleBuff POST — the setRuntimeObject shape below
       // is the pin; the handler never routes through buffToggle.toggleBuff).
+      // Class A #1151 (S67): the retired `casting_time || '1 action'` buff-row
+      // tail is DELETED (INERT census — zero consumers of a buff row's
+      // castingTime); the fixture row carries NO casting_time, so the old pin
+      // blessed the fabrication. The buff row now carries buffToggle's honest
+      // castingTime: '' mapping.
       expect(runtimeState.setRuntimeObject).toHaveBeenCalledWith(
         TARGET_NAME,
         {
@@ -286,7 +296,7 @@ describe('protectionFromEvilAndGoodHandler', () => {
               name: SPELL_NAME,
               effect: 'protection_from_evil_and_good',
               duration: DEFAULT_DURATION,
-              castingTime: '1 action',
+              castingTime: '',
               sourceCharacter: PLAYER_NAME,
             }),
           ],
@@ -513,7 +523,13 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(result.payload.description).toContain(`cast on ${TARGET_NAME}`);
     });
 
-    it('uses spell.duration and spell.casting_time from action.spell', async () => {
+    // Class A #1151 (S67): the casting_time half of this face is RETIRED — the
+    // retired `spell.casting_time || '1 action'` buff-row tail no longer
+    // launders the row's casting_time onto the buff row (INERT census). The
+    // fixture KEEPS casting_time '1 bonus action' so the castingTime: '' pin
+    // is a deletion falsifier: the value exists on the row and still does not
+    // ride. The duration pass-through half stays pinned.
+    it('uses spell.duration from action.spell; casting_time no longer rides the buff row (#1151 retire)', async () => {
       const action = {
         name: SPELL_NAME,
         // Class A #1110 fixture migration: the disk row authors range 'Touch' —
@@ -539,7 +555,7 @@ describe('protectionFromEvilAndGoodHandler', () => {
               name: SPELL_NAME,
               effect: 'protection_from_evil_and_good',
               duration: 'Up to 1 hour',
-              castingTime: '1 bonus action',
+              castingTime: '',
             }),
           ],
         }),
@@ -547,9 +563,9 @@ describe('protectionFromEvilAndGoodHandler', () => {
       );
     });
 
-    // Class A #1078 (the #1062 duration sibling): the apply face refuses LOUD
-    // with ZERO writes on a duration-less row — the fabricated duration never
-    // launders into the activation buff row / ward clock.
+    // Class A #1078 → S98/#1163 (the #1062 duration sibling): the apply face
+    // refuses LOUD with ZERO writes on a duration-less row — the fabricated
+    // duration never launders into the activation buff row / ward clock.
     it('refuses with zero writes when the spell row carries no duration', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -561,7 +577,7 @@ describe('protectionFromEvilAndGoodHandler', () => {
         TARGET_NAME
       );
 
-      expect(result.payload.description).toBe(`${SPELL_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`);
+      expect(result.payload.description).toBe(`${SPELL_NAME} refused: the spell row's duration could not be resolved — zero writes.`);
       expect(errSpy).toHaveBeenCalledWith(
         '[protectionFromEvilAndGoodHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
         undefined,
@@ -569,12 +585,10 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(runtimeState.setRuntimeObject).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // The ONLY log row is the refusal row (no ability_use cast row).
-      expect(logService.addEntry).toHaveBeenCalledTimes(1);
-      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'protection_from_evil_and_good_refused',
-        reason: 'duration_missing',
-      }));
+      // Post-spend site (the confirm lane pays the holy-water material AND the
+      // slot BEFORE applyFn): the false "Nothing spent." W13=A row is GONE —
+      // ZERO log rows (cast log AND refusal log both absent).
+      expect(logService.addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });
 

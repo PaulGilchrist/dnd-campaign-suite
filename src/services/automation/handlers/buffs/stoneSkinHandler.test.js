@@ -187,30 +187,77 @@ describe('stoneSkinHandler', () => {
       );
     });
 
-    it('falls back to the default damage types when the automation omits them (the SEPARATE unfiled damageTypes face — duration stays authored)', async () => {
-      // Class A #1089 split: the duration fallback is now a REFUSAL face
-      // (pinned below); this row keeps the damageTypes fallback (:17) covered
-      // with a duration PRESENT, so the two faces no longer entangle.
-      useRuntimeState.setRuntimeValue.mockClear();
-      expirations.addExpiration.mockClear();
+    it('Class A #1153: refuses with zero writes when the automation carries no usable damageTypes (the retired `|| [B,P,S]` fabrication is DELETED)', async () => {
+      // validate-first guard inside applyStoneSkin — before ANY store write
+      // (the #1089 duration-guard sibling; the #1131 gate-lane validator).
+      // POST-SPEND SITE: the W13=A refusal row (logFeatureRefusal) would mint
+      // a false "Nothing spent." claim (refusalLog.js:44 is TRUE only BEFORE
+      // a spend), so the guard stays console-only per the #1119/S66 doctrine +
+      // the W13=A header (data-hole guards) — NO log row at all (cast log AND
+      // refusal log), loud console.error + honest popup with no spend claim.
+      // Corrupt faces: absent, EMPTY ARRAY (the retired `||` never caught [] —
+      // it is truthy — the validator does), blank element, non-string element,
+      // non-array.
+      const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+      const corruptFaces = [undefined, [], [''], ['Bludgeoning', 42], 'Bludgeoning'];
+
+      for (const damageTypes of corruptFaces) {
+        useRuntimeState.setRuntimeValue.mockClear();
+        expirations.addExpiration.mockClear();
+        logService.addEntry.mockClear();
+        stubApplyReads([]);
+
+        const result = await applyStoneSkin(
+          makeAction({ damageTypes }),
+          makePlayerStats(),
+          CAMPAIGN_NAME,
+          TARGET_NAME
+        );
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('refused');
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      }
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        '[stoneSkinHandler] Automation carries no usable damageTypes — refusing the apply with zero writes (never fabricate):',
+        expect.objectContaining({ name: 'Stone Skin' })
+      );
+      consoleSpy.mockRestore();
+    });
+
+    it('Class D #1153: the log + popup resistance claim DERIVES from the proven damageTypes (a variant row never claims the hardcoded trio)', async () => {
+      // The cast log + the confirmation popup name the EXACT types stamped
+      // onto the buff/key — the Oxford join keeps the production trio
+      // byte-identical (pinned in the fresh-target + log tests above); a
+      // variant row claims what the ward actually grants.
       stubApplyReads([]);
-      await applyStoneSkin(
-        makeAction({ damageTypes: undefined }),
+
+      const result = await applyStoneSkin(
+        makeAction({ damageTypes: ['Cold'] }),
         makePlayerStats(),
         CAMPAIGN_NAME,
         TARGET_NAME
       );
-      expect(activeBuffsWritten()).toEqual([makeExpectedBuff()]);
-      expect(expirations.addExpiration).toHaveBeenCalledWith(
-        expect.objectContaining({ rounds: 600, until: 'rest' })
-      );
+
+      expect(result.payload.description).toBe('Stone Skin applied to Ally1. They now have Resistance to Cold damage.');
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        description: 'TestWizard cast Stone Skin on Ally1. Target has Resistance to Cold damage.',
+      }));
     });
 
-    it('Class A #1089: refuses with zero writes when the automation carries no duration (the retired `|| \'Concentration, up to 1 hour\'` fabrication is DELETED)', async () => {
+    it('S66/#1119 re-shape: refuses console-only with zero writes when the automation carries no duration (the retired `|| \'Concentration, up to 1 hour\'` fabrication is DELETED)', async () => {
       // validate-first guard inside applyStoneSkin — before ANY store write
-      // (automation omitted entirely = no duration = corrupt). Loud
-      // console.error + logFeatureRefusal (reason duration_missing) + refusal
-      // popup; the fabricated duration never launders onto the buff row.
+      // (automation omitted entirely = no duration = corrupt). POST-SPEND SITE
+      // (the confirm lane pays the lv4 slot + Diamond Dust before the apply), so
+      // the console-only shape per the #1119/S66 doctrine: loud console.error +
+      // honest popup with NO spend claim + NO logFeatureRefusal row (a "Nothing
+      // spent." W13=A row is a false claim once the slot is paid) — the #1153
+      // refuseMissingStoneSkinDamageTypes sibling shape; the fabricated duration
+      // never launders onto the buff row.
       const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
 
       const result = await applyStoneSkin({ name: 'Stone Skin' }, makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
@@ -223,7 +270,7 @@ describe('stoneSkinHandler', () => {
         '[stoneSkinHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):',
         { name: 'Stone Skin' }
       );
-      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ reason: 'duration_missing' }));
+      expect(logService.addEntry).not.toHaveBeenCalled();
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(concentrationService.addConcentration).not.toHaveBeenCalled();

@@ -9,8 +9,12 @@
 // level, so the service defaulted it and stamped slotLevel:1 + logged lv1. The bane twin
 // is pinned byte-intact (#1348 twin table). blessService.test.js:17-21 owns the service-side
 // seam that awaited this wiring fix; this lane owns the hook-side forwarding contract.
-// casting_time stays unblessed-forwarded: blessService :71/:83 '1 action' fallback matches
-// the disk RAW row — byte-intact here, diff noted in #1340 summary.
+// #1156 (S90): the bless spec NOW stamps casting_time: p.castingTime on the confirm
+// envelope (the bane spec's own one-token shape) — retiring the #1151 entanglement:
+// the envelope used to stamp NOTHING, so blessService read undefined on EVERY healthy
+// cast and its `|| '1 action'` tail falsely claimed '1 action' on 2024 rows (disk
+// authors 'Action'). The service tails are now guarded (honest absence); the pins below
+// prove the disk-true passthrough end-to-end.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import spells5e from '../../../../public/data/spells.json';
 import { getEffectDefinition } from '../../../services/combat/conditions/targetEffectDefinitions.js';
@@ -100,6 +104,9 @@ describe('SP-011 bless spec (#1340) — paid-slot forwarding, hook -> blessServi
     expect(action.level).toBe(3);
     expect(action.automation).toEqual({ type: 'bless', range: '30 feet', maxTargets: 5 });
     expect(action.spell).toEqual({ ...DISK_BLESS });
+    // #1156: the envelope stamps casting_time from the pending's bare disk
+    // passthrough (the bane spec's shape) — byte-identical to the disk row.
+    expect(action.casting_time).toBe(DISK_BLESS.casting_time);
     expect(applyBlessEffect.mock.calls[0][1]).toEqual({ name: CASTER });
     expect(applyBlessEffect.mock.calls[0][2]).toBe(CAMPAIGN_NAME);
     expect(applyBlessEffect.mock.calls[0][3]).toBeNull();
@@ -138,6 +145,10 @@ describe('SP-011 bless spec (#1340) — paid-slot forwarding, hook -> blessServi
     ]);
     expect(addEntry).toHaveBeenCalledTimes(2);
     const [castEntry, summaryEntry] = addEntry.mock.calls.map(c => c[1]);
+    // #1156: castingTime '1 action' is now the DISK-TRUE passthrough — the
+    // envelope stamps p.castingTime and the service's `|| '1 action'` tail is
+    // gone (the #1151 entanglement). The distinguishable-byte falsifier below
+    // proves the source.
     expect(castEntry).toEqual({
       type: 'spell',
       characterName: CASTER,
@@ -160,6 +171,28 @@ describe('SP-011 bless spec (#1340) — paid-slot forwarding, hook -> blessServi
       description: 'Bless cast: 2 creature(s) blessed.',
       timestamp: expect.any(Number),
     });
+  });
+
+  // #1156 (S90) de-entanglement falsifier: the pending's castingTime is the
+  // source of the log value. 'Action' is the 2024 disk byte — pre-fix the
+  // envelope carried NO casting_time and the service's `|| '1 action'` tail
+  // fired on EVERY healthy cast (the live 2024 false-claim: bless logs said
+  // '1 action' where the disk says 'Action'). Post-fix the rows pass the
+  // disk-true value through verbatim — and the service reads the ENVELOPE
+  // face (not the nested disk row — the SP-011 contract): a nested-row read
+  // would yield the 5e '1 action' and fail this pin.
+  it('envelope stamps casting_time from the pending — the 2024 "Action" byte passes through end-to-end (#1151 entanglement RESOLVED)', async () => {
+    const runs = setupRunners();
+    await runs.bless(makePending(DISK_BLESS, { castingTime: 'Action' }), ['Goblin']);
+    const action = applyBlessEffect.mock.calls[0][0];
+    expect(action.casting_time).toBe('Action');
+
+    await realApplyBlessEffect(action, { name: CASTER }, CAMPAIGN_NAME, null, ['Goblin']);
+
+    expect(addEntry).toHaveBeenCalledTimes(2);
+    for (const [, entry] of addEntry.mock.calls) {
+      expect(entry.castingTime).toBe('Action');
+    }
   });
 
   it('lv1 base arm byte-intact: level 1 forwarded, te slotLevel 1 + logs lv1', async () => {

@@ -101,6 +101,14 @@ export async function applyAuraOfPurity(action, playerStats, campaignName, mapNa
             buffs.push({
                 name: AURA_OF_PURITY_BUFF_NAME,
                 effect: 'aura_of_purity',
+                // S69 [1] census-match KEEP (the valve: "the census decides"):
+                // Aura of Purity is 2024-only — the single disk row authors duration
+                // 'Concentration, up to 10 minutes' at BOTH top-level and on the
+                // automation block, byte-identical to this label. Display-only: the
+                // aura's expiry is concentration-based (expireOnCreatureName below),
+                // NOT driven by this field, so the clauseDuration/zoneDurationRounds
+                // clock-threading idiom does not apply. Landed twin circleOfPowerHandler
+                // (#1129, intentionally unchanged per #1092) keeps the identical hardcode.
                 duration: 'Concentration, up to 10 minutes',
                 sourceCharacter: casterName,
                 resistanceTypes,
@@ -144,13 +152,22 @@ export async function applyAuraOfPurity(action, playerStats, campaignName, mapNa
         }).catch((e) => { console.error('[auraOfPurity] Error:', e); });
     }
 
+    // S69 [3] Class D copy-honesty (S20 shape — "honest today, a variant row
+    // would make it lie"): interpolate the VALIDATED row faces verbatim ("copy
+    // follows the data", the S19/S20 precedent). The retired hardcoded book list
+    // ("Poison" + the 7 title-case conditions) was accurate for the production
+    // 2024 row ONLY — a variant row (fewer conditions, extra resistance types)
+    // would have the popup claim effects the spell does not grant. The log row
+    // already interpolated these faces (resistanceDesc/saveAdvDesc in the loop
+    // above); the popup now matches, joins mirroring the log idiom, values used
+    // verbatim per the S19 resolveAutomationDamageType shape (no re-capitalization).
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
             automationType: auto.type,
-            description: `${appliedTargets.length} target(s) gained resistance to Poison damage and Advantage on saving throws against Blinded, Charmed, Deafened, Frightened, Paralyzed, Poisoned, and Stunned conditions from ${action.name}.`,
+            description: `${appliedTargets.length} target(s) gained resistance to ${resistanceTypes.join(' and ')} damage and Advantage on saving throws against ${saveAdvantageConditions.join(', ')} conditions from ${action.name}.`,
             automation: auto,
         },
     };

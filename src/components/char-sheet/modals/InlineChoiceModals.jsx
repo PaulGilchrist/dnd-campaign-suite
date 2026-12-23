@@ -44,6 +44,8 @@ export default function InlineChoiceModals({
     handleGenericDamageTypeSkip,
     handleDamageTypeModifierChoice,
     handleDamageTypeModifierSkip,
+    handleElementalStrikesChoice,
+    handleElementalStrikesSkip,
     handleFeatureChoiceConfirm,
     handleFeatureChoiceSkip,
     handleAttackRiderOptionSelect,
@@ -187,6 +189,7 @@ export default function InlineChoiceModals({
                                         onClick={() => {
                                             if (pendingDamage?._attackRider) handleEnhancedUnarmedChoice(type);
                                             else if (pendingDamage?._damageTypeModifier) handleDamageTypeModifierChoice(type);
+                                            else if (pendingDamage?._elementalStrikes) handleElementalStrikesChoice(type);
                                             else handleGenericDamageTypeChoice(type);
                                         }}
                                     >
@@ -199,6 +202,7 @@ export default function InlineChoiceModals({
                             <button className="sp-dismiss-btn" onClick={() => {
                                 if (pendingDamage?._attackRider) handleEnhancedUnarmedSkip();
                                 else if (pendingDamage?._damageTypeModifier) handleDamageTypeModifierSkip();
+                                else if (pendingDamage?._elementalStrikes) handleElementalStrikesSkip();
                                 else handleGenericDamageTypeSkip();
                             }}>Skip</button>
                         </div>

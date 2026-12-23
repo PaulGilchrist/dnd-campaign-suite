@@ -31,6 +31,9 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContext } from './contextBuilder.js';
+// B3 (fixpass#1137): the Elemental Attunement reach grant — unit-tested directly
+// (its wiring into buildAttackContext is exercised by the integration cases above).
+import { applyElementalAttunementReach } from './contextBuilder-map.js';
 import { getCombatContext, getTargetFromAttacker } from '../rules/combat/damageUtils.js';
 import { buildBaseAttackContext } from './common/damageRoll.js';
 import { loadMapData } from '../maps/mapsService.js';
@@ -550,4 +553,38 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
       );
     });
   });
+});
+
+// B3 (fixpass#1137) — Elemental Attunement REACH grant (PHB 2024 pp.106-107): "When you
+// make an Unarmed Strike, your reach is 10 feet greater than normal." Unit-tested directly;
+// the wiring into buildAttackContext is exercised by the integration cases above (they run
+// non-EA characters, so the grant stays inert and the lane is byte-unchanged).
+describe('applyElementalAttunementReach (B3 fixpass#1137)', () => {
+    beforeEach(() => { vi.clearAllMocks(); });
+
+    it('adds +10 melee reach for an UNARMED strike while EA is active (and reads the flag)', () => {
+        getRuntimeValue.mockReturnValue(true);
+        const result = applyElementalAttunementReach({ meleeReachBonus: 0 }, { weaponType: 'unarmed' }, { name: 'TestMonk' }, 'test-campaign');
+        expect(result.meleeReachBonus).toBe(10);
+        expect(getRuntimeValue).toHaveBeenCalledWith('TestMonk', 'elementalAttunementActive', 'test-campaign');
+    });
+
+    it('never stacks over a larger existing reach grant (the app\'s max convention, not additive)', () => {
+        getRuntimeValue.mockReturnValue(true);
+        const result = applyElementalAttunementReach({ meleeReachBonus: 15 }, { weaponType: 'unarmed' }, { name: 'TestMonk' }, 'test-campaign');
+        expect(result.meleeReachBonus).toBe(15);
+    });
+
+    it('is inert when EA is inactive (returns the same feats object)', () => {
+        getRuntimeValue.mockReturnValue(false);
+        const feats = { meleeReachBonus: 0 };
+        expect(applyElementalAttunementReach(feats, { weaponType: 'unarmed' }, { name: 'TestMonk' }, 'test-campaign')).toBe(feats);
+    });
+
+    it('is inert for non-unarmed attacks and reads NO flag (weaponType gate is first)', () => {
+        getRuntimeValue.mockReturnValue(true);
+        const feats = { meleeReachBonus: 0 };
+        expect(applyElementalAttunementReach(feats, { weaponType: 'melee' }, { name: 'TestMonk' }, 'test-campaign')).toBe(feats);
+        expect(getRuntimeValue).not.toHaveBeenCalled();
+    });
 });

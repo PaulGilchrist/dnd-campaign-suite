@@ -43,6 +43,12 @@ export function applyFightingStyleReactions5e(playerStats) {
                     automation: {
                         type: 'reaction_debuff',
                         trigger: 'creature_attacks_ally_within_5ft_while_holding_shield',
+                        // #1141 (S78, owner ruling #10→(b)): the row AUTHORS the
+                        // trigger range — 2014 PHB Protection fighting style "a
+                        // target other than you that is within 5 feet of you":
+                        // the 5-ft condition is the ATTACKED ALLY's proximity to
+                        // the holder (the handler's gate measures holder↔ally).
+                        range: '5_ft',
                         effect: 'disadvantage_on_attacks_vs_ally',
                         duration: 'until_start_of_next_turn',
                         requiresShield: true,
@@ -72,6 +78,13 @@ export function applyFightingStyleReactions2024(playerStats) {
                     automation: {
                         type: 'reaction_debuff',
                         trigger: 'creature_attacks_ally_within_5ft_while_holding_shield',
+                        // #1141 (S78, owner ruling #10→(b)): the row AUTHORS the
+                        // trigger range — 2024 PHB Protection (the 2024 fighting
+                        // style IS the Fighting Style feat; class feature grants
+                        // it): "a target other than you that is within 5 feet of
+                        // you" — the 5-ft condition is the ATTACKED ALLY's
+                        // proximity to the holder (gate measures holder↔ally).
+                        range: '5_ft',
                         effect: 'disadvantage_on_attacks_vs_ally',
                         duration: 'until_start_of_next_turn',
                         requiresShield: true,

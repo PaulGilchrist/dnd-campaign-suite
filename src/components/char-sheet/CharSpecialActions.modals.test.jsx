@@ -149,28 +149,12 @@ const modalRoutingTests = [
     testId: 'wild-magic-surge-modal',
   },
   {
-    name: 'StrideOfTheElementsModal',
-    modalName: 'strideOfTheElements',
-    actionName: 'Stride of the Elements',
-    automation: { type: 'stride_of_elements' },
-    payload: { action: { name: 'Stride of the Elements' } },
-    testId: 'stride-of-the-elements-modal',
-  },
-  {
     name: 'ElementalEpitomeModal',
     modalName: 'elementalEpitome',
     actionName: 'Elemental Epitome',
     automation: { type: 'elemental_epitome' },
     payload: { action: { name: 'Elemental Epitome' } },
     testId: 'elemental-epitome-modal',
-  },
-  {
-    name: 'DestructiveStrideModal',
-    modalName: 'destructiveStride',
-    actionName: 'Destructive Stride',
-    automation: { type: 'destructive_stride' },
-    payload: { action: { name: 'Destructive Stride' } },
-    testId: 'destructive-stride-modal',
   },
   {
     name: 'QuiveringPalmModal',

@@ -330,6 +330,8 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
         handleGenericDamageTypeSkip,
         handleDamageTypeModifierChoice,
         handleDamageTypeModifierSkip,
+        handleElementalStrikesChoice,
+        handleElementalStrikesSkip,
         handleEnhancedUnarmedChoice,
         handleEnhancedUnarmedSkip,
         handleFeatureChoiceConfirm,
@@ -798,6 +800,8 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
                     handleGenericDamageTypeSkip={handleGenericDamageTypeSkip}
                     handleDamageTypeModifierChoice={handleDamageTypeModifierChoice}
                     handleDamageTypeModifierSkip={handleDamageTypeModifierSkip}
+                    handleElementalStrikesChoice={handleElementalStrikesChoice}
+                    handleElementalStrikesSkip={handleElementalStrikesSkip}
                     handleEnhancedUnarmedChoice={handleEnhancedUnarmedChoice}
                     handleEnhancedUnarmedSkip={handleEnhancedUnarmedSkip}
                     handleFeatureChoiceConfirm={handleFeatureChoiceConfirm}

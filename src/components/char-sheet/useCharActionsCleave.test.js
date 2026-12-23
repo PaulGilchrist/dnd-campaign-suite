@@ -221,7 +221,7 @@ describe('useCharActionsCleave', () => {
             }
         });
 
-        it('falls back to the raw formula and same_as_weapon damage type for a malformed lastAttack, auto-missing on a roll failure', async () => {
+        it('carries an honest null damage type for a malformed lastAttack — never a fabricated same_as_weapon — auto-missing on a roll failure', async () => {
             rollExpression.mockReturnValue(null);
             const deps = makeDeps({
                 playerStats: makeStats({ attacks: [] }),
@@ -239,7 +239,14 @@ describe('useCharActionsCleave', () => {
 
             // Guaranteed hit (ac 5) reached the roll, which failed — the auto-miss
             // degrade path — with the unstripped raw formula (no dice in 'No Dice')
-            // and the same_as_weapon damage-type fallback both pinned.
+            // and the HONEST-ABSENT damage type both pinned.
+            // fixpass#1159 (S87): the old face fabricated '[same_as_weapon]' here —
+            // the declaration token is never a default, and this lane carries no
+            // authored resolution legs (the record's own damageType IS the source).
+            // The honest null flows to the #1154 fold resolver, which refuses the
+            // fold loudly when a sticky is armed; typeless damage resolves exactly
+            // like the token did (nothing resists it).
+            // MUTANT: restore the `|| 'same_as_weapon'` tail → damageType reddens.
             expect(rollExpression).toHaveBeenCalledWith('No Dice');
             expect(deps.rollDamage).toHaveBeenCalledWith({
                 name: 'Longsword (Cleave)',
@@ -249,12 +256,42 @@ describe('useCharActionsCleave', () => {
                 modifier: 0,
                 context: {
                     targetName: 'Goblin',
-                    damageType: 'same_as_weapon',
+                    damageType: null,
                     attackerName: 'TestFighter',
                     isAutoMiss: true,
                 },
             });
             expect(deps.addEntry).toHaveBeenCalledTimes(1);
+        });
+
+        it('hit face carries the same honest null damage type for a malformed lastAttack (the :69 twin of the miss-face pin)', async () => {
+            // fixpass#1159 (S87): the hit-face stamp twin — a typed record rides
+            // verbatim (the healthy 'slashing' pin above is the byte-identity
+            // control); a malformed record carries the honest null, never the
+            // fabricated token.
+            rollExpression.mockReturnValue(CLEAVE_HIT_ROLL);
+            const deps = makeDeps({
+                storeSeed: {
+                    'campaign:lastAttack': {
+                        attackName: 'Longsword',
+                        damageFormula: '1d8+3',
+                        targetName: 'Goblin',
+                    },
+                },
+            });
+
+            const { handleCleaveAttack } = useCharActionsCleave(deps);
+            await handleCleaveAttack('Goblin');
+
+            expect(deps.rollDamage).toHaveBeenCalledWith(expect.objectContaining({
+                total: 8,
+                rolls: [5, 3],
+                context: expect.objectContaining({
+                    targetName: 'Goblin',
+                    damageType: null,
+                    attackerName: 'TestFighter',
+                }),
+            }));
         });
 
         it('dismisses the cleave modal without rolling, logging, or reading the store when no target is selected', async () => {

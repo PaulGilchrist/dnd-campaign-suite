@@ -351,7 +351,11 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
 
     it('does not apply push_15ft as targetEffect', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({ options: [{ name: 'Push Far', effect: 'push_15ft', value: 30 }] });
+      // Disk shape (fixpass#1166 S100[e] no-legacy migration): the disk Push
+      // option AUTHORS saveType 'STR' — the retired `|| 'STR'` tail is gone
+      // (validate-first option guard), so the fixture carries the declared
+      // face like every production row.
+      const action = makeAction({ options: [{ name: 'Push Far', effect: 'push_15ft', value: 30, saveType: 'STR' }] });
       const savePromise = Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 });
       createSaveListener.mockReturnValue({ promise: savePromise });
       getRuntimeValue.mockReturnValue([]);
@@ -394,7 +398,13 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
 
     it('builds an effect description for unknown effect types using the option name', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({ options: [{ name: 'Unique Effect', effect: 'custom_effect' }] });
+      // Disk shape (fixpass#1166 S100[e] no-legacy migration): every
+      // save-bearing option (the handler's contract for any non-addled effect)
+      // declares saveType — the retired `|| 'STR'` tail is gone, so this
+      // synthetic unknown-effect fixture carries a declared face like every
+      // production row (the test's purpose — the unknown-effect description —
+      // is unaffected by which ability is declared).
+      const action = makeAction({ options: [{ name: 'Unique Effect', effect: 'custom_effect', saveType: 'STR' }] });
       const savePromise = Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 });
       createSaveListener.mockReturnValue({ promise: savePromise });
       getRuntimeValue.mockReturnValue([]);
@@ -456,6 +466,58 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
     });
   });
 
+  // No-fallback law (charter Class A — fixpass#1166 S100[e]): the retired
+  // `chosenOption.saveType || 'STR'` tail fabricated STR for a save-bearing
+  // option whose row lost its saveType. BOTH disk rows author saveType on the
+  // save-bearing options (Push 'STR' / Topple 'DEX'); Addle authors NONE
+  // (book-true — no save in either ruleset) and is exempt (the disk-Addle
+  // exemption control rides the addled suite's real-disk pin). A corrupt
+  // save-bearing option refuses loudly — console.error + refusal row + popup,
+  // ZERO writes (the guard precedes the rider-choice clear, the immunity gate,
+  // the use row, and the save prompt). Mutant: restore the tail → the corrupt
+  // option proceeds with a fabricated STR save → every assertion reddens.
+  describe('corrupt option row (S100[e])', () => {
+    it.each([
+      ['push_15ft', 'push_15ft'],
+      ['prone', 'prone'],
+    ])('a save-bearing %s option with no saveType refuses with zero writes', async (_label, effect) => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const ps = makePlayerStats();
+        const action = makeAction({ options: [{ name: 'Corrupt Option', effect }] });
+
+        const result = await applyOpenHandTechnique({
+          action, playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Corrupt Option', saveDc: 13,
+        });
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Open Hand Technique',
+            automationType: 'open_hand',
+            description: 'Corrupt Option refused: the option row defines no saving throw. Nothing spent.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        // ZERO writes: no rider-choice clear, no use row, no save prompt, no
+        // condition/effect writes — only the refusal row.
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(createSaveListener).not.toHaveBeenCalled();
+        expect(addCondition).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'open_hand_technique_refused',
+          reason: 'option_saveType_missing',
+        }));
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+  });
+
   describe('auto.options fallback', () => {
     // action.automation || {} cannot distinguish a missing key from undefined,
     // so one action shape pins the fallback.
@@ -491,7 +553,7 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
       const cases = [
         ['save listener path', makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] }), 'Knock Prone'],
         ['addled path (error-swallow only; addled behaviour owned by addled suite)', makeAction({ options: [{ name: 'Disarm', effect: 'addled', saveType: 'STR' }] }), 'Disarm'],
-        ['push_15ft path', makeAction({ options: [{ name: 'Push Far', effect: 'push_15ft', value: 30 }] }), 'Push Far'],
+        ['push_15ft path (S100[e] migration: the disk Push option authors saveType)', makeAction({ options: [{ name: 'Push Far', effect: 'push_15ft', value: 30, saveType: 'STR' }] }), 'Push Far'],
       ];
 
       for (const [, action, selectedOptionName] of cases) {

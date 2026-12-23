@@ -185,7 +185,7 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(summonsRow.description).toContain('taking 20 Radiant damage on a failed save, or no damage on a successful one.');
     });
 
-    it('MA-1215 data hole: unresolvable damage ladder refuses with a refusal row and zero state writes', async () => {
+    it('MA-1215 data hole: unresolvable damage ladder refuses console-only with zero state writes (no false post-spend row)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Guardian of Faith', spell: { name: 'Guardian of Faith', duration: '8 hours', level: 4 } };
 
@@ -194,21 +194,15 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(errSpy).toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // W13=A flip (unlogged-refusal residue part (ii), session-6 handoff):
-      // the zero-log pin becomes exactly-one-call + full row census — the
-      // armorOfAgathys MA-1215 idiom for the identical unresolvable-ladder
-      // class (token + why byte-exact). console.error ≠ campaign log.
-      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-        type: 'automation',
-        automationType: 'guardian_of_faith_refused',
-        reason: 'damage_ladder_unresolvable',
-        characterName: PLAYER_NAME,
-        abilityName: 'Guardian of Faith',
-        description: "Guardian of Faith refused: the spell row's damage ladder could not be resolved for the cast slot level Nothing spent.",
-        timestamp: expect.any(Number),
-      });
-      expect(result.payload.description).toContain('Nothing spent.');
+      // S98/#1169 post-spend doctrine: handle() runs AFTER the slot pay on
+      // every production route (executeSpellCast early chain ← runCast
+      // charge:true; the Divine Intervention lane pays its use first too), so
+      // the W13=A refusal row's "Nothing spent." tail was a FALSE claim — the
+      // guard is console-only now: the refusal path writes NOTHING to the
+      // campaign log (the armorOfAgathys MA-1215 sibling idiom). console.error
+      // ≠ campaign log.
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain(' — zero writes.');
       errSpy.mockRestore();
     });
 
@@ -218,7 +212,7 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
     // the summons log copy for a corrupt/missing-duration spell row (the disk
     // rows author '8 hours' — BOTH rulesets, quoted above). Same refusal family
     // as MA-1215 above, ZERO state writes.
-    it('Class A #1062: missing duration refuses with a refusal row and zero state writes (never fabricated 8 hours)', async () => {
+    it('Class A #1062: missing duration refuses console-only with zero state writes (never fabricated 8 hours)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Guardian of Faith', spell: { name: 'Guardian of Faith', level: 4, damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } } } };
 
@@ -227,18 +221,11 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(errSpy).toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // Exactly-one-call + full row census, the MA-1215 sibling idiom.
-      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-        type: 'automation',
-        automationType: 'guardian_of_faith_refused',
-        reason: 'duration_missing',
-        characterName: PLAYER_NAME,
-        abilityName: 'Guardian of Faith',
-        description: "Guardian of Faith refused: the spell row's duration could not be resolved Nothing spent.",
-        timestamp: expect.any(Number),
-      });
-      expect(result.payload.description).toContain('Nothing spent.');
+      // S98/#1169 post-spend doctrine — flipped to not-called (the slot is paid
+      // BEFORE this guard runs, so the "Nothing spent." row was a false claim;
+      // the guard writes nothing on the refusal path).
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain(' — zero writes.');
       errSpy.mockRestore();
     });
 
@@ -253,7 +240,7 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
     it.each([
       ['damage_type', { name: 'Guardian of Faith', level: 4, duration: '8 hours', damage: { damage_at_slot_level: { '4': '20' } } }],
       ['dc_success', { name: 'Guardian of Faith', level: 4, duration: '8 hours', damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX' } }],
-    ])('Class A #1074: a spell row missing %s refuses with a refusal row and zero state writes (never fabricated)', async (_field, corruptSpell) => {
+    ])('Class A #1074: a spell row missing %s refuses console-only with zero state writes (never fabricated)', async (_field, corruptSpell) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Guardian of Faith', spell: corruptSpell };
 
@@ -262,18 +249,11 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(errSpy).toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // Exactly-one-call + full row census, the MA-1215 sibling idiom.
-      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-        type: 'automation',
-        automationType: 'guardian_of_faith_refused',
-        reason: 'spell_faces_missing',
-        characterName: PLAYER_NAME,
-        abilityName: 'Guardian of Faith',
-        description: "Guardian of Faith refused: the spell row's damage type and saving-throw faces could not be resolved Nothing spent.",
-        timestamp: expect.any(Number),
-      });
-      expect(result.payload.description).toContain('Nothing spent.');
+      // S98/#1169 post-spend doctrine — flipped to not-called (the slot is paid
+      // BEFORE this guard runs, so the "Nothing spent." row was a false claim;
+      // the guard writes nothing on the refusal path).
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain(' — zero writes.');
       errSpy.mockRestore();
     });
 
@@ -287,7 +267,7 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       ['missing', { name: 'Guardian of Faith', duration: '8 hours', damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX', dc_success: 'half' } }],
       ['null', { name: 'Guardian of Faith', level: null, duration: '8 hours', damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX', dc_success: 'half' } }],
       ['non-numeric', { name: 'Guardian of Faith', level: 'four', duration: '8 hours', damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX', dc_success: 'half' } }],
-    ])('Class A #1076-fu1: a spell row with a %s level refuses with a refusal row and zero state writes (never fabricated slot level 4)', async (_label, corruptSpell) => {
+    ])('Class A #1076-fu1: a spell row with a %s level refuses console-only with zero state writes (never fabricated slot level 4)', async (_label, corruptSpell) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Guardian of Faith', spell: corruptSpell };
 
@@ -296,18 +276,11 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(errSpy).toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // Exactly-one-call + full row census, the MA-1215 sibling idiom.
-      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-        type: 'automation',
-        automationType: 'guardian_of_faith_refused',
-        reason: 'slot_level_missing',
-        characterName: PLAYER_NAME,
-        abilityName: 'Guardian of Faith',
-        description: "Guardian of Faith refused: the spell row's level could not be resolved Nothing spent.",
-        timestamp: expect.any(Number),
-      });
-      expect(result.payload.description).toContain('Nothing spent.');
+      // S98/#1169 post-spend doctrine — flipped to not-called (the slot is paid
+      // BEFORE this guard runs, so the "Nothing spent." row was a false claim;
+      // the guard writes nothing on the refusal path).
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain(' — zero writes.');
       errSpy.mockRestore();
     });
   });

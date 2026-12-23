@@ -576,6 +576,27 @@ describe('MA-0681 Elemental Absorption data-lock + gate truth tables', () => {
       expect(g.matchedType, t).toBe(t);
     }
   });
+
+  // Class A #1168 (S68 — the trigger-type fabrication tail, the #1125[d]/#1131-face-1
+  // family): the Elemental Cultist disk row authors the 5 elemental types
+  // (monsters.json — pinned verbatim above), so a row without a usable face is
+  // corrupt-only. The retired `: ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder']`
+  // tail is dead: a corrupt row refuses the reaction honestly (empty set → no type
+  // match → the existing 'type' refusal; zero writes). Loud console.error.
+  it('a corrupt row (no usable damageTypes) refuses the reaction honestly — identity type, matchedType null, gate refuses, loud console.error', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const corruptAuto = { type: 'reaction', trigger: 'damage_taken_elemental', effect: 'elemental_absorption', tempHp: 10 };
+    expect(elementalAbsorptionIdentityRefusal(pendingFireHitOnCultist(), CULTIST_681, corruptAuto)).toBe('type');
+    expect(elementalAbsorptionMatchedType(pendingFireHitOnCultist(), corruptAuto)).toBeNull();
+    const g = elementalAbsorptionGate({ lastAttack: pendingFireHitOnCultist(), monsterName: CULTIST_681, currentRound: 1, storedUses: {}, usedRound: 0, action: { automation: corruptAuto } });
+    expect(g.ok).toBe(false);
+    expect(g.reason).toBe('type');
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Elemental Absorption row carries no usable damageTypes'),
+      corruptAuto,
+    );
+    errorSpy.mockRestore();
+  });
 });
 
 describe('MA-0681 resolveMonsterElementalAbsorption press → arm + spend + THP', () => {

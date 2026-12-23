@@ -195,13 +195,16 @@ describe('heroismService', () => {
             expect(addEntry.mock.calls).toEqual([]);
         });
 
-        it('handle: Class A #1082 — a bare/corrupt action (no duration) REFUSES before any work, zero writes (the retired literal is DELETED)', () => {
+        it('handle: S66/#1119 re-shape — a bare/corrupt action (no duration) REFUSES console-only before any work, zero writes (the post-spend "Nothing spent." row is DELETED)', () => {
             // The 'bare action {} + null summary' shape used to launder the
-            // fabricated 'Concentration, up to 1 minute' into the picker payload
-            // (a never-executed guard pin). The validate-first guard now refuses
-            // FIRST — before getCombatSummary — loud console.error +
-            // logFeatureRefusal (reason duration_missing) + refusal popup; no
-            // picker, no store, no queue, no cast log.
+            // fabricated 'Concentration, up to 1 minute' into the picker payload.
+            // The validate-first guard refuses FIRST — before getCombatSummary —
+            // console-only per the #1119/S66 post-spend doctrine (the shared
+            // refuseMissingHeroismDuration, re-shaped): loud console.error +
+            // honest popup with NO spend claim + NO logFeatureRefusal row (a
+            // "Nothing spent." W13=A row is a false claim once the slot is paid);
+            // no picker, no store, no queue, no cast log, no refusal log.
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             const result = handle({}, STATS(), CAM, MAP);
 
             expect(result.type).toBe('popup');
@@ -212,7 +215,12 @@ describe('heroismService', () => {
             expect(getRuntimeValue.mock.calls).toEqual([]);
             expect(setRuntimeValue.mock.calls).toEqual([]);
             expect(addExpiration.mock.calls).toEqual([]);
-            expect(addEntry).toHaveBeenCalledWith(CAM, expect.objectContaining({ reason: 'duration_missing' }));
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalledWith(
+                '[heroismService] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+                {}
+            );
+            consoleSpy.mockRestore();
         });
 
         // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
@@ -251,14 +259,19 @@ describe('heroismService', () => {
             expect(addEntry.mock.calls).toEqual([]);
         });
 
-        it('Class A #1082: refuses with zero writes when the spell row carries no duration (the retired `|| literal` fabrication is DELETED)', async () => {
+        it('S66/#1119 re-shape: refuses console-only with zero writes when the spell row carries no duration (the post-spend "Nothing spent." row is DELETED)', async () => {
             // The validate-first guard in applyHeroism refuses BEFORE any store
-            // read/write, concentration registration, or log — loud console.error
-            // + logFeatureRefusal (reason duration_missing) + refusal popup. The
-            // fabricated 'Concentration, up to 1 minute' never launders onto the
-            // buff row / {10,'combat'} backstop clock.
+            // read/write, concentration registration, or log. POST-SPEND SITE —
+            // applyHeroism runs AFTER the gated confirm lane pays the slot
+            // (useConfirmableFlow createConfirmHandler → prepareSpellCast BEFORE
+            // applyFn), so the console-only shape per the #1119/S66 doctrine:
+            // loud console.error + honest popup with NO spend claim + NO
+            // logFeatureRefusal row (a "Nothing spent." W13=A row is a false
+            // claim post-spend). The fabricated 'Concentration, up to 1 minute'
+            // never launders onto the buff row / {10,'combat'} backstop clock.
             const corrupt = action();
             delete corrupt.spell.automation;
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const result = await applyHeroism(corrupt, STATS(), CAM, MAP, ['Fighter']);
 
@@ -270,7 +283,12 @@ describe('heroismService', () => {
             expect(addExpiration.mock.calls).toEqual([]);
             expect(addConcentration.mock.calls).toEqual([]);
             expect(getCombatSummary.mock.calls).toEqual([]);
-            expect(addEntry).toHaveBeenCalledWith(CAM, expect.objectContaining({ reason: 'duration_missing' }));
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalledWith(
+                '[heroismService] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+                corrupt
+            );
+            consoleSpy.mockRestore();
         });
 
         it('single target — exact read order, full write budget, stamps, queue, log, popup', async () => {

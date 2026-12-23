@@ -87,6 +87,24 @@ export async function applyBlessEffect(spell, playerStats, campaignName, mapName
 
     writeTargetEffectsBucket(effects, campaignName, true);
 
+    // Class A #1156 (S90 — completes #1151[b]'s bless face): the retired
+    // `|| '1 action'` tails are DELETED — this const feeds the cast row, and
+    // the summary row now shares it (its inline twin is retired; dedup per the
+    // code-simplicity law). The #1151 PENDING-FIX entanglement is RESOLVED:
+    // the confirm-lane envelope now stamps the disk face (useSimpleSpell-
+    // Handlers.js bless spec — `casting_time: p.castingTime`, the bane spec's
+    // own shape), so a row WITHOUT casting_time is corrupt-only. Disk census:
+    // BOTH rulesets author casting_time on the Bless row (5e '1 action' /
+    // 2024 'Action') — the live 2024 false-claim is CLOSED: the rows pass the
+    // disk value through verbatim. Validate-first: loud guard; the log rows
+    // omit castingTime (honest absence — LogSpellEntry renders an empty slot);
+    // the cast itself is unaffected (effects/saves proceed — the log field is
+    // display-only, and refusing the whole cast over a log display field would
+    // be disproportionate).
+    const castingTime = spell.casting_time;
+    if (!castingTime) {
+        console.error('[blessService] applyBlessEffect: spell row carries no casting_time — cast + summary log rows omit castingTime (honest absence; no fabricated "1 action").');
+    }
     addEntry(campaignName, {
         type: 'spell',
         characterName: casterName,
@@ -94,7 +112,7 @@ export async function applyBlessEffect(spell, playerStats, campaignName, mapName
         targets: targetNames,
         spellName: 'Bless',
         spellLevel: slotLevel,
-        castingTime: spell.casting_time || '1 action',
+        castingTime: castingTime,
         description: `${casterName} casts Bless on ${targetNames.join(', ')}.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[blessSpell] Error logging cast:', e); });
@@ -106,7 +124,10 @@ export async function applyBlessEffect(spell, playerStats, campaignName, mapName
         targets: targetNames,
         spellName: 'Bless',
         spellLevel: slotLevel,
-        castingTime: spell.casting_time || '1 action',
+        // Class A #1156 (S90): the summary row now shares the guarded const
+        // (its inline `|| '1 action'` twin is retired) — honest absence on a
+        // corrupt row, disk value verbatim on a healthy one.
+        castingTime: castingTime,
         description: `Bless cast: ${targetNames.length} creature(s) blessed.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[blessSpell] Error logging summary:', e); });

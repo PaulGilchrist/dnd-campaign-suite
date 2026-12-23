@@ -226,7 +226,10 @@ describe('rules.getPlayerStats - fighting style features (5e)', () => {
     });
     expect(byName('reactions', 'Protection')).toMatchObject({
       type: 'protection', hasAutomation: true,
-      automation: { type: 'reaction_debuff', trigger: 'creature_attacks_ally_within_5ft_while_holding_shield', effect: 'disadvantage_on_attacks_vs_ally', duration: 'until_start_of_next_turn', requiresShield: true },
+      // #1141 (S78): the synth AUTHORS the trigger range (2014 PHB "within 5
+      // feet of you" — the ATTACKED ALLY's proximity; the handler's gate
+      // measures holder↔ally). Mirrors the Interception sibling's '5_ft'.
+      automation: { type: 'reaction_debuff', trigger: 'creature_attacks_ally_within_5ft_while_holding_shield', range: '5_ft', effect: 'disadvantage_on_attacks_vs_ally', duration: 'until_start_of_next_turn', requiresShield: true },
     });
     for (const [name, effect] of [
       ['Thrown Weapon Fighting', 'thrown_weapon_fighting'],
@@ -269,7 +272,10 @@ describe('rules.getPlayerStats - fighting style features (2024)', () => {
     expect(interception.automation.requiresShield).toBeUndefined();
     expect(result.reactions.find((r) => r.name === 'Protection')).toMatchObject({
       type: 'protection', hasAutomation: true,
-      automation: { type: 'reaction_debuff', requiresShield: true },
+      // #1141 (S78): the synth AUTHORS the trigger range (2024 PHB Protection
+      // — the 2024 fighting style IS the Fighting Style feat; "within 5 feet
+      // of you" is the ATTACKED ALLY's proximity). Mirrors the 5e synth.
+      automation: { type: 'reaction_debuff', range: '5_ft', requiresShield: true },
     });
     // 5e-only passive styles must not appear under 2024.
     expect(result.specialActions).toEqual([]);

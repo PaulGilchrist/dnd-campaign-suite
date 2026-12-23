@@ -313,3 +313,27 @@ describe('MA-1502 4-click escalation on the launcher: spends advance the stage, 
         expect(setRuntimeValue.mock.calls.length).toBe(3);
     });
 });
+
+describe('MA-1502 corrupt authored-stage face — the Thunder fabrication retired (fixpass#1142, S80 face [c])', () => {
+    it('a damage stage dict with NO authored type stamps honest null + loud error; damageless stage dicts stay silent', () => {
+        const row = valorRoarRow();
+        // Corrupt face: the stage-3 dict's authored Thunder removed (census:
+        // the real Valor stage 3 authors it → this is corrupt-only).
+        const corruptStages = row.roar_stages.map((s, i) => (i === 2 ? { ...s, damage_type_primary: undefined } : s));
+        const corrupt = { ...row, roar_stages: corruptStages };
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // stages 1-2 (no dice in their dicts): silent null — the damageDice
+        // gate (byte-identical to the healthy face):
+        expect(buildRoarStageAction(corrupt, 1).damage_type_primary).toBeNull();
+        expect(buildRoarStageAction(corrupt, 2).damage_type_primary).toBeNull();
+        expect(err).not.toHaveBeenCalled();
+        // stage 3 deals 8d10 with no authored type → honest null + loud:
+        const s3 = buildRoarStageAction(corrupt, 3);
+        expect(s3.damage_dice_primary).toBe('8d10');
+        expect(s3.damage_type_primary).toBeNull();
+        expect(err).toHaveBeenCalledWith(expect.stringContaining('NO authored damage_type_primary'));
+        // MUTANT: revert the authoredStageMech `?? 'Thunder'` tail → the null
+        // pin reddens.
+        err.mockRestore();
+    });
+});

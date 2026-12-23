@@ -2364,6 +2364,7 @@
         "automation": {
           "type": "reaction_debuff",
           "trigger": "creature_attacks_ally_within_5ft_while_holding_shield",
+          "range": "5 ft",
           "effect": "disadvantage_on_attacks_vs_ally",
           "duration": "until_start_of_next_turn",
           "requiresShield": true,

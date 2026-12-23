@@ -7,7 +7,8 @@
 //     no_heavy_armor / no_armor_no_shield conditions, default & explicit bonusExpression,
 //     stacking, type/effect/condition guards, NaN guard, armorClassFormula fallback
 //   - acrobatic_movement suffix (applyMovementPassives automation-passives lane)
-//   - elemental_attunement_movement (applyMovementPassives TOP-LEVEL passives lane)
+//   - elemental_attunement_movement (applyMovementPassives — production automation
+//     .passives lane + the Elemental-Attunement-active runtime gate; S77 fixpass#1144)
 //   - aquatic_affinity swim grant + non-override of buff-set swim speeds
 //
 // NOT owned here (delegated — do not re-add):
@@ -43,6 +44,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@testing-library/jest-dom';
 import CharSummary from './CharSummary.jsx';
 import { getActiveBuffs } from '../../../services/combat/buffs/buffService.js';
+import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { mockPlayerStats, mockCampaignName } from './CharSummary.test-mocks.test.jsx';
 
 vi.mock('./CharGold.jsx', () => ({ default: () => <div data-testid="char-gold">Gold</div> }));
@@ -85,6 +87,9 @@ vi.mock('../../../services/combat/buffs/buffService.js', () => ({
 beforeEach(() => {
     vi.clearAllMocks();
     getActiveBuffs.mockReturnValue([]);
+    // S77 (fixpass#1144): re-establish the default null read each test — the
+    // elemental describe's EA-active leg overrides it for one test only.
+    getRuntimeValue.mockImplementation(() => null);
 });
 
 // Fixture builder: base stats with automation passives swapped in.
@@ -210,20 +215,28 @@ describe('acrobatic_movement passive', () => {
 });
 
 // ---------------------------------------------------------------------------
-// elemental_attunement_movement passive — top-level passives lane
+// elemental_attunement_movement passive — production passives lane + EA-active gate
 // ---------------------------------------------------------------------------
+// S77 (fixpass#1144 — WOtE lineage book-honest pass): the lv11 Stride grant
+// ("While your Elemental Attunement is active, you also have a Fly Speed and a
+// Swim Speed equal to your Speed" — 2024 PHB) reads automation.passives — the
+// PRODUCTION lane the collector/router fill — and fires ONLY while Elemental
+// Attunement is active (the book's condition, via the runtime flag — the EA
+// reach face's gate shape). The former pins ("top-level passives grants /
+// automation.passives grants nothing") documented a fixture-vs-production
+// divergence: the top-level lane has NEVER had a production producer, so the
+// book grant was dead on every sheet. Migrated with the lane fix (no-legacy —
+// the dead-lane reading is gone, not kept as a compat branch).
 describe('elemental_attunement_movement passive', () => {
-    it.each([
-        // Read ONLY from top-level passives: granting fly + swim mirroring walk speed.
-        // automation.passives carrying the same effect must grant nothing.
-        ['carried in top-level passives grants swim and fly mirroring walk', {
-            ...mockPlayerStats,
-            passives: [{ effect: 'elemental_attunement_movement' }],
-        }, /^25 ft\., swim 25 ft\., fly 25 ft\.\s*$/],
-        ['carried in automation.passives grants nothing', stats([{ effect: 'elemental_attunement_movement' }]), /^25 ft\.$/],
-    ])('%s', (_label, playerStats, expected) => {
-        renderSummary(playerStats);
-        expect(speedSpan()).toHaveTextContent(expected);
+    it('EA active + the passive in automation.passives grants swim and fly mirroring walk', () => {
+        vi.mocked(getRuntimeValue).mockImplementation((_name, key) => (key === 'elementalAttunementActive' ? true : null));
+        renderSummary(stats([{ type: 'passive_buff', effect: 'elemental_attunement_movement' }]));
+        expect(speedSpan()).toHaveTextContent(/^25 ft\., swim 25 ft\., fly 25 ft\.\s*$/);
+    });
+
+    it('EA inactive grants nothing even with the passive — the book\'s "while active" condition', () => {
+        renderSummary(stats([{ type: 'passive_buff', effect: 'elemental_attunement_movement' }]));
+        expect(speedSpan()).toHaveTextContent(/^25 ft\.$/);
     });
 });
 

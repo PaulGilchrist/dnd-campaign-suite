@@ -10,8 +10,9 @@
 // removed in the 2026-12-12 audit — delete the export with them (reported upstream).
 // Owns: te fan-out exact bytes (dedupe target+effect+source, in-place refresh,
 // copy-on-write, no clock keys), spell+automation log entries, popup envelope,
-// log-failure isolation, empty/non-array store recovery, casting_time fallback +
-// the #1067 bare slot guard (a level-less row refuses loudly, zero side effects).
+// log-failure isolation, empty/non-array store recovery, casting_time guard
+// (#1156 — corrupt-only honest absence) + the #1067 bare slot guard (a
+// level-less row refuses loudly, zero side effects).
 // Covered elsewhere: confirm lane (slot payment, concentration, five-positional
 // contract) -> useCustomHandlers.passWithoutTrace.test.js; te consumer read
 // (+10 Dexterity (Stealth)) -> conditionEffectsCompute.test.js; rest sweeps ->
@@ -224,7 +225,7 @@ describe('passWithoutTraceService (apply producer lane)', () => {
         consoleSpy.mockRestore()
     })
 
-    it('replaces empty/non-array stored effects, defaults casting_time to "1 action", and applies with no spell-name gate (spell level required — #1067 guard)', async () => {
+    it('replaces empty/non-array stored effects, and applies with no spell-name gate (corrupt casting_time gets honest absence + loud guard — #1156; spell level required — #1067 guard)', async () => {
         // empty store (fake reads null) -> fresh array written back
         await applyPassWithoutTraceEffect(SPELL_5E, { name: 'Druid' }, CAMPAIGN, null, ['Druid'])
         expect(setRuntimeValue.mock.calls[0][2]).toEqual([
@@ -238,13 +239,19 @@ describe('passWithoutTraceService (apply producer lane)', () => {
             { target: 'Barbarian', effect: 'pass_without_trace_bonus', source: 'Druid', slotLevel: 2, duration: 'concentration', bonusExpression: '+10' },
         ])
 
-        // hand-built spell (no casting_time): '1 action' fallback; slotLevel flows
-        // from the real level (the retired `|| 1` tail fabricated slotLevel 1 for a
-        // level-less row — #1067 refuses instead); no name gate — dispatch is by
-        // automation type from the confirm lane only, so a differently-named spell
-        // object still produces the PWT row and the log spells the hardcoded
-        // 'Pass Without Trace', never spell.name.
+        // hand-built spell (no casting_time): HONEST ABSENCE + the loud guard
+        // (#1156 — the retired `|| '1 action'` tail fabricated a claim on the
+        // corrupt-only face; disk census: BOTH rulesets author casting_time on
+        // the PWT row — 5e '1 action' / 2024 'Action'); slotLevel flows from
+        // the real level (the retired `|| 1` tail fabricated slotLevel 1 for a
+        // level-less row — #1067 refuses instead); no name gate — dispatch is
+        // by automation type from the confirm lane only, so a differently-named
+        // spell object still produces the PWT row and the log spells the
+        // hardcoded 'Pass Without Trace', never spell.name.
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
         await applyPassWithoutTraceEffect({ name: 'Sanctuary', level: 2 }, { name: 'Druid' }, CAMPAIGN, null, ['Druid'])
+        expect(consoleSpy).toHaveBeenCalledWith('[passWithoutTrace] applyPassWithoutTraceEffect: spell row carries no casting_time — cast log row omits castingTime (honest absence; no fabricated "1 action").')
+        consoleSpy.mockRestore()
         expect(setRuntimeValue.mock.calls[2][2]).toEqual([
             { target: 'Barbarian', effect: 'pass_without_trace_bonus', source: 'Druid', slotLevel: 2, duration: 'concentration', bonusExpression: '+10' },
             { target: 'Druid', effect: 'pass_without_trace_bonus', source: 'Druid', slotLevel: 2, duration: 'concentration', bonusExpression: '+10' },
@@ -252,8 +259,8 @@ describe('passWithoutTraceService (apply producer lane)', () => {
         expect(addEntry.mock.calls.at(-2)[1]).toMatchObject({
             spellName: 'Pass Without Trace',
             spellLevel: 2,
-            castingTime: '1 action',
         })
+        expect(addEntry.mock.calls.at(-2)[1].castingTime).toBeUndefined()
     })
 
     // Class A B5-13 bare slot guard (#1067): spell.level nullish -> LOUD refusal,

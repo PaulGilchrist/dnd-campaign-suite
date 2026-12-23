@@ -1,3 +1,13 @@
+// @maintained-by-ai 2026-12-22 — #1141 (S78, owner ruling #10→(b)) GATE
+// REDEFINITION on this lane: the book trigger's range is the ATTACKED ALLY's
+// proximity to the holder ("attacks a target other than you that is within 5
+// feet of you" — 2014 PHB + 2024 PHB), NOT the attacker's distance. The
+// fixture now SPLITS the pair — attacker 'Orc' (distant, NEVER measured) vs
+// defender/ally 'Goblin' (the measured face) — so the isWithinRange pins
+// prove the book pair (a stale attacker-pair call would be ('Paladin','Orc',
+// 30) and fail every pin). The retired `: 5` fabrication tail's corrupt face
+// is pinned below (range_missing refusal, zero writes). Pre-#1141 header
+// below is preserved where still true.
 // @maintained-by-ai 2026-11-27 — attacks-vs-ally lane over reactionDebuffHandler.js
 // (effect 'disadvantage_on_attacks_vs_ally' — the Protection fighting-style Reaction,
 // live from rules-fightingStyles.js 5e + 2024, dispatched via automation/index.js
@@ -13,8 +23,9 @@
 // (PP33 direction-split: this gate is the TARGET direction, IV-B self_attack the
 // ATTACKER direction). The upsert legs consolidated into one it.each with exact-array te-write
 // censuses under the frozen clock (the custom-duration leg doubles as the only
-// in-range-PASS gate pin, isWithinRange('Paladin','Goblin',30) proving both the
-// '30_ft' parseInt and that distance is checked against the ATTACKER); the success
+// in-range-PASS gate pin — #1141: isWithinRange('Paladin','Goblin',30) proving the
+// '30_ft' rangeToFeet parse AND that the distance is checked against the ATTACKED
+// ALLY, the attacker 'Orc' never measured); the success
 // leg carries the ordered two-write commit census (te write BEFORE spendUse, §39)
 // + full-shape popup (seed-pinned second d20 face 8 turns HIT into MISS and fires
 // the heal-reversal tail) + full-shape single ability_use log row. infoPopup is the
@@ -151,6 +162,7 @@ import * as targetResolver from '../../common/targetResolver.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as logService from '../../../ui/logService.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
+import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
 import * as damageRollback from '../../common/damageRollback.js';
@@ -167,18 +179,25 @@ const EARLIER = FROZEN_NOW - 5000;
 
 // The BASE automation doubles as the expected `automation` echo inside every
 // full-shape popup (makeAction spreads it unchanged unless overridden).
+// #1147 (S81-F1): the fixture AUTHORS duration like every healthy producer
+// (the fighting-style synth both rulesets + the 2024 Protection feat row all
+// author 'until_start_of_next_turn') — the corrupt-only face is exercised by
+// the dedicated duration-refusal pins below.
 const BASE_AUTOMATION = {
   type: 'reaction_debuff',
   range: '30_ft',
   effect: 'disadvantage_on_attacks_vs_ally',
+  duration: 'until_start_of_next_turn',
   uses_expression: 2,
   recharge: 'long_rest',
 };
 
 // Full composed success description: d20 15+5=20 vs AC 14 HIT, disadvantage
 // min(15, 8)=8 → 8+5=13 < 14 MISS, heal-reversal of the mocked 10-damage hit.
+// #1141: the attacker is 'Orc' (distant — never measured by the book-true
+// gate); the defender/ally 'Goblin' carries the heal reversal.
 const SUCCESS_DESCRIPTION =
-  '<b>Blessed Defender</b><br/>Attacker: Goblin<br/>' +
+  '<b>Blessed Defender</b><br/>Attacker: Orc<br/>' +
   'Attack roll: d20(15) + 5 = 20 vs AC 14 → <b>HIT</b><br/>' +
   'Disadvantage (second d20: 8): d20(8) + 5 = 13 vs AC 14 → <b>MISS</b><br/>' +
   '<br/><i>The attack now misses!</i><br/>Goblin healed for 10 HP.';
@@ -194,6 +213,9 @@ function freshAttackEvent(options = {}) {
   return {
     // #803 rollType gate (ruling 2026-12-19 :1119): the Protection fighting style
     // is an attack-only lane, so the canonical trigger fixture is an attack record.
+    // #1141: targetName 'Goblin' is the ATTACKED ALLY — the measured face of the
+    // book-true gate (the attacker rides setupPath's attackerName 'Orc', never
+    // measured: the book's 5-ft condition is the ally's proximity to the holder).
     rollType: 'attack',
     d20: 15,
     bonus: 5,
@@ -249,9 +271,13 @@ function setupPath(options = {}) {
   const attackEvent = options.attackEvent !== undefined
     ? options.attackEvent
     : freshAttackEvent(options.attack);
+  // #1141: the fixture SPLITS the pair — attacker 'Orc' (distant, never
+  // measured by the book-true gate) vs defender/ally 'Goblin' (the measured
+  // face). A stale attacker-pair handler would call isWithinRange with 'Orc'
+  // and fail the lane's pins.
   damageRollback.findLastAttack.mockResolvedValue({
     attackEvent,
-    attackerName: options.attackerName ?? (attackEvent ? 'Goblin' : null),
+    attackerName: options.attackerName ?? (attackEvent ? 'Orc' : null),
     targetName: options.targetName ?? (attackEvent ? attackEvent.targetName ?? null : null),
     primaryDamage: options.primaryDamage ?? (attackEvent ? 10 : 0),
     secondaryDamage: 0,
@@ -292,6 +318,18 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
     targetResolver.resolveTarget.mockResolvedValue(null);
     targetResolver.resolveMapPositions.mockResolvedValue(undefined);
     rangeCheck.isWithinRange.mockResolvedValue(true);
+    // #1141 (S78): the handler's ally-proximity range face parses through
+    // rangeToFeet (resolveAttacksVsAllyRangeFeet) — install a FAITHFUL
+    // scalar-band parse (the real rangeToFeet is pure; its own lane owns it —
+    // '30_ft' → 30, '5 ft' → 5, garbage/non-string → null = the resolver's
+    // corrupt face). A bare vi.fn() here would hand the resolver undefined
+    // and silently refuse every healthy leg.
+    rangeValidation.rangeToFeet.mockImplementation((range) => {
+      if (typeof range === 'number') return range;
+      if (!range || typeof range !== 'string') return null;
+      const match = range.toLowerCase().trim().replace(/_/g, ' ').match(/^(-?\d+(?:\.\d+)?)\s*(feet|foot|ft\.?)?$/);
+      return match ? parseFloat(match[1]) : null;
+    });
     // Seed pin (fix#169 idiom): second d20 face 8 → min(15,8)=8; 8+5=13 < AC 14.
     diceRoller.rollD20.mockReturnValue(8);
     diceRoller.rollDie.mockReturnValue(4);
@@ -336,7 +374,12 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
         logDescription: 'Blessed Defender refused: no recent attack found. Nothing spent.',
       },
       {
-        title: 'attacker out of the 30_ft range',
+        // #1141 (S78, owner ruling #10→(b)): the refused face is the ATTACKED
+        // ALLY — the book's 5-ft condition is the ally's proximity to the
+        // holder. The attacker 'Orc' is distant but NEVER measured (a
+        // nearby attacker shooting a distant ally is the mirror NO-trigger
+        // leg: the ally's out-of-range answer alone refuses).
+        title: 'the attacked ally out of the 30_ft range',
         options: {
           positions: {
             attackerPos: { gridX: 0, gridY: 0 },
@@ -398,9 +441,13 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
         // lastAttack — never ran.
         expect(damageRollback.findLastAttack).toHaveBeenCalledTimes(1);
         if (reachedRangeGate) {
-          // Range derived from automation.range '30_ft' via parseInt, checked
-          // against the ATTACKER (not the defender).
-          expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Paladin', 'Goblin', 30);
+          // #1141 (S78): the range is parsed from automation.range '30_ft' via
+          // rangeToFeet and checked against the ATTACKED ALLY ('Goblin', the
+          // defender) — the book's pair. The attacker 'Orc' is NEVER measured:
+          // the EXACT-call census below proves one call with the ally pair (a
+          // stale attacker-pair handler would call ('Paladin','Orc',30) and
+          // fail both pins).
+          expect(rangeCheck.isWithinRange.mock.calls).toEqual([['Paladin', 'Goblin', 30]]);
           // fixpass#420 arg census: the gate's position lookup passes the
           // full 3-arg shape (campaignName, mapName, holder) — the former
           // 2-arg call made this refusal unreachable live (KNOWN DEFECT #1).
@@ -412,6 +459,128 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
         }
       }
     );
+  });
+
+  // #1141 (S78, owner ruling #10→(b) — acceptance pin [6]): the retired
+  // `auto.range ? parseInt(...) || 5 : 5` DOUBLE tail is GONE — every healthy
+  // producer now authors the range (the fighting-style synth both rulesets +
+  // the 2024 Protection feat row), so a missing/blank/unparseable face is
+  // corrupt-only: loud console.error + this lane's refusal face (the
+  // 'range_missing' machine token — the branches/wardingFlare corrupt-range
+  // twin REUSED, same face semantics), ZERO fabricated writes (the te/spend
+  // never run — "Nothing was spent." is true pre-spend).
+  describe('corrupt range face — loud refusal, zero fabricated writes (#1141)', () => {
+    it.each([
+      { title: 'no range declared', override: { range: undefined } },
+      { title: 'blank range', override: { range: '   ' } },
+      { title: 'unparseable range', override: { range: 'somewhere' } },
+    ])('refuses with popup + range_missing row and commits nothing — $title', async ({ override }) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const result = await setupPath({ actionOverrides: override });
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Blessed Defender',
+          description: 'Blessed Defender could not be used — its automation block carries no usable range. Nothing was spent.',
+          automation: { ...BASE_AUTOMATION, ...override },
+        },
+      });
+
+      // Loud developer face — the corrupt row is named in the console.error.
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      consoleErrorSpy.mockRestore();
+
+      // The W13=A tail-B refusal row (fleet refusalLog seam), full-shape under
+      // the frozen clock.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'automation',
+        automationType: 'blessed_defender_refused',
+        reason: 'range_missing',
+        characterName: 'Paladin',
+        abilityName: 'Blessed Defender',
+        description: 'Blessed Defender refused: the automation block carries no usable range. Nothing spent.',
+        timestamp: FROZEN_NOW,
+      });
+
+      // ZERO fabricated writes — the te bucket, the uses spend, the dice and
+      // the reversal heal all stay untouched (the retired `: 5` tail would
+      // have sailed these legs through on a fabricated 5-ft gate).
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+      expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
+      expect(diceRoller.rollD20.mock.calls).toEqual([]);
+      expect(diceRoller.rollDie.mock.calls).toEqual([]);
+      expect(applyHealing.applyHealingToTarget.mock.calls).toEqual([]);
+      // The corrupt-range guard sits AFTER the preamble gate (trigger-existence
+      // first) and BEFORE the position/range channels.
+      expect(damageRollback.findLastAttack).toHaveBeenCalledTimes(1);
+      expect(targetResolver.resolveMapPositions.mock.calls).toEqual([]);
+      expect(rangeCheck.isWithinRange.mock.calls).toEqual([]);
+    });
+  });
+
+  // #1147 (S81-F1 — the THIRD tail on the Protection face, #1141's census):
+  // the retired `auto.duration || 'until_start_of_next_turn'` tail is GONE —
+  // every healthy producer now authors the duration (the fighting-style synth
+  // both rulesets + the 2024 Protection feat row), so a missing/blank face is
+  // corrupt-only: loud console.error + this lane's refusal face (the
+  // 'duration_missing' machine token — the 'range_missing' twin REUSED, same
+  // face semantics), ZERO fabricated writes (the te/spend never run —
+  // "Nothing was spent." is true pre-spend). Validate-first: the guard sits
+  // with the range guard, BEFORE the position/range channels.
+  describe('corrupt duration face — loud refusal, zero fabricated writes (#1147)', () => {
+    it.each([
+      { title: 'no duration declared', override: { duration: undefined } },
+      { title: 'blank duration', override: { duration: '   ' } },
+      { title: 'non-string duration', override: { duration: 5 } },
+    ])('refuses with popup + duration_missing row and commits nothing — $title', async ({ override }) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const result = await setupPath({ actionOverrides: override });
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Blessed Defender',
+          description: 'Blessed Defender could not be used — its automation block carries no usable duration. Nothing was spent.',
+          automation: { ...BASE_AUTOMATION, ...override },
+        },
+      });
+
+      // Loud developer face — the corrupt row is named in the console.error.
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      consoleErrorSpy.mockRestore();
+
+      // The W13=A tail-B refusal row (fleet refusalLog seam), full-shape under
+      // the frozen clock.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'automation',
+        automationType: 'blessed_defender_refused',
+        reason: 'duration_missing',
+        characterName: 'Paladin',
+        abilityName: 'Blessed Defender',
+        description: 'Blessed Defender refused: the automation block carries no usable duration. Nothing spent.',
+        timestamp: FROZEN_NOW,
+      });
+
+      // ZERO fabricated writes — the te bucket, the uses spend, the dice and
+      // the reversal heal all stay untouched (the retired fabrication tail
+      // would have stamped 'until_start_of_next_turn' onto the te and sailed
+      // on to the spend).
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+      expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
+      expect(diceRoller.rollD20.mock.calls).toEqual([]);
+      expect(diceRoller.rollDie.mock.calls).toEqual([]);
+      expect(applyHealing.applyHealingToTarget.mock.calls).toEqual([]);
+      // Validate-first placement: after the preamble + range guards, BEFORE
+      // the position/range channels (the gate never runs on a corrupt row).
+      expect(damageRollback.findLastAttack).toHaveBeenCalledTimes(1);
+      expect(targetResolver.resolveMapPositions.mock.calls).toEqual([]);
+      expect(rangeCheck.isWithinRange.mock.calls).toEqual([]);
+    });
   });
 
   describe('protection te upsert — exact-array write census', () => {
@@ -461,7 +630,12 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
           campaignName,
         ]);
         if (reachedRangeGate) {
-          expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Paladin', 'Goblin', 30);
+          // #1141 acceptance pin [1] (distant attacker shooting a NEARBY ally
+          // TRIGGERS — book-true): the attacker 'Orc' is never measured; the
+          // gate measures the ALLY 'Goblin' against the row's authored '30_ft'
+          // and the in-range answer lets the lane proceed. Exact-call census
+          // (one call, the ally pair) — a stale attacker-pair handler fails.
+          expect(rangeCheck.isWithinRange.mock.calls).toEqual([['Paladin', 'Goblin', 30]]);
         }
       }
     );

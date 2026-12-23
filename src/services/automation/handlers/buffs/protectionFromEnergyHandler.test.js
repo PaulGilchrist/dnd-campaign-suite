@@ -276,11 +276,14 @@ describe('protectionFromEnergyHandler', () => {
       expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('Class A #1089: refuses with zero writes when the automation carries no duration (the retired `|| \'Concentration, up to 1 hour\'` fabrication is DELETED)', async () => {
+    it('S66/#1119 re-shape: refuses console-only with zero writes when the automation carries no duration (the retired `|| \'Concentration, up to 1 hour\'` fabrication is DELETED)', async () => {
       // validate-first guard inside applyProtectionFromEnergy — before ANY
-      // store write. Loud console.error + logFeatureRefusal (reason
-      // duration_missing) + refusal popup; the fabricated duration never
-      // launders onto the buff row or the backstop clock.
+      // store write. POST-SPEND SITE (the SP-093 two-stage chooser lane pays the
+      // slot via prepareSpellCast at type-select confirm, before the apply), so
+      // the console-only shape per the #1119/S66 doctrine: loud console.error +
+      // honest popup with NO spend claim + NO logFeatureRefusal row (a "Nothing
+      // spent." W13=A row is a false claim once the slot is paid); the
+      // fabricated duration never launders onto the buff row or the backstop clock.
       const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
       const corruptAction = { name: 'Protection from Energy', automation: { type: 'protection_from_energy', damageTypes: DEFAULT_DAMAGE_TYPES } };
 
@@ -294,7 +297,7 @@ describe('protectionFromEnergyHandler', () => {
         '[protectionFromEnergyHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):',
         corruptAction
       );
-      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ reason: 'duration_missing' }));
+      expect(logService.addEntry).not.toHaveBeenCalled();
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(concentrationService.addConcentration).not.toHaveBeenCalled();

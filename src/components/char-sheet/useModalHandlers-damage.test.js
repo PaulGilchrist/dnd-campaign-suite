@@ -71,9 +71,17 @@ vi.mock('../../services/automation/handlers/combat/bonusAttacksHandler.js', () =
     handle: vi.fn(),
 }));
 
+// B3 (fixpass#1137): the shared Elemental Strikes save-or-move leg — mocked so the
+// handleElementalStrikesChoice commit is pinned deterministically (the service's own
+// save/log/move contract lives in elementalStrikesHandler.test.js).
+vi.mock('../../services/automation/handlers/combat/elementalStrikesHandler.js', () => ({
+    applyElementalStrikesSave: vi.fn(() => Promise.resolve()),
+}));
+
 import { rollExpression, rollExpressionDoubled } from '../../services/dice/diceRoller.js';
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { applyElementalStrikesSave } from '../../services/automation/handlers/combat/elementalStrikesHandler.js';
 
 function createDeps(overrides = {}) {
     const modalState = {};
@@ -290,6 +298,96 @@ describe('useModalHandlers - damage type handlers', () => {
         });
     });
 
+    // B3 (fixpass#1137) — Elemental Attunement ELEMENTAL STRIKES commit (hook lane).
+    describe('handleElementalStrikesChoice / handleElementalStrikesSkip', () => {
+        const eaToken = { featureName: 'Elemental Attunement', saveType: 'STR', saveDc: 15, targetName: 'Goblin' };
+
+        it('choice swaps the damage type (bracket rewrite, NO once-per-turn latch), lands the typed damage, and forces the shared save leg', () => {
+            const pending = {
+                attack: { name: 'Unarmed Strike', damageType: 'bludgeoning' },
+                formula: '1d8 [bludgeoning]',
+                total: 7,
+                rolls: [7],
+                modifier: 3,
+                _elementalStrikes: eaToken,
+            };
+            const deps = createDeps({ pendingDamage: pending });
+            useModalHandlers(deps).handleElementalStrikesChoice('Fire');
+
+            expect(pending.attack.damageType).toBe('fire');
+            expect(deps.setModalState).toHaveBeenCalledWith({ damageTypeChoice: null });
+            expect(deps.setPendingDamage).toHaveBeenCalledWith(null);
+            expect(deps.proceedWithDamage).toHaveBeenCalledWith({
+                attack: pending.attack,
+                formula: '1d8 [fire]',
+                total: 7,
+                rolls: [7],
+                modifier: 3,
+            });
+            // The row's save contract + target ride into the shared save-or-move leg.
+            expect(applyElementalStrikesSave).toHaveBeenCalledWith({
+                targetName: 'Goblin',
+                saveType: 'STR',
+                saveDc: 15,
+                playerName: 'TestFighter',
+                featureName: 'Elemental Attunement',
+                campaignName: 'test-campaign',
+            });
+            // NO once-per-turn latch — the book grants the choice on EVERY hit.
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+        });
+
+        it('skip lands the normal damage untouched and forces NO save', () => {
+            const pending = {
+                attack: { name: 'Unarmed Strike', damageType: 'bludgeoning' },
+                formula: '1d8 [bludgeoning]',
+                total: 7,
+                rolls: [7],
+                modifier: 3,
+                _elementalStrikes: eaToken,
+            };
+            const deps = createDeps({ pendingDamage: pending });
+            useModalHandlers(deps).handleElementalStrikesSkip();
+
+            expect(pending.attack.damageType).toBe('bludgeoning');
+            expect(deps.proceedWithDamage).toHaveBeenCalledWith({
+                attack: pending.attack,
+                formula: '1d8 [bludgeoning]',
+                total: 7,
+                rolls: [7],
+                modifier: 3,
+            });
+            expect(applyElementalStrikesSave).not.toHaveBeenCalled();
+        });
+
+        it('refuses LOUDLY without an _elementalStrikes token — lands base damage, forces no save', () => {
+            const pending = {
+                attack: { name: 'Unarmed Strike', damageType: 'bludgeoning' },
+                formula: '1d8 [bludgeoning]',
+                total: 7,
+                rolls: [7],
+                modifier: 3,
+            };
+            const deps = createDeps({ pendingDamage: pending });
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                useModalHandlers(deps).handleElementalStrikesChoice('Fire');
+                expect(pending.attack.damageType).toBe('bludgeoning');
+                expect(deps.proceedWithDamage).toHaveBeenCalledWith({
+                    attack: pending.attack,
+                    formula: '1d8 [bludgeoning]',
+                    total: 7,
+                    rolls: [7],
+                    modifier: 3,
+                });
+                expect(applyElementalStrikesSave).not.toHaveBeenCalled();
+                expect(errSpy).toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
+        });
+    });
+
     // Owner ruling 2026-12-19 (Empowered Strikes latch fix): the once-per-turn
     // reader (attackRollPostDamage.js:59, W11(a)) gates on stored?.round ===
     // round. The writers above formerly stamped a BARE round number, so a spent
@@ -334,9 +432,18 @@ describe('useModalHandlers - damage type handlers', () => {
     });
 
     describe('handleEnhancedUnarmedChoice', () => {
+        // fixpass#1159 (S87 — #1148's 6a/6b ruling shape on this lane's option
+        // label): the retired `|| 'same_as_weapon'` tail FABRICATED the
+        // declaration token whenever the option omitted damageType. Census: the
+        // ONLY disk row reaching this lane (2024/feats.json 'Unarmed Fighting' →
+        // Enhanced Unarmed Strike) authors an EXPLICIT type on both options
+        // ('Bludgeoning'), so the absent face is corrupt-only and the
+        // DECLARED-token face is hand-built-runtime-only. Row 1 is the explicit
+        // byte-identity control; row 2 is the declared-token name-leg resolution
+        // (#1148's resolver shape — the rider's OWN name as authored).
         it.each([
             ['annotates the option damageType', 'force', '1d4 [force]'],
-            ['falls back to same_as_weapon when option omits damageType', undefined, '1d4 [same_as_weapon]'],
+            ['resolves a declared same_as_weapon through the rider name leg', 'same_as_weapon', '1d4 [Unarmed Fighting]'],
         ])('rolls the damage_bonus rider and REPLACES the normal damage — %s', (_label, damageType, expectedFormula) => {
             const pending = {
                 attack: { name: 'Unarmed Strike' },
@@ -367,6 +474,143 @@ describe('useModalHandlers - damage type handlers', () => {
                 rolls: [3],
                 modifier: 'rider-ctx',
             });
+        });
+
+        // ── fixpass#1159 S87 — the 6a/6b refusal + borrow legs (the FLIP of the
+        // old 'falls back to same_as_weapon when option omits damageType' blessing
+        // row, which blessed '1d4 [same_as_weapon]'). ──
+        it('refuses a typeless option label LOUDLY — no borrow-on-absent even with a named rider and a typed attack; base lands, latch untouched', () => {
+            // MUTANT: restore the `|| 'same_as_weapon'` tail → the formula reddens
+            // to '1d4 [same_as_weapon]' AND the latch is consumed on a face that
+            // must refuse.
+            const pending = {
+                attack: { name: 'Unarmed Strike', damageType: 'bludgeoning' },
+                formula: '1d4',
+                total: 5,
+                rolls: [5],
+                rider: 'rider-ctx',
+                _attackRider: {
+                    name: 'Unarmed Fighting',
+                    options: [{ name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d4' }],
+                },
+            };
+            const deps = createDeps({ pendingDamage: pending });
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                useModalHandlers(deps).handleEnhancedUnarmedChoice('Damage Bonus');
+                expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('no resolvable damage-type label'));
+                expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+                // validate-first: the rider die never rolls on a refusal face.
+                expect(rollExpression).not.toHaveBeenCalled();
+                // The fall-through lands the ORIGINAL payload; the latch stays untouched.
+                expect(deps.proceedWithDamage).toHaveBeenCalledWith({
+                    attack: pending.attack,
+                    formula: '1d4',
+                    total: 5,
+                    rolls: [5],
+                    modifier: 'rider-ctx',
+                });
+                expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', expect.anything(), 'test-campaign');
+                expect(deps.setModalState).toHaveBeenCalledWith({ damageTypeChoice: null });
+                expect(deps.setPendingDamage).toHaveBeenCalledWith(null);
+            } finally {
+                errSpy.mockRestore();
+            }
+        });
+
+        it('resolves a DECLARED same_as_weapon through the attack-row leg when the rider carries no name — borrowed type lowercased, quiet', () => {
+            // fixpass#1159 ADD (#1148's borrow leg). The rider name is the EMPTY
+            // STRING, not undefined: a truly nameless rider crashes the lane's
+            // PRE-EXISTING usedKey construction (`_attackRider.name.replace`) —
+            // a recorded pre-existing face, out of this pass's scope. '' keeps the
+            // key construction valid and is the only reachable nameless shape.
+            const pending = {
+                attack: { name: 'Unarmed Strike', damageType: 'Slashing' },
+                formula: '1d4',
+                total: 5,
+                rolls: [5],
+                rider: 'rider-ctx',
+                _attackRider: {
+                    name: '',
+                    options: [{ name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d4', damageType: 'same_as_weapon' }],
+                },
+            };
+            const deps = createDeps({ pendingDamage: pending });
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                useModalHandlers(deps).handleEnhancedUnarmedChoice('Damage Bonus');
+                expect(rollExpression).toHaveBeenCalledWith('1d4');
+                expect(deps.proceedWithDamage).toHaveBeenCalledWith(expect.objectContaining({
+                    formula: '1d4 [slashing]',
+                    total: 3,
+                    rolls: [3],
+                }));
+                expect(errSpy).not.toHaveBeenCalled();
+                expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '__usedRound', { round: 4, activeCreature: 'TestFighter' }, 'test-campaign');
+            } finally {
+                errSpy.mockRestore();
+            }
+        });
+
+        it('refuses a declared same_as_weapon option with NEITHER authored leg (empty-string rider name + typeless attack) — zero contribution, latch untouched', () => {
+            const pending = {
+                attack: { name: 'Unarmed Strike' },
+                formula: '1d4',
+                total: 5,
+                rolls: [5],
+                rider: 'rider-ctx',
+                _attackRider: {
+                    name: '',
+                    options: [{ name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d4', damageType: 'same_as_weapon' }],
+                },
+            };
+            const deps = createDeps({ pendingDamage: pending });
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                useModalHandlers(deps).handleEnhancedUnarmedChoice('Damage Bonus');
+                expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+                expect(rollExpression).not.toHaveBeenCalled();
+                expect(deps.proceedWithDamage).toHaveBeenCalledWith(expect.objectContaining({
+                    formula: '1d4',
+                    total: 5,
+                    rolls: [5],
+                }));
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
+        });
+
+        it("refuses the builder empty-string absence idiom (option damageType '') — absent, never fabricated", () => {
+            // fixpass#1159 ADD (#1148's pin-4 mirror — the automationInfoBuilder
+            // `|| ''` absence idiom, attack.js:111; at the OPTION level the row is
+            // hand-built since the builder passes auto.options through verbatim).
+            const pending = {
+                attack: { name: 'Unarmed Strike', damageType: 'bludgeoning' },
+                formula: '1d4',
+                total: 5,
+                rolls: [5],
+                rider: 'rider-ctx',
+                _attackRider: {
+                    name: 'Unarmed Fighting',
+                    options: [{ name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d4', damageType: '' }],
+                },
+            };
+            const deps = createDeps({ pendingDamage: pending });
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                useModalHandlers(deps).handleEnhancedUnarmedChoice('Damage Bonus');
+                expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('no resolvable damage-type label'));
+                expect(rollExpression).not.toHaveBeenCalled();
+                expect(deps.proceedWithDamage).toHaveBeenCalledWith(expect.objectContaining({
+                    formula: '1d4',
+                    total: 5,
+                    rolls: [5],
+                }));
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
         });
 
         it.each([

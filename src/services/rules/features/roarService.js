@@ -83,12 +83,18 @@ export function isStagedRoarAction(action) {
 // default table never sees Valor prose and vice versa. Per-stage values live
 // IN the payload (§MA-1436: row-level save fields stay stage-neutral).
 // Row-provided stage dict → swap-mech record (§45 complexity hoist twin).
+// fixpass#1142 (S80 face [c]): the `?? 'Thunder'` fabrication is RETIRED — the
+// type rides the dict's authored damage_type_primary; a damage-bearing stage
+// with no authored type stamps honest null + loud error at buildRoarStageAction
+// (the save lane's prose extractor derives the type from the stage's own book
+// text). Damageless stage dicts (no dice) never carried a type through the
+// builder's damageDice gate — byte-identical.
 function authoredStageMech(authored) {
     return {
         saveType: authored.save_type,
         dcSuccess: authored.dc_success ?? 'none',
         damageDice: authored.damage_dice_primary ?? null,
-        damageType: authored.damage_type_primary ?? 'Thunder',
+        damageType: authored.damage_type_primary ?? null,
         description: authored.description,
         saveEffect: authored.save_effect,
         repeatSave: authored.repeat_save ?? null,
@@ -98,13 +104,15 @@ function authoredStageMech(authored) {
 }
 
 // MA-0268 hardcoded table → the same swap-mech shape, byte-identical output
-// (§45 complexity hoist twin — Androsphinx path).
+// (§45 complexity hoist twin — Androsphinx path). fixpass#1142 (S80 face [c]):
+// the `?? 'Thunder'` fabrication is RETIRED (same honest-absence shape as
+// authoredStageMech) — the Androsphinx disk row authors Thunder at row level.
 function defaultStageMech(action, legacy) {
     return {
         saveType: legacy.saveType,
         dcSuccess: legacy.dcSuccess,
         damageDice: legacy.damage ? (action.damage_dice_primary ?? null) : null,
-        damageType: legacy.damage ? (action.damage_type_primary ?? 'Thunder') : null,
+        damageType: legacy.damage ? (action.damage_type_primary ?? null) : null,
         description: legacy.description,
         saveEffect: legacy.saveEffect,
         repeatSave: legacy.repeatSaveType ? { condition: 'frightened', save_type: legacy.repeatSaveType, duration_minutes: 1 } : null,
@@ -153,6 +161,22 @@ export function roarStageNumber(action, storedUses) {
 export function buildRoarStageAction(action, stage) {
     const mech = resolveStageMechanic(action, stage);
     if (!mech) return null;
+    // fixpass#1142 (S80 face [c]): the builder's `?? 'Thunder'` leg is RETIRED
+    // with the two mech tails above. The type rides the row's authored
+    // damage_type_primary; a damage-bearing stage with NO authored type stamps
+    // honest null + loud console.error — the save lane's prose extractor
+    // (getDamageTypesForAction → extractDamageTypes, #1138 census §2) derives
+    // the type from the stage's own book text. Disk census: both staged rows
+    // (Androsphinx Roar row-level Thunder; Sphinx of Valor stage-3 dict
+    // Thunder) author it → corrupt-only. Stages without dice never carried a
+    // type through the damageDice gate — byte-identical.
+    let stageDamageType = null;
+    if (mech.damageDice) {
+        stageDamageType = mech.damageType;
+        if (!stageDamageType) {
+            console.error(`[roarService] staged roar "${action.name}" stage ${stage} deals ${mech.damageDice} damage with NO authored damage_type_primary — stamping honest absence; the save lane derives the type from the stage's own prose.`);
+        }
+    }
     return {
         ...action,
         name: mech.label ?? `Roar ${stage} of ${stagedRoarMaxUses(action)}`,
@@ -161,7 +185,7 @@ export function buildRoarStageAction(action, stage) {
         save_type: mech.saveType,
         dc_success: mech.dcSuccess,
         damage_dice_primary: mech.damageDice,
-        damage_type_primary: mech.damageDice ? (mech.damageType ?? 'Thunder') : null,
+        damage_type_primary: stageDamageType,
         save_effect: mech.saveEffect,
         repeat_save: mech.repeatSave,
     };

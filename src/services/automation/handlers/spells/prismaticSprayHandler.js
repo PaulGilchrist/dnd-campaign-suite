@@ -7,6 +7,7 @@ import { rollExpression } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget, computeDamageAfterSave } from '../../../rules/combat/applyDamage.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 /**
  * Prismatic Spray spell handler (2024 ruleset).
@@ -31,11 +32,16 @@ import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js'
 // single spell-level "is this target immune to Prismatic Spray" pre-check (a
 // target can be fire-immune yet fully vulnerable to the cold/indigo/violet
 // rays). The damage rays (1-5) already implement this: queueRaySave reads the
-// target's per-type immunities and skips ONLY the matching ray. 2024-ONLY lane
-// (the 5e spells.json Prismatic Spray row carries NO automation — verified at
-// current bytes — so only the 2024 row dispatches here). Do NOT add a
-// spell-level immunity pre-gate in handle(); immunity belongs at the per-ray
-// application seam. The Indigo/Violet status rays' condition-immunity consult
+// target's per-type immunities and skips ONLY the matching ray. BOTH-editions
+// lane as of fixpass #1145 (B4 sub-option-damage schema): the 5e spells.json
+// Prismatic Spray row joined this handler's automation shape (the 2024 twin's
+// proven shape — {type:'prismatic_spray', damage:'10d6', saveType:'DEX',
+// saveDc:'spell_save_dc'}; the row's typeless damage face retired to null,
+// mirroring the 2024 twin), so BOTH editions' Prismatic Spray casts dispatch
+// here with per-ray typed 10d6/12d6 rays — the auto.damage byte carries the
+// edition's book formula. Do NOT add a spell-level immunity pre-gate in
+// handle(); immunity belongs at the per-ray application seam. The
+// Indigo/Violet status rays' condition-immunity consult
 // — filed here by fixpass #1046 as a follow-on — was ADJUDICATED in fixpass
 // #1049 (SESSION 34 wave 2): condition immunity is EDITION-WIDE (2024 PHB
 // p.28), so the status rays consult isConditionImmune2024 at this SAME
@@ -97,7 +103,11 @@ function selectSprayTargets(action, cs, casterName) {
 
 async function queueRaySave(ctx) {
     const { action, auto, campaignName, casterName, targetName, ray, rollDescription, immunityList, disadvantage, dc, savePromises, saveResults, roster } = ctx;
-    const damageFormula = auto.damage || '12d6';
+    // fixpass#1158 (S84a): the `|| '12d6'` fabrication tail is RETIRED — the
+    // handle() ENTRY guard validates the row face before any write (the
+    // production-dead census + the flipped pin are recorded in
+    // prismaticSprayHandler.damage-regression.test.js).
+    const damageFormula = auto.damage;
 
     if (DAMAGE_RAY_TYPES.has(ray.type)) {
         // Check elemental immunity for damage rays (1-5)
@@ -437,6 +447,39 @@ function resolveTargetImmunityList(targetCreature) {
 // only). The handler-local runtime read stays byte-identical for that lane.
 export async function handle(action, playerStats, campaignName, _mapName, roster) {
     const auto = action.automation || {};
+
+    // No-fallback law (charter Class A — fixpass#1158 S84a): the retired
+    // queueRaySave `auto.damage || '12d6'` tail fabricated the 2024 book
+    // formula for any row lacking automation.damage. 100%-sure-bar census:
+    // production-dead since #1145 — BOTH disk rows author auto.damage (2024
+    // '12d6' / 5e '10d6', the 5e row having joined this lane), the token
+    // exists in no other data row, and the handler's sole importer is the
+    // HANDLER_MAP dispatch. The tail is corrupt-only, so bare deletion was
+    // rejected (undefined would flow into the save prompt + the log copy —
+    // a silent corrupt face on a GAME-VALUE path): validate-first at handle()
+    // ENTRY (the beguilingDefenses S49 placement canon — before the combat
+    // read and every write; storeSpellLastAttack is the first write). A
+    // corrupt row refuses loud + zero writes — nothing rolled, no save prompt,
+    // no lastAttack stamp (the press-facing corrupt-row shape:
+    // spellCastHandler:568 + the beguiling entry guard).
+    if (!auto.damage) {
+        console.error('[prismaticSpray] Refusing — automation row carries no damage formula (never fabricate):', auto);
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerStats.name,
+            reason: 'damage_missing',
+            why: 'the automation row carries no per-ray damage formula',
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} refused: the automation row carries no damage formula. Nothing rolled, nothing spent.`,
+            },
+        };
+    }
+
     const dc = buildSaveDc(auto, playerStats);
     const casterName = playerStats.name;
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];

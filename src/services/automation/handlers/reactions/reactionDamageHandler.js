@@ -1307,7 +1307,21 @@ function gateThoughtShieldPsychicIdentity(action, warlockName, campaignName, las
     }
 
     if (!lastAttack.damageTypes?.some(d => d.toLowerCase() === 'psychic')) {
-        return { refusal: refuse(`The last attack dealt ${lastAttack.damageTypes?.join(', ') || 'unknown'} damage, not psychic damage. Thought Shield only reflects psychic damage.`) };
+        // fixpass#1154 (S88 twin 1 — the #1152 face-[a] Class C family extension):
+        // honest-absence refusal copy. The retired `|| 'unknown'` tail FABRICATED
+        // a type word in player-facing copy ("dealt unknown damage.") on typeless
+        // records — LIVE, not corrupt-only: the #668 stamp law's canonical
+        // typeless shape is [] ([damageType].filter(Boolean),
+        // handlePlainDamage.js:737; the #1138-deferred prose-only rows produce
+        // it; the #1142 flips restore it). Same row class → same claims (the
+        // #1142 S80[b] damageTypeWord / #1152[a] typeWord idiom,
+        // attackRiderHandler.js:65): typed records keep the exact old
+        // interpolation ("dealt Psychic damage"); typeless records (undefined
+        // or []) carry NO type word ("dealt damage") — absence, never a
+        // fabricated type. The joined-string truthiness also reads a degenerate
+        // [null]/[undefined] array (join → '') as honest absence.
+        const typeWord = lastAttack.damageTypes?.join(', ') || '';
+        return { refusal: refuse(`The last attack dealt${typeWord ? ` ${typeWord}` : ''} damage, not psychic damage. Thought Shield only reflects psychic damage.`) };
     }
 
     // fixpass#637 (#628 family law, honest-0 reader face): actualDamage is the
@@ -1516,12 +1530,20 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
     if (matchingTypes.length === 0) {
         // W13=A closure sweep: post-press denial — row before the unchanged popup.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'damage_type_not_chosen', why: 'the last attack did not deal one of your chosen resistance types.' });
+        // fixpass#1154 (S88 twin 2 — the #1152 face-[a] Class C family extension):
+        // honest-absence refusal copy — the retired `|| 'unknown'` tail fabricated
+        // a type word ("dealt unknown damage.") on typeless records (LIVE: the
+        // #668 canonical [] shape, handlePlainDamage.js:737; damageTypes is
+        // normalized to [] above, so [] is the reachable typeless face). Same
+        // row class → same claims (the #1152[a] typeWord idiom): typed faces
+        // byte-identical; typeless faces carry NO type word.
+        const typeWord = damageTypes.join(', ') || '';
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `The last attack dealt ${damageTypes.join(', ') || 'unknown'} damage, not one of your chosen resistance types (${chosenTypes.join(', ')}).`,
+                description: `The last attack dealt${typeWord ? ` ${typeWord}` : ''} damage, not one of your chosen resistance types (${chosenTypes.join(', ')}).`,
             },
         };
     }

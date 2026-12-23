@@ -177,9 +177,13 @@ describe('resilientSphereHandler', () => {
 
     it('Class A #1089: refuses with zero writes when the automation carries no duration (the retired `|| \'Concentration, up to 1 minute\'` fabrication is DELETED)', async () => {
       // validate-first guard at the TOP of handle() — before storeSpellLastAttack
-      // and before ANY store write. Loud console.error + logFeatureRefusal
-      // (reason duration_missing) + refusal popup; the fabricated duration never
-      // launders onto the buff row.
+      // and before ANY store write. S98/#1163 post-spend re-shape: handle() IS
+      // the applier and runs AFTER the slot is paid (the trigger lane —
+      // resilientSphereService inside executeSpellCast, downstream of the
+      // metamagic pay), so the W13=A "Nothing spent." refusal row would be a
+      // FALSE claim (#1119/#1157/#1163 doctrine) — the guard mints NO log row.
+      // The fabricated duration never launders onto the buff row. Strongest
+      // form: addEntry NOT called + exact console.error.
       const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
       const corruptAction = { name: 'Resilient Sphere', automation: { type: 'spell', saveDc: 'ability', saveType: 'DEX' }, metaCtx: {} };
 
@@ -189,11 +193,14 @@ describe('resilientSphereHandler', () => {
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.name).toBe('Resilient Sphere');
       expect(result.payload.description).toContain('refused');
+      expect(result.payload.description).toContain('— zero writes.');
       expect(consoleSpy).toHaveBeenCalledWith(
         '[resilientSphereHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
         corruptAction
       );
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'duration_missing' }));
+      // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+      // guard writes NOTHING (cast log AND refusal log both absent).
+      expect(logService.addEntry).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       consoleSpy.mockRestore();

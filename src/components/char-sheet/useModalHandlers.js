@@ -7,6 +7,7 @@ import { applyConstellationOption } from '../../services/automation/handlers/cla
 import { applyConstellationOption as twinklingApply } from '../../services/automation/handlers/class-sorcerer/twinklingConstellationHandler.js';
 import { applyFlurryOfBlows } from '../../services/automation/handlers/combat/bonusAttacksHandler.js';
 import { applyOpenHandTechnique } from '../../services/automation/handlers/class-fighter-rogue/openHandTechniqueHandler.js';
+import { applyElementalStrikesSave } from '../../services/automation/handlers/combat/elementalStrikesHandler.js';
 import { buildSaveDc } from '../../services/automation/common/savePrompt.js';
 
 // Host-side committed latch for the flurry open-hand confirm lane — the fleet
@@ -32,6 +33,37 @@ import { buildSaveDc } from '../../services/automation/common/savePrompt.js';
 // on settle (the handler's finally), so the map never accumulates and a reject
 // leaves the same target retryable, never wedged.
 const openHandFromFlurryInFlight = new WeakMap();
+
+// fixpass#1159 (S87 cleave/option-modal token family — #1148's 6a/6b ruling
+// shape composed for this lane's option-label face; the step/standalone twins
+// are resolveUnarmedRiderOption in attackRollPostDamage.js and
+// buildDamageTypeChoicePayload in useAttackDamageResolution.js — same gate,
+// same legs). The retired `|| 'same_as_weapon'` tail FABRICATED the declaration
+// token as the rider formula's type label whenever the option omitted
+// damageType. A token is a DECLARATION, never a default. Census: the ONLY disk
+// row reaching this lane (2024/feats.json 'Unarmed Fighting' → Enhanced Unarmed
+// Strike) authors an EXPLICIT type on both options ('Bludgeoning'), so the
+// absent face is corrupt-only and the DECLARED-token face is
+// hand-built-runtime-only. When declared, the token resolves through #1148's
+// TWO AUTHORED legs — the rider's OWN name as authored (the builder's
+// `name: feature.name` stamp) else the attack row's OWN damageType, lowercased
+// — and NEITHER leg authored (or absent/empty/non-string) is null = the
+// caller's loud zero-contribution refusal (this lane's fall-through lands the
+// base payload with the once-per-turn latch UNTOUCHED — #1148's
+// latch/uses-untouched doctrine: a spent latch is never consumed on a corrupt
+// face, re-armable). Explicit types ride VERBATIM (byte-identical to the old
+// interpolation — the disk 'Bludgeoning' Title-case face is unchanged; no case
+// normalization is added).
+function unarmedOptionDamageLabel(opt, rider, attack) {
+    const authored = opt.damageType;
+    if (typeof authored !== 'string' || authored.trim() === '') return null;
+    if (authored === 'same_as_weapon') {
+        if (typeof rider?.name === 'string' && rider.name.trim() !== '') return rider.name;
+        const attackType = attack?.damageType;
+        return typeof attackType === 'string' && attackType.trim() !== '' ? attackType.toLowerCase() : null;
+    }
+    return authored;
+}
 
 export default function useModalHandlers({
     playerStats, campaignName,
@@ -178,6 +210,62 @@ export default function useModalHandlers({
         proceedWithDamage({ attack, formula, total, rolls, modifier });
     };
 
+    // B3 (fixpass#1137) — Elemental Attunement ELEMENTAL STRIKES commit (hook lane).
+    // The pipeline's damageTypeModifiers EA face paused with an `_elementalStrikes`
+    // token (feature name + the row's save contract + the hit target). Choosing a type
+    // swaps the strike's damage type — the SAME bracket rewrite the Empowered-Strikes
+    // modifier lane uses, but with NO once-per-turn latch (the book grants the choice on
+    // EVERY Unarmed Strike hit: "Whenever you hit with your Unarmed Strike") — lands the
+    // typed damage, then forces the shared save-or-move leg (elementalStrikesHandler).
+    // The commit legs are synchronous (modal close + pendingDamage clear + proceedWithDamage)
+    // exactly like handleDamageTypeModifierChoice; the save leg is fire-and-forget (its own
+    // promise parks on the target's screen — never-resolves doctrine on dismiss).
+    const handleElementalStrikesChoice = (chosenType) => {
+        const pending = pendingDamage;
+        if (!pending) {
+            setModalState({ damageTypeChoice: null });
+            return;
+        }
+        const { attack, formula, total, rolls, modifier, _elementalStrikes } = pending;
+        // Validate-first (no-fallback law): the EA token must ride the pause. Its absence
+        // means this is NOT an EA strike — refuse loudly and land the base damage honestly
+        // (never fabricate a save contract).
+        if (!_elementalStrikes) {
+            console.error('[useModalHandlers] handleElementalStrikesChoice invoked without an _elementalStrikes token — landing base damage, no save forced.');
+            setModalState({ damageTypeChoice: null });
+            setPendingDamage(null);
+            proceedWithDamage({ attack, formula, total, rolls, modifier });
+            return;
+        }
+        attack.damageType = chosenType.toLowerCase();
+        const newFormula = formula.replace(/\[[^\]]+\]/, `[${chosenType.toLowerCase()}]`);
+        setModalState({ damageTypeChoice: null });
+        setPendingDamage(null);
+        proceedWithDamage({ attack, formula: newFormula, total, rolls, modifier });
+        applyElementalStrikesSave({
+            targetName: _elementalStrikes.targetName,
+            saveType: _elementalStrikes.saveType,
+            saveDc: _elementalStrikes.saveDc,
+            playerName: playerStats.name,
+            featureName: _elementalStrikes.featureName,
+            campaignName,
+        }).catch((e) => { console.error('[useModalHandlers] elementalStrikesSave error:', e); });
+    };
+
+    // Skip = the monk declines the elemental choice: the strike lands at its NORMAL damage
+    // type and NO save is forced (the book's "you can cause it to deal" is the decline).
+    const handleElementalStrikesSkip = () => {
+        const pending = pendingDamage;
+        if (!pending) {
+            setModalState({ damageTypeChoice: null });
+            return;
+        }
+        const { attack, formula, total, rolls, modifier } = pending;
+        setModalState({ damageTypeChoice: null });
+        setPendingDamage(null);
+        proceedWithDamage({ attack, formula, total, rolls, modifier });
+    };
+
     const handleEnhancedUnarmedChoice = (chosenOptionName) => {
         const pending = pendingDamage;
         if (!pending) {
@@ -209,32 +297,44 @@ export default function useModalHandlers({
                 // snapshot (actionPipeline.js / applyPauseState). W6(a) REPLACEMENT
                 // semantics are UNCHANGED: the crit-doubled rider roll still replaces
                 // the base payload, never adds to it.
-                const resolved = resolveDiceExpression(chosenOption.damageExpression, playerStats);
-                const riderResult = isCrit ? rollExpressionDoubled(resolved) : rollExpression(resolved);
-                if (riderResult) {
-                    // W6(a) ruling (test-maintain-gated.md, Wave 6 — REPLACEMENT
-                    // SEMANTICS): the rider roll REPLACES the normal unarmed-strike
-                    // damage (feat text: '1d6 plus your Strength modifier instead of
-                    // the normal damage of an Unarmed Strike' — 2024 feats.json:3248);
-                    // never added to it. One canonical composition across both lanes —
-                    // the step twin is resolveUnarmedRiderOption in attackRollPostDamage.js.
-                    const newFormula = `${isCrit ? markCritDoubledGroups(resolved) : resolved} [${chosenOption.damageType || 'same_as_weapon'}]`;
-                    const newTotal = riderResult.total;
-                    const newRolls = [...riderResult.rolls];
-                    const usedKey = `_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`;
-                    // Shape convergence (owner ruling 2026-12-19): the Unarmed
-                    // Fighting latch joins the canonical { round, activeCreature }
-                    // record — this lane was self-consistent bare-on-bare, but ONE
-                    // canonical shape is the law; its reader
-                    // (attackRollPostDamage.js:182) flips to stored?.round in the
-                    // same change.
-                    setRuntimeValue(playerStats.name, usedKey, { round: getCurrentCombatRound(campaignName), activeCreature: playerStats.name }, campaignName);
-                    setModalState({ damageTypeChoice: null });
-                    setPendingDamage(null);
-                    proceedWithDamage({ attack, formula: newFormula, total: newTotal, rolls: newRolls, modifier: rider });
-                    return;
+                // fixpass#1159: validate-first label gate (#1148's ordering —
+                // BEFORE the roll): an unresolvable type label refuses the rider's
+                // contribution and falls through to this function's own
+                // rider-not-applied base landing (the expression-refusal path
+                // below does the same) — the once-per-turn latch stays UNTOUCHED
+                // (#1148 doctrine: re-armable). Explicit/declared-resolved labels
+                // ride into the bracket below.
+                const label = unarmedOptionDamageLabel(chosenOption, _attackRider, attack);
+                if (label === null) {
+                    console.error(`[useModalHandlers] unarmed rider option "${chosenOption.name}" carries no resolvable damage-type label (damageType absent/empty/non-string, or same_as_weapon with no rider name and no attack-row damageType) — zero contribution, latch untouched`);
+                } else {
+                    const resolved = resolveDiceExpression(chosenOption.damageExpression, playerStats);
+                    const riderResult = isCrit ? rollExpressionDoubled(resolved) : rollExpression(resolved);
+                    if (riderResult) {
+                        // W6(a) ruling (test-maintain-gated.md, Wave 6 — REPLACEMENT
+                        // SEMANTICS): the rider roll REPLACES the normal unarmed-strike
+                        // damage (feat text: '1d6 plus your Strength modifier instead of
+                        // the normal damage of an Unarmed Strike' — 2024 feats.json:3248);
+                        // never added to it. One canonical composition across both lanes —
+                        // the step twin is resolveUnarmedRiderOption in attackRollPostDamage.js.
+                        const newFormula = `${isCrit ? markCritDoubledGroups(resolved) : resolved} [${label}]`;
+                        const newTotal = riderResult.total;
+                        const newRolls = [...riderResult.rolls];
+                        const usedKey = `_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`;
+                        // Shape convergence (owner ruling 2026-12-19): the Unarmed
+                        // Fighting latch joins the canonical { round, activeCreature }
+                        // record — this lane was self-consistent bare-on-bare, but ONE
+                        // canonical shape is the law; its reader
+                        // (attackRollPostDamage.js:182) flips to stored?.round in the
+                        // same change.
+                        setRuntimeValue(playerStats.name, usedKey, { round: getCurrentCombatRound(campaignName), activeCreature: playerStats.name }, campaignName);
+                        setModalState({ damageTypeChoice: null });
+                        setPendingDamage(null);
+                        proceedWithDamage({ attack, formula: newFormula, total: newTotal, rolls: newRolls, modifier: rider });
+                        return;
+                    }
+                    console.error(`[useModalHandlers] Unresolvable unarmed rider damage expression "${chosenOption.damageExpression}" (resolved: "${resolved}")`);
                 }
-                console.error(`[useModalHandlers] Unresolvable unarmed rider damage expression "${chosenOption.damageExpression}" (resolved: "${resolved}")`);
             }
         }
         setModalState({ damageTypeChoice: null });
@@ -560,6 +660,8 @@ export default function useModalHandlers({
         handleGenericDamageTypeSkip,
         handleDamageTypeModifierChoice,
         handleDamageTypeModifierSkip,
+        handleElementalStrikesChoice,
+        handleElementalStrikesSkip,
         handleEnhancedUnarmedChoice,
         handleEnhancedUnarmedSkip,
         handleFeatureChoiceConfirm,

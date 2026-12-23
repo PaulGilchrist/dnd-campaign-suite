@@ -315,3 +315,63 @@ describe('lane GZ smite-rider fence extension (fixpass #1014)', () => {
     }
   });
 });
+
+// ── SUB-OPTION-DAMAGE SCHEMA ROSTER EXTENSION (fixpass #1145 — B4; Class C
+// family extensions of ledger #4's adjudicated shape):
+// - ARCANE HAND (2024, renamed from 'Bigby's Hand' per SRD 5.2.1 p.110): the
+//   persistent-hand spell whose disk damage{Force}+dc{STR}+attack_type bytes
+//   are OPTION-FACE artifacts (Clenched-Fist delivery / Forceful-Hand save),
+//   never a cast resolution — BOOK pins no cast-time burst (the fist/crush are
+//   Bonus-Action options on later turns). UNQUALIFIED: post-rename the name
+//   exists ONLY on the 2024 row (the 5e row is 'Bigby's Hand' — different
+//   name, and carries no damage/dc/attack_type bytes at all).
+// - CONJURE CELESTIAL 2024: the pillar-of-light spell whose lights are
+//   per-turn triggers (SRD 5.2.1: "only once per turn" — no cast-time save);
+//   its dc{DEX,half}+damage+area bytes routed a bogus cast-time AoE DEX-save
+//   burst (#1009 Spirit-Guardians-2024 twin class). EDITION-QUALIFIED
+//   ['2024']: the 5e twin DIVERGES (a no-damage summon — the fence never
+//   claims the 5e lane).
+describe('lane GZ sub-option-damage schema fence extension (fixpass #1145)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('Arcane Hand is consumed — exact {handled:true}, zero dispatches (pure consumption; UNQUALIFIED: the name is 2024-only post-rename)', () => {
+    expect(handleCastBurstFence({ name: 'Arcane Hand' })).toEqual({ handled: true });
+    expect(handleCastBurstFence({ name: 'arcane hand' }, { rules: '5e' })).toEqual({ handled: true });
+    expect(executeHandler).not.toHaveBeenCalled();
+  });
+
+  it('case-insensitive name gate for the schema entries (the GZ toLowerCase convention)', () => {
+    expect(handleCastBurstFence({ name: 'ARCANE HAND' })).toEqual({ handled: true });
+    expect(handleCastBurstFence({ name: 'CONJURE CELESTIAL' }, { rules: '2024' })).toEqual({ handled: true });
+    expect(executeHandler).not.toHaveBeenCalled();
+  });
+
+  it('Conjure Celestial is consumed ONLY by a 2024 caster — the 5e twin (a no-damage summon) is never claimed', () => {
+    const stats5e = { rules: '5e' };
+    const stats2024 = { rules: '2024' };
+    expect(handleCastBurstFence({ name: 'Conjure Celestial' }, stats2024)).toEqual({ handled: true });
+    expect(handleCastBurstFence({ name: 'Conjure Celestial' }, stats5e)).toEqual({ handled: false });
+    expect(executeHandler).not.toHaveBeenCalled();
+  });
+
+  it('NEGATIVE: the 5e Bigby\'s Hand row (no damage/dc/attack_type bytes) needs NO fence — it declines the gate (byte-identical no-op generic path)', () => {
+    expect(handleCastBurstFence({ name: "Bigby's Hand" })).toEqual({ handled: false });
+    expect(executeHandler).not.toHaveBeenCalled();
+  });
+
+  it('NEGATIVE: Conjure Celestial on a dishonest rules read refuses loudly, zero consumption (the #1011 qualified-row idiom)', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(handleCastBurstFence({ name: 'Conjure Celestial' })).toEqual({ handled: false });
+      expect(handleCastBurstFence({ name: 'Conjure Celestial' }, { rules: 'nonsense' })).toEqual({ handled: false });
+      expect(errorSpy).toHaveBeenCalledTimes(2);
+      expect(errorSpy.mock.calls[0][0]).toContain('Conjure Celestial');
+      expect(errorSpy.mock.calls[0][0]).toContain('refusing to fence');
+      expect(executeHandler).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+});

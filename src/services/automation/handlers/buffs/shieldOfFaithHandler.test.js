@@ -30,6 +30,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
     addExpiration: vi.fn(),
+    KEY: 'pendingExpirations',
 }));
 
 vi.mock('../../../rules/combat/rangeValidation.js', () => ({
@@ -107,10 +108,13 @@ describe('shieldOfFaithHandler.handle', () => {
         expect(result.payload.rangeFt).toBe(45); // whatever rangeToFeet produces, never hardcoded
     });
 
-    // Class A #1078 (FLIPPED pin — the retired `|| 'Concentration, up to 10
-    // minutes'` tail fabricated the duration for exactly these rows): a
-    // spell-less / duration-less row refuses LOUD with the refusal popup +
-    // refusal row, and the fabricated duration never reaches the picker.
+    // Class A #1078 → S98/#1163 (FLIPPED pin — the retired `|| 'Concentration,
+    // up to 10 minutes'` tail fabricated the duration for exactly these rows):
+    // a spell-less / duration-less row refuses LOUD with the honest popup (NO
+    // spend claim — POST-spend site on BOTH legs: the W13=A "Nothing spent."
+    // row would be a FALSE claim, #1119/#1157/#1163 doctrine), and the
+    // fabricated duration never reaches the picker. Strongest form: addEntry
+    // NOT called.
     it.each([
         { label: 'spell object is absent', action: { name: 'Shield of Faith' } },
         { label: 'spell object is null', action: { name: 'Shield of Faith', spell: null } },
@@ -126,17 +130,16 @@ describe('shieldOfFaithHandler.handle', () => {
             payload: {
                 type: 'automation_info',
                 name: 'Shield of Faith',
-                description: "Shield of Faith refused: the spell row's duration could not be resolved. Nothing spent.",
+                description: "Shield of Faith refused: the spell row's duration could not be resolved — zero writes.",
             },
         });
         expect(errSpy).toHaveBeenCalledWith(
             '[shieldOfFaithHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
             action.spell,
         );
-        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-            automationType: 'shield_of_faith_refused',
-            reason: 'duration_missing',
-        }));
+        // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+        // guard writes NOTHING (cast log AND refusal log both absent).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 
@@ -247,27 +250,26 @@ describe('shieldOfFaithHandler.applyShieldOfFaith', () => {
         }
     });
 
-    // Class A #1078 (FLIPPED pin — the retired fabrication launders the
-    // duration into the buff row + backstop clock for exactly these rows):
+    // Class A #1078 → S98/#1163 (FLIPPED pin — the retired fabrication launders
+    // the duration into the buff row + backstop clock for exactly these rows):
     // the apply face refuses LOUD with ZERO writes on a duration-less row.
     it('refuses with zero writes when the spell row carries no duration', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const result = await applyShieldOfFaith({ name: 'Shield of Faith' }, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
 
-        expect(result.payload.description).toBe("Shield of Faith refused: the spell row's duration could not be resolved. Nothing spent.");
+        expect(result.payload.description).toBe("Shield of Faith refused: the spell row's duration could not be resolved — zero writes.");
         expect(errSpy).toHaveBeenCalledWith(
             '[shieldOfFaithHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
             undefined,
         );
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
-        // The ONLY log row is the refusal row (no ability_use cast row).
-        expect(logService.addEntry).toHaveBeenCalledTimes(1);
-        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-            automationType: 'shield_of_faith_refused',
-            reason: 'duration_missing',
-        }));
+        // Post-spend site (the CharSheet modal lane re-threads the
+        // ALREADY-VALIDATED popupHtml.duration after the metamagic pay): the
+        // false "Nothing spent." W13=A row is GONE — ZERO log rows (cast log
+        // AND refusal log both absent).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 });
@@ -321,6 +323,90 @@ describe('shieldOfFaithHandler.getShieldOfFaithBonus', () => {
         for (const [stored, expected] of cases) {
             runtimeState.getRuntimeValue.mockReturnValue(stored);
             expect(getShieldOfFaithBonus('Ally1', CAMPAIGN_NAME)).toBe(expected);
+        }
+    });
+});
+
+// ─── S73 clock-replace-on-stamp (fixpass #1139 — owner ruling 2026-12-22 #4→(a)) ───
+// The skip-if-exists lingering-clock hazard: the buff is consumed EARLY (manual
+// removal) and its clock entry rides on in the caster's store; a re-cast arms a
+// SECOND clock and the older one matures first — stripping the fresh buff. The
+// fix: drop the (buff, target) entry BEFORE arming (the foresight re-grant-
+// hygiene shape). This lane arms its clock on EVERY cast (the buff stamp is the
+// skip-if-exists face), so the drop rides the arm unconditionally — one live
+// clock per (buff, target) at all times, never a stacked twin (the
+// tricksterBlessingClock 6.6(2) doctrine). Ruling pins: re-grant after early
+// consumption → exactly ONE live clock; FULL duration ({100,'combat'} — the
+// real clauseDurationClock runs unmocked above); foreign (other buff name) AND
+// sibling-target clocks survive byte-identical; no lingering entry ⇒ zero-write
+// no-op (idempotent).
+describe('shieldOfFaithHandler S73 clock-replace-on-stamp', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('re-grant after early consumption: the lingering (buff, target) clock is dropped BEFORE the fresh arm — ONE live clock, sibling-target + foreign-buff clocks survive byte-identical', async () => {
+        // Early-consumed state: the buff row is GONE (manual removal), but the
+        // first cast's clock still rides the caster's pendingExpirations.
+        const OLD_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Shield of Faith' }], appliedRound: 1, expiryRounds: 100, until: 'combat', expireOnCreatureName: null };
+        const SIBLING_CLOCK = { target: 'Ally2', effects: [{ type: 'remove_active_buff', buffName: 'Shield of Faith' }], appliedRound: 2, expiryRounds: 100, until: 'combat', expireOnCreatureName: null };
+        const FOREIGN_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Bless' }], appliedRound: 1, expiryRounds: 600, until: 'rest', expireOnCreatureName: null };
+        runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+            if (key === 'pendingExpirations' && name === PLAYER_NAME) return [OLD_CLOCK, SIBLING_CLOCK, FOREIGN_CLOCK];
+            return []; // fresh grant — the buff was consumed early
+        });
+
+        await applyShieldOfFaith(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+
+        // The drop leg: OLD_CLOCK gone (same buff + same target); the sibling
+        // target's live clock and the foreign buff-name clock survive
+        // byte-identical in ONE kept-list write on the caster store.
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+            PLAYER_NAME, 'pendingExpirations', [SIBLING_CLOCK, FOREIGN_CLOCK], CAMPAIGN_NAME);
+        // The fresh arm: exactly ONE addExpiration carrying the FULL duration.
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        expect(expirations.addExpiration).toHaveBeenCalledWith({
+            attackerName: PLAYER_NAME,
+            targetName: 'Ally1',
+            effects: [{ type: 'remove_active_buff', buffName: 'Shield of Faith' }],
+            campaignName: CAMPAIGN_NAME,
+            rounds: 100,
+            until: 'combat',
+        });
+    });
+
+    it('buff ALIVE re-cast (per-cast arm lane): the live clock is re-anchored via drop-then-arm — still exactly ONE clock, no buff rewrite, never a stacked twin', async () => {
+        const LIVE_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Shield of Faith' }], appliedRound: 1, expiryRounds: 100, until: 'combat', expireOnCreatureName: null };
+        runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+            if (key === 'pendingExpirations' && name === PLAYER_NAME) return [LIVE_CLOCK];
+            if (key === 'activeBuffs' && name === 'Ally1') return [SOF_BUFF];
+            return [];
+        });
+
+        await applyShieldOfFaith(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+
+        // The old clock is dropped (kept list empty) and the fresh one arms —
+        // ONE clock survives the re-cast, anchored at the fresh arm.
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+            PLAYER_NAME, 'pendingExpirations', [], CAMPAIGN_NAME);
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        // The skip-if-exists buff face is untouched: no buff rewrite.
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.any(Array), CAMPAIGN_NAME);
+    });
+
+    it('no lingering entry ⇒ the drop leg is a zero-write no-op and the arm proceeds (idempotent)', async () => {
+        for (const stored of [[], null, undefined]) {
+            vi.clearAllMocks();
+            runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'pendingExpirations' && name === PLAYER_NAME) return stored;
+                return [];
+            });
+
+            await applyShieldOfFaith(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+                PLAYER_NAME, 'pendingExpirations', expect.any(Array), CAMPAIGN_NAME);
+            expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
         }
     });
 });

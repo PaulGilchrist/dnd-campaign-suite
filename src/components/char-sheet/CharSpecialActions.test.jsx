@@ -77,7 +77,6 @@ describe('CharSpecialActions - section composition', () => {
     for (const testId of [
       'teleport-modal',
       'signature-spells-modal',
-      'stride-of-the-elements-modal',
       'combat-superiority-modal',
       'creature-selection-modal',
       'multi-resistance-modal',

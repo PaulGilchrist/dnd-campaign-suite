@@ -191,6 +191,12 @@ describe('CLA-276 Psychic Whispers', () => {
         effect: 'telepathic_speech',
         duration: '8 hours',
       }), campaignName);
+      // Class A #1151 (S67): exact-shape falsifier for the retired
+      // `auto?.casting_time || '1 action'` tail — the buffAuto carries EXACTLY
+      // { effect, duration }; the buff row's castingTime maps to the honest ''
+      // via buffToggle (zero-consumer census).
+      const casterCall = buffToggle.toggleBuff.mock.calls.find(c => c[0] === 'AasimarTest');
+      expect(casterCall[2]).toEqual({ effect: 'telepathic_speech', duration: '8 hours' });
       expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally1', 'Psychic Whispers', expect.objectContaining({ duration: '8 hours' }), campaignName);
       expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally2', 'Psychic Whispers', expect.objectContaining({ duration: '8 hours' }), campaignName);
 

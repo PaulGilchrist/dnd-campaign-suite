@@ -445,6 +445,38 @@ describe('reactionBonusHandler main lane', () => {
                 { type: 'reaction_bonus' }));
         });
 
+        // fixpass#1142 (S80 face [a]): the typeless-record reversal — the old
+        // `[damageType || 'unknown']` fabricated a type claim. MUTANT: revert to
+        // the fabricated array → the apply-argument pin reddens ('unknown').
+        it('typeless miss→hit reversal: the apply rides the bare type array (never a fabricated \'unknown\') and the record restores honest [] — never [null]', async () => {
+            // The typeless-record family (#658 canon): monster save rows stamp
+            // damageType: null. The engine THROWS on the filter(Boolean) [] form
+            // (applyDamage.js:82), so the bare single-entry array rides the apply
+            // (classifyDamageTypeDetails skips absent entries — nothing resists
+            // "nothing", mechanically identical to the old 'unknown') and the
+            // record restores honest [] after (the #661 overwrite shape — a
+            // [null] stamp would crash the Thought Shield reader).
+            const lastAttack = { ...baseLastAttack, targetAc: 16, hit: false, damageFormula: '2d6+3' }; // NO damageType
+            const cs = { lastAttack, creatures: [{ name: 'Goblin' }] };
+            getCombatContext.mockReturnValue(cs);
+            rollExpression.mockReturnValue({ total: 10 });
+            applyDamageToTarget.mockResolvedValue({ finalDamage: 10 });
+            // The engine's own stamp (what the read-back returns): the bare
+            // array's [undefined] entry — the restoration rewrites it to [].
+            const engineStamp = { ...lastAttack, total: 20, hit: true, damageTypes: [undefined], primaryDamageType: null };
+            getRuntimeValue.mockImplementation((scope, key) => key === 'lastAttack' ? engineStamp : null);
+
+            const result = await invokeChoice({ lastAttack, mode: 'bonus' });
+
+            // The apply argument: the bare array — 'unknown' never appears.
+            expect(applyDamageToTarget).toHaveBeenCalledWith(cs, 'Goblin', 10, [undefined], {
+                campaignName: CAMPAIGN, characters: [expect.objectContaining({ name: HERO_NAME })], ignoreResistance: false, attackerName: 'Goblin',
+            });
+            // The restoration: honest [] over the engine's [undefined] stamp.
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', expect.objectContaining({ damageTypes: [] }), CAMPAIGN);
+            expect(result.payload.description).toContain('The attack now hits! Rolled 10 damage.');
+        });
+
         it('survives a rejecting addEntry (log outage does not break the reaction)', async () => {
             getCombatContext.mockReturnValue({ lastAttack: { ...baseLastAttack, targetAc: 16, hit: false } });
             const err = new Error('log offline');

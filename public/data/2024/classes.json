@@ -6726,37 +6726,6 @@
             }
           },
           {
-            "name": "Stride of the Elements",
-            "description": "When you use your Elemental Attunement, you can gain a special movement type: Cold = Ice Walk (walk on water/ice), Fire = +10ft Speed, Lightning = Fly Speed equal to your Speed, Thunder = teleport 30 ft.",
-            "level": 6,
-            "automation": {
-              "type": "stride_of_the_elements",
-              "effect": "elemental_movement",
-              "casting_time": "passive",
-              "options": [
-                {
-                  "name": "Cold",
-                  "effect": "ice_walk"
-                },
-                {
-                  "name": "Fire",
-                  "effect": "speed_boost",
-                  "speedBonus": 10
-                },
-                {
-                  "name": "Lightning",
-                  "effect": "fly_speed",
-                  "flySpeed": "equals_walk_speed"
-                },
-                {
-                  "name": "Thunder",
-                  "effect": "teleport",
-                  "teleportDistance": "30 ft"
-                }
-              ]
-            }
-          },
-          {
             "name": "Manipulate Elements",
             "description": "Know Elementalism spell (Wisdom spellcasting ability).",
             "level": 3
@@ -6800,15 +6769,6 @@
               "type": "elemental_epitome",
               "casting_time": "passive",
               "condition": "elemental_attunement_active"
-            }
-          },
-          {
-            "name": "Destructive Stride",
-            "description": "When you use your Step of the Wind, your Speed increases by 20 feet until the end of the turn. Any creature of your choice takes damage equal to your Martial Arts die when you enter a space within 5 feet of it.",
-            "level": 17,
-            "automation": {
-              "type": "destructive_stride",
-              "casting_time": "passive"
             }
           }
         ],

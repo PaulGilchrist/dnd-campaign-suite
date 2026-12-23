@@ -165,20 +165,37 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
   it('Class A #1082: refuses with zero writes when the spell row carries no duration (the retired literal is DELETED)', async () => {
     // An action with NEITHER an automation duration NOR a spell leg — a corrupt
     // face. The validate-first guard refuses FIRST (before combat context, zone
-    // tracking, clock, and saves): loud console.error + logFeatureRefusal
-    // (reason duration_missing) + refusal popup; zero writes. The disk Web rows
-    // author the duration, so this only ever fires on a corrupt row.
+    // tracking, clock, and saves): loud console.error + honest popup carrying
+    // NO spend claim + ZERO writes. S98/#1163 post-spend re-shape: handle() IS
+    // the applier and runs AFTER the confirm lane pays (areaExecute —
+    // prepareSpellCast BEFORE spec.run), so the W13=A "Nothing spent." refusal
+    // row would be a FALSE claim (#1119/#1157/#1163 doctrine) — the guard now
+    // mints NO log row at all. Strongest form: addEntry NOT called + exact
+    // console.error. The disk Web rows author the duration, so this only ever
+    // fires on a corrupt row.
     const corrupt = { name: 'Web', metaCtx: { targets: ['Goblin'] } };
 
-    const result = await handle(corrupt, makePlayerStats(), campaignName, null);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(corrupt, makePlayerStats(), campaignName, null);
 
-    expect(result.type).toBe('popup');
-    expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.name).toBe('Web');
-    expect(result.payload.description).toContain('refused');
-    expect(damageUtils.getCombatContext.mock.calls).toEqual([]); // refuses before any work
-    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'duration_missing' }));
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.name).toBe('Web');
+      expect(result.payload.description).toContain('refused');
+      expect(result.payload.description).toContain('— zero writes.');
+      expect(errSpy).toHaveBeenCalledWith(
+        '[webAreaSaveHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        corrupt,
+      );
+      expect(damageUtils.getCombatContext.mock.calls).toEqual([]); // refuses before any work
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+      // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+      // guard writes NOTHING (cast log AND refusal log both absent).
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('returns popup and touches nothing when no creatures in combat', async () => {

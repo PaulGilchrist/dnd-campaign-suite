@@ -12,7 +12,6 @@ import { addCondition } from '../../../../services/combat/conditions/conditionSa
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { resolveSelectedSpellTargets } from './areaSpellUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 function getAreaRadius(auto) {
     const size = auto.size || '10-foot';
@@ -69,23 +68,25 @@ function resolveGreaseDuration(auto) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingGreaseDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// handle() IS the applier here (single call site — no separate apply leg, no
+// picker popup), and its only dispatch route is the automation registry
+// (grease_area_save → executeHandler), which production reaches only INSIDE
+// executeSpellCast — downstream of the metamagic confirm/skip prepareSpellCast
+// pay + the runCast bucket charge. The W13=A refusal row (logFeatureRefusal —
+// its "Nothing spent." tail at refusalLog.js:44 is TRUE only BEFORE a spend)
+// would be a FALSE claim here. Loud console.error + honest popup carrying NO
+// spend claim + ZERO writes (no zone tracking, no te stamp, no clock, no saves,
+// no log) — the #1153 post-spend reference shape (one row class → one shape).
+function refuseMissingGreaseDuration(action) {
     console.error('[greaseAreaSaveHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${action.name} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -121,10 +122,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
 
     // Class A #1082: validate-first — a corrupt/missing duration refuses here
-    // (loud + refusal row + popup, zero writes), so the fabricated '1 minute'
+    // (loud + honest popup, zero writes), so the fabricated '1 minute'
     // never launders into the zone tracking store / te stamp (the #1078 idiom).
     const duration = resolveGreaseDuration(auto);
-    if (!duration) return refuseMissingGreaseDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingGreaseDuration(action);
 
     const saveDc = buildSaveDc(auto, playerStats);
     const conditionName = auto.conditionInflicted || 'Prone';

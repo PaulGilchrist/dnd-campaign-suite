@@ -12,16 +12,27 @@ import spells2024 from '../../../../../public/data/2024/spells.json' with { type
 //   modal payload (full-shape — mine).
 // SIBLING greaseAreaSaveHandler.areaSave.test.js — processGreaseAreaSave
 //   content + reader-side tracking guards: do NOT re-pin process* internals here.
-// Liveness (re-verified 2026-12-13 against current bytes):
-//   LIVE: handle() registered index.js:537 — 'grease_area_save' (5e spells.json
-//     grease automation[1]; 2024 parity entry present in
-//     public/data/2024/spells.json — both rulesets route the recurring lane).
-//     Its setCondition modal is consumed live: useCharActionsAutomation.js:337
-//     modalMap (`setCondition: simpleModal('setConditionModal')`, dispatch
-//     :269) → CharActionModals renders SetConditionModal.jsx whose props
-//     destructure every pinned payload field (:44 — combatSummary/attackerName/
-//     attackerPos/saveDc/campaignName/mapData/featureName/conditionName/
-//     saveType/rangeFeet/durationRounds/expirationUntil).
+// Liveness (re-verified 2026-12-13 against current bytes; DISPATCH STATUS
+//   corrected by fixpass #1170 S105's 100%-bar trace — #1163 F-3's finding):
+//   REGISTRY-LIVE, NOT dispatch-live: handle() registered index.js:547 —
+//     'grease_area_save' (5e spells.json grease automation[1]; 2024 parity
+//     entry in public/data/2024/spells.json). BUT both disk rows ship the
+//     ARRAY [save half, grease_area_save]: handleGenericAutomation's
+//     `spell.automation?.type` gate skips arrays (triggerSpells.js:509),
+//     executeHandler's array branch filters BOTH halves out (neither carries
+//     casting_time/action/trigger — index.js:707-725), savePath's AoE lane
+//     consumes the effects-bearing SAVE half (savePath.js:209-221 — 2024
+//     condition-only modal / 5e save-attack modal, neither stamps the zone),
+//     and grease carries NO gate + NO SIMPLE_SPELL_SPECS spec (unlike the
+//     web/stinkingCloud/sleet areaExecute wiring — spellGates.js gateWeb
+//     :940/:1298 + useSimpleSpellHandlers.js:535). The recurring lane NEVER
+//     arms in production: the `_grease_` tracking key's sole writer is
+//     handle(). The setCondition modal RENDER surface exists
+//     (useCharActionsAutomation.js:384 modalMap → SetConditionModal.jsx,
+//     whose props destructure every pinned payload field below) but nothing
+//     dispatches it. This is a DISPATCH GAP against the owner's 2026-11-19
+//     "WIRE IT" ruling (9d9bd0c01) — filed to the orchestrator (#1170 plan
+//     §2.2); do NOT delete the arm (the ruling + the fence govern).
 //   WIRED (2026-11-19, owner decision "WIRE IT" — SP-126 pattern copied):
 //     the tracking store's reader processGreaseAreaSave is dispatched by
 //     expireStaleEffects.js Phase 6 (SP-111/SP-126 processZoneTurnStartSaves
@@ -29,7 +40,7 @@ import spells2024 from '../../../../../public/data/2024/spells.json' with { type
 //     expireStaleEffects.grease.test.js; handle() additionally stamps a
 //     `grease` zone marker te per area creature (pinned below) so the
 //     carrier-side sweep has a carrier list. 'remove_grease_area' has an
-//     EXPIRATION_HANDLERS consumer in clearExpirationEffects.js:623 (nulls
+//     EXPIRATION_HANDLERS consumer in clearExpirationEffects.js:653 (nulls
 //     this tracking key + strips the caster's grease tes; pin:
 //     clearExpirationEffects.grease-sleet-zone-expiry.test.js). No ghost keys.
 // OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6 seconds):
@@ -319,24 +330,42 @@ describe('greaseAreaSaveHandler.handle', () => {
     });
 
     it("Class A #1082: EMPTY/ABSENT duration is a REFUSAL face — the retired `auto.duration || '1 minute'` fabrication is DELETED (zero writes)", async () => {
-      // validate-first guard + loud console.error + logFeatureRefusal (reason
-      // duration_missing) + refusal popup, ZERO writes (no tracking store, no te
-      // stamp, no clock). A healthy row (the disk '1_minute') passes through
-      // unchanged; only the corrupt empty/absent face refuses.
-      for (const missing of ['', undefined]) {
-        useRuntimeState.setRuntimeValue.mockClear();
-        logService.addEntry.mockClear();
-        expirations.addExpiration.mockClear();
+      // validate-first guard + loud console.error + honest popup carrying NO
+      // spend claim, ZERO writes (no tracking store, no te stamp, no clock).
+      // S98/#1163 post-spend re-shape: handle() IS the applier and its only
+      // dispatch route (the automation registry inside executeSpellCast) runs
+      // AFTER the slot is paid, so the W13=A "Nothing spent." refusal row
+      // would be a FALSE claim (#1119/#1157/#1163 doctrine) — the guard mints
+      // NO log row. Strongest form: addEntry NOT called + exact console.error.
+      // A healthy row (the disk '1_minute') passes through unchanged; only the
+      // corrupt empty/absent face refuses.
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        for (const missing of ['', undefined]) {
+          useRuntimeState.setRuntimeValue.mockClear();
+          logService.addEntry.mockClear();
+          expirations.addExpiration.mockClear();
 
-        const result = await handle(makeAction({ duration: missing }), makePlayerStats(), campaignName, mapName);
+          const action = makeAction({ duration: missing });
+          const result = await handle(action, makePlayerStats(), campaignName, mapName);
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('refused');
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(greaseStoreCalls()).toHaveLength(0);
-        expect(teWrites()).toHaveLength(0);
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'duration_missing' }));
+          expect(result.type).toBe('popup');
+          expect(result.payload.type).toBe('automation_info');
+          expect(result.payload.description).toContain('refused');
+          expect(result.payload.description).toContain('— zero writes.');
+          expect(expirations.addExpiration).not.toHaveBeenCalled();
+          expect(greaseStoreCalls()).toHaveLength(0);
+          expect(teWrites()).toHaveLength(0);
+          // Post-spend site: the false "Nothing spent." W13=A row is GONE —
+          // the guard writes NOTHING (cast log AND refusal log both absent).
+          expect(logService.addEntry).not.toHaveBeenCalled();
+          expect(errSpy).toHaveBeenCalledWith(
+            '[greaseAreaSaveHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            action,
+          );
+        }
+      } finally {
+        errSpy.mockRestore();
       }
     });
   });

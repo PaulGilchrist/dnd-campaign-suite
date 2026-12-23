@@ -91,8 +91,8 @@ const TARGET = 'Bandit 1';
 const PLAYER = 'AasimarTest';
 
 // Live disk row transport (post-fix). computeNpcSave reads FULL-word
-// saveBonuses (§163); damage type is prose-carried ("1d10 Poison damage" —
-// the row ships no damage_type_primary byte).
+// saveBonuses (§163); damage type is authored on disk as damage_type_primary
+// "Poison" (S79/#1138 — prose anchor "1d10 Poison damage" still on the row).
 const sporesRow = monstersData.find(m => m.index === 'vrock').actions.find(a => a.name === 'Spores');
 
 const sporesContext = (over = {}) => ({

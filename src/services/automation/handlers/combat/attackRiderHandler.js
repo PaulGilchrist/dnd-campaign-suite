@@ -55,12 +55,20 @@ async function validateSlashingHit(action, playerStats, campaignName) {
 
     const damageType = (lastAttack.damageType || '').toLowerCase();
     if (damageType !== 'slashing') {
+        // fixpass#1152 (S83 face [a], Class D copy face): honest-absence refusal
+        // copy — the retired `|| 'unknown'` tail fabricated a type word in
+        // player-facing copy ("dealt unknown damage"). Same row class → same
+        // claims (the #1142 S80[b] damageTypeWord idiom, superiorHunterDefense-
+        // Handler.js:104): typed records keep the exact old interpolation
+        // ("dealt Piercing damage."); typeless records carry NO type word
+        // ("dealt damage.") — absence, never a fabricated type.
+        const typeWord = lastAttack.damageType ? ` ${lastAttack.damageType}` : '';
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `Hamstring requires Slashing damage. Your last attack dealt ${lastAttack.damageType || 'unknown'} damage.`,
+                description: `Hamstring requires Slashing damage. Your last attack dealt${typeWord} damage.`,
             },
         };
     }

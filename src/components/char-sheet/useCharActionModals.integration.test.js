@@ -60,6 +60,8 @@ const makeModalHandlersResult = () => ({
   handleGenericDamageTypeSkip: vi.fn(),
   handleDamageTypeModifierChoice: vi.fn(),
   handleDamageTypeModifierSkip: vi.fn(),
+  handleElementalStrikesChoice: vi.fn(),
+  handleElementalStrikesSkip: vi.fn(),
   handleEnhancedUnarmedChoice: vi.fn(),
   handleEnhancedUnarmedSkip: vi.fn(),
   handleFeatureChoiceConfirm: vi.fn(),
@@ -98,7 +100,7 @@ describe('useCharActionModals — integration', () => {
     useModalHandlers.mockReturnValue(mhResult);
   });
 
-  it('exposes exactly the 32 public keys consumers rely on, each by same-instance identity', () => {
+  it('exposes exactly the 34 public keys consumers rely on, each by same-instance identity', () => {
     const args = makeArgs();
     const { result } = renderHook(() => useCharActionModals(args));
 
@@ -118,6 +120,8 @@ describe('useCharActionModals — integration', () => {
       'handleDamageTypeModifierSkip',
       'handleDivineFuryDamageType',
       'handleDivineFurySkip',
+      'handleElementalStrikesChoice',
+      'handleElementalStrikesSkip',
       'handleEnhancedUnarmedChoice',
       'handleEnhancedUnarmedSkip',
       'handleFeatureChoiceConfirm',

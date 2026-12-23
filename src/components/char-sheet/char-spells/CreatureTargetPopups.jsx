@@ -64,6 +64,42 @@ export function animalShapesPopupDescription(spell) {
     return `${ANIMAL_SHAPES_BASE} ${durationCopy}`;
 }
 
+// S102 (2026-12-22, #1162 follow-on [3] Class C): the Aura of Purity picker's
+// effects sentence hardcoded the book list ("resistance to Poison damage ...
+// Blinded, Charmed, ... Stunned condition") — honest for the production 2024
+// row ONLY; a variant row would make the picker claim effects the spell does
+// not grant (the S20 guardianOfFaith shape #1162 face [3] adjudicated). The
+// CAST ROW rides the pending (makePending carries it; gateAuraOfPurity arms
+// from the spell row), so the copy follows the data: validate both authored
+// faces (the same predicate as the handler's apply-lane resolvers — those are
+// module-local and the handler is fenced, so the predicate is mirrored here),
+// values VERBATIM (S19 — no re-capitalization), the log-join idiom
+// (`.join(' and ')` / `.join(', ')`, #1162 face [3] — no new helper), and the
+// face-[3] phrasing. Data hole (either face missing/empty/non-string) →
+// console.error LOUD + the effects sentence DROPPED (the ASLAN-1 shape above —
+// never a fabricated fallback; the handler's post-confirm apply lane loudly
+// refuses the same corrupt row anyway). KEPT-STATIC framing: "up to 5" is the
+// app picker cap (auraMaxTargets above — owner item 25(a); #1162 face [2]:
+// the disk authors no maxTargets and the book gives no count); "within 30
+// feet" is book-true (2024 PHB 30-foot Emanation; the row's area_of_effect
+// 30-foot + automation.auraRange: 30 byte-match — honest today; auraRange
+// interpolation is outside S102's census scope, logged as an observation).
+const AURA_OF_PURITY_BASE = 'Choose up to 5 willing creatures within 30 feet.';
+// eslint-disable-next-line react-refresh/only-export-components
+export function auraOfPurityPopupDescription(spell) {
+    const resistanceTypes = spell?.automation?.resistanceTypes;
+    const saveAdvantageConditions = spell?.automation?.saveAdvantageConditions;
+    const resistanceUsable = Array.isArray(resistanceTypes) && resistanceTypes.length > 0
+        && resistanceTypes.every(t => typeof t === 'string' && t.trim() !== '');
+    const conditionsUsable = Array.isArray(saveAdvantageConditions) && saveAdvantageConditions.length > 0
+        && saveAdvantageConditions.every(c => typeof c === 'string' && c.trim() !== '');
+    if (!resistanceUsable || !conditionsUsable) {
+        console.error('[CreatureTargetPopups] Aura of Purity cast row carries no usable automation resistanceTypes/saveAdvantageConditions — dropping the effects copy (S102: never a fabricated fallback)', { spellName: spell?.name, resistanceTypes, saveAdvantageConditions });
+        return AURA_OF_PURITY_BASE;
+    }
+    return `${AURA_OF_PURITY_BASE} Each target gains resistance to ${resistanceTypes.join(' and ')} damage and Advantage on saving throws against ${saveAdvantageConditions.join(', ')} conditions.`;
+}
+
 const CREATURE_POPUP_RENDERERS = [
     (h) => ({ guard: h.flowHoldMonster, title: 'Hold Monster', icon: 'fa-hand-back-fist', targets: creatureTargets, maxTargets: flowMaxTargets, description: "Choose a creature that you can see within range. The target must succeed on a Wisdom saving throw or have the Paralyzed condition for the duration. At the end of each of its turns, the target repeats the save, ending the spell on itself on a success. Concentration, up to 1 minute.", confirmLabel: 'Cast Hold Monster', confirmIcon: 'fa-hand-back-fist', onConfirm: h.handleHoldMonsterConfirm, onSkip: h.handleHoldMonsterSkip }),
     (h) => ({ guard: h.flowHoldPerson, title: 'Hold Person', icon: 'fa-hand-back-fist', targets: creatureTargets, maxTargets: flowMaxTargets, description: "Choose a Humanoid that you can see within range. The target must succeed on a Wisdom saving throw or have the Paralyzed condition for the duration. At the end of each of its turns, the target repeats the save, ending the spell on itself on a success. Concentration, up to 1 minute.", confirmLabel: 'Cast Hold Person', confirmIcon: 'fa-hand-back-fist', onConfirm: h.handleHoldPersonConfirm, onSkip: h.handleHoldPersonSkip }),
@@ -127,7 +163,7 @@ const LATE_CREATURE_POPUP_RENDERERS = [
     (h) => ({ guard: h.pendingWeb, title: 'Web', icon: 'fa-spider', targets: creatureTargets, description: 'A 20-foot cube of sticky webbing appears at a point within range. Each creature in the area must make a DEX save or become Restrained. The webs are difficult terrain and lightly obscured. Concentration, up to 1 hour. STR save each turn or remain Restrained. Restrained creatures can use action for STR (Athletics) check vs DC to break free.', confirmLabel: 'Cast Web', onConfirm: h.handleWebConfirm, onSkip: h.handleWebSkip }),
     (h) => ({ guard: h.pendingAnimalFriendship, title: 'Animal Friendship', icon: 'fa-paw', targets: beastTargets, maxTargets: flowMaxTargets, description: 'This spell lets you convince a beast that you mean it no harm. Choose a beast that you can see within range. It must see and hear you. The target must succeed on a WIS saving throw or be charmed by you for the duration. If you or one of your allies deals damage to the target, the spell ends. You can target one additional Beast for each spell slot level above 1.', confirmLabel: 'Cast Animal Friendship', onConfirm: h.handleAnimalFriendshipConfirm, onSkip: h.handleAnimalFriendshipSkip }),
     (h) => ({ guard: h.pendingAuraOfLife, title: 'Aura of Life', icon: 'fa-heart-pulse', targets: creatureTargets, description: 'An aura radiates from you in a 30-foot Emanation. Choose all willing allies within the aura (you and your selected allies — no target limit). Each target gains resistance to necrotic damage, their hit point maximum can\'t be reduced, and they regain 1 HP at the start of their turn if they have 0 HP. Concentration, up to 10 minutes.', confirmLabel: 'Cast Aura of Life', onConfirm: h.handleAuraOfLifeConfirm, onSkip: h.handleAuraOfLifeSkip }),
-    (h) => ({ guard: h.pendingAuraOfPurity, title: 'Aura of Purity', icon: 'fa-shield-halved', targets: creatureTargets, maxTargets: auraMaxTargets, description: 'Choose up to 5 willing creatures within 30 feet. Each target gains resistance to Poison damage and Advantage on saving throws to avoid or end effects that include the Blinded, Charmed, Deafened, Frightened, Paralyzed, Poisoned, or Stunned condition.', confirmLabel: 'Cast Aura of Purity', onConfirm: h.handleAuraOfPurityConfirm, onSkip: h.handleAuraOfPuritySkip }),
+    (h) => ({ guard: h.pendingAuraOfPurity, title: 'Aura of Purity', icon: 'fa-shield-halved', targets: creatureTargets, maxTargets: auraMaxTargets, description: (guard) => auraOfPurityPopupDescription(guard.spell), confirmLabel: 'Cast Aura of Purity', onConfirm: h.handleAuraOfPurityConfirm, onSkip: h.handleAuraOfPuritySkip }),
     (h) => ({ guard: h.pendingCircleOfPower, title: 'Circle of Power', icon: 'fa-shield-halved', targets: creatureTargets, maxTargets: auraMaxTargets, description: 'An aura radiates from you in a 30-foot Emanation. Choose up to 5 creatures within the aura (including yourself). Each target gains Advantage on saving throws against spells and other magical effects, and takes no damage on a successful save against effects that allow half damage. Concentration, up to 10 minutes.', confirmLabel: 'Cast Circle of Power', onConfirm: h.handleCircleOfPowerConfirm, onSkip: h.handleCircleOfPowerSkip }),
     (h) => ({ guard: h.pendingCompulsion, title: 'Compulsion', icon: 'fa-people-arrows', targets: creatureTargets, description: 'Choose creatures within 30 feet. Each target must make a WIS saving throw or become Charmed. As a bonus action on each of its turns, the charmed creature must use its movement to travel to the nearest space that is furthest away from you. Concentration, up to 1 minute. Expires on concentration loss, initiative roll, short rest, or long rest.', confirmLabel: 'Cast Compulsion', onConfirm: h.handleCompulsionConfirm, onSkip: h.handleCompulsionSkip }),
     (h) => ({ guard: h.pendingSleetStorm, title: 'Sleet Storm', icon: 'fa-snowflake', targets: creatureTargets, description: 'Sleet falls in a 40-foot-tall, 20-foot-radius Cylinder within range. The area is Heavily Obscured. When a creature enters the Cylinder for the first time on a turn or starts its turn there, it must succeed on a DEX saving throw or have the Prone condition and lose Concentration. Concentration, up to 1 minute.', confirmLabel: 'Cast Sleet Storm', confirmIcon: 'fa-snowflake', onConfirm: h.handleSleetStormConfirm, onSkip: h.handleSleetStormSkip }),

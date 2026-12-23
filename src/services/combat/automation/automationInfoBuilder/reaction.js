@@ -142,6 +142,31 @@ export const reactionHandlers = {
         const usesMax = auto.uses_expression
             ? evaluateAutoExpression(auto.uses_expression, playerStats)
             : 0
+        // No-fallback law (charter Class A — fixpass#1141 S78, the owner-ruled
+        // #10→(b) Protection-lane redefinition, the entangled pair's builder
+        // half): the retired `|| '60_ft'` tail fabricated a 60-ft gate for a
+        // row that declared none — AND it masked the corrupt row BEFORE
+        // reactionDebuffHandler's new validate-first guard could see it (the
+        // #1111 face-[b] masker lesson; the handler's `: 5` twin retired in
+        // the SAME change — the two fallbacks were entangled per the #1125
+        // §5 record and ruled to retire together). Census: every healthy
+        // reaction_debuff producer AUTHORS range — Cutting Words
+        // (classes.json + 2024/classes.json, '60 ft'), Warding Flare 2024
+        // (#1122, '30 ft'), Branches of the Tree ('30 ft'), and the
+        // Protection feat (2024/feats.json — #1141 authors '5 ft'); the
+        // fighting-style synth rows (rules-fightingStyles.js, #1141 authors
+        // '5_ft') are code-built and never builder-fed. The tail is therefore
+        // corrupt-only: declared rides verbatim (corrupt-but-declared strings
+        // ride to the handler's parse guard — the builder seam guards absence,
+        // the handler guards parseability); missing/falsy/non-string → the
+        // honest null absence + console-only loudness (this file's searing/
+        // beguiling idiom — refusalLog.js:7-8, the builder seam never writes
+        // refusal rows); the handler's resolveAttacksVsAllyRangeFeet is the
+        // loud honest face at press.
+        const range = typeof auto.range === 'string' && auto.range.trim() !== '' ? auto.range : null
+        if (!range) {
+            console.error(`[reactionDebuff] Builder: reaction_debuff feature "${feature.name}" declares no automation.range — passing the honest absence through, refusing to fabricate a range`)
+        }
         return {
             type: 'reaction_debuff',
             name: feature.name,
@@ -152,7 +177,7 @@ export const reactionHandlers = {
             uses_expression: auto.uses_expression || '',
             usesMax,
             recharge: auto.recharge || 'long_rest',
-            range: auto.range || '60_ft',
+            range,
             casting_time: auto.casting_time || '1 reaction',
             triggerTypes: ['attack_roll', 'damage_roll', 'ability_check'],
             hasAutomation: true
@@ -392,18 +417,25 @@ export const reactionHandlers = {
         }
     },
 
-    'protection': (feature, _playerStats) => {
-        const auto = feature.automation
-        return {
-            type: 'protection',
-            name: feature.name,
-            trigger: auto.trigger || 'ally_within_5ft_attacked',
-            range: auto.range || '5_ft',
-            requiresShield: true,
-            casting_time: auto.casting_time || '1 reaction',
-            hasAutomation: true
-        }
-    },
+    // Class E #1147 (S81-F5 — the #1141 census: NO disk row carries automation
+    // "type": "protection", git log -S verified none ever did in public/data;
+    // the fighting-style synths carry the FEATURE-level type 'protection' but
+    // their automation.type is 'reaction_debuff' — rules-fightingStyles.js —
+    // and the 2024 Protection feat row is likewise reaction_debuff —
+    // 2024/feats.json; the handler registry has no 'protection' key —
+    // automation/index.js — the standalone protectionHandler.js that once
+    // owned the type was deleted in 055ed57a7). This builder entry was
+    // therefore production-dead since birth (added 4856a6004 alongside the
+    // fighting styles; only test fixtures ever reached it — protection.test.js
+    // #954), and its `range: auto.range || '5_ft'` / trigger / casting_time
+    // `||` tails fabricated display fields for a type that can never be
+    // authored. DELETED per the no-fallback law + Class E (the
+    // steps/index.js:43-52 buildGenericSteps deletion-record precedent): the
+    // honest press/display lane for Protection is reaction_debuff →
+    // reactionDebuffHandler (the effect 'disadvantage_on_attacks_vs_ally'),
+    // fully guarded by #1141/#1147. Residual: the ROUTES 'protection' entry
+    // (automationRouter.js:225) is now inert metadata for a type no builder
+    // emits — out of this fence, filed as a Class E family-extension follow-on.
 
     'dread_ambush_damage': (feature, playerStats) => {
         const auto = feature.automation

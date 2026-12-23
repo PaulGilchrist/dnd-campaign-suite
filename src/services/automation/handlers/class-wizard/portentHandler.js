@@ -234,6 +234,24 @@ async function applyPortentChoice({ action, playerStats, campaignName, targetNam
     return infoPopup(action.name, description, action.automation);
 }
 
+// fixpass#1147 (S82 — the #1142 face [a] outcome-faithful #661 shape, Class C
+// twin of reactionBonusHandler's landed restoreTypelessReversalStamp): after
+// a TYPELESS apply the engine stamps the campaign lastAttack record VERBATIM
+// (buildLastAttackUpdate, applyDamage.js:218) — the bare [null] single-entry
+// apply array would persist as damageTypes: [null], a shape #658 forbids
+// ("honest, never [null]") that the Thought Shield reader crashes on
+// (reactionDamageHandler.js:1309). The typeless face therefore restores the
+// honest [] record after the apply (the #661 AOE-summary overwrite shape);
+// typed faces get zero extra calls — byte-identical.
+async function restoreTypelessPortentStamp(campaignName, targetName) {
+    const record = await getRuntimeValue('campaign', 'lastAttack', campaignName);
+    if (record) {
+        await setRuntimeValue('campaign', 'lastAttack', { ...record, damageTypes: [] }, campaignName);
+    } else {
+        console.error('[portent] Typeless apply record read-back missing — the lastAttack damageTypes stamp could not be restored to honest []:', targetName);
+    }
+}
+
 async function applyMissToHitDamage(context, eventData, campaignName, playerName, playerStats) {
     const damageFormula = context?.damageFormula || null;
     if (!damageFormula) return null;
@@ -246,8 +264,21 @@ async function applyMissToHitDamage(context, eventData, campaignName, playerName
         // `if (appliedDmg)` saw a truthy Promise (dead gate: damage claimed even on
         // refusal) and the catch below could never catch a rejection. Awaited, the
         // gate distinguishes refusal (null → no damage claim) and the catch is live.
-        const appliedDmg = await applyDamageToTarget(cs, eventData.targetName, dmgResult.total, [context?.damageType || 'unknown'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+        // fixpass#1147 (S82 — the #658/#661 honest-absence idiom): the
+        // `[context?.damageType || 'unknown']` fabrication is RETIRED. A real type
+        // rides byte-identically; an ABSENT type rides as the bare single-entry
+        // array, which the engine's classifyDamageTypeDetails skips
+        // (applyDamage.js:66) — nothing resists "nothing", mechanically identical
+        // to the old fabricated 'unknown'. NEVER pass the filter(Boolean) empty
+        // list through this seam: the engine THROWS on an empty damageTypes
+        // (computeDamageAfterResistancesWithDetails, applyDamage.js:82). The
+        // typeless face restores the honest [] record after the apply (the #661
+        // overwrite shape — see restoreTypelessPortentStamp).
+        const appliedDmg = await applyDamageToTarget(cs, eventData.targetName, dmgResult.total, [context?.damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
         if (appliedDmg) {
+            if (!context?.damageType) {
+                await restoreTypelessPortentStamp(campaignName, eventData.targetName);
+            }
             return dmgResult.total;
         }
     } catch (e) {

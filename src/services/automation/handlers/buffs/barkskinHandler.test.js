@@ -31,6 +31,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
     addExpiration: vi.fn(),
+    KEY: 'pendingExpirations',
 }));
 
 vi.mock('../../common/targetResolver.js', () => ({
@@ -304,9 +305,21 @@ describe('barkskinHandler.applyBarkskin', () => {
     });
 
     it('mixed cast: the existing-buff target gets NO clock/log/gained claim while the fresh target keeps the full legs', async () => {
-        useRuntimeState.getRuntimeValue
-            .mockReturnValueOnce([])                                           // Ally1 — fresh
-            .mockReturnValueOnce([{ name: 'Barkskin', effect: 'barkskin' }]);  // Ally2 — already has it
+        // S73: keyed (name, key) mock — the former sequential
+        // mockReturnValueOnce pair was read-ORDER fragile: the S73
+        // clock-replace-on-stamp drop leg adds a caster-store
+        // (pendingExpirations) read per fresh stamp, which consumed Ally2's
+        // queued buff list and stamped Ally2 as fresh (mutant). The keyed
+        // shape answers every read explicitly — target activeBuffs AND the
+        // caster's clock store (no lingering clock here — the drop leg is an
+        // honest no-op for this pin) — immune to read ordering.
+        useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+            if (key === 'activeBuffs') {
+                if (name === 'Ally2') return [{ name: 'Barkskin', effect: 'barkskin' }]; // already has it
+                return [];                                                              // Ally1 — fresh
+            }
+            return [];
+        });
         const result = await applyFor({
             targetNames: ['Ally1', 'Ally2'],
             characters: [
@@ -568,5 +581,67 @@ describe('barkskin owner-law finite+marker clock (duration-law regression)', () 
         expect(useRuntimeState.setRuntimeValue.mock.calls
             .filter(c => c[1] === 'pendingExpirations')
             .at(-1)[2]).toEqual([]);
+    });
+});
+
+// ─── S73 clock-replace-on-stamp (fixpass #1139 — owner ruling 2026-12-22 #4→(a)) ───
+// The skip-if-exists lingering-clock hazard: the buff is consumed EARLY (manual
+// removal) and its clock entry rides on in the caster's store; a re-cast arms a
+// SECOND clock and the older one matures first — stripping the fresh buff. The
+// fix: drop the (buff, target) entry BEFORE arming (the foresight re-grant-
+// hygiene shape). Ruling pins: re-grant after early consumption → exactly ONE
+// live clock; FULL duration on the fresh arm ('Up to 1 hour' ⇒ 600/'rest');
+// foreign (other buff name) AND sibling-target clocks survive byte-identical;
+// no lingering entry ⇒ zero-write no-op (idempotent).
+describe('barkskinHandler S73 clock-replace-on-stamp', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('re-grant after early consumption: the lingering (buff, target) clock is dropped BEFORE the fresh arm — ONE live clock, sibling-target + foreign-buff clocks survive byte-identical', async () => {
+        // Early-consumed state: the buff row is GONE (manual removal), but the
+        // first cast's clock still rides the caster's pendingExpirations.
+        const OLD_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Barkskin' }], appliedRound: 1, expiryRounds: 600, until: 'rest', expireOnCreatureName: null };
+        const SIBLING_CLOCK = { target: 'Ally3', effects: [{ type: 'remove_active_buff', buffName: 'Barkskin' }], appliedRound: 2, expiryRounds: 600, until: 'rest', expireOnCreatureName: null };
+        const FOREIGN_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Bless' }], appliedRound: 1, expiryRounds: 100, until: 'combat', expireOnCreatureName: null };
+        useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+            if (key === 'pendingExpirations' && name === 'TestWizard') return [OLD_CLOCK, SIBLING_CLOCK, FOREIGN_CLOCK];
+            return []; // fresh grant — the buff was consumed early
+        });
+
+        await applyFor({ targetNames: ['Ally1'], characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }] });
+
+        // The drop leg: OLD_CLOCK gone (same buff + same target); the sibling
+        // target's live clock and the foreign buff-name clock survive
+        // byte-identical in ONE kept-list write on the caster store.
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'TestWizard', 'pendingExpirations', [SIBLING_CLOCK, FOREIGN_CLOCK], campaignName);
+        // The fresh arm: exactly ONE addExpiration carrying the FULL duration
+        // (owner law: 'Up to 1 hour' ⇒ 600 rounds + 'rest' ladder class).
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        expect(expirations.addExpiration).toHaveBeenCalledWith({
+            attackerName: 'TestWizard',
+            targetName: 'Ally1',
+            effects: [{ type: 'remove_active_buff', buffName: 'Barkskin' }],
+            campaignName,
+            rounds: 600,
+            until: 'rest',
+        });
+    });
+
+    it('no lingering entry ⇒ the drop leg is a zero-write no-op and the arm proceeds (idempotent)', async () => {
+        for (const stored of [[], null, undefined]) {
+            vi.clearAllMocks();
+            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'pendingExpirations' && name === 'TestWizard') return stored;
+                return [];
+            });
+
+            await applyFor({ targetNames: ['Ally1'], characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }] });
+
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+                'TestWizard', 'pendingExpirations', expect.any(Array), campaignName);
+            expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        }
     });
 });

@@ -11,7 +11,7 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
   isInteractiveAutomation: vi.fn((action) => {
     if (!action?.automation) return false;
     const auto = Array.isArray(action.automation) ? action.automation[0] : action.automation;
-    const interactiveTypes = ['teleport', 'signature_spells', 'spell_mastery', 'combat_superiority', 'weapon_kind_mastery', 'weapon_mastery_choice', 'defensive_tactics', 'hunter_prey', 'animal_aspect', 'passive_rule', 'temp_hp_buff', 'brew_poison', 'stride_of_the_elements', 'elemental_epitome', 'destructive_stride', 'quivering_palm', 'steps_of_the_fey_taunt', 'hurl_through_hell', 'clairvoyant_combatant', 'portent', 'boon_of_energy_resistance', 'generic', 'silent', 'resource_pool', 'natural_recovery', 'circle_of_the_land', 'elemental_affinity', 'wild_magic_surge', 'stride_of_elements', 'celestial_resilience', 'fiendish_resilience', 'fiendish_legacy', 'heroic_inspiration_buff', 'magical_cunning', 'tactical_mind', 'concentration_bonus_attack', 'font_of_inspiration', 'combat_stance', 'damage_type_choice', 'wild_magic_tamed', 'feats_of_chaos', 'initiative_action', 'magical_cunning', 'bewitching_magic', 'lucky_point', 'telekinetic_shove',
+    const interactiveTypes = ['teleport', 'signature_spells', 'spell_mastery', 'combat_superiority', 'weapon_kind_mastery', 'weapon_mastery_choice', 'defensive_tactics', 'hunter_prey', 'animal_aspect', 'passive_rule', 'temp_hp_buff', 'brew_poison', 'elemental_epitome', 'quivering_palm', 'steps_of_the_fey_taunt', 'hurl_through_hell', 'clairvoyant_combatant', 'portent', 'boon_of_energy_resistance', 'generic', 'silent', 'resource_pool', 'natural_recovery', 'circle_of_the_land', 'elemental_affinity', 'wild_magic_surge', 'celestial_resilience', 'fiendish_resilience', 'fiendish_legacy', 'heroic_inspiration_buff', 'magical_cunning', 'tactical_mind', 'concentration_bonus_attack', 'font_of_inspiration', 'combat_stance', 'damage_type_choice', 'wild_magic_tamed', 'feats_of_chaos', 'initiative_action', 'magical_cunning', 'bewitching_magic', 'lucky_point', 'telekinetic_shove',
     // CLA-368: mirrors the real service — the Special Actions "Twinkling
     // Constellations:" row opens the constellation chooser via the grid lane
     // (CharSpecialActions.twinklingConstellations.test.jsx).
@@ -169,40 +169,12 @@ vi.mock('./modals/WildMagicSurgeModal.jsx', () => ({
   ),
 }));
 
-// Mock StrideOfTheElementsModal
-vi.mock('./modals/StrideOfTheElementsModal.jsx', () => ({
-  default: ({ action, playerStats: _ps, campaignName: _cn, onConfirm, onClose }) => (
-    <div data-testid="stride-of-the-elements-modal">
-      <span>{action?.name || 'Stride of the Elements'}</span>
-      <button onClick={() => onConfirm('Ice Walk', { effect: 'ice_walk' })}>Confirm Ice Walk</button>
-      <button onClick={() => onConfirm('+10 Speed', { effect: 'speed_boost' })}>Confirm Speed</button>
-      <button onClick={() => onConfirm('Fly Speed', { effect: 'fly_speed' })}>Confirm Fly</button>
-      <button onClick={() => onConfirm('Teleport 30 ft', { effect: 'teleport' })}>Confirm Teleport</button>
-      <button onClick={onClose}>Close</button>
-    </div>
-  ),
-}));
-
 // Mock ElementalEpitomeModal
 vi.mock('./modals/ElementalEpitomeModal.jsx', () => ({
   default: ({ action, playerStats: _ps, campaignName: _cn, currentResistance: _cr, onConfirm, onClose }) => (
     <div data-testid="elemental-epitome-modal">
       <span>{action?.name || 'Elemental Epitome'}</span>
       <button onClick={() => onConfirm({ description: 'Elemental Epitome activated.' })}>Confirm</button>
-      <button onClick={onClose}>Close</button>
-    </div>
-  ),
-}));
-
-// Mock DestructiveStrideModal — CLA-113: the real modal self-applies
-// applyDamageTypeChoice and echoes {action, playerStats, campaignName,
-// chosenType, martialArtsDie, targets} in its result payload.
-vi.mock('./modals/DestructiveStrideModal.jsx', () => ({
-  default: ({ action, playerStats, campaignName, onConfirm, onClose }) => (
-    <div data-testid="destructive-stride-modal">
-      <span>{action?.name || 'Destructive Stride'}</span>
-      <button onClick={() => onConfirm({ type: 'modal', modalName: 'destructiveStrideTarget', payload: { action, playerStats, campaignName, chosenType: 'Fire', martialArtsDie: 6, targets: [{ name: 'Enemy1' }] } })}>Confirm Target</button>
-      <button onClick={() => onConfirm({ type: 'popup', payload: { name: 'Destructive Stride', description: 'Struck target.' } })}>Confirm Popup</button>
       <button onClick={onClose}>Close</button>
     </div>
   ),
@@ -373,10 +345,6 @@ vi.mock('../../services/automation/handlers/buffs/encouragingSongHandler.js', ()
 
 vi.mock('../../services/automation/handlers/reactions/boonOfEnergyResistanceHandler.js', () => ({
   applyTypeChoice: vi.fn(() => Promise.resolve({ type: 'popup', payload: { name: 'Boon of Energy', description: 'Resistances chosen.' } })),
-}));
-
-vi.mock('../../services/automation/handlers/combat/destructiveStrideHandler.js', () => ({
-  applyTargetChoice: vi.fn(() => Promise.resolve({ type: 'popup', payload: { name: 'Destructive Stride', description: 'Struck target.' } })),
 }));
 
 // Mock runtime state

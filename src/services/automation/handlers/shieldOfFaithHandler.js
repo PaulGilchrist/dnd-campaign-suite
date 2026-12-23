@@ -1,13 +1,37 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { addExpiration } from '../../rules/effects/expirations.js';
+import { addExpiration, KEY } from '../../rules/effects/expirations.js';
 import { rangeToFeet } from '../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../common/targetResolver.js';
 import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { clauseDurationClock } from '../../rules/effects/zoneDurationClock.js';
-import { logFeatureRefusal } from '../common/refusalLog.js';
 
 const SHIELD_OF_FAITH_BUFF_NAME = 'Shield of Faith';
+
+// S73 (fixpass #1139 — owner ruling 2026-12-22 #4→(a)): clock-replace-on-stamp.
+// Drop any queued remove_active_buff expiry for THIS buff on THIS target from
+// the CASTER's store BEFORE arming the fresh one, so a lingering old clock (the
+// buff was consumed early — manual removal — and its entry rode on) can never
+// strip the re-granted buff at its older seam. The landed re-grant-hygiene
+// shape — foresightService.js:86-101 revert-then-arm, the dropQueuedBuffExpiry
+// idiom (armorOfAgathysHandler/trueSeeingHandler), and its TARGET-SCOPED twin
+// protectionFromPoisonHandler:208-213 — extended to the skip-if-exists lanes;
+// scoped to (targetName, buffName) because this lane is multi-target: a sibling
+// target's live clock is NOT stale and must survive byte-identical. Idempotent:
+// no matching entry ⇒ zero writes; the arm proceeds regardless. This lane arms
+// its clock on EVERY cast (the buff stamp is the skip-if-exists face), so the
+// drop rides the arm unconditionally — one live clock per (buff, target) at all
+// times, never a stacked twin (the tricksterBlessingClock 6.6(2) doctrine).
+function dropQueuedBuffExpiry(casterName, targetName, buffName, campaignName) {
+    const expirations = getRuntimeValue(casterName, KEY, campaignName);
+    if (!Array.isArray(expirations) || !expirations.length) return;
+    const kept = expirations.filter(e => !(e?.target === targetName
+        && Array.isArray(e?.effects)
+        && e.effects.some(ef => ef.type === 'remove_active_buff' && ef.buffName === buffName)));
+    if (kept.length !== expirations.length) {
+        setRuntimeValue(casterName, KEY, kept, campaignName);
+    }
+}
 
 // Class A #1078 (the #1062 duration sibling — aidHandler resolveAidDuration /
 // guardianOfFaithHandler resolveGuardianDurationText idiom, VERBATIM shape):
@@ -23,24 +47,29 @@ function resolveShieldOfFaithDuration(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal shared by handle() and
-// applyShieldOfFaith() (validate-first guard + loud console.error +
-// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingShieldOfFaithDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// BOTH legs of the live CharSheet modal lane are POST-SPEND: the slot is paid
+// at the metamagic confirm/skip (useMetamagicHandler → prepareSpellCast) BEFORE
+// onExecute → castAction → executeSpellCast ever runs handle(), and the
+// CharSheet modal confirm (handleShieldOfFaithTargetSelected) merely
+// re-threads the ALREADY-VALIDATED popupHtml.duration onto applyShieldOfFaith.
+// The picker (shield_of_faith_target_selection — the family's only JSX-consumed
+// popup, CharSheet.jsx:864) is therefore NOT a pre-spend picker: the W13=A
+// refusal row (logFeatureRefusal — its "Nothing spent." tail at refusalLog.js:44
+// is TRUE only BEFORE a spend) would be a FALSE claim at both call sites. Loud
+// console.error + honest popup carrying NO spend claim + ZERO writes (no buff
+// row, no clock, no log) — the #1153 post-spend reference shape. Shared by
+// handle() (the picker lane) + applyShieldOfFaith() (the modal-confirm lane);
+// both call sites take the console-only shape (one row class → one shape).
+function refuseMissingShieldOfFaithDuration(action) {
     console.error('[shieldOfFaithHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: SHIELD_OF_FAITH_BUFF_NAME,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${SHIELD_OF_FAITH_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${SHIELD_OF_FAITH_BUFF_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -49,10 +78,10 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
     const spell = action.spell || {};
 
     // Class A #1078: validate-first — a corrupt/missing duration refuses here
-    // (loud + refusal row + popup, zero writes), so the fabricated duration
+    // (loud + honest popup, zero writes), so the fabricated duration
     // never launders onto the picker popup the modal lane re-threads.
     const duration = resolveShieldOfFaithDuration(spell);
-    if (!duration) return refuseMissingShieldOfFaithDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingShieldOfFaithDuration(action);
 
     const rangeFt = rangeToFeet(spell.range || '60 feet');
 
@@ -88,7 +117,7 @@ export async function applyShieldOfFaith(action, playerStats, campaignName, _map
     // into the buff row / backstop clock (the #1062 idiom; the disk rows
     // author the duration, so this face only ever fired on corrupt rows).
     const duration = resolveShieldOfFaithDuration(spell);
-    if (!duration) return refuseMissingShieldOfFaithDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingShieldOfFaithDuration(action);
 
     for (const targetName of targetNames) {
         const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
@@ -112,6 +141,9 @@ export async function applyShieldOfFaith(action, playerStats, campaignName, _map
         // until:'combat'}. BACKSTOP ONLY — CONCENTRATION remains the primary
         // ender (clearPendingExpirations, concentrationService.js:289,
         // untouched); first seam wins.
+        // S73: clock-replace-on-stamp — the old clock for this buff on this
+        // target dies BEFORE the fresh one arms (dropQueuedBuffExpiry above).
+        dropQueuedBuffExpiry(playerStats.name, targetName, SHIELD_OF_FAITH_BUFF_NAME, campaignName);
         addExpiration({ attackerName: playerStats.name, targetName, effects: [
             { type: 'remove_active_buff', buffName: SHIELD_OF_FAITH_BUFF_NAME }
         ], campaignName, ...clauseDurationClock(duration) });

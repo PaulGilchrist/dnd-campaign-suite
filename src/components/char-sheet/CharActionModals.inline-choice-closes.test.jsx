@@ -84,6 +84,13 @@ describe('CharActionModals — inline choice modals', () => {
       choice: 'handleDamageTypeModifierChoice',
       skip: 'handleDamageTypeModifierSkip',
     },
+    {
+      // B3 (fixpass#1137): the Elemental Strikes pause carries the _elementalStrikes token.
+      name: 'routes to elementalStrikes handlers when pendingDamage._elementalStrikes is set',
+      pendingDamage: { _elementalStrikes: { featureName: 'Elemental Attunement', saveType: 'STR', saveDc: 15, targetName: 'Goblin' } },
+      choice: 'handleElementalStrikesChoice',
+      skip: 'handleElementalStrikesSkip',
+    },
   ];
   const allDispatchHandlers = dispatchCases.flatMap(({ choice, skip }) => [choice, skip]);
 

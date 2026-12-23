@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-10-15: 2026-12-22
 // MN-012 lane — executeManeuver.js applyDamageBonusRider landing path with
 // lastAttack SET (the ONLY place in this cluster that arms lastAttack through
 // executeManeuver): hit-landing exact-call pin, the miss guard, the no-target
 // guard, the actionType guard (bonus-action maneuver must never land damage
 // immediately even with a landed lastAttack), the damageType validate-first
-// refusal chain (lastAttack → maneuver; unresolvable = loud refusal, NEVER
-// 'force' — S42/#1119), and the finalDamage=0 text suppression.
+// refusal chain (lastAttack → maneuver.automation?.damageType — the #1150[a]/
+// #1164 disk read shape, fixpass#1165/S101; unresolvable = loud refusal,
+// NEVER 'force' — S42/#1119), the automation.damageType read-shape pin
+// (#1164 authored-fixture lesson), and the finalDamage=0 text suppression.
 // NOT duplicated here: chooser/stash canon (executeManeuver.mn018), the
 // utils-copy hit/miss (combatSuperiorityUtils.sweeping), RUNNER_STEPS texts
 // (combatSuperiorityHandlerManeuver-attack — its lane never SETS lastAttack),
@@ -24,6 +26,13 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('../../../../services/ui/dataLoader.js', () => ({
     loadManeuvers: vi.fn(async (_rules) => [
         { name: 'Menacing Attack', effect: 'frightened', trigger: 'weapon_attack_hit', saveType: 'WIS', damageBonus: true, dieExpression: 'superiority_die', actionType: 'attack_rider' },
+        // fixpass#1165 (S101 — the #1164 authored-fixture lesson): a row that
+        // authors damageType at the DISK shape (automation.damageType) — the
+        // read-shape pin below is the only proof the nested read exists at
+        // applyDamageBonusRider; every other fixture here is typeless (the
+        // disk census authors none), so a revert to the retired top-level
+        // read would pass all other pins silently.
+        { name: 'Menacing Attack Authored', effect: 'frightened', trigger: 'weapon_attack_hit', damageBonus: true, dieExpression: 'superiority_die', actionType: 'attack_rider', automation: { damageType: 'necrotic' } },
         { name: 'Precision Attack', effect: 'attack_roll_bonus', trigger: 'attack_roll_miss', damageBonus: false, actionType: 'attack_rider' },
         { name: 'Lunging Attack', effect: 'dash_and_damage', damageBonus: true, actionType: 'bonus_action' },
     ]),
@@ -209,6 +218,41 @@ describe('executeManeuver — MN-012 pending-prompt rider die lands in damage', 
         // The maneuver's other clauses still land (mid-maneuver fragment lane).
         expect(result.payload.description).toContain('Added 4 to the damage roll');
         expect(result.payload.description).toContain('Frightened');
+        errSpy.mockRestore();
+    });
+
+    // fixpass#1165 (S101 — the #1164 authored-fixture lesson): the read-shape
+    // pin. A row that authors damageType at the DISK shape
+    // (maneuver.automation.damageType) + a TYPELESS lastAttack hit row → the
+    // nested read is the chain's resolver → the die lands as the authored
+    // type instead of the loud refusal. Every other fixture in this file is
+    // typeless (the disk census authors none), so a revert to the retired
+    // top-level read (or a deletion of the leg) would pass all other pins
+    // silently — this pin is the only proof the nested read exists at the
+    // site (executeManeuver.js applyDamageBonusRider).
+    it('resolves the maneuver automation.damageType leg when lastAttack is typeless (read-shape pin)', async () => {
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (key === 'superiorityDice') return 4;
+            if (key === 'BattleMasterManeuvers_selection') return ['Menacing Attack Authored'];
+            if (key === 'lastAttack') return { hit: true, targetName: 'Goblin' };
+            return undefined;
+        });
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await executeManeuver(
+            { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Menacing Attack Authored'
+        );
+
+        // The nested leg resolved — the authored type flows into the engine.
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+        expect(applyDamageToTarget.mock.calls[0][3]).toEqual(['necrotic']);
+        expect(result.payload.description).toContain('Goblin takes 4 necrotic damage');
+        expect(result.logEntries[0].description).toContain('Goblin takes 4 necrotic damage');
+        // No refusal fired — the belt carried the type.
+        expect(errSpy).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 

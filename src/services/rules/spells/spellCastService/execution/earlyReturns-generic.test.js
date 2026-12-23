@@ -326,10 +326,26 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
     // is data-consuming by construction. #1133's out-of-fence sentinel run
     // caught the stale pin ("expected 79 to be 78"); fixpass #1135 migrates
     // it (no-legacy law: fixtures move WITH the data change).
+    // Fixpass #1145's B4 sub-option-damage schema (landed 2026-12-22) then
+    // ADDED the {type:'prismatic_spray'} automation block to the 5e
+    // 'Prismatic Spray' row (the 2024 twin's proven shape — SP-092/#1046/
+    // #1049 lane — with the 5e book formula '10d6'; the row's typeless
+    // damage{damage_at_slot_level:{7:'10d6'}} face retired to null in the
+    // same change, mirroring the 2024 twin) — the row carried no automation
+    // before, so it counted in neither bucket and cast through the typeless
+    // generic save lane. With the block on disk the screen routes it through
+    // the generic lane (prismatic_spray is registered in HANDLER_MAP,
+    // automation/index.js:586): 5e consumed 42->43. Same generic
+    // full-file-census mechanics as #1129/#1135 — this census consumes EVERY
+    // row generically, so the pin moves WITH the data change. 2024 consumed
+    // stays 79 (the #1145 2024-side edits — the Bigby's-Hand→Arcane-Hand
+    // rename, the 5d8 ladder completion, the Conjure-Celestial 6d12
+    // correction — add NO automation block; the two fence-roster additions
+    // are cast-lane consumption, invisible to this routing census).
     const DECLINED_5E = ['Color Spray', 'Dominate Monster', 'Entangle', "Irresistible Dance", 'Regenerate', "Resilient Sphere", 'Sleep'].sort();
     const DECLINED_2024 = ['Arms of Hadar', 'Color Spray', 'Entangle', "Otiluke's Resilient Sphere", "Otto's Irresistible Dance", 'Regenerate', 'Sleep'].sort();
     const EXPECTED = [
-      { rules: undefined, rows: spells5e, consumed: 42, declined: DECLINED_5E },
+      { rules: undefined, rows: spells5e, consumed: 43, declined: DECLINED_5E },
       { rules: '2024', rows: spells2024, consumed: 79, declined: DECLINED_2024 },
     ];
 

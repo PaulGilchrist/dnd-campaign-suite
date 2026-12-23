@@ -116,6 +116,11 @@ function makeAction(overrides = {}) {
             // DECLARE uses 1 — the retired `auto.uses || 1` handler tail is
             // gone, so fixtures carry the declared face like production rows.
             uses: 1,
+            // Disk shape (fixpass#1160 S94a no-legacy migration): BOTH disk
+            // rows AUTHOR saveType 'WIS' — the retired `auto.saveType || 'WIS'`
+            // lane tails are gone (validate-first handle()-entry guard), so
+            // fixtures carry the declared face like production rows.
+            saveType: 'WIS',
             ...overrides.automation,
         },
         ...overrides,
@@ -232,6 +237,57 @@ describe('beguilingDefensesHandler - save-result listener', () => {
 
         await vi.waitFor(() => {
             expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 10, ['Psychic'], { campaignName, characters: [], ignoreResistance: false, attackerName: playerName });
+        }, { timeout: 100 });
+    });
+
+    // fixpass#1160 S94b (Class D — log-row honesty): the failure retaliation
+    // 'roll' row stamps the ROW-SOURCED saveType (the closure's row face),
+    // matching the description's interpolation — the hardcoded 'WIS' diverged
+    // from the row's authored type on non-WIS rows. Healthy WIS rows (both
+    // disk rows author WIS): the stamp is byte-identical to the retired
+    // hardcode. Mutant: restore the hardcoded 'WIS' → the CHA face stamps
+    // 'WIS' → the interpolation assertions redden.
+    it('failure retaliation row stamps the row-sourced saveType (healthy WIS face + non-WIS interpolation)', async () => {
+        // Healthy face: the stamp rides the row's authored WIS (byte-identical
+        // to the retired hardcode).
+        setupHappyPath(makeHitAttack('Goblin', playerName));
+        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }], lastAttack: {} });
+
+        const spy = vi.spyOn(window, 'addEventListener');
+        await handle(makeAction(), makePlayerStats(), campaignName, null, ['Goblin']);
+
+        getSaveResultHandler(spy)({
+            detail: { promptId: 'test-prompt-id', success: false, total: 12, roll: 8, bonus: 4 },
+        });
+
+        await vi.waitFor(() => {
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'roll',
+                rollType: 'damage',
+                name: 'Beguiling Defenses Psychic Retaliation',
+                saveResult: 'failure',
+                saveType: 'WIS',
+            }));
+        }, { timeout: 100 });
+
+        // Non-WIS face: the row authors CHA — the stamp + description ride it
+        // (never the hardcoded 'WIS').
+        vi.clearAllMocks();
+        setupHappyPath(makeHitAttack('Goblin', playerName));
+        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }], lastAttack: {} });
+
+        await handle(makeAction({ automation: { uses: 1, saveType: 'CHA' } }), makePlayerStats(), campaignName, null, ['Goblin']);
+
+        getSaveResultHandler(spy)({
+            detail: { promptId: 'test-prompt-id', success: false, total: 12, roll: 8, bonus: 4 },
+        });
+
+        await vi.waitFor(() => {
+            const rollCall = addEntry.mock.calls.find(
+                call => call[1].type === 'roll' && call[1].rollType === 'damage'
+            );
+            expect(rollCall[1].saveType).toBe('CHA');
+            expect(rollCall[1].description).toContain('failed CHA save');
         }, { timeout: 100 });
     });
 

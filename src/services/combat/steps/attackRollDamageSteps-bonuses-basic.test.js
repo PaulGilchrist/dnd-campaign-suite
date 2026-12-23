@@ -15,15 +15,21 @@
 // labels distinguishable-bytes (#1022); honest titles (#910); falsifiable (#842);
 // no wall-clock (#app). No disk fixtures: these steps read no public/data rules files.
 //
-// test map (12→11→10: old t7 null-roll leg folded into t5's seed — the dice stub's
-// unparseable→null contract drives the identical `if (r)` skip branch, no override):
+// test map (12→11→10→13: old t7 null-roll leg folded into t5's seed — the dice stub's
+// unparseable→null contract drives the identical `if (r)` skip branch, no override;
+// t11–t13 = fixpass#1161 S93 — the superiority-fold label gate, the pipeline twin
+// of #1159's face F / #1154's S86):
 // t1 all three conditions in one table; t2 TWF guard-arm table ×7 + zero-writes;
 // t3 TWF gain exact full-acc; t4 targetEffects guard table ×3 + BOTH write lanes silent;
 // t5 targetEffects label-ladder incl. expressionless drop leg + null-roll skip leg, exact
-// full-acc + exact consumed-clear write; t6 same_as_weapon fallback + drain-to-evict;
+// full-acc + exact consumed-clear write; t6 same_as_weapon fallback + drain-to-evict
+// (the :247 targetEffects ladder — owner item 21, NOT the :272 superiority face);
 // t7 superiority consume-all exact acc + exact 7-writes (#786); t8 lunging
 // melee/unarmed-vs-ranged gate pair; t9 zero-value falsifier; t10 commanderStrike
-// default-label fallback vs t7's verbatim source stamp.
+// default-label fallback vs t7's verbatim source stamp; t11 typeless-attack
+// per-source granularity (context-type stickies refuse ARMED + CS folds its own
+// label); t12 declared same_as_weapon refusal (no authored legs); t13 the
+// builder '' idiom + non-string corrupt faces refuse loud.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks ────────────────────────────────────────────────────────
@@ -457,5 +463,94 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
       ['TestChar', 'commanderStrikeActive', null, 'test-campaign'],
       ['TestChar', 'commanderStrikeSource', null, 'test-campaign'],
     ]);
+  });
+
+  // t11: fixpass#1161 (S93) — per-source granularity under a TYPELESS attack
+  // row: the context-type stickies refuse PER-SOURCE (zero writes, sticky
+  // stays ARMED, loud err naming each key + the token) WHILE the
+  // commanderStrike labelKey source folds its OWN label honestly (the
+  // consumer-1 twin of #1154's granularity pin — MN-003's label system is
+  // untouched by the context-type refusal).
+  // MUTANT: restore the `|| 'same_as_weapon'` tail → the formula reddens to
+  // ' + 2 [same_as_weapon] + 3 [same_as_weapon] + 7 [...]' AND both stickies
+  // are consumed on faces that must refuse.
+  it('t11: typeless attack row — context-type stickies refuse per-source (zero writes, armed) while commanderStrike folds its own label', async () => {
+    seedPending({
+      feintingAttackDieValue: 2,
+      attackRiderDieValue: 3,
+      commanderStrikeBonus: 7,
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await superiority.handler(makeCtx({
+      formula: '1d8+3', total: 11, rolls: [8, 3], attack: { weaponType: 'melee' },
+    }));
+
+    expect(result.data).toEqual({
+      formula: "1d8+3 + 7 [Commander's Strike]",
+      total: 18,
+      rolls: [8, 3, 7],
+      isMeleeOrUnarmed: true,
+    });
+    // The refused stickies stay ARMED (the die survives for the log-wrapper
+    // consumer or the next attack) — only the CS trio is cleared.
+    expect(values.get('TestChar/feintingAttackDieValue')).toBe(2);
+    expect(values.get('TestChar/attackRiderDieValue')).toBe(3);
+    expect(setRuntimeValue.mock.calls).toEqual([
+      ['TestChar', 'commanderStrikeBonus', null, 'test-campaign'],
+      ['TestChar', 'commanderStrikeActive', null, 'test-campaign'],
+      ['TestChar', 'commanderStrikeSource', null, 'test-campaign'],
+    ]);
+    expect(errSpy).toHaveBeenCalledTimes(2);
+    expect(String(errSpy.mock.calls[0][0])).toContain('feintingAttackDieValue');
+    expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+    expect(String(errSpy.mock.calls[1][0])).toContain('attackRiderDieValue');
+    expect(String(errSpy.mock.calls[1][0])).toContain('same_as_weapon');
+  });
+
+  // t12: fixpass#1161 (S93) — a DECLARED 'same_as_weapon' token on the attack
+  // row (hand-built-only: equipment rows never carry it) has NO authored legs
+  // on this lane (#1154's no-legs ruling on the same sticky family — the die
+  // sources carry no name stamp) → loud refusal, zero writes, sticky armed.
+  // The 6b token leak is retired.
+  // MUTANT: restore the tail → '+ 6 [same_as_weapon]' AND the die is consumed.
+  it('t12: declared same_as_weapon attack row — no authored legs, loud refusal, zero writes, sticky armed', async () => {
+    seed('TestChar', 'lungingAttackDieValue', 6);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await superiority.handler(makeCtx({
+      formula: '1d8+3', total: 11, rolls: [8, 3],
+      attack: { weaponType: 'melee', damageType: 'same_as_weapon' },
+    }));
+
+    expect(result.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3], isMeleeOrUnarmed: true });
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(values.get('TestChar/lungingAttackDieValue')).toBe(6);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+  });
+
+  // t13: fixpass#1161 (S93) — the builder's '' absence idiom and a non-string
+  // corrupt damageType both refuse loud (the old tail fabricated
+  // '[same_as_weapon]' on '' — the '' || tail — and TypeErrored on a truthy
+  // non-string: `(42).toLowerCase()`; the resolver turns the crash into the
+  // adjudicated loud refusal + zero writes).
+  it('t13: builder empty-string and non-string corrupt damageType faces both refuse loud — zero writes, sticky armed', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const cases = [
+      ["builder '' absence idiom", ''],
+      ['non-string corrupt damageType', 42],
+    ];
+
+    for (const [label, damageType] of cases) {
+      seed('TestChar', 'attackRiderDieValue', 5);
+      const result = await superiority.handler(makeCtx({
+        formula: '1d8+3', total: 11, rolls: [8, 3], attack: { weaponType: 'melee', damageType },
+      }));
+      expect(result.data, label).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3], isMeleeOrUnarmed: true });
+      expect(values.get('TestChar/attackRiderDieValue'), label).toBe(5);
+    }
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(errSpy).toHaveBeenCalledTimes(2);
   });
 });

@@ -675,6 +675,8 @@ function SecondaryModals({
     handleGenericDamageTypeSkip,
     handleDamageTypeModifierChoice,
     handleDamageTypeModifierSkip,
+    handleElementalStrikesChoice,
+    handleElementalStrikesSkip,
     handleFeatureChoiceConfirm,
     handleFeatureChoiceSkip,
     handleAttackRiderOptionSelect,
@@ -911,6 +913,8 @@ function SecondaryModals({
                 handleGenericDamageTypeSkip={handleGenericDamageTypeSkip}
                 handleDamageTypeModifierChoice={handleDamageTypeModifierChoice}
                 handleDamageTypeModifierSkip={handleDamageTypeModifierSkip}
+                handleElementalStrikesChoice={handleElementalStrikesChoice}
+                handleElementalStrikesSkip={handleElementalStrikesSkip}
                 handleFeatureChoiceConfirm={handleFeatureChoiceConfirm}
                 handleFeatureChoiceSkip={handleFeatureChoiceSkip}
                 handleAttackRiderOptionSelect={handleAttackRiderOptionSelect}

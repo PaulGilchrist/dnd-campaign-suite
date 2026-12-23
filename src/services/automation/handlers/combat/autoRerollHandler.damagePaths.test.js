@@ -13,7 +13,10 @@
 //                                             await/catch arms, skip-guards (formula-missing
 //                                             rides the attackRoll lane), total-0, null-AC,
 //                                             still-miss-with-formula, effectiveAc fallback,
-//                                             ally attribution + logName/damageType fallbacks
+//                                             ally attribution + logName precedence +
+//                                             the #1147 typeless honest-absence face
+//                                             (bare [undefined] apply, [] record
+//                                             restoration, null log claim)
 //   autoRerollHandler.miscPaths.test.js   — handleAbilityCheck / handleSaveRoll /
 //                                             consumeResourceCost / findAllyMissedAttack /
 //                                             getBardicDieSize internals
@@ -37,7 +40,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './autoRerollHandler.js';
 
 // Re-import after mocking
-import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
@@ -179,6 +182,10 @@ describe('autoRerollHandler - own attack miss→hit damage payload (numeric-bonu
             },
         ]);
         expect(commitCensus()).toEqual(['damage', 'ability_use']);
+        // #1147 (S82) byte-identity control: the TYPED face gets ZERO extra
+        // record-restoration calls — the typeless restoreTypelessRerollStamp
+        // leg never fires when the row authors a type.
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'lastAttack', expect.objectContaining({ damageTypes: [] }), expect.anything());
     });
 
     it('AWAIT arm (fix#337S a): no damage log lands before applyDamageToTarget settles; finalDamage is the resolved read', async () => {
@@ -361,24 +368,38 @@ describe('autoRerollHandler - ally attack miss→hit damage payload (ranged-boos
         expect(commitCensus()).toEqual(['damage', 'ability_use']);
     });
 
-    it('prefers attackName for the log and floors a missing damageType at "unknown"', async () => {
+    // fixpass#1147 (S82 — the #1142 face [a] outcome-faithful #661 shape,
+    // Class C twin): the fabrication-blessing pin ("floors a missing
+    // damageType at 'unknown'") FLIPPED — the `[damageType || 'unknown']`
+    // tail is retired; a missing type rides as the bare [undefined] apply
+    // (the engine skips absent entries — applyDamage.js:66 — full damage,
+    // mechanically identical to 'unknown'), the record stamp is restored to
+    // honest [] (the #661 overwrite — never [null], never ['unknown']), and
+    // the damage log row claims the honest null absence (the fleet's
+    // single-type-field null idiom). NEVER [] into the engine — it THROWS
+    // (applyDamage.js:82).
+    it('prefers attackName for the log and rides a missing damageType as honest absence (#1147)', async () => {
         const stats = makePlayerStats();
         const ctx = mockLiveDamage(9);
         // Attack-name precedence (attackName || name || 'Attack') and the
-        // damageType || 'unknown' floor in applyMissTurnedHitDamage — neither
-        // branch is exercised by any other lane in the family.
+        // typeless-absence face in applyMissTurnedHitDamage — neither branch
+        // is exercised by any other lane in the family.
         mockLastAttack({ rollType: 'attack', attackerName: 'Ally', attackName: 'Multiattack Slam', d20: 5, bonus: 5, targetAc: 15, hit: false, damageFormula: '1d10', targetName: 'Troll' });
 
         const action = makeAction({ automation: { type: 'auto_reroll', bonus: 5, range: '30_ft' } });
         const result = await handle(action, stats, 'test-campaign', 'map');
 
         expect(result.type).toBe('popup');
-        expect(applyDamageToTarget).toHaveBeenCalledWith(ctx, 'Troll', 9, ['unknown'], {
+        expect(applyDamageToTarget).toHaveBeenCalledWith(ctx, 'Troll', 9, [undefined], {
             campaignName: 'test-campaign',
             characters: [stats],
             ignoreResistance: false,
             attackerName: 'Ally',
         });
+        // Typeless record restoration — the honest [] overwrite of the
+        // engine's verbatim [null] stamp (the #661 shape), keyed to the
+        // campaign lastAttack record.
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', expect.objectContaining({ damageTypes: [] }), 'test-campaign');
         expect(damageLogEntries()).toEqual([
             {
                 type: 'roll',
@@ -389,7 +410,7 @@ describe('autoRerollHandler - ally attack miss→hit damage payload (ranged-boos
                 rolls: [7, 2],
                 total: 9,
                 modifier: 0,
-                damageType: 'unknown',
+                damageType: null,
                 targetName: 'Troll',
                 finalDamage: 9,
             },

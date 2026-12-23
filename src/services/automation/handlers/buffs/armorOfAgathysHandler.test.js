@@ -161,7 +161,7 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
       expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 600, until: 'rest' }));
     });
 
-    it('MA-1215 data hole: missing damage ladder refuses LOUD with a refusal row and ZERO state writes', async () => {
+    it('MA-1215 data hole: missing damage ladder refuses LOUD console-only with ZERO state writes (no false post-spend row)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Armor of Agathys', spell: { name: 'Armor of Agathys', range: 'Self', duration: '1 hour', level: 1 } };
 
@@ -171,11 +171,13 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
       expect(tempHpWriteCalls()).toEqual([]);
       expect(buffWriteCalls()).toEqual([]);
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'armor_of_agathys_refused',
-        reason: 'damage_ladder_unresolvable',
-      }));
-      expect(result.payload.description).toContain('Nothing spent.');
+      // S98/#1169 post-spend doctrine: handle() runs AFTER the slot pay
+      // (executeSpellCast early chain ← runCast charge:true), so the W13=A
+      // refusal row's "Nothing spent." tail was a FALSE claim — the guard is
+      // console-only now: the refusal path writes NOTHING to the campaign log
+      // (cast log AND refusal log both absent). console.error ≠ campaign log.
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain(' — zero writes.');
       errSpy.mockRestore();
     });
 
@@ -183,8 +185,8 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
     // inline duration guard twin): the retired `spell.duration || '1 hour'`
     // tail laundered a fabricated duration into the clock + log copy for
     // corrupt rows. The 2024 disk row authors '1 hour', so a row without one
-    // refuses LOUD with ZERO state writes.
-    it('Class A #1078: missing duration refuses LOUD with a refusal row and ZERO state writes', async () => {
+    // refuses LOUD console-only with ZERO state writes.
+    it('Class A #1078: missing duration refuses LOUD console-only with ZERO state writes (no false post-spend row)', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Armor of Agathys', spell: { name: 'Armor of Agathys', range: 'Self', level: 1, damage: DISK_DAMAGE } };
 
@@ -197,11 +199,12 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
       expect(tempHpWriteCalls()).toEqual([]);
       expect(buffWriteCalls()).toEqual([]);
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'armor_of_agathys_refused',
-        reason: 'duration_missing',
-      }));
-      expect(result.payload.description).toBe("Armor of Agathys refused: the spell row's duration could not be resolved. Nothing spent.");
+      // S98/#1169 post-spend doctrine: the slot is paid BEFORE this guard runs,
+      // so the W13=A refusal row ("Nothing spent.") was a FALSE claim — flipped
+      // to not-called (the guard writes nothing on the refusal path) and the
+      // popup copy now carries NO spend claim.
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      expect(result.payload.description).toBe("Armor of Agathys refused: the spell row's duration could not be resolved — zero writes.");
       errSpy.mockRestore();
     });
   });

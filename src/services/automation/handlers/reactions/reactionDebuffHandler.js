@@ -600,6 +600,50 @@ function attacksVsAllyPreambleRefusal({ action, auto, attackEvent, defenderName,
     return null;
 }
 
+// Class A #1141 (S78 — the owner-ruled #10→(b) Protection-lane
+// redefinition, the no-fallback half): the validated ALLY-PROXIMITY range
+// face (null = corrupt/missing — the caller refuses loudly, never
+// fabricates). The BOOK trigger (both editions — 2014 PHB Protection
+// fighting style + 2024 PHB Protection) is "when a creature you can see
+// attacks a target other than you that is within 5 feet of you": the
+// 5-ft condition attaches to the ATTACKED ALLY's proximity to the holder;
+// the attacker's distance is NOT part of the trigger. The retired
+// `auto.range ? parseInt(auto.range.replace(/[^0-9]/g, '')) || 5 : 5`
+// DOUBLE tail fabricated the gate value onto the wrong pair (holder↔
+// ATTACKER). Census: all three healthy producers AUTHOR the range (#1141
+// step 1 — the fighting-style synth both rulesets — rules-fightingStyles.js
+// — + the 2024 Protection feat row — 2024/feats.json), so a
+// missing/blank/unparseable/non-positive face is corrupt-only (#1092 S16
+// lineage — a book-true 5 is still a fabrication; the corrupt-only face
+// refuses). Parse discipline mirrors resolveTeleportRangeFeet (#1125): the
+// real rangeToFeet + positive-finite finiteness (Infinity 'sight' faces
+// refuse). Out-of-line for the eslint complexity budget (the §45 hoist
+// precedent — this file's own resolveBranchesRange/
+// resolveTeleportRangeFeet/resolveBardicInspirationDie siblings).
+function resolveAttacksVsAllyRangeFeet(auto) {
+    const text = typeof auto?.range === 'string' && auto.range.trim() !== '' ? auto.range : null;
+    if (text == null) return null;
+    const feet = rangeToFeet(text);
+    if (feet == null || !Number.isFinite(feet) || feet <= 0) return null;
+    return feet;
+}
+
+// Class A #1147 (S81-F1 — the THIRD tail on the Protection face, #1141's
+// census): the validated duration face (null = corrupt/missing — the caller
+// refuses loudly, never fabricates). The retired
+// `auto.duration || 'until_start_of_next_turn'` tail fabricated the te stamp
+// for a row that declared none. Census: all three healthy producers AUTHOR
+// duration 'until_start_of_next_turn' (the fighting-style synth both rulesets
+// — rules-fightingStyles.js — + the 2024 Protection feat row —
+// 2024/feats.json), so the tail is corrupt-only (#1092 S16 lineage — a
+// book-true authored default is still a fabrication). Shape mirrors
+// resolveWardingFlareRange (#1122) — absence-only guard; the token rides
+// verbatim when authored.
+function resolveAttacksVsAllyDuration(auto) {
+    const duration = auto?.duration;
+    return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
+}
+
 async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _mapName, combatSummary }) {
     const attackResult = await findLastAttack(campaignName);
     const attackEvent = attackResult.attackEvent;
@@ -609,11 +653,49 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
 
     const lastAttackerName = attackResult.attackerName;
 
-    const rangeFt = auto.range ? parseInt(auto.range.replace(/[^0-9]/g, '')) || 5 : 5;
+    // Class A #1141 (S78 — owner ruling #10→(b), validate-first placement
+    // law): BEFORE the range gate so the gate's refusal row stays purely the
+    // out_of_range face (the branches/wardingFlare corrupt-range placement
+    // law). Loud console.error + this lane's W13=A tail-B refusal face
+    // (logFeatureRefusal, machine reason 'range_missing' — the branches/
+    // wardingFlare corrupt-range token REUSED, same face semantics), zero
+    // writes (the te/spend below never run — "Nothing was spent." is true,
+    // the spend lands in handle() only after this route returns non-refused).
+    const rangeFt = resolveAttacksVsAllyRangeFeet(auto);
+    if (rangeFt == null) {
+        console.error('[reactionDebuffHandler] Refusing ' + action.name + ' — automation block carries no usable range; corrupt row, zero writes (never fabricate):', auto);
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'range_missing', why: 'the automation block carries no usable range.' });
+        return refused(infoPopup(action.name, `${action.name} could not be used — its automation block carries no usable range. Nothing was spent.`, auto));
+    }
+
+    // Class A #1147 (S81-F1 — validate-first placement law, same seam as the
+    // range guard): the duration face validates BEFORE the gate so the gate's
+    // refusal rows stay purely range faces. Loud console.error + this lane's
+    // W13=A refusal face (machine token 'duration_missing' — the 'range_missing'
+    // twin, same face semantics), zero writes (the te/spend below never run —
+    // "Nothing was spent." is true pre-spend).
+    const duration = resolveAttacksVsAllyDuration(auto);
+    if (duration == null) {
+        console.error('[reactionDebuffHandler] Refusing ' + action.name + ' — automation block carries no usable duration; corrupt row, zero writes (never fabricate):', auto);
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'duration_missing', why: 'the automation block carries no usable duration.' });
+        return refused(infoPopup(action.name, `${action.name} could not be used — its automation block carries no usable duration. Nothing was spent.`, auto));
+    }
+
+    // Class A #1141 (S78 — owner ruling #10→(b), the book-true gate): the
+    // BOOK trigger's range is the ATTACKED ALLY's proximity to the holder —
+    // "when a creature you can see attacks a target other than you that is
+    // within 5 feet of you" (2014 PHB Protection fighting style + 2024 PHB
+    // Protection). The pre-redefinition gate measured holder↔ATTACKER — the
+    // wrong pair in BOTH directions (a distant attacker shooting a nearby
+    // ally did NOT trigger, book-wrong; a nearby attacker shooting a distant
+    // ally DID, book-wrong inverted). The ally's identity rides the attack
+    // record (attackEvent.targetName — verify-first #1141: the record
+    // carries it; no upstream plumbing), isWithinRange is the standing-law
+    // range face, and the attacker's distance is NOT part of the trigger.
     if (_mapName) {
         const positions = await resolveMapPositions(campaignName, _mapName, playerName);
         if (positions?.attackerPos && positions?.targetPos) {
-            const inRange = await isWithinRange(playerName, lastAttackerName, rangeFt);
+            const inRange = await isWithinRange(playerName, defenderName, rangeFt);
             if (!inRange) {
                 // W13=A (tail-B): range refusal on the same press lane (Face-D),
                 // fleet refusalLog seam (no in-lane helper). Token 'out_of_range'
@@ -625,14 +707,18 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
                 // made this refusal unreachable live; the call now passes the
                 // full 3-arg shape (campaignName, _mapName, playerName — the
                 // bardicRangeRefusal twin), so the gate is live-reachable.
-                logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${lastAttackerName} is out of range.` });
-                return refused(infoPopup(action.name, `${lastAttackerName} is out of range.`, auto));
+                // #1141: the refused face is now the ALLY (defenderName) — the
+                // book's 5-ft condition is the ally's proximity, not the
+                // attacker's.
+                logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${defenderName} is out of range.` });
+                return refused(infoPopup(action.name, `${defenderName} is out of range.`, auto));
             }
         }
     }
 
-    const duration = auto.duration || 'until_start_of_next_turn';
-
+    // Class A #1147 (S81-F1): the retired `auto.duration || 'until_start_of_next_turn'`
+    // fabrication tail is GONE — the validated duration face resolved above
+    // (validate-first, before the gate) only ever sees the row's authored token.
     const storedEffects = [...getRuntimeValue('campaign', 'targetEffects') || []];
     const protectionEffect = {
         effect: 'protection',

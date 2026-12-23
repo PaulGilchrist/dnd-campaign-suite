@@ -1229,68 +1229,85 @@ function gateHex({ spell, campaignName, cfSetPending, playerStats, metaCtx, setP
 
 // ── Registry ─────────────────────────────────────────────────────────────────
 
+// S71/#1143 (owner ruling 2026-12-22, #1→(a) — the gate-key faces
+// owner-fenced in #1110/#1131 are SANCTIONED by this ruling): the canonical
+// gate-key shape is lowercase + WHITESPACE-COLLAPSED. normalizeGateKey (below,
+// used by tryGateSpell on the lookup side) IS the single matching rule —
+// every key in the map is written in the same collapsed form. Why: the 2014
+// PHB spells it 'Stoneskin' (one word), the 2024 PHB 'Stone Skin' (two
+// words) — BOTH disk names are book-true; the 2024 row routed through the
+// old 'stone skin' key, but the 5e one-word name never matched ANY key and
+// fell through to the generic lane (the live broken lane). ONE canonical key
+// per gate ('stoneskin'), ONE canonical matching shape — no alias pairs, no
+// dual-key tolerance (no-legacy law). Disk-row delta censused at
+// authorship: 'Stoneskin' is the ONLY row in either dataset whose gate match
+// changes under the collapse (zero collisions across all 63 keys).
+function normalizeGateKey(name) {
+  return (name || '').toLowerCase().replace(/\s+/g, '');
+}
+
 const spellGateMap = {
   'foresight': gateForesight,
   'sanctuary': gateSanctuary,
-  'warding bond': gateWardingBond,
-  'protection from evil and good': gateProtectionFromEvilAndGood,
-  'protection from poison': gateProtectionFromPoison,
-  'stone skin': gateStoneSkin,
-  'hold monster': gateHoldMonster,
-  'hold person': gateHoldPerson,
+  'wardingbond': gateWardingBond,
+  'protectionfromevilandgood': gateProtectionFromEvilAndGood,
+  'protectionfrompoison': gateProtectionFromPoison,
+  'stoneskin': gateStoneSkin,
+  'holdmonster': gateHoldMonster,
+  'holdperson': gateHoldPerson,
   'polymorph': gatePolymorph,
   'shapechange': gateShapechange,
-  'animal shapes': gateAnimalShapes,
-  'true polymorph': gateTruePolymorph,
-  'charm person': gateCharmPerson,
-  'charm monster': gateCharmMonster,
+  'animalshapes': gateAnimalShapes,
+  'truepolymorph': gateTruePolymorph,
+  'charmperson': gateCharmPerson,
+  'charmmonster': gateCharmMonster,
   'banishment': gateBanishment,
-  'prismatic spray': gatePrismaticSpray,
-  'lesser restoration': gateLesserRestoration,
-  'greater restoration': gateGreaterRestoration,
-  'remove curse': gateRemoveCurse,
+  'prismaticspray': gatePrismaticSpray,
+  'lesserrestoration': gateLesserRestoration,
+  'greaterrestoration': gateGreaterRestoration,
+  'removecurse': gateRemoveCurse,
   'aid': gateAid,
   'bane': gateBane,
   'bless': gateBless,
-  'holy aura': gateHolyAura,
-  'faerie fire': gateFaerieFire,
+  'holyaura': gateHolyAura,
+  'faeriefire': gateFaerieFire,
   'slow': gateSlow,
   'haste': gateHaste,
-  'enhance ability': gateEnhanceAbility,
+  'enhanceability': gateEnhanceAbility,
   'barkskin': gateBarkskin,
   'invisibility': gateInvisibility,
-  'greater invisibility': gateGreaterInvisibility,
-  'feign death': gateFeignDeath,
+  'greaterinvisibility': gateGreaterInvisibility,
+  'feigndeath': gateFeignDeath,
   'heal': gateHeal,
   'longstrider': gateLongstrider,
-  'true seeing': gateTrueSeeing,
-  'spare the dying': gateSpareTheDying,
-  'pass without trace': gatePassWithoutTrace,
-  'wind walk': gateWindWalk,
-  'beacon of hope': gateBeaconOfHope,
-  "heroes' feast": gateHeroesFeast,
-  'mage armor': gateMageArmor,
-  'protection from energy': gateProtectionFromEnergy,
+  'trueseeing': gateTrueSeeing,
+  'sparethedying': gateSpareTheDying,
+  'passwithouttrace': gatePassWithoutTrace,
+  'windwalk': gateWindWalk,
+  'beaconofhope': gateBeaconOfHope,
+  "heroes'feast": gateHeroesFeast,
+  'magearmor': gateMageArmor,
+  'protectionfromenergy': gateProtectionFromEnergy,
   'resistance': gateResistance,
-  'magic missile': gateMagicMissile,
-  'globe of invulnerability': gateGlobe,
-  'antimagic field': gateAntimagicField,
+  'magicmissile': gateMagicMissile,
+  'globeofinvulnerability': gateGlobe,
+  'antimagicfield': gateAntimagicField,
   'forcecage': gateForcecage,
-  'stinking cloud': gateStinkingCloud,
+  'stinkingcloud': gateStinkingCloud,
   'confusion': gateConfusion,
   'web': gateWeb,
-  'sleet storm': gateSleetStorm,
-  'animal friendship': gateAnimalFriendship,
+  'sleetstorm': gateSleetStorm,
+  'animalfriendship': gateAnimalFriendship,
   'regenerate': gateRegenerate,
-  'healing word': gateHealingWord,
-  'cure wounds': gateCureWounds,
+  'healingword': gateHealingWord,
+  'curewounds': gateCureWounds,
   'revivify': gateRevivify,
-  'aura of life': gateAuraOfLife,
-  'aura of purity': gateAuraOfPurity,
-  'circle of power': gateCircleOfPower,
+  'auraoflife': gateAuraOfLife,
+  'auraofpurity': gateAuraOfPurity,
+  'circleofpower': gateCircleOfPower,
   'compulsion': gateCompulsion,
-  'aura of vitality': gateAuraOfVitality,
-  'death ward': gateDeathWard,
+  'auraofvitality': gateAuraOfVitality,
+  'deathward': gateDeathWard,
   'heroism': gateHeroism,
   'hex': gateHex,
 };
@@ -1317,7 +1334,10 @@ export function getGateSpellNames() {
 // no-target faces refuse per the SP-080/SP-125 family, so an awaited `true` is
 // always a real handled face (picker armed or cast refused).
 export function tryGateSpell(spellName, campaignName, cfSetPending, extra = {}) {
-  const normalized = (spellName || '').toLowerCase();
+  // S71/#1143: the collapsed canonical form — the SAME rule that wrote the
+  // map keys (one canonical matching shape, both sides; the 5e one-word
+  // 'Stoneskin' and the 2024 two-word 'Stone Skin' normalize to one key).
+  const normalized = normalizeGateKey(spellName);
   const handler = spellGateMap[normalized];
   if (!handler) return false;
 

@@ -92,8 +92,20 @@ describe('MA-1407 Reflexive Antennae disk lock + spec read (by name, once)', () 
     expect(spec.saveType).toBe('DEX');
     expect(spec.dcSuccess).toBe('none');
     expect(spec.damageExpression).toBeUndefined();
+    // #1160 S96: the dead `corrosion` spec field is DELETED (born at 630d1f292
+    // — the MA-1407 birth commit; zero consumers in ANY revision — the
+    // resolver's corrosion log row is hardcoded advisory text). The row's
+    // saveEffect stays on disk as GM-advisory data; the spec no longer copies
+    // it. Mutant: re-add the field → the not.toHaveProperty assertion reddens.
+    expect(spec).not.toHaveProperty('corrosion');
     // row without authored DC refuses honestly (no baked default)
     expect(reflexiveAntennaeSpec({ name: 'Reflexive Antennae' }).reason).toBe('dc');
+    // #1158 S89: the saveType/dcSuccess tails joined the same validate-first
+    // legs (#1152 S83[b] hellishRebukeSpec idiom) — corrupt faces refuse,
+    // never fabricate DEX/none. Mutant: restore either tail → the spec
+    // fabricates the value → the reason assertions redden.
+    expect(reflexiveAntennaeSpec({ ...RA_ACTION, automation: { ...RA_ACTION.automation, saveType: undefined } }).reason).toBe('saveType');
+    expect(reflexiveAntennaeSpec({ ...RA_ACTION, automation: { ...RA_ACTION.automation, dcSuccess: undefined } }).reason).toBe('dcSuccess');
 
     // this row registers as its own gated effect (null/non-registration legs are
     // owned by gated-reaction.test.js + the at-will-sentinel services lane)

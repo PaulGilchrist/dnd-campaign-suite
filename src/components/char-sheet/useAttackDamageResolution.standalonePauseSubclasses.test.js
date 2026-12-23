@@ -72,6 +72,14 @@ vi.mock('../../services/automation/handlers/combat/weaponMasteryHandler.js', () 
   applyMasteryEffect: vi.fn(() => Promise.resolve()),
 }));
 
+// B3 (fixpass#1137): the standalone EA face's save-or-move leg — mocked at the
+// boundary so the synthesis pause's onChoose/onSkip wiring is pinned deterministically
+// (the service's own contract lives in elementalStrikesHandler.test.js).
+const applyElementalStrikesSave = vi.fn(() => Promise.resolve());
+vi.mock('../../services/automation/handlers/combat/elementalStrikesHandler.js', () => ({
+  applyElementalStrikesSave: (...args) => applyElementalStrikesSave(...args),
+}));
+
 // Deterministic round for the latch stamps (the real reader is cache-backed).
 vi.mock('../../services/encounters/combatData.js', () => ({
   getCurrentCombatRound: vi.fn(() => 3),
@@ -302,5 +310,102 @@ describe('B4-8 standalone seam — damageTypeChoice synthesis pause (modifier + 
     expect(srv).toHaveBeenCalledWith('Thorin', '_Enhanced_Unarmed_Strike_usedRound', { round: 3, activeCreature: 'Thorin' }, CAMPAIGN);
     const arg = rollDamage.mock.calls[0][0];
     expect(arg.formula).toBe('1d8 [bludgeoning]');
+  });
+
+  // ── fixpass#1159 (S87) — the option-label gate legs on THIS twin ─────────
+  // The retired `|| 'same_as_weapon'` tail FABRICATED the declaration token as
+  // the rider formula label whenever the option omitted damageType (corrupt-only:
+  // the disk row authors an explicit 'Bludgeoning'). The validate-first gate
+  // (#1148 ordering) refuses loud and falls through to base() — the record latch
+  // stays UNTOUCHED (#1148 doctrine: re-armable).
+  it('unarmed-rider face refuses a typeless option label LOUDLY — base lands, latch untouched (no borrow-on-absent: named rider + typed attack present)', async () => {
+    // MUTANT: restore the `|| 'same_as_weapon'` tail → the formula reddens to a
+    // rider-replaced '[same_as_weapon]' face AND the latch is consumed on a face
+    // that must refuse.
+    globalThis.__B48_PAUSE__ = {
+      data: { _attackRider: { name: 'Enhanced Unarmed Strike', options: [{ name: '1d6 Damage', effect: 'damage_bonus', damageExpression: '1d6 + STR modifier' }] } },
+      modal: { type: 'damageTypeChoice', props: { title: 'Enhanced Unarmed Strike', types: ['1d6 Damage'] } },
+    };
+    await run(setModalState, rollDamage);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const payload = routedPayload(setModalState, 'damageTypeChoice');
+      payload.onChoose('1d6 Damage');
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('no resolvable damage-type label'));
+      expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+      // The base payload lands untouched (no rider composition at all).
+      const arg = rollDamage.mock.calls[0][0];
+      expect(arg.formula).toBe('1d8 [bludgeoning]');
+      expect(arg.total).toBe(5);
+      expect(srv).not.toHaveBeenCalledWith('Thorin', '_Enhanced_Unarmed_Strike_usedRound', expect.anything(), CAMPAIGN);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('unarmed-rider face resolves a DECLARED same_as_weapon through the rider name leg as authored — quiet, replacement intact', async () => {
+    // fixpass#1159 ADD (#1148's resolver shape — the rider's OWN name wins as the
+    // label). The disk row never declares the token, so this leg is
+    // hand-built-runtime coverage (the twin legs are pinned on the hook lane's
+    // useModalHandlers-damage.test.js).
+    globalThis.__B48_PAUSE__ = {
+      data: { _attackRider: { name: 'Enhanced Unarmed Strike', options: [{ name: '1d6 Damage', effect: 'damage_bonus', damageExpression: '1d6 + STR modifier', damageType: 'same_as_weapon' }] } },
+      modal: { type: 'damageTypeChoice', props: { title: 'Enhanced Unarmed Strike', types: ['1d6 Damage'] } },
+    };
+    await run(setModalState, rollDamage);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const payload = routedPayload(setModalState, 'damageTypeChoice');
+      payload.onChoose('1d6 Damage');
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(srv).toHaveBeenCalledWith('Thorin', '_Enhanced_Unarmed_Strike_usedRound', { round: 3, activeCreature: 'Thorin' }, CAMPAIGN);
+      const arg = rollDamage.mock.calls[0][0];
+      expect(arg.formula).toContain('[Enhanced Unarmed Strike]');
+      expect(arg.formula).not.toContain('1d8');
+      expect(Array.isArray(arg.rolls)).toBe(true);
+      expect(arg.rolls.length).toBe(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  // B3 (fixpass#1137): the Elemental Strikes standalone face — swaps the type with NO
+  // once-per-turn latch (the book grants the choice on EVERY hit) and forces the shared
+  // save-or-move leg.
+  it('elementalStrikes face: rewrites the bracket (NO latch) + forces the save leg', async () => {
+    globalThis.__B48_PAUSE__ = {
+      data: { _elementalStrikes: { featureName: 'Elemental Attunement', saveType: 'STR', saveDc: 15, targetName: 'Goblin 1' } },
+      modal: { type: 'damageTypeChoice', props: { title: 'Elemental Strikes — Damage Type', types: ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'] } },
+    };
+    await run(setModalState, rollDamage);
+    const payload = routedPayload(setModalState, 'damageTypeChoice');
+    payload.onChoose('Fire');
+    // NO once-per-turn latch is stamped (contrast the modifier/rider faces above).
+    expect(srv).not.toHaveBeenCalled();
+    const arg = rollDamage.mock.calls[0][0];
+    expect(arg.formula).toBe('1d8 [fire]');
+    expect(arg.total).toBe(5);
+    expect(applyElementalStrikesSave).toHaveBeenCalledWith({
+      targetName: 'Goblin 1',
+      saveType: 'STR',
+      saveDc: 15,
+      playerName: 'Thorin',
+      featureName: 'Elemental Attunement',
+      campaignName: CAMPAIGN,
+    });
+  });
+
+  it('elementalStrikes face skip: lands the base + forces NO save', async () => {
+    globalThis.__B48_PAUSE__ = {
+      data: { _elementalStrikes: { featureName: 'Elemental Attunement', saveType: 'STR', saveDc: 15, targetName: 'Goblin 1' } },
+      modal: { type: 'damageTypeChoice', props: { title: 'Elemental Strikes — Damage Type', types: ['Fire'] } },
+    };
+    await run(setModalState, rollDamage);
+    const payload = routedPayload(setModalState, 'damageTypeChoice');
+    payload.onSkip();
+    expect(srv).not.toHaveBeenCalled();
+    const arg = rollDamage.mock.calls[0][0];
+    expect(arg.formula).toBe('1d8 [bludgeoning]');
+    expect(applyElementalStrikesSave).not.toHaveBeenCalled();
   });
 });

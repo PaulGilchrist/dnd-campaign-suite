@@ -156,9 +156,15 @@ describe('auraOfPurityHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.automationType).toBe('aura_of_purity');
+            // S69 [3]: the popup interpolates the VALIDATED row faces verbatim —
+            // the fixture authors resistanceTypes ['Poison','Psychic'] +
+            // saveAdvantageConditions ['blinded','charmed'], so the honest claim is
+            // "Poison and Psychic" + "blinded, charmed" (the retired hardcode claimed
+            // only "Poison" + the full 7-condition book list — a fabrication-blessing
+            // pin for the variant row; flipped strongest-form here).
             expect(result.payload.description).toContain('1 target(s)');
-            expect(result.payload.description).toContain('resistance to Poison damage');
-            expect(result.payload.description).toContain('Advantage on saving throws');
+            expect(result.payload.description).toContain('resistance to Poison and Psychic damage');
+            expect(result.payload.description).toContain('Advantage on saving throws against blinded, charmed conditions');
             expect(result.payload.description).toContain('Aura of Purity');
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
                 'Ally1',
@@ -172,6 +178,30 @@ describe('auraOfPurityHandler', () => {
                     }),
                 ]),
                 campaignName
+            );
+        });
+
+        it('S69 [3]: the production 2024 disk row interpolates to the book-true Aura of Purity copy', async () => {
+            combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
+            useRuntimeState.getRuntimeValue.mockReturnValue([]);
+
+            // The exact 2024 disk row faces (public/data/2024/spells.json aura-of-purity,
+            // READ-ONLY census): resistanceTypes ['poison'] + the 7 lowercase
+            // save-advantage conditions. The popup must claim exactly what the row grants.
+            const action = {
+                name: 'Aura of Purity',
+                spell: {},
+                automation: {
+                    type: 'aura_of_purity',
+                    resistanceTypes: ['poison'],
+                    saveAdvantageConditions: ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned'],
+                },
+            };
+
+            const result = await applyAuraOfPurity(action, makePlayerStats(), campaignName, null, ['Ally1']);
+
+            expect(result.payload.description).toBe(
+                '1 target(s) gained resistance to poison damage and Advantage on saving throws against blinded, charmed, deafened, frightened, paralyzed, poisoned, stunned conditions from Aura of Purity.'
             );
         });
 

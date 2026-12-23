@@ -254,6 +254,30 @@ const CAST_BURST_FENCE_SPELLS = new Set([
     // can never touch a 5e cast and no discriminator read is needed.
     'divine smite',
     'shining smite',
+    // ── SUB-OPTION-DAMAGE SCHEMA ROSTER EXTENSION (fixpass #1145 — Class C
+    // family extension of ledger #4's adjudicated shape; the B4 spell-data
+    // sub-option-damage schema): ARCANE HAND (2024 — renamed from 'Bigby's
+    // Hand' per SRD 5.2.1 p.110, which spells it 'Arcane Hand' with zero
+    // 'Bigby' occurrences; the 2014 PHB p.218 name 'Bigby's Hand' moved to
+    // the 5e row in the same change). BOOK (SRD 5.2.1 p.110, pdftotext-verified):
+    // the hand is a PERSISTENT OBJECT — "When you cast the spell and as a
+    // Bonus Action on your later turns, you can move the hand up to 60 feet
+    // and then cause one of the following effects" — Clenched Fist (5d8 Force
+    // melee spell attack) and the Grasping-Hand crush (4d6 + spellcasting
+    // ability modifier Bludgeoning) are per-option BONUS-ACTION effects on
+    // later turns, NEVER a cast-time burst/save. The row's disk
+    // damage{Force,5d8…} + dc{STR,none} + attack_type 'melee' bytes are
+    // OPTION-FACE artifacts (the Clenched-Fist delivery face / the Forceful-
+    // Hand save face), not a whole-spell cast resolution — pre-fence the cast
+    // routed the hub dc gate to a bogus cast-time STR-save 5d8 Force burst
+    // (the #1009 dc-gate seam class). The fence silences the bogus burst; the
+    // honest end state is ZERO in-app cast-time damage — a GM-adjudicated
+    // persistent hand (the #946 documented honest state; the option-resolution
+    // lane is unmodeled — the B4 sub-option schema owns the data, its resolver
+    // is a follow-on). UNQUALIFIED is safe: post-rename the name exists ONLY
+    // on the 2024 row (the 5e row is 'Bigby's Hand' — a different name, and
+    // carries no damage/dc/attack_type bytes at all, so it needs no fence).
+    'arcane hand',
 ]);
 
 // ── LANE GZ EDITION-AWARE FENCE EXTENSION (fixpass #1011 — Class C follow-on
@@ -317,6 +341,30 @@ const CAST_BURST_FENCE_EDITION_QUALIFIED = new Map([
     ['blade barrier', ['5e']],
     ['flaming sphere', ['5e', '2024']],
     ['hunger of hadar', ['2024']],
+    // ── SUB-OPTION-DAMAGE SCHEMA ROSTER EXTENSION (fixpass #1145 — B4):
+    // CONJURE CELESTIAL 2024. BOOK (SRD 5.2.1, pdftotext-verified): the
+    // pillar-of-light's Healing/Searing lights are chosen "whenever the
+    // Cylinder moves into the space of a creature you can see and whenever a
+    // creature you can see enters the Cylinder or ends its turn there … A
+    // creature can be affected by this spell only once per turn" — per-turn
+    // triggers, NEVER a cast-time burst or save. The row's disk
+    // dc{DEX,half} + damage{Radiant,…} + area_of_effect{cylinder} bytes would
+    // route a bogus cast-time AoE DEX-save damage burst the moment the pillar
+    // appears (the #1009 Spirit-Guardians-2024 twin class: dc + ladder +
+    // area, no automation block). The fence silences the burst; the honest end
+    // state is ZERO in-app cast-time damage — a GM-adjudicated zone (the
+    // option-resolution lane is unmodeled — the B4 sub-option schema owns the
+    // data). EDITION-QUALIFIED ['2024']: the 5e twin DIVERGES — Conjure
+    // Celestial 2014 is a no-damage SUMMON ("You summon a celestial of
+    // challenge rating 4 or lower"; the 5e row carries no damage/dc/area
+    // bytes and its cast is an honest no-op today), so the fence must never
+    // claim the 5e lane. The row's damage ladder was corrected to the
+    // book-true SEARING face (6d12/7d12/8d12 at slots 7/8/9 — SRD 5.2.1:
+    // "Searing Light … 6d12 Radiant damage" + "The healing and damage
+    // increase by 1d12 for each spell slot level above 7"); the pre-fix
+    // 4d12 was the HEALING face's value mis-stamped as damage (the row's own
+    // description pinned 6d12 — an internal contradiction, Class B).
+    ['conjure celestial', ['2024']],
 ]);
 
 // The fence leg (ledger #4): name-gated consumption BEFORE the generic

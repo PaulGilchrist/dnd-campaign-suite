@@ -320,3 +320,25 @@ describe('MA-0268 4-click escalation — stateful compose: spends advance the st
         err.mockRestore();
     });
 });
+
+describe('MA-0268 corrupt default-table face — the Thunder fabrication retired (fixpass#1142, S80 face [c])', () => {
+    it('a damage stage with NO authored row type stamps honest null + loud error; damageless stages stay silent', () => {
+        const row = rawRoarRow();
+        // Corrupt face: the disk row's authored Thunder removed (census: the
+        // real Androsphinx row authors it → this is corrupt-only).
+        const corrupt = { ...row, damage_type_primary: undefined };
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // stages 1-2 carry no dice → no type, no noise (the damageDice gate —
+        // byte-identical to the healthy face):
+        expect(buildRoarStageAction(corrupt, 1).damage_type_primary).toBeNull();
+        expect(buildRoarStageAction(corrupt, 2).damage_type_primary).toBeNull();
+        expect(err).not.toHaveBeenCalled();
+        // stage 3 deals 8d10 with no authored type → honest null + loud:
+        const s3 = buildRoarStageAction(corrupt, 3);
+        expect(s3.damage_dice_primary).toBe('8d10');
+        expect(s3.damage_type_primary).toBeNull();
+        expect(err).toHaveBeenCalledWith(expect.stringContaining('NO authored damage_type_primary'));
+        // MUTANT: revert the `?? 'Thunder'` tails → the null pin reddens.
+        err.mockRestore();
+    });
+});

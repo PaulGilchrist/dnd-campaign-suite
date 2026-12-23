@@ -69276,7 +69276,8 @@
         "save_type": "Constitution",
         "range": "20-foot-radius Sphere",
         "save_effect": "28 (8d6) Necrotic damage, and the target has the Poisoned condition until the start of the necrohulk's next turn. While Poisoned, the target can't regain Hit Points. Success: Half damage only",
-        "damage_dice_primary": "8d6"
+        "damage_dice_primary": "8d6",
+        "damage_type_primary": "Necrotic"
       }
     ],
     "bonus_actions": [
@@ -69383,7 +69384,8 @@
         "dc_success": "none",
         "range": "20-foot Emanation",
         "save_effect": "The target has the Poisoned condition and repeats the save at the end of each of its turns, ending the effect on itself on a success. While Poisoned, the target takes 5 (1d10) Poison damage at the start of each of its turns. Emptying a flask of Holy Water on the target ends the effect early",
-        "damage_dice_primary": "1d10"
+        "damage_dice_primary": "1d10",
+        "damage_type_primary": "Poison"
       },
       {
         "name": "Stunning Scream",
@@ -69396,7 +69398,8 @@
         "uses": 1,
         "maxUses": 1,
         "save_effect": "10 (3d6) Thunder damage, and the target has the Stunned condition until the end of the vrock's next turn",
-        "damage_dice_primary": "3d6"
+        "damage_dice_primary": "3d6",
+        "damage_type_primary": "Thunder"
       }
     ],
     "bonus_actions": [],

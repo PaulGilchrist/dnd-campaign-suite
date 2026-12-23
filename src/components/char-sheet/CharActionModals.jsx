@@ -311,6 +311,8 @@ function CharActionModals({
     handleGenericDamageTypeSkip,
     handleDamageTypeModifierChoice,
     handleDamageTypeModifierSkip,
+    handleElementalStrikesChoice,
+    handleElementalStrikesSkip,
     handleEnhancedUnarmedChoice,
     handleEnhancedUnarmedSkip,
     handleFeatureChoiceConfirm,
@@ -667,6 +669,8 @@ function CharActionModals({
                 handleGenericDamageTypeSkip={handleGenericDamageTypeSkip}
                 handleDamageTypeModifierChoice={handleDamageTypeModifierChoice}
                 handleDamageTypeModifierSkip={handleDamageTypeModifierSkip}
+                handleElementalStrikesChoice={handleElementalStrikesChoice}
+                handleElementalStrikesSkip={handleElementalStrikesSkip}
                 handleFeatureChoiceConfirm={handleFeatureChoiceConfirm}
                 handleFeatureChoiceSkip={handleFeatureChoiceSkip}
                 handleAttackRiderOptionSelect={handleAttackRiderOptionSelect}

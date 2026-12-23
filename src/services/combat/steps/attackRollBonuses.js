@@ -103,8 +103,10 @@ function resolveHeavyBonus(r, evalResult) {
   return null;
 }
 
-// same_as_weapon LABEL resolver for the heavy-weapon rider (fixpass#1123 S54
-// — the #1102 face-9 determination was MIS-DETERMINED for this shape).
+// same_as_weapon LABEL resolver — TWO AUTHORED legs, ONE resolution system
+// (fixpass#1123 S54 landed it for the heavy-weapon rider; fixpass#1148 S70
+// owner ruling 6b reuses it for the brutal-strike rider — the #1102
+// face-9 determination was MIS-DETERMINED for this shape).
 // 'same_as_weapon' DECLARES "the weapon's type", and the formula label has
 // TWO AUTHORED legs: the rider's OWN name wins (the disk-canonical 2024 GWM
 // runtime row rides its benefit name 'Heavy Weapon Mastery' through the
@@ -113,15 +115,19 @@ function resolveHeavyBonus(r, evalResult) {
 // authored damageType, lowercased (the borrowed weapon type — the
 // frenzyDamageLabel / natural20DamageLabel house resolution in this file;
 // the committed end-to-end pin is
-// useAttackDamageResolution.automationDamage.test.js). The face-9 census
-// conflated the benefit wrapper's name with the disk automation row's fields:
+// useAttackDamageResolution.automationDamage.test.js; the brutal-strike
+// riders ride their names the same way — the attack_rider builder stamps
+// `name: feature.name`: 'Brutal Strike' / 'Improved Brutal Strike' /
+// 'Brutal Strike (Level 17)', 2024/classes.json :395/:552/:715 census).
+// The face-9 census conflated the benefit wrapper's name with the disk
+// automation row's fields:
 // the row itself (2024/feats.json:1419-1425) authors NO name, so a nameless
 // same_as_weapon rider is HEALTHY on a typed attack row. The fabricated
 // `|| 'slashing'` tail stays RETIRED: null (NEITHER leg authored — nameless
 // rider + typeless attack row; corrupt-only: attack rows derive damage_type
 // from equipment.json, zero typeless) = the caller's loud zero-contribution
 // refusal.
-function heavyWeaponRiderLabel(a, ctx) {
+function sameAsWeaponRiderLabel(a, ctx) {
   if (typeof a.name === 'string' && a.name.trim() !== '') return a.name;
   const attackType = ctx.attack?.damageType;
   return typeof attackType === 'string' && attackType.trim() !== '' ? attackType.toLowerCase() : null;
@@ -149,11 +155,11 @@ function applyHeavyWeaponHitBonusEntry(ctx, a, acc) {
   }
   // same_as_weapon LABEL leg — fixpass#1123 S54 corrects the #1102 face-9
   // determination, which was MIS-DETERMINED for this shape (see
-  // heavyWeaponRiderLabel's census note): the healthy nameless face borrows
+  // sameAsWeaponRiderLabel's census note): the healthy nameless face borrows
   // the attack row's authored type; only NEITHER-leg-authored declines LOUD.
   let label = dt;
   if (dt === 'same_as_weapon') {
-    label = heavyWeaponRiderLabel(a, ctx);
+    label = sameAsWeaponRiderLabel(a, ctx);
     if (label === null) {
       console.error(`[attackRollBonuses] heavy weapon rider "${a.name ?? a.damageExpression}" declares same_as_weapon but carries no name and the attack row has no damageType — zero contribution`);
       return;
@@ -387,6 +393,26 @@ function applyBrutalStrikeTargetEffects(ctx, rider) {
   }
 }
 
+// S70 (owner rulings 6a+6b, 2026-12-22 — fixpass#1148) — the brutal-strike
+// formula-label gate. The retired `|| 'same_as_weapon'` tail FABRICATED the
+// declaration token as the label when the row authored no damageType (6a) and
+// even leaked the raw token when it DID declare (6b). The ruling composes:
+// RESOLVE what is declared, REFUSE LOUDLY what is neither declared nor
+// resolvable. [6b] a declared 'same_as_weapon' resolves through #1123's two
+// authored legs (sameAsWeaponRiderLabel — the rider's own name, else the
+// attack row's authored damageType); an explicit type lowercases as authored.
+// [6a] an absent/empty/non-string damageType refuses — a token is a
+// DECLARATION, never a default. Unlike the melee/heavy lanes'
+// resolveRiderDamageType chain, the absent face here does NOT borrow the
+// attack row (the ruling guards it; it does not route it). null = the
+// caller's loud zero-contribution refusal.
+function brutalStrikeDamageLabel(rider, ctx) {
+  const authored = rider.damageType;
+  if (typeof authored !== 'string' || authored.trim() === '') return null;
+  if (authored === 'same_as_weapon') return sameAsWeaponRiderLabel(rider, ctx);
+  return authored.toLowerCase();
+}
+
 function applyBrutalStrikeBonuses(ctx, acc) {
   const brutalStrikeActive = getRuntimeValue(ctx.playerStats.name, '_brutalStrikeActive', ctx.campaignName);
   if (!brutalStrikeActive) return acc;
@@ -394,9 +420,21 @@ function applyBrutalStrikeBonuses(ctx, acc) {
   const rider = selectBrutalStrikeRiders(allAutomation)[0];
   if (!rider) return acc;
 
+  // Validate-first label resolution (S70 6a+6b — see brutalStrikeDamageLabel):
+  // BEFORE the roll, the frenzy lane's ordering (:260-267) — a corrupt face
+  // declines with ZERO contribution and ZERO writes: no dice, no formula
+  // bytes, no targetEffects, no log claim, and the sticky stays UNTOUCHED
+  // (the player's spent Brutal Strike is not consumed on a corrupt face; the
+  // arm lane can re-arm — the latch/uses-untouched idiom of this file).
+  const label = brutalStrikeDamageLabel(rider, ctx);
+  if (label === null) {
+    console.error(`[attackRollBonuses] brutal strike rider "${rider.name ?? rider.damageExpression}" carries no resolvable damage-type label (damageType absent, or same_as_weapon with no rider name and no attack-row damageType) — zero contribution, sticky untouched`);
+    return acc;
+  }
+
   const r = rollExpression(rider.damageExpression);
   if (r) {
-    acc.formula += ` + ${rider.damageExpression} [${(rider.damageType || 'same_as_weapon').toLowerCase()}]`;
+    acc.formula += ` + ${rider.damageExpression} [${label}]`;
     acc.total += r.total;
     acc.rolls = [...acc.rolls, ...r.rolls];
   }

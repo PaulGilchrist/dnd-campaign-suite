@@ -278,9 +278,13 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
     it('refuses with zero writes when NO duration exists anywhere (the retired `|| \'Concentration, up to 1 minute\'` fabrication is DELETED)', async () => {
       // validate-first guard at the TOP of handle() — before buildSaveDc,
       // storeSpellLastAttack, the zone tracking claim, the zone clock and
-      // concentration. Loud console.error + logFeatureRefusal (reason
-      // duration_missing) + refusal popup; the fabricated duration never
-      // launders onto the tracking claim or the zone clock.
+      // concentration. S98/#1163 post-spend re-shape: handle() IS the applier
+      // and runs AFTER the confirm lane pays (runStinkingCloud —
+      // prepareSpellCast BEFORE spec.run), so the W13=A "Nothing spent."
+      // refusal row would be a FALSE claim (#1119/#1157/#1163 doctrine) — the
+      // guard mints NO log row. The fabricated duration never launders onto the
+      // tracking claim or the zone clock. Strongest form: addEntry NOT called
+      // + exact console.error.
       const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
       const corruptAction = { name: 'Stinking Cloud', automation: { type: 'stinking_cloud' }, metaCtx: {} };
 
@@ -290,11 +294,14 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.name).toBe('Stinking Cloud');
       expect(result.payload.description).toContain('refused');
+      expect(result.payload.description).toContain('— zero writes.');
       expect(consoleSpy).toHaveBeenCalledWith(
         '[stinkingCloudHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
         corruptAction
       );
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'duration_missing' }));
+      // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+      // guard writes NOTHING (cast log AND refusal log both absent).
+      expect(addEntry).not.toHaveBeenCalled();
       // Zero game writes: no zone tracking, no lastAttack, no expiration, no concentration, no save prompt.
       expect(setRuntimeValue.mock.calls).toEqual([]);
       expect(addExpiration.mock.calls).toEqual([]);

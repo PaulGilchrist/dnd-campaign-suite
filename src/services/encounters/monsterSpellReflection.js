@@ -101,6 +101,10 @@ export function spellReflectionIdentityRefusal(lastAttack, monsterName) {
 
 const SPELL_REFLECTION_REFUSAL_MESSAGES = {
   round: () => 'Spell Reflection: Reaction already used this round — refused.',
+  // fixpass#1170 S106 — the corrupt-round data hole (the #1166[a] NaN-GATE
+  // family): a non-finite combat round refuses here — it is NEVER laundered
+  // to 0 (the retired `|| 0` tail failed the round-latch gate OPEN).
+  round_corrupt: () => 'Spell Reflection: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Spell Reflection: ${limit} uses already spent today — refused.`,
   no_pending_attack: () => 'Spell Reflection: no spell has been cast yet — nothing to reflect.',
   trigger: (m) => `Spell Reflection: ${m} was not the target of the last spell — refused.`,
@@ -109,6 +113,11 @@ const SPELL_REFLECTION_REFUSAL_MESSAGES = {
   reacted: () => 'Spell Reflection: already responded to that spell — one reflection per trigger.',
   attacker: () => 'Spell Reflection: no identifiable spellcaster behind that spell — refused.',
   spec: () => 'Spell Reflection: no authored numeric save DC / damage formula on the row — refused.',
+  // fixpass#1166 S100[b] — the three label faces join the spec legs with their
+  // own reason tokens (the #1142 S80[c] / #1152 S83 / #1158 S89 family idiom).
+  saveType: () => 'Spell Reflection: no authored saving throw on the row — nothing rolled, nothing spent.',
+  damageType: () => 'Spell Reflection: no authored damage type on the row — nothing rolled, nothing spent.',
+  dcSuccess: () => 'Spell Reflection: no authored save-success treatment on the row — nothing rolled, nothing spent.',
   caster_inactive: (a) => `Spell Reflection: caster ${a} is not an active combatant — refused.`,
 };
 
@@ -129,11 +138,44 @@ export function spellReflectionSpec(action) {
   if (!Number.isFinite(saveDc) || saveDc <= 0) return { reason: 'spec', message: SPELL_REFLECTION_REFUSAL_MESSAGES.spec() };
   const formula = auto.damageExpression;
   if (!formula) return { reason: 'spec', message: SPELL_REFLECTION_REFUSAL_MESSAGES.spec() };
-  return { spec: { saveDc, formula, saveType: auto.saveType || 'DEX', damageType: auto.damageType || 'Force', dcSuccess: auto.dcSuccess || 'none' } };
+  // No-fallback law (charter Class C — fixpass#1166 S100[b], the #1142 S80[c]
+  // / #1152 S83[b]+[d] / #1158 S89 spec-leg idiom): the saveType/damageType/
+  // dcSuccess tails join the same validate-first legs. Census: the SOLE disk
+  // row (public/data/monsters.json Spectator reactions[0], MA-1488) AUTHORS
+  // saveType 'DEX' + damageType 'Force' + dcSuccess 'none' — the header's
+  // authored-row shape IS the row's faces (locked by the disk-lock spec pin),
+  // so the retired `|| 'DEX'` / `|| 'Force'` / `|| 'none'` tails were
+  // corrupt-only, never load-bearing. The resolver refuses loud + nothing
+  // rolled, nothing spent at its specRead leg (log-only, zero write — the
+  // refusal precedes the latch+spend). The spec return rides the authored
+  // values verbatim.
+  if (!auto.saveType) return { reason: 'saveType', message: SPELL_REFLECTION_REFUSAL_MESSAGES.saveType() };
+  if (!auto.damageType) return { reason: 'damageType', message: SPELL_REFLECTION_REFUSAL_MESSAGES.damageType() };
+  if (!auto.dcSuccess) return { reason: 'dcSuccess', message: SPELL_REFLECTION_REFUSAL_MESSAGES.dcSuccess() };
+  return { spec: { saveDc, formula, saveType: auto.saveType, damageType: auto.damageType, dcSuccess: auto.dcSuccess } };
 }
 
 export function spellReflectionGate({ lastAttack, monsterName, currentRound, storedUses, usedRound, action }) {
-  const round = Number(currentRound) || 0;
+  // Class A #1170 (S106 — the #1166 follow-on, the #1166[a] NaN-GATE family
+  // shape): validate-first finiteness leg. The retired `Number(currentRound)
+  // || 0` tail LAUNDERED a corrupt round into 0 — `round > 0` then FALSE, so
+  // the round-latch gate SKIPPED (fail-open: a second Reaction inside the
+  // same round), and the resolver's latch (:271-era) stored the RAW corrupt
+  // round so every later press missed the latch too (permanent fail-open).
+  // Census: the sole producer (the MonsterCardHelpers dispatcher, :2452
+  // `Number(cs?.round ?? 1)`) hands a finite number on every healthy face
+  // (no combat / nullish round → 1), so the tail was corrupt-only (a
+  // non-numeric cs.round → NaN; JSON disk cannot persist NaN — a runtime-
+  // store hole). The guard refuses loud + log-only (the §235d refusal
+  // transport, via the resolver's refuse leg) + zero writes — never
+  // launders. Finite faces (0 included — the tail was IDENTITY for 0) are
+  // byte-unchanged. Sibling gates in MonsterCardHelpers.js carry the same
+  // tail (family observation — that file is fenced, not touched here).
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-1488] Spell Reflection — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: SPELL_REFLECTION_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: SPELL_REFLECTION_REFUSAL_MESSAGES.round() };
   }

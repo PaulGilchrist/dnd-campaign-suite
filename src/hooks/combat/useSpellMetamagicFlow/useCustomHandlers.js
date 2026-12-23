@@ -468,10 +468,23 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
 
     await consumeWardingBondSlot(pending)
 
+    // Class A #1170 (S104 — #1163 F-2, the #1110 bare-disk-forward family):
+    // the corrupt-row `|| { type: 'warding_bond', duration: '1 hour', … }`
+    // synth tail is DELETED — it FABRICATED a duration that launders PAST
+    // wardingBondHandler's validate-first duration guard (#1082, re-shaped
+    // #1163: the guard saw the synthesized block's duration as present and
+    // the corrupt row proceeded to a fabricated buff pair + clocks). Census:
+    // BOTH disk rows (public/data/spells.json + 2024/spells.json Warding
+    // Bond) author the full warding_bond block (type/duration/target/
+    // casting_time), so the tail was corrupt-only — the honest shape is the
+    // bare disk forward (windWalk/auraOfPurity/heroesFeast #1110 precedent:
+    // the handler carries its own loud missing-duration refusal, zero
+    // writes; an absent-automation row rides executeHandler's pre-existing
+    // `!action?.automation` null gate — the lane's plain no-automation face).
     const popup = await executeHandler({
       name: pending.spellName,
       spell: pending.spell,
-      automation: pending.spell?.automation || { type: 'warding_bond', duration: '1 hour', target: 'willing_creature', casting_time: pending.castingTime },
+      automation: pending.spell?.automation,
       metaCtx: { wardingBondTargetName: targetName },
     }, playerStats, campaignName, null, characters)
     stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)

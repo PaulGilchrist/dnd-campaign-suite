@@ -61,10 +61,23 @@ function stampRegenerateEffect(targetName, casterName, campaignName) {
     writeTargetEffectsBucket(filtered, campaignName);
 }
 
-function resolveRegenerateHealAmount(initialRoll) {
-    if (typeof initialRoll === 'number' && initialRoll > 0) return initialRoll;
-    console.error('[regenerate] Initial heal expression did not resolve to a positive number, defaulting to 33:', initialRoll);
-    return 33;
+// Charter Class A (B5-13 no-fallback law — S63/fixpass#1155): the retired
+// `return 33` tail FABRICATED a heal amount whenever the evaluated roll was
+// non-positive or the dice string failed to roll. 33 is the AVERAGE of the
+// book's 4d8 + 15 (4d8 avg 18 + 15) — the book authors the EXPRESSION in both
+// editions (PHB'14 p.271 / SRD 5.1 p.174; PHB'24 p.311 / SRD 5.2.1 p.158)
+// and no slot level states a fixed value, so 33 is a fabrication at every
+// level (and per the Death Ward lesson even a book-true literal would still
+// be one). Validate-first: a finite positive number passes through; anything
+// else is a corrupt-expression face — loud console.error + honest refusal
+// (null); the caller refuses the cast with zero writes. Healthy rows (both
+// rulesets author heal_at_slot_level {'7': '4d8 + 15'} at level 7) roll to a
+// finite positive total (min 19) and never reach the refusal; the positive
+// passthrough stays the healthy numeric-expression lane.
+function resolveRegenerateHealAmount(initialRoll, expression) {
+    if (typeof initialRoll === 'number' && Number.isFinite(initialRoll) && initialRoll > 0) return initialRoll;
+    console.error(`[regenerate] resolveRegenerateHealAmount: heal expression ${JSON.stringify(expression)} did not resolve to a finite positive heal amount (got ${JSON.stringify(initialRoll)}) — refusing to fabricate one; corrupt spell expression face (developer/data issue — console-only per family law). No heal, no stamp, no log row.`);
+    return null;
 }
 
 // evaluateAutoExpression returns dice notation un-rolled; roll it for a
@@ -72,11 +85,11 @@ function resolveRegenerateHealAmount(initialRoll) {
 function rollInitialHeal(expression, playerStats) {
     const evaluated = evaluateAutoExpression(expression, playerStats);
     if (typeof evaluated === 'number') {
-        return { total: resolveRegenerateHealAmount(evaluated), rolls: null };
+        return { total: resolveRegenerateHealAmount(evaluated, expression), rolls: null };
     }
     const roll = rollExpression(String(evaluated));
     if (!roll || typeof roll.total !== 'number' || Number.isNaN(roll.total)) {
-        return { total: resolveRegenerateHealAmount(null), rolls: null };
+        return { total: resolveRegenerateHealAmount(null, expression), rolls: null };
     }
     return { total: roll.total, rolls: roll.rolls };
 }
@@ -127,6 +140,12 @@ export async function applyRegenerateEffect(action, playerStats, campaignName, m
     }
 
     const { total: healAmount, rolls: initialRolls } = rollInitialHeal(initialHealExpression, playerStats);
+    // Class A (S63/fixpass#1155): the resolver refused a corrupt heal face
+    // (loud console.error inside) — refuse the cast here with ZERO writes: no
+    // heal, no regenerateActive, no effect stamp, no log row.
+    if (healAmount == null) {
+        return null;
+    }
 
     // Get creature max HP / current HP
     const combatSummary = getCombatSummary(campaignName);

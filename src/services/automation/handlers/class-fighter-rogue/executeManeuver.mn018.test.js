@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-10-15: 2026-12-16
+// @maintained-by-ai 2026-10-15: 2026-12-22
 // MN-018: executeManeuver (the LIVE pending-prompt executor for Sweeping Attack)
 // must open a secondary-target chooser, stash pendingSweepingAttack (RAW combatants),
-// and never claim phantom damage on the second creature.
+// and never claim phantom damage on the second creature. The damageType chain's
+// second leg reads maneuver.automation?.damageType (the #1150[a]/#1164 disk read
+// shape — fixpass#1165/S101), pinned by the authored-face read-shape test below
+// (the #1164 authored-fixture lesson).
 // Lane seam: this file owns the executeManeuver.js runSweepingAttack chooser/stash/
 // payload-name/anti-phantom-damage pins. The no-candidates popup exact string contract lives in
 // combatSuperiorityHandlerManeuver-attack.test.js; the confirm-side hit/miss/gate
@@ -24,6 +27,13 @@ vi.mock('../../../ui/dataLoader.js', () => ({
         // fixpass#327: custom-named sibling row — proves the chooser payload
         // carries the maneuver's OWN name end-to-end (PP95 reader contract).
         { name: 'Custom Sweep', actionType: 'attack_rider', trigger: 'melee_weapon_attack_hit', effect: 'secondary_damage', damageBonus: false, dieExpression: 'superiority_die' },
+        // fixpass#1165 (S101 — the #1164 authored-fixture lesson): a row that
+        // authors damageType at the DISK shape (automation.damageType) — the
+        // read-shape pin below is the only proof the nested read exists at
+        // runSweepingAttack; every other fixture here is typeless (the disk
+        // census authors none), so a revert to the retired top-level read
+        // would pass all other pins silently.
+        { name: 'Sweeping Authored', actionType: 'attack_rider', trigger: 'melee_weapon_attack_hit', effect: 'secondary_damage', damageBonus: false, dieExpression: 'superiority_die', automation: { damageType: 'piercing' } },
     ]),
     loadWildMagicSurgeTable: vi.fn(async () => []),
 }));
@@ -217,6 +227,42 @@ describe('executeManeuver — MN-018 Sweeping Attack chooser + stash', () => {
         expect(refusal.reason).toBe('damage_type_missing');
         expect(errSpy).toHaveBeenCalledTimes(1);
         expect(String(errSpy.mock.calls[0][0])).toContain('damageType');
+        errSpy.mockRestore();
+    });
+
+    // fixpass#1165 (S101 — the #1164 authored-fixture lesson): the read-shape
+    // pin. A row that authors damageType at the DISK shape
+    // (maneuver.automation.damageType) + a TYPELESS lastAttack hit row → the
+    // nested read is the chain's resolver → the chooser + stash carry the
+    // authored type instead of the loud refusal. Every other fixture in this
+    // file is typeless (the disk census authors none), so a revert to the
+    // retired top-level read (or a deletion of the leg) would pass all other
+    // pins silently — this pin is the only proof the nested read exists at
+    // the site (executeManeuver.js runSweepingAttack).
+    it('resolves the maneuver automation.damageType leg when lastAttack is typeless (read-shape pin)', async () => {
+        getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'superiorityDice') return 4;
+            if (key === 'BattleMasterManeuvers_selection') return ['Sweeping Authored'];
+            if (key === 'lastAttack') return { hit: true, targetName: 'Thug 1', d20Roll: 15, bonus: 7, total: 22 };
+            return undefined;
+        });
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await executeManeuver(
+            { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
+            stats(), CAMPAIGN, 'Sweeping Authored'
+        );
+
+        // The nested leg resolved — the authored type rides the chooser + stash.
+        expect(result.type).toBe('modal');
+        expect(result.modalName).toBe('sweepingAttackTarget');
+        expect(result.payload.damageType).toBe('piercing');
+        expect(result.payload.description).toContain('12 piercing damage');
+        const stash = setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
+        expect(stash).toBeTruthy();
+        expect(stash[2].damageType).toBe('piercing');
+        // No refusal fired — the belt carried the type.
+        expect(errSpy).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 });

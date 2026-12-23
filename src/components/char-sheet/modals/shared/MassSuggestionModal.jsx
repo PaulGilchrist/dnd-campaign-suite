@@ -462,12 +462,30 @@ function MassSuggestionModal({
         // here so a Skip/cancel spends nothing. One completed confirm = one slot + one
         // spell log; saves/stamps below are unchanged.
         if (deferSlotPayment) {
+            // Class A #1171 (S91 F2 — the MassSuggestion sibling of the #1151/
+            // #1156 casting_time family): the retired `castingTime || 'Action'`
+            // tail FABRICATED the chooser payload's casting time onto the cast
+            // log row. The producer (modalSpells.js handleMassSuggestion:77)
+            // stamps castingTime from the cast row's disk casting_time, so a
+            // healthy payload ALWAYS carries it — the tail only ever fired on
+            // payload drift, never on a healthy cast (the #1151 bless
+            // entanglement check PASSES: the upstream envelope stamps the field).
+            // Validate-first: loud guard; the cast log row omits castingTime
+            // (honest absence — LogSpellEntry renders an empty slot); the slot
+            // spend + saves proceed (the log field is display-only, and refusing
+            // the cast over a log display field would be disproportionate — the
+            // #1151[b] bane valve). The producer's OWN `|| 'Action'` tail
+            // (modalSpells.js:77) is the corrupt-row sibling — queued as a
+            // follow-on (outside this fence).
+            if (!castingTime) {
+                console.error('[MassSuggestionModal] handleCreatureSelectionConfirm: the chooser payload carries no castingTime — the cast log row omits castingTime (honest absence; no fabricated "Action"). Slot spend and saves proceed.');
+            }
             const paid = await consumeMassSuggestionSlot({
                 playerStats,
                 campaignName,
                 spellName: action.name,
                 slotLevel: slotLevel || 6,
-                castingTime: castingTime || 'Action',
+                castingTime: castingTime,
                 saveDc,
             });
             if (!paid) {

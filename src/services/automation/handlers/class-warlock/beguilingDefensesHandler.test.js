@@ -106,6 +106,11 @@ function makeAction(overrides = {}) {
             // DECLARE uses 1 — the retired `auto.uses || 1` handler tail is
             // gone, so fixtures carry the declared face like production rows.
             uses: 1,
+            // Disk shape (fixpass#1160 S94a no-legacy migration): BOTH disk
+            // rows AUTHOR saveType 'WIS' — the retired `auto.saveType || 'WIS'`
+            // lane tails are gone (validate-first handle()-entry guard), so
+            // fixtures carry the declared face like production rows.
+            saveType: 'WIS',
             ...overrides.automation,
         },
         ...overrides,
@@ -186,7 +191,7 @@ describe('beguilingDefensesHandler', () => {
                 return null;
             });
 
-            const action = makeAction({ automation: { uses: 1, pactMagicRecharge: false } });
+            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: false } });
             const result = await handle(action, makePlayerStats(), campaignName, null, []);
 
             expect(result.type).toBe('popup');
@@ -204,7 +209,7 @@ describe('beguilingDefensesHandler', () => {
                 return null;
             });
 
-            const action = makeAction({ automation: { uses: 1, pactMagicRecharge: true } });
+            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
             const result = await handle(action, makePlayerStats(), campaignName, null, []);
 
             expect(result.type).toBe('popup');
@@ -222,7 +227,7 @@ describe('beguilingDefensesHandler', () => {
                 return null;
             });
 
-            const action = makeAction({ automation: { uses: 1, pactMagicRecharge: true } });
+            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
             await handle(action, makePlayerStats(), campaignName, null, []);
 
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'warlockPactMagic', 0, campaignName);
@@ -241,7 +246,7 @@ describe('beguilingDefensesHandler', () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
             getRuntimeValue.mockReturnValue(0);
 
-            const action = makeAction({ automation: { uses: 2 } });
+            const action = makeAction({ automation: { uses: 2, saveType: 'WIS' } });
             const result = await handle(action, makePlayerStats(), campaignName, null, []);
 
             expect(result.type).toBe('popup');
@@ -266,7 +271,7 @@ describe('beguilingDefensesHandler', () => {
                 return null;
             });
 
-            const action = makeAction({ automation: { uses: 1, pactMagicRecharge: true } });
+            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
             const result = await handle(action, makePlayerStats(), campaignName, null, []);
 
             expect(result).toEqual({
@@ -292,7 +297,7 @@ describe('beguilingDefensesHandler', () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
             getRuntimeValue.mockImplementation((_name, key) => (key === 'beguilingDefensesUses' ? 'abc' : null));
 
-            const action = makeAction({ automation: { uses: 1, pactMagicRecharge: false } });
+            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: false } });
             const result = await handle(action, makePlayerStats(), campaignName, null, []);
 
             expect(result.type).toBe('popup');
@@ -375,6 +380,127 @@ describe('beguilingDefensesHandler', () => {
         });
     });
 
+    // No-fallback law (charter Class A — fixpass#1160 S94a): the retired
+    // `auto.saveType || 'WIS'` lane tails are gone. A corrupt row (no authored
+    // saveType) refuses LOUDLY at handle() entry — console.error +
+    // saveType_missing refusal row + popup — BEFORE the combat read, with ZERO
+    // writes (no heal, no save prompt, no slot spend). Both disk rows AUTHOR
+    // saveType 'WIS', so every face below is corrupt-only; the healthy control
+    // is the migrated makeAction default (saveType: 'WIS', disk shape — the
+    // 'save prompt creation' + 'popup result' pins read it byte-identically).
+    // The guard sits in handle() so BOTH ruleset lanes share it (the 5e
+    // lane's pin rides the B2-9 describe below).
+    describe('saveType row face (S94a)', () => {
+        it.each([
+            ['absent', undefined],
+            ['null', null],
+            ['empty string', ''],
+        ])('refuses loudly with zero writes when the automation row saveType is %s — the retired `|| \'WIS\'` fabrication is gone', async (_label, saveType) => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = makeAction({ automation: { uses: 1, saveType } });
+
+                const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Beguiling Defenses',
+                        description: "Beguiling Defenses refused: the automation row's saving throw type could not be resolved. Nothing spent.",
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleError).toHaveBeenCalledTimes(1);
+                expect(consoleError).toHaveBeenCalledWith(
+                    '[beguilingDefensesHandler] Refusing — automation row carries no saving throw type (never fabricate):',
+                    action.automation,
+                );
+                // Validate-first: the guard fires BEFORE the combat read.
+                expect(findLastAttack).not.toHaveBeenCalled();
+                // Zero writes: no use counter, no Pact Magic slot spend, no
+                // heal, no save listener, no log row beyond the refusal.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(createSaveListener).not.toHaveBeenCalled();
+                expect(addEntry).toHaveBeenCalledTimes(1);
+                expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                    type: 'automation',
+                    automationType: 'beguiling_defenses_refused',
+                    reason: 'saveType_missing',
+                    description: "Beguiling Defenses refused: the automation row's saving throw type could not be resolved Nothing spent.",
+                }));
+            } finally {
+                consoleError.mockRestore();
+            }
+        });
+    });
+
+    // Validate-first guard (charter Class A — fixpass#1166 S100[a]): the
+    // retired `attackResult.totalDamage || 0` tail in the 2024 activation lane
+    // laundered a corrupt-store NaN into an honest-looking "0 damage" claim on
+    // the activation log + popup and armed a 0-stakes retaliation save. The
+    // findLastAttack producer ALWAYS authors totalDamage as a number, so a
+    // non-finite face is ONLY a corrupt stored lastAttack — the guard refuses
+    // loudly (console-only per the refusalLog W13=A developer-guard header —
+    // a corrupt store is NOT a rules event), ZERO writes. The healthy zero
+    // face (totalDamage 0 proceeds — 'does not heal when no damage dealt') is
+    // the byte-identity control; mutant: restore the `|| 0` tail → the corrupt
+    // faces proceed and fabricate the 0-damage claims → every assertion reddens.
+    describe('corrupt attack record (S100[a])', () => {
+        // The producer NEVER authors an absent totalDamage (findLastAttack's
+        // contract) — the absent face pins the guard's finiteness coverage
+        // against a Number.isNaN narrowing mutant, via the raw record shape
+        // (makeAttackResult's `?? 0` fixture default would launder it — the
+        // exact laundering the retired tail performed).
+        const ABSENT = Symbol('absent');
+        it.each([
+            ['NaN (the corrupt-store poison the `|| 0` tail laundered)', NaN],
+            ['absent (finiteness-coverage pin)', ABSENT],
+        ])('refuses loudly with zero writes when the attack record totalDamage is %s', async (_label, totalDamage) => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const attackResult = makeAttackResult({
+                    attackEvent: { timestamp: Date.now(), targetName: playerName, damageTypes: ['Piercing'] },
+                    attackerName: 'Goblin',
+                    targetName: playerName,
+                    totalDamage,
+                    damageTypes: ['Piercing'],
+                });
+                if (totalDamage === ABSENT) delete attackResult.totalDamage;
+                findLastAttack.mockResolvedValue(attackResult);
+                getRuntimeValue.mockReturnValue(0);
+                getCombatContext.mockResolvedValue({ creatures: [] });
+                buildSaveDc.mockReturnValue(15);
+                createSaveListener.mockReturnValue({ promptId: 'test-prompt-id' });
+                applyHealingToTarget.mockReturnValue({ actualHeal: 10, oldHp: 15, newHp: 25 });
+
+                const action = makeAction();
+                const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Beguiling Defenses',
+                        description: 'Beguiling Defenses could not be used — the recent attack record carries no usable damage total. Nothing was spent.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleError).toHaveBeenCalledTimes(1);
+                // Zero writes: no use counter, no heal, no save listener, and
+                // NO refusal row (a corrupt store is a developer guard —
+                // console-only, the uses-gate NaN-GATE twin's shape).
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(createSaveListener).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleError.mockRestore();
+            }
+        });
+    });
+
     describe('healing', () => {
         it('heals warlock for half the attack damage', async () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
@@ -434,9 +560,10 @@ describe('beguilingDefensesHandler', () => {
         it('uses custom saveType from automation config', async () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
 
-            // Disk shape (S49 face [b] migration): makeAction's automation
-            // override REPLACES the merged default, so the override carries the
-            // declared uses face like every production row.
+            // Disk shape (S49 face [b] + #1160 S94a migrations): makeAction's
+            // automation override REPLACES the merged default, so the override
+            // carries the declared faces (uses + saveType) like every
+            // production row.
             const action = makeAction({ automation: { uses: 1, saveType: 'CHA' } });
             await handle(action, makePlayerStats(), campaignName, null, []);
 
@@ -521,6 +648,26 @@ describe('beguilingDefensesHandler', () => {
                 type: 'hp_change',
             }));
         });
+
+        // #1158 S92: the popup claim carries NO type word on a typeless record
+        // (the same honest-absence lineage as the log-entry pin — same row
+        // class → same claims). Mutant: restore the 'unknown' tail →
+        // 'damage (unknown).' → the assertions redden.
+        it('typeless attack record: popup claim carries no type word (no fabricated "unknown")', async () => {
+            setupHappyPath(makeAttackResult({
+                attackEvent: { timestamp: Date.now(), targetName: playerName, damageTypes: [] },
+                attackerName: 'Goblin',
+                targetName: playerName,
+                totalDamage: 20,
+                damageTypes: [],
+            }));
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+            expect(result.payload.description).toContain('Attack dealt <b>20</b> damage.');
+            expect(result.payload.description).not.toContain('unknown');
+            expect(result.payload.description).not.toContain('()');
+        });
     });
 
     describe('log entries', () => {
@@ -553,6 +700,35 @@ describe('beguilingDefensesHandler', () => {
             expect(abilityUseCall[1].description).toContain('Piercing');
             expect(abilityUseCall[1].description).toContain('healed for 10 HP');
             expect(abilityUseCall[1].description).toContain('take 10 Psychic damage');
+        });
+
+        // #1158 S92 (Class C — the #1152[a]/#1142 typeWord honest-absence
+        // lineage, #1154's array adaptation): the fabricated 'unknown' label
+        // is RETIRED. Typeless faces (the #668 canonical [] stamp + the
+        // degenerate [null] — both LIVE via the #1138-deferred prose-only
+        // rows) claim the damage with NO type word and NO empty parens.
+        // Mutant: restore the 'unknown' tail → 'damage (unknown).' → the
+        // not.toContain assertions redden.
+        it.each([
+            ['canonical [] stamp', []],
+            ['degenerate [null] array', [null]],
+        ])('typeless attack record (%s): activation log claim carries no type word', async (_label, damageTypes) => {
+            setupHappyPath(makeAttackResult({
+                attackEvent: { timestamp: Date.now(), targetName: playerName, damageTypes },
+                attackerName: 'Goblin',
+                targetName: playerName,
+                totalDamage: 20,
+                damageTypes,
+            }));
+
+            await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+            const abilityUseCall = addEntry.mock.calls.find(
+                call => call[1].type === 'ability_use' && call[1].abilityName === 'Beguiling Defenses'
+            );
+            expect(abilityUseCall[1].description).toContain('Attack dealt 20 damage.');
+            expect(abilityUseCall[1].description).not.toContain('unknown');
+            expect(abilityUseCall[1].description).not.toContain('()');
         });
 
         it('handles activation addEntry rejection without throwing', async () => {
@@ -702,11 +878,42 @@ describe('beguilingDefensesHandler', () => {
             setup5e();
             getRuntimeValue.mockImplementation((_name, key) => (key === 'beguilingDefensesUses' ? 1 : null));
 
-            const action = makeAction({ automation: { uses: 1, pactMagicRecharge: false } });
+            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: false } });
             const result = await handle(action, make5ePlayerStats(), campaignName, null, []);
 
             expect(result.payload.description).toContain('no uses remaining');
             expect(createSaveListener).not.toHaveBeenCalled();
+        });
+
+        // fixpass#1160 S94a: the saveType entry guard is LANE-SHARED — the 5e
+        // charm-reflection lane refuses the same corrupt row before any write
+        // (the guard sits in handle(), before the ruleset dispatch). Mutant:
+        // restore either `|| 'WIS'` lane tail → the 5e lane proceeds and
+        // fabricates WIS → every assertion below reddens.
+        it('corrupt row without saveType → shared entry guard refuses before any write (5e lane)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            setup5e();
+
+            const action = makeAction({ automation: { uses: 1, saveType: undefined } });
+            const result = await handle(action, make5ePlayerStats(), campaignName, null, []);
+
+            expect(result.payload.description).toContain("saving throw type could not be resolved");
+            expect(errorSpy).toHaveBeenCalledWith(
+                '[beguilingDefensesHandler] Refusing — automation row carries no saving throw type (never fabricate):',
+                action.automation,
+            );
+            // Validate-first: the guard fires BEFORE the combat read.
+            expect(findLastAttack).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            // The refusal row is the ONLY log row.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'beguiling_defenses_refused',
+                reason: 'saveType_missing',
+            }));
+            errorSpy.mockRestore();
         });
     });
 });

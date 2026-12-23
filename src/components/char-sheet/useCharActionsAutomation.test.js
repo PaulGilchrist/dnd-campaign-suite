@@ -208,6 +208,63 @@ describe('useCharActionsAutomation', () => {
         });
     });
 
+    // Class A #1168 (S68 — the chooser-menu fabrication tail, dispatch-lane
+    // shape): the CharActions-tree modalMap entries for the damage_type_choice
+    // choosers no longer fabricate a menu from `payload?.damageTypes || [menu]` —
+    // a corrupt payload threads honest absence (null) loud; a healthy payload
+    // threads the producer's validated list byte-identically. Census: every
+    // feeding row authors damageTypes in both editions → corrupt-only.
+    describe('chooser-menu dispatch tails (Class A #1168 / S68)', () => {
+        const EA_MENU = ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'];
+        const FR_MENU = ['Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning', 'Necrotic', 'Piercing', 'Poison', 'Psychic', 'Radiant', 'Slashing', 'Thunder'];
+
+        it.each([
+            { modalName: 'elementalAffinity', stateKey: 'elementalAffinityModal', featureName: 'Elemental Affinity', menu: EA_MENU },
+            { modalName: 'fiendishResilience', stateKey: 'fiendishResilienceModal', featureName: 'Fiendish Resilience', menu: FR_MENU },
+        ])('$modalName: a healthy payload damageTypes threads byte-identically (disk-authored control)', async ({ modalName, stateKey, featureName, menu }) => {
+            const deps = createDeps({
+                executeHandler: vi.fn().mockResolvedValue({
+                    type: 'modal',
+                    modalName,
+                    payload: { action: { name: featureName }, damageTypes: menu, existingType: 'Fire' },
+                }),
+            });
+            const { handleAutomationAction } = getHandlers(deps);
+
+            await handleAutomationAction({ name: featureName, automation: { type: 'damage_type_choice' } });
+
+            expect(deps.setModalState).toHaveBeenCalledWith({
+                [stateKey]: expect.objectContaining({ damageTypes: menu, existingType: 'Fire' }),
+            });
+        });
+
+        it.each([
+            { modalName: 'elementalAffinity', stateKey: 'elementalAffinityModal', featureName: 'Elemental Affinity' },
+            { modalName: 'fiendishResilience', stateKey: 'fiendishResilienceModal', featureName: 'Fiendish Resilience' },
+        ])('$modalName: a corrupt payload (no usable damageTypes) threads honest absence null + loud console.error — never a fabricated menu', async ({ modalName, stateKey, featureName }) => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const deps = createDeps({
+                executeHandler: vi.fn().mockResolvedValue({
+                    type: 'modal',
+                    modalName,
+                    payload: { action: { name: featureName } },
+                }),
+            });
+            const { handleAutomationAction } = getHandlers(deps);
+
+            await handleAutomationAction({ name: featureName, automation: { type: 'damage_type_choice' } });
+
+            expect(deps.setModalState).toHaveBeenCalledWith({
+                [stateKey]: expect.objectContaining({ damageTypes: null }),
+            });
+            expect(errorSpy).toHaveBeenCalledWith(
+                expect.stringContaining(`${modalName} modal dispatch carries no usable damageTypes`),
+                expect.objectContaining({ action: { name: featureName } }),
+            );
+            errorSpy.mockRestore();
+        });
+    });
+
     describe('Focus Point cost lane (owner)', () => {
         // Mirrors MONK_KI_FEATURES in the source. 'Stunning Strike' here carries no
         // automation.trigger, so the CLA-342 gate stays inert — the armed/blocked

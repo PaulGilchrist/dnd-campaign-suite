@@ -7,7 +7,7 @@
 // Turn-seam ticking lives in the consumer lanes (handlePlainDamage producer +
 // constrictGrappleService turn-start tick — never a wall-clock clock here);
 // Apep/Ladon disk fingerprints are owned by monsterHitConditions.ma1939.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { parseGrappleOngoingDamage, buildHitConditionClause } from './MonsterCardHelpers.js';
 import monsters from '../../../public/data/monsters.json';
 
@@ -15,13 +15,21 @@ const APEP_CONSTRICT = monsters.find(m => m.name === 'Apep')?.actions?.find(a =>
 const VINE_CONSTRICT = monsters.find(m => m.name === 'Vine Blight')?.actions?.find(a => a.name === 'Constricting Vine');
 
 describe('MA-1842 parseGrappleOngoingDamage', () => {
-    it('compiles the structured key branch table (dice normalised lowercase/trim, damage type default)', () => {
+    // fixpass#1142 (S80 face [c]) FLIP — the old legs blessed the
+    // `|| 'Bludgeoning'` fabrication (dice-without-type and whitespace-type
+    // rows both fabricated Bludgeoning). The rider now DISARMS to null + loud:
+    // it masked the landed consumer guard (constrictGrappleService #1055), and
+    // the grapple CONDITION still arms from its own hit_conditions field.
+    // MUTANT: revert the tail → the toBeNull census reddens.
+    it('compiles the structured key branch table (dice normalised lowercase/trim; a type-less rider DISARMS loud — the fabricated Bludgeoning retired)', () => {
         expect(parseGrappleOngoingDamage({ grapple_ongoing_damage: { dice: ' 4D8 ', damage_type: 'Piercing' } }))
             .toEqual({ dice: '4d8', damageType: 'Piercing' });
-        expect(parseGrappleOngoingDamage({ grapple_ongoing_damage: { dice: '4d8' } }))
-            .toEqual({ dice: '4d8', damageType: 'Bludgeoning' });
-        expect(parseGrappleOngoingDamage({ grapple_ongoing_damage: { dice: '4d8', damage_type: '   ' } }))
-            .toEqual({ dice: '4d8', damageType: 'Bludgeoning' });
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        expect(parseGrappleOngoingDamage({ grapple_ongoing_damage: { dice: '4d8' } })).toBeNull();
+        expect(err).toHaveBeenCalledTimes(1);
+        expect(parseGrappleOngoingDamage({ grapple_ongoing_damage: { dice: '4d8', damage_type: '   ' } })).toBeNull();
+        expect(err).toHaveBeenCalledTimes(2);
+        err.mockRestore();
     });
 
     it('is byte-inert null without the structured key (prose never arms)', () => {

@@ -1,20 +1,24 @@
 // @maintained-by-ai 2026-10-17
 // CharSpecialActions combat-action click handlers seam:
-//   - Destructive Stride: Confirm Target → SecondaryTargetModal handoff,
-//     Confirm Popup branch, and the CLA-113 OBJECT-signature applyTargetChoice call.
 //   - Moonlight Step fallback YES path (confirmTeleport carries slotLevel).
 //   - Portent die choice (apply args + popup, and error-close via catch).
 // Not covered here (covered elsewhere): modal OPEN dispatch for every modal
 // (CharSpecialActions.modals.test.jsx parametrized table), Moonlight Step
 // render + NO-close (CharSpecialActions.modalsInline.test.jsx), brew_poison /
 // delegate clicks + executeHandler popup results (CharSpecialActions.automationClickHandlers.test.jsx).
+// S77 (fixpass#1144): the Destructive Stride describe is GONE with the
+// CharSpecialActions row-click host — the standalone 'Destructive Stride' row
+// was deleted (the book grants it inside Elemental Epitome) and the mechanic
+// re-homed onto the Step-of-the-Wind flow, whose live host chain is the
+// CharActions tree (useCharActionsAutomation modalMap → CharActionModals.
+// SecondaryModals), pinned by CharActionModals.async-confirm-handlers.test.jsx
+// + the destructiveStrideHandler.* + DestructiveStrideModal lanes.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import './CharSpecialActions.modalMocks.jsx';
 import CharSpecialActions from './CharSpecialActions.jsx';
 import { executeHandler } from '../../services/automation/index.js';
 import { applyPortentChoice } from '../../services/automation/handlers/class-wizard/portentHandler.js';
-import { applyTargetChoice } from '../../services/automation/handlers/combat/destructiveStrideHandler.js';
 import { confirmTeleport } from '../../services/automation/handlers/class-warlock/tempTeleportHandler.js';
 import { useDiceRollPopup } from '../../hooks/combat/DiceRollContext.js';
 import { mockRuntimeStore } from './CharSpecialActions.modalMocks.jsx';
@@ -52,99 +56,11 @@ function renderWithAction(action) {
   fireEvent.click(screen.getAllByText(new RegExp(action.name))[0]);
 }
 
-// Mocked DestructiveStrideModal re-emits its own confirm payloads (CLA-113:
-// the real modal self-applies applyDamageTypeChoice), so the executeHandler
-// payload only needs action/playerStats/campaignName to open it.
-async function openStrideTargetModal() {
-  executeHandler.mockResolvedValue({
-    type: 'modal',
-    modalName: 'destructiveStride',
-    payload: {
-      action: { name: 'Destructive Stride' },
-      playerStats: createPlayerStats(),
-      campaignName: 'test',
-    },
-  });
-  renderWithAction(createSpecialAction('Destructive Stride', { type: 'destructive_stride' }));
-  await waitFor(() => {
-    expect(screen.getByTestId('destructive-stride-modal')).toBeInTheDocument();
-  });
-  fireEvent.click(screen.getByText('Confirm Target'));
-  await waitFor(() => {
-    expect(screen.getByTestId('secondary-target-modal')).toBeInTheDocument();
-  });
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   Object.keys(mockRuntimeStore).forEach(key => delete mockRuntimeStore[key]);
   setPopupHtml = vi.fn();
   vi.mocked(useDiceRollPopup).mockReturnValue({ setPopupHtml });
-});
-
-describe('CharSpecialActions - Destructive Stride', () => {
-  it('hands off to the secondary target modal on Confirm Target', async () => {
-    await openStrideTargetModal();
-
-    // Handoff content comes from the grid's SecondaryTargetModal wiring.
-    expect(screen.getByText('Choose a creature within 5 ft. that you entered a space near while striding. A creature can take this damage only once per turn.')).toBeInTheDocument();
-    expect(screen.getByText('Strike')).toBeInTheDocument();
-    expect(screen.queryByTestId('destructive-stride-modal')).not.toBeInTheDocument();
-  });
-
-  it('shows the popup and closes without a target modal on Confirm Popup', async () => {
-    executeHandler.mockResolvedValue({
-      type: 'modal',
-      modalName: 'destructiveStride',
-      payload: {
-        action: { name: 'Destructive Stride' },
-        playerStats: createPlayerStats(),
-        campaignName: 'test',
-      },
-    });
-    renderWithAction(createSpecialAction('Destructive Stride', { type: 'destructive_stride' }));
-    await waitFor(() => {
-      expect(screen.getByTestId('destructive-stride-modal')).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText('Confirm Popup'));
-
-    await waitFor(() => {
-      expect(setPopupHtml).toHaveBeenCalledTimes(1);
-    });
-    expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Destructive Stride'));
-    expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Struck target.'));
-    expect(screen.queryByTestId('destructive-stride-modal')).not.toBeInTheDocument();
-    // Popup branch must NOT open the target-choice modal.
-    expect(screen.queryByTestId('secondary-target-modal')).not.toBeInTheDocument();
-  });
-
-  it('applies the stride damage with the CLA-113 OBJECT signature and shows the popup on Strike', async () => {
-    await openStrideTargetModal();
-
-    fireEvent.click(screen.getByText('Strike'));
-
-    // CLA-113: applyTargetChoice has an OBJECT-destructure signature — a
-    // positional call left campaignName undefined (getCombatSummary(undefined)
-    // = null → silent zero damage). Pin the single-object call shape.
-    await waitFor(() => {
-      expect(applyTargetChoice).toHaveBeenCalledOnce();
-    });
-    expect(applyTargetChoice.mock.calls[0]).toHaveLength(1);
-    expect(applyTargetChoice).toHaveBeenCalledWith({
-      action: expect.objectContaining({ name: 'Destructive Stride' }),
-      playerStats: expect.any(Object),
-      campaignName: 'test',
-      targetName: 'Enemy1',
-      chosenType: 'Fire',
-      martialArtsDie: 6,
-    });
-
-    await waitFor(() => {
-      expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Struck target.'));
-    });
-    expect(screen.queryByTestId('secondary-target-modal')).not.toBeInTheDocument();
-  });
 });
 
 describe('CharSpecialActions - Moonlight Step Fallback', () => {

@@ -1,8 +1,26 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { applyTypeChoice } from '../../../services/automation/handlers/class-warlock/fiendishResilienceHandler.js';
 import '../CharSheet.css';
 import './SingleResistanceSelectionModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+
+// Class A #1168 (S68 — the chooser-menu fabrication tail, the #1125[d]/#1131-face-1
+// family, modal-lane shape): the validated chooser menu (null = corrupt/missing —
+// the modal refuses to render a fabricated option set; the #1125/#1131/#1153
+// validator shape VERBATIM). Census at current bytes: every feeding lane authors
+// damageTypes — the PfE type stage synthesizes the action from the #1131
+// gate-validated pending (TargetSpellPopups), the 2024 Resistance type stage from
+// the gate-stamped list (5e save_bonus completes at target-select — the type
+// stage never arms), and the fiendishResilience hosts from the disk row (12-type
+// list, both editions) — so a chooser action without a usable face is
+// CORRUPT-ONLY: the retired `|| [12 types]` tail FABRICATED the full menu (a
+// book-true literal is still a fabrication — the Death Ward lesson). Note the
+// retired `||` never caught an EMPTY array ([] is truthy) — this validator does.
+function resolveChooserDamageTypes(action) {
+    const damageTypes = action?.automation?.damageTypes;
+    if (!Array.isArray(damageTypes) || damageTypes.length === 0) return null;
+    return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
+}
 
 function ResistanceHeader({ title, icon, action }) {
     return (
@@ -85,12 +103,16 @@ function SingleResistanceSelectionModal({ title, icon, action, playerStats, camp
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
-    const damageTypes = action?.automation?.damageTypes || [
-        'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
-        'Necrotic', 'Piercing', 'Poison', 'Psychic', 'Radiant',
-        'Slashing', 'Thunder'
-    ];
+    const damageTypes = resolveChooserDamageTypes(action);
     const existingType = action?.existingType;
+
+    // Class A #1168 (S68): loud data-hole logging for the corrupt-chooser face —
+    // once per mount (healthy rows log nothing; deps are exhaustive-deps-legal).
+    useEffect(() => {
+        if (!damageTypes) {
+            console.error('[SingleResistanceSelectionModal] Chooser action carries no usable damageTypes — refusing to render a fabricated menu (zero writes):', action);
+        }
+    }, [damageTypes, action]);
 
     const handleApply = async () => {
         if (!selected || dispatchedRef.current) return;
@@ -110,6 +132,27 @@ function SingleResistanceSelectionModal({ title, icon, action, playerStats, camp
         setResult(res);
         setApplied(true);
     };
+
+    // Class A #1168 (S68): honest absence — a chooser whose row carries no usable
+    // damageTypes renders NO option set and no apply face (the retired
+    // `|| [12 types]` tail fabricated the full menu — the chooser offers only
+    // what the rows author). Close-only: onClose is the host's dismiss/skip
+    // seam (the PfE/Resistance lanes' skip handlers; the fiendish hosts' close).
+    if (!damageTypes) {
+        return (
+            <div className="sp-overlay" ref={overlayRef}>
+                <div className="sp-modal">
+                    <ResistanceHeader title={title} icon={icon} action={action} />
+                    <div className="sp-body">
+                        <p>The damage-type chooser refused: the row carries no usable damageTypes — no options are offered and nothing is written (zero writes).</p>
+                    </div>
+                    <div className="sp-actions">
+                        <button className="sp-dismiss-btn" onClick={onClose}>Close</button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     if (applied && result && !onConfirm) {
         return <ResistanceAppliedView title={title} icon={icon} action={action} result={result} onClose={onClose} />;

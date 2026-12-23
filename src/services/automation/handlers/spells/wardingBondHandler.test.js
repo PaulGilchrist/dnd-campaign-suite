@@ -89,20 +89,37 @@ describe('wardingBondHandler.handle', () => {
 
     it('Class A #1082: refuses with zero writes when the automation carries no duration (the retired `|| \'1 hour\'` fabrication is DELETED)', async () => {
         // validate-first guard at the TOP of handle() — before target resolution
-        // and before ANY store write. Loud console.error + logFeatureRefusal
-        // (reason duration_missing) + refusal popup; the fabricated '1 hour'
-        // never launders onto the target/caster buff rows.
+        // and before ANY store write. S98/#1163 post-spend re-shape: handle() IS
+        // the applier and the live dispatch (useCustomHandlers
+        // handleWardingBondConfirm) pays the slot via consumeWardingBondSlot
+        // BEFORE the executeHandler dispatch that reaches this guard, so the
+        // W13=A "Nothing spent." refusal row would be a FALSE claim
+        // (#1119/#1157/#1163 doctrine) — the guard mints NO log row. The
+        // fabricated '1 hour' never launders onto the target/caster buff rows.
+        // Strongest form: addEntry NOT called + exact console.error.
         getRuntimeValue.mockReturnValue([]);
         const corruptAction = { name: 'Warding Bond', automation: { type: 'warding_bond' }, metaCtx: makeMetaCtx() };
 
-        const result = await handle(corruptAction, makePlayerStats(), campaignName, null);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const result = await handle(corruptAction, makePlayerStats(), campaignName, null);
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.name).toBe('Warding Bond');
-        expect(result.payload.description).toContain('refused');
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'duration_missing' }));
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+          expect(result.type).toBe('popup');
+          expect(result.payload.type).toBe('automation_info');
+          expect(result.payload.name).toBe('Warding Bond');
+          expect(result.payload.description).toContain('refused');
+          expect(result.payload.description).toContain('— zero writes.');
+          expect(errSpy).toHaveBeenCalledWith(
+              '[wardingBondHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+              corruptAction,
+          );
+          // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+          // guard writes NOTHING (cast log AND refusal log both absent).
+          expect(addEntry).not.toHaveBeenCalled();
+          expect(setRuntimeValue).not.toHaveBeenCalled();
+        } finally {
+          errSpy.mockRestore();
+        }
     });
 
     it('activates the ward: success popup, exact linked buff pair on both creatures, ability_use log', async () => {

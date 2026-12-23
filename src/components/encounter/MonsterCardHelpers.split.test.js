@@ -134,6 +134,40 @@ describe('MA-0399 splitGate event stamps + floor(hp/2)', () => {
   });
 });
 
+// Class A #1168 (S68 — the trigger-type fabrication tail, the #1125[d]/#1131-face-1
+// family): BOTH disk Split rows author damageTypes ['Lightning','Slashing']
+// (monsters.json — pinned verbatim above), so a row without a usable face is
+// corrupt-only. The retired `: ['Lightning', 'Slashing']` tail is dead: a corrupt
+// row refuses the ELEMENTAL leg honestly (empty set → no match → the existing
+// 'trigger' refusal) while the bloodied leg — independently row-authored (minHp)
+// — stays live. Loud console.error, zero writes.
+describe('Class A #1168 (S68) Split corrupt-row honest absence', () => {
+  const corruptAuto = { type: 'reaction', trigger: 'bloodied_or_lightning_slashing', effect: 'split', minHp: 10 };
+
+  it('a row without usable damageTypes refuses the elemental leg (bloodied leg unaffected) + loud console.error', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // elemental leg: a slashing hit can no longer satisfy the trigger
+    expect(splitTriggerEvidence({ lastAttack: slashingAttack(), monster: combatant({ currentHp: 60 }), auto: corruptAuto }))
+      .toMatchObject({ satisfied: false, reason: 'trigger' });
+    // bloodied leg: independently row-authored (minHp) — still satisfies
+    expect(splitTriggerEvidence({ lastAttack: null, monster: combatant({ currentHp: 30 }), auto: corruptAuto }))
+      .toMatchObject({ satisfied: true, via: 'bloodied' });
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Split row carries no usable damageTypes'),
+      corruptAuto,
+    );
+    errorSpy.mockRestore();
+  });
+
+  it('splitGate refuses a corrupt row\'s damage press with the existing trigger refusal (zero writes)', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const gate = splitGate({ lastAttack: slashingAttack(), monster: combatant({ currentHp: 60 }), monsterName: MONSTER, currentRound: 1, usedRound: 0, auto: corruptAuto });
+    expect(gate.ok).toBe(false);
+    expect(gate.reason).toBe('trigger');
+    errorSpy.mockRestore();
+  });
+});
+
 describe('MA-0399 resolveMonsterGatedReaction split wiring', () => {
   it('bloodied accept: latch stamped, At Will spends NO uses, ability_use + popup carry Medium 15/15 duplication instruction', async () => {
     const { state, logs, deps } = makeDeps({ lastAttack: null, round: 3, creatures: [combatant({ currentHp: 30 })] });

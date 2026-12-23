@@ -259,6 +259,33 @@ export function buildTargetEffectsStep() {
   };
 }
 
+// fixpass#1161 (S93 — the pipeline-fold twin of #1159's face F, #1154's S86
+// resolver shape composed VERBATIM for THIS lane's fold labels). The retired
+// `|| 'same_as_weapon'` tail FABRICATED the declaration token as the folded-die
+// label for the four context-type stickies (feinting/riposte/attackRider/
+// lunging) whenever the attack row lacked a damageType. A token is a
+// DECLARATION, never a default. This step consumes the SAME attackRiderDieValue
+// sticky family #1154 ruled on: CONTEXT-TYPE sources with NO authored legs (the
+// die sources carry no name stamp; the maneuver-name label system belongs to
+// the labelKey source — commanderStrike in the step below — which never
+// consults this label). Census: the pipeline attack row is equipment-derived
+// (#1123 typeless-zero; buildNormalizedAttack ← autoDamage ← equipment.json;
+// the pipeline is player-lane only), so the absent face is corrupt-only and
+// the declared-token face is hand-built-runtime-only (#1154 §3.1 closure:
+// zero production token producers remain). Explicit types ride VERBATIM —
+// this lane's healthy face is LOWERCASE (the old tail lowercased; consume's
+// existing internal lowering preserves it — 'Slashing' → '[slashing]' stays
+// byte-identical). null = the caller's loud per-source refusal: zero formula
+// bytes, zero total/rolls mutation, ZERO setRuntimeValue writes — the sticky
+// stays armed/re-armable (#1148 latch/uses-untouched doctrine: a spent
+// superiority die is never consumed on a corrupt face; the die survives for
+// the log-wrapper consumer or the next attack).
+function superiorityDieLabel(authored) {
+  if (typeof authored !== 'string' || authored.trim() === '') return null;
+  if (authored === 'same_as_weapon') return null;
+  return authored;
+}
+
 export function buildSuperiorityDieBonusesStep() {
   return {
     name: 'superiorityDieBonuses',
@@ -269,20 +296,38 @@ export function buildSuperiorityDieBonusesStep() {
       let formula = ctx.formula;
       let total = ctx.total;
       let rolls = [...(ctx.rolls || [])];
-      const defaultDmg = (ctx.attack?.damageType || 'same_as_weapon').toLowerCase();
+      const defaultDmg = superiorityDieLabel(ctx.attack?.damageType);
 
       const consume = (key, label) => {
         const raw = getRuntimeValue(ctx.playerStats.name, key, ctx.campaignName);
         if (raw && Number(raw) > 0) {
+          // fixpass#1161: validate-first label gate (#1148/#1154 ordering —
+          // BEFORE any fold/write): an unresolvable type label refuses the die
+          // PER-SOURCE — zero formula bytes, zero writes, the sticky stays
+          // armed (re-armable). An unarmed sticky on a typeless attack never
+          // reaches this gate (the armed check above is first — nothing to
+          // refuse). The label is a guaranteed non-empty string past this gate
+          // (the resolver's contract), so the pre-existing typeof-string
+          // ternary was dead and is gone (#1154 cleanup discipline).
+          // fixpass#1167 (S99 — Class E dead-code DELETE, 100%-sure bar): this
+          // closure's boolean return was READ BY NO CALLER in ANY revision —
+          // `git log --all -S '= consume('` + `-S 'if (consume('` are both EMPTY
+          // and all four call sites (feinting/riposte/attackRider/lunging) discard
+          // it; consume is a local closure, so those are its only callers. The
+          // return is removed; the control flow is byte-identical (an unarmed
+          // sticky falls through, a null label refuses loud + returns, an armed
+          // labeled sticky folds + clears).
+          if (label === null) {
+            console.error(`[attackRollDamageCalc] superiority die "${key}" cannot fold — attack row carries no resolvable damage-type label (damageType absent/empty, or the same_as_weapon token which this lane has no authored legs to resolve): zero contribution, sticky untouched`);
+            return;
+          }
           const val = Number(raw);
-          const labelLower = typeof label === 'string' ? label.toLowerCase() : label;
+          const labelLower = label.toLowerCase();
           formula += ` + ${val} [${labelLower}]`;
           total += val;
           rolls = [...rolls, val];
           setRuntimeValue(ctx.playerStats.name, key, null, ctx.campaignName);
-          return true;
         }
-        return false;
       };
 
       consume('feintingAttackDieValue', defaultDmg);

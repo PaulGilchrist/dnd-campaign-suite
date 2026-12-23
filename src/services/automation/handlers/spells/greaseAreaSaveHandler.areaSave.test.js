@@ -15,10 +15,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 //   _grease_<caster> tracking STORE, addExpiration(remove_grease_area),
 //   setCondition modal payload.
 // Liveness (re-verified 2026-11-27 against current bytes; WIRED 2026-11-19
-//   per owner "WIRE IT"):
-//   handle() is LIVE — index.js:556 registers 'grease_area_save' (both
-//   rulesets' spells.json after the 2024 parity entry; trio discrimination
-//   L556-558 is owned by index.webDispatch.test.js, not re-pinned here).
+//   per owner "WIRE IT"; DISPATCH STATUS corrected by fixpass #1170 S105's
+//   100%-bar trace — see the handle.test.js header for the full census):
+//   handle() is REGISTRY-LIVE (index.js:547 registers 'grease_area_save' —
+//   both rulesets' spells.json after the 2024 parity entry; trio
+//   discrimination is owned by index.webDispatch.test.js, not re-pinned
+//   here) but DISPATCH-UNREACHABLE: both disk rows ship the ARRAY
+//   [save half, grease_area_save] — the generic gate skips arrays, the
+//   array-branch filter drops both halves, savePath consumes the SAVE half,
+//   and grease carries no gate + no SIMPLE_SPELL_SPECS spec (unlike the
+//   web/stinkingCloud/sleet areaExecute wiring). The READER side below is
+//   live and waiting — the recurring lane never arms in production (the
+//   dispatch gap is filed to the orchestrator, #1170 §2.2).
 //   processGreaseAreaSave is dispatched by expireStaleEffects.js Phase 6
 //   (:8 import, :131 processZoneTurnStartSaves effectKey 'grease',
 //   trackingPrefix 'grease') at each grease-te carrier's turn start

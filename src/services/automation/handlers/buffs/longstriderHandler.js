@@ -1,5 +1,5 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { addExpiration } from '../../../rules/effects/expirations.js';
+import { addExpiration, KEY } from '../../../rules/effects/expirations.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
@@ -9,6 +9,31 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 
 const LONGSTRIDER_BUFF_NAME = 'Longstrider';
+
+// S73 (fixpass #1139 — owner ruling 2026-12-22 #4→(a)): clock-replace-on-stamp.
+// Drop any queued remove_active_buff expiry for THIS buff on THIS target from
+// the CASTER's store BEFORE arming the fresh one, so a lingering old clock (the
+// buff was consumed early — manual removal — and its entry rode on) can never
+// strip the re-granted buff at its older seam. The landed re-grant-hygiene
+// shape — foresightService.js:86-101 revert-then-arm, the dropQueuedBuffExpiry
+// idiom (armorOfAgathysHandler/trueSeeingHandler), and its TARGET-SCOPED twin
+// protectionFromPoisonHandler:208-213 — extended to the skip-if-exists lanes;
+// scoped to (targetName, buffName) because this lane is multi-target: a sibling
+// target's live clock is NOT stale and must survive byte-identical. Idempotent:
+// no matching entry ⇒ zero writes; the arm proceeds regardless. This lane arms
+// its clock on EVERY cast (the buff stamp is the skip-if-exists face), so the
+// drop rides the arm unconditionally — one live clock per (buff, target) at all
+// times, never a stacked twin (the tricksterBlessingClock 6.6(2) doctrine).
+function dropQueuedBuffExpiry(casterName, targetName, buffName, campaignName) {
+    const expirations = getRuntimeValue(casterName, KEY, campaignName);
+    if (!Array.isArray(expirations) || !expirations.length) return;
+    const kept = expirations.filter(e => !(e?.target === targetName
+        && Array.isArray(e?.effects)
+        && e.effects.some(ef => ef.type === 'remove_active_buff' && ef.buffName === buffName)));
+    if (kept.length !== expirations.length) {
+        setRuntimeValue(casterName, KEY, kept, campaignName);
+    }
+}
 
 // Class A #1078 (the #1062 duration sibling — aidHandler resolveAidDuration /
 // guardianOfFaithHandler resolveGuardianDurationText idiom, VERBATIM shape):
@@ -23,24 +48,27 @@ function resolveLongstriderDuration(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal shared by handle() and
-// applyLongstrider() (validate-first guard + loud console.error +
-// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingLongstriderDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// applyLongstrider runs AFTER the gated confirm lane pays the slot
+// (useConfirmableFlow createConfirmHandler → prepareSpellCast BEFORE applyFn —
+// the SIMPLE_SPELL_SPECS longstrider spec), and handle()'s picker popup
+// (longstrider_target_selection) has ZERO JSX consumers — a dead-end reached
+// only via the slot-charging trigger/pipeline route. The W13=A refusal row
+// (logFeatureRefusal — its "Nothing spent." tail at refusalLog.js:44 is TRUE
+// only BEFORE a spend) would be a FALSE claim here. Loud console.error + honest
+// popup carrying NO spend claim + ZERO writes (no buff row, no clock, no log) —
+// the #1153 post-spend reference shape. Shared by handle() (the picker lane) +
+// applyLongstrider() (the post-spend confirm lane); both call sites take the
+// console-only shape (one row class → one shape).
+function refuseMissingLongstriderDuration(action) {
     console.error('[longstriderHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: LONGSTRIDER_BUFF_NAME,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${LONGSTRIDER_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${LONGSTRIDER_BUFF_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -86,10 +114,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
 
     // Class A #1078: validate-first — a corrupt/missing duration refuses here
-    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // (loud + honest popup, zero writes), never laundered onto the
     // picker popup or (via apply) the buff row.
     const duration = resolveLongstriderDuration(spell);
-    if (!duration) return refuseMissingLongstriderDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingLongstriderDuration(action);
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
     // here (loud + refusal row + popup, zero writes), never laundered onto the
@@ -139,7 +167,7 @@ export async function applyLongstrider(action, playerStats, campaignName, _mapNa
     // Class A #1078: validate-first — the fabricated duration never launders
     // into the buff row (the #1062 idiom; zero writes on refusal).
     const duration = resolveLongstriderDuration(spell);
-    if (!duration) return refuseMissingLongstriderDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingLongstriderDuration(action);
 
     for (const targetName of targetNames) {
         const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
@@ -165,6 +193,9 @@ export async function applyLongstrider(action, playerStats, campaignName, _mapNa
         // hits first). The pre-fix ghost call (no rounds/no until) was an
         // immortal raw hold; the remove_active_buff drain leg is the exact
         // inverse of the activeBuffs push above.
+        // S73: clock-replace-on-stamp — the old clock for this buff on this
+        // target dies BEFORE the fresh one arms (dropQueuedBuffExpiry above).
+        dropQueuedBuffExpiry(playerStats.name, targetName, LONGSTRIDER_BUFF_NAME, campaignName);
         addExpiration({ attackerName: playerStats.name, targetName, effects: [
             { type: 'remove_active_buff', buffName: LONGSTRIDER_BUFF_NAME }
         ], campaignName, rounds: 600, until: sweepClassForRounds(600) });

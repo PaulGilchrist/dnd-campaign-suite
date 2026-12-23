@@ -1,10 +1,13 @@
-// @maintained-by-ai 2026-10-15: 2026-12-20
+// @maintained-by-ai 2026-10-15: 2026-12-22
 // executeAttackRider.js lane — executeAttackRiderManeuver() direct contracts:
 // guard short-circuits (not-found / no-dice), the #27 ally_movement pre-roll
 // ally gate (Rally MN-016 gateRallyAllies shape), die roll + expend, each
 // save-outcome effect branch (prone / push / goad / frightened / disarm /
-// distracting / ally_movement), the Brutal Strike attack_rider-options branch,
-// the Sweeping Attack chooser (modal + payload-name + no-candidates popup),
+// distracting / ally_movement), the Brutal Strike attack_rider-options branch
+// (fixpass#1150 S74: the automation.damageType disk read + the pre-roll
+// damageType gate + the handle-time spend on the immediate options lane),
+// the Sweeping Attack chooser (modal + payload-name + no-candidates popup +
+// the fixpass#1164 S85 third-chain-leg automation.damageType read-shape pin),
 // and the null-combatSummary guard.
 // Deliberately NOT duplicated here: the size gate (executeAttackRider.mn015 +
 // validateSizeLimit.mn015), save-DC resolution and the MN-020 success-branch log
@@ -38,21 +41,37 @@ vi.mock('../../../../services/ui/dataLoader.js', () => ({
         // fixpass#327: custom-named sibling row — proves the rider chooser
         // payload carries the maneuver's OWN name end-to-end (PP95 reader contract).
         { name: 'Custom Sweep', effect: 'secondary_damage', trigger: 'melee_weapon_attack_hit', damageBonus: false, actionType: 'attack_rider' },
+        // fixpass#1164 (S85): the Sweeping leg's THIRD chain leg reads
+        // maneuver.automation?.damageType (the #1150[a] disk shape — census:
+        // zero maneuvers.json rows carry a top-level damageType or an
+        // automation field on current disk). This row pins the leg's read:
+        // typeless production attack legs + no lastAttack ⇒ the authored
+        // nested type is the resolver's last leg. A faithful belt pin for a
+        // future authored row, not a production shape.
+        { name: 'Sweeping Authored', effect: 'secondary_damage', trigger: 'melee_weapon_attack_hit', damageBonus: false, actionType: 'attack_rider', automation: { damageType: 'slashing' } },
         // MN-015 real-data shape carries sizeLimit ("large_or_smaller") — omitted here
         // so these lane's Trip/Push tests never hit the size gate (getMonsterData is
         // unmocked); the gate itself is pinned in executeAttackRider.mn015 /
         // validateSizeLimit.mn015.
-        // Class A healthy control: the rider row authors its OWN damageType at
-        // the read the executor consumes (top-level) — the retired `|| 'force'`
-        // tail's bytes are replaced by an authored type (byte-identity control).
-        { name: 'Brutal Strike', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageType: 'slashing', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', damageType: 'same_as_weapon', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
+        // fixpass#1150 (S74 [a] — the read-shape fix): the options-lane rows
+        // author damageType at the disk class-feature shape the executor
+        // consumes — maneuver.automation.damageType (the ONLY attack_rider
+        // options shape the app authors: 2024/classes.json:399-418 census;
+        // zero maneuvers.json rows carry an automation field on current disk —
+        // the lane is production-dead, kept honest per owner ruling #5). The
+        // fixtures' retired top-level damageType fields were the legacy shape
+        // — migrated with the read, per the no-legacy law.
+        // Class A healthy control: the rider row authors its OWN explicit type
+        // at the read — the retired `|| 'force'` tail's bytes are replaced by
+        // an authored type (byte-identity control).
+        { name: 'Brutal Strike', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', damageType: 'slashing', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
         // Class C token sibling: authors the 'same_as_weapon' token at the read
         // — resolves against the attack row's authored type (the
         // frenzyDamageLabel shape), or refuses when the attack row has none.
-        { name: 'Brutal Strike Token', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageType: 'same_as_weapon', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', damageType: 'same_as_weapon', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
+        { name: 'Brutal Strike Token', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', damageType: 'same_as_weapon', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
         // Corrupt-face sibling: the disk maneuvers.json shape (no authored
         // damageType anywhere) — the face the retired `|| 'force'` tail used
-        // to launder; now a loud refusal with zero writes.
+        // to launder; now a loud PRE-ROLL refusal with zero writes.
         { name: 'Brutal Strike Typeless', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
         { name: 'Evasive Footwork', effect: 'ac_bonus_disengage', actionType: 'bonus_action' },
         { name: 'Feinting Attack', effect: 'advantage_and_damage', actionType: 'bonus_action' },
@@ -416,6 +435,45 @@ describe('executeAttackRiderManeuver', () => {
         errSpy.mockRestore();
     });
 
+    // fixpass#1164 (S85): the third chain leg's READ-SHAPE pin — the row
+    // authors damageType at maneuver.automation.damageType (the #1150[a]
+    // disk shape); with BOTH attack legs typeless (the production
+    // buildRiderAttackInfo / attackContext writer shape) and no lastAttack
+    // stash, the nested read is the resolver's last leg — the picker opens
+    // carrying the authored type. Closes the regression hole: every other
+    // Sweeping fixture is typeless, so a revert to the retired top-level
+    // read (or a deletion of the leg) would pass all other pins silently.
+    it('Sweeping Attack: an automation.damageType row resolves via the third chain leg', async () => {
+        getRuntimeValue.mockImplementation(withDice('Sweeping Authored'));
+
+        const combatContext = {
+            creatures: [
+                { name: 'Goblin', position: { gridX: 1, gridY: 1 } },
+                { name: 'Skeleton', position: { gridX: 2, gridY: 1 } },
+            ],
+        };
+        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
+        damageUtils.getCombatContext.mockResolvedValue(combatContext);
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Sweeping Authored',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
+        );
+
+        expect(result.type).toBe('modal');
+        expect(result.modalName).toBe('sweepingAttackTarget');
+        expect(result.payload.damageType).toBe('slashing');
+        expect(result.payload.description).toContain('4 slashing damage');
+        const stash = setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
+        expect(stash[2].damageType).toBe('slashing');
+        // W10(a) spend-on-confirm: the open leg spends NOTHING — the spend
+        // intent rides the payload to the picker's confirm leg.
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+    });
+
     // fixpass#327: the rider chooser payload must carry the maneuver's OWN name
     // (maneuverName) so handleSweepingAttackConfirm can forward it to
     // executeSweepingAttack — the bait/commander/rally sibling idiom.
@@ -658,6 +716,12 @@ describe('executeAttackRiderManeuver - attack_rider options', () => {
             expect.objectContaining({ effect: 'secondary_damage', target: 'Goblin', value: 4, damageType: 'slashing' }),
         ]), 'test-campaign');
         expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin', 4, ['slashing'], expect.objectContaining({ campaignName: 'test-campaign' }));
+        // fixpass#1150 (S74 [b] — the spend gap, honest): the options lane is
+        // IMMEDIATE (no picker, no cancel face) — it keeps the handle-time
+        // spend like every other immediate effect; the die is not free. The
+        // deferred-spend sides (Sweeping open / ally_movement open) stay
+        // pinned in their own tests above.
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
         expect(result.logEntries?.[0]).toMatchObject({
             type: 'ability_use',
             characterName: 'TestFighter',
@@ -814,6 +878,12 @@ describe('executeAttackRiderManeuver - attack_rider options', () => {
         expect(result.payload.description).toContain('damage type could not be resolved');
         expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
         expect(applyDamageToTarget).not.toHaveBeenCalled();
+        // fixpass#1150 (S74 [b]): the refusal is PRE-ROLL + PRE-SPEND — no die
+        // rolled, no die spent (the MN-015/#27 doctrine: a refusal never
+        // expends a die; refusalLog.js:44's "Nothing spent." is TRUE at this
+        // site — the #1119 pre-spend-true requirement).
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
         const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'brutal_strike_token_refused');
         expect(refusal).toBeTruthy();
         expect(refusal.reason).toBe('damage_type_missing');
@@ -844,6 +914,12 @@ describe('executeAttackRiderManeuver - attack_rider options', () => {
         expect(result.payload.description).toContain('damage type could not be resolved');
         expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
         expect(applyDamageToTarget).not.toHaveBeenCalled();
+        // fixpass#1150 (S74 [b]): the refusal is PRE-ROLL + PRE-SPEND — no die
+        // rolled, no die spent (the MN-015/#27 doctrine: a refusal never
+        // expends a die; refusalLog.js:44's "Nothing spent." is TRUE at this
+        // site — the #1119 pre-spend-true requirement).
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
         const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'brutal_strike_typeless_refused');
         expect(refusal).toBeTruthy();
         expect(refusal.reason).toBe('damage_type_missing');

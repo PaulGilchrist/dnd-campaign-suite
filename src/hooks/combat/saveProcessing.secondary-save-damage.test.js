@@ -10,7 +10,11 @@
 //     every damage field null exactly as before;
 //   - single rows byte-inert: ONE entry, ONE apply, no secondary* popup keys at all;
 //   - unparseable secondary: nothing rolls past rollExpression-null — console.error
-//     routes the leg to GM adjudication, primary leg untouched (#882 honesty).
+//     routes the leg to GM adjudication, primary leg untouched (#882 honesty);
+//   - typeless secondary (corrupt context — fixpass#1152 S83 face [c]): the leg
+//     refuses BEFORE the roll (loud console.error fabricate-ban, zero writes),
+//     primary untouched — the retired "applying typeless" claim was followed by
+//     the engine's [] throw at applyDamage.js:82 (claim-then-crash).
 // Family map: cla034 owns saveConditions prompt threading; failed-save-conditions owns
 // the generic grant lane (saveConditions here transport only); #847 owns the roll-prompt
 // seam; #871 owns save-result counters; evasion halving internals belong to
@@ -227,6 +231,33 @@ describe('MA-0427 save-path secondary damage (Smelting Charge)', () => {
 
             expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('GM adjudicate'));
             expect(rollExpression.mock.calls.map(c => c[0])).toEqual(['2d8 + 4', 'bogus(']);
+
+            const entries = saveDamageEntries();
+            expect(entries).toHaveLength(1);
+            expect(entries[0]).toMatchObject({ formula: '2d8 + 4', finalDamage: 15, saveType: 'DEX', saveDc: 16, saveResult: 'failure' });
+            expect(damageCalls).toEqual([{ damage: 15, damageTypes: ['Piercing'] }]);
+            expect(popup.targetCurrentHp).toBe(54);
+            expect(Object.keys(popup).filter(k => k.startsWith('secondary'))).toEqual([]);
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+
+    // fixpass#1152 (S83 face [c]): the CLAIM-THEN-CRASH twin — a corrupt
+    // typeless secondary context must refuse BEFORE the roll, never claim
+    // "applying typeless" and then throw through the engine's [] guard
+    // (applyDamage.js:82) after the primary leg already applied.
+    it('typeless secondary (corrupt context): refuses BEFORE the roll — loud console.error, no secondary roll/apply/log, primary untouched, no crash', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await resolveSave({ ...dualContext, autoDamageSecondaryDamageType: null }, false);
+
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('never fabricate'));
+            // Pre-roll refusal: the secondary formula NEVER rolls (nothing spent).
+            // MUTANT: revert the guard → '3d8' rolls + the leg applies with
+            // damageTypes [] (the real engine throws; this mock records the
+            // empty call) — the roll + damageCalls assertions redden.
+            expect(rollExpression.mock.calls.map(c => c[0])).toEqual(['2d8 + 4']);
 
             const entries = saveDamageEntries();
             expect(entries).toHaveLength(1);

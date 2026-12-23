@@ -11,7 +11,6 @@ import { getEffectDefinition, registerTargetEffect } from '../../../combat/condi
 import { spellNoticePopup, resolveSelectedSpellTargets, registerSpellConcentration } from './areaSpellUtils.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock) for the
 // PER-TARGET Poisoned leg: Stinking Cloud authored 'Up to 1 minute' (disk 5e
@@ -59,23 +58,26 @@ function resolveStinkingCloudDuration(auto, action) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingStinkingCloudDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// handle() IS the applier here (single call site — no separate apply leg, no
+// picker popup; the aoe_condition_results popup is the RESULT face, not a
+// picker), and it runs AFTER the gated confirm lane pays the slot
+// (useConfirmableFlow createConfirmHandler → prepareSpellCast BEFORE spec.run
+// → runStinkingCloud → executeHandler → handle(); the SIMPLE_SPELL_SPECS
+// stinkingCloud spec). The W13=A refusal row (logFeatureRefusal — its "Nothing
+// spent." tail at refusalLog.js:44 is TRUE only BEFORE a spend) would be a
+// FALSE claim here. Loud console.error + honest popup carrying NO spend claim +
+// ZERO writes (no zone tracking, no te stamps, no clock, no saves, no log) —
+// the #1153 post-spend reference shape (one row class → one shape).
+function refuseMissingStinkingCloudDuration(action) {
     console.error('[stinkingCloudHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${action.name} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${action.name} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -332,11 +334,11 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
     const auto = action.automation || {};
 
     // Class A #1089: validate-first — a corrupt/missing duration refuses here
-    // (loud + refusal row + popup, zero writes), so the retired fabricated
+    // (loud + honest popup, zero writes), so the retired fabricated
     // 'Concentration, up to 1 minute' never launders onto the zone tracking
     // claim or the zone clock (the #1082 idiom).
     const duration = resolveStinkingCloudDuration(auto, action);
-    if (!duration) return refuseMissingStinkingCloudDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingStinkingCloudDuration(action);
 
     const dc = buildSaveDc(auto, playerStats);
     const casterName = playerStats.name;

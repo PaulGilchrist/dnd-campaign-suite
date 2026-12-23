@@ -245,18 +245,22 @@ global.fetch = vi.fn(() =>
 // 5-type default fabricated the chooser menu) — the probe carries the disk
 // row's authored face so the gate arms its pending under the fixture (the
 // Magic Missile disk-row precedent above).
+// S71/#1143: the probe passes the gate KEY as the probe name, and the keys
+// are now the canonical COLLAPSED form (normalizeGateKey) — the fixture
+// conditioning compares the collapsed keys (the disk-row lookups below stay
+// on the row's display name, which is unchanged).
 const MM_DAMAGE = spells5e.find(s => s.name === 'Magic Missile').damage;
 const PFE_DAMAGE_TYPES = spells5e.find(s => s.name === 'Protection From Energy').automation.damageTypes;
 
 function probeSpell(name) {
-  const isProtectionFromEnergy = name.toLowerCase() === 'protection from energy';
+  const isProtectionFromEnergy = name === 'protectionfromenergy';
   return {
     name,
     level: 1,
     casting_time: '1 Action',
     range: '30 feet',
     automation: { maxTargets: 12, ...(isProtectionFromEnergy ? { damageTypes: PFE_DAMAGE_TYPES } : {}) },
-    ...(name.toLowerCase() === 'magic missile' ? { damage: MM_DAMAGE } : {}),
+    ...(name === 'magicmissile' ? { damage: MM_DAMAGE } : {}),
   };
 }
 

@@ -249,6 +249,63 @@ describe('handleWardingBondConfirm — nullish confirm parks recoverable (EA par
   })
 })
 
+describe('handleWardingBondConfirm — corrupt row: bare disk forward, no fabrication (#1170 S104)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    for (const k of Object.keys(store)) delete store[k]
+    store[keyOf(CASTER, 'spell_slots_level_2')] = 3
+    sharedCombatSummary.creatures.forEach(c => { c.concentration = null })
+    executeHandler.mockImplementation((action, ps, cn) => realWardingBondHandle(action, ps, cn))
+  })
+
+  it('a pending spell WITHOUT automation dispatches the BARE (undefined) automation — the synth warding_bond tail is gone — and NO warding_bond buff is ever laundered', async () => {
+    // #1163 F-2 / #1170 S104 (the #1110 bare-disk-forward family): the retired
+    // `|| { type: 'warding_bond', duration: '1 hour', … }` tail FABRICATED a
+    // duration that launders PAST the handler's validate-first guard (#1082,
+    // re-shaped #1163). Census: both disk rows author the full block (the
+    // fixture-vs-published pin below), so a row without one is corrupt — the
+    // honest shape forwards the bare disk value. Strongest form: the
+    // dispatched action's automation IS undefined (the tail would ship the
+    // fabricated block — mutant restore reddens this pin) + ZERO warding_bond
+    // buff rows on either creature (the handler's guard refuses the corrupt
+    // row: loud console.error, zero buff writes — the post-spend doctrine;
+    // the slot payment above the dispatch is the lane's existing order, not
+    // this face's).
+    const corruptSpell = { ...wardingBondSpell, automation: undefined }
+    const playerStats = { name: CASTER, class: { name: 'Cleric' }, level: 8, spellAbilities: { spell_slots_level_2: 3 } }
+    const cfClearPending = vi.fn()
+    const setPopupHtml = vi.fn()
+    const characters = [{ name: CASTER }, { name: TARGET }]
+    const { result } = renderHook(() =>
+      useCustomHandlers({ playerStats, campaignName: CAMPAIGN, cfClearPending, getPending: () => ({ spell: corruptSpell, spellName: 'Warding Bond', spellLevel: 2, castingTime: 'Action', range: 'Touch', creatureTargets: [TARGET, ALT_TARGET] }), setPopupHtml, characters })
+    )
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await act(async () => {
+        await result.current.handleWardingBondConfirm(TARGET)
+      })
+
+      // The dispatch rides the BARE disk automation — undefined, never the
+      // fabricated { type: 'warding_bond', duration: '1 hour', … } block.
+      expect(executeHandler).toHaveBeenCalledTimes(1)
+      expect(executeHandler.mock.calls[0][0].automation).toBeUndefined()
+      // Zero laundering: no warding_bond buff on target OR caster.
+      const targetBuff = (store[keyOf(TARGET, 'activeBuffs')] || []).find(b => b.effect === 'warding_bond')
+      const casterBuff = (store[keyOf(CASTER, 'activeBuffs')] || []).find(b => b.effect === 'warding_bond')
+      expect(targetBuff).toBeUndefined()
+      expect(casterBuff).toBeUndefined()
+      // The handler's validate-first guard is the loud refusal point.
+      expect(errSpy).toHaveBeenCalledWith(
+        '[wardingBondHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        expect.objectContaining({ name: 'Warding Bond' }),
+      )
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+})
+
 describe('handleWardingBondSkip — inert lane', () => {
   beforeEach(() => {
     vi.clearAllMocks()

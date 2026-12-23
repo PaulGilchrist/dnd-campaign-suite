@@ -2,20 +2,23 @@
 // ── reaction.test.js — automationInfoBuilder reaction slice (lane #952 template) ──
 // reactionHandlers builder contract: census guard + exact bare defaults +
 // full-custom passthrough + derived-numeric behavior + name/null-automation
-// loops for all 16 handlers. Zero mocks (#791) — all handlers are pure.
+// loops for all reaction handlers. Zero mocks (#791) — all handlers are pure.
 //
 // Builder family map (facade automationInfoBuilder.js spreads domain maps;
 // unit lanes pin per-type values, facade lane pins delegation only):
-//   • THIS FILE: the 16 reactionHandlers in reaction.js — census (#952) so a
+//   • THIS FILE: the reactionHandlers in reaction.js — census (#952) so a
 //     new handler cannot dodge the matrix, exact bare-default envelopes for
-//     the 14 self-owned handlers (toEqual catches extra/dropped keys the old
+//     the self-owned handlers (toEqual catches extra/dropped keys the old
 //     toHaveProperty loop could not), full-custom verbatim passthrough with
 //     every custom value DIFFERENT from its default (#954 non-vacuity rule),
 //     and the shared expression/scaling/??-vs-|| discriminators (#953).
-//   • protection + shield exact envelopes (incl. hardcoded requiresShield:true
-//     vs declared false/0/'' and non-vacuous shield casting_time) →
-//     protection.test.js (#954) — the old per-handler blocks here were
-//     byte-superseded there and are cut.
+//   • shield exact envelope (non-vacuous casting_time) → protection.test.js
+//     (#954). #1147 (S81-F5): the protection slice died WITH its handler —
+//     reactionHandlers.protection was deleted as production-dead (no disk row
+//     in current or historical public/data ever carried automation "type":
+//     "protection"; the synths + 2024 feat all route reaction_debuff) — its
+//     census membership came off ENVELOPE_OWNED_ELSEWHERE below; the
+//     deletion record lives inline at the reaction.js seam.
 //   • interception exact default/full-custom envelopes (!! coercion, prof||0,
 //     damageBonus labels) → interception.test.js (its synthetic prof 2 pins
 //     non-vacuously; the BASE prof-3 bare leg here is the census pin) —
@@ -45,7 +48,11 @@ const NAME = 'Test Feature'
 // Handlers whose exact envelopes are owned by protection.test.js (#954);
 // this lane pins only their census membership, name propagation and
 // null-automation contract. All other handlers are pinned exactly below.
-const ENVELOPE_OWNED_ELSEWHERE = ['protection', 'shield']
+// #1147 (S81-F5): 'protection' left this list WITH its handler — the
+// reactionHandlers.protection entry was deleted as production-dead (the #1141
+// census: no disk row — and no row in git history — ever carried automation
+// "type": "protection"); the census guard below fails on any drift.
+const ENVELOPE_OWNED_ELSEWHERE = ['shield']
 
 // Hand-derived exact envelopes for a bare feature makeFeature({ type })
 // against BASE_STATS (level 5, proficiency 3, CHA 2, WIS 5, CON 3, STR 4).
@@ -95,7 +102,13 @@ const BARE = {
         uses_expression: '',
         usesMax: 0,
         recharge: 'long_rest',
-        range: '60_ft',
+        // #1141 (S78, owner ruling #10→(b)): the retired `|| '60_ft'` tail is
+        // GONE — a bare row (no declared range) is the honest null absence +
+        // the loud console face (the dedicated test below pins both). Every
+        // healthy reaction_debuff producer authors range (Cutting Words '60 ft',
+        // Warding Flare '30 ft', Branches of the Tree '30 ft', the Protection
+        // feat '5 ft' — #1141 authors it).
+        range: null,
         casting_time: '1 reaction',
         triggerTypes: ['attack_roll', 'damage_roll', 'ability_check'],
         hasAutomation: true
@@ -414,6 +427,63 @@ describe('reactionHandlers', () => {
         const numericRange = build({ ...diskRow, range: 60 })
         expect(numericRange.range).toBeNull()
         expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+    })
+
+    // No-fallback law (charter Class A — fixpass#1141 S78, the owner-ruled
+    // #10→(b) Protection-lane redefinition, the entangled pair's builder
+    // half): the retired `|| '60_ft'` tail is GONE — it fabricated a 60-ft
+    // gate for a row that declared none AND masked the corrupt row BEFORE
+    // reactionDebuffHandler's validate-first guard could see it (the #1111
+    // face-[b] masker lesson; the handler's `: 5` twin retired in the SAME
+    // change). Census: every healthy reaction_debuff producer AUTHORS range
+    // (Cutting Words '60 ft' ×2 rulesets, Warding Flare '30 ft' #1122,
+    // Branches of the Tree '30 ft', the Protection feat '5 ft' — #1141), so
+    // the tail is corrupt-only: declared rides verbatim (corrupt-but-declared
+    // strings ride to the handler's parse guard), missing/falsy/non-string →
+    // the honest null absence + console-only loudness.
+    it('reaction_debuff range: declared verbatim, missing/falsy/non-string loud + honest null, the 60_ft masker gone', () => {
+        const build = (auto) => reactionHandlers.reaction_debuff(makeFeature(auto, 'Blessed Defender'), BASE_STATS)
+
+        // Declared: verbatim pass-through, NO loud face (the production path —
+        // every disk row authors its range).
+        const declared = build({ type: 'reaction_debuff', range: '5 ft', effect: 'disadvantage_on_attacks_vs_ally' })
+        expect(declared.range).toBe('5 ft')
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // Missing: loud console.error + the honest null absence (the old tail
+        // fabricated '60_ft').
+        const missing = build({ type: 'reaction_debuff', effect: 'disadvantage_on_attacks_vs_ally' })
+        expect(missing.range).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+
+        // Falsy '': loud + the honest null.
+        const empty = build({ type: 'reaction_debuff', range: '', effect: 'disadvantage_on_attacks_vs_ally' })
+        expect(empty.range).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(2)
+
+        // Blank string: loud + the honest null (the trim-checked string-face
+        // idiom — this file's damageType sibling).
+        const blank = build({ type: 'reaction_debuff', range: '   ', effect: 'disadvantage_on_attacks_vs_ally' })
+        expect(blank.range).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(3)
+
+        // Non-string counts as absent (loud + null — the string-face idiom).
+        const numeric = build({ type: 'reaction_debuff', range: 60, effect: 'disadvantage_on_attacks_vs_ally' })
+        expect(numeric.range).toBeNull()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(4)
+
+        // Corrupt-but-declared strings ride verbatim (the handler's
+        // resolveAttacksVsAllyRangeFeet is the loud parse face at press — the
+        // builder seam guards absence, the handler guards parseability).
+        consoleErrorSpy.mockClear()
+        const unparseable = build({ type: 'reaction_debuff', range: 'somewhere', effect: 'disadvantage_on_attacks_vs_ally' })
+        expect(unparseable.range).toBe('somewhere')
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // The fabricated default is gone from every corrupt shape.
+        for (const env of [missing, empty, blank, numeric]) {
+            expect(env.range).not.toBe('60_ft')
+        }
     })
 
     // Class A #1111 face [a] (the #1098 automation-row family, this file's

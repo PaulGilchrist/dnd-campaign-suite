@@ -334,18 +334,39 @@ describe('applyBaneEffect', () => {
         });
     });
 
-    it.each([
-        ['casting_time defaults to "1 action"; slotLevel flows from the real spell.level (no ||1 fabrication — #1067)', { name: 'Bane', level: 1, range: '30 feet' }],
-        ['casting_time flows through verbatim', { name: 'Bane', level: 1, casting_time: 'Bonus Action', range: '30 feet' }],
-    ])('spell metadata in cast log: %s', async (_label, spell) => {
-        await applyBaneEffect(spell, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']);
+    // Class A #1151 (S67): the retired `|| '1 action'` tail is DELETED — the
+    // healthy row flows the disk casting_time verbatim; the corrupt face (no
+    // casting_time — corrupt-only per the disk census: both rulesets author it)
+    // gets HONEST ABSENCE + the loud guard. The old pin mirrored the tail
+    // (`spell.casting_time || '1 action'`) and blessed the fabrication.
+    it('casting_time flows through verbatim; slotLevel flows from the real spell.level (no ||1 fabrication — #1067)', async () => {
+        await applyBaneEffect({ name: 'Bane', level: 1, casting_time: 'Bonus Action', range: '30 feet' }, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']);
 
         const castLog = addEntry.mock.calls.find(c => c[1]?.type === 'spell' && c[1]?.targetName);
         expect(castLog[1].spellLevel).toBe(1);
-        expect(castLog[1].castingTime).toBe(spell.casting_time || '1 action');
+        expect(castLog[1].castingTime).toBe('Bonus Action');
 
         const teWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'targetEffects');
         expect(teWrite[2][0].slotLevel).toBe(1);
+    });
+
+    it('corrupt row (no casting_time): cast + summary rows omit castingTime (honest absence) + loud guard; the cast still applies', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+
+        const result = await applyBaneEffect({ name: 'Bane', level: 1, range: '30 feet' }, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']);
+
+        expect(consoleSpy).toHaveBeenCalledWith('[baneService] applyBaneEffect: spell row carries no casting_time — cast + summary log rows omit castingTime (honest absence; no fabricated "1 action").');
+        const spellLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'spell');
+        // per-target cast row + summary row — both carry the honest absence.
+        expect(spellLogs.length).toBe(2);
+        for (const [, entry] of spellLogs) {
+            expect(entry.castingTime).toBeUndefined();
+        }
+        // The cast itself is unaffected: the penalty effect still lands.
+        const teWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'targetEffects');
+        expect(teWrite[2][0].effect).toBe('bane_penalty');
+        expect(result.payload.description).toBe('1 of 1 target(s) affected by Bane.');
+        consoleSpy.mockRestore();
     });
 
     // Class A B5-13 bare slot guard (#1067): spell.level nullish -> LOUD refusal,

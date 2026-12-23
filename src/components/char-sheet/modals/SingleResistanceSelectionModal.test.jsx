@@ -103,26 +103,72 @@ describe('SingleResistanceSelectionModal', () => {
     expect(screen.queryByRole('button', { name: 'Choose Damage Type' })).not.toBeInTheDocument();
   });
 
-  it('resolves header title (title prop > action name > generic) and option list (action > default fallback)', () => {
+  it('resolves header title (title prop > action name > generic)', () => {
     // title prop wins over the action name.
     const { unmount } = render(<SingleResistanceSelectionModal {...makeProps({ title: 'Elemental Resistance' })} />);
     expect(screen.getByText('Elemental Resistance')).toBeInTheDocument();
     expect(screen.queryByText('Fiendish Resilience')).not.toBeInTheDocument();
     unmount();
 
-    // No action at all: generic title + full default damage-type list.
-    render(<SingleResistanceSelectionModal {...makeProps({ action: null })} />);
+    // Generic title fallback for an action-less name (the chooser face itself is
+    // pinned by the disk-verbatim control below — a missing action is a CORRUPT
+    // chooser now, refused loud; #1168).
+    render(<SingleResistanceSelectionModal {...makeProps({ action: { automation: { damageTypes: ['Acid'] } } })} />);
     expect(screen.getByText('Resistance Selection')).toBeInTheDocument();
+  });
+
+  // Class A #1168 (S68 — byte-identity control): every healthy chooser face
+  // (rows that author damageTypes) renders the IDENTICAL menu. The disk Fiendish
+  // Resilience row authors the full 12-type list in BOTH editions — the chooser
+  // passes those bytes through verbatim (the retired `|| [12 types]` tail's
+  // output for healthy rows is unchanged, byte-for-byte).
+  it('byte-identity control: a disk-verbatim 12-type row renders exactly those radios', () => {
+    const diskAction = {
+      name: 'Fiendish Resilience',
+      automation: { damageTypes: DEFAULT_DAMAGE_TYPES },
+    };
+    render(<SingleResistanceSelectionModal {...makeProps({ action: diskAction })} />);
     expect(screen.getAllByRole('radio')).toHaveLength(DEFAULT_DAMAGE_TYPES.length);
     DEFAULT_DAMAGE_TYPES.forEach(type => {
       expect(screen.getByRole('radio', { name: type })).toBeInTheDocument();
     });
   });
 
-  it('empty damageTypes array renders no options (distinct from the undefined fallback) with apply inert', () => {
+  // Class A #1168 (S68 — FLIPPED from the fabrication-blessing pin: the old arm
+  // asserted `action: null` fell back to the full 12-type default menu; the
+  // chooser now offers only what the rows author — a corrupt action refuses
+  // loud with honest absence, zero writes).
+  it('refuses a corrupt chooser action (no action) — no fabricated menu, loud console.error, Close only', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<SingleResistanceSelectionModal {...makeProps({ action: null })} />);
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Choose Damage Type' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change Damage Type' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(screen.getByText(/no usable damageTypes/)).toBeInTheDocument();
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[SingleResistanceSelectionModal]'),
+      null,
+    );
+    errorSpy.mockRestore();
+  });
+
+  // Class A #1168 (S68 — FLIPPED from the old "empty array renders no options"
+  // pin, which blessed the SILENT empty-menu face: the retired `||` never caught
+  // [] (truthy), so [] fell through to a zero-option chooser with no explanation.
+  // The family validator refuses [] loud — honest absence, not a silent data hole.)
+  it('refuses an empty damageTypes array the same way — the retired || never caught [] (truthy)', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     render(<SingleResistanceSelectionModal {...makeProps({ action: { name: 'Fiendish Resilience', automation: { damageTypes: [] } } })} />);
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Choose Damage Type' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Choose Damage Type' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(screen.getByText(/no usable damageTypes/)).toBeInTheDocument();
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[SingleResistanceSelectionModal]'),
+      expect.objectContaining({ name: 'Fiendish Resilience' }),
+    );
+    errorSpy.mockRestore();
   });
 
   it('enforces single selection and enables apply only after a type is chosen', () => {

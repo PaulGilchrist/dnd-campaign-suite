@@ -194,6 +194,53 @@ describe('SP-079 MassSuggestionModal pay-at-confirm', () => {
         expect(spellLogs()).toHaveLength(1);
     });
 
+    // #1171 (S91 F2): the corrupt-payload face of the retired `castingTime || 'Action'`
+    // tail. The producer (modalSpells.js handleMassSuggestion) always stamps the prop
+    // from the cast row's disk casting_time, so a healthy payload carries it (the CONFIRM
+    // test above is the byte-identity control); this face proves the consumer boundary is
+    // honest when the prop is ABSENT: loud guard + the cast log row omits castingTime
+    // (no fabricated "Action") + the slot spend and saves still proceed (the field is
+    // display-only — the #1151[b] bane valve).
+    it('CORRUPT payload (no castingTime): loud guard, the cast log row omits castingTime, slot spend + saves proceed — no fabricated "Action"', async () => {
+        vi.spyOn(Math, 'random').mockReturnValue(0.26); // save roll 6 + 1 = 7 < DC 19 → fail
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            render(<MassSuggestionModal {...makeProps({ castingTime: undefined })} />);
+            await selectAndConfirm();
+
+            // The slot spend proceeds despite the missing display field.
+            await waitFor(() => {
+                expect(prepareSpellCast).toHaveBeenCalledTimes(1);
+            });
+
+            await waitFor(() => {
+                expect(spellLogs()).toHaveLength(1);
+            });
+            // The guard fired loudly, naming the defect + the honest absence...
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('carries no castingTime'));
+            // ...and the cast log row honestly omits castingTime (no fabricated "Action").
+            const logRow = spellLogs()[0][1];
+            expect(logRow.castingTime).toBeUndefined();
+            expect(logRow).toEqual(expect.objectContaining({
+                type: 'spell',
+                characterName: 'DivinationWizard',
+                spellName: 'Mass Suggestion',
+                spellLevel: 6,
+            }));
+
+            // The save/charmed lane still resolves — the cast is unaffected by the
+            // missing display field.
+            await waitFor(() => {
+                expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+                    targetName: 'Bandit 1',
+                    effects: [{ type: 'charmed', condition: 'charmed' }],
+                }));
+            });
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
     it('NO SLOT: refused cast — closes with the refusal row as its only log, spends nothing, applies no conditions', async () => {
         prepareSpellCast.mockResolvedValue({ modifiedSpell: { level: 6 }, metaCtx: {}, slotConsumed: false, freeCastUsed: false });
         const onClose = vi.fn();

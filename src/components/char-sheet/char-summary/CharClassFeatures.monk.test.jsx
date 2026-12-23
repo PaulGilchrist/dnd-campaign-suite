@@ -236,25 +236,10 @@ describe('MonkFeatures', () => {
     });
   });
 
-  describe('stride of the elements', () => {
-    it.each([
-      ['ice_walk', 'Stride: Ice Walk'],
-      ['speed_boost', 'Stride: +10 Speed'],
-      ['fly_speed_equals_walk_speed', 'Stride: Fly Speed'],
-      ['teleport_ready', 'Stride: Teleport 30 ft'],
-      ['unknown_effect', 'Stride: Stride'],
-    ])('maps effect "%s" to the full badge text "%s"', (effect, expectedText) => {
-      mockRuntime({ buffs: [{ name: 'Stride of the Elements', effect }] });
-      const section = renderMonk(monkStats(2));
-      expect(section.textContent).toContain(expectedText);
-    });
-
-    it('ignores buffs with a stride-like effect but a different name', () => {
-      mockRuntime({ buffs: [{ name: 'Something Else', effect: 'ice_walk' }] });
-      const section = renderMonk(monkStats(2));
-      expect(section.textContent).not.toContain('Stride');
-    });
-  });
+  // S77 (fixpass#1144): the 'stride of the elements' badge describe block is
+  // DELETED with the fabricated lv6 row + its retired lane — the book grants no
+  // Stride-of-the-Elements buff face (the book Stride is the lv11 passive fly/
+  // swim row, whose grant rides charSummaryCalc's movement section, not a buff).
 
   it('survives a non-array activeBuffs value while still rendering the basics', () => {
     mockRuntime({ buffs: null });

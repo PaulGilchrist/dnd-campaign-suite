@@ -1,6 +1,4 @@
 import { rollExpression, rollExpressionDoubled } from '../../dice/diceRoller.js';
-import { markCritDoubledGroups } from '../critFormulaStamp.js';
-import { resolveDiceExpression } from '../automation/automationExpressions.js';
 import { getCombatContext, getTargetFromAttacker } from '../../rules/combat/damageUtils.js';
 import { getCurrentCombatRound, loadCombatSummary } from '../../../encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
@@ -11,7 +9,7 @@ import { featureModules } from './features/index.js';
 import { shieldBash } from './features/shieldBash.js';
 import { applyMasteryEffect } from '../../automation/handlers/combat/weaponMasteryHandler.js';
 import { isWithinRange } from '../../rules/combat/rangeCheck.js';
-import { createSaveListener } from '../../automation/common/savePrompt.js';
+import { createSaveListener, buildSaveDc } from '../../automation/common/savePrompt.js';
 import { addCondition } from '../../combat/conditions/conditionSaveService.js';
 import { checkOncePerTurn, markOncePerTurn } from '../../automation/common/oncePerTurn.js';
 
@@ -141,51 +139,26 @@ async function resolveDamageTypeModifierChoice(ctx, mod, ps) {
   };
 }
 
-async function resolveUnarmedRiderOption(ctx, rider, ps, damage) {
-  const optKey = `_${rider.name.replace(/\s+/g, '_')}_selectedOption`;
-  const stored = getRuntimeValue(ps.name, optKey, ctx.campaignName);
-  if (stored) {
-    const opt = rider.options.find(o => o.name === stored);
-    if (opt?.effect === 'damage_bonus') {
-      // CLA-016 inert-rider family (fixpass#389): the disk rows (2024 feats.json
-      // Unarmed Fighting — '1d6/1d8 + STR modifier') are TOKEN-form; diceRoller
-      // rolls NdM/constants only, so the raw token string parses NULL and the
-      // rider was inert for EVERY character regardless of sign. Resolve through
-      // the shared automation token table first (the assassinate.js:37 /
-      // celestialRevelation sibling idiom) — the #385 sign-aware fold rides the
-      // resolver (a negative STR folds the authored '+' away → '1d6-3', never
-      // the '+-' shape parseExpression rejects). A resolved face that still will
-      // not roll is a corrupt row: loud refusal, never a fabricated default.
-      // W6(a) ruling (test-maintain-gated.md, Wave 6 — REPLACEMENT SEMANTICS):
-      // the disk feat text is literal ('1d6 plus your Strength modifier INSTEAD
-      // OF the normal damage of an Unarmed Strike' — 2024 feats.json:3248), so
-      // the rider roll REPLACES the normal unarmed-strike damage (formula/total/
-      // rolls), it is never added to it. One canonical composition across both
-      // lanes — the modal-handler twin is handleEnhancedUnarmedChoice in
-      // useModalHandlers.js (same flip, same change).
-      // Owner ruling 2026-12-19 [10] (Enhanced Unarmed Strike rider crit =
-      // CRIT-DOUBLES — rules-faithful: crits double damage dice): the rider die
-      // is part of THIS attack's damage dice, so a crit rolls it through the
-      // canonical doubled dispatcher the base/sneak lanes use (rollBaseDamage /
-      // sneakAttack — rollExpressionDoubled, single-set rolls, flat modifier
-      // never doubled) and stamps the sheet-lane `*2` marker so the doubled die
-      // is visible in the breakdown like every other doubled die. W6(a)
-      // REPLACEMENT semantics are UNCHANGED: the crit-doubled rider roll still
-      // replaces the base payload, never adds to it.
-      const wasCrit = !!ctx.isCrit;
-      const resolved = resolveDiceExpression(opt.damageExpression, ps);
-      const rr = wasCrit ? rollExpressionDoubled(resolved) : rollExpression(resolved);
-      if (rr) {
-        damage.formula = `${wasCrit ? markCritDoubledGroups(resolved) : resolved} [${opt.damageType || 'same_as_weapon'}]`;
-        damage.total = rr.total;
-        damage.rolls = [...rr.rolls];
-      } else {
-        console.error(`[attackRollPostDamage] Unresolvable unarmed rider damage expression "${opt.damageExpression}" (resolved: "${resolved}")`);
-      }
-      setRuntimeValue(ps.name, optKey, null, ctx.campaignName);
-    }
-    return null;
-  }
+// fixpass#1167 (S97 — Class E dead-code DELETE at the 100%-sure bar): the
+// `_selectedOption` stored-selection lane (face C) is DELETED — BORN DEAD.
+// Census evidence: the `_selectedOption` runtime key had ZERO production
+// writers in ANY revision — whole-repo grep (src/ + server/ + public/) finds
+// only this step's own read/clear + test seeds, and `git log --all -S
+// '_selectedOption'` shows the birth commit cd26759cd (2026-06-15) introduced
+// the read/clear only; no writer ever existed. The live production flow routes
+// the unarmed-rider choice through the MODAL lane — face D
+// (handleEnhancedUnarmedChoice in useModalHandlers.js) applies the choice and
+// stamps the `_usedRound` once-per-turn latch; it never writes `_selectedOption`.
+// The stored branch's adjudicated contracts (W6(a) replacement, #389 CLA-016
+// token-resolve + anti-wedge selection consume, owner ruling 2026-12-19 [10]
+// crit-doubles, #1159 validate-first label gate) are ALL carried by the live
+// modal lane's own pins (useModalHandlers-damage.test.js) — zero coverage lost.
+// The orphaned face-C copy of #1159's per-file `unarmedOptionDamageLabel`
+// resolver + the `markCritDoubledGroups` / `resolveDiceExpression` imports moved
+// out with the lane. The modal-pause branch below (#391 rider-carry) is the
+// SURVIVING face-C path.
+
+async function resolveUnarmedRiderOption(rider) {
   if (rider.options?.length > 0) {
     // fixpass#391: the pause must CARRY the rider row — actionPipeline.js:55
     // spreads result.data onto the pause snapshot and applyPauseState copies
@@ -216,6 +189,10 @@ export function buildDamageTypeModifiersStep() {
       const dmgMods = ps.automation.passives.filter(a => a.type === 'damage_type_modifier' && a.trigger === 'unarmed_strike_hit');
       const modsOutcome = await applyDamageTypeModifiers(ctx, ps, dmgMods);
       if (modsOutcome && modsOutcome !== DAMAGE_TYPE_BREAK) return modsOutcome;
+      // B3 (fixpass#1137): a stored Empowered-Strikes type applied above OWNS this hit's
+      // damage type — the Elemental Strikes face below must not re-override it, so it is
+      // gated on this flag.
+      const damageTypeAlreadyApplied = modsOutcome === DAMAGE_TYPE_BREAK;
 
       const riders = ps.automation.passives.filter(a => a.type === 'attack_rider' && a.trigger === 'unarmed_strike_hit' && a.chooseOne && a.options?.length > 0);
       for (const rider of riders) {
@@ -248,11 +225,79 @@ export function buildDamageTypeModifiersStep() {
           }
           if (latchRound === round) continue;
         }
-        const outcome = await resolveUnarmedRiderOption(ctx, rider, ps, damage);
+        const outcome = await resolveUnarmedRiderOption(rider);
         if (outcome) return outcome;
       }
 
+      // B3 (fixpass#1137) — Elemental Attunement ELEMENTAL STRIKES: while the
+      // attunement is active, an Unarmed Strike hit offers the per-strike elemental
+      // damage-type choice (PHB 2024 pp.106-107). Fires ONLY on a clean hit (no
+      // Empowered-Strikes type applied above; a rider/empowered MODAL pause already
+      // returned before this point) — the additive EA face never shadows an existing
+      // face, and for every non-EA character the flag gate inside
+      // resolveElementalStrikesChoice is false, so this is a zero-behavior-change
+      // addition to the lane.
+      if (!damageTypeAlreadyApplied) {
+        const eaOutcome = await resolveElementalStrikesChoice(ctx, ps, damage);
+        if (eaOutcome) return eaOutcome;
+      }
+
       return { data: { ...damage } };
+    },
+  };
+}
+
+// B3 (fixpass#1137) — the book-fixed Elemental Strikes type set (PHB 2024 pp.106-107,
+// Warrior of the Elements lv3: "your choice of Acid, Cold, Fire, Lightning, or Thunder
+// damage"). The EA row carries NO damageTypes field — the five types are the RULE (the
+// book text), not a configurable, so they live here as the canonical set rather than
+// being parsed out of the row's prose or fabricated per-strike.
+const ELEMENTAL_STRIKE_DAMAGE_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
+
+// B3 (fixpass#1137) — the Elemental Attunement per-strike damage-type chooser face.
+// Returns the damageTypeChoice pause (the synthesis-family modal the Empowered-Strikes /
+// unarmed-rider faces already use) carrying an `_elementalStrikes` token with the row's
+// OWN save contract precomputed, or null when the face does not fire (EA inactive / no
+// row / corrupt contract). The modal commit (type swap + the shared save-or-move leg)
+// lives in the lane handlers (useModalHandlers.handleElementalStrikesChoice / the
+// standalone twin) + elementalStrikesHandler.applyElementalStrikesSave.
+async function resolveElementalStrikesChoice(ctx, ps, damage) {
+  // Row FIRST (a playerStats read — no runtime I/O): a character WITHOUT the EA feature
+  // short-circuits here without ever reading the active flag. The flag is only ever set
+  // by EA activation (which requires this row), so a missing row means "no EA" — never an
+  // anomaly worth a loud log. This also keeps the read off every non-EA character's hit.
+  const eaRow = ps.class?.major?.features?.find(f => f.automation?.type === 'elemental_attunement');
+  if (!eaRow) return null;
+  if (!getRuntimeValue(ps.name, 'elementalAttunementActive', ctx.campaignName)) return null;
+  // Here: the character HAS EA and the attunement is active. Validate the row's OWN save
+  // contract (no-fallback law) — a missing/incomplete contract refuses the choice LOUDLY;
+  // the strike lands at its normal damage type, nothing fabricated.
+  const auto = eaRow.automation;
+  if (!auto || typeof auto.saveType !== 'string' || auto.saveDc == null || !auto.saveAbility) {
+    console.error('[attackRollPostDamage] Elemental Attunement active but the elemental_attunement row / save contract (saveType/saveDc/saveAbility) is missing or incomplete — Elemental Strikes choice not offered; the strike lands at its normal damage type.', ps.name);
+    return null;
+  }
+  // Consume the row's OWN save contract (saveType:STR / saveDc:ability / saveAbility:WIS
+  // — the canonical fleet contract, fleet-consistent with Open Hand Technique #1073);
+  // never re-authored here.
+  const saveDc = buildSaveDc(auto, ps);
+  if (!Number.isFinite(saveDc)) {
+    console.error('[attackRollPostDamage] Elemental Strikes save DC resolved non-finite — choice not offered; the strike lands at its normal damage type.', ps.name);
+    return null;
+  }
+  return {
+    data: {
+      ...damage,
+      _elementalStrikes: {
+        featureName: eaRow.name,
+        saveType: auto.saveType,
+        saveDc,
+        targetName: ctx.targetName ?? null,
+      },
+    },
+    modal: {
+      type: 'damageTypeChoice',
+      props: { title: 'Elemental Strikes — Damage Type', types: ELEMENTAL_STRIKE_DAMAGE_TYPES },
     },
   };
 }
@@ -960,7 +1005,17 @@ export function buildCleaveMasteryStep() {
       ctx._cleaveAttackInfo = {
         attackName: lastAttack.attackName,
         damageFormula: cleaveDamageFormula || lastAttack.damageFormula,
-        damageType: lastAttack.damageType || 'same_as_weapon',
+        // fixpass#1159 (S87 — the pipeline twin of useCharActionsCleave's stamp):
+        // the retired `|| 'same_as_weapon'` tail FABRICATED the declaration token
+        // as the cleave context's damageType on a typeless record. No declaration
+        // source exists on this lane (no rider; the record's own damageType IS the
+        // source field — nothing to borrow, the 6a ruling forbids borrow-on-absent)
+        // and the corrupt-only absent face gets the honest null (#628's absent-face
+        // idiom on this exact read). #1154 §3.1: these two cleave lanes' tails were
+        // the ONLY production producers of the token into the #1154 fold context —
+        // retiring them here + the hook twin closes the last token source into that
+        // lane (its declared-token refusal leg stays as defense in depth).
+        damageType: lastAttack.damageType || null,
         lastTargetName: lastAttack.targetName,
       };
 

@@ -33,12 +33,19 @@ function buildStepOfWindTexts(playerName, actionName, expend, isHeightened, focu
 // spend already paid out the granted Disengage + Dash, so no value is lost —
 // only the optional rider. Target-confirmed chains resolve damage (see
 // destructiveStrideHandler.applyTargetChoice) and never leak.
+// S77 (fixpass#1144 — WOtE lineage book-honest pass): the carrier feature is
+// 'Elemental Epitome' — the book (2024 PHB lv17) grants Destructive Stride as
+// a bullet INSIDE Elemental Epitome; the standalone 'Destructive Stride' row
+// that carried the lookup before was a non-book duplicate (deleted, with the
+// mechanic re-homed here). The mechanic itself (gate, speed buff, 1d[MA die]
+// once-per-turn-per-creature damage) lives in destructiveStrideHandler and is
+// already book-true.
 async function maybeDestructiveStride(playerStats, campaignName) {
     const epitomeActive = getRuntimeValue(playerStats.name, 'elementalEpitomeActive', campaignName);
     if (!epitomeActive) return null;
-    const destructiveStrideFeature = playerStats.specialActions?.find(f => f.name === 'Destructive Stride');
-    if (!destructiveStrideFeature) return null;
-    return await handleDestructiveStride(destructiveStrideFeature, playerStats, campaignName);
+    const epitomeFeature = playerStats.specialActions?.find(f => f.name === 'Elemental Epitome');
+    if (!epitomeFeature) return null;
+    return await handleDestructiveStride(epitomeFeature, playerStats, campaignName);
 }
 
 export async function handle(action, playerStats, campaignName) {

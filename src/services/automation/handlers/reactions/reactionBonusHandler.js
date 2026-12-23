@@ -149,6 +149,18 @@ async function undoHitDamage(cs, lastAttack, campaignName) {
 }
 
 // Miss→Hit reversal: roll and apply the original damage formula.
+// fixpass#1142 (S80 face [a]): the typeless-record stamp restoration is a
+// file-local helper (the resolveBardicInspirationDie extraction idiom — stays
+// under the eslint depth/complexity ratchet).
+async function restoreTypelessReversalStamp(lastAttack, campaignName) {
+    const record = await getRuntimeValue('campaign', 'lastAttack', campaignName);
+    if (record) {
+        await setRuntimeValue('campaign', 'lastAttack', { ...record, damageTypes: [] }, campaignName);
+    } else {
+        console.error('[reactionBonusHandler] Typeless reversal record read-back missing — the lastAttack damageTypes stamp could not be restored to honest []:', lastAttack.targetName);
+    }
+}
+
 async function applyNewHitDamage({ cs, action, lastAttack, playerName, attackerName, campaignName }) {
     let outcomeNote = ' → The attack now hits!';
     const damageFormula = lastAttack.damageFormula;
@@ -160,8 +172,27 @@ async function applyNewHitDamage({ cs, action, lastAttack, playerName, attackerN
             // un-awaited, `appliedDmg.finalDamage` read a Promise, so the note
             // rendered "Rolled undefined damage." in production. Awaited, the
             // gate skips on refusal (null) and the note carries the real value.
-            const appliedDmg = await applyDamageToTarget(cs, lastAttack.targetName, dmgResult.total, [lastAttack.damageType || 'unknown'], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName });
+            // fixpass#1142 (S80 face [a] — the #658/#661 honest-absence idiom):
+            // the `[damageType || 'unknown']` fabrication is RETIRED. A real
+            // type rides byte-identically; an ABSENT type (the typeless-record
+            // family — monster save rows stamping damageType: null per the #658
+            // canon) rides as the bare single-entry array, which the engine's
+            // classifyDamageTypeDetails skips (applyDamage.js:66) — nothing
+            // resists "nothing", mechanically identical to the old fabricated
+            // 'unknown'. The filter(Boolean) empty-list form is NOT passable
+            // through this seam: the engine THROWS on an empty damageTypes
+            // (computeDamageAfterResistancesWithDetails, applyDamage.js:82), and
+            // the record stamp (buildLastAttackUpdate :218) persists [null] — a
+            // shape #658 forbids ("honest, never [null]") that the Thought
+            // Shield reader crashes on (reactionDamageHandler.js:1309). So the
+            // typeless face restores the honest [] record after the apply (the
+            // #661 AOE-summary overwrite shape); typed faces get zero extra
+            // calls — byte-identical.
+            const appliedDmg = await applyDamageToTarget(cs, lastAttack.targetName, dmgResult.total, [lastAttack.damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName });
             if (appliedDmg) {
+                if (!lastAttack.damageType) {
+                    await restoreTypelessReversalStamp(lastAttack, campaignName);
+                }
                 outcomeNote += ` Rolled ${appliedDmg.finalDamage} damage.`;
             }
         }

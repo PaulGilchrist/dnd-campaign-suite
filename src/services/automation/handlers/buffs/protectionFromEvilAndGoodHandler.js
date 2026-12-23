@@ -26,24 +26,29 @@ function resolveProtectionDuration(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal shared by handle() and
-// applyProtectionFromEvilAndGood() (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingProtectionDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// applyProtectionFromEvilAndGood runs AFTER the gated confirm lane pays BOTH
+// the Flask of Holy Water material AND the slot (useSimpleSpellHandlers
+// consumeThenApply → createConfirmHandler → prepareSpellCast BEFORE applyFn —
+// the SIMPLE_SPELL_SPECS protectionFromEvilAndGood spec), and handle()'s picker
+// popup (protectionFromEvilAndGood_target_selection) has ZERO JSX consumers —
+// a dead-end reached only via the slot-charging trigger/pipeline route. The
+// W13=A refusal row (logFeatureRefusal — its "Nothing spent." tail at
+// refusalLog.js:44 is TRUE only BEFORE a spend) would be a FALSE claim here
+// (the lane is DOUBLY paid). Loud console.error + honest popup carrying NO
+// spend claim + ZERO writes (no activation buff row, no clock, no log) — the
+// #1153 post-spend reference shape. Shared by handle() (the picker lane) +
+// applyProtectionFromEvilAndGood() (the post-spend confirm lane); both call
+// sites take the console-only shape (one row class → one shape).
+function refuseMissingProtectionDuration(action) {
     console.error('[protectionFromEvilAndGoodHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: SPELL_NAME,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${SPELL_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${SPELL_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -93,10 +98,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const casterName = playerStats.name;
 
     // Class A #1078: validate-first — a corrupt/missing duration refuses here
-    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // (loud + honest popup, zero writes), never laundered onto the
     // picker popup or (via apply) the activation buff row.
     const duration = resolveProtectionDuration(spell);
-    if (!duration) return refuseMissingProtectionDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingProtectionDuration(action);
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
     // here (loud + refusal row + popup, zero writes), never laundered onto the
@@ -145,7 +150,7 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
     // The validated duration threads into the activate/deactivate legs as a
     // bare pass-through of the caller's proven face (the #1074 faces idiom).
     const duration = resolveProtectionDuration(spell);
-    if (!duration) return refuseMissingProtectionDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingProtectionDuration(action);
 
     // Class A #1110 (S35): validate-first — the fabricated range never launders
     // into the activation buff row (range rides the buff row — the #1092 twin;
@@ -161,7 +166,7 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
     const wasAlreadyActive = activeBuffs.some(b => b.name === SPELL_NAME && b.effect === 'protection_from_evil_and_good');
 
     if (!wasAlreadyActive) {
-        await activateProtection({ spell, duration, range, casterName, targetName, combatSummary, campaignName });
+        await activateProtection({ duration, range, casterName, targetName, combatSummary, campaignName });
     } else {
         await deactivateProtection({ casterName, targetName, combatSummary, campaignName, duration });
     }
@@ -185,8 +190,9 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
 // pass-through pushed the positional count past the eslint max-params cap.
 // Class A #1110: `range` joins the pass-through set — the caller's
 // validate-first-proven face (the retired `spell.range || 'Touch'` buff-row
-// fabrication; the #1074 faces idiom).
-async function activateProtection({ spell, duration, range, casterName, targetName, combatSummary, campaignName }) {
+// fabrication; the #1074 faces idiom). Class A #1151 (S67): `spell` LEAVES
+// the param set — its only read was the retired casting_time face below.
+async function activateProtection({ duration, range, casterName, targetName, combatSummary, campaignName }) {
     // SP-094: activeBuffs + warded types land in ONE merged store write so they
     // persist together (§5 single-write discipline — no racing per-key POSTs).
     const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
@@ -198,7 +204,13 @@ async function activateProtection({ spell, duration, range, casterName, targetNa
         // proven duration (the retired `|| 'Concentration, up to 10 minutes'`
         // fabrication; the #1074 faces idiom).
         duration,
-        casting_time: spell.casting_time || '1 action',
+        // Class A #1151 (S67): the retired `casting_time: spell.casting_time ||
+        // '1 action'` buff-row face is DELETED — INERT census: ZERO consumers
+        // read a buff row's castingTime anywhere (the log-row entry.castingTime
+        // [LogSpellEntry] and the metamagic pending.castingTime are separate
+        // lanes; buff expiry is expiration/concentration-driven). The buff row
+        // now carries buffToggle's honest `castingTime: ''` mapping for the
+        // absent field.
         // Class A #1110: bare pass-through of the caller's validate-first-
         // proven range (the retired `|| 'Touch'` buff-row fabrication).
         range,

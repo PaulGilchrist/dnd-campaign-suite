@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { armBuffBackstopClock } from '../../common/buffBackstopClock.js';
+import { KEY } from '../../../rules/effects/expirations.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -7,6 +8,32 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const HASTE_BUFF_NAME = 'Haste';
+
+// S73 (fixpass #1139 — owner ruling 2026-12-22 #4→(a)): clock-replace-on-stamp.
+// Drop any queued remove_active_buff expiry for THIS buff on THIS target from
+// the CASTER's store BEFORE arming the fresh one, so a lingering old clock (the
+// buff was consumed early — manual removal — and its entry rode on) can never
+// strip the re-granted buff at its older seam. The landed re-grant-hygiene
+// shape — foresightService.js:86-101 revert-then-arm, the dropQueuedBuffExpiry
+// idiom (armorOfAgathysHandler/trueSeeingHandler), and its TARGET-SCOPED twin
+// protectionFromPoisonHandler:208-213 — extended to the skip-if-exists lanes;
+// scoped to (targetName, buffName) because this lane is multi-target: a sibling
+// target's live clock is NOT stale and must survive byte-identical. Idempotent:
+// no matching entry ⇒ zero writes; the arm proceeds regardless. The arm here
+// rides the shared buffBackstopClock emitter (G2 D1=B single source) — the
+// emitter is UNCHANGED; the drop is this lane's own pre-arm leg (the toggle
+// lanes buffAllyHandler/buffHandler.handleHasteToggle are untouched: toggle
+// hygiene is the sacredWeapon cancel-on-off class, not this ruling's family).
+function dropQueuedBuffExpiry(casterName, targetName, buffName, campaignName) {
+    const expirations = getRuntimeValue(casterName, KEY, campaignName);
+    if (!Array.isArray(expirations) || !expirations.length) return;
+    const kept = expirations.filter(e => !(e?.target === targetName
+        && Array.isArray(e?.effects)
+        && e.effects.some(ef => ef.type === 'remove_active_buff' && ef.buffName === buffName)));
+    if (kept.length !== expirations.length) {
+        setRuntimeValue(casterName, KEY, kept, campaignName);
+    }
+}
 
 // Class A #1078 (the #1062 duration sibling — aidHandler resolveAidDuration /
 // guardianOfFaithHandler resolveGuardianDurationText idiom, VERBATIM shape):
@@ -21,24 +48,29 @@ function resolveHasteDuration(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal shared by handle() and applyHaste()
-// (validate-first guard + loud console.error + logFeatureRefusal + popup, ZERO
-// writes) — the #1062 idiom (refuseMissingAidDuration twin). Returns the
-// refusal popup for the caller.
-function refuseMissingHasteDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// applyHaste runs AFTER the gated confirm lane pays the slot
+// (useConfirmableFlow createConfirmHandler → prepareSpellCast BEFORE applyFn —
+// the SIMPLE_SPELL_SPECS haste spec; Haste is a bonus-action spell, and the
+// CharBonusActions lane pays through the same gateMetamagic → prepareSpellCast
+// seam), and handle()'s picker popup (haste_target_selection) has ZERO JSX
+// consumers — a dead-end reached only via the slot-charging trigger/pipeline
+// route. The W13=A refusal row (logFeatureRefusal — its "Nothing spent." tail
+// at refusalLog.js:44 is TRUE only BEFORE a spend) would be a FALSE claim
+// here. Loud console.error + honest popup carrying NO spend claim + ZERO writes
+// (no buff row, no save-advantage increment, no backstop clock, no log) — the
+// #1153 post-spend reference shape. Shared by handle() (the picker lane) +
+// applyHaste() (the post-spend confirm lane); both call sites take the
+// console-only shape (one row class → one shape).
+function refuseMissingHasteDuration(action) {
     console.error('[hasteHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: HASTE_BUFF_NAME,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${HASTE_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${HASTE_BUFF_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -83,10 +115,10 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
     const spell = action.spell || {};
 
     // Class A #1078: validate-first — a corrupt/missing duration refuses here
-    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // (loud + honest popup, zero writes), never laundered onto the
     // picker popup or (via apply) the buff row / backstop clock.
     const duration = resolveHasteDuration(spell);
-    if (!duration) return refuseMissingHasteDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingHasteDuration(action);
 
     // Class A #1115 (S43): validate-first — a corrupt/missing range refuses
     // here (loud + refusal row + popup, zero writes), never laundered onto the
@@ -128,7 +160,7 @@ export async function applyHaste(action, playerStats, campaignName, _mapName, ta
     // into the buff row / backstop clock (the #1062 idiom; zero writes on
     // refusal).
     const duration = resolveHasteDuration(spell);
-    if (!duration) return refuseMissingHasteDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingHasteDuration(action);
 
     const appliedTargets = [];
     const alreadyTargets = [];
@@ -169,6 +201,9 @@ export async function applyHaste(action, playerStats, campaignName, _mapName, ta
         // G2 D1=B: the former designed-hold emitter is folded into the shared
         // buffBackstopClock emitter (single source of truth) — authored 1 minute
         // ⇒ {rounds:10, until:'combat'} backstop; concentration stays primary.
+        // S73: clock-replace-on-stamp — the old clock for this buff on this
+        // target dies BEFORE the fresh one arms (dropQueuedBuffExpiry above).
+        dropQueuedBuffExpiry(playerStats.name, targetName, HASTE_BUFF_NAME, campaignName);
         armBuffBackstopClock({ attackerName: playerStats.name, targetName, buffName: HASTE_BUFF_NAME, durationText: duration, campaignName });
 
         addEntry(campaignName, {

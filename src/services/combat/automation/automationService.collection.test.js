@@ -116,7 +116,11 @@ describe('collectAutomationFromFeatures – mixed roster catalog envelope', () =
             makeFeature({ type: 'font_of_magic' }, 'Font of Magic'),
             makeFeature({ type: 'damage_reduction' }, 'Stone Skin'),
             makeFeature({ type: 'auto_reroll' }, 'Skilled Reroll'),
-            makeFeature({ type: 'reaction_debuff' }, 'Vicious Hit'),
+            // #1141 (S78): the builder's reaction_debuff range tail is retired
+            // (loud + honest null on a range-less row) — the routing probe
+            // declares the range every healthy reaction_debuff row now authors
+            // (bucket routing is range-blind; the catalog pins type+name only).
+            makeFeature({ type: 'reaction_debuff', range: '5_ft' }, 'Vicious Hit'),
             makeFeature({ type: 'countercharm', casting_time: '1 reaction' }, 'Countercharm'),
             makeFeature([{ type: 'save_attack', damageType: 'poison' }, { type: 'resistance', damageTypes: ['fire'] }], 'Multi Automation'),
             makeFeature({ type: 'evasion', saveType: 'DEX' }, 'Evasion'),

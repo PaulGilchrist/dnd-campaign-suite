@@ -298,7 +298,10 @@ describe('stepOfTheWindHandler — CLA-333 single FP writer', () => {
 // Destructive Stride internals (epitome-gate/modal opener inside its own handle)
 // are canon in destructiveStrideHandler.* lanes. These pins cover only that this
 // handler reads its own epitome key, finds the feature, forwards exact args, and
-// passes the result through.
+// passes the result through. S77 (fixpass#1144): the carrier feature migrated
+// 'Destructive Stride' → 'Elemental Epitome' (the book grants Destructive Stride
+// inside Elemental Epitome; the standalone row was deleted) — the fixtures below
+// carry the Epitome row shape.
 
 describe('stepOfTheWindHandler — Destructive Stride delegation', () => {
     beforeEach(() => vi.clearAllMocks());
@@ -310,13 +313,13 @@ describe('stepOfTheWindHandler — Destructive Stride delegation', () => {
         });
 
         const playerStats = makePlayerStats({
-            specialActions: [{ name: 'Destructive Stride', effect: 'destructive_stride' }],
+            specialActions: [{ name: 'Elemental Epitome', automation: { type: 'elemental_epitome' } }],
         });
 
         await handle(makeAction(), playerStats, campaignName);
 
         expect(destructiveStride.handle).toHaveBeenCalledWith(
-            { name: 'Destructive Stride', effect: 'destructive_stride' },
+            { name: 'Elemental Epitome', automation: { type: 'elemental_epitome' } },
             playerStats,
             campaignName,
         );
@@ -332,7 +335,7 @@ describe('stepOfTheWindHandler — Destructive Stride delegation', () => {
         destructiveStride.handle.mockResolvedValueOnce(dsResult);
 
         const playerStats = makePlayerStats({
-            specialActions: [{ name: 'Destructive Stride', effect: 'destructive_stride' }],
+            specialActions: [{ name: 'Elemental Epitome', automation: { type: 'elemental_epitome' } }],
         });
 
         const result = await handle(makeAction(), playerStats, campaignName);

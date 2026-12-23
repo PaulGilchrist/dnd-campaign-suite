@@ -92,10 +92,15 @@ describe('MA-1354 Mind Corrosion data + registry', () => {
     expect(MC_ACTION.trigger).toMatch(/fails a saving throw against a spell/);
   });
 
-  it('registry arms mind_corrosion; spec reads authored 1d6 Psychic + refuses a formula-less row (counter-hide at owner at-will-sentinel :36-38)', () => {
+  it('registry arms mind_corrosion; spec reads authored 1d6 Psychic + refuses a formula-less or type-less row (counter-hide at owner at-will-sentinel :36-38)', () => {
     expect(getGatedMonsterReaction(MC_ACTION)?.effect).toBe('mind_corrosion');
     expect(mindCorrosionSpec({ name: 'Mind Corrosion' }).reason).toBe('formula');
     expect(mindCorrosionSpec(MC_ACTION).spec).toEqual({ formula: '1d6', damageType: 'Psychic' });
+    // fixpass#1142 (S80 face [c]): the `|| 'Psychic'` fabrication is retired —
+    // the type refusal joins the validate-first leg (the disk row authors
+    // Psychic, so the healthy read above is byte-identical). MUTANT: revert →
+    // this leg reddens (the spec would fabricate Psychic).
+    expect(mindCorrosionSpec({ name: 'Mind Corrosion', automation: { damageExpression: '1d6' } }).reason).toBe('damageType');
   });
 });
 

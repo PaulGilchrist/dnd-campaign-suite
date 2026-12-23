@@ -14,11 +14,8 @@ import ElementalAffinityModal from './modals/ElementalAffinityModal.jsx';
 import SingleResistanceSelectionModal from './modals/SingleResistanceSelectionModal.jsx';
 import MultiResistanceSelectionModal from './modals/MultiResistanceSelectionModal.jsx';
 import WildMagicSurgeModal from './modals/WildMagicSurgeModal.jsx';
-import StrideOfTheElementsModal from './modals/StrideOfTheElementsModal.jsx';
 import ElementalEpitomeModal from './modals/ElementalEpitomeModal.jsx';
-import DestructiveStrideModal from './modals/DestructiveStrideModal.jsx';
 import QuiveringPalmModal from './modals/QuiveringPalmModal.jsx';
-import SecondaryTargetModal from './modals/shared/SecondaryTargetModal.jsx';
 import StepsOfTheFeyTauntModal from './modals/StepsOfTheFeyTauntModal.jsx';
 import HurlThroughHellModal from './modals/HurlThroughHellModal.jsx';
 import ClairvoyantCombatantModal from './modals/ClairvoyantCombatantModal.jsx';
@@ -158,10 +155,7 @@ function CharSpecialActionsModals({
     circleOfTheLandSpellsModal, setCircleOfTheLandSpellsModal,
     elementalAffinityModal, setElementalAffinityModal,
     wildMagicSurgeModal, setWildMagicSurgeModal,
-    strideModal, setStrideModal,
     epitomeModal,
-    destructiveStrideModal, setDestructiveStrideModal,
-    destructiveStrideTargetModal,
     quiveringPalmModal, setQuiveringPalmModal,
     celestialResilienceModal,
     fiendishResilienceModal, setFiendishResilienceModal,
@@ -189,12 +183,8 @@ function CharSpecialActionsModals({
     handleSavantConfirm,
     handleCombatSuperiorityConfirm,
     handleCombatSuperiorityReopenSelection,
-    handleStrideConfirm,
     handleEpitomeConfirm,
     handleEpitomeClose,
-    handleDestructiveStrideConfirm,
-    handleDestructiveStrideTargetConfirm,
-    handleDestructiveStrideTargetSkip,
     handleCelestialResilienceConfirm,
     handleCelestialResilienceSkip,
     handlePortentModalClose,
@@ -306,15 +296,6 @@ function CharSpecialActionsModals({
                     onClose={() => setWildMagicSurgeModal(null)}
                 />
             )],
-            [strideModal, () => (
-                <StrideOfTheElementsModal
-                    action={strideModal.action}
-                    playerStats={strideModal.playerStats}
-                    campaignName={strideModal.campaignName}
-                    onConfirm={handleStrideConfirm}
-                    onClose={() => setStrideModal(null)}
-                />
-            )],
             [epitomeModal, () => (
                 <ElementalEpitomeModal
                     action={epitomeModal.action}
@@ -323,27 +304,6 @@ function CharSpecialActionsModals({
                     currentResistance={epitomeModal.currentResistance}
                     onConfirm={handleEpitomeConfirm}
                     onClose={handleEpitomeClose}
-                />
-            )],
-            [destructiveStrideModal, () => (
-                <DestructiveStrideModal
-                    action={destructiveStrideModal.action}
-                    playerStats={destructiveStrideModal.playerStats}
-                    campaignName={destructiveStrideModal.campaignName}
-                    onConfirm={handleDestructiveStrideConfirm}
-                    onClose={() => setDestructiveStrideModal(null)}
-                />
-            )],
-            [destructiveStrideTargetModal, () => (
-                <SecondaryTargetModal
-                    title="Destructive Stride"
-                    icon="fa-person-running"
-                    targets={destructiveStrideTargetModal.targets || []}
-                    description="Choose a creature within 5 ft. that you entered a space near while striding. A creature can take this damage only once per turn."
-                    confirmLabel="Strike"
-                    confirmIcon="fa-person-running"
-                    onTargetSelected={handleDestructiveStrideTargetConfirm}
-                    onSkip={handleDestructiveStrideTargetSkip}
                 />
             )],
             [quiveringPalmModal, () => (

@@ -57,6 +57,7 @@ vi.mock('../../../../services/ui/logService.js', () => ({
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
     addExpiration: vi.fn(),
+    KEY: 'pendingExpirations',
 }));
 
 const CAMPAIGN_NAME = 'test-campaign';
@@ -141,10 +142,12 @@ describe('mageArmorHandler.handle', () => {
         expect(custom.payload.duration).toBe('1 hour');
     });
 
-    // Class A #1086 (FLIPPED pin — the retired `|| '8 hours'` tail fabricated
-    // the duration for exactly these rows): a duration-less row refuses LOUD
-    // with the refusal popup + refusal row; the picker never carries a
-    // fabricated duration.
+    // Class A #1086 → S98/#1163 (FLIPPED pin — the retired `|| '8 hours'` tail
+    // fabricated the duration for exactly these rows): a duration-less row
+    // refuses LOUD with the honest popup (NO spend claim — POST-spend site:
+    // the W13=A "Nothing spent." row would be a FALSE claim,
+    // #1119/#1157/#1163 doctrine); the picker never carries a fabricated
+    // duration. Strongest form: addEntry NOT called.
     it.each([
         { label: 'empty spell object', action: { name: 'Mage Armor', spell: {} } },
         { label: 'absent spell object', action: { name: 'Mage Armor', automation: { type: 'mage_armor' } } },
@@ -158,17 +161,16 @@ describe('mageArmorHandler.handle', () => {
             payload: {
                 type: 'automation_info',
                 name: 'Mage Armor',
-                description: "Mage Armor refused: the spell row's duration could not be resolved. Nothing spent.",
+                description: "Mage Armor refused: the spell row's duration could not be resolved — zero writes.",
             },
         });
         expect(errSpy).toHaveBeenCalledWith(
             '[mageArmorHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
             action.spell,
         );
-        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-            automationType: 'mage_armor_refused',
-            reason: 'duration_missing',
-        }));
+        // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+        // guard writes NOTHING (cast log AND refusal log both absent).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 
@@ -254,27 +256,25 @@ describe('mageArmorHandler.applyMageArmor', () => {
         expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    // Class A #1086 (the #1062 idiom — the apply face refuses LOUD with ZERO
-    // writes when the spell row carries no duration; the retired
+    // Class A #1086 → S98/#1163 (the #1062 idiom — the apply face refuses LOUD
+    // with ZERO writes when the spell row carries no duration; the retired
     // `|| '8 hours'` tail launders the fabrication into the buff row + clock).
     it('refuses with zero writes when the spell row carries no duration', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const result = await applyMageArmor({ name: 'Mage Armor' }, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
 
-        expect(result.payload.description).toBe("Mage Armor refused: the spell row's duration could not be resolved. Nothing spent.");
+        expect(result.payload.description).toBe("Mage Armor refused: the spell row's duration could not be resolved — zero writes.");
         expect(errSpy).toHaveBeenCalledWith(
             '[mageArmorHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
             undefined,
         );
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
-        // The ONLY log row is the refusal row (no ability_use cast row).
-        expect(logService.addEntry).toHaveBeenCalledTimes(1);
-        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-            automationType: 'mage_armor_refused',
-            reason: 'duration_missing',
-        }));
+        // Post-spend site (the confirm lane pays BEFORE applyFn): the false
+        // "Nothing spent." W13=A row is GONE — ZERO log rows (cast log AND
+        // refusal log both absent).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 
@@ -454,5 +454,72 @@ describe('mageArmorHandler.applyMageArmor', () => {
             abilityName: 'Mage Armor',
             description: `${PLAYER_NAME} cast Mage Armor on Ally2. Target's base AC becomes 13 + Dexterity modifier.`,
         });
+    });
+});
+
+// ─── S73 clock-replace-on-stamp (fixpass #1139 — owner ruling 2026-12-22 #4→(a)) ───
+// The skip-if-exists lingering-clock hazard: the buff is consumed EARLY (manual
+// removal — the deathWard 0-HP intercept twin) and its clock entry rides on in
+// the caster's store; a re-cast arms a SECOND clock and the older one matures
+// first — stripping the fresh buff at its older seam. The fix: drop the
+// (buff, target) entry BEFORE arming (the foresight re-grant-hygiene shape,
+// extended to the skip-if-exists lanes). Ruling pins: re-grant after early
+// consumption → exactly ONE live clock for the buff; the fresh buff keeps its
+// FULL duration; foreign clock entries (other buff names) AND sibling-target
+// clocks of the SAME buff survive byte-identical; no lingering entry ⇒
+// zero-write no-op (idempotent — the #1105 remove_active_buff-leg trace).
+describe('mageArmorHandler S73 clock-replace-on-stamp', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('re-grant after early consumption: the lingering (buff, target) clock is dropped BEFORE the fresh arm — ONE live clock, sibling-target + foreign-buff clocks survive byte-identical, fresh buff keeps FULL duration', async () => {
+        // Early-consumed state: the buff row is GONE (manual removal), but the
+        // first cast's clock still rides the caster's pendingExpirations.
+        const OLD_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Mage Armor' }], appliedRound: 1, expiryRounds: 4800, until: 'rest', expireOnCreatureName: null };
+        const SIBLING_CLOCK = { target: 'Ally2', effects: [{ type: 'remove_active_buff', buffName: 'Mage Armor' }], appliedRound: 2, expiryRounds: 4800, until: 'rest', expireOnCreatureName: null };
+        const FOREIGN_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Bless' }], appliedRound: 1, expiryRounds: 100, until: 'combat', expireOnCreatureName: null };
+        runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+            if (key === 'pendingExpirations' && name === PLAYER_NAME) return [OLD_CLOCK, SIBLING_CLOCK, FOREIGN_CLOCK];
+            return []; // fresh grant — the buff was consumed early
+        });
+
+        await applyMageArmor(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+
+        // The drop leg: OLD_CLOCK gone (same buff + same target); the sibling
+        // target's live clock (same buff, DIFFERENT target — not stale) and
+        // the foreign buff-name clock survive byte-identical in ONE kept-list
+        // write on the caster store.
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+            PLAYER_NAME, 'pendingExpirations', [SIBLING_CLOCK, FOREIGN_CLOCK], CAMPAIGN_NAME);
+        // The fresh arm: exactly ONE addExpiration carrying the FULL duration
+        // (owner law: '8 hours' ⇒ 4800 rounds + 'rest' ladder class).
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        expect(expirations.addExpiration).toHaveBeenCalledWith({
+            attackerName: PLAYER_NAME,
+            targetName: 'Ally1',
+            effects: [{ type: 'remove_active_buff', buffName: 'Mage Armor' }],
+            campaignName: CAMPAIGN_NAME,
+            rounds: 4800,
+            until: 'rest',
+        });
+        // The fresh buff row still lands with its full duration text.
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', [MAGE_ARMOR_STAMP], CAMPAIGN_NAME);
+    });
+
+    it('no lingering entry ⇒ the drop leg is a zero-write no-op and the arm proceeds (idempotent)', async () => {
+        for (const stored of [[], null, undefined]) {
+            vi.clearAllMocks();
+            runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'pendingExpirations' && name === PLAYER_NAME) return stored;
+                return [];
+            });
+
+            await applyMageArmor(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+                PLAYER_NAME, 'pendingExpirations', expect.any(Array), CAMPAIGN_NAME);
+            expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        }
     });
 });

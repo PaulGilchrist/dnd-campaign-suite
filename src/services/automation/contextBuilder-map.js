@@ -43,7 +43,7 @@ export function buildAttackContext({ attack, playerStats, campaignName, mapName,
 
             const numericRange = rangeToFeet(attack.range) || 0;
             const isRanged = numericRange > 8;
-            const feats = resolveMeleeReachBonus(featRangeEffects || { ignoresMeleeDisadvantage: false, ignoresLongRangeDisadvantage: false, rangeMultiplier: 1, spellRangeBonus: 0 }, attack);
+            const feats = applyElementalAttunementReach(resolveMeleeReachBonus(featRangeEffects || { ignoresMeleeDisadvantage: false, ignoresLongRangeDisadvantage: false, rangeMultiplier: 1, spellRangeBonus: 0 }, attack), attack, playerStats, campaignName);
 
             const effectiveRangeBonus = computeIllusionRangeBonus(playerStats, attack, numericRange, feats);
 
@@ -76,6 +76,20 @@ function computeIllusionRangeBonus(playerStats, attack, numericRange, feats) {
         return (feats.spellRangeBonus || 0) + 60;
     }
     return feats.spellRangeBonus || 0;
+}
+
+// B3 (fixpass#1137) — Elemental Attunement REACH (PHB 2024 pp.106-107, Warrior of the
+// Elements lv3): "When you make an Unarmed Strike, your reach is 10 feet greater than
+// normal, as elemental energy extends from you." The grant is RUNTIME-gated (only while
+// the elementalAttunementActive flag is set — the B2-landed activation) and UNARMED-scoped,
+// so it rides the attack-context build here rather than the static featRangeEffects lane
+// (computeFeatRangeEffects is memoized on playerStats and cannot see a mid-combat flag
+// flip). Reach bonuses do not stack in this app — resolveMeleeReachBonus takes the MAX of
+// the grants — so EA follows the same convention (Math.max), never an additive over-grant.
+export function applyElementalAttunementReach(feats, attack, playerStats, campaignName) {
+    if (attack?.weaponType !== 'unarmed') return feats;
+    if (!getRuntimeValue(playerStats.name, 'elementalAttunementActive', campaignName)) return feats;
+    return { ...feats, meleeReachBonus: Math.max(feats.meleeReachBonus || 0, 10) };
 }
 
 function resolveMapMode(base) {

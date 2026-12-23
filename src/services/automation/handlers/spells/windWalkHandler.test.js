@@ -120,11 +120,13 @@ describe('windWalkHandler (lane WW1)', () => {
       spy.mockRestore();
     });
 
-    // Class A #1078 (the #1062 duration sibling): the retired silent
+    // Class A #1078 → S98/#1163 (the #1062 duration sibling): the retired silent
     // `spell.duration || WIND_WALK_DURATION` ('8 hours') tail is DELETED — a
-    // missing/blank duration refuses LOUD with the refusal popup + refusal
-    // row (both disk rows author '8 hours', so this face only ever fired on
-    // corrupt rows).
+    // missing/blank duration refuses LOUD with the honest popup, NO spend claim
+    // (POST-spend site: the W13=A "Nothing spent." row would be a FALSE claim,
+    // #1119/#1157/#1163 doctrine — both disk rows author '8 hours', so this
+    // face only ever fired on corrupt rows). Strongest form: addEntry NOT
+    // called.
     it.each([
       { label: 'spell object is absent', action: { name: 'Wind Walk', automation: AUTO_5E } },
       { label: 'spell object is empty', action: { name: 'Wind Walk', spell: {}, automation: AUTO_5E } },
@@ -139,17 +141,16 @@ describe('windWalkHandler (lane WW1)', () => {
         payload: {
           type: 'automation_info',
           name: 'Wind Walk',
-          description: "Wind Walk refused: the spell row's duration could not be resolved. Nothing spent.",
+          description: "Wind Walk refused: the spell row's duration could not be resolved — zero writes.",
         },
       });
       expect(spy).toHaveBeenCalledWith(
         '[windWalkHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
         action.spell,
       );
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'wind_walk_refused',
-        reason: 'duration_missing',
-      }));
+      // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+      // guard writes NOTHING (cast log AND refusal log both absent).
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
       spy.mockRestore();
     });
 
@@ -291,8 +292,8 @@ describe('windWalkHandler (lane WW1)', () => {
       expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
-    // Class A #1078 (the #1062 idiom — the apply face refuses LOUD with ZERO
-    // writes when the spell row carries no duration; the retired silent
+    // Class A #1078 → S98/#1163 (the #1062 idiom — the apply face refuses LOUD
+    // with ZERO writes when the spell row carries no duration; the retired silent
     // `|| WIND_WALK_DURATION` tail launders the fabrication into the
     // clock/buff/anchor writes). An authored-but-unparseable duration keeps
     // the MA-1215 leg below (loud, no clock) — untouched by this guard.
@@ -304,19 +305,17 @@ describe('windWalkHandler (lane WW1)', () => {
         casterStats, CAMPAIGN_NAME, null, ['Bard Bo'],
       );
 
-      expect(result.payload.description).toBe("Wind Walk refused: the spell row's duration could not be resolved. Nothing spent.");
+      expect(result.payload.description).toBe("Wind Walk refused: the spell row's duration could not be resolved — zero writes.");
       expect(spy).toHaveBeenCalledWith(
         '[windWalkHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
         undefined,
       );
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // The ONLY log row is the refusal row (no ability_use cast row).
-      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'wind_walk_refused',
-        reason: 'duration_missing',
-      }));
+      // Post-spend site (the confirm lane pays BEFORE applyFn): the false
+      // "Nothing spent." W13=A row is GONE — ZERO log rows (cast log AND
+      // refusal log both absent).
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
       spy.mockRestore();
     });
 

@@ -58,13 +58,19 @@ export async function applyManeuveringAllyGrant(allyName, casterName, targetName
 // this lane (maneuvers.json) author NO damageType, and the disk
 // 'same_as_weapon' rows (classes.json/feats.json) feed the combat-pipeline
 // Brutal Strike lane (brutalStrikeSelection → attackRollBonuses), not this
-// executor. The read is the maneuver row's OWN authored type; the
-// 'same_as_weapon' token resolves against the attack row (the
-// frenzyDamageLabel precedent — attackRollBonuses.js) or refuses.
-// Unresolvable → refuse LOUDLY, ZERO fabricated writes (no effect bucket, no
-// damage, no claim).
+// executor. Read-shape (fixpass#1150, S74 [a] — owner ruling #5 KEEP, wired
+// honest): the read is `maneuver.automation.damageType` — the disk
+// class-feature automation shape, the ONLY attack_rider-options shape the app
+// authors (2024/classes.json:399-418 census: the row's automation block
+// carries damageType nested under it; zero maneuvers.json rows carry an
+// automation field at all on current disk — the lane is production-dead and
+// stays a faithful belt for a future authored row). The top-level read this
+// function used to carry matched NO disk shape. The 'same_as_weapon' token
+// resolves against the attack row (the frenzyDamageLabel precedent —
+// attackRollBonuses.js) or refuses. Unresolvable → refuse LOUDLY, ZERO
+// fabricated writes (no effect bucket, no damage, no claim).
 function resolveBrutalStrikeDamageType(maneuver, attackInfo) {
-    const authored = maneuver.damageType;
+    const authored = maneuver.automation?.damageType;
     if (typeof authored !== 'string' || authored.trim() === '') return null;
     if (authored === 'same_as_weapon') {
         const attackType = attackInfo?.damageType;
@@ -73,19 +79,47 @@ function resolveBrutalStrikeDamageType(maneuver, attackInfo) {
     return authored;
 }
 
+// fixpass#1150 (S74 [b]): the options-lane damageType refusal — ONE shape,
+// both of its pre-spend sites (the pre-roll gate in executeAttackRiderManeuver
+// and the rider's own validate-first guard). refusalLog.js:44 hardcodes
+// "Nothing spent." in every refusal row — a claim that is TRUE only BEFORE
+// any spend (the #1119/S66 doctrine), so both sites must run before the
+// roll/spend seam: the refusal never costs the player a die.
+function refuseBrutalStrikeDamageType(maneuver, playerStats, campaignName, attackInfo) {
+    console.error(`[BrutalStrike] Refusing rider "${maneuver.name}" — no resolvable damageType (never fabricate):`, { authored: maneuver.automation?.damageType, attackDamageType: attackInfo?.damageType });
+    logFeatureRefusal(campaignName, { featureName: maneuver.name, characterName: playerStats.name, reason: 'damage_type_missing', why: "the rider's damage type could not be resolved" });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: maneuver.name,
+            description: `${maneuver.name}: the rider's damage type could not be resolved — no secondary damage.`,
+        },
+    };
+}
+
+// fixpass#1150 (S74 [b] — the spend gap, honest): the options lane's
+// damageType gate — a synchronous pre-commit validation that runs BEFORE the
+// die roll (the MN-015 size-gate / #27 ally-gate doctrine: a refusal never
+// expends a die), so the W13=A refusal stays PRE-SPEND-TRUE (refusalLog.js:44
+// hardcodes "Nothing spent." — a false claim after any spend; the #1119/S66
+// doctrine). The gate passing is what licenses the immediate lane's
+// handle-time spend at the W10(a) seam below. Sibling-gate shape: null =
+// lane not applicable or gate passed; otherwise the pre-spend refusal popup.
+function gateBrutalStrikeDamageType(maneuver, playerStats, campaignName, attackInfo) {
+    if (!isBrutalStrikeRider(maneuver)) return null;
+    if (resolveBrutalStrikeDamageType(maneuver, attackInfo)) return null;
+    return refuseBrutalStrikeDamageType(maneuver, playerStats, campaignName, attackInfo);
+}
+
 async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campaignName, dieValue, dieDescription, description, attackInfo }) {
     const damageType = resolveBrutalStrikeDamageType(maneuver, attackInfo);
     if (!damageType) {
-        console.error(`[BrutalStrike] Refusing rider "${maneuver.name}" — no resolvable damageType (never fabricate):`, { authored: maneuver.damageType, attackDamageType: attackInfo?.damageType });
-        logFeatureRefusal(campaignName, { featureName: maneuver.name, characterName: playerStats.name, reason: 'damage_type_missing', why: "the rider's damage type could not be resolved" });
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: maneuver.name,
-                description: `${maneuver.name}: the rider's damage type could not be resolved — no secondary damage.`,
-            },
-        };
+        // fixpass#1150: the pre-roll gate in executeAttackRiderManeuver
+        // normally catches this face first; the guard stays as the rider's
+        // own validate-first contract (#1112's landed shape — kept per the
+        // S74 ruling [c]), single-sourced through the shared refusal builder.
+        return refuseBrutalStrikeDamageType(maneuver, playerStats, campaignName, attackInfo);
     }
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const newEffect = {
@@ -158,6 +192,18 @@ async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campa
 // into pendingSweepingAttack (CLA-326 shape) so the confirm applies real damage.
 // MN-018: carry the REAL original attack roll/damage onto the sweep —
 // prefer the live attackInfo, then the stashed lastAttack, then the maneuver.
+// Read-shape (fixpass#1164, S85 — the #1150[a] disk shape): the maneuver leg
+// reads `maneuver.automation?.damageType`, NOT top-level — the census
+// (2026-12-22, re-verified at current bytes): zero maneuvers.json rows carry
+// a top-level damageType or an automation field (2024/maneuvers.json = 20
+// rows; the Sweeping Attack row authors none), and BOTH production attackInfo
+// producers stamp NO damageType (buildRiderAttackInfo, useAttackDamageResolution.js
+// :1093; the pendingCombatSuperiorityPrompt attackContext writer,
+// attackPostProcessing.js:221). So on current disk this leg is a faithful belt
+// for a future authored row, and the chain resolves from the pipeline-stamped
+// lastAttack (leg 2) — the #1106 census's authored source. The top-level read
+// matched NO disk shape (the retired shape of the #1150[a] executor face —
+// the same fix, the same census, applied to the third chain leg).
 // No-fallback law (charter Class A — the #1106 executeManeuver twin + the
 // #1098 attack-lane family): the retired tail `(console.error(...), 'Slashing')`
 // was LOUD-BUT-FABRICATING — it logged the defect and then still fabricated a
@@ -165,7 +211,7 @@ async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campa
 // the authored legs only, first non-empty string wins; null = the caller's
 // loud refusal (never fabricate).
 function resolveOriginalAttackRoll(attackInfo, lastAttack, maneuver) {
-    const damageType = [attackInfo?.damageType, lastAttack?.damageType, maneuver.damageType]
+    const damageType = [attackInfo?.damageType, lastAttack?.damageType, maneuver.automation?.damageType]
         .find((t) => typeof t === 'string' && t.trim() !== '');
     const attackBonus = lastAttack?.bonus || 0;
     const originalTotal = lastAttack?.total ?? attackBonus;
@@ -328,6 +374,20 @@ function isBrutalStrikeRider(maneuver) {
     return riderOptions.length > 0 && maneuver.automation?.type === 'attack_rider';
 }
 
+// fixpass#1150 (S74 [b]): the spend deferral keys on the TWO PICKER LANES —
+// Sweeping Attack (secondary_damage) and Maneuvering Attack (ally_movement),
+// whose confirm legs spend via spendSuperiorityDieOnConfirm — NEVER on the
+// effect key alone. An attack_rider options row carrying effect
+// 'secondary_damage' dispatches to the IMMEDIATE rider branch (no picker, no
+// cancel face) and keeps the handle-time spend like every other immediate
+// effect; the old effect-keyed skip let it roll-then-never-spend (the silent
+// roll-then-no-spend the ruling closed). The spend rule mirrors the dispatch
+// rule — one key (the options predicate), both seams.
+function defersSpendToPickerConfirm(maneuver, brutalStrikeRider) {
+    return !brutalStrikeRider
+        && (maneuver.effect === 'secondary_damage' || maneuver.effect === 'ally_movement');
+}
+
 function resolveRiderTargetName(targetInfo, attackInfo) {
     return targetInfo?.target?.name || attackInfo?.targetName || null;
 }
@@ -340,6 +400,12 @@ export async function executeAttackRiderManeuver(action, playerStats, campaignNa
     if (!maneuver) {
         return buildManeuverNotFoundPopup(maneuverName, maneuverName);
     }
+
+    // fixpass#1150 (S74): the options-lane flag — the spend deferral and the
+    // dispatch below both key on this ONE derivation, so a row can never be
+    // spent as an immediate lane yet dispatched as a picker lane (or vice
+    // versa).
+    const brutalStrikeRider = isBrutalStrikeRider(maneuver);
 
     const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
@@ -361,6 +427,15 @@ export async function executeAttackRiderManeuver(action, playerStats, campaignNa
     const allyRefusal = await gateManeuveringAllies(maneuver, playerStats, campaignName);
     if (allyRefusal) return allyRefusal;
 
+    // fixpass#1150 (S74 [b] — the spend gap, honest): the options lane's
+    // damageType gate runs BEFORE the die roll — a refusal never expends a
+    // die, and the W13=A "Nothing spent." refusal claim stays true pre-spend
+    // (the #1119/S66 doctrine; the gate helper's own doc carries the full
+    // rationale). Gate passed → the immediate lane's handle-time spend below
+    // is licensed.
+    const damageTypeRefusal = gateBrutalStrikeDamageType(maneuver, playerStats, campaignName, attackInfo);
+    if (damageTypeRefusal) return damageTypeRefusal;
+
     const { dieValue, dieDescription, expendedDie } = rollManeuverDie(maneuver, playerStats, campaignName, auto.dieExpression);
     // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-20 B4-4 — the BATCH 5 /
     // #821 remainder item 7 shape extended to the residual picker siblings,
@@ -375,8 +450,11 @@ export async function executeAttackRiderManeuver(action, playerStats, campaignNa
     // useAttackDamageResolution ally-picker confirm) is the ONE spend leg, so a
     // cancelled pick wastes nothing. Every other effect in this executor
     // applies immediately (no picker, no cancel face) and keeps the handle-time
-    // spend.
-    if (maneuver.effect !== 'secondary_damage' && maneuver.effect !== 'ally_movement') {
+    // spend. fixpass#1150 (S74 [b]): the deferral is keyed to the TWO PICKER
+    // LANES, never to the effect key alone (defersSpendToPickerConfirm's doc
+    // carries the full rationale) — the spend rule mirrors the dispatch rule,
+    // so an immediate options row can never roll-then-never-spend.
+    if (!defersSpendToPickerConfirm(maneuver, brutalStrikeRider)) {
         await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
     }
 
@@ -387,7 +465,7 @@ export async function executeAttackRiderManeuver(action, playerStats, campaignNa
     }
 
     // Handle attack_rider maneuvers with options (Brutal Strike)
-    if (isBrutalStrikeRider(maneuver)) {
+    if (brutalStrikeRider) {
         return applyBrutalStrikeRider({ maneuver, targetName, playerStats, campaignName, dieValue, dieDescription, description, attackInfo });
     }
 

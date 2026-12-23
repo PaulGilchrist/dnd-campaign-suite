@@ -5,7 +5,6 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 /**
  * LANE GZ (GX4=C owner ruling 2026-11-30) — Faithful Hound engine lane.
@@ -152,23 +151,22 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     if (!damageFormula) {
         // MA-1215 data hole — the row must author the 4d8 ladder.
         console.error(`[faithfulHoundHandler] Disk damage ladder unresolvable for slot level ${spell.level || 4} — no hound, no clock (never fabricate).`);
-        // W13=A (owner ruling 2026-11-30) refusal row — the identical
-        // unresolvable-ladder class as armorOfAgathysHandler MA-1215 (token +
-        // why byte-exact); popup kept, zero state writes, row BEFORE the return.
-        // (The bite-lane houndRefusal below is a DIFFERENT entry point — not
-        // this cast-face row.)
-        logFeatureRefusal(campaignName, {
-            featureName: HOUND_BUFF_NAME,
-            characterName: playerStats.name,
-            reason: 'damage_ladder_unresolvable',
-            why: 'the spell row\'s damage ladder could not be resolved for the cast slot level',
-        });
+        // S98/#1169 post-spend doctrine: handle() runs AFTER the slot pay on
+        // every production route (the executeSpellCast early chain —
+        // execution/index.js:1205 — is downstream of gateMetamagic →
+        // prepareSpellCast → runCast charge:true,
+        // useSpellCastExecutor.js:61-68), so the W13=A refusal row's
+        // "Nothing spent." tail would be a FALSE claim here (the identical
+        // unresolvable-ladder class as armorOfAgathysHandler MA-1215). Loud
+        // console.error + honest popup carrying NO spend claim + ZERO state
+        // writes. (The bite-lane houndRefusal below is a DIFFERENT entry
+        // point — not this cast-face row.)
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `${HOUND_BUFF_NAME} refused: the spell row's damage ladder could not be resolved. Nothing spent.`,
+                description: `${HOUND_BUFF_NAME} refused: the spell row's damage ladder could not be resolved — zero writes.`,
             },
         };
     }
@@ -179,24 +177,20 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // Hound') declares damage_type 'Piercing' (header census above), so the
     // face only ever fired on a corrupt/missing spell row — laundering a
     // fabricated type into the force-record the BITE lane later rolls through.
-    // Validate-first with the MA-1215 sibling shape directly above (same cast
-    // lane, same data-hole class): loud console.error + refusal row + popup,
-    // ZERO state writes — no buff row, no clock, no summons log.
+    // S98/#1169 post-spend doctrine (same cast lane, same spend proof as the
+    // ladder guard above): the W13=A refusal row's "Nothing spent." tail would
+    // be a FALSE claim here. Validate-first with the MA-1215 sibling shape
+    // directly above: loud console.error + honest popup carrying NO spend claim
+    // + ZERO state writes — no buff row, no clock, no summons log.
     const damageType = resolveHoundDamageType(spell);
     if (!damageType) {
         console.error('[faithfulHoundHandler] Spell row carries no damage_type — no hound, no buff row (never fabricate):', spell);
-        logFeatureRefusal(campaignName, {
-            featureName: HOUND_BUFF_NAME,
-            characterName: playerStats.name,
-            reason: 'damage_type_missing',
-            why: "the spell row's damage type could not be resolved",
-        });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `${HOUND_BUFF_NAME} refused: the spell row's damage type could not be resolved. Nothing spent.`,
+                description: `${HOUND_BUFF_NAME} refused: the spell row's damage type could not be resolved — zero writes.`,
             },
         };
     }
@@ -206,26 +200,22 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // DELETED. The disk row (5e spells.json 'Faithful Hound', census above)
     // authors duration '8 hours', so the face only ever fired on a
     // corrupt/missing spell row — laundering a fabricated duration into the
-    // {4800,'rest'} expiration clock and the summons log copy. Validate-first
-    // with the identical sibling shape (the damage ladder + damage_type
-    // guards above — same cast lane, same data-hole class): loud
-    // console.error + refusal row + popup, ZERO state writes — no buff row,
+    // {4800,'rest'} expiration clock and the summons log copy. S98/#1169
+    // post-spend doctrine: this guard sits AFTER the slot pay (the ladder
+    // guard's comment above — same cast lane, same spend proof), so the W13=A
+    // refusal row's "Nothing spent." tail would be a FALSE claim here.
+    // Validate-first with the identical sibling shape: loud console.error +
+    // honest popup carrying NO spend claim + ZERO state writes — no buff row,
     // no clock, no summons log.
     const durationText = resolveHoundDurationText(spell);
     if (!durationText) {
         console.error('[faithfulHoundHandler] Spell row carries no duration — no hound, no clock (never fabricate):', spell);
-        logFeatureRefusal(campaignName, {
-            featureName: HOUND_BUFF_NAME,
-            characterName: playerStats.name,
-            reason: 'duration_missing',
-            why: "the spell row's duration could not be resolved",
-        });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `${HOUND_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+                description: `${HOUND_BUFF_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
             },
         };
     }

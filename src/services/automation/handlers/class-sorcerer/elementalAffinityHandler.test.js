@@ -43,6 +43,12 @@ function makeAction(overrides = {}) {
         type: 'elemental_affinity',
         automation: {
             type: 'elemental_affinity',
+            // Class A #1168 (S68 — fixture MIGRATED with the guard, not kept as a
+            // regression-protector of the removed tail): the disk row authors the
+            // 5-type list on the automation (5e + 2024 classes.json), so the
+            // healthy lanes now exercise a healthy row. The corrupt-row faces get
+            // their own refusal pins below.
+            damageTypes: ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'],
             ...overrides.automation,
         },
         ...overrides,
@@ -206,6 +212,86 @@ describe('elementalAffinityHandler', () => {
             expect(result.payload.description).toContain('ignore Resistance');
             expect(result.payload.description).toContain('treat any 1 on a damage die as a 2');
             expect(result.payload.description).not.toContain('resistance to Fire damage');
+        });
+    });
+
+    // Class A #1168 (S68 — the chooser-menu fabrication family): the retired
+    // `|| DAMAGE_TYPES` five-type tail is dead; a row without a usable face
+    // refuses loud with zero writes instead. Census: the disk rows author the
+    // list in both editions (+ the 2024 Elemental Adept feat row) → corrupt-only.
+    describe('corrupt-row refusals (Class A #1168 / S68)', () => {
+        const corruptAction = {
+            name: 'Elemental Affinity',
+            type: 'elemental_affinity',
+            automation: { type: 'elemental_affinity' },
+        };
+
+        it('handle() refuses with the pre-spend W13=A popup and zero writes — never the fabricated five-type menu', async () => {
+            getChosenRuntimeValue.mockReturnValue(undefined);
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handle(corruptAction, makePlayerStats(), 'test-campaign', null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Elemental Affinity');
+            expect(result.payload.description).toContain('refused');
+            expect(result.payload.description).toContain('damageTypes');
+            expect(result.payload.description).toContain('Nothing spent.');
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'elemental_affinity_refused',
+                reason: 'damage_types_missing',
+                characterName: 'SorcererBoy',
+            }));
+            expect(setChosenRuntimeValue).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalledWith(
+                expect.stringContaining('[elementalAffinityHandler]'),
+                corruptAction,
+            );
+            errorSpy.mockRestore();
+        });
+
+        it.each([
+            { label: 'empty damageTypes array (the retired || never caught [] — truthy)', automation: { damageTypes: [] } },
+            { label: 'empty-string entry', automation: { damageTypes: ['Fire', ''] } },
+            { label: 'non-string entry', automation: { damageTypes: ['Fire', 42] } },
+        ])('handle() refuses the corrupt face (%s) with the same W13=A shape', async ({ automation }) => {
+            getChosenRuntimeValue.mockReturnValue(undefined);
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handle(
+                { name: 'Elemental Affinity', type: 'elemental_affinity', automation },
+                makePlayerStats(),
+                'test-campaign',
+                null,
+            );
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('refused');
+            expect(setChosenRuntimeValue).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('applyTypeChoice refuses a corrupt row with a zero-writes popup (no spend claim) and loud console.error', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await applyTypeChoice(corruptAction, makePlayerStats(), 'test-campaign', 'Fire');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Elemental Affinity');
+            expect(result.payload.description).toContain('refused');
+            expect(result.payload.description).toContain('zero writes');
+            expect(result.payload.description).not.toContain('Nothing spent.');
+            expect(setChosenRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalledWith(
+                expect.stringContaining('[elementalAffinityHandler]'),
+                corruptAction,
+            );
+            errorSpy.mockRestore();
         });
     });
 });

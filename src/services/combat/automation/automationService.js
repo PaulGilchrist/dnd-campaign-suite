@@ -27,9 +27,14 @@ const INTERACTIVE_HANDLER_TYPES = new Set([
     'natural_recovery',
     'circle_of_the_land_spells',
     'animal_aspect',
-    'stride_of_the_elements',
+    // S77 (fixpass#1144 — WOtE lineage book-honest pass): the fabricated lv6
+    // 'Stride of the Elements' row (stride_of_the_elements) and the standalone
+    // lv17 'Destructive Stride' row (destructive_stride) were DELETED — the
+    // book grants lv6 = Elemental Burst (its own row + lane) and Destructive
+    // Stride only INSIDE Elemental Epitome (the mechanic re-homed onto the
+    // Epitome row via stepOfTheWindHandler's Step-of-the-Wind integration).
+    // No disk row carries either type anymore; the entries are dead (Class E).
     'elemental_epitome',
-    'destructive_stride',
     // B2 (fixpass#1133 — EA fu1 row-economy re-route): the Special Actions
     // "Elemental Attunement:" row dispatches elementalAttunementHandler,
     // which opens the book-true self-imbue modal (1 FP spend + attunement

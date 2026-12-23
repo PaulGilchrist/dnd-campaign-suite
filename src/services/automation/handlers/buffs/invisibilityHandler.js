@@ -20,24 +20,27 @@ function resolveInvisibilityDuration(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal shared by handle() and
-// applyInvisibility() (validate-first guard + loud console.error +
-// logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingInvisibilityDuration(action, playerStats, campaignName) {
+// §45-hoist → S98/#1163 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// applyInvisibility runs AFTER the gated confirm lane pays the slot
+// (useConfirmableFlow createConfirmHandler → prepareSpellCast BEFORE applyFn —
+// the SIMPLE_SPELL_SPECS invisibility spec), and handle()'s picker popup
+// (invisibility_target_selection) has ZERO JSX consumers — a dead-end reached
+// only via the slot-charging trigger/pipeline route. The W13=A refusal row
+// (logFeatureRefusal — its "Nothing spent." tail at refusalLog.js:44 is TRUE
+// only BEFORE a spend) would be a FALSE claim here. Loud console.error + honest
+// popup carrying NO spend claim + ZERO writes (no buff row, no tracking key, no
+// clock, no log) — the #1153 post-spend reference shape. Shared by handle()
+// (the picker lane) + applyInvisibility() (the post-spend confirm lane); both
+// call sites take the console-only shape (one row class → one shape).
+function refuseMissingInvisibilityDuration(action) {
     console.error('[invisibilityHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: INVISIBILITY_BUFF_NAME,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${INVISIBILITY_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${INVISIBILITY_BUFF_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -83,10 +86,10 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
     const spell = action.spell || {};
 
     // Class A #1078: validate-first — a corrupt/missing duration refuses here
-    // (loud + refusal row + popup, zero writes), never laundered onto the
+    // (loud + honest popup, zero writes), never laundered onto the
     // picker popup or (via apply) the shared-lane buff row / backstop clock.
     const duration = resolveInvisibilityDuration(spell);
-    if (!duration) return refuseMissingInvisibilityDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingInvisibilityDuration(action);
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
     // here (loud + refusal row + popup, zero writes), never laundered onto the
@@ -128,7 +131,7 @@ export async function applyInvisibility(action, playerStats, campaignName, _mapN
     // Class A #1078: validate-first — the shared lane receives only the
     // proven duration (the #1062 idiom; zero writes on refusal).
     const duration = resolveInvisibilityDuration(action.spell || {});
-    if (!duration) return refuseMissingInvisibilityDuration(action, playerStats, campaignName);
+    if (!duration) return refuseMissingInvisibilityDuration(action);
 
     return applyInvisibilityToTargets({
         action,

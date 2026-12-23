@@ -1,5 +1,5 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { addExpiration } from '../../../rules/effects/expirations.js';
+import { addExpiration, KEY } from '../../../rules/effects/expirations.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -7,6 +7,31 @@ import { registerTargetEffect } from '../../../combat/conditions/targetEffectDef
 
 const HOLY_AURA_TARGETS_KEY = 'holyAuraTargets';
 const HOLY_AURA_BUFF_NAME = 'Holy Aura';
+
+// S73 (fixpass #1139 — owner ruling 2026-12-22 #4→(a)): clock-replace-on-stamp.
+// Drop any queued remove_active_buff expiry for THIS buff on THIS target from
+// the CASTER's store BEFORE arming the fresh one, so a lingering old clock (the
+// buff was consumed early — manual removal — and its entry rode on) can never
+// strip the re-granted buff at its older seam. The landed re-grant-hygiene
+// shape — foresightService.js:86-101 revert-then-arm, the dropQueuedBuffExpiry
+// idiom (armorOfAgathysHandler/trueSeeingHandler), and its TARGET-SCOPED twin
+// protectionFromPoisonHandler:208-213 — extended to the skip-if-exists lanes;
+// scoped to (targetName, buffName) because this lane is multi-target: a sibling
+// target's live clock is NOT stale and must survive byte-identical. Idempotent:
+// no matching entry ⇒ zero writes; the arm proceeds regardless. This lane arms
+// its clock on EVERY cast (the buff stamp is the skip-if-exists face), so the
+// drop rides the arm unconditionally — one live clock per (buff, target) at all
+// times, never a stacked twin (the tricksterBlessingClock 6.6(2) doctrine).
+function dropQueuedBuffExpiry(casterName, targetName, buffName, campaignName) {
+    const expirations = getRuntimeValue(casterName, KEY, campaignName);
+    if (!Array.isArray(expirations) || !expirations.length) return;
+    const kept = expirations.filter(e => !(e?.target === targetName
+        && Array.isArray(e?.effects)
+        && e.effects.some(ef => ef.type === 'remove_active_buff' && ef.buffName === buffName)));
+    if (kept.length !== expirations.length) {
+        setRuntimeValue(casterName, KEY, kept, campaignName);
+    }
+}
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const combatSummary = await getCombatSummary(campaignName);
@@ -63,6 +88,9 @@ export async function applyHolyAura(action, playerStats, campaignName, mapName, 
         // Register targetEffect for badge display on CreatureCard
         registerTargetEffect(campaignName, targetName, 'holy_aura', casterName);
 
+        // S73: clock-replace-on-stamp — the old clock for this buff on this
+        // target dies BEFORE the fresh one arms (dropQueuedBuffExpiry above).
+        dropQueuedBuffExpiry(casterName, targetName, HOLY_AURA_BUFF_NAME, campaignName);
         addExpiration({ attackerName: casterName, targetName, effects: [
             { type: 'remove_active_buff', buffName: HOLY_AURA_BUFF_NAME }
         ], campaignName, rounds: undefined, expireOnCreatureName: casterName });

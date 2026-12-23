@@ -194,7 +194,11 @@ describe('applyBlessEffect — apply-side targetEffects writer', () => {
 
     it.each([
         ['disk level', { ...DISK_BLESS }, DISK_BLESS.level],
-        ['explicit level on a hand-built row (paid-slot wrapper shape — #1067: the level-less row now refuses instead of defaulting)', { name: 'Bless', level: 2 }, 2],
+        // #1156: the hand-built row carries casting_time — the production
+        // confirm envelope stamps it (the bane spec's shape), so this fixture
+        // mirrors the real wrapper; the corrupt (casting_time-less) face has
+        // its own dedicated test below.
+        ['explicit level on a hand-built row (paid-slot wrapper shape — #1067: the level-less row now refuses instead of defaulting)', { name: 'Bless', level: 2, casting_time: '1 action' }, 2],
     ])('one full-set write (skipSync pos 5): %s — exact bless row and popup envelope', async (_label, spell, expectedSlot) => {
         getRuntimeValue.mockReturnValue([]);
 
@@ -250,10 +254,14 @@ describe('applyBlessEffect — apply-side targetEffects writer', () => {
         expect(result.payload.description).toBe('2 of 2 target(s) blessed by Bless.');
     });
 
+    // Class A #1156 (S90): the old third it.each case — a hand-built
+    // level-1 row with NO casting_time expecting the tail's fabricated
+    // '1 action' — is RETIRED. It blessed the `|| '1 action'` tail (the
+    // #1151 PENDING-FIX load-bearing fabrication); the corrupt face now gets
+    // honest absence + the loud guard, pinned in the dedicated test below.
     it.each([
         ['explicit casting_time passthrough', { ...DISK_BLESS, casting_time: 'Bonus Action', level: 2 }, 'Bonus Action', 2],
         ['5e disk row (level + casting_time from disk)', { ...DISK_BLESS }, '1 action', 1],
-        ['casting_time fallback on a hand-built level-1 row (the level-less row now refuses — #1067)', { name: 'Bless', level: 1 }, '1 action', 1],
     ])('logs the cast entry then the summary entry, both exact: %s', async (_label, spell, expectedCastingTime, expectedLevel) => {
         getRuntimeValue.mockReturnValue([]);
         const targets = ['Goblin', 'Orc'];
@@ -288,6 +296,34 @@ describe('applyBlessEffect — apply-side targetEffects writer', () => {
         });
         // Targets reach the log verbatim, special characters included.
         expect(castEntry.targets).toBe(targets);
+    });
+
+    // Class A #1156 (S90 — the #1151[b] bane-shape corrupt-row twin): the
+    // retired tails fabricated '1 action' on a casting_time-less row (and, on
+    // the 2024 ruleset, on EVERY healthy cast via the unblessed envelope —
+    // closed by the #1156 envelope stamp). A row WITHOUT casting_time is now
+    // corrupt-only (disk census: BOTH rulesets author it): loud guard + honest
+    // absence on BOTH log rows; the cast itself proceeds.
+    it('corrupt row (no casting_time): cast + summary rows omit castingTime (honest absence) + loud guard; the cast still applies', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+        getRuntimeValue.mockReturnValue([]);
+
+        const result = await applyBlessEffect({ name: 'Bless', level: 1 }, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']);
+
+        expect(consoleSpy).toHaveBeenCalledWith('[blessService] applyBlessEffect: spell row carries no casting_time — cast + summary log rows omit castingTime (honest absence; no fabricated "1 action").');
+        const spellLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'spell');
+        // cast row + summary row — both carry the honest absence.
+        expect(spellLogs.length).toBe(2);
+        for (const [, entry] of spellLogs) {
+            expect(entry.castingTime).toBeUndefined();
+        }
+        // The cast itself is unaffected: the bless effect still lands at the
+        // real slot level, and the popup envelope is intact.
+        const teWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'targetEffects');
+        expect(teWrite[2][0].effect).toBe(BLESS_TE);
+        expect(teWrite[2][0].slotLevel).toBe(1);
+        expect(result.payload.description).toBe('1 of 1 target(s) blessed by Bless.');
+        consoleSpy.mockRestore();
     });
 
     it.each([

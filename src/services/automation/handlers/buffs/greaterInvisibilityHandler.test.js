@@ -29,6 +29,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
     addExpiration: vi.fn(),
+    KEY: 'pendingExpirations',
 }));
 
 vi.mock('../../../rules/combat/rangeValidation.js', () => ({
@@ -111,9 +112,11 @@ describe('greaterInvisibilityHandler.handle', () => {
         expect(result.payload.attackerPos).toBeNull();
     });
 
-    // Class A #1078 (FLIPPED pin — the retired `|| 'Concentration, up to 1
-    // minute'` tail fabricated the duration for exactly these rows): a
-    // duration-less row refuses LOUD with the refusal popup + refusal row.
+    // Class A #1078 → S98/#1163 (FLIPPED pin — the retired `|| 'Concentration,
+    // up to 1 minute'` tail fabricated the duration for exactly these rows): a
+    // duration-less row refuses LOUD with the honest popup (NO spend claim —
+    // POST-spend site: the W13=A "Nothing spent." row would be a FALSE claim,
+    // #1119/#1157/#1163 doctrine). Strongest form: addEntry NOT called.
     it('refuses with zero writes when the spell object is absent', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -129,17 +132,16 @@ describe('greaterInvisibilityHandler.handle', () => {
             payload: {
                 type: 'automation_info',
                 name: 'Greater Invisibility',
-                description: "Greater Invisibility refused: the spell row's duration could not be resolved. Nothing spent.",
+                description: "Greater Invisibility refused: the spell row's duration could not be resolved — zero writes.",
             },
         });
         expect(errSpy).toHaveBeenCalledWith(
             '[greaterInvisibilityHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
             undefined,
         );
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            automationType: 'greater_invisibility_refused',
-            reason: 'duration_missing',
-        }));
+        // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+        // guard writes NOTHING (cast log AND refusal log both absent).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 
@@ -279,8 +281,8 @@ describe('greaterInvisibilityHandler.applyGreaterInvisibility', () => {
         }));
     });
 
-    // Class A #1078 (FLIPPED pin — the retired fabrication launders the
-    // duration into the shared-lane buff row + backstop clock for exactly
+    // Class A #1078 → S98/#1163 (FLIPPED pin — the retired fabrication launders
+    // the duration into the shared-lane buff row + backstop clock for exactly
     // these rows): the apply face refuses LOUD with ZERO writes.
     it('refuses with zero writes when the spell object is absent', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -293,15 +295,17 @@ describe('greaterInvisibilityHandler.applyGreaterInvisibility', () => {
             ['Ally1'],
         );
 
-        expect(result.payload.description).toBe("Greater Invisibility refused: the spell row's duration could not be resolved. Nothing spent.");
+        expect(result.payload.description).toBe("Greater Invisibility refused: the spell row's duration could not be resolved — zero writes.");
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
-        // The ONLY log row is the refusal row (no ability_use cast row).
-        expect(logService.addEntry).toHaveBeenCalledTimes(1);
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            automationType: 'greater_invisibility_refused',
-            reason: 'duration_missing',
-        }));
+        expect(errSpy).toHaveBeenCalledWith(
+            '[greaterInvisibilityHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+            undefined,
+        );
+        // Post-spend site (the confirm lane pays BEFORE applyFn): the false
+        // "Nothing spent." W13=A row is GONE — ZERO log rows (cast log AND
+        // refusal log both absent).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 });
@@ -330,5 +334,74 @@ describe('greaterInvisibilityHandler.isGreaterInvisibilityActive', () => {
         useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
 
         expect(isGreaterInvisibilityActive('Ally1', campaignName)).toBe(false);
+    });
+});
+
+// ─── S73 clock-replace-on-stamp (fixpass #1139 — owner ruling 2026-12-22 #4→(a)) ───
+// The skip-if-exists lingering-clock hazard: the buff is consumed EARLY (manual
+// removal) and its backstop clock entry rides on in the caster's store; a
+// re-cast arms a SECOND clock and the older one matures first — stripping the
+// fresh buff. The fix lands in the SHARED apply (invisibilityShared.js —
+// Invisibility AND Greater Invisibility ride it): drop the (buff, target) entry
+// BEFORE arming (the foresight re-grant-hygiene shape). This lane arms its
+// clock on EVERY cast (the buff stamp is the skip-if-exists face), so the drop
+// rides the arm unconditionally — one live clock per (buff, target) at all
+// times, never a stacked twin. Ruling pins: re-grant after early consumption →
+// exactly ONE live clock; FULL duration (Greater 'Up to 1 minute' ⇒
+// {10,'combat'}); foreign (other buff name — HERE the SISTER spell Invisibility's
+// own clock, proving the shared drop is keyed on the passed buffName) AND
+// sibling-target clocks survive byte-identical; no lingering entry ⇒ zero-write
+// no-op (idempotent).
+describe('greaterInvisibilityHandler S73 clock-replace-on-stamp', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('re-grant after early consumption: the lingering (buff, target) clock is dropped BEFORE the fresh arm — ONE live clock, sibling-target + the sister spell\'s clock survive byte-identical', async () => {
+        // Early-consumed state: the buff row is GONE (manual removal), but the
+        // first cast's backstop clock still rides the caster's store.
+        const OLD_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'GreaterInvisibility' }], appliedRound: 1, expiryRounds: 10, until: 'combat', expireOnCreatureName: null };
+        const SIBLING_CLOCK = { target: 'Ally2', effects: [{ type: 'remove_active_buff', buffName: 'GreaterInvisibility' }], appliedRound: 2, expiryRounds: 10, until: 'combat', expireOnCreatureName: null };
+        const INVIS_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Invisibility' }], appliedRound: 1, expiryRounds: 600, until: 'rest', expireOnCreatureName: null };
+        useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+            if (key === 'pendingExpirations' && name === 'TestWizard') return [OLD_CLOCK, SIBLING_CLOCK, INVIS_CLOCK];
+            return []; // fresh grant — the buff was consumed early
+        });
+
+        await applyGreaterInvisibility(makeAction(), makePlayerStats(), campaignName, null, ['Ally1']);
+
+        // The drop leg: OLD_CLOCK gone (same buff + same target); the sibling
+        // target's live clock AND the sister spell Invisibility's clock (a
+        // FOREIGN buff name to this cast — the shared drop is keyed on the
+        // passed buffName) survive byte-identical in ONE kept-list write.
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'TestWizard', 'pendingExpirations', [SIBLING_CLOCK, INVIS_CLOCK], campaignName);
+        // The fresh arm: exactly ONE addExpiration carrying the FULL duration
+        // (owner law: 'Up to 1 minute' ⇒ 10 rounds + 'combat' ladder class).
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        expect(expirations.addExpiration).toHaveBeenCalledWith({
+            attackerName: 'TestWizard',
+            targetName: 'Ally1',
+            effects: [{ type: 'remove_active_buff', buffName: 'GreaterInvisibility' }],
+            campaignName,
+            rounds: 10,
+            until: 'combat',
+        });
+    });
+
+    it('no lingering entry ⇒ the drop leg is a zero-write no-op and the arm proceeds (idempotent)', async () => {
+        for (const stored of [[], null, undefined]) {
+            vi.clearAllMocks();
+            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'pendingExpirations' && name === 'TestWizard') return stored;
+                return [];
+            });
+
+            await applyGreaterInvisibility(makeAction(), makePlayerStats(), campaignName, null, ['Ally1']);
+
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+                'TestWizard', 'pendingExpirations', expect.any(Array), campaignName);
+            expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        }
     });
 });

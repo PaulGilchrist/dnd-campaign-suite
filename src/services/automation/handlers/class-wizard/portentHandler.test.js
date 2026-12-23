@@ -292,6 +292,42 @@ describe('Portent Handler', () => {
 
             expect(rollExpression).toHaveBeenCalledWith('1d8+3');
             expect(applyDamageToTarget).toHaveBeenCalled();
+            // #1147 (S82) byte-identity control: the TYPED face rides the real
+            // type byte-identically and gets ZERO record-restoration calls.
+            expect(applyDamageToTarget).toHaveBeenCalledWith(null, 'Goblin', 8, ['Slashing'], expect.anything());
+            expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'lastAttack', expect.objectContaining({ damageTypes: [] }), expect.anything());
+        });
+
+        // fixpass#1147 (S82 — the #1142 face [a] outcome-faithful #661 shape,
+        // Class C twin): the `[context?.damageType || 'unknown']` fabrication
+        // is RETIRED — a TYPELESS context (the portent carry stamps
+        // `damageType: lastAttack?.damageType || null`, portentHandler.js:71)
+        // rides as the bare [null] apply array (the engine skips absent
+        // entries — applyDamage.js:66 — full damage, mechanically identical
+        // to 'unknown'; NEVER [] — the engine THROWS, applyDamage.js:82) and
+        // the record stamp is restored to honest [] (the #661 overwrite —
+        // never [null]).
+        it('rides a typeless damageType as honest absence and restores the [] record (#1147)', async () => {
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'portentDice') return '[15, 8]';
+                if (key === 'portentUsedThisTurn') return false;
+                if (key === 'lastAttack') return { rollType: 'attack', targetName: 'Goblin', damageTypes: [null] };
+                return undefined;
+            });
+            rollExpression.mockReturnValue({ total: 8, rolls: [5, 3], modifier: 0 });
+            applyDamageToTarget.mockResolvedValue({ applied: true });
+
+            await applyPortentChoice(missToHitArgs(baseAttackEvent(), { ...baseContext(), damageType: null }));
+
+            expect(applyDamageToTarget).toHaveBeenCalledWith(null, 'Goblin', 8, [null], expect.anything());
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', expect.objectContaining({ damageTypes: [] }), mockCampaignName);
+            // The damage claim is UNCHANGED — mechanically identical to the
+            // fabricated-'unknown' era (full damage lands).
+            const logEntry = addEntry.mock.calls.map(c => c[1]).find(e => e.abilityName === 'Portent');
+            expect(logEntry.description).toContain('Damage rolled: 8.');
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+            consoleErrorSpy.mockRestore();
         });
 
         // fixpass#630 (census :1163 regression): the awaited engine result gates the

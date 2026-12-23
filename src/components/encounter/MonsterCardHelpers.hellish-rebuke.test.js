@@ -106,10 +106,24 @@ describe('MA-0329 Hellish Rebuke authored data + spec', () => {
     // the honest 999 fields on THIS row are pinned by the toMatchObject above.
   });
 
-  it('hellishRebukeSpec: reads authored DC/formula/range from the row; missing DC or formula refuses with nothing rolled, nothing spent', () => {
+  it('hellishRebukeSpec: reads authored DC/formula/range from the row; missing DC, formula, damage type, save type, dc-success, or range refuses with nothing rolled, nothing spent', () => {
     expect(hellishRebukeSpec(HR_ACTION).spec).toMatchObject({ saveDc: 15, formula: '2d10', saveType: 'DEX', damageType: 'Fire', dcSuccess: 'half', rangeFt: 60 });
     expect(hellishRebukeSpec({ ...HR_ACTION, automation: { ...HR_ACTION.automation, saveDc: undefined } })).toMatchObject({ reason: 'dc' });
     expect(hellishRebukeSpec({ ...HR_ACTION, automation: { ...HR_ACTION.automation, damageExpression: undefined } })).toMatchObject({ reason: 'formula' });
+    // fixpass#1142 (S80 face [c]): the `|| 'Fire'` fabrication is retired —
+    // the type refusal joins the validate-first legs (the disk row authors
+    // Fire, so the healthy read above is byte-identical). MUTANT: revert →
+    // this leg reddens (the spec would fabricate Fire).
+    expect(hellishRebukeSpec({ ...HR_ACTION, automation: { ...HR_ACTION.automation, damageType: undefined } })).toMatchObject({ reason: 'damageType' });
+    // fixpass#1152 (S83 faces [b]+[d]): the saveType/dcSuccess/rangeFt tails
+    // joined the validate-first legs — corrupt rows refuse with nothing rolled,
+    // nothing spent (BOTH disk rows author all three; the healthy read above is
+    // byte-identical — rangeFt 60 resolves via the row's top-level '60 ft.',
+    // NOT the retired `?? 60` fabrication). MUTANT: revert any leg → its pin
+    // reddens (the spec would fabricate DEX / half / 60).
+    expect(hellishRebukeSpec({ ...HR_ACTION, automation: { ...HR_ACTION.automation, saveType: undefined } })).toMatchObject({ reason: 'saveType' });
+    expect(hellishRebukeSpec({ ...HR_ACTION, automation: { ...HR_ACTION.automation, dcSuccess: undefined } })).toMatchObject({ reason: 'dcSuccess' });
+    expect(hellishRebukeSpec({ ...HR_ACTION, range: undefined })).toMatchObject({ reason: 'range' });
   });
 });
 

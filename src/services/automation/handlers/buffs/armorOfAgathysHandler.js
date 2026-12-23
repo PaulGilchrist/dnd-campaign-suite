@@ -3,7 +3,6 @@ import { setTempHp } from './tempHpService.js';
 import { addExpiration, KEY } from '../../../rules/effects/expirations.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { addEntry } from '../../../ui/logService.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 /**
  * LANE GZ (GX4=C owner ruling 2026-11-30) — Armor of Agathys engine lane.
@@ -86,21 +85,22 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     if (amount == null) {
         // MA-1215 data hole: the disk row must author the Cold ladder — the
-        // temp HP mirrors it per the quoted Higher-Level text. LOUD, zero
-        // state writes, refusal row per W13=A.
+        // temp HP mirrors it per the quoted Higher-Level text. S98/#1169
+        // post-spend doctrine: handle() runs AFTER the sheet lanes pay the
+        // slot (gateMetamagic → prepareSpellCast → runCast charge:true,
+        // useSpellCastExecutor.js:61-68 → executeSpellCast early chain
+        // execution/index.js:1203 → this handler), so the W13=A refusal row
+        // (logFeatureRefusal — its "Nothing spent." tail at refusalLog.js:44
+        // is TRUE only BEFORE a spend) would be a FALSE claim here. Loud
+        // console.error + honest popup carrying NO spend claim + ZERO writes
+        // — the #1153/#1157/#1163 post-spend reference shape.
         console.error(`[armorOfAgathysHandler] Disk damage ladder unresolvable for slot level ${spell.level || 1} — no temp HP, no buff, no clock (MA-1215: never fabricate).`);
-        await logFeatureRefusal(campaignName, {
-            featureName: AGATHYS_BUFF_NAME,
-            characterName: playerStats.name,
-            reason: 'damage_ladder_unresolvable',
-            why: 'the spell row\'s Cold/temp HP ladder could not be resolved for the cast slot level',
-        });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `${AGATHYS_BUFF_NAME} refused: the spell row's damage ladder could not be resolved. Nothing spent.`,
+                description: `${AGATHYS_BUFF_NAME} refused: the spell row's damage ladder could not be resolved — zero writes.`,
             },
         };
     }
@@ -110,25 +110,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // fabrication is DELETED. The disk row (2024-only) authors '1 hour', so
     // the face only ever fired on a corrupt/missing spell row — laundering a
     // fabricated duration into the {600,'rest'} ladder clock + log copy.
-    // Validate-first with the identical sibling shape (the ladder guard
-    // directly above — same cast lane, same data-hole class): loud
-    // console.error + refusal row + popup, ZERO state writes — no temp HP,
+    // S98/#1169 post-spend doctrine: this guard sits AFTER the slot pay (see
+    // the ladder guard above — same cast lane, same spend proof), so the
+    // W13=A refusal row's "Nothing spent." tail would be a FALSE claim here.
+    // Validate-first with the identical sibling shape: loud console.error +
+    // honest popup carrying NO spend claim + ZERO state writes — no temp HP,
     // no buff row, no clock.
     const durationText = resolveAgathysDurationText(spell);
     if (!durationText) {
         console.error('[armorOfAgathysHandler] Spell row carries no duration — no temp HP, no buff, no clock (never fabricate):', spell);
-        await logFeatureRefusal(campaignName, {
-            featureName: AGATHYS_BUFF_NAME,
-            characterName: playerStats.name,
-            reason: 'duration_missing',
-            why: "the spell row's duration could not be resolved",
-        });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: `${AGATHYS_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+                description: `${AGATHYS_BUFF_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
             },
         };
     }

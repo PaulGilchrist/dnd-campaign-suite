@@ -37,6 +37,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
     addExpiration: vi.fn(),
+    KEY: 'pendingExpirations',
 }));
 
 vi.mock('../../../rules/combat/rangeValidation.js', () => ({
@@ -163,9 +164,11 @@ describe('hasteHandler.handle', () => {
         }));
     });
 
-    // Class A #1078 (FLIPPED pin — the retired `|| 'Concentration, up to 1
-    // minute'` tail fabricated the duration for exactly these rows): a
-    // duration-less row refuses LOUD with the refusal popup + refusal row.
+    // Class A #1078 → S98/#1163 (FLIPPED pin — the retired `|| 'Concentration,
+    // up to 1 minute'` tail fabricated the duration for exactly these rows): a
+    // duration-less row refuses LOUD with the honest popup (NO spend claim —
+    // POST-spend site: the W13=A "Nothing spent." row would be a FALSE claim,
+    // #1119/#1157/#1163 doctrine). Strongest form: addEntry NOT called.
     it.each([
         { label: 'spell object is absent', action: { name: 'Haste' } },
         { label: 'spell object is empty', action: { name: 'Haste', spell: {} } },
@@ -179,17 +182,16 @@ describe('hasteHandler.handle', () => {
             payload: {
                 type: 'automation_info',
                 name: 'Haste',
-                description: "Haste refused: the spell row's duration could not be resolved. Nothing spent.",
+                description: "Haste refused: the spell row's duration could not be resolved — zero writes.",
             },
         });
         expect(errSpy).toHaveBeenCalledWith(
             '[hasteHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
             action.spell,
         );
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            automationType: 'haste_refused',
-            reason: 'duration_missing',
-        }));
+        // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
+        // guard writes NOTHING (cast log AND refusal log both absent).
+        expect(addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 
@@ -371,8 +373,8 @@ describe('hasteHandler.applyHaste', () => {
         );
     });
 
-    // Class A #1078 (the #1062 idiom — the apply face refuses LOUD with ZERO
-    // writes when the spell row carries no duration; the retired
+    // Class A #1078 → S98/#1163 (the #1062 idiom — the apply face refuses LOUD
+    // with ZERO writes when the spell row carries no duration; the retired
     // `|| 'Concentration, up to 1 minute'` tail launders the fabrication
     // into the buff row + backstop clock).
     it('refuses with zero writes when the spell row carries no duration', async () => {
@@ -380,19 +382,17 @@ describe('hasteHandler.applyHaste', () => {
 
         const result = await applyHaste({ name: 'Haste' }, makePlayerStats(), CAMPAIGN, null, ['Ally1']);
 
-        expect(result.payload.description).toBe("Haste refused: the spell row's duration could not be resolved. Nothing spent.");
+        expect(result.payload.description).toBe("Haste refused: the spell row's duration could not be resolved — zero writes.");
         expect(errSpy).toHaveBeenCalledWith(
             '[hasteHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
             undefined,
         );
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
-        // The ONLY log row is the refusal row (no ability_use cast row).
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            automationType: 'haste_refused',
-            reason: 'duration_missing',
-        }));
+        // Post-spend site (the confirm lane pays BEFORE applyFn): the false
+        // "Nothing spent." W13=A row is GONE — ZERO log rows (cast log AND
+        // refusal log both absent).
+        expect(addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 
@@ -510,6 +510,72 @@ describe('hasteHandler.isHasteActive', () => {
         for (const stored of [null, undefined, [], 'not-an-array']) {
             getRuntimeValue.mockReturnValue(stored);
             expect(isHasteActive('Ally1', CAMPAIGN)).toBe(false);
+        }
+    });
+});
+
+// ─── S73 clock-replace-on-stamp (fixpass #1139 — owner ruling 2026-12-22 #4→(a)) ───
+// The skip-if-exists lingering-clock hazard: the buff is consumed EARLY (manual
+// removal) and its backstop clock entry rides on in the caster's store; a
+// re-cast arms a SECOND clock and the older one matures first — stripping the
+// fresh buff. The fix: drop the (buff, target) entry BEFORE the shared
+// buffBackstopClock arm (the emitter is UNCHANGED — the drop is this lane's own
+// pre-arm leg; the toggle lanes buffAllyHandler/handleHasteToggle are untouched:
+// toggle hygiene is the sacredWeapon cancel-on-off class, not this ruling's
+// family). Ruling pins: re-grant after early consumption → exactly ONE live
+// clock; FULL duration ({10,'combat'} backstop); foreign (other buff name) AND
+// sibling-target clocks survive byte-identical; no lingering entry ⇒ zero-write
+// no-op (idempotent). The buff-ALIVE re-cast no-effect face (no drop, no arm)
+// is pinned by the pre-existing "re-application" test above.
+describe('hasteHandler S73 clock-replace-on-stamp', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('re-grant after early consumption: the lingering (buff, target) clock is dropped BEFORE the fresh arm — ONE live clock, sibling-target + foreign-buff clocks survive byte-identical', async () => {
+        // Early-consumed state: the buff row is GONE (manual removal), but the
+        // first cast's backstop clock still rides the caster's store.
+        const OLD_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Haste' }], appliedRound: 1, expiryRounds: 10, until: 'combat', expireOnCreatureName: null };
+        const SIBLING_CLOCK = { target: 'Ally2', effects: [{ type: 'remove_active_buff', buffName: 'Haste' }], appliedRound: 2, expiryRounds: 10, until: 'combat', expireOnCreatureName: null };
+        const FOREIGN_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Bless' }], appliedRound: 1, expiryRounds: 600, until: 'rest', expireOnCreatureName: null };
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (key === 'pendingExpirations' && name === 'Wizard1') return [OLD_CLOCK, SIBLING_CLOCK, FOREIGN_CLOCK];
+            return []; // fresh grant — the buff was consumed early
+        });
+
+        await applyHaste(makeAction(), makePlayerStats(), CAMPAIGN, null, ['Ally1']);
+
+        // The drop leg: OLD_CLOCK gone (same buff + same target); the sibling
+        // target's live clock and the foreign buff-name clock survive
+        // byte-identical in ONE kept-list write on the caster store.
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'Wizard1', 'pendingExpirations', [SIBLING_CLOCK, FOREIGN_CLOCK], CAMPAIGN);
+        // The fresh arm: exactly ONE addExpiration carrying the FULL backstop
+        // duration (authored 'Concentration, up to 1 minute' ⇒ {10,'combat'}).
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration).toHaveBeenCalledWith({
+            attackerName: 'Wizard1',
+            targetName: 'Ally1',
+            effects: [{ type: 'remove_active_buff', buffName: 'Haste' }],
+            campaignName: CAMPAIGN,
+            rounds: 10,
+            until: 'combat',
+        });
+    });
+
+    it('no lingering entry ⇒ the drop leg is a zero-write no-op and the arm proceeds (idempotent)', async () => {
+        for (const stored of [[], null, undefined]) {
+            vi.clearAllMocks();
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'pendingExpirations' && name === 'Wizard1') return stored;
+                return [];
+            });
+
+            await applyHaste(makeAction(), makePlayerStats(), CAMPAIGN, null, ['Ally1']);
+
+            expect(setRuntimeValue).not.toHaveBeenCalledWith(
+                'Wizard1', 'pendingExpirations', expect.any(Array), CAMPAIGN);
+            expect(addExpiration).toHaveBeenCalledTimes(1);
         }
     });
 });

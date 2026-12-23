@@ -24,23 +24,24 @@ function resolveHeroismDuration(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
-// §45-hoist: the missing-duration refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1062 idiom
-// (refuseMissingAidDuration twin). Returns the refusal popup for the caller.
-function refuseMissingHeroismDuration(action, playerStats, campaignName) {
+// §45-hoist → S66/#1119 re-shape: the missing-duration refusal — the #1062
+// idiom (refuseMissingAidDuration twin), re-shaped to the POST-SPEND doctrine.
+// applyHeroism runs AFTER the gated confirm lane pays the slot (useConfirmableFlow
+// createConfirmHandler → prepareSpellCast BEFORE applyFn), so the W13=A refusal
+// row (logFeatureRefusal — its "Nothing spent." tail at refusalLog.js:44 is TRUE
+// only BEFORE a spend) would be a FALSE claim here. Loud console.error + honest
+// popup carrying NO spend claim + ZERO writes (no buff row, no per-turn queue,
+// no clock, no log) — the #1153 post-spend reference shape. Shared by handle()
+// (the picker lane) + applyHeroism() (the post-spend confirm lane); both call
+// sites take the console-only shape (one row class → one shape).
+function refuseMissingHeroismDuration(action) {
     console.error('[heroismService] Spell row carries no duration — refusing the cast with zero writes (never fabricate):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: HEROISM_BUFF_NAME,
-        characterName: playerStats.name,
-        reason: 'duration_missing',
-        why: "the spell row's duration could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name || HEROISM_BUFF_NAME,
-            description: `${HEROISM_BUFF_NAME} refused: the spell row's duration could not be resolved. Nothing spent.`,
+            description: `${HEROISM_BUFF_NAME} refused: the spell row's duration could not be resolved — zero writes.`,
         },
     };
 }
@@ -91,7 +92,7 @@ export function handle(heroismAction, playerStats, campaignName, _mapName) {
     // never launders onto the picker popup the modal lane re-threads (the
     // #1078 idiom).
     const duration = resolveHeroismDuration(spell);
-    if (!duration) return refuseMissingHeroismDuration(heroismAction, playerStats, campaignName);
+    if (!duration) return refuseMissingHeroismDuration(heroismAction);
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
     // here (loud + refusal row + popup, zero writes), never laundered onto the
@@ -262,7 +263,7 @@ export async function applyHeroism(heroismAction, playerStats, campaignName, _ma
     // disk rows author the duration, so this face only ever fired on corrupt
     // rows). ZERO writes on refusal (no buff row, no clock, no log cast row).
     const duration = resolveHeroismDuration(spell);
-    if (!duration) return refuseMissingHeroismDuration(heroismAction, playerStats, campaignName);
+    if (!duration) return refuseMissingHeroismDuration(heroismAction);
 
     // Class A #1131 (S46): validate-first — the fabricated temp-HP grant never
     // launders onto the buff row / per-turn heroism_temp_hp queue / cast log

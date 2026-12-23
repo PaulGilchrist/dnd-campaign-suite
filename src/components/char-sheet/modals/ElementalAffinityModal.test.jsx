@@ -2,13 +2,14 @@
 // Ownership — this file owns ElementalAffinityModal in isolation: exact header
 // and intro copy across all three branches (new choice / change-current /
 // elemental_adept); radio options driven verbatim by action.automation.damageTypes
-// (default fallback, custom subset, empty-array inertness); the disabled-until-
-// selected gate with Choose/Change Damage Type labels; the '(current)' marker and
-// its hide-on-any-selection quirk; the applyTypeChoice seam with identity-pinned
-// frozen props; the result-view swap (popup description rendered verbatim, exactly
-// one Done closing exactly once); Cancel-only close; and overlay/modal inertness
-// in both views. The component is fully local-state — no runtime-store reads — so
-// no live stores here; the handler seam is mocked.
+// (disk-verbatim default, custom subset, adept list — corrupt faces refuse loud
+// per Class A #1168 / S68, the chooser-menu fabrication family); the
+// disabled-until-selected gate with Choose/Change Damage Type labels; the
+// '(current)' marker and its hide-on-any-selection quirk; the applyTypeChoice
+// seam with identity-pinned frozen props; the result-view swap (popup description
+// rendered verbatim, exactly one Done closing exactly once); Cancel-only close;
+// and overlay/modal inertness in both views. The component is fully local-state —
+// no runtime-store reads — so no live stores here; the handler seam is mocked.
 //
 // NOTE — defect ledger (ElementalAffinityModal audit):
 // 1. Unguarded await: handleApply awaits applyTypeChoice with no try/catch — a
@@ -47,8 +48,9 @@
 //   delegation, and the popup payload shape consumed here as verbatim frozen
 //   mirrors (elementalAffinityHandler.js:79-81).
 // - No mechanic overlap with ElementalAttunementModal / ElementalBurstModal /
-//   StrideOfTheElementsModal / SingleResistanceSelectionModal lanes — distinct
-//   features and components, not re-pinned here.
+//   SingleResistanceSelectionModal lanes — distinct features and components, not
+//   re-pinned here. (S77 fixpass#1144: the StrideOfTheElementsModal lane is
+//   retired with the fabricated lv6 row — the mention above is gone with it.)
 
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -191,18 +193,39 @@ describe('ElementalAffinityModal', () => {
   });
 
   // ── Damage type options ──
-
+  // Class A #1168 (S68): the healthy faces render the row-authored menu
+  // byte-for-byte (custom subset + adept list — the disk-verbatim default menu
+  // is pinned above at :158). The corrupt faces (no automation; [] — the retired
+  // `||` never caught [] (truthy); non-string entries) moved to the refusal pins
+  // below: the chooser offers only what the rows author.
   it.each([
-    { action: Object.freeze({ name: 'Elemental Affinity' }), types: DEFAULT_DAMAGE_TYPES },
     { action: makeAction({ automation: Object.freeze({ type: 'class_feature', damageTypes: ['Fire', 'Cold'] }) }), types: ['Fire', 'Cold'] },
     { action: ADEPT_ACTION, types: ADEPT_DAMAGE_TYPES },
-    { action: makeAction({ automation: Object.freeze({ type: 'class_feature', damageTypes: [] }) }), types: [] },
   ])('renders radio options exactly $types from action.automation.damageTypes', ({ action, types }) => {
     const { container } = render(<ElementalAffinityModal {...makeProps({ action })} />);
     expect(optionTexts(container)).toEqual([...types]);
-    if (types.length === 0) {
-      expect(applyBtn()).toBeDisabled();
-    }
+  });
+
+  // Class A #1168 (S68 — FLIPPED from the old fabrication-blessing arms: the
+  // no-automation action fell back to the five-type DEFAULT menu and [] rendered
+  // a SILENT zero-option chooser; both faces are corrupt-only now — the disk rows
+  // author the list in both editions (+ the 2024 Elemental Adept feat row) — and
+  // refuse loud with honest absence, zero writes.)
+  it.each([
+    { label: 'no automation at all', action: Object.freeze({ name: 'Elemental Affinity' }) },
+    { label: 'empty damageTypes array (the retired || never caught [] — truthy)', action: makeAction({ automation: Object.freeze({ type: 'class_feature', damageTypes: [] }) }) },
+    { label: 'empty-string entry', action: makeAction({ automation: Object.freeze({ type: 'class_feature', damageTypes: ['Fire', ''] }) }) },
+    { label: 'non-string entry', action: makeAction({ automation: Object.freeze({ type: 'class_feature', damageTypes: ['Fire', 42] }) }) },
+  ])('refuses a corrupt chooser action ($label) — no fabricated menu, loud console.error, Close only', ({ action }) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { container } = render(<ElementalAffinityModal {...makeProps({ action })} />);
+    expect(radios(container)).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Choose Damage Type' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change Damage Type' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(screen.getByText(/no usable damageTypes/)).toBeInTheDocument();
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('[ElementalAffinityModal]'), action);
+    errorSpy.mockRestore();
   });
 
   // ── Selection round-trip ──

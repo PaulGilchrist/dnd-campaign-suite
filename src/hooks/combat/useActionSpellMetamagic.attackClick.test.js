@@ -7,8 +7,9 @@
 // popup), spell-not-found delegation, the non-sorcerer immediate cast
 // (including the fixpass#348 known-spell sizing), and
 // the pendingActionMetamagic the sorcerer lane queues from the SPELL object
-// (spell.level / spell.casting_time — this lane ignores
-// attack.spellLevel/castingTime), plus CLA-230 forcedMode/advantageReason
+// (spell.level — this lane ignores attack.spellLevel/castingTime; #1171/S91
+// retired the pending's castingTime field — it rode NEITHER spell.casting_time
+// nor attack.castingTime, the field was INERT), plus CLA-230 forcedMode/advantageReason
 // threading through both cast paths and the attack-lane metamagic-wins gate,
 // plus the CLA-216 Halfling Lucky autoReroll carrier (the armed triple rides
 // the fold — the fold carries, the roll seam consumes).
@@ -252,16 +253,16 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
 
   it.each([
     {
-      label: 'spell.level and spell.casting_time win over the attack row',
+      label: 'spell.level wins over the attack row and the retired castingTime never rides the pending (spell.casting_time kept as a deletion falsifier)',
       spell: { level: 4, casting_time: '1 Bonus Action' },
       attack: { spellLevel: 0 },
-      expected: { spellName: 'Fireball', spellLevel: 4, castingTime: '1 Bonus Action' },
+      expected: { spellName: 'Fireball', spellLevel: 4 },
     },
     {
-      label: "castingTime falls back to 'Action' when the spell has no casting_time",
+      label: 'the pending carries NO castingTime even when the spell has none — the field is retired, never fabricated',
       spell: { casting_time: undefined },
       attack: {},
-      expected: { spellName: 'Fireball', spellLevel: 3, castingTime: 'Action' },
+      expected: { spellName: 'Fireball', spellLevel: 3 },
     },
   ])('queues pendingActionMetamagic from the SPELL — $label', async ({ spell, attack, expected }) => {
     const { result } = await clickAttack(
@@ -277,6 +278,13 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
         action: expect.any(Function),
       }),
     });
+    // #1171 (S91 F2) pin flip — the pending shape no longer carries castingTime
+    // (the retired `spell.casting_time || 'Action'` tail fabricated it; case 2's
+    // old expected `castingTime: 'Action'` was a fabrication blessing). The
+    // spell fixture's casting_time (case 1) is a deletion falsifier: the value
+    // exists on the row and provably no longer rides the pending. INERT field —
+    // zero consumers (ActionMetamagicHost forwards none of it).
+    expect(result.current.pendingActionMetamagic).not.toHaveProperty('castingTime');
     // Queue-only: the click itself never prepares or casts.
     expect(prepareSpellCast).not.toHaveBeenCalled();
     expect(executeSpellCast).not.toHaveBeenCalled();

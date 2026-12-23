@@ -429,9 +429,14 @@ function firstSlotDamageFormula(spellData) {
 // resolveAutomationDamageType / guardianOfFaithHandler isAuthoredText family):
 // the spell row's authored damage type, null when absent/corrupt — the caller
 // refuses loudly, never fabricates. Census (2026-12-22): both rulesets author
-// the type on every formula-bearing row except Prismatic Spray (seven rays,
-// seven types — no single type exists), so a formula-bearing row without one
-// is corrupt-only.
+// the type on every formula-bearing row. The lone historical exception — 5e
+// Prismatic Spray's typeless formula (seven rays, seven types — no single type
+// exists) — was RETIRED by fixpass #1145's B4 sub-option-damage schema: the
+// row joined the 2024 twin's prismatic_spray automation lane (per-ray types
+// resolved in prismaticSprayHandler) and its typeless damage face retired to
+// null. ZERO typeless formula rows remain in the spell DB, so a formula-bearing
+// row without a type is corrupt-only (the guard stays as the corrupt-row
+// backstop — the no-fallback law is not retired).
 function resolveSpellDamageType(spellData) {
     const damageType = spellData?.damage?.damage_type;
     return typeof damageType === 'string' && damageType.trim() !== '' ? damageType : null;
@@ -560,11 +565,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // buildSpellDamageRoll laundered a fabricated type into the roll payload's
     // contextConfig.damageType (downstream resistance resolution). Census
     // (2026-12-22): of 735 spell rows across both rulesets, every
-    // formula-bearing row authors the type except Prismatic Spray (seven rays,
-    // seven types — no single type exists). Corrupt-only: refuse loudly BEFORE
-    // the roll with the press-facing refusal shape (popup + refusal row, the
-    // searingVengeance confirm-lane precedent), zero fabricated writes — no
-    // dice, no free-cast stamp.
+    // formula-bearing row authors the type. The lone historical exception —
+    // 5e Prismatic Spray's typeless formula (seven rays, seven types — no
+    // single type exists) — was RETIRED by fixpass #1145's B4
+    // sub-option-damage schema (the row joined the 2024 twin's
+    // prismatic_spray automation lane; its typeless damage face retired to
+    // null). ZERO typeless formula rows remain, so this face is corrupt-only:
+    // refuse loudly BEFORE the roll with the press-facing refusal shape (popup
+    // + refusal row, the searingVengeance confirm-lane precedent), zero
+    // fabricated writes — no dice, no free-cast stamp.
     if (firstSlotDamageFormula(spellData) && !resolveSpellDamageType(spellData)) {
         console.error('[spellCastHandler] Refusing free cast — spell row carries a damage formula but no damage_type (never fabricate):', spellName);
         logFeatureRefusal(campaignName, {

@@ -32,8 +32,10 @@
 //   census fix — resolveRegenerateMaxHp no longer reads playerStats at all)
 //   and forwards the object untouched to the mocked evaluateAutoExpression;
 //   the array fixture is inert here.
-// diceRoller is un-mocked but unreachable: every evaluateAutoExpression mock in
-// this file returns a number, so rollInitialHeal never calls rollExpression.
+// diceRoller is un-mocked: every numeric-mock test still returns a number from
+// evaluateAutoExpression (rollExpression never reached), and the S63 roll-junk
+// pin exercises the REAL rollExpression honest-null path (#945 — 'banana'
+// parses to null, no dice randomness).
 //
 // Trims applied this pass (33 -> 21 its):
 //   • 3x input-validation its -> 1 (single falsy-guard branch; table loop).
@@ -179,17 +181,60 @@ describe('applyRegenerateEffect', () => {
             expect(evaluateAutoExpression).toHaveBeenCalledWith('3d8 + 10', expect.any(Object));
         });
 
-        it('should default the heal to exactly 33 when evaluation returns non-positive (0 or negative)', async () => {
-            // Popup text carries the un-clamped rolled amount, so '= 33' is the
-            // only honest surface for the resolveRegenerateHealAmount default.
-            evaluateAutoExpression.mockReturnValue(0);
-            let result = await applyEffect('Goblin', {}, { currentHitPoints: 5 });
-            expect(result.payload.description).toContain('rolled 4d8 + 15 = 33');
-            expect(applyHealingToTarget).toHaveBeenCalledWith(baseCombatSummary, 'Goblin', 2, campaignName);
+        // Flipped to the strongest form by S63/fixpass#1155 (Class A B5-13
+        // no-fallback law): the retired `return 33` tail FABRICATED the AVERAGE
+        // of the book's 4d8+15 (no edition states a fixed value — PHB'14 p.271
+        // / PHB'24 p.311 author the expression) onto a corrupt evaluation and
+        // healed/logged it. The guard now refuses: loud console.error + null +
+        // ZERO writes; '33' appears nowhere. Exact-message pins per this file's
+        // landed strongest-form idiom (:373/:410/:430).
+        it('Class A #1155: a non-positive evaluated heal refuses — null, loud console.error, zero writes (0 and negative legs)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                evaluateAutoExpression.mockReturnValue(0);
+                const result = await applyEffect('Goblin', {}, { currentHitPoints: 5 });
+                expect(result).toBeNull();
+                expect(errorSpy).toHaveBeenCalledTimes(1);
+                expect(errorSpy.mock.calls[0][0]).toBe('[regenerate] resolveRegenerateHealAmount: heal expression "4d8 + 15" did not resolve to a finite positive heal amount (got 0) — refusing to fabricate one; corrupt spell expression face (developer/data issue — console-only per family law). No heal, no stamp, no log row.');
+                expect(getCombatSummary).not.toHaveBeenCalled();
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
 
-            evaluateAutoExpression.mockReturnValue(-5);
-            result = await applyEffect('Goblin', {}, { currentHitPoints: 5 });
-            expect(result.payload.description).toContain('rolled 4d8 + 15 = 33');
+                evaluateAutoExpression.mockReturnValue(-5);
+                const result2 = await applyEffect('Goblin', {}, { currentHitPoints: 5 });
+                expect(result2).toBeNull();
+                expect(errorSpy).toHaveBeenCalledTimes(2);
+                expect(errorSpy.mock.calls[1][0]).toContain('(got -5)');
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
+        });
+
+        // S63 leg B (previously unpinned — the retired tail fabricated 33 here
+        // too): production-faithful topology — the corrupt LADDER VALUE itself
+        // is the junk string; resolveInitialHealExpression forwards it, the
+        // mocked evaluateAutoExpression echoes it (its real behavior for a
+        // non-arithmetic string), and the REAL rollExpression honest-nulls
+        // (#945); diceRoller stays un-mocked.
+        it('Class A #1155: an unrollable dice string refuses — null, loud console.error, zero writes (roll-junk leg)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                evaluateAutoExpression.mockImplementation(expr => expr);
+                const result = await applyEffect('Goblin', { spell: { level: 7, heal_at_slot_level: { '7': 'banana' } } }, { currentHitPoints: 5 });
+                expect(result).toBeNull();
+                expect(errorSpy).toHaveBeenCalledTimes(1);
+                expect(errorSpy.mock.calls[0][0]).toBe('[regenerate] resolveRegenerateHealAmount: heal expression "banana" did not resolve to a finite positive heal amount (got null) — refusing to fabricate one; corrupt spell expression face (developer/data issue — console-only per family law). No heal, no stamp, no log row.');
+                expect(getCombatSummary).not.toHaveBeenCalled();
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
         });
     });
 
