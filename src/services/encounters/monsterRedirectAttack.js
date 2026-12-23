@@ -89,6 +89,7 @@ export function redirectIdentityRefusal(lastAttack, monsterName) {
 
 const REDIRECT_REFUSAL_MESSAGES = {
   round: () => 'Redirect Attack: Reaction already used this round — refused.',
+  round_corrupt: () => 'Redirect Attack: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Redirect Attack: ${limit} uses already spent today — refused.`,
   no_pending_attack: (m) => `Redirect Attack: no pending attack roll targets ${m} — refuse (no_pending_attack).`,
   miss: (m) => `Redirect Attack: the last attack against ${m} missed — nothing to redirect.`,
@@ -102,7 +103,16 @@ const REDIRECT_REFUSAL_MESSAGES = {
 };
 
 function redirectGate({ lastAttack, monsterName, currentRound, storedUses, usedRound, action }) {
-  const round = Number(currentRound) || 0;
+  // Class C #1178 (S113 — the #1174 S107 round-latch family's encounters siblings;
+  // canonical census + shape: monsterGuardianProtection.js guardianProtectionGate).
+  // Validate-first finiteness leg on the round-latch comparison; the retired
+  // `|| 0` tail laundered a corrupt round into 0 (fail-open: the latch SKIPPED →
+  // a second Redirect in the same round). Finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0891] Redirect Attack — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: REDIRECT_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: REDIRECT_REFUSAL_MESSAGES.round() };
   }
@@ -170,13 +180,27 @@ function buildRedirectGrantedLog({ monsterName, action, lastAttack, allyName, ra
 }
 
 function buildRedirectPendingStamp({ monsterName, lastAttack, allyName, currentRound }) {
+  // #1178/S113 family (canonical census: monsterGuardianProtection.js
+  // guardianProtectionGate) — the pendingRedirect round forensic-STAMP face.
+  // The retired `|| 0` tail laundered a corrupt round into 0 on the stamp byte.
+  // The production lane cannot reach this builder with a corrupt round (the
+  // lane-entry gate refuses round_corrupt, loud + zero writes, before any stamp
+  // write — the gate runs FIRST in the resolver); the boundary leg makes
+  // laundering impossible: honest null. The consume lane reads identity fields
+  // only (attackerName/originalTarget/newTarget/by/attackName/consumed — the
+  // owner-ruling (a) 2026-10-30 identity contract) — round is forensic, ZERO
+  // readers.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0891] buildRedirectPendingStamp — corrupt combat round (non-finite currentRound); the stamp round byte is honest null (never laundered to 0):', { monsterName, currentRound });
+  }
   return {
     attackerName: lastAttack.attackerName,
     originalTarget: monsterName,
     newTarget: allyName,
     by: monsterName,
     attackName: lastAttack.attackName || null,
-    round: Number(currentRound) || 0,
+    round: Number.isFinite(round) ? round : null,
     // Forensic/log byte ONLY — never read at consume (identity gate below
     // matches attacker+target, owner ruling (a) 2026-10-30 next-swing ride).
     // Jinx-stamp twin monsterJinx.js jinxConsumeMatch — same rule, both lanes.

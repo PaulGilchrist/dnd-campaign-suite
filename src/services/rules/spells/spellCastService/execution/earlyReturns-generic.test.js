@@ -342,10 +342,41 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
     // rename, the 5d8 ladder completion, the Conjure-Celestial 6d12
     // correction — add NO automation block; the two fence-roster additions
     // are cast-lane consumption, invisible to this routing census).
+    // Fixpass #1176's S59[a] Class B data completion (landed 2026-12-22)
+    // then ADDED the 5e 'Circle of Power' ROW ITSELF (the 5e dataset carried
+    // no such row — a genuine completeness gap; 2014 PHB p.221, Paladin-only,
+    // multi-source verified) WITH the {type:'circle_of_power'} automation
+    // block (type / duration / auraRange 30 — the 2024 twin's proven shape,
+    // the 5e Holy-Aura mirror) — the row did not exist before, so it counted
+    // in neither bucket. circle_of_power is registered in HANDLER_MAP
+    // (automation/index.js:509): 5e consumed 43->44. Same generic
+    // full-file-census mechanics as #1129/#1135/#1145 — this census consumes
+    // EVERY row generically, so the pin moves WITH the data change. 2024
+    // consumed stays 79 (the #1176 2024-side edit — the Resistance row's
+    // damageTypes [] -> the book-true 11-type menu, PHB'24 p.312 — fills an
+    // EXISTING automation.type 'damage_reduction' block; it adds NO new
+    // automation row, so it is invisible to this routing census).
+    // Fixpass #1179's S118 Class B data completion (landed 2026-12-22)
+    // then ADDED the 5e 'Aura of Purity' ROW ITSELF (the 5e dataset carried
+    // no such row — a genuine completeness gap; 2014 PHB p.216, Cleric+
+    // Paladin, multi-source verified) WITH the {type:'aura_of_purity'}
+    // automation block (the 2024 twin's proven shape — resistanceTypes
+    // ['poison'] + the 7-condition saveAdvantageConditions list; the gate
+    // lane's bare-disk forward + #1131's validate-first require BOTH faces,
+    // so a prose-only row would cast INERT — the #1092 Death Ward shape) —
+    // the row did not exist before, so it counted in neither bucket.
+    // aura_of_purity is registered in HANDLER_MAP (automation/index.js:506):
+    // 5e consumed 44->45. Same generic full-file-census mechanics as
+    // #1129/#1135/#1145/#1176 — this census consumes EVERY row generically,
+    // so the pin moves WITH the data change. 2024 consumed stays 79 (the
+    // #1179 2024-side edit — the Imprisonment row's saveDc 'ability' ->
+    // 'spell_save_dc', the book's general spell-save-DC rule — fills an
+    // EXISTING automation.type 'imprisonment' block; it adds NO new
+    // automation row, so it is invisible to this routing census).
     const DECLINED_5E = ['Color Spray', 'Dominate Monster', 'Entangle', "Irresistible Dance", 'Regenerate', "Resilient Sphere", 'Sleep'].sort();
     const DECLINED_2024 = ['Arms of Hadar', 'Color Spray', 'Entangle', "Otiluke's Resilient Sphere", "Otto's Irresistible Dance", 'Regenerate', 'Sleep'].sort();
     const EXPECTED = [
-      { rules: undefined, rows: spells5e, consumed: 43, declined: DECLINED_5E },
+      { rules: undefined, rows: spells5e, consumed: 45, declined: DECLINED_5E },
       { rules: '2024', rows: spells2024, consumed: 79, declined: DECLINED_2024 },
     ];
 

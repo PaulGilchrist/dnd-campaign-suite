@@ -222,7 +222,23 @@ assign(ROUTES, pushTo('reactions'), [
     'bardic_inspiration_offense', 'piercer_puncture',
     'combat_superiority_commanding_presence_reaction', 'telekinetic_thrust', 'glorious_defense',
     'relentless_avenger', 'soul_of_vengeance', 'sentinel_guardian', 'reaction_save',
-    'reaction_spell', 'shadowy_dodge', 'interception', 'protection', 'misty_escape',
+    'reaction_spell', 'shadowy_dodge', 'interception', 'misty_escape',
+    // S65[b] (fixpass#1181, Class E — 2026-12-22): the 'protection' entry was
+    // DELETED from this list at this site — inert metadata since #1147 (S81-F5)
+    // deleted reactionHandlers.protection as production-dead (the #1141 census:
+    // NO disk row — and no row in git history — ever carried automation
+    // "type": "protection"; the fighting-style synths + the 2024 Protection feat
+    // all route reaction_debuff — deletion record at reaction.js:420-438, which
+    // named this residual as the filed follow-on). 100%-sure bar re-derived at
+    // current bytes: ROUTES is module-private, consulted only at
+    // routeAutomation's ROUTES[info.type] (:328); the sole production
+    // routeAutomation caller is automationCollector.js:170 (info = the
+    // buildAttackInfo output); NO builder emits type 'protection' (reaction.test.js
+    // 's census guard pins the handler-list departure); no disk row carries the
+    // type. BORN-DEAD with the router split (d3432071d; git log --all -S: the
+    // entry never touched since birth — its only potential producer was
+    // production-dead since birth, #1147's record). The live Protection
+    // press/display lane is reaction_debuff → reactionDebuffHandler — untouched.
     'beguiling_defenses', 'searing_vengeance', 'illusory_self', 'superior_hunter_defense',
     'lucky_point', 'spell_thief', 'shield', 'restore_balance', 'projected_ward',
     // fixpass#767 trace (backlog :1067): Gloom Stalker 2024 Dread Ambush damage
@@ -278,7 +294,25 @@ assign(ROUTES, pushTo('passives'), [
     'naturally_stealthy', 'cantrip_spellcasting_ability', 'dark_ones_blessing',
     'dark_ones_luck', 'superior_hunter_prey',
     'stroke_of_luck', 'supreme_sneak', 'save_proficiency', 'expert_divination',
-    'radiant_soul', 'hurl_through_hell', 'create_thrall_temp_hp', 'arcane_ward',
+    'radiant_soul', 'hurl_through_hell', 'create_thrall_temp_hp',
+    // S65[a] (fixpass#1181, Class E — 2026-12-22): the 'arcane_ward' entry was
+    // DELETED from this list at this site — producer-less since #1130 (S45)
+    // deleted the direct-type builder (deletion record:
+    // class-feature-handlers.js:53-84 — the builder was keyed on a DIRECT
+    // automation.type 'arcane_ward' that no disk row ever carried in either
+    // ruleset; the Wizard rows are passive_rule + effect 'arcane_ward').
+    // 100%-sure bar re-derived at current bytes: the live ward row is produced
+    // by the collector's SPECIAL_AUTOMATIONS inline transform
+    // (automationCollector.js:7-18 — intercepts the passive_rule+effect rows
+    // BEFORE buildAttackInfo, no fallThrough, pushes result.passives DIRECTLY —
+    // never consults ROUTES); turnStartEffects.js:123's type:'arcane_ward' rows
+    // ride playerStats.turnStartEffects (rules.js:519), a different lane; NO
+    // builder emits type 'arcane_ward'; collector output never re-enters
+    // buildAttackInfo (class-feature-handlers.js:62). BORN-DEAD with the router
+    // split (d3432071d; git log --all -S: never touched since birth — its only
+    // potential producer was production-dead since birth, #1130's record). The
+    // living 'arcane_ward_bonus_action' entry (:250) is a DIFFERENT type
+    // (2024/classes.json row) — untouched.
     'potent_cantrip', 'empowered_evocation', 'improved_illusions',
     'overchannel', 'pass_without_trace', 'wild_magic_surge', 'wild_magic_tamed',
     'feats_of_chaos', 'phantasmal_creatures', 'shadow_arts',

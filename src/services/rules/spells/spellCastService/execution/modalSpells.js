@@ -74,7 +74,21 @@ function handleMassSuggestion(spell, spellSaveDc, playerStats, campaignName, cha
                         // consumes the slot + logs the cast once (MassSuggestionModal).
                         deferSlotPayment: !!spell._deferChooserSlotPayment,
                         slotLevel: spell.slotLevel || spell.level,
-                        castingTime: spell.casting_time || 'Action',
+                        // Class C #1178 (S111 — the #1171 S91 F-1 casting_time family,
+                        // the corrupt-row sibling of the MassSuggestionModal F-c guard):
+                        // the retired `|| 'Action'` tail FABRICATED the chooser's casting
+                        // time onto a corrupt cast row — a value that lands on the
+                        // type:'spell' cast log row via consumeMassSuggestionSlot
+                        // (display/audit only; prepareSpellCast receives just
+                        // { name, level }). Disk census: BOTH rulesets author
+                        // casting_time (5e '1 action' / 2024 'Action'), so the tail was
+                        // corrupt-only. The modal's #1171 F-c guard IS the loud catch:
+                        // a corrupt row now flows `undefined` honestly into the payload
+                        // and the modal guard fires at confirm (the log row then omits
+                        // castingTime). The producer forwards VERBATIM — no second
+                        // console.error here (that would double-log the same corrupt
+                        // row at open AND confirm).
+                        castingTime: spell.casting_time,
                         // #34(ii) roster transport (the #1002 shape, the handleSleep
                         // payload idiom): the App roster rides the payload into
                         // MassSuggestionModal so its inline charm-immunity gate can

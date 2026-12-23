@@ -60,12 +60,21 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import FiendishLegacyModal from './FiendishLegacyModal.jsx';
 
 // The handler is the component's only external seam; its runtime-store
-// imports never load under this mock — the handler lane owns them.
-vi.mock('../../../services/automation/handlers/class-other/fiendishLegacyHandler.js', () => ({
-  confirmFiendishLegacy: vi.fn(),
-}));
+// imports never load under this mock — the handler lane owns them. S56
+// (fixpass #1175): the mock keeps the REAL module exports (importOriginal
+// spread) and overrides ONLY confirmFiendishLegacy — the modal imports
+// LEGACY_SPELLCASTING_ABILITIES from the same module, and the drift-guard
+// pin below renders the radio set off the REAL export (a hand-copied modal
+// list could drift from validation's set; an import cannot).
+vi.mock('../../../services/automation/handlers/class-other/fiendishLegacyHandler.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    confirmFiendishLegacy: vi.fn(),
+  };
+});
 
-import { confirmFiendishLegacy } from '../../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
+import { confirmFiendishLegacy, LEGACY_SPELLCASTING_ABILITIES } from '../../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
 
 // ── Fixtures ──
 // Frozen so the identity pins prove the component forwards the SAME
@@ -88,8 +97,10 @@ const LEGACY_ROWS = Object.freeze([
 ]);
 const LEGACIES = LEGACY_ROWS.map(r => r.name);
 
-// The book's ability set (2024 PHB Fiendish Legacy) — mirrors the component's
-// SPELLCASTING_ABILITIES and the handler's validation set.
+// The book's ability set (2024 PHB Fiendish Legacy) — the literal bytes of
+// the handler's exported LEGACY_SPELLCASTING_ABILITIES (fiendishLegacyHandler.js,
+// the wizard's single source, #1124/B1). The literal fixture pins the book
+// values; the S56 drift-guard pin ties the rendered radio set to the export.
 const ABILITIES = Object.freeze(['Intelligence', 'Wisdom', 'Charisma']);
 
 const INTRO = 'Choose a fiendish legacy (this determines your granted spells) and the spellcasting ability for those spells — Intelligence, Wisdom, or Charisma, chosen when you select the legacy:';
@@ -167,6 +178,17 @@ describe('FiendishLegacyModal', () => {
     expect(screen.queryByText(/Failed to select legacy/)).not.toBeInTheDocument();
     // Mount purity: no side effects before user action.
     expect(confirmFiendishLegacy).not.toHaveBeenCalled();
+  });
+
+  // S56 drift guard (fixpass #1175): the modal's ability radio set IS the
+  // handler's exported LEGACY_SPELLCASTING_ABILITIES — the modal imports the
+  // single source (#1124/B1), so the rendered vocabulary can never drift from
+  // validation's set. Mutant-discriminating: a re-copied local list would
+  // fail this pin the moment the handler export changes.
+  it('S56 drift guard: the ability radio set equals the handler export LEGACY_SPELLCASTING_ABILITIES (single source, imported)', () => {
+    const { container } = render(<FiendishLegacyModal {...makeProps()} />);
+    expect(abilityTexts(container)).toEqual(LEGACY_SPELLCASTING_ABILITIES);
+    expect(abilityTexts(container)).toEqual(ABILITIES);
   });
 
   it('renders each legacy row verbatim — icon, name, exact description; NO per-legacy ability line (the ability is a separate player choice, ledger #30)', () => {

@@ -132,6 +132,36 @@ describe('MA-0399 splitGate event stamps + floor(hp/2)', () => {
     expect(gate.ok).toBe(true);
     expect(gate.eachHp).toBe(15); // floor(31/2)
   });
+
+  // fixpass#1174 S107 — the corrupt-round data hole refuses LOUD at the gate
+  // (#1170 S106 round-latch family, Split face). The retired `|| 0` tail
+  // laundered NaN → 0: `round > 0` FALSE → the round-latch gate SKIPPED
+  // (fail-open) and the raw corrupt round rode the latch (permanent fail-open).
+  // Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`) never hands
+  // a non-finite round on a healthy face — corrupt-only. Direct RAW calls (no
+  // helper default launders the corrupt face — S49/#1166[a] discipline).
+  // Mutant: restore `|| 0` → the corrupt rows proceed (ok:true) → every
+  // assertion reddens.
+  it.each([
+    ['NaN', NaN],
+    ['non-numeric string', 'abc'],
+    ['undefined', undefined],
+  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = splitGate({ lastAttack: slashingAttack(), monster: combatant({ currentHp: 60 }), monsterName: MONSTER, currentRound, usedRound: 0, auto });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('round_corrupt');
+      expect(g.message).toBe('Split: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0399] Split — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        { monsterName: MONSTER, currentRound },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
 
 // Class A #1168 (S68 — the trigger-type fabrication tail, the #1125[d]/#1131-face-1

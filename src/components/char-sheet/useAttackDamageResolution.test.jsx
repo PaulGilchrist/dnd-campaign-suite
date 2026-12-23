@@ -188,7 +188,10 @@ describe('useAttackDamageResolution — base hook seam', () => {
         // fix#337S housekeeping row): the step subscribes 'housekeeping:do' only on
         // the attack lane (attackRollHousekeeping.js:77, registered by
         // attackRollDamageSteps.js:9) while the spell lane subscribes 'spell:do'
-        // (directSpellDamageSteps.js:109), and a chain with no matching subscriber
+        // (directSpellDamageSteps.js:109 — the file was DELETED in
+        // fixpass#1149/S72: the spell lane NEVER RAN ['spell:do' had zero
+        // emitters], so the subscriber's absence is now structural and the
+        // proof arm holds a fortiori), and a chain with no matching subscriber
         // runs ZERO steps (actionPipeline.js:27-28). Skip-proof: buildNormalizedAttack
         // stamps weaponType UNCONDITIONALLY, so steps/index.js forces the attack lane
         // even for spell-flavoured autoDamage — this run observes the cleanup with the

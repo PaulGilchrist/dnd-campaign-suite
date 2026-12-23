@@ -607,6 +607,49 @@
         ]
     },
     {
+        "index": "aura-of-purity",
+        "name": "Aura of Purity",
+        "description": [
+            "Purifying energy radiates from you in an aura with a 30-foot radius. Until the spell ends, the aura moves with you, centered on you. Each nonhostile creature in the aura (including you) can't become diseased, has resistance to poison damage, and has advantage on saving throws against effects that cause any of the following conditions: blinded, charmed, deafened, frightened, paralyzed, poisoned, and stunned."
+        ],
+        "range": "Self",
+        "components": [
+            "V"
+        ],
+        "ritual": false,
+        "duration": "Concentration, up to 10 minutes",
+        "concentration": true,
+        "casting_time": "1 action",
+        "level": 4,
+        "area_of_effect": {
+            "type": "sphere",
+            "size": 30
+        },
+        "school": "Abjuration",
+        "classes": [
+            "Cleric",
+            "Paladin"
+        ],
+        "subclasses": [],
+        "automation": {
+            "type": "aura_of_purity",
+            "duration": "Concentration, up to 10 minutes",
+            "auraRange": 30,
+            "resistanceTypes": [
+                "poison"
+            ],
+            "saveAdvantageConditions": [
+                "blinded",
+                "charmed",
+                "deafened",
+                "frightened",
+                "paralyzed",
+                "poisoned",
+                "stunned"
+            ]
+        }
+    },
+    {
         "index": "awaken",
         "name": "Awaken",
         "description": [
@@ -1489,6 +1532,36 @@
             "Wizard"
         ],
         "subclasses": []
+    },
+    {
+        "index": "circle-of-power",
+        "name": "Circle of Power",
+        "description": [
+            "Divine energy radiates from you, distorting and diffusing magical energy within 30 feet of you. Until the spell ends, the sphere moves with you, centered on you. For the duration, each friendly creature in the area (including you) has advantage on saving throws against spells and other magical effects. Additionally, when an affected creature succeeds on a saving throw made against a spell or magical effect that allows it to make a saving throw to take only half damage, it instead takes no damage if it succeeds on the saving throw."
+        ],
+        "range": "Self",
+        "components": [
+            "V"
+        ],
+        "ritual": false,
+        "duration": "Concentration, up to 10 minutes",
+        "concentration": true,
+        "casting_time": "1 action",
+        "level": 5,
+        "area_of_effect": {
+            "type": "sphere",
+            "size": 30
+        },
+        "school": "Abjuration",
+        "classes": [
+            "Paladin"
+        ],
+        "subclasses": [],
+        "automation": {
+            "type": "circle_of_power",
+            "duration": "Concentration, up to 10 minutes",
+            "auraRange": 30
+        }
     },
     {
         "index": "clairvoyance",

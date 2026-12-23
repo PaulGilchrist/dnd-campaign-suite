@@ -152,6 +152,37 @@ describe('MA-0329 hellishRebukeGate — full truth table (its own round/uses bra
     const accept = gate(damageAgainstMonster({ actualDamage: undefined, primaryDamage: 8, secondaryDamage: 6 }));
     expect(accept).toMatchObject({ ok: true, used: 0, limit: 2, attackerName: PC });
   });
+
+  // fixpass#1174 S107 — the corrupt-round data hole refuses LOUD at the gate
+  // (#1170 S106 round-latch family, Hellish Rebuke face). The retired `|| 0`
+  // tail laundered NaN → 0: `round > 0` FALSE → the round-latch gate SKIPPED
+  // (fail-open) and the raw corrupt round rode the latch (permanent fail-open).
+  // Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`) never hands
+  // a non-finite round on a healthy face — corrupt-only. Direct RAW calls: the
+  // file gate helper's `currentRound = 2` destructuring default LAUNDERS
+  // undefined → 2 (the exact #1170 fixture-launder shape) — so ALL THREE
+  // corrupt shapes ride the raw call (S49 discipline). Mutant: restore `|| 0`
+  // → the corrupt rows proceed (ok:true) → every assertion reddens.
+  it.each([
+    ['NaN', NaN],
+    ['non-numeric string', 'abc'],
+    ['undefined', undefined],
+  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = hellishRebukeGate({ lastAttack: damageAgainstMonster(), monsterName: MONSTER, currentRound, storedUses: {}, usedRound: 0, action: HR_ACTION });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('round_corrupt');
+      expect(g.message).toBe('Hellish Rebuke: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0329] Hellish Rebuke — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        { monsterName: MONSTER, currentRound },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
 
 describe('MA-0329 resolveMonsterGatedReaction — Hellish Rebuke', () => {

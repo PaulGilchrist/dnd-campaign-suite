@@ -207,6 +207,26 @@ describe('MA-0895 gate census — round > uses > identity > spec, RAW trigger is
       expect(gate.message).toBeTruthy();
     }
   });
+
+  // #1178/S113 — corrupt-round guard (the #1174 S107 round-latch family,
+  // encounters sibling — canonical census: monsterGuardianProtection.js
+  // guardianProtectionGate). RAW gateParams override: the base currentRound: 1
+  // is overwritten by the explicit corrupt value — no laundering (#1174
+  // fixture-launder lesson).
+  it.each([NaN, 'abc', undefined])('jinxGate refuses a non-finite round (%s) — round_corrupt, exact message, loud console.error', (bad) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const gate = jinxGate(gateParams({ currentRound: bad }));
+      expect(gate.ok).toBe(false);
+      expect(gate.reason).toBe('round_corrupt');
+      expect(gate.message).toBe('Jinx: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-0895] Jinx — corrupt combat round');
+      expect(errorSpy.mock.calls[0][1]).toEqual({ monsterName: HEXER, currentRound: bad });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
 });
 
 describe('MA-0895 press legs — attacker WIS save inline, machine-stamped, latch+spend both legs', () => {
@@ -382,5 +402,50 @@ describe('MA-0895 dispatcher — the jinx_negate arm routes through the pending 
     expect(store.campaign.pendingJinx).toMatchObject({ attackerName: 'Bandit 1', targetName: HEXER, consumed: false });
     expect(store.latches.jinx).toBe(1);
     expect(store.reactionUses.jinx_negate).toBe(1);
+  });
+});
+
+// #1178/S113 — corrupt-round resolver pins (the #1174 S107 round-latch family,
+// encounters sibling — canonical census: monsterGuardianProtection.js
+// guardianProtectionGate). RAW resolveMonsterJinxRow calls (the press helper's
+// `currentRound = 1` default launders ONLY undefined — the #1174
+// fixture-launder lesson): every corrupt shape is passed explicitly. The gate
+// refuses BEFORE any dice (rollD20 zero-call) and before any write.
+describe('MA-0895 corrupt-round resolver guard (#1178/S113 — round_corrupt refusal, zero writes, zero rolls, loud)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([NaN, 'abc', undefined])('resolver refuses a non-finite round (%s) — jinx_refused transport, no roll, no writes, loud console.error', async (bad) => {
+    const { store, deps } = makeDeps({ roll: 10 });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await resolveMonsterJinxRow({
+        action: JINX_ROW,
+        monsterName: HEXER,
+        campaignName: CAMPAIGN,
+        lastAttack: pendingHit(),
+        cs: makeCs(),
+        currentRound: bad,
+        storedUses: {},
+        usedRound: 0,
+        latchKey: '_jinx_negate_usedRound',
+        deps,
+      });
+      expect(result).toMatchObject({ resolved: false, refused: true, reason: 'round_corrupt' });
+      expect(result.message).toBe('Jinx: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(deps.rollD20).not.toHaveBeenCalled();
+      expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+      expect(store.reactionUses.jinx_negate ?? 0).toBe(0);
+      expect(store.latches.jinx ?? 0).toBe(0);
+      expect(store.campaign.pendingJinx ?? null).toBeNull();
+      expect(deps.addEntry).toHaveBeenCalledTimes(1);
+      expect(deps.addEntry.mock.calls[0][1]).toMatchObject({ type: 'automation', automationType: 'jinx_refused', automationDetail: 'round_corrupt', characterName: HEXER });
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-0895] Jinx — corrupt combat round');
+      expect(errorSpy.mock.calls[0][1]).toEqual({ monsterName: HEXER, currentRound: bad });
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

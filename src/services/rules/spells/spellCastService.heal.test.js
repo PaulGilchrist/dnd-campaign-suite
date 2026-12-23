@@ -42,7 +42,8 @@ import * as healRider from './postCastHealService.js'
 /*     spellGates+regenerateService lanes — ALL regenerate apply/ */
 /*     envelope/tick bytes (hub route for disk rows is the fix#132
 /*     SERVICE_HANDLED shield -> chain arm handleRegenerate pinned
-/*     below — pre-fix the :710 dispatch resolved NULL and the cast
+/*     below — pre-fix the generic dispatch (then :710 — now
+/*     handleGenericAutomation :507-516) resolved NULL and the cast
 /*     was consumed-and-discarded, #1483/#1472; module bytes stay   */
 /*     owned by helpers-regenerate/regenerateHandler lanes).        */
 /*   - execution/aoeSpells.test.js "generic healing" — same         */

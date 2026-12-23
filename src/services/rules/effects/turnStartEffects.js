@@ -442,11 +442,11 @@ export async function applyTurnStartEffects(activeName, playerStats, campaignNam
     // RAW event — public/data/spells.json + public/data/2024/spells.json
     // Regenerate: "the target regains 1 hit point at the start of each of its
     // turns" (automation.healExpression "1" both editions). The collector emits
-    // the disk-expression owner (automation/turnStartEffects.js:92-98,
+    // the disk-expression owner (automation/turnStartEffects.js:116-122,
     // healExpression from disk); the tick at the old :252-255 re-tick'd a flat
     // 1 onto the same invocation, paying +expression AND +1 per turn. Adjudicated
-    // by what each write REPRESENTS (:425 eval(effect.healExpression, default 1)
-    // === the disk start-of-turn heal; :526 `const healAmount = 1` === the same
+    // by what each write REPRESENTS (:669 eval(effect.healExpression, default 1)
+    // === the disk start-of-turn heal; :780 `const healAmount = 1` === the same
     // heal restated flat): the expression owner is authoritative; the sibling
     // skips if already written this turn. Latch idiom reused from the house
     // once-per-turn round-stamp (expeditiousRetreatDashHandler.js:66-69
@@ -469,8 +469,8 @@ export async function applyTurnStartEffects(activeName, playerStats, campaignNam
     }
 
     // Regenerate spell-buff FALLBACK tick — cast lanes stamp regenerateActive
-    // without a typed row (spellCastService/execution/helpers.js:538,
-    // regenerateHandler.js:154); those targets still owe the disk 1 HP/turn.
+    // without a typed row (spellCastService/execution/helpers.js:588-589,
+    // regenerateHandler.js:198-199); those targets still owe the disk 1 HP/turn.
     // fix#356(a): skipped when the expression owner already wrote this turn.
     const regenerateActive = getRuntimeValue(activeName, 'regenerateActive', campaignName);
     if (regenerateActive && !regenerateExpressionHealLanded) {
@@ -658,7 +658,7 @@ function applyUseMagicDeviceTurnStart(_activeName, _playerStats, _effect, _campa
 
 // fix#356(a): authoritative single writer of the disk regenerate expression at
 // the turn seam (spells.json automation.healExpression via collector
-// automation/turnStartEffects.js:92-98). Returns true when its
+// automation/turnStartEffects.js:116-122). Returns true when its
 // currentHitPoints write lands so applyTurnStartEffects can skip the flat-1
 // spell-buff tick for the same RAW event ("regains 1 hit point at the start
 // of each of its turns").
@@ -769,7 +769,7 @@ async function applyAuraOfLifeTurnStartHeal(activeName, playerStats, effect, cam
 
 // fix#356(a): FALLBACK tick only — pays the disk 1 HP/turn when the cast lane
 // stamped regenerateActive without a regenerate_turn_start_heal row
-// (spellCastService/execution/helpers.js:538, regenerateHandler.js:154).
+// (spellCastService/execution/helpers.js:588-589, regenerateHandler.js:198-199).
 // When the typed row ran this invocation the expression owner already paid the
 // same RAW event and the caller's latch skips this — one write per turn.
 // (Sibling currentHitPoints writers :314/:480/:513 stay additive BY DESIGN:

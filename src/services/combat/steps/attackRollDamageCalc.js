@@ -72,7 +72,8 @@ function markRadiantSoulUsed(ctx, ps, formula) {
 // Evocation]"; never re-append (CLA-279 shape). Owner ruling (#1027 arbitrated
 // 2026-12-18, fix#162/#350/#366 census): the gate is NONZERO, NEVER `> 0` — a
 // negative INT mod SUBTRACTS, rendered ' - N' (diceRoller.js:87 parses [+-]\d+
-// segments only; '+-N' never rolls — directSpellDamageSteps.js:31-36 twin idiom;
+// segments only; '+-N' never rolls — the deleted directSpellDamageSteps.js:31-36
+// twin idiom (file retired fixpass#1149/S72);
 // upstream producers already signed: useAttackDamageResolution.js:184 + the
 // postCastRiderService selector).
 function applyEmpoweredEvocation(formula, empEvocMod) {

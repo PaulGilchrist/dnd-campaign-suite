@@ -138,7 +138,7 @@ function makeDeps({ activeTe = null } = {}) {
   };
 }
 
-async function press({ lastAttack = pendingHit(), cs = makeCs(), storedUses = {}, usedRound = 0, activeTe = null } = {}) {
+async function press({ lastAttack = pendingHit(), cs = makeCs(), storedUses = {}, usedRound = 0, activeTe = null, currentRound = 1 } = {}) {
   const deps = makeDeps({ activeTe });
   const result = await resolveMonsterRedirectAttackRow({
     action: REDIRECT_ROW,
@@ -146,7 +146,7 @@ async function press({ lastAttack = pendingHit(), cs = makeCs(), storedUses = {}
     campaignName: CAMPAIGN,
     lastAttack,
     cs,
-    currentRound: 1,
+    currentRound,
     storedUses,
     usedRound,
     latchKey: LATCH_KEY,
@@ -410,5 +410,56 @@ describe('MA-0891 resolve consumer (Done → victim swap)', () => {
     expect(deps.store.logs).toHaveLength(3);
     expect(lapsed).toMatchObject({ type: 'automation', automationType: 'redirect_attack_lapsed', characterName: BOSS });
     expect(lapsed.description).toBe(`Redirect Attack lapsed — ${ALLY} is no longer on the board when ${ATTACKER}'s attack resolved; damage lands on the pending popup's armed target. Reaction stays spent.`);
+  });
+});
+
+// #1178/S113 — corrupt-round guard pins (the #1174 S107 round-latch family,
+// encounters sibling — canonical census: monsterGuardianProtection.js
+// guardianProtectionGate). redirectGate is module-PRIVATE, so the pins ride the
+// resolver RAW (bypassing the press helper, whose `currentRound = 1` default
+// launders ONLY undefined — the #1174 fixture-launder lesson): every corrupt
+// shape is passed explicitly. The fully-valid card state (armed ally, live
+// uses, pending hit) proves the round_corrupt refusal has PRECEDENCE over
+// uses/identity/ally gates.
+describe('MA-0891 corrupt-round guard (#1178/S113 — round_corrupt refusal, zero writes, loud)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const CORRUPT_ROUNDS = [NaN, 'abc', undefined];
+
+  it.each(CORRUPT_ROUNDS)('resolver refuses a non-finite round (%s) — round_corrupt via the pre-existing refusal transport, zero writes, loud console.error', async (bad) => {
+    const deps = makeDeps();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r = await resolveMonsterRedirectAttackRow({
+        action: REDIRECT_ROW,
+        monsterName: BOSS,
+        campaignName: CAMPAIGN,
+        lastAttack: pendingHit(),
+        cs: makeCs(),
+        currentRound: bad,
+        storedUses: {},
+        usedRound: 0,
+        latchKey: LATCH_KEY,
+        deps,
+      });
+      expect(r.resolved).toBe(false);
+      expect(r.reason).toBe('round_corrupt');
+      expect(r.message).toBe('Redirect Attack: the combat round is unreadable — nothing rolled, nothing spent.');
+      // The lane's pre-existing refusal transport carries its popupHtml — unchanged.
+      expect(r.popupHtml).toMatch('Redirect Attack Refused');
+      expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+      expect(deps.registerTargetEffect).not.toHaveBeenCalled();
+      expect(deps.addExpiration).not.toHaveBeenCalled();
+      expect(deps.store).toMatchObject({ reactionUses: {}, latches: {}, campaign: {}, te: null });
+      expect(deps.store.logs).toHaveLength(1);
+      expect(deps.store.logs[0]).toMatchObject({ type: 'automation', automationType: 'redirect_attack_refused', automationDetail: 'round_corrupt', characterName: BOSS, abilityName: 'Redirect Attack' });
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-0891] Redirect Attack — corrupt combat round');
+      expect(errorSpy.mock.calls[0][1]).toEqual({ monsterName: BOSS, currentRound: bad });
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

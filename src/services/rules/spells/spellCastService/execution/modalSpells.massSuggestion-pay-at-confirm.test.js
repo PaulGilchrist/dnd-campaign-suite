@@ -65,7 +65,8 @@
 /*  M1 flip defer byte → t1+t2 both modes · M2 rename payload key →    */
 /*  t1/toStrictEqual key-set · M3 modalName/type bytes → t1 ·          */
 /*  M4 drop spell.slotLevel arm → t3 upcast · M5 default 6→N →         */
-/*  t3 bare row · M6 casting_time fallback → t3 bare row ·             */
+/*  t3 bare row · M6 casting_time fallback → the #1178 corrupt-row pin */
+/*  (castingTime undefined + producer silent) ·                        */
 /*  M7 drop saveDc gate → t4 DC table · M8 case-sensitive gate →      */
 /*  t4 lowercase row · M9 echo spell.name into action.name → t4 ·      */
 /*  M10 async-wrap result → t1 notInstanceOf(Promise) ·                */
@@ -241,8 +242,9 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
         // the payload value paid the slot at confirm (MassSuggestionModal
         // consumeMassSuggestionSlot). The row now REFUSES loudly
         // ({ handled: false } + console.error naming the defect); no modal, zero
-        // writes. (The casting_time `|| 'Action'` tail is a DIFFERENT family —
-        // not slot-level, untouched here.)
+        // writes. (The casting_time `|| 'Action'` sibling tail was retired
+        // SEPARATELY by #1178/S111 — see the corrupt-row pin below; a bare row
+        // still answers the slot-level refusal FIRST, here.)
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             const bare = handleMassSuggestion(
@@ -251,6 +253,32 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
             expect(bare).toStrictEqual({ handled: false });
             expect(errorSpy).toHaveBeenCalledTimes(1);
             expect(String(errorSpy.mock.calls[0][0])).toContain('slot level is missing');
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    // #1178 (S111): the corrupt-row face of the retired casting_time `|| 'Action'`
+    // tail. The producer forwards VERBATIM — a row WITHOUT casting_time yields a
+    // payload whose castingTime key is honestly ABSENT (undefined); the loud guard
+    // is the modal's (#1171 F-c, pinned in MassSuggestionModal.pay-at-confirm.test
+    // .jsx — the two halves close the chain). The producer stays SILENT here: a
+    // second console.error would double-log the same corrupt row at open AND
+    // confirm. The healthy faces above (REAL disk rows, toStrictEqual exact key-set)
+    // are the byte-identity controls — untouched.
+    it('casting_time corrupt face: the payload honestly OMITS castingTime (the retired `|| \'Action\'` tail is gone) and the producer stays silent — the modal #1171 F-c guard is the loud catch', () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const corrupt = handleMassSuggestion(
+                { ...diskRow5e, casting_time: undefined, slotLevel: 6 }, 19, playerStats, CAMPAIGN,
+            );
+            expect(corrupt.handled).toBe(true);
+            const payload = corrupt.result.automationPopup.payload;
+            expect(payload.castingTime).toBeUndefined();
+            // The rest of the payload is untouched (the slot face still rides).
+            expect(payload.slotLevel).toBe(6);
+            expect(payload.saveDc).toBe(19);
+            expect(errorSpy).not.toHaveBeenCalled();
         } finally {
             errorSpy.mockRestore();
         }

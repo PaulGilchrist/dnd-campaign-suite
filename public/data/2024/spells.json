@@ -7744,7 +7744,7 @@
         },
         "automation": {
             "type": "imprisonment",
-            "saveDc": "ability",
+            "saveDc": "spell_save_dc",
             "saveType": "WIS",
             "options": [
                 "Burial",
@@ -11053,7 +11053,19 @@
         "automation": {
             "type": "damage_reduction",
             "reductionExpression": "1d4",
-            "damageTypes": [],
+            "damageTypes": [
+                "Acid",
+                "Bludgeoning",
+                "Cold",
+                "Fire",
+                "Lightning",
+                "Necrotic",
+                "Piercing",
+                "Poison",
+                "Radiant",
+                "Slashing",
+                "Thunder"
+            ],
             "trigger": "damage_taken_of_chosen_resistance_type",
             "casting_time": "1 action"
         }

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { confirmFiendishLegacy } from '../../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
+import { confirmFiendishLegacy, LEGACY_SPELLCASTING_ABILITIES } from '../../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
 import '../CharSheet.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -9,11 +9,14 @@ const FIENDISH_LEGACIES = [
     { name: 'Infernal', description: 'Resistance to Fire damage + Fire Bolt cantrip. Level 3: Hellish Rebuke. Level 5: Darkness.', icon: 'fa-fire' },
 ];
 
+// S56 drift guard (fixpass #1175): the ability radio vocabulary IS the
+// handler's exported LEGACY_SPELLCASTING_ABILITIES (fiendishLegacyHandler.js —
+// the wizard's single source, #1124/B1), IMPORTED — never a hand-copied
+// second list, so this modal can never offer a vocabulary ≠ validation's set.
 // 2024 PHB Fiendish Legacy: "Intelligence, Wisdom, or Charisma is your
 // spellcasting ability for the spells you cast with this trait (choose the
-// ability when you select the legacy)." Mirrors the handler's validation set —
-// the ability is the player's choice, never a per-legacy constant.
-const SPELLCASTING_ABILITIES = ['Intelligence', 'Wisdom', 'Charisma'];
+// ability when you select the legacy)." The ability is the player's choice,
+// never a per-legacy constant.
 
 function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClose }) {
     const [selected, setSelected] = useState(null);
@@ -111,7 +114,7 @@ function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClo
                     </div>
                     <p style={{ textAlign: 'left', marginTop: '12px' }}>Spellcasting ability:</p>
                     <div style={{ textAlign: 'left' }}>
-                        {SPELLCASTING_ABILITIES.map((abilityName) => {
+                        {LEGACY_SPELLCASTING_ABILITIES.map((abilityName) => {
                             const isAbilitySelected = ability === abilityName;
                             return (
                                 <label key={abilityName} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isAbilitySelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isAbilitySelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>

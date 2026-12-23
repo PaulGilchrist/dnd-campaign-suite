@@ -62,10 +62,14 @@ function resolveHeroismRange(spell) {
 
 // §45-hoist: the missing-range refusal shared by handle() (validate-first
 // guard + loud console.error + logFeatureRefusal + popup, ZERO writes) — the
-// #1092 refuseMissingDeathWardRange twin, this file's refuseMissingHeroismDuration
-// wiring. Returns the refusal popup for the caller. (applyHeroism does NOT
-// consume range — the buff row carries no range field — so the range face lives
-// on handle()/the picker only.)
+// #1092 refuseMissingDeathWardRange twin (PRE-SPEND W13=A shape — true here:
+// the picker lane pays after handle()). S64 note (fixpass#1175): this comment
+// once called refuseMissingHeroismDuration "this file's ... wiring" — #1157
+// re-shaped that guard to the POST-SPEND doctrine (console-only, NO W13=A row,
+// "— zero writes." popup tail; the confirm lane pays the slot before applyFn),
+// so the two are no longer the same wiring. Returns the refusal popup for the
+// caller. (applyHeroism does NOT consume range — the buff row carries no range
+// field — so the range face lives on handle()/the picker only.)
 function refuseMissingHeroismRange(heroismAction, playerStats, campaignName) {
     console.error('[heroismService] Spell row carries no range — refusing the cast with zero writes (never fabricate):', heroismAction.spell);
     logFeatureRefusal(campaignName, {

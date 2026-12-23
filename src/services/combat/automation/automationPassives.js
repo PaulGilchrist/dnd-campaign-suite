@@ -4,7 +4,6 @@ import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
 import { getChosenRuntimeValue } from '../../automation/common/choiceStorage.js'
 import { applyGreatWeaponFighting } from '../../rules/core/greatWeaponFighting.js'
 import { markOncePerTurn } from '../../automation/common/oncePerTurn.js'
-import { buildAttackInfo } from './automationInfoBuilder.js'
 import { getCombatSummary } from '../../encounters/combatData.js'
 
 /**
@@ -21,26 +20,23 @@ export function hasPassiveEffect(playerStats, type, effect) {
     return passives.some(p => p.type === type && p.effect === effect);
 }
 
-/**
- * Collect passive buffs from a feature's automation entries.
- */
-export function getPassiveBuffs(features, playerStats) {
-    const buffs = []
-    if (!features) return buffs
-
-    features.forEach(feature => {
-        if (!feature?.automation) return
-        const automations = Array.isArray(feature.automation) ? feature.automation : [feature.automation]
-        for (const auto of automations) {
-            const info = buildAttackInfo({ ...feature, automation: auto }, playerStats)
-            if (info && (info.type === 'passive_buff' || info.type === 'passive_rule' || info.type === 'passive_immunity')) {
-                buffs.push(info)
-            }
-        }
-    })
-
-    return buffs
-}
+// S65[c] (fixpass#1181, Class E — 2026-12-22): getPassiveBuffs was DELETED at
+// this site — zero production callers at the 100%-sure bar. Census (repo-wide):
+// the ONLY references were this definition + the automationService facade
+// re-export (retired in the same change) + the coverage-list existence pin
+// (automationService.core.test.js EXPECTED_SURFACE — migrated WITH an evidence
+// record, not blessed, not silently dropped) + prose cites
+// (class-feature-handlers.js:63/:71); NO file imports it, direct or via the
+// facade. Git history: `git log --all -S 'getPassiveBuffs' --name-only` — every
+// revision that ever contained it held it ONLY in automationPassives.js (the
+// definition, both pre/post-split paths), the facade re-export, the prose cite
+// (class-feature-handlers.js), and TEST files (automationPassives.test.js /
+// automationService.*.test.js historical lanes, since retired) — NO production consumer module (rules/,
+// hooks/, components/, handlers/) EVER referenced it in any revision; it lived
+// solely as a facade-only export since birth (4e5e8777d). Its buildAttackInfo
+// import (:7) died WITH it (sole consumer — the no-dead-code law: deletion is
+// complete, no orphaned imports). The live passive rows ride the collector's
+// SPECIAL_AUTOMATIONS + turnStartEffects surfaces — untouched.
 
 /**
  * Collect available weapon mastery properties for a given weapon.

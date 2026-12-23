@@ -51,8 +51,12 @@ const EXPECTED_SURFACE = [
   'collectSaveModifiers',
   // immunities
   'getConditionImmunities', 'getConditionalImmunities', 'playerIsImmuneToCondition', 'hasSelfRestoration',
-  // passives (#965-#970)
-  'getPassiveBuffs', 'collectWeaponMastery', 'resolveHealingBonuses', 'resolveHealingBonusesWithDetails',
+  // passives (#965-#970) — S65[c] (fixpass#1181): 'getPassiveBuffs' REMOVED
+  // WITH the deletion (zero production callers repo-wide + EMPTY production git
+  // history across every revision; deletion record: automationPassives.js).
+  // This pin documented the facade's EXISTENCE — it migrates honestly (not
+  // blessed, not silently dropped); the remaining passives exports stay pinned.
+  'collectWeaponMastery', 'resolveHealingBonuses', 'resolveHealingBonusesWithDetails',
   'markFortifiedHealthUsed', 'markFortifiedHealthUsedIfGranted', 'hasHealingMaximization',
   'hasHealingMaximizationForTarget', 'hasRerollHealingOnes', 'hasTacticalShift',
   'hasSpeedyOpportunityDisadvantage', 'hasSpeedyDifficultTerrainIgnore', 'hasIgnoreResistance',

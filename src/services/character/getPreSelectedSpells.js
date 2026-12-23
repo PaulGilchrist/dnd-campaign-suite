@@ -23,6 +23,17 @@ const KNOWN_SPELLS = [
   'Shield of Faith', 'Divine Favor', 'Fog Cloud', 'Thunderwave',
   'Charm Person', 'Disguise Self', 'Animal Friendship', 'Sanctuary',
   'Heroism', 'Protection from Evil and Good', 'Purify Food and Drink',
+  // S57 (fixpass #1175): the race-level structured-grant ladder name the #989
+  // list was missing — the #989 lists stay the only name authority (extend the
+  // LIST, never the mechanism). Book cite: 2014 PHB Tiefling "Infernal Legacy"
+  // (SRD 5.1 Tiefling; the #1121-verified book-true PHB ladder, recorded in
+  // race-rules/subraceSpellGrants.js:10-13) — disk face public/data/races.json
+  // :1126-1140 authors Thaumaturgy (ungated), Hellish Rebuke at character 3
+  // (:1134-1135) and Darkness at 5. Census 2026-12-22 (both editions): this
+  // was the ONLY missing race-grant name — Thaumaturgy already sat in
+  // KNOWN_CANTRIPS and Darkness in KNOWN_SPELLS; the 2024 races.json carries
+  // no race-level `spells` face (its Fiendish Legacy rides the selection lane).
+  'Hellish Rebuke',
 ];
 
 const CANONICAL_CANTRIP_BY_LOWER = new Map(KNOWN_CANTRIPS.map(n => [n.toLowerCase(), n]));
@@ -114,8 +125,11 @@ function extractSpellsFromDescription(description, result) {
   }
 }
 
-// Ruling 5.5(2): one structured 5e subrace trait face → pre-selected spells.
-// Names resolve through the SAME exact-match canonical resolvers the prose lane
+// Ruling 5.5(2): one structured trait face → pre-selected spells. Consumed by
+// the 5e subrace racial_traits lane AND (S57, fixpass #1175) the race-level
+// traits lane — the mirror of the validation lane's race-level
+// collectTraitSpellGrants (spellValidation.js:94, #1127). Names resolve
+// through the SAME exact-match canonical resolvers the prose lane
 // uses (the #989 lists stay the only name authority — no new tokenizer); an
 // entry's min_character_level gates the ladder grants (Drow Magic: Faerie Fire
 // at character 3, Darkness at 5). Unresolvable names are loud and pre-select
@@ -141,7 +155,7 @@ function collectStructuredTraitGrants(trait, context, charLevel, result) {
   }
 }
 
-function extractRaceSpells(raceData, version = '5e') {
+function extractRaceSpells(raceData, version = '5e', charLevel) {
   const result = { spells: [], cantrips: [], details: [] };
 
   if (!raceData) {
@@ -155,6 +169,13 @@ function extractRaceSpells(raceData, version = '5e') {
         // the selection lane, never through prose (the Fiendish Legacies table rides
         // the lane; spellValidation.js #47 lineageOptionLane is the sibling signal).
         if (/lineage/i.test(trait.name || '') || Array.isArray(trait.automation?.options)) return;
+        // S57 (fixpass #1175): mirror the validation lane's race-level structured
+        // reader (spellValidation.js collectTraitSpellGrants :94 — the #1127
+        // canonical reader via readSubraceSpellGrants). The prose arm below still
+        // parses (unconditional-grant copy — pushUnique dedupes by canonical name).
+        // The 2024 races.json currently authors NO race-level `spells` face
+        // (census 2026-12-22) — an honest no-op until one appears.
+        collectStructuredTraitGrants(trait, `${raceData.name || 'unknown race'} / ${trait?.name || 'unnamed trait'}`, charLevel, result);
         const desc = trait.description || '';
         extractSpellsFromDescription(desc, result);
          });
@@ -170,6 +191,15 @@ function extractRaceSpells(raceData, version = '5e') {
     if (raceData.traits) {
       raceData.traits.forEach(trait => {
         if (/lineage/i.test(trait.name || '') || Array.isArray(trait.automation?.options)) return;
+        // S57 (fixpass #1175): mirror the validation lane's race-level structured
+        // reader (spellValidation.js collectTraitSpellGrants :94 — the #1127
+        // canonical reader via readSubraceSpellGrants). The 5e Tiefling
+        // "Infernal Legacy" `spells` face (races.json:1126-1140 — Thaumaturgy
+        // ungated; Hellish Rebuke at character 3; Darkness at 5) is the ladder
+        // this lane was missing: the prose never matched the "you can cast the
+        // X spell" copy, so the wizard pre-checked nothing at 3/5. The prose arm
+        // below still parses (pushUnique dedupes by canonical name).
+        collectStructuredTraitGrants(trait, `${raceData.name || 'unknown race'} / ${trait?.name || 'unnamed trait'}`, charLevel, result);
         const desc = Array.isArray(trait.description) ? trait.description.join(' ') : (trait.description || '');
         extractSpellsFromDescription(desc, result);
           });
@@ -362,7 +392,7 @@ async function collectRaceSpells(raceName, subraceName, version, charLevel) {
   const raceData = races.find(r => r.name === raceName || r.index === raceName.toLowerCase());
 
   if (raceData) {
-    const raceResult = extractRaceSpells(raceData, version);
+    const raceResult = extractRaceSpells(raceData, version, charLevel);
     cantrips.push(...raceResult.cantrips);
     spells.push(...raceResult.spells);
   }

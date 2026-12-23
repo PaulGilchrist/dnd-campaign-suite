@@ -138,7 +138,9 @@ export function applyPotentSpellcasting(resolved, playerStats, campaignName) {
     // 0" clause in the book; the gate is NONZERO, never `> 0`, and a negative WIS renders ' - N'
     // (canonical signed term, diceRoller.js:87 parses [+-]\d+ segments only). The zero-floor is
     // REMOVED; the spaced term keeps this display lane byte-consistent with the rolled pipeline
-    // twin (cantripBonuses.js ' + N [Cantrip]' / directSpellDamageSteps.js '[Blessed Strikes]').
+    // twin (cantripBonuses.js ' + N [Cantrip]' / damageCalculation.js computeBlessedStrikes
+    // '[Blessed Strikes]' — the directSpellDamageSteps.js twin was DELETED in
+    // fixpass#1149/S72).
     const wisMod = wis?.bonus || 0;
     if (wisMod === 0) return resolved;
     return `${resolved} ${wisMod > 0 ? '+' : '-'} ${Math.abs(wisMod)}`;

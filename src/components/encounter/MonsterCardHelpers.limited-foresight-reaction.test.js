@@ -115,6 +115,36 @@ describe('MA-0548 gate truth table', () => {
     expect(gateCall({ armed: { name: 'ElderPaladin' } }).reason).toBe('target');
     expect(gateCall({ currentRound: 2, usedRound: 2 }).reason).toBe('round');
   });
+
+  // fixpass#1174 S107 — the corrupt-round data hole refuses LOUD at the gate
+  // (#1170 S106 round-latch family, Limited Foresight face). The retired
+  // `|| 0` tail laundered NaN → 0: `round > 0` FALSE → the round-latch gate
+  // SKIPPED (fail-open) and the raw corrupt round rode the latch (permanent
+  // fail-open). Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`)
+  // never hands a non-finite round on a healthy face — corrupt-only. Direct RAW
+  // calls (no helper default launders the corrupt face — S49/#1166[a]
+  // discipline). Mutant: restore `|| 0` → the corrupt rows proceed (ok:true) →
+  // every assertion reddens.
+  it.each([
+    ['NaN', NaN],
+    ['non-numeric string', 'abc'],
+    ['undefined', undefined],
+  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = limitedForesightGate({ action: ACTION, lastAttack: lastAttack(), monsterName: SENTRY, rechargeMap: null, armed: { name: KNIGHT }, currentRound, usedRound: 0 });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('round_corrupt');
+      expect(g.message).toBe('Limited Foresight: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0548] Limited Foresight — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        { monsterName: SENTRY, currentRound },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
 
 describe('MA-0548 resolveMonsterGatedReaction — both-side te + recharge lifecycle', () => {

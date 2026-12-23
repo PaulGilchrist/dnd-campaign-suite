@@ -17,6 +17,11 @@ import { join } from 'node:path';
 /*  regenerateService tests; expiration drain semantics               */
 /*  (entryDrainsAtSweepSeam / processExpirationList /                */
 /*  sweepClassForRounds) by expirationQueue.test.js.                 */
+/*  S64 note (fixpass#1175): the turn-start tick is INLINE in        */
+/*  turnStartEffects.js (regenerateService.test.js:13 documents the  */
+/*  seam as upstream) — the regenerateHandler lanes cite it; the     */
+/*  stamp producer's ONLY regenerateActive write pin is              */
+/*  regenerateHandler.apply.test.js (per the .active quartet map).   */
 /*                                                                    */
 /*  DISK FIDELITY (#1365): BOTH rulesets carry the HEAL-POINT model   */
 /*  (not temp HP) — identical heal_at_slot_level {"7":"4d8 + 15"},    */

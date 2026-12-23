@@ -20,6 +20,9 @@
 // count; the cast log is skipped only when ALL targets were duplicates (reasons.length === 0).
 // Log spellLevel reads action.spell?.level || 3 — spellSlotLevel is deliberately NOT consulted
 // on the log side (handle() payload slotLevel does consult it); pinned below.
+// Log castingTime reads action.spell?.casting_time bare behind a validate-first guard
+// (#1178/S112 — the retired `|| '1 action'` tail; the minimal-action leg below pins the
+// honest omission + the loud guard; the spellLevel `|| 3` sibling is a separate family face).
 // bless mirror seam (#1877): bless/bane lanes closed; this lane keeps the merge-not-replace
 // makeAction shape (automation overrides land INSIDE the { type: 'beacon_of_hope' } base).
 
@@ -353,18 +356,31 @@ describe('applyBeaconOfHopeEffect', () => {
         expect(addEntry.mock.calls[0][1].spellLevel).toBe(5);
         expect(addEntry.mock.calls[0][1].castingTime).toBe('1 bonus action');
 
-        // Minimal action: spell-level default 3 and casting_time default '1 action';
-        // spellSlotLevel: 5 with no spell object still logs level 3 (quirk pinned).
+        // #1178 (S112) FLIP — old evidence: this leg expected castingTime '1 action'
+        // from a spell-less action, satisfied ONLY by the retired `|| '1 action'`
+        // tail (a fabrication blessing). New truth: the log rows honestly OMIT
+        // castingTime (loud guard, exact message pinned). The spellLevel `|| 3`
+        // sibling is a DIFFERENT family face (slot-level family, out of S112 scope)
+        // — its level-3 quirk stays pinned: spellSlotLevel: 5 with no spell object
+        // still logs level 3.
         addEntry.mockClear();
-        await applyBeaconOfHopeEffect(
-            { name: 'Beacon of Hope', spellSlotLevel: 5 },
-            makePlayerStats(),
-            campaignName,
-            null,
-            ['Goblin'],
-        );
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await applyBeaconOfHopeEffect(
+                { name: 'Beacon of Hope', spellSlotLevel: 5 },
+                makePlayerStats(),
+                campaignName,
+                null,
+                ['Goblin'],
+            );
+            // Asserted INSIDE the try — mockRestore() clears the spy ledger.
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toContain('carries no casting_time');
+        } finally {
+            errorSpy.mockRestore();
+        }
         expect(addEntry.mock.calls[0][1].spellLevel).toBe(3);
-        expect(addEntry.mock.calls[0][1].castingTime).toBe('1 action');
+        expect(addEntry.mock.calls[0][1].castingTime).toBeUndefined();
     });
 
     it('writes nothing and logs nothing when every target already has beacon_of_hope, still returning the N-of-N popup', async () => {

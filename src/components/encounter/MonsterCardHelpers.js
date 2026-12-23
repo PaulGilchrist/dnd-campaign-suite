@@ -1639,7 +1639,26 @@ export function counterspellGate({ lastAttack, attackerIsPC, monsterName, curren
   if (lastAttack.counterspellResolved === true) {
     return { ok: false, reason: 'countered', message: `Counterspell: ${lastAttack.attackName || 'that spell'} is already resolved against — refused.` };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, Counterspell face;
+  // the CANONICAL comment for this file's 12 sibling gates, which carry the
+  // IDENTICAL `Number(currentRound) || 0` tail): validate-first finiteness leg.
+  // The retired `|| 0` tail LAUNDERED a corrupt round into 0 — `round > 0` then
+  // FALSE, so the round-latch gate SKIPPED (fail-open: a second Reaction inside
+  // the same round), and the resolver's latch stored the RAW corrupt round so
+  // every later press missed the latch too (permanent fail-open). Census: the
+  // SOLE producer (readGatedReactionContext :2452 `Number(cs?.round ?? 1)`)
+  // hands a finite number on every healthy face (no combat / nullish round → 1),
+  // so the tail was corrupt-only (a non-numeric cs.round → NaN; JSON disk cannot
+  // persist NaN — a runtime-store hole, the #1166[a] shape). The guard refuses
+  // loud + log-only (the resolver's pre-existing `!gate.ok` refusal transport:
+  // <effect>_refused row, zero writes — the refusal precedes the latch+spend,
+  // CLA-361). Finite faces (0 included — the tail was IDENTITY for 0) are
+  // byte-unchanged. Full per-face census: .opencode/plans/fixpass-1174-mch-zero-gates.md.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0013] Counterspell — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: 'Counterspell: the combat round is unreadable — nothing rolled, nothing spent.' };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: `Counterspell: Reaction already used this round — refused.` };
   }
@@ -1685,6 +1704,7 @@ const HELLISH_REBULE_REFUSAL_MESSAGES = {
   reacted: () => 'Hellish Rebuke: already responded to that attack — a single hit provokes one rebuke.',
   attacker: () => 'Hellish Rebuke: no identifiable attacker to rebuke — refused.',
   round: () => 'Hellish Rebuke: Reaction already used this round — refused.',
+  round_corrupt: () => 'Hellish Rebuke: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Hellish Rebuke: ${limit}/Day uses already spent today — refused. Uses reset at a long rest; GM-enforced for monsters.`,
 };
 
@@ -1693,7 +1713,14 @@ export function hellishRebukeGate({ lastAttack, monsterName, currentRound, store
   if (identity) {
     return { ok: false, reason: identity, message: HELLISH_REBULE_REFUSAL_MESSAGES[identity](monsterName) };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, Hellish Rebuke
+  // face; canonical census + shape: counterspellGate above / the S107 plan
+  // file). Validate-first finiteness leg; finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0329] Hellish Rebuke — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: HELLISH_REBULE_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: HELLISH_REBULE_REFUSAL_MESSAGES.round() };
   }
@@ -1763,6 +1790,7 @@ const MIND_CORROSION_REFUSAL_MESSAGES = {
   reacted: () => 'Mind Corrosion: already responded to that save failure — one corrosion per trigger.',
   attacker: () => 'Mind Corrosion: no identifiable triggering creature — refused.',
   round: () => 'Mind Corrosion: Reaction already used this round — refused.',
+  round_corrupt: () => 'Mind Corrosion: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Mind Corrosion: ${limit} uses already spent today — refused. Uses reset at a long rest; GM-enforced for monsters.`,
 };
 
@@ -1771,7 +1799,14 @@ export function mindCorrosionGate({ lastAttack, monsterName, currentRound, store
   if (identity) {
     return { ok: false, reason: identity, message: MIND_CORROSION_REFUSAL_MESSAGES[identity](monsterName) };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, Mind Corrosion
+  // face; canonical census + shape: counterspellGate above / the S107 plan
+  // file). Validate-first finiteness leg; finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-1354] Mind Corrosion — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: MIND_CORROSION_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: MIND_CORROSION_REFUSAL_MESSAGES.round() };
   }
@@ -1816,6 +1851,7 @@ const REFLEXIVE_ANTENNAE_REFUSAL_MESSAGES = {
   reacted: () => 'Reflexive Antennae: already responded to that attack — one reaction per trigger.',
   attacker: () => 'Reflexive Antennae: no identifiable attacker to corrode — refused.',
   round: () => 'Reflexive Antennae: Reaction already used this round — refused.',
+  round_corrupt: () => 'Reflexive Antennae: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Reflexive Antennae: ${limit} uses already spent today — refused. Uses reset at a long rest; GM-enforced for monsters.`,
 };
 
@@ -1824,7 +1860,14 @@ export function reflexiveAntennaeGate({ lastAttack, monsterName, currentRound, s
   if (identity) {
     return { ok: false, reason: identity, message: REFLEXIVE_ANTENNAE_REFUSAL_MESSAGES[identity](monsterName) };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, Reflexive
+  // Antennae face; canonical census + shape: counterspellGate above / the S107
+  // plan file). Validate-first finiteness leg; finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-1407] Reflexive Antennae — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: REFLEXIVE_ANTENNAE_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: REFLEXIVE_ANTENNAE_REFUSAL_MESSAGES.round() };
   }
@@ -1894,6 +1937,7 @@ const PARRY_REFUSAL_MESSAGES = {
   reacted: () => 'Parry: already responded to that attack — one parry per attack.',
   attacker: () => 'Parry: no identifiable attacker to parry against — refused.',
   round: () => 'Parry: Reaction already used this round — refused.',
+  round_corrupt: () => 'Parry: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Parry: ${limit} uses already spent today — refused.`,
 };
 
@@ -1902,7 +1946,14 @@ export function parryGate({ lastAttack, monsterName, currentRound, storedUses, u
   if (identity) {
     return { ok: false, reason: identity, message: PARRY_REFUSAL_MESSAGES[identity](monsterName) };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, Parry face;
+  // canonical census + shape: counterspellGate above / the S107 plan file).
+  // Validate-first finiteness leg; finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0341] Parry — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: PARRY_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: PARRY_REFUSAL_MESSAGES.round() };
   }
@@ -2003,6 +2054,7 @@ const SHIELD_REFUSAL_MESSAGES = {
   reacted: () => 'Shield: already responded to that spell — one shield per triggering spell.',
   attacker: () => 'Shield: no identifiable spellcaster to shield against — refused.',
   round: () => 'Shield: Reaction already used this round — refused.',
+  round_corrupt: () => 'Shield: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Shield: ${limit} uses already spent today — refused.`,
 };
 
@@ -2011,7 +2063,14 @@ export function shieldGate({ lastAttack, monsterName, currentRound, storedUses, 
   if (identity) {
     return { ok: false, reason: identity, message: SHIELD_REFUSAL_MESSAGES[identity](monsterName) };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, Shield face;
+  // canonical census + shape: counterspellGate above / the S107 plan file).
+  // Validate-first finiteness leg; finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-1170] Shield — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: SHIELD_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: SHIELD_REFUSAL_MESSAGES.round() };
   }
@@ -2149,6 +2208,7 @@ const SPLIT_REFUSAL_MESSAGES = {
   trigger: (m, t) => `Split: ${m} is not Bloodied (${t.hp}/${t.maxHp}, needs ≤ half with 10+ HP) and no Lightning/Slashing damage targeted it — refused.`,
   reacted: () => 'Split: already responded to that damage event — refused.',
   round: () => 'Split: already used this round — refused.',
+  round_corrupt: () => 'Split: the combat round is unreadable — nothing rolled, nothing spent.',
 };
 
 export function splitGate({ lastAttack, monster, monsterName, currentRound, usedRound, auto }) {
@@ -2159,7 +2219,14 @@ export function splitGate({ lastAttack, monster, monsterName, currentRound, used
   if (lastAttack && lastAttack.targetName === monsterName && lastAttack.splitResolved === true) {
     return { ok: false, reason: 'reacted', message: SPLIT_REFUSAL_MESSAGES.reacted() };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, Split face;
+  // canonical census + shape: counterspellGate above / the S107 plan file).
+  // Validate-first finiteness leg; finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0399] Split — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: SPLIT_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: SPLIT_REFUSAL_MESSAGES.round() };
   }
@@ -2296,6 +2363,7 @@ const ELEMENTAL_ABSORPTION_REFUSAL_MESSAGES = {
   reacted: () => 'Elemental Absorption: already responded to that damage — one absorption per hit.',
   type: (m) => `Elemental Absorption: the damage against ${m} was not Acid/Cold/Fire/Lightning/Thunder — refused.`,
   round: () => 'Elemental Absorption: Reaction already used this round — refused.',
+  round_corrupt: () => 'Elemental Absorption: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Elemental Absorption: ${limit}/Day uses already spent today — refused. Uses reset at a long rest; GM-enforced for monsters.`,
 };
 
@@ -2304,7 +2372,14 @@ export function elementalAbsorptionGate({ lastAttack, monsterName, currentRound,
   if (identity) {
     return { ok: false, reason: identity, message: ELEMENTAL_ABSORPTION_REFUSAL_MESSAGES[identity](monsterName) };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, Elemental
+  // Absorption face; canonical census + shape: counterspellGate above / the
+  // S107 plan file). Validate-first finiteness leg; finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0681] Elemental Absorption — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: ELEMENTAL_ABSORPTION_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: ELEMENTAL_ABSORPTION_REFUSAL_MESSAGES.round() };
   }
@@ -2428,7 +2503,15 @@ export function monsterReactionGate({ def, action, monsterName, lastAttack, curr
   if (!reactionInvolvesMonster(lastAttack, monsterName)) {
     return { ok: false, reason: 'actor', message: `${def.label}: ${monsterName} is not the falling creature — refused.` };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, record-only gated
+  // reaction face (Feather Fall); canonical census + shape: counterspellGate
+  // above / the S107 plan file). Validate-first finiteness leg; finite faces
+  // byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error(`[MA-0006] ${def.label} — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):`, { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: `${def.label}: the combat round is unreadable — nothing rolled, nothing spent.` };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: `${def.label}: Reaction already used this round (1/round) — refused.` };
   }
@@ -2556,7 +2639,14 @@ function healTargetState(cs, targetName, getRV) {
 }
 
 export function healGate({ monsterName, targetName, state, formula, inRange, currentRound, usedRound, storedUses, action }) {
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, Healing Touch
+  // face; canonical census + shape: counterspellGate above / the S107 plan
+  // file). Validate-first finiteness leg; finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0467] Healing Touch — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: 'Healing Touch: the combat round is unreadable — nothing rolled, nothing spent.' };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: `Healing Touch: Reaction already used this round (1/round) — refused.` };
   }
@@ -2685,6 +2775,7 @@ const ATTACK_REACTION_REFUSAL_MESSAGES = {
   reacted: () => 'already responded to that damage event — one lashing per trigger.',
   attacker: () => 'no identifiable attacker to lash against — refused.',
   round: () => 'Reaction already used this round — refused.',
+  round_corrupt: () => 'the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `${limit} uses already spent today — refused.`,
   target: (m, a) => `${m} must Slam the creature that damaged it — arm ${a} on the card first.`,
   fold: (m) => `${m} was not summoned via the cast path — no folded caster mod/dice — refused.`,
@@ -2695,7 +2786,15 @@ export function attackReactionGate({ lastAttack, monsterName, currentRound, stor
   if (identity) {
     return { ok: false, reason: identity, message: ATTACK_REACTION_REFUSAL_MESSAGES[identity](monsterName, lastAttack?.attackerName) };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, attack reaction
+  // (Berserk Lashing) face; canonical census + shape: counterspellGate above /
+  // the S107 plan file). Validate-first finiteness leg; finite faces
+  // byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0516] Berserk Lashing (attack reaction) — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: ATTACK_REACTION_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: ATTACK_REACTION_REFUSAL_MESSAGES.round() };
   }
@@ -3563,6 +3662,7 @@ const LIMITED_FORESIGHT_REFUSAL_MESSAGES = {
   attacker: () => 'Limited Foresight: no identifiable attacker to cloud — refused.',
   recharge: (m, t) => `Limited Foresight: not recharged — ${m} must roll a d6 ${t ?? 6}+ at the start of its next turn before Limited Foresight can trigger again.`,
   round: () => 'Limited Foresight: Reaction already used this round — refused.',
+  round_corrupt: () => 'Limited Foresight: the combat round is unreadable — nothing rolled, nothing spent.',
   target: (m, a) => `Limited Foresight must cloud the creature that attacked ${m} — arm ${a || 'the triggering attacker'} on the card first.`,
 };
 
@@ -3575,7 +3675,14 @@ export function limitedForesightGate({ action, lastAttack, monsterName, recharge
   if (recharge && !recharge.available) {
     return { ok: false, reason: 'recharge', message: LIMITED_FORESIGHT_REFUSAL_MESSAGES.recharge(monsterName, recharge.threshold) };
   }
-  const round = Number(currentRound) || 0;
+  // Class A #1174 (S107 — the #1170 S106 round-latch family, Limited Foresight
+  // face; canonical census + shape: counterspellGate above / the S107 plan
+  // file). Validate-first finiteness leg; finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0548] Limited Foresight — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: LIMITED_FORESIGHT_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: LIMITED_FORESIGHT_REFUSAL_MESSAGES.round() };
   }

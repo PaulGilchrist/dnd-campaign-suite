@@ -15,7 +15,7 @@
 //
 // Family split (radiant_soul):
 //   attackRollDamageSteps-damageRolling.test.js          same handler: generic EE append/skip + crit dispatch — owned there
-//   directSpellDamageSteps-radiantSoul.test.js           spellContext CLA-279 seam — owned there
+//   directSpellDamageSteps-radiantSoul.test.js           DELETED with the spell lane (fixpass#1149/S72 — the CLA-279 seam died with the file)
 //   turnStartEffects_additional.test.js                  once-per-turn latch RESET seam — owned there
 //   handleNpcSaveDamage.radiantSoul.test.js / SaveAttackAoeModal.radiantSoul.test.jsx  save-path lanes — owned there
 //

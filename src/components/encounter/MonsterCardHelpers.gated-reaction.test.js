@@ -679,3 +679,115 @@ describe('MA-0013 usage-less-row seam — fabricated 1/Day cap (relocated from m
     expect(g.message).toMatch(/1\/Day uses already spent/);
   });
 });
+
+// fixpass#1174 S107 — the corrupt-round data hole refuses LOUD at every gate
+// of the #1170 S106 round-latch family (the four gates this file owns:
+// MA-0013 counterspell, MA-0341 parry, MA-0681 elemental absorption, MA-0006
+// record-only; the eight sibling gates are pinned in their own co-located
+// files). Census: the SOLE producer (readGatedReactionContext `Number(cs?.round
+// ?? 1)`) never hands a non-finite round on a healthy face — a non-numeric
+// cs.round is a runtime-store hole (JSON disk cannot persist NaN). The retired
+// `|| 0` tail laundered NaN → 0: `round > 0` FALSE → the round-latch gate
+// SKIPPED (fail-open: the press PROCEEDED) and the raw corrupt round rode the
+// latch (permanent fail-open). Direct RAW calls with explicit corrupt values —
+// no helper default launders the face before the guard sees it (the S49/
+// #1166[a] fixture-launder discipline #1170 recorded). Mutant: restore `|| 0`
+// → the corrupt rows proceed (ok:true) → every assertion reddens.
+describe('S107 corrupt-round gates (this file: counterspell / parry / elemental absorption / record-only)', () => {
+  const corruptRounds = [
+    ['NaN', NaN],
+    ['non-numeric string', 'abc'],
+    ['undefined', undefined],
+  ];
+
+  it.each(corruptRounds)('counterspellGate — corrupt currentRound (%s) refuses round_corrupt + loud console.error', (_label, currentRound) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = counterspellGate({ lastAttack: pcSpellAttack(), attackerIsPC: true, monsterName: CULTIST, currentRound, storedUses: {}, usedRound: 0, action: COUNTERSPELL_ACTION });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('round_corrupt');
+      expect(g.message).toBe('Counterspell: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0013] Counterspell — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        { monsterName: CULTIST, currentRound },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it.each(corruptRounds)('parryGate — corrupt currentRound (%s) refuses round_corrupt + loud console.error', (_label, currentRound) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = parryGate({ lastAttack: meleeHitOnCaptain(), monsterName: CAPTAIN, currentRound, storedUses: {}, usedRound: 0, action: PARRY_ACTION });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('round_corrupt');
+      expect(g.message).toBe('Parry: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0341] Parry — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        { monsterName: CAPTAIN, currentRound },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it.each(corruptRounds)('elementalAbsorptionGate — corrupt currentRound (%s) refuses round_corrupt + loud console.error', (_label, currentRound) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = elementalAbsorptionGate({ lastAttack: pendingFireHitOnCultist(), monsterName: CULTIST_681, currentRound, storedUses: {}, usedRound: 0, action: ABSORPTION_ACTION });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('round_corrupt');
+      expect(g.message).toBe('Elemental Absorption: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0681] Elemental Absorption — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        { monsterName: CULTIST_681, currentRound },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it.each(corruptRounds)('monsterReactionGate — corrupt currentRound (%s) refuses round_corrupt + loud console.error', (_label, currentRound) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const def = getGatedMonsterReaction(FEATHER_FALL_ACTION);
+      const g = monsterReactionGate({ def, action: FEATHER_FALL_ACTION, monsterName: MONSTER, lastAttack: fallingAttack(), currentRound, storedUses: {}, usedRound: 0 });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('round_corrupt');
+      expect(g.message).toBe('Feather Fall: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0006] Feather Fall — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        { monsterName: MONSTER, currentRound },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  // Resolver-lane end-to-end: a corrupt cs.round rides the SOLE producer
+  // (`Number(cs?.round ?? 1)` — 'abc' is not nullish, so `?? 1` does not catch
+  // it → NaN) into the gate; the refusal transport is the lane's own
+  // `!gate.ok` leg: ONE <effect>_refused row carrying the round_corrupt token,
+  // ZERO writes (the refusal precedes the latch+spend, CLA-361).
+  it('resolver lane — corrupt cs.round ("abc") → feather_fall_refused (round_corrupt), ONE log row, zero writes', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { state, logs, deps } = makeDeps({ lastAttack: fallingAttack(), round: 'abc' });
+      const result = await resolveMonsterGatedReaction({ action: FEATHER_FALL_ACTION, monsterName: MONSTER, campaignName: CAMPAIGN, deps });
+      expect(result.ok).toBe(false);
+      expect(result.message).toMatch(/combat round is unreadable/);
+      expect(logs).toHaveLength(1);
+      expect(logs[0].automationType).toBe('feather_fall_refused');
+      expect(logs[0].description).toMatch(/refused \(round_corrupt\)/);
+      expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+      expect(state).toEqual({});
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});

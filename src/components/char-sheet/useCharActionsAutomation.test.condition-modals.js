@@ -3,8 +3,9 @@
 // (handleAutomationAction → setModalState). Owns the modalName → stateKey
 // routing table for condition/target routes plus the enriched-payload
 // handlers (celestialResilienceModal, breathWeaponShape, fiendishResilience,
-// elementalAffinity) that inject playerStats/campaignName and apply
-// damageTypes defaults. Owns weaponKindMastery (cited by
+// elementalAffinity) that inject playerStats/campaignName and thread the
+// row-authored damageTypes menu — honest absence on an absent menu [the
+// chooser menu is NEVER fabricated: #1168/B5-13 retired the defaults]. Owns weaponKindMastery (cited by
 // test.class-feature-modals.js).
 // NOT covered here (owned by sibling lanes in this folder):
 //   - class-feature/lineage/target passthrough + teleport routes: .class-feature-modals.js
@@ -73,12 +74,6 @@ describe('useCharActionsAutomation', () => {
         // Handlers that rebuild the modal payload: playerStats/campaignName are
         // injected from the hook's own deps (identity-checked, stronger than
         // expect.any) and payload-specific fields are pinned per row.
-        const DEFAULT_FIENDISH_TYPES = [
-            'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
-            'Necrotic', 'Piercing', 'Poison', 'Psychic', 'Radiant', 'Slashing', 'Thunder',
-        ];
-        const DEFAULT_AFFINITY_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'];
-
         const ENRICHED_ROUTES = [
             {
                 // Spread enrichment: arbitrary extra payload keys must survive.
@@ -101,11 +96,14 @@ describe('useCharActionsAutomation', () => {
                 expected: { action: { name: 'Fiendish Resilience' }, damageTypes: ['Fire'], existingType: 'Fire' },
             },
             {
-                // No payload damageTypes → source's 12-type default list.
+                // No payload damageTypes → HONEST ABSENCE [#1168/B5-13 — the
+                // fabrication-blessing '12-type default list' contract is RETIRED:
+                // the chooser menu is never fabricated; null + the loud console.error
+                // thread to the modal, which renders the refusal view.
                 modalName: 'fiendishResilience',
                 stateKey: 'fiendishResilienceModal',
                 payload: { action: { name: 'Fiendish Resilience' } },
-                expected: { action: { name: 'Fiendish Resilience' }, damageTypes: DEFAULT_FIENDISH_TYPES },
+                expected: { action: { name: 'Fiendish Resilience' }, damageTypes: null, existingType: undefined },
             },
             {
                 modalName: 'elementalAffinity',
@@ -114,11 +112,13 @@ describe('useCharActionsAutomation', () => {
                 expected: { action: { name: 'Elemental Affinity' }, damageTypes: ['Fire', 'Cold'], existingType: 'Fire' },
             },
             {
-                // No payload damageTypes → source's 5-type default list.
+                // No payload damageTypes → HONEST ABSENCE [#1168/B5-13 — the
+                // fabrication-blessing '5-type default list' contract is RETIRED;
+                // the same absence shape as the fiendish case above.
                 modalName: 'elementalAffinity',
                 stateKey: 'elementalAffinityModal',
                 payload: { action: { name: 'Elemental Affinity' } },
-                expected: { action: { name: 'Elemental Affinity' }, damageTypes: DEFAULT_AFFINITY_TYPES },
+                expected: { action: { name: 'Elemental Affinity' }, damageTypes: null, existingType: undefined },
             },
         ];
 

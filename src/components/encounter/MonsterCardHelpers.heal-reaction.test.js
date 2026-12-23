@@ -106,6 +106,36 @@ describe('MA-0467 healGate RAW truth table', () => {
     expect(healGate({ ...base, state: okState, currentRound: 3, usedRound: 3, storedUses: {} }).message)
       .toBe('Healing Touch: Reaction already used this round (1/round) — refused.');
   });
+
+  // fixpass#1174 S107 — the corrupt-round data hole refuses LOUD at the gate
+  // (#1170 S106 round-latch family, Healing Touch face). The retired `|| 0`
+  // tail laundered NaN → 0: `round > 0` FALSE → the round-latch gate SKIPPED
+  // (fail-open) and the raw corrupt round rode the latch (permanent fail-open).
+  // Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`) never hands
+  // a non-finite round on a healthy face — corrupt-only. Direct RAW calls (no
+  // helper default launders the corrupt face — S49/#1166[a] discipline).
+  // Mutant: restore `|| 0` → the corrupt rows proceed (ok:true) → every
+  // assertion reddens.
+  it.each([
+    ['NaN', NaN],
+    ['non-numeric string', 'abc'],
+    ['undefined', undefined],
+  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = healGate({ ...base, state: okState, currentRound, usedRound: 0, storedUses: {} });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('round_corrupt');
+      expect(g.message).toBe('Healing Touch: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0467] Healing Touch — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        { monsterName: SPIRIT, currentRound },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
 
 describe('MA-0467 resolveMonsterGatedReaction — Healing Touch', () => {

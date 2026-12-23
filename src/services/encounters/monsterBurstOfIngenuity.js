@@ -84,7 +84,16 @@ export function burstRollerGate({ cs, monsterName, getRV }) {
 }
 
 export function burstOfIngenuityGate({ currentRound, usedRound, storedUses, action }) {
-  const round = Number(currentRound) || 0;
+  // Class C #1178 (S113 — the #1174 S107 round-latch family's encounters siblings;
+  // canonical census + shape: monsterGuardianProtection.js guardianProtectionGate).
+  // Validate-first finiteness leg on the round-latch comparison; the retired
+  // `|| 0` tail laundered a corrupt round into 0 (fail-open: the latch SKIPPED →
+  // a second Burst in the same round). Finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-1510] Burst of Ingenuity — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { currentRound });
+    return { ok: false, reason: 'round_corrupt', message: 'Burst of Ingenuity: the combat round is unreadable — nothing rolled, nothing spent.' };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: 'Burst of Ingenuity: Reaction already used this round — refused.' };
   }
@@ -97,6 +106,19 @@ export function burstOfIngenuityGate({ currentRound, usedRound, storedUses, acti
 }
 
 export function buildBurstOfIngenuityBuff(action, monsterName, currentRound) {
+  // #1178/S113 family (canonical census: monsterGuardianProtection.js
+  // guardianProtectionGate) — the grantedRound forensic-STAMP face. The retired
+  // `|| 0` tail laundered a corrupt round into 0 on the stamp byte. The
+  // production lane cannot reach this builder with a corrupt round (the
+  // lane-entry gate refuses round_corrupt, loud + zero writes, before any stamp
+  // write — the gate runs FIRST in the resolver); this boundary leg on the
+  // EXPORTED builder makes laundering impossible on every face: honest null
+  // instead of a fabricated 0. grantedRound has ZERO production readers (the
+  // consume folds read effect/saveBonus only).
+  const grantedRound = Number(currentRound);
+  if (!Number.isFinite(grantedRound)) {
+    console.error('[MA-1510] buildBurstOfIngenuityBuff — corrupt combat round (non-finite currentRound); the grantedRound forensic byte stamps honest null (never laundered to 0):', { monsterName, currentRound });
+  }
   return {
     effect: 'burst_of_ingenuity',
     name: BURST_OF_INGENUITY_BUFF_NAME,
@@ -105,7 +127,7 @@ export function buildBurstOfIngenuityBuff(action, monsterName, currentRound) {
     source: 'Burst of Ingenuity',
     grantedBy: monsterName,
     grantedToRollTypes: ['check', 'skill', 'save'],
-    grantedRound: Number(currentRound) || 0,
+    grantedRound: Number.isFinite(grantedRound) ? grantedRound : null,
     timestamp: Date.now(),
   };
 }

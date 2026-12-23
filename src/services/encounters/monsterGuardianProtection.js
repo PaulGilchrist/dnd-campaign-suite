@@ -76,7 +76,27 @@ export function guardianWearerGate({ cs, monsterName, getRV }) {
 }
 
 export function guardianProtectionGate({ lastAttack, wearerName, currentRound, usedRound, action }) {
-  const round = Number(currentRound) || 0;
+  // Class C #1178 (S113 — the #1174 S107 round-latch family's encounters siblings;
+  // the Guardian-Protection face is the CANONICAL census for the 3 sibling files —
+  // burstOfIngenuity/redirectAttack/jinx carry the family citation): validate-first
+  // finiteness leg on the round-latch comparison. The retired `|| 0` tail LAUNDERED
+  // a corrupt round into 0 — `round > 0` then FALSE, so the round-latch gate SKIPPED
+  // (fail-open: a second Protection inside the same round), and the resolver's latch
+  // stored the RAW corrupt round so every later press missed the latch too (permanent
+  // fail-open). Producer trace (the #1174 §1 spine, verbatim): the SOLE producer is
+  // readGatedReactionContext (MonsterCardHelpers `Number(cs?.round ?? 1)`) — every
+  // healthy face hands a FINITE number (no combat / nullish round → 1); a non-numeric
+  // cs.round → NaN (`??` does NOT catch NaN; JSON disk cannot persist NaN — a
+  // runtime-store hole). The guard refuses loud + log-only via the resolver's
+  // pre-existing !gate.ok transport (guardian_protection_refused row, zero writes —
+  // the refusal precedes the latch+spend, CLA-361). Finite faces (0 included — the
+  // tail was IDENTITY for 0) are byte-unchanged. Full per-face census:
+  // .opencode/plans/fixpass-1178-tail-bundle.md.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-1463] Protection — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { wearerName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: 'Protection: the combat round is unreadable — nothing rolled, nothing spent.' };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: 'Protection: Reaction already used this round — refused.' };
   }
@@ -148,7 +168,15 @@ export async function resolveMonsterGuardianProtectionRow({ action, monsterName,
   const getRV = deps.getRuntimeValue || getRuntimeValue;
   const log = deps.addEntry || addEntry;
 
-  const round = Number(currentRound) || 0;
+  // #1178/S113 family (canonical census: guardianProtectionGate above) — the
+  // resolver's inline round-latch (the press's FIRST gate, ahead of the wearer
+  // and identity gates) carries the same finiteness leg; the refusal rides this
+  // lane's pre-existing refuseProtection transport (log-only row, zero writes).
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-1463] Protection — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return refuseProtection({ monsterName, action, campaignName, reason: 'round_corrupt', message: 'Protection: the combat round is unreadable — nothing rolled, nothing spent.', log });
+  }
   if (round > 0 && Number(usedRound) === round) {
     return refuseProtection({ monsterName, action, campaignName, reason: 'round', message: 'Protection: Reaction already used this round — refused.', log });
   }

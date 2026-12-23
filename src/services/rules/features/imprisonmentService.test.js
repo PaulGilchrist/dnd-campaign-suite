@@ -23,9 +23,17 @@
  * concentration at all. saveType 'WIS' matches disk (steering 'STR' guess rejected).
  * automation.type 'imprisonment' is stamped by NO other producer (grep: only this
  * service + the save.js consumer builder keyed by it) — name gate is the sole
- * discriminator (#1378 class clean). Divergence pinned honestly: 2024 disk automation
- * carries saveDc 'ability'; THIS lane resolves the numeric DC itself (producer verdict
- * for the number) and omits duration/concentration bytes; save.js:288 tolerates both.
+ * discriminator (#1378 class clean). DC-face history: the 2024 disk automation
+ * carried saveDc 'ability' WITHOUT saveAbility — buildSaveDc's 'ability' path
+ * then defaulted the DC to CON (8+CON+prof), a value NO rule authorizes for
+ * this spell (the book's general rule: spell save DC = 8 + the CASTER's
+ * spellcasting ability modifier + PB; the target's save is WIS, never CON).
+ * Fixpass #1179 S117 migrated the disk token to 'spell_save_dc' (PHB'24 p.288
+ * + DDB Basic Rules 2024 — the caster's real spell save DC, the same source
+ * THIS lane synthesizes numerically). THIS lane still resolves the numeric DC
+ * itself (producer verdict for the number) and omits duration/concentration
+ * bytes; save.js resolveAbilitySaveDc tolerates both ('spell_save_dc' rides
+ * through to the resolution lane — the #495 contract).
  * QUIRKS pinned: '||' :0-chains swallow spellSaveDc 0 and slotLevel 0 / spell.level
  * 0 (0th-level Imprisonment RAW-impossible); spell.name deref L6 and playerStats deref
  * L9 are OUTSIDE the try — null spell OR null playerStats (when the DC chain reaches
@@ -81,7 +89,7 @@ describe('imprisonmentService', () => {
     describe('disk canon (both rulesets) — why the literals', () => {
         it.each([
             ['5e', spells5e, undefined],
-            ['2024', spells2024, { type: 'imprisonment', saveDc: 'ability', saveType: 'WIS', options: ['Burial', 'Chaining', 'Hedged Prison', 'Minimus Containment', 'Slumber'], duration: 'Until dispelled' }],
+            ['2024', spells2024, { type: 'imprisonment', saveDc: 'spell_save_dc', saveType: 'WIS', options: ['Burial', 'Chaining', 'Hedged Prison', 'Minimus Containment', 'Slumber'], duration: 'Until dispelled' }],
         ])('%s: lv9 abjuration, WIS, no concentration — and automation block vs hardcoded bytes', (_label, data, diskAuto) => {
             const imp = findSpell(data, 'Imprisonment');
             expect(imp.level).toBe(9);
@@ -93,7 +101,10 @@ describe('imprisonmentService', () => {
             expect(envelope('Imprisonment', 17, 9, {}, {}).automation.duration).toBeUndefined();
             if (diskAuto) {
                 expect(imp.automation).toEqual(diskAuto);
-                // lane-produces a numeric DC where disk says 'ability' (divergence pinned)
+                // lane synthesizes the numeric DC the disk token now NAMES:
+                // 'spell_save_dc' resolves (buildSaveDc savePrompt.js:48-55) to
+                // the same playerStats.spellAbilities.saveDc (17) — form differs
+                // (token vs pre-resolved number), resolved value aligns (#1179 S117).
                 expect(envelope('Imprisonment', 17, 9, {}, {}).automation.saveDc).toBe(17);
             } else {
                 expect(imp.automation).toBeUndefined();

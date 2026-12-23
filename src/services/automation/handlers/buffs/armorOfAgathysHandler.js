@@ -94,7 +94,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         // is TRUE only BEFORE a spend) would be a FALSE claim here. Loud
         // console.error + honest popup carrying NO spend claim + ZERO writes
         // — the #1153/#1157/#1163 post-spend reference shape.
-        console.error(`[armorOfAgathysHandler] Disk damage ladder unresolvable for slot level ${spell.level || 1} — no temp HP, no buff, no clock (MA-1215: never fabricate).`);
+        // S64 note (fixpass#1175, F7): the message once carried a
+        // `spell.level || 1` copy fallback — it FABRICATED "slot level 1"
+        // whenever the level face was missing/corrupt. The honest face names
+        // the raw value (absence named as such). Value faces (:52 resolver
+        // `|| 1` / :148 buff-row slotLevel) are S103's inline-guard family —
+        // untouched here (comments-only sweep + this one message expression).
+        console.error(`[armorOfAgathysHandler] Disk damage ladder unresolvable for slot level ${spell.level ?? 'missing'} — no temp HP, no buff, no clock (MA-1215: never fabricate).`);
         return {
             type: 'popup',
             payload: {

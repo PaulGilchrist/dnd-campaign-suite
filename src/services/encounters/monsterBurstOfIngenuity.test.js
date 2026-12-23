@@ -366,3 +366,70 @@ describe('#1091 bonus fallback honesty (zero-is-data, Number.isFinite gate)', ()
     expect(addEntry.mock.calls[0][1].description).toBe(`Burst of Ingenuity: +0 folded into ${ROLLER}'s check — buff consumed.`);
   });
 });
+
+// #1178/S113 — corrupt-round guard pins (the #1174 S107 round-latch family,
+// encounters sibling — canonical census: monsterGuardianProtection.js
+// guardianProtectionGate). The corrupt pins ride RAW calls (the #1174
+// fixture-launder lesson): the `call` helper's `currentRound = 3` default
+// launders ONLY undefined — every corrupt shape below is passed explicitly,
+// RAW (gate-level, resolver-level with 'abc', and the exported builder's
+// grantedRound stamp face).
+describe('MA-1510 corrupt-round guard (#1178/S113 — round_corrupt refusal + grantedRound honest null, zero writes, loud)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const CORRUPT_ROUNDS = [NaN, 'abc', undefined];
+
+  it.each(CORRUPT_ROUNDS)('burstOfIngenuityGate refuses a non-finite round (%s) — round_corrupt, exact message, loud console.error', (bad) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const gate = burstOfIngenuityGate({ currentRound: bad, usedRound: 2, storedUses: {}, action: BURST_ROW });
+      expect(gate).toEqual({ ok: false, reason: 'round_corrupt', message: 'Burst of Ingenuity: the combat round is unreadable — nothing rolled, nothing spent.' });
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-1510] Burst of Ingenuity — corrupt combat round');
+      expect(errorSpy.mock.calls[0][1]).toEqual({ currentRound: bad });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('the resolver refuses a corrupt round FIRST — before the roller gate (zero store reads), log-only round_corrupt row, loud console.error', async () => {
+    const { store, setRV, getRV, call } = resolveCall();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r = await call(makeCs(), 'abc', 2, {});
+      expect(r).toMatchObject({ ok: false, reason: 'round_corrupt', message: 'Burst of Ingenuity: the combat round is unreadable — nothing rolled, nothing spent.' });
+      expect(r.popupHtml).toBeUndefined();
+      expect(setRV).not.toHaveBeenCalled();
+      expect(getRV).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(store.latches).toEqual({});
+      expect(store.buffs[ROLLER]).toHaveLength(0);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-1510] Burst of Ingenuity — corrupt combat round');
+      const refused = store.logs.filter(l => l.automationType === 'burst_of_ingenuity_refused');
+      expect(refused).toHaveLength(1);
+      expect(refused[0]).toMatchObject({ type: 'automation', automationDetail: 'round_corrupt', characterName: SPHINX, abilityName: 'Burst of Ingenuity' });
+      expect(refused[0].description).toBe('Burst of Ingenuity refused (round_corrupt): Burst of Ingenuity: the combat round is unreadable — nothing rolled, nothing spent.');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it.each(CORRUPT_ROUNDS)('buildBurstOfIngenuityBuff stamps the grantedRound forensic byte honest null on a non-finite round (%s) — never laundered to 0, loud console.error', (bad) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const buff = buildBurstOfIngenuityBuff(BURST_ROW, SPHINX, bad);
+      expect(buff.grantedRound).toBeNull();
+      // The rest of the stamp is untouched — the guard touches ONLY the round byte.
+      expect(buff.effect).toBe('burst_of_ingenuity');
+      expect(buff.saveBonus).toBe(2);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-1510] buildBurstOfIngenuityBuff — corrupt combat round');
+      expect(errorSpy.mock.calls[0][1]).toEqual({ monsterName: SPHINX, currentRound: bad });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+});

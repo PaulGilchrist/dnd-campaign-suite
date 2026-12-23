@@ -5,8 +5,9 @@
 // the real bytes). Owner ruling 2026-12-19 (#798 residual): "add your Wisdom modifier"
 // is RAW-SIGNED — no "minimum of 0" clause in the book; the zero-floor is REMOVED and
 // the gate is NONZERO (never `> 0`), so a negative WIS renders ' - N' — the canonical
-// signed term (directSpellDamageSteps.js signedModifierTerm / damageCalculation.js
-// appendBonusTerm twins; diceRoller.js:87 parses [+-]\d+ segments only).
+// signed term (damageCalculation.js appendBonusTerm is the LIVE twin; the
+// directSpellDamageSteps.js signedModifierTerm twin was DELETED in
+// fixpass#1149/S72; diceRoller.js:87 parses [+-]\d+ segments only).
 // Gate law cited, not regrown: the feature/option selection gates (:128-135) are the
 // same Blessed-Strikes selection damageCalculation.test.js pins for the rolled lane.
 // NO-CLOCK: pure string fold + one runtime read, zero timers.

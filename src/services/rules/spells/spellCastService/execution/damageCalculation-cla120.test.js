@@ -15,7 +15,7 @@
 // retired (any formula string is the same code path; the gate checks damage-block PRESENCE).
 // Family split (CLA-120 INT fold), other seams owned there — not duplicated here:
 //   attackRollDamageCalc-cla120-empowered-evocation.test.js   attack-roll step (rollBaseDamage)
-//   directSpellDamageSteps-cla120-empowered-evocation.test.js spellContext pre-baked [EE] dedupe
+//   directSpellDamageSteps-cla120-empowered-evocation.test.js  DELETED with the spell lane (fixpass#1149/S72 — the lane never ran; the pre-baked [EE] dedupe seam died with the file)
 //   attackPostProcessing-cla120-potent-cantrip.test.js         potent-cantrip miss-half fold seam
 //   savePath-aoe-empowered-evocation.test.js                   AoE save payload + the loud
 //                                                              missing-automation selector throw

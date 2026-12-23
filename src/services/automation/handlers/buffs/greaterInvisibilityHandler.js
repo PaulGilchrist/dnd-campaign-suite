@@ -69,8 +69,10 @@ function resolveGreaterInvisibilityRange(spell) {
 function refuseMissingGreaterInvisibilityRange(action, playerStats, campaignName) {
     console.error('[greaterInvisibilityHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):', action.spell);
     logFeatureRefusal(campaignName, {
-        // Popup-copy family literal (the refuseMissingGreaterInvisibilityDuration
-        // twin — the GREATER_INVISIBILITY_BUFF_NAME constant is 'GreaterInvisibility'
+        // Popup-copy family literal (shared with refuseMissingGreaterInvisibilityDuration's
+        // popup copy — S64 note, fixpass#1175: #1163 re-shaped that duration
+        // guard to the POST-SPEND doctrine, so the two are no longer twins;
+        // the GREATER_INVISIBILITY_BUFF_NAME constant is 'GreaterInvisibility'
         // without the space; the refusal copy + slug family use the spaced form).
         featureName: 'Greater Invisibility',
         characterName: playerStats.name,

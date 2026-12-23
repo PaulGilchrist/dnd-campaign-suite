@@ -349,24 +349,32 @@ function applyAuraOfLifeManualAdd(campaignName, data) {
 // bucket. A manual-add te row enforced NOTHING. Route the manual add to the
 // enforcement bucket mirroring the cast lane (auraOfPurityHandler's buff
 // entry) MINUS duration (B5-13 never fabricates the Concentration clock),
-// with the handler's OWN authored default resistanceTypes ['Poison'] (the cast
-// lane's `auto.resistanceTypes || ['Poison']` — the GM tool's registry entry
-// has fields ['source'] only, so the authored default IS the faithful mirror).
+// with the GM tool's OWN authored default resistanceTypes ['Poison'] — S64
+// note (fixpass#1175): this default once mirrored the cast lane's
+// `auto.resistanceTypes || ['Poison']` tail; that tail is RETIRED (S46/#1131
+// — the cast lane now validate-first refuses a missing/corrupt face,
+// auraOfPurityHandler.js :27-29/:91). The GM lane's ['Poison'] stays as
+// GM-authorship semantics (the registry entry has fields ['source'] only —
+// the GM tool authors its own default; no cast-lane mirror claim).
 // The cast-lane te row stays too (the badge spec is te-driven — the #902
 // PfE&G shape). The cast lane's auraOfPuritySaveAdvantageConditions key
-// (authored automation data, default [] — the condition list rides the spell's
-// automation payload, which the registry cannot carry, so a manual-add enforces
-// the resistance leg but NOT the condition save-advantage list) + its expiry
-// clock + concentration are cast-lane-only and NOT mirrored. Re-application is
-// a NO-OP: an existing aura already enforces, and replacing it would orphan
-// its clock.
+// (validated automation data — the `|| []` default retired with S46/#1131,
+// the handler refuses absence, :33-35/:92; the condition list rides the
+// spell's automation payload, which the registry cannot carry, so a
+// manual-add enforces the resistance leg but NOT the condition
+// save-advantage list) + its expiry clock + concentration are cast-lane-only
+// and NOT mirrored. Re-application is a NO-OP: an existing aura already
+// enforces, and replacing it would orphan its clock.
 function applyAuraOfPurityManualAdd(campaignName, data) {
     const stored = getRuntimeValue(data.target, 'activeBuffs', campaignName) || []
     const buffs = Array.isArray(stored) ? stored : []
     if (buffs.some(b => b && b.effect === 'aura_of_purity')) return
-    // 'Aura of Purity' + resistanceTypes ['Poison'] mirror
-    // auraOfPurityHandler's AURA_OF_PURITY_BUFF_NAME / buff entry (its authored
-    // default) — NOT imported (the B5-7 module-graph hazard: the handler's
+    // 'Aura of Purity' + resistanceTypes ['Poison'] — the GM lane's OWN
+    // authored default (GM-authorship; NOT a mirror of the cast lane — its
+    // `|| ['Poison']` tail retired with S46/#1131, the handler now
+    // validate-first refuses absence, :27-29/:91). Buff name mirrors
+    // auraOfPurityHandler's AURA_OF_PURITY_BUFF_NAME (:9) / buff entry —
+    // NOT imported (the B5-7 module-graph hazard: the handler's
     // graph drags expirations/combatData/logService into the component harness,
     // the #8A barkskin precedent).
     const buff = {

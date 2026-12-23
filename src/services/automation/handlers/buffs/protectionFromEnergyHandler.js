@@ -42,10 +42,14 @@ function resolveProtectionFromEnergyDamageTypes(auto) {
 }
 
 // §45-hoist: the missing-damageTypes refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the
-// refuseMissingProtectionFromEnergyDuration twin (#1062 idiom). PRE-SPEND
-// picker lane (handle() is the target-selection stage — nothing is spent here),
-// so the W13=A refusal row is true. Returns the refusal popup for the caller.
+// console.error + logFeatureRefusal + popup, ZERO writes) — shares the #1062
+// refusal idiom with refuseMissingProtectionFromEnergyDuration but is NOT its
+// twin (S64 note, fixpass#1175: #1157 re-shaped that duration guard to the
+// POST-SPEND doctrine — console-only, no W13=A row, "— zero writes." tail;
+// see its own #1153/#1119 contrast note below). This guard stays the
+// PRE-SPEND W13=A shape — picker lane (handle() is the target-selection stage
+// — nothing is spent here), so the W13=A refusal row is true. Returns the
+// refusal popup for the caller.
 function refuseMissingProtectionFromEnergyDamageTypes(action, playerStats, campaignName) {
     console.error('[protectionFromEnergyHandler] Spell row carries no usable damageTypes — refusing the picker with zero writes (never fabricate a choice):', action);
     logFeatureRefusal(campaignName, {

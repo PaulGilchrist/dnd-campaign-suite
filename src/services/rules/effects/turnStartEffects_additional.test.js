@@ -18,9 +18,10 @@
 // table: expirationQueue.test.js (arithmetic edges); dispatch-arg routing:
 // same owner file (clearExpirationEffects mocked there; real per-type
 // internals: clearExpirationEffects*.test.js).
-// Cited BY: attackRollDamageCalc-radiantSoul.test.js and
-// directSpellDamageSteps-radiantSoul.test.js ("once-per-turn latch RESET
-// seam — owned there" → radiant row below), expirations_applyAuraDamage
+// Cited BY: attackRollDamageCalc-radiantSoul.test.js ("once-per-turn latch RESET
+// seam — owned there" → radiant row below; the co-citing
+// directSpellDamageSteps-radiantSoul.test.js was DELETED with the spell lane,
+// fixpass#1149/S72), expirations_applyAuraDamage
 // ("heroism_temp_hp handler — turnStartEffects_additional.test.js"),
 // CharSheet.conditionEffects.mageHand.test.js, applyTurnStartEffects
 // ("remaining handlers").
@@ -129,8 +130,9 @@ describe('applyTurnStartEffects — flurries, clears and canaries', () => {
   });
 
   // The radiant row is the once-per-turn latch RESET seam cited BY
-  // attackRollDamageCalc-radiantSoul.test.js / directSpellDamageSteps-radiantSoul.test.js —
-  // including the space→underscore key transform.
+  // attackRollDamageCalc-radiantSoul.test.js (the co-citing
+  // directSpellDamageSteps-radiantSoul.test.js was DELETED with the spell
+  // lane, fixpass#1149/S72) — including the space→underscore key transform.
   it.each([
     { type: 'living_legend_turn_start', name: 'TestCharacter', key: 'unerringStrikeUsed' },
     { type: 'radiant_soul_turn_start', name: 'TestCharacter', key: '_radiantSoul_TestCharacter_oncePerTurn' },

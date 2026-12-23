@@ -55,11 +55,17 @@ const SERVICE_HANDLED_SPELLS = new Set([
     'hex',
     'command',
     // fix#132 (#1483/#1472): disk rows BOTH rulesets carry
-    // automation.type 'healing_start_of_turn'; HANDLER_MAP registers the
-    // regenerate lane under key 'regenerate' (automation/index.js:614), so
-    // the unshielded :710 dispatch resolved NULL — slot paid, popup
-    // undefined, consumed-and-discarded, and the :311 -> :59
-    // applyRegenerateSpell arm sat structurally unreachable behind :710.
+    // automation.type 'healing_start_of_turn'; HANDLER_MAP THEN registered
+    // the regenerate lane under key 'regenerate' (automation/index.js:614 —
+    // the arm was RETIRED by S45/fixpass#1130, deletion record at
+    // automation/index.js:603-605; the shield's function is unchanged — it
+    // routes disk-byte casts to the service arm, never through the type-token
+    // dispatch), so the unshielded generic dispatch (then :710 — now
+    // handleGenericAutomation :507-516) resolved NULL for
+    // 'healing_start_of_turn' — slot paid, popup undefined,
+    // consumed-and-discarded, and the applyRegenerateSpell arm (then
+    // :311 -> :59 — now the :647-registered chain arm handleRegenerate :67)
+    // sat structurally unreachable behind the dispatch.
     // Shielding routes disk-byte casts to the documented live service arm.
     'regenerate',
 ]);

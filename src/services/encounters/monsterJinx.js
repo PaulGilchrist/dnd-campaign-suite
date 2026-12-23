@@ -89,6 +89,7 @@ export function jinxIdentityRefusal(lastAttack, monsterName) {
 
 const JINX_REFUSAL_MESSAGES = {
   round: () => 'Jinx: Reaction already used this round — refused.',
+  round_corrupt: () => 'Jinx: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Jinx: ${limit} uses already spent today — refused.`,
   no_pending_attack: (m) => `Jinx: no pending attack roll targets ${m} — refuse (no_pending_attack).`,
   miss: (m) => `Jinx: the last attack against ${m} missed — nothing to jinx.`,
@@ -100,7 +101,16 @@ const JINX_REFUSAL_MESSAGES = {
 };
 
 export function jinxGate({ lastAttack, monsterName, currentRound, storedUses, usedRound, action }) {
-  const round = Number(currentRound) || 0;
+  // Class C #1178 (S113 — the #1174 S107 round-latch family's encounters siblings;
+  // canonical census + shape: monsterGuardianProtection.js guardianProtectionGate).
+  // Validate-first finiteness leg on the round-latch comparison; the retired
+  // `|| 0` tail laundered a corrupt round into 0 (fail-open: the latch SKIPPED →
+  // a second Jinx in the same round). Finite faces byte-unchanged.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0895] Jinx — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    return { ok: false, reason: 'round_corrupt', message: JINX_REFUSAL_MESSAGES.round_corrupt() };
+  }
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: JINX_REFUSAL_MESSAGES.round() };
   }
@@ -163,6 +173,19 @@ function buildJinxSpendLog({ monsterName, attackerName, spec, success, limit, re
 }
 
 function buildJinxPendingStamp({ monsterName, lastAttack, spec, roll, modifier, total, currentRound }) {
+  // #1178/S113 family (canonical census: monsterGuardianProtection.js
+  // guardianProtectionGate) — the pendingJinx round forensic-STAMP face. The
+  // retired `|| 0` tail laundered a corrupt round into 0 on the stamp byte. The
+  // production lane cannot reach this builder with a corrupt round (the
+  // lane-entry gate refuses round_corrupt, loud + zero writes, before any stamp
+  // write — the gate runs FIRST in the resolver); the boundary leg makes
+  // laundering impossible: honest null. The consume lane reads identity fields
+  // only (attackerName/targetName/consumed — jinxConsumeMatch, owner ruling (a)
+  // 2026-10-30) — round is forensic, ZERO readers.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0895] buildJinxPendingStamp — corrupt combat round (non-finite currentRound); the stamp round byte is honest null (never laundered to 0):', { monsterName, currentRound });
+  }
   return {
     attackerName: lastAttack.attackerName,
     targetName: monsterName,
@@ -175,7 +198,7 @@ function buildJinxPendingStamp({ monsterName, lastAttack, spec, roll, modifier, 
     saveTotal: total,
     attackTotal: lastAttack.total ?? null,
     targetAc: lastAttack.targetAc ?? null,
-    round: Number(currentRound) || 0,
+    round: Number.isFinite(round) ? round : null,
     // Forensic/log byte ONLY — never read at consume (see jinxConsumeMatch):
     // attackName:d20:total is not attack-instance-unique anyway (two identical
     // rolls collide), and the resolve seam's context carries no d20/total.

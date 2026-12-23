@@ -6,10 +6,12 @@
 // the row's existing fields (level, school, components, duration,
 // description).
 //
-// Why a sibling module instead of legs inside ./triggerSpells.js: 22
+// Why a sibling module instead of legs inside ./triggerSpells.js: 19
 // spellCastService hub tests mock './triggerSpells.js' with exhaustive
 // export factories — adding names to that module's surface breaks every
-// mocked cast in all 22 files. A dedicated un-mocked sibling keeps those
+// mocked cast in all 19 files (S64 note, fixpass#1175: the census is 19,
+// not the 22 this comment once claimed — vi.mock triggerSpells grep census
+// 2026-12-22; #1173's O-3 finding). A dedicated un-mocked sibling keeps those
 // pins byte-identical while the legs still sit on the same chains, at the
 // same seams, with the same handled-result contract.
 //

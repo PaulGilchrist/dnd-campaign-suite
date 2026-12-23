@@ -41,6 +41,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   isMonsterGuardianProtectionRow,
   guardianProtectionIdentityRefusal,
+  guardianProtectionGate,
   resolveMonsterGuardianProtectionRow,
   GUARDIAN_PROTECTION_BUFF_NAME,
 } from './monsterGuardianProtection.js';
@@ -308,5 +309,52 @@ describe('MA-1463 resolver press', () => {
     expect(store.logs).toHaveLength(1);
     expect(refused[0]).toMatchObject({ type: 'automation', automationDetail: reason, characterName: GUARDIAN, abilityName: 'Protection' });
     expect(refused[0].description).toBe(`Protection refused (${reason}): ${message}`);
+  });
+});
+
+// #1178/S113 — corrupt-round guard pins (the #1174 S107 round-latch family,
+// encounters sibling — canonical census: monsterGuardianProtection.js
+// guardianProtectionGate). The corrupt pins ride RAW calls (the #1174
+// fixture-launder lesson): the `call` helper's `currentRound = 3` default
+// launders ONLY undefined — the gate-level it.each passes each corrupt shape
+// explicitly to the RAW exported gate; the resolver pin passes 'abc' explicitly
+// (the undefined resolver face is covered RAW at the gate level).
+describe('MA-1463 corrupt-round guard (#1178/S113 — round_corrupt refusal, zero writes, loud)', () => {
+  const CORRUPT_ROUNDS = [NaN, 'abc', undefined];
+
+  it.each(CORRUPT_ROUNDS)('guardianProtectionGate refuses a non-finite round (%s) — round_corrupt, exact message, loud console.error', (bad) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const gate = guardianProtectionGate({ lastAttack: pendingHit(), wearerName: WEARER, currentRound: bad, usedRound: 2, action: PROT_ROW });
+      expect(gate).toEqual({ ok: false, reason: 'round_corrupt', message: 'Protection: the combat round is unreadable — nothing rolled, nothing spent.' });
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-1463] Protection — corrupt combat round');
+      expect(errorSpy.mock.calls[0][1]).toEqual({ wearerName: WEARER, currentRound: bad });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('the resolver refuses a corrupt round FIRST — ahead of the wearer gate (zero store reads), log-only round_corrupt row, loud console.error', async () => {
+    const { store, setRV, getRV, call } = resolveCall();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r = await call(pendingHit(), makeCs(), 'abc', 2);
+      expect(r).toMatchObject({ ok: false, reason: 'round_corrupt', message: 'Protection: the combat round is unreadable — nothing rolled, nothing spent.' });
+      expect(r.popupHtml).toBeUndefined();
+      expect(setRV).not.toHaveBeenCalled();
+      expect(getRV).not.toHaveBeenCalled();
+      expect(store.latches).toEqual({});
+      expect(store.buffs[WEARER]).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-1463] Protection — corrupt combat round');
+      expect(errorSpy.mock.calls[0][1]).toEqual({ monsterName: GUARDIAN, currentRound: 'abc' });
+      const refused = store.logs.filter(l => l.automationType === 'guardian_protection_refused');
+      expect(refused).toHaveLength(1);
+      expect(refused[0]).toMatchObject({ type: 'automation', automationDetail: 'round_corrupt', characterName: GUARDIAN, abilityName: 'Protection' });
+      expect(refused[0].description).toBe('Protection refused (round_corrupt): Protection: the combat round is unreadable — nothing rolled, nothing spent.');
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

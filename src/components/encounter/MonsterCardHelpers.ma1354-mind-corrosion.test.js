@@ -124,6 +124,37 @@ describe('MA-1354 mindCorrosionGate', () => {
     expect(gate(aoe).ok).toBe(true);
     expect(gate({ ...aoe, targetResults: [{ targetName: MONSTER, saveResult: 'success', roll: 15, total: 0, appliedDamage: 3 }] }).reason).toBe('save');
   });
+
+  // fixpass#1174 S107 — the corrupt-round data hole refuses LOUD at the gate
+  // (#1170 S106 round-latch family, Mind Corrosion face). The retired `|| 0`
+  // tail laundered NaN → 0: `round > 0` FALSE → the round-latch gate SKIPPED
+  // (fail-open) and the raw corrupt round rode the latch (permanent fail-open).
+  // Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`) never hands
+  // a non-finite round on a healthy face — corrupt-only. Direct RAW calls: the
+  // file gate helper's `overrides.round ?? 1` default LAUNDERS undefined → 1
+  // (the #1170 fixture-launder shape) — so ALL THREE corrupt shapes ride the
+  // raw call (S49 discipline). Mutant: restore `|| 0` → the corrupt rows
+  // proceed (ok:true) → every assertion reddens.
+  it.each([
+    ['NaN', NaN],
+    ['non-numeric string', 'abc'],
+    ['undefined', undefined],
+  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = mindCorrosionGate({ lastAttack: spellSaveFailure(), monsterName: MONSTER, currentRound, storedUses: {}, usedRound: 0, action: MC_ACTION });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('round_corrupt');
+      expect(g.message).toBe('Mind Corrosion: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-1354] Mind Corrosion — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        { monsterName: MONSTER, currentRound },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
 
 describe('MA-1354 resolveMonsterGatedReaction — Mind Corrosion', () => {

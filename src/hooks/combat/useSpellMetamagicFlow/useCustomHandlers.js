@@ -368,9 +368,12 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       // disk row (the 2024 'Stone Skin' row authors 'Concentration, up to 1
       // hour' on its automation) instead of HARDCODING the byte — the row is
       // the single source of truth, and the handler now validate-first refuses
-      // a row without one. damageTypes/target stay lane constants (the
-      // stoneSkinHandler damageTypes fallback is a SEPARATE unfiled face —
-      // out of this pass's scope).
+      // a row without one. damageTypes/target stay lane constants (S64 note,
+      // fixpass#1175: the stoneSkinHandler damageTypes face this comment once
+      // called "a SEPARATE unfiled face — out of this pass's scope" was since
+      // FILED as S26 and GUARDED — resolveStoneSkinDamageTypes :37 + the
+      // validate-first guard :116, fixpass#1153/#1168; the lane constants
+      // above stay by design).
       { name: pending.spellName, spell: pending.spell, automation: { type: 'protection_from_energy', damageTypes: ['Bludgeoning', 'Piercing', 'Slashing'], duration: pending.spell.automation?.duration, target: 'willing_creature' } },
       playerStats,
       campaignName,

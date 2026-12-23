@@ -5,8 +5,9 @@
 // computeOverchannel :144. NOT re-covered here (sibling lanes own them): computeEmpoweredEvocation
 // -> damageCalculation-cla120.test.js (this lane never calls the EE selectors — pinned as lane
 // isolation); attack-roll step / spellContext dedupe / potent-cantrip seam / AoE payload /
-// chain-level bake -> the cla120, attackRollDamageCalc, directSpellDamageSteps, savePath and
-// spellCastService lane files. Range-text parsing (feet regex, plurals, numeric, Touch/Self) is
+// chain-level bake -> the cla120, attackRollDamageCalc, savePath and
+// spellCastService lane files (the directSpellDamageSteps lane was DELETED in
+// fixpass#1149/S72 — the spell lane never ran). Range-text parsing (feet regex, plurals, numeric, Touch/Self) is
 // owned by src/services/rules/combat/rangeValidation.test.js; this module only DELEGATES
 // (rangeToFeet/computeEffectiveSpellRange/getDistanceFeet/computeRangeEffect), so parsing rows
 // are NOT pinned here — only the delegation boundary and this module's own gates.

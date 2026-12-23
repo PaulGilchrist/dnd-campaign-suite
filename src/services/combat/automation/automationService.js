@@ -5,7 +5,12 @@ export { evaluateAutoExpression, resolveNumericExpression, resolveDiceExpression
 export { collectAutomationFromFeatures, processFeatureAutomation, collectTurnStartEffects } from './automationCollector.js'
 export { collectSaveModifiers } from './automationModifiers.js'
 export { getConditionImmunities, getConditionalImmunities, playerIsImmuneToCondition, hasSelfRestoration } from './automationImmunities.js'
-export { getPassiveBuffs, collectWeaponMastery, resolveHealingBonuses, resolveHealingBonusesWithDetails, markFortifiedHealthUsed, markFortifiedHealthUsedIfGranted, hasHealingMaximization, hasHealingMaximizationForTarget, hasRerollHealingOnes, hasTacticalShift, hasSpeedyOpportunityDisadvantage, hasSpeedyDifficultTerrainIgnore, hasIgnoreResistance, hasMinDamage, hasTruesight, hasFastWrestler, hasGreatWeaponFighting, hasTwoWeaponFighting, hasSomaticComponentWaiver, hasNaturallyStealthy, hasInterception, hasProtection, hasThrownWeaponFighting, hasBlessedWarrior, applyGreatWeaponFightingToDamage } from './automationPassives.js'
+// S65[c] (fixpass#1181): 'getPassiveBuffs' retired from this facade — zero
+// production callers repo-wide + EMPTY production git history (deletion record:
+// automationPassives.js at the old definition site); the EXPECTED_SURFACE
+// existence pin in automationService.core.test.js migrated WITH an evidence
+// record (not blessed, not silently dropped).
+export { collectWeaponMastery, resolveHealingBonuses, resolveHealingBonusesWithDetails, markFortifiedHealthUsed, markFortifiedHealthUsedIfGranted, hasHealingMaximization, hasHealingMaximizationForTarget, hasRerollHealingOnes, hasTacticalShift, hasSpeedyOpportunityDisadvantage, hasSpeedyDifficultTerrainIgnore, hasIgnoreResistance, hasMinDamage, hasTruesight, hasFastWrestler, hasGreatWeaponFighting, hasTwoWeaponFighting, hasSomaticComponentWaiver, hasNaturallyStealthy, hasInterception, hasProtection, hasThrownWeaponFighting, hasBlessedWarrior, applyGreatWeaponFightingToDamage } from './automationPassives.js'
 
 export function hasAutomation(feature) {
     return !!(feature?.automation)

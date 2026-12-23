@@ -59,7 +59,23 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 function logBeaconOfHopeCast(campaignName, casterName, action, targetNames, now) {
     const targetList = targetNames.join(', ');
     const spellLevel = action.spell?.level || 3;
-    const castingTime = action.spell?.casting_time || '1 action';
+    // Class C #1178 (S112 — the #1171 S91 F-2 casting_time family): the retired
+    // `|| '1 action'` tail FABRICATED the cast's casting time onto both log rows
+    // of a corrupt row. Envelope check (the #1151 bless lesson, applied first):
+    // the production picker-confirm lane envelope carries the spellbook row NESTED
+    // (useSimpleSpellHandlers applySpell → { name, spell: pending.spell, ... }),
+    // and both enrichers clone the DISK row — both rulesets author casting_time
+    // (5e '1 action' / 2024 'Action') → the field is present on EVERY healthy
+    // cast; the tail was corrupt-only (the bless REPORT class does NOT apply —
+    // this reads the nested disk row, not an unstamped envelope key).
+    // Validate-first: loud guard; both log rows omit castingTime (honest absence
+    // — LogSpellEntry renders an empty slot); the effect application is unaffected
+    // (log-only field — the #1151[b] bane valve). The sibling `|| 3` on spellLevel
+    // is a separate slot-level family face — out of S112 scope (follow-on filed).
+    const castingTime = action.spell?.casting_time;
+    if (!castingTime) {
+        console.error('[beaconOfHopeHandler] logBeaconOfHopeCast: cast row carries no casting_time — cast + summary log rows omit castingTime (honest absence; no fabricated "1 action"). Effect application unaffected.');
+    }
 
     addEntry(campaignName, {
         type: 'spell',

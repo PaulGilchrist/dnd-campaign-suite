@@ -68,11 +68,35 @@ describe('getPreSelectedSpells', () => {
   // Ruling 5.5(2): the 5e SUBRACE trait lane is STRUCTURED — the racial_traits
   // `spells` face (min_character_level-gated) is the only grant carrier there;
   // trait prose is never parsed (the guard faces below pin the dead inference).
+  // S57 (fixpass #1175): the RACE-level traits lane mirrors the validation
+  // lane's structured reader (collectTraitSpellGrants) — the 5e Tiefling
+  // "Infernal Legacy" ladder is the carrier; the prose arm still parses
+  // alongside it (deduped by canonical name).
   describe.each([
     {
-      label: '5e Tiefling Infernal Legacy "know the thaumaturgy cantrip" resolves to the disk-cased Thaumaturgy',
+      label: '5e Tiefling level 1: the Infernal Legacy ladder\'s ungated rung (Thaumaturgy) — the structured face AND the "know the thaumaturgy cantrip" prose arm both resolve it, deduped to one (S57 mirror)',
       formData: { rules: '5e', level: 1, race: { name: 'Tiefling' } },
       expected: ['Thaumaturgy'],
+    },
+    // S57 (fixpass #1175): the race-level structured mirror — the wizard now
+    // pre-checks the book-granted ladder at char 3/5 (the prose never matched
+    // the "you can cast the X spell" copy; the races.json:1126-1140 `spells`
+    // face is the carrier, min_character_level-gated). The level-1 pin above
+    // stays green: the gate holds one level below the boundary.
+    {
+      label: '5e Tiefling level 2: still only Thaumaturgy (the min_character_level 3 gate holds one level below the boundary)',
+      formData: { rules: '5e', level: 2, race: { name: 'Tiefling' } },
+      expected: ['Thaumaturgy'],
+    },
+    {
+      label: '5e Tiefling level 3: the Hellish Rebuke ladder rung enters (spells bucket precedes cantrips in the merge order)',
+      formData: { rules: '5e', level: 3, race: { name: 'Tiefling' } },
+      expected: ['Hellish Rebuke', 'Thaumaturgy'],
+    },
+    {
+      label: '5e Tiefling level 5: both ladder rungs (Hellish Rebuke + Darkness) alongside Thaumaturgy',
+      formData: { rules: '5e', level: 5, race: { name: 'Tiefling' } },
+      expected: ['Hellish Rebuke', 'Darkness', 'Thaumaturgy'],
     },
     {
       label: '5e Elf+High Elf: the Cantrip trait is a CHOICE menu (trait_specific.spell_options) — pre-selects nothing (the menu is never a grant; ruling 5.5(2))',

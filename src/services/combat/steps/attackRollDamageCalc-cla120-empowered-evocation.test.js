@@ -11,13 +11,14 @@
 //
 // Family split (CLA-120 INT fold) — do not duplicate these elsewhere:
 //   attackRollDamageSteps-damageRolling.test.js        same handler, generic signed append (mod !== 0: ' + N' / ' - N') / mod-0 skip — owned there
-//   directSpellDamageSteps-cla120-empowered-evocation.test.js  spellContext fold-exactly-once seam (different module)
+//   directSpellDamageSteps-cla120-empowered-evocation.test.js  DELETED with the spell lane (fixpass#1149/S72 — the fold-exactly-once seam died with the file)
 //   attackPostProcessing-cla120-potent-cantrip.test.js         potent-cantrip miss-half fold seam (hooks/combat/)
 //
 // fix#350(b) owner-pin STATUS (RESOLVED — owner ruling 2026-12-18 arbitrating #1027,
 // fix#162/#350/#366 census): NEGATIVES APPLY. The `empEvocMod > 0` re-floor in the
 // rollBaseDamage append guard flipped to `!== 0` with the signed ' - N' render
-// (directSpellDamageSteps.js:31-36 twin idiom). The negative-INT pin now lives in
+// (the deleted directSpellDamageSteps.js:31-36 twin idiom — file retired
+// fixpass#1149/S72). The negative-INT pin now lives in
 // the owner lane attackRollDamageSteps-damageRolling.test.js ('skips the
 // [Empowered Evocation] append at mod 0 and folds a negative mod as " - N"') —
 // this lane keeps its positive/dedupe pins only; the negative fold is NOT

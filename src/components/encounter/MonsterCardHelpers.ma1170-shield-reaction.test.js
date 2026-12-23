@@ -115,6 +115,36 @@ describe('MA-1170 shieldIdentityRefusal/shieldGate — spell-origin trigger (dis
     const saveLeg = shieldGate({ lastAttack: spellAttackOnArcanist({ rollType: 'spell-save', attackType: undefined, saveType: 'DEX', saveDc: 15 }), monsterName: ARCANIST, currentRound: 2, storedUses: {}, usedRound: 0, action: SHIELD_ACTION });
     expect(saveLeg.ok, 'spell-save twin accepts').toBe(true);
   });
+
+  // fixpass#1174 S107 — the corrupt-round data hole refuses LOUD at the gate
+  // (#1170 S106 round-latch family, Shield face). The retired `|| 0` tail
+  // laundered NaN → 0: `round > 0` FALSE → the round-latch gate SKIPPED
+  // (fail-open) and the raw corrupt round rode the latch (permanent fail-open).
+  // Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`) never hands
+  // a non-finite round on a healthy face — corrupt-only. Direct RAW calls (no
+  // helper default launders the corrupt face — S49/#1166[a] discipline).
+  // Mutant: restore `|| 0` → the corrupt rows proceed (ok:true) → every
+  // assertion reddens.
+  it.each([
+    ['NaN', NaN],
+    ['non-numeric string', 'abc'],
+    ['undefined', undefined],
+  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = shieldGate({ lastAttack: spellAttackOnArcanist(), monsterName: ARCANIST, currentRound, storedUses: {}, usedRound: 0, action: SHIELD_ACTION });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('round_corrupt');
+      expect(g.message).toBe('Shield: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-1170] Shield — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        { monsterName: ARCANIST, currentRound },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
 
 describe('MA-1170 resolveMonsterGatedReaction — Shield', () => {

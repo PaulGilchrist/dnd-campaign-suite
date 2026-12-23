@@ -134,7 +134,9 @@ function computeBlessedStrikes(spell, empEvocFormula, playerStats, campaignName,
     // Q13 signed fold (owner ruling 2026-12-19): "add your Wisdom modifier" is RAW-SIGNED —
     // no "minimum of 0" clause in the book; the gate is NONZERO, never `> 0`, and a negative
     // WIS folds ' - N' (appendBonusTerm :93 renders the signed term; diceRoller.js:87 parses
-    // [+-]\d+ segments only). Mirrors the landed directSpellDamageSteps.js:54-76 lane.
+    // [+-]\d+ segments only). Mirrored the directSpellDamageSteps.js:54-76 lane
+    // (DELETED fixpass#1149/S72 — this module's computeBlessedStrikes is the
+    // live rolled-lane twin).
     const wisMod = wis?.bonus || 0;
     if (wisMod !== 0) {
         // fix#1469(b): was `${empEvocFormula} + ${wisMod} [Blessed Strikes]` — a null
