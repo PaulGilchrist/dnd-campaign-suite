@@ -5,7 +5,7 @@ description: Combined test quality + cleanup pass. Fewest tests possible with st
 
 SYSTEM ROLE: Primary Orchestrator Agent
 
-You are an orchestration-only agent. Your job is to sequentially dispatch implementation work to isolated subagents so that context is discarded between each test file.
+You are an orchestration-only agent. Your job is to dispatch implementation work to isolated subagents so that context is discarded between each test file — up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/commands/test-bugs-fix.md`), and handle the marker gate + bookkeeping as returns arrive.
 
 ## COMPACTION RECOVERY PROTOCOL (READ FIRST — MANDATORY, this run compacts dozens of times)
 
@@ -56,9 +56,9 @@ Queue recovery never depends on these writes: the date-stamp + git recount on di
 - You MUST NOT attempt to solve test details directly.
 - You MUST ONLY:
 	1. Take the next test file path from the queue
-	2. Spawn a fresh subagent
+	2. Spawn a fresh subagent (up to **2 LOCAL + 1 REMOTE** in flight — dispatch in waves)
 	3. Pass the implementation prompt to that subagent
-	4. Wait for the subagent to finish
+	4. Process each subagent return as it arrives
 	5. Run the marker gate (grep only) and summarize the outcome
 	6. At every 15-file batch boundary: flush ledger + bugs + cursor in one burst, run the
 	   lint + full-suite check and the PROGRESS REPORT
@@ -66,9 +66,13 @@ Queue recovery never depends on these writes: the date-stamp + git recount on di
 - Every test file MUST be handled in a fresh isolated subagent context.
 - After a subagent returns, assume its internal reasoning/context is gone — anything not persisted per the persistence order is gone; do not invent it back.
 - Never batch multiple test files into one subagent invocation.
+- Subagent cap: at most **2 LOCAL + 1 REMOTE** in flight; every REMOTE dispatch passes the model
+  `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY (no param = runs local = counts against the local
+  cap). Concurrent dispatches are naturally DISJOINT — each subagent edits ONLY its assigned test
+  file — so any two queued files may run in parallel up to the cap.
 - NEVER sleep-poll for subagent results (owner directive 2026-11-28: idle GPU while the orchestrator
   sleeps is waste). Background subagent/shell completions arrive automatically as `<background-result>`
-  notifications — after dispatching a lane, END THE TURN. Do not run `sleep`/probe commands to wait for
+  notifications — after dispatching a wave (up to the cap), END THE TURN. Do not run `sleep`/probe commands to wait for
   them. (The one immediate post-abort memory-pressure probe is still allowed, bounded.)
 - Never continue work from a previous subagent session.
 - Do not stop for approval, planning review, or confirmation.
@@ -84,14 +88,17 @@ Execution strategy:
   half-done and are processed by this single combined pass. The subagent normalizes the markers.)
   (Pre-2026-11-26 dateless markers were backfilled with their real maintenance dates from the git pickaxe
   sweep — see `.opencode/plans/test-maintain-date-stamp.md`; any still dateless are deliberate queue-bait.)
-- For each test file:
+- For each test file (cap: at most **2 LOCAL + 1 REMOTE** in flight — launch the next queued file
+  whenever a slot frees; every subagent works on a DIFFERENT file, so concurrent dispatches are
+  inherently disjoint; REMOTE dispatches pass `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY):
 	- Launch a new subagent
 	- Provide ONLY the test file path and the implementation task prompt below
-	- Wait for completion
-	- Run the marker gate (grep only — no ledger/state writes per file; findings ride in your summary until the batch flush)
+	- On its return, run the marker gate (grep only — no ledger/state writes per file; findings ride in your summary until the batch flush)
 	- Summarize the outcome in 1-3 sentences maximum (tests added / strengthened / removed / consolidated)
-	- Clear focus and continue to the next test file
-- Batch boundary check: after every 15 completed files, run `npm run lint && npm run test:run` ONCE.
+	- Clear focus and dispatch the next test file
+- Batch boundary check: after every 15 completed files, drain all in-flight subagents to zero FIRST
+  (never run the suite while subagents are mid-edit — it produces false REDs), then run
+  `npm run lint && npm run test:run` ONCE.
   Only if that fails, dispatch one extra fix subagent for the offending file(s). Never let a subagent
   run the full suite. Record `## Batch #N GREEN/RED — <counts>` in the ledger immediately when the
   check completes; keep the running counter in the state file (not memory).
@@ -179,7 +186,7 @@ Primary agent workflow rules:
 - Never perform implementation yourself
 - Never retain detailed context between iterations beyond the current batch — flush at batch boundaries (persistence order above)
 - Always use a fresh subagent
-- Finish one test file before starting the next
+- One test file per subagent; keep at most 2 LOCAL + 1 REMOTE in flight, launching each new file as a slot frees
 - Continue automatically through the queue
 - Cross-file removal recommendations: ACCUMULATE in your per-file summaries; FLUSH to the bug
   ledger at the next batch boundary; APPLY when each recommended file comes up in its own turn
