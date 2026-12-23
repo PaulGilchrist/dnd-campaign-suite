@@ -34,7 +34,15 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
 
     if (auto?.effect === 'moonlight_step_teleport') {
         const usesKey = 'moonlightStepUses';
-        const usesMax = evaluateAutoExpression('WIS modifier', playerStats);
+        // fixpass#1269 (S234 census): book face — Moonlight Step uses = Wisdom
+        // modifier "(minimum of once)" [#1265 8-mirror]. This default leg (read
+        // when the runtime bucket is absent — a fresh character — or null, the
+        // Long-Rest null re-arm) must carry that floor. The bare 'WIS modifier'
+        // resolved to the RAW modifier, denying a WIS ≤ 0 Moon druid the book's
+        // 1 use where this lane's seed (wisGatedPool) + sheet max already floor
+        // to 1. '_min_1' is the established floor idiom (evaluator →
+        // Math.max(1, …); sibling 2024 rows + mistyWandererHandler author it).
+        const usesMax = evaluateAutoExpression('WIS modifier_min_1', playerStats);
         const storedUses = getRuntimeValue(playerStats.name, usesKey, campaignName);
         const currentUses = Number(storedUses ?? usesMax);
         // Validate-first guard (fixpass#842 census NaN-GATE TIER-2 FENCE W lane 5
@@ -314,7 +322,10 @@ function applyStepTeleportAdvantage({ action, playerStats, playerName, campaignN
 
     if (auto.effect === 'moonlight_step_teleport') {
         const usesKey = 'moonlightStepUses';
-        const usesMax = evaluateAutoExpression('WIS modifier', playerStats);
+        // fixpass#1269: same floored default as the dispatch gate — an unfloored
+        // spend leg would skip the decrement (currentUses ≤ 0) and re-grant the
+        // book use on every dispatch (free-teleport loop).
+        const usesMax = evaluateAutoExpression('WIS modifier_min_1', playerStats);
         const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? usesMax);
         if (currentUses > 0) {
             setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);

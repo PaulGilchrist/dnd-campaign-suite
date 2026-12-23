@@ -65,7 +65,7 @@ describe('multiTargetAlly lane — 5e Inspiring Leader buffExpression (fixpass#7
     vi.clearAllMocks();
   });
 
-  it('census: the 5e disk row carries buffExpression "level + CHA modifier", NO tempHpExpression, and the multiTargetAlly routing marker', () => {
+  it('census: the 5e disk row carries buffExpression "level + CHA modifier", NO tempHpExpression, the multiTargetAlly routing marker, and the includesSelf targeting marker', () => {
     expect(ilRow).toBeDefined();
     expect(ilRow.automation.buffExpression).toBe('level + CHA modifier');
     expect(ilRow.automation.tempHpExpression).toBeUndefined();
@@ -74,6 +74,14 @@ describe('multiTargetAlly lane — 5e Inspiring Leader buffExpression (fixpass#7
     // per the row's own targets: 6) is authored into the disk row. The 2024 IL
     // row carries the identical marker shape (2024/feats.json inspiring-leader).
     expect(ilRow.automation.multiTargetAlly).toBe(true);
+    // fixpass#1272 (queue S231 face a — Class B marker-only authoring,
+    // committed d7bb78695): the 2014 book grants "(which can include yourself)"
+    // (PHB p.167 — web-verified 2026-12-23: dnd5e.wikidot.com, aidedd.org),
+    // the 2024 sibling authors the marker, and the marker's only reader is the
+    // descriptive info-builder passthrough (automationInfoBuilder/temp.js:79 —
+    // zero behavioral consumers; the caster's self-grant is structural via the
+    // confirm merged write). Marker accuracy, pinned against the disk row.
+    expect(ilRow.automation.includesSelf).toBe(true);
   });
 
   // The lane dispatches on auto.multiTargetAlly (handle :43). Owner ruling

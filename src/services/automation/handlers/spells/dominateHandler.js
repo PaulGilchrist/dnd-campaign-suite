@@ -114,13 +114,24 @@ async function applyDominateCharm({ campaignName, casterName, spellName, targetN
         { type: 'dominated', condition: 'charmed' },
     ], campaignName, rounds: clock?.rounds, until: clock?.until });
 
+    // fixpass#1278 (S250 Class D log-honesty, #1273 F3 incidental): TWO
+    // FABRICATED clauses REMOVED — git 7945c6825, no ruling behind them:
+    // (1) "regards them as a friendly acquaintance" is the CHARM-family book
+    // text (the 5e Charm Person row, spells.json:1323), absent from every
+    // Dominate row in BOTH editions; (2) "ends if caster/allies deal damage"
+    // dropped the book's re-save — 5e: "Each time the target takes damage, it
+    // makes a new wisdom saving throw against the spell. If the saving throw
+    // succeeds, the spell ends."; 2024: "Whenever the target takes damage, it
+    // repeats the save, ending the spell on itself on a success." Damage
+    // alone never ends the spell. The surviving clauses are book-true in both
+    // editions (telepathic link + command link; damage-then-save ender).
     addEntry(campaignName, {
         type: 'condition',
         action: 'applied',
         characterName: targetName,
         condition: 'Charmed',
         reason: `${spellName} spell`,
-        note: `${targetName} is Charmed by ${casterName} and regards them as a friendly acquaintance. You have a telepathic link with the target as long as you are on the same plane of existence. You can use this link to issue commands to the target (no action required). The spell ends if ${casterName} or allies deal damage to the target, or when the target takes damage and succeeds on a WIS save.`,
+        note: `${targetName} is Charmed by ${casterName}. You have a telepathic link with the target as long as you are on the same plane of existence. You can use this link to issue commands to the target (no action required). The spell ends when the target takes damage and succeeds on a WIS save.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error(`[${spellName}] Error:`, e); });
 

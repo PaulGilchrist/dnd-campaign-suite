@@ -30,7 +30,7 @@ import { gateForcecageTeleportAttempt } from '../../../../automation/handlers/sp
 // no-damage arm) deleted below as double-dead; the route home modalSpells.handleFear
 // stays byte-stable (owner constraint) as exported surface.
 import { handlePowerWordHeal, handlePowerWordKill, handleMassSuggestion, handleCalmEmotions, handleHypnoticPatternEarly, handleConfusionEarly, handleShapechange, handleConjureVolley, handleSilence, handleSleep } from './modalSpells.js';
-import { handleRegenerate, handleSeeInvisibility, handleFleshToStone, handleHoldMonster, handleBanishment, handleMaze, handlePowerWordStun, handleSlow, handleBane, handleBless, handleBeaconOfHope, handleSuggestion, handleCommand, handleOttoDance, handleResilientSphere, handleBlur, handleExpeditiousRetreat, handleFriends, handleCrownOfMadness, handleAnimalFriendship, handleDominateBeast, handleDominateMonster, handleDominatePerson, handleRayOfEnfeeblement, handleCompelledDuel, handleGlobeOfInvulnerability, handleForcecage, handleStinkingCloud, handleSleetStorm, handleFaerieFire, handleTashasHideousLaughter, handleImprisonment, handleHeroism, handleLongstrider, handleSpareTheDying, handleEnhanceAbility, handleProtectionFromEnergy, handleProtectionFromPoison, handleResistance, handleGenericAutomation } from './triggerSpells.js';
+import { handleRegenerate, handleSeeInvisibility, handleFleshToStone, handleHoldMonster, handleBanishment, handleMaze, handlePowerWordStun, handleSlow, handleBane, handleBless, handleBeaconOfHope, handleSuggestion, handleCommand, handleOttoDance, handleResilientSphere, handleBlur, handleExpeditiousRetreat, handleFriends, handleCrownOfMadness, handleAnimalFriendship, handleDominateBeast, handleDominateMonster, handleDominatePerson, handleRayOfEnfeeblement, handleCompelledDuel, handleGlobeOfInvulnerability, handleForcecage, handleStinkingCloud, handleSleetStorm, handleFaerieFire, handleTashasHideousLaughter, handleImprisonment, handleHeroism, handleLongstrider, handleSpareTheDying, handleEnhanceAbility, handleGenericAutomation } from './triggerSpells.js';
 // LANE GZ (GX4=C owner ruling 2026-11-30): the hour-scale spell legs live in
 // a dedicated sibling module — the 22 hub tests' exhaustive
 // './triggerSpells.js' mock factories stay byte-identical (see the module
@@ -516,12 +516,6 @@ async function runNoDamagePath(spell, { fullSpell, metaCtx, playerStats, campaig
         return { handled: true, value: await runGenericHealPath({ spell, metaCtx, playerStats, campaignName, mapName, characters, getTargetInfo, spellCastingMod }), healRidersRun: 'pair' };
     }
 
-    const protectionOutcome = await runTriggerChain([
-        async () => swallow(await handleProtectionFromEnergy(spell, playerStats, campaignName, mapName, executeHandler)),
-        async () => swallow(await handleProtectionFromPoison(spell, playerStats, campaignName, mapName, executeHandler)),
-    ]);
-    if (protectionOutcome) return { handled: true, value: protectionOutcome.value };
-
     const removeCurseResult = await handleRemoveCurseTrigger(spell, metaCtx, playerStats, campaignName, mapName);
     if (removeCurseResult.handled) {
         await runDispelMagicFallback({ spell, metaCtx, playerStats, campaignName, mapName, getTargetInfo });
@@ -531,16 +525,15 @@ async function runNoDamagePath(spell, { fullSpell, metaCtx, playerStats, campaig
         // { handled:true, result:{ automationPopup } } (triggerSpells.js:473-477) and
         // this leg FORWARDS it, mirroring this file's propagation law passThrough :84
         // (`(r) => (r.handled ? { value: r.result } : null)`) and the sibling direct
-        // returns :443 (`{ handled: true, value: protectionOutcome.value }`) / :402.
+        // returns (the earlyOutcome / massHealingOutcome legs' `{ handled: true,
+        // value: <outcome>.value }` shape — the fixpass#1278-deleted protectionOutcome
+        // sibling is gone; the chain-structure identity is unchanged).
         // Bare-handled host legs yield value:undefined — hasVisibleCastPayload (:727)
         // declines it and the surge precedence is byte-identical to the retired shape.
         return { handled: true, value: removeCurseResult.result };
     }
 
     await runDispelMagicFallback({ spell, metaCtx, playerStats, campaignName, mapName, getTargetInfo });
-
-    const resistanceResult = await handleResistance({ spell, playerStats, campaignName, mapName, characters, executeHandler, metaCtx });
-    if (resistanceResult.handled) return { handled: true };
 
     return { handled: false };
 }

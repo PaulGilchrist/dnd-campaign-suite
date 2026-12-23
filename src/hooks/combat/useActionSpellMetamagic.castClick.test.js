@@ -217,3 +217,60 @@ describe('useActionSpellMetamagic - castClick (handleActionSpellDamageClick)', (
     expect(result.current.pendingActionMetamagic).toBeNull();
   });
 });
+
+// ── Book's category law (S243 / fixpass#1275) — castNoSpellAttack carries NO
+// spell level. A no-spellbook feature attack is NOT a spell, so the retired
+// `attack.spellLevel || 0` tail was laundering the row's honest level-absence
+// into a fabricated cantrip level on EVERY production row (zero production
+// producers stamp attack.spellLevel — the #1218 census re-verified at current
+// bytes; the only stamper is the makeAttack fixture). These pins falsify that
+// mutant: the lane consumes NO level from the row, and the level-keyed
+// free-cast face REFUSES a non-spell (never consulted). The 2024/spell
+// metamagic controls (castKnownSpell / sorcery queue /
+// castSpellAttackWithoutMetamagic) stay byte-identical — owned by the sibling
+// lanes above + attackClick.test.js.
+describe('useActionSpellMetamagic - castNoSpellAttack category law (no spell level)', () => {
+  setupBeforeEach();
+
+  it('a feature attack takes NO fabricated level: a stray row spellLevel is never consumed and the level-keyed free-cast face is never consulted', async () => {
+    const { prepareSpellCast, executeSpellCast } = await services();
+    const { isFreeCastAuthorized } = await import('../../services/rules/spells/spellPreparationService.js');
+    prepareSpellCast.mockClear();
+    executeSpellCast.mockClear();
+
+    // A feature-attack row carrying a stray spellLevel (the makeAttack fixture
+    // shape). Pre-fix the `|| 0` tail passed the stray 3 through untouched.
+    const { result } = await clickDamage({
+      playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
+    }, { spellLevel: 3 });
+
+    // The level-keyed free-cast face REFUSES a non-spell — not consulted at all.
+    expect(isFreeCastAuthorized).not.toHaveBeenCalled();
+    // The pipeline carries the lane's own no-spell-level shape — never the row's face.
+    expect(prepareSpellCast.mock.calls[0][0].level).toBe(0);
+    expect(executeSpellCast.mock.calls[0][0].level).toBe(0);
+    expect(prepareSpellCast.mock.calls[0][2].freeCastAuthorized).toBe(false);
+    // Feature attacks never queue metamagic — the lane's eligibility is honest.
+    expect(result.current.pendingActionMetamagic).toBeNull();
+  });
+
+  it('level-free control: a production-shape feature attack (no spellLevel) still proceeds at the lane no-level shape', async () => {
+    const { prepareSpellCast, executeSpellCast } = await services();
+    const { isFreeCastAuthorized } = await import('../../services/rules/spells/spellPreparationService.js');
+    prepareSpellCast.mockClear();
+    executeSpellCast.mockClear();
+
+    // Production shape — attack rows never stamp spellLevel (zero producers).
+    const { result } = await clickDamage({
+      playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
+    }, { spellLevel: undefined });
+
+    expect(isFreeCastAuthorized).not.toHaveBeenCalled();
+    expect(prepareSpellCast).toHaveBeenCalledTimes(1);
+    expect(executeSpellCast).toHaveBeenCalledTimes(1);
+    expect(prepareSpellCast.mock.calls[0][0].level).toBe(0);
+    expect(executeSpellCast.mock.calls[0][0].level).toBe(0);
+    expect(prepareSpellCast.mock.calls[0][2].freeCastAuthorized).toBe(false);
+    expect(result.current.pendingActionMetamagic).toBeNull();
+  });
+});

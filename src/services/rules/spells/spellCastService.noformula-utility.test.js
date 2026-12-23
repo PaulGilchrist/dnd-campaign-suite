@@ -20,8 +20,10 @@ import spells2024 from '../../../../public/data/2024/spells.json'
 /*  forcecage/stinking-cloud/sleet-storm/faerie-fire/tasha/imprison- */
 /*  ment/holy-aura service spans, remove-curse with its inline dispel */
 /*  fallback, the executeHandler-routed heroism/longstrider/spare-the- */
-/*  dying/enhance-ability/protection-from-energy/poison/resistance   */
-/*  rows, and the standalone dispel-magic fallback (S3).              */
+/*  dying/enhance-ability rows, and the standalone dispel-magic       */
+/*  fallback (S3). The protection-from-energy/poison execute rows were */
+/*  DELETED with their dead-twin legs (fixpass#1278, #1273 F6 family) — */
+/*  their disk fates stay audited in S1/S2 via AUDIT_NAMES.            */
 /*                                                                    */
 /*  HEAL FOLD (#1458): the mass-heal trigger rows and Healing Word    */
 /*  are owned by .heal (#1455). This lane keeps the CONSUMED pin:     */
@@ -292,10 +294,7 @@ const ROWS = [
   { spell: 'Longstrider', span: ':318', rulesets: ['5e', '2024'], route: 'execute', arity: 4, action: (e) => ({ name: 'Longstrider', spell: e, automation: { type: 'longstrider' } }), consume: 'forward' },
   { spell: 'Spare the Dying', span: ':319', rulesets: ['5e', '2024'], route: 'execute', arity: 5, action: (e) => ({ name: 'Spare the Dying', spell: e, automation: { type: 'spare_the_dying' } }), consume: 'forward' },
   { spell: 'Enhance Ability', span: ':320', rulesets: ['5e', '2024'], route: 'execute', arity: 5, action: (e, m) => ({ name: e.name, spell: e, automation: { type: 'enhance_ability' }, metaCtx: m }), consume: 'forward' }, // Class A #1115 (S43 X3): the synth's fabricated `range: 'Touch'` tail is DELETED (guarded absence) — BOTH legs ride the BARE synth (the 5e row carries no automation; envelopeFor strips the 2024 row's automation via wouldGenericHijack, so the synth fires on both)
-  { spell: 'Protection from Energy', span: ':346', rulesets: ['2024'], route: 'execute', arity: 4, action: (e) => ({ name: 'Protection from Energy', spell: e, automation: e.automation ?? {} }), consume: 'swallow' },
-  { spell: 'Protection from Poison', span: ':347', rulesets: ['5e', '2024'], route: 'execute', arity: 4, action: (e) => ({ name: 'Protection from Poison', spell: e, automation: e.automation ?? {} }), consume: 'swallow' },
   { spell: 'Remove Curse', span: ':351', rulesets: ['5e', '2024'], route: 'service', trigger: triggerRemoveCurse, shape: 'raw', consume: 'forward', dispelGate: true }, // fix#358: #1404 :447 DOUBLE-DISCARD completed — host wraps (fix#353), hub now forwards value
-  { spell: 'Resistance', span: ':359', rulesets: ['5e', '2024'], route: 'execute', arity: 5, action: (e, m) => ({ name: 'Resistance', spell: e, automation: e.automation ?? {}, metaCtx: m }), consume: 'swallow' },
 ]
 
 const SPAN_TRIGGERS = [...new Set(ROWS.filter((r) => r.route === 'service').map((r) => r.trigger))]
@@ -310,6 +309,21 @@ const AUDIT_NAMES = [
   'Mass Cure Wounds', 'Mass Healing Word', 'Prayer of Healing', 'False Life', 'Healing Word',
   // disk-honesty extras consumed by the S2 census:
   'Dispel Magic',
+  // #1273 (S235 Class E): the Resistance ROUTING row was DELETED — the
+  // name-chain leg was a dead twin (every production Resistance shape
+  // carries automation, consumed EARLIER by handleGenericAutomation). The
+  // disk row's fate stays audited here (strip-class, RAW-hijacked) exactly
+  // like the folded heal names above:
+  'Resistance',
+  // #1278 (S250 Class C, #1273 F6 family): the Protection From Energy /
+  // Protection from Poison ROUTING rows were DELETED with their legs —
+  // identical dead twins (all four disk rows, both Protections × both
+  // rulesets, carry automation.type with no effects and are consumed
+  // EARLIER by handleGenericAutomation; the buffs never reach the
+  // lightweight producer). The disk rows' fates stay audited here exactly
+  // like Resistance above (5e PFE classifies 'absent' — the 5e disk name
+  // is byte-exact "Protection From Energy", capital F):
+  'Protection from Energy', 'Protection from Poison',
 ]
 
 let dispelEvents
@@ -334,7 +348,7 @@ function makeServices(overrides = {}) {
 /*  Suite                                                             */
 /* ------------------------------------------------------------------ */
 
-describe('executeSpellCast - noformula utility lane: no-damage-chain remainder spans index.js:306-360 (executeHandler-routed heroism/longstrider/spare-the-dying/enhance-ability/protections/resistance; ray/globe/forcecage/stinking/sleet/faerie/tasha/imprisonment/holy-aura spans; remove-curse + dispel-magic fallbacks)', () => {
+describe('executeSpellCast - noformula utility lane: no-damage-chain remainder spans index.js:306-360 (executeHandler-routed heroism/longstrider/spare-the-dying/enhance-ability; ray/globe/forcecage/stinking/sleet/faerie/tasha/imprisonment/holy-aura spans; remove-curse + dispel-magic fallbacks)', () => {
   let errSpy
 
   beforeEach(() => {

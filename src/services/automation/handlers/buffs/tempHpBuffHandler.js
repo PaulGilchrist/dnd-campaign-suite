@@ -246,12 +246,55 @@ async function handleMultiTargetAllyTempHp(action, playerStats, campaignName) {
     };
 }
 
+// fixpass#1272 (queue S231 face b) — the feat's book range face, ENFORCED:
+// "within 30 feet of you" (2014 PHB p.167) / "within 30 feet of yourself"
+// (2024 PHB, Bolstering Performance); both disk rows author range: "30 ft".
+// REUSE the universal mechanism (rangeCheck.js: "ALL range checks in the
+// codebase must go through this function") at CONFIRM — the
+// confirmVitalityOfTheTree precedent in this file: per-target check +
+// refusal log row + skip. The caster is EXEMPT: self-distance is 0, so the
+// caster trivially satisfies the feat's own range face ("which can include
+// yourself"); routing the caster through the map's unplaced-token contract
+// would refuse the caster's OWN book-granted grant. An absent/unparseable
+// range face yields rangeFt === null — the mechanism's own documented
+// "null means always in range" contract (rangeCheck.js:11), never a
+// fabricated figure (B5-13). Returns the GRANTED slice (latch/rows/summary
+// consume it; a fully-refused selection grants and spends nothing — the
+// confirmVitalityOfTheTree zero-granted precedent).
+async function resolveInspiringLeaderInRangeTargets(action, playerStats, campaignName, finalTargets) {
+    const playerName = playerStats.name;
+    const rangeFt = rangeToFeet(action.automation.range);
+    const grantedTargets = [];
+    for (const targetName of finalTargets) {
+        if (targetName === playerName) {
+            grantedTargets.push(targetName);
+            continue;
+        }
+        const inRange = await isWithinRange(playerName, targetName, rangeFt);
+        if (!inRange) {
+            await addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'inspiring_leader_refused',
+                characterName: playerName,
+                name: action.name,
+                description: `${action.name} refused — ${targetName} is not within ${rangeFt} feet.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[inspiringLeader] Error logging refusal:', e); });
+            continue;
+        }
+        grantedTargets.push(targetName);
+    }
+    return grantedTargets;
+}
+
 export async function confirmBolsteringPerformance(action, playerStats, campaignName, selectedTargets, tempHp) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const finalTargets = (selectedTargets || []).slice(0, auto?.targets || 6);
 
-    for (const targetName of finalTargets) {
+    const grantedTargets = await resolveInspiringLeaderInRangeTargets(action, playerStats, campaignName, finalTargets);
+
+    for (const targetName of grantedTargets) {
         if (targetName === playerName) continue;
         setTempHp(targetName, tempHp, campaignName);
     }
@@ -259,25 +302,45 @@ export async function confirmBolsteringPerformance(action, playerStats, campaign
     // FT-046: stamp the once-per-rest latch on a successful grant. When the
     // bard is also a target, merge the tempHp (replace-if-larger) into the
     // SINGLE awaited write to their store — two un-awaited same-endpoint POSTs
-    // can reorder network-side and drop a key (playbook §39).
-    if (finalTargets.length > 0) {
+    // can reorder network-side and drop a key (playbook §39). The gate is the
+    // GRANTED slice (fixpass#1272): a selection the range gate fully refuses
+    // grants nothing and spends nothing — the confirmVitalityOfTheTree
+    // zero-granted precedent; the feat is RAW only once it actually inspires.
+    if (grantedTargets.length > 0) {
         const bardUpdates = { [INSPIRING_LEADER_LATCH_KEY]: true };
-        if (finalTargets.includes(playerName)) {
+        if (grantedTargets.includes(playerName)) {
             const existingTempHp = Number(getRuntimeValue(playerName, 'tempHp') || 0);
             bardUpdates.tempHp = Math.max(existingTempHp, tempHp);
         }
         await setRuntimeObject(playerName, bardUpdates, campaignName);
     }
 
-    const targetList = finalTargets.length > 0 ? finalTargets.join(', ') : 'no targets selected';
-    const description = `${action.name}: Granted ${tempHp} temporary hit points to ${finalTargets.length} creature${finalTargets.length !== 1 ? 's' : ''} (${targetList}).`;
+    // fixpass#1272: a NON-EMPTY selection fully refused by the range gate gets
+    // the honest zero-granted popup (confirmVitalityOfTheTree precedent) — the
+    // summary row must never claim grants that did not happen. An EMPTY
+    // selection keeps the summary shape below ("no targets selected").
+    if (finalTargets.length > 0 && grantedTargets.length === 0) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name}: No targets granted.`,
+                automation: auto,
+            },
+        };
+    }
+
+    const targetList = grantedTargets.length > 0 ? grantedTargets.join(', ') : 'no targets selected';
+    const description = `${action.name}: Granted ${tempHp} temporary hit points to ${grantedTargets.length} creature${grantedTargets.length !== 1 ? 's' : ''} (${targetList}).`;
 
     // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
     // #7): PER-TARGET grant rows — the temp_hp class stamps ONE recipient per
     // row (the summary-row shape can't carry the family's stamps). Every
-    // finalTarget receives tempHp (non-casters via setTempHp above; the caster
+    // grantedTarget receives tempHp (non-casters via setTempHp above; the caster
     // via the merged write above) — one row each. The popup keeps the summary.
-    for (const targetName of finalTargets) {
+    for (const targetName of grantedTargets) {
         await addEntry(campaignName, {
             type: 'temp_hp',
             targetName,

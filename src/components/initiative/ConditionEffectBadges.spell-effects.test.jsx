@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-10-19
 // Spell-effect badge lane for ConditionEffectBadges: the te-driven spell
 // badges this file owns (taunting_step, compelled_duel, sanctuary, silenced,
-// bane_penalty, ray_of_enfeeble_debuff, resistance_damage_reduction,
+// bane_penalty, ray_of_enfeeble_debuff, ray_of_enfeeble_half_damage
+// (fixpass#1279 S251 F6 — the 2014 face), resistance_damage_reduction,
 // bless_bonus, beacon_of_hope, otos_irresistible_dance) render their exact
 // label + tooltip bytes in one golden coexistence render with an exact count
 // (#744), the bane self/other polarity flip, displayLabel passthrough, and
@@ -98,6 +99,9 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
                 { target: CREATURE_NAME, effect: 'sanctuary', source: 'Cleric' },
                 { target: CREATURE_NAME, effect: 'bane_penalty', source: 'Cleric' },
                 { target: CREATURE_NAME, effect: 'ray_of_enfeeble_debuff', source: 'Wizard', dc: 17 },
+                // fixpass#1279 (S251 F6): the 2014 face coexists beside the 2024
+                // sibling — distinct label (dedupe-safe) + distinct rider copy.
+                { target: CREATURE_NAME, effect: 'ray_of_enfeeble_half_damage', source: 'Wizard', dc: 17 },
                 { target: CREATURE_NAME, effect: 'resistance_damage_reduction', source: 'Druid', chosenType: 'Fire' },
                 { target: CREATURE_NAME, effect: 'bless_bonus', source: 'Cleric' },
                 { target: CREATURE_NAME, effect: 'beacon_of_hope', source: 'Cleric' },
@@ -112,8 +116,9 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
             },
         });
 
-        // Exact count (#744): one badge per te, no dedupe collisions in-lane.
-        expect(screen.getAllByTestId('creature-badge')).toHaveLength(9);
+        // Exact count (#744): one badge per te, no dedupe collisions in-lane
+        // (fixpass#1279: the two RoE faces carry distinct labels — 10 badges).
+        expect(screen.getAllByTestId('creature-badge')).toHaveLength(10);
 
         // Distinct tooltip payload bytes per spec (#829 lesson: exact bytes,
         // never regex).
@@ -122,6 +127,9 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
         expect(screen.getByTitle('Sanctuary from Cleric: Creatures targeting this creature with attack rolls or damaging spells must succeed on a WIS save or lose the attack/spell. Does not protect from areas of effect. Spell ends if the warded creature attacks, casts a spell, or deals damage.')).toBeInTheDocument();
         expect(screen.getByTitle('Bane from Cleric: -1d4 on attack rolls and saving throws')).toBeInTheDocument();
         expect(screen.getByTitle('Ray of Enfeeblement from Wizard: -1d8 to damage rolls, Disadvantage on STR checks. Click to reroll the CON save (DC 17); a success ends the spell.')).toBeInTheDocument();
+        // fixpass#1279 (S251 F6): the 2014 face's exact tooltip bytes — the
+        // book's half-damage rider copy, never the 2024 -1d8/Disadvantage text.
+        expect(screen.getByTitle('Ray of Enfeeblement from Wizard: deals only half damage with weapon attacks that use Strength. Click to reroll the CON save (DC 17); a success ends the spell.')).toBeInTheDocument();
         expect(screen.getByTitle('Resistance from Druid: reduces Fire damage by 1d4 (once per turn)')).toBeInTheDocument();
         expect(screen.getByTitle('Bless from Cleric: +1d4 on attack rolls and saving throws')).toBeInTheDocument();
         expect(screen.getByTitle('Beacon of Hope from Cleric: Advantage on WIS saves, death saves, and maximized healing')).toBeInTheDocument();
@@ -172,6 +180,21 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
         fireEvent.click(screen.getByText('Enfeeblement'));
         expect(onRollConditionSave).toHaveBeenCalledTimes(1);
         expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', dc: 17, ability: 'con' });
+    });
+
+    // fixpass#1279 (S251 F6): the 2014 face's repeat-save dispatch — the SAME
+    // shape as the 2024 pin above (the book's end-of-turn CON save ends the
+    // spell on success — shared semantics, #1279 F2), the new te key in the
+    // payload. Find-only spec: no compute guard arms it (the te is flag-less).
+    it('rolls the CON repeat save with the te dc when the Enfeeblement (Half Damage) badge is clicked', () => {
+        const onRollConditionSave = vi.fn();
+        renderBadges({
+            targetEffects: [{ target: CREATURE_NAME, effect: 'ray_of_enfeeble_half_damage', source: 'Wizard', dc: 17 }],
+            onRollConditionSave,
+        });
+        fireEvent.click(screen.getByText('Enfeeblement (Half Damage)'));
+        expect(onRollConditionSave).toHaveBeenCalledTimes(1);
+        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'ray_of_enfeeble_half_damage', label: 'Enfeeblement (Half Damage)', dc: 17, ability: 'con' });
     });
 
     // Buff-driven faces: guards stay falsy so the badges can only arrive via

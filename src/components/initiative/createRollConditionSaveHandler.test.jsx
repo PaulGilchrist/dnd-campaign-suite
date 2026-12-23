@@ -13,6 +13,11 @@
  *    cleanups' exact payloads (Otto's / Tasha's / Confusion / Maze / Ray /
  *    Slow). The last-row targetEffects drain evicts the campaign key; logs
  *    carry exact rollType/saveDc/saveType (SP-080 maze-escape strings incl.).
+ *    fixpass#1279 (S251 F2): the Ray cleanup serves BOTH faces — the 2024
+ *    debuff te and the 2014 half-damage te share the book's end-of-turn
+ *    semantics (success ends the spell); the audit copy is per-face (the 2014
+ *    failure log carries the 2014 rider copy, never the 2024 -1d8/Disadvantage
+ *    text).
  *  - failure: nothing removed; ray-of-enfeeblement logs "kept"; caster Maze
  *    concentration held.
  *  - dispatch: a cleanup fires ONLY for a routed key WITH its matching
@@ -557,6 +562,60 @@ describe('createRollConditionSaveHandler', () => {
         expect(merlin.concentration.spell).toBe('Hex');
     });
 
+    // fixpass#1279 (S251 F2): the 2014 attack face's repeat-save lane — the
+    // SAME book semantics as the 2024 face above ("On a success, the spell
+    // ends." — PHB p.269), the te key selects the face + its rider copy.
+    it('Ray of Enfeeblement 2014 half-damage success: evicts the te, breaks caster concentration, logs the 2014 face copy; unrelated caster concentration survives rerun', async () => {
+        rollConditionSave.mockResolvedValue(makeSuccessRoll());
+        getRuntimeValue.mockImplementation(teStub(teFor('ray_of_enfeeble_half_damage', 'Alice', 'Merlin', 17)));
+        mockCombatSummary.creatures.push({ name: 'Merlin', type: 'player', concentration: { spell: 'Ray of Enfeeblement', dc: 17 } });
+
+        await createHandler()('Alice', { key: 'ray_of_enfeeble_half_damage', label: 'Enfeeblement (Half Damage)', dc: 17, ability: 'con' });
+
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+        const merlin = mockCombatSummary.creatures.find(c => c.name === 'Merlin');
+        expect(merlin.concentration).toBeNull();
+        expect(addEntry).toHaveBeenCalledWith(
+            'test-campaign', expect.objectContaining({
+                type: 'save_result', characterName: 'Merlin', rollType: 'save-ray-of-enfeeblement',
+                targetName: 'Alice', saveDc: 17, saveType: 'CON', success: true,
+                description: 'Alice succeeded on CON save against Ray of Enfeeblement. The spell ends; the half-damage effect is removed.',
+            })
+        );
+        expect(addEntry).toHaveBeenCalledWith(
+            'test-campaign', expect.objectContaining({
+                type: 'condition', action: 'removed', condition: 'Ray of Enfeeblement (half damage)',
+                note: expect.stringContaining('save ends'),
+            })
+        );
+
+        // Identity gate: a caster concentrating something else is untouched.
+        merlin.concentration = { spell: 'Hex', dc: 13 };
+        await createHandler()('Alice', { key: 'ray_of_enfeeble_half_damage', label: 'Enfeeblement (Half Damage)', dc: 17, ability: 'con' });
+        expect(merlin.concentration.spell).toBe('Hex');
+    });
+
+    it('Ray of Enfeeblement 2014 half-damage failure: logs "kept" with the 2014 rider copy — never the 2024 -1d8/Disadvantage text', async () => {
+        rollConditionSave.mockResolvedValue(makeFailureRoll());
+        getRuntimeValue.mockImplementation(teStub(teFor('ray_of_enfeeble_half_damage', 'Alice', 'Merlin', 17)));
+
+        await createHandler()('Alice', { key: 'ray_of_enfeeble_half_damage', label: 'Enfeeblement (Half Damage)', dc: 17, ability: 'con' });
+
+        expect(addEntry).toHaveBeenCalledWith(
+            'test-campaign', expect.objectContaining({
+                type: 'condition', action: 'kept', characterName: 'Alice',
+                condition: 'Ray of Enfeeblement (half damage)',
+                note: 'Alice failed the CON repeat save; Enfeeblement continues (the target deals only half damage with weapon attacks that use Strength).',
+            })
+        );
+        // Falsifier (#1276 F2): the 2024 rider text never leaks onto the 2014 face.
+        const keptNote = addEntry.mock.calls.map(([, e]) => e).find(e => e?.action === 'kept')?.note;
+        expect(keptNote).not.toContain('-1d8');
+        expect(keptNote).not.toContain('Disadvantage');
+        // The failed save keeps the effect — nothing evicted.
+        expect(deleteRuntimeKey).not.toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+    });
+
     it('SP-109 slow success: strips its own target effects and logs removal', async () => {
         rollConditionSave.mockResolvedValue(makeSuccessRoll());
 
@@ -582,8 +641,9 @@ describe('createRollConditionSaveHandler', () => {
         // Leg 1: routed keys, NO targetEffects in store → every cleanup guard
         // exits early; only the main-flow removal runs, once per save.
         // ('slow' is deliberately absent — handleSlowSuccess has no te guard;
-        // the SP-109 test owns it.)
-        for (const key of ['charmed', 'prone', 'incapacitated', 'confused', 'ray_of_enfeeble_debuff']) {
+        // the SP-109 test owns it. fixpass#1279 S251 F2: the 2014 half-damage
+        // key joins the routed-key list — its no-te early return is pinned here.)
+        for (const key of ['charmed', 'prone', 'incapacitated', 'confused', 'ray_of_enfeeble_debuff', 'ray_of_enfeeble_half_damage']) {
             await handler('Alice', { key, label: 'Anything', dc: 10, ability: 'wis' });
         }
         expect(removeMazeEffect).not.toHaveBeenCalled();
@@ -591,7 +651,7 @@ describe('createRollConditionSaveHandler', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
         // Only the main-flow removal, once per save — no cleanup-side removals.
-        expect(removeCondition).toHaveBeenCalledTimes(5);
+        expect(removeCondition).toHaveBeenCalledTimes(6);
 
         // Leg 2: matching targetEffect, unrelated condition key → no cleanup.
         getRuntimeValue.mockImplementation(teStub(teFor('maze')));

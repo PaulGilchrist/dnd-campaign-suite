@@ -1093,6 +1093,28 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source'],
   },
   {
+    // fixpass#1276 (S247 FACE 1, owner ruling 2026-12-23): the 2014 RoE face —
+    // PHB p.269 "the target deals only half damage with weapon attacks that use
+    // Strength until the spell ends" + the end-of-target-turn CON save that ends
+    // the spell. The 2024 sibling (ray_of_enfeeble_debuff) is the CON-save face
+    // (PHB'24 p.311: Str-test disadvantage + -1d8 to all damage). This key is
+    // the 5e/ruleset-ABSENT attack face's armed state, stamped by the hit leg of
+    // rayOfEnfeeblementHandler.handleAttackFace. The B1-3 resistance_save_bonus
+    // precedent: a same-spell second ruleset face gets its OWN key so the 2024
+    // key's name-keyed consumers (handlePlainDamage 1d8-on-all-damage,
+    // MonsterCardModal STR-check-disadvantage, the badge + repeat-save lane)
+    // never fire on the 2014 face. Label carries the (Half Damage) qualifier so
+    // the GM EffectAdder picker + the registry golden-once census keep UNIQUE
+    // accessible names ('Resistance (Save Bonus)' family convention).
+    effect: 'ray_of_enfeeble_half_damage',
+    label: 'Ray of Enfeeblement (Half Damage)',
+    description: 'The target deals only half damage with weapon attacks that use Strength until the spell ends (Concentration, up to 1 minute). At the end of each of its turns it can make a Constitution saving throw to end the spell.',
+    icon: 'fa-hand-fist',
+    cls: 'effect-disadvantage',
+    group: 'Spells',
+    fields: ['source'],
+  },
+  {
     effect: 'resilient_sphere',
     label: 'Resilient Sphere',
     description: 'Target is enclosed in a shimmering sphere. Nothing can pass through the barrier (in or out). The sphere is immune to all damage. Target can use action to roll sphere at half speed. Others can pick up and move it. Disintegrate destroys it. Expires on concentration loss, initiative roll, short rest, or long rest.',

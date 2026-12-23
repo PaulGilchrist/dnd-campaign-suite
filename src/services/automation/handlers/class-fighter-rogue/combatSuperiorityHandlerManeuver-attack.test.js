@@ -19,8 +19,16 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(async () => {}),
 }));
 
-vi.mock('../../../../services/ui/dataLoader.js', () => ({
-    loadManeuvers: vi.fn(async (_rules) => [
+vi.mock('../../../../services/ui/dataLoader.js', () => {
+    // fixpass #1281 (S245): the 5e Evasive Footwork row — the 2014 mechanic
+    // (movement-attached AC bonus, NO Disengage; effect ac_bonus_while_moving).
+    // A DISTINCT row from the 2024 ac_bonus_disengage twin in the default list
+    // (same maneuver name, different ruleset file — production loads one file
+    // per ruleset; the mock is rules-aware so both faces stay pinnable here).
+    const MANEUVERS_5E = [
+        { name: 'Evasive Footwork', effect: 'ac_bonus_while_moving', actionType: 'movement', dieExpression: 'superiority_die' },
+    ];
+    const MANEUVERS_2024 = [
         { name: 'Trip Attack', effect: 'prone', trigger: 'weapon_attack_hit', saveType: 'STR', damageBonus: true, actionType: 'attack_rider' },
         { name: 'Pushing Attack', effect: 'push', trigger: 'weapon_attack_hit', saveType: 'STR', value: 15, damageBonus: true, actionType: 'attack_rider' },
         { name: 'Goading Attack', effect: 'goad', trigger: 'weapon_attack_hit', saveType: 'WIS', damageBonus: true, actionType: 'attack_rider' },
@@ -41,9 +49,12 @@ vi.mock('../../../../services/ui/dataLoader.js', () => ({
         { name: 'Commanding Presence', actionType: 'skill_check', reactionSaveType: 'WIS', reactionEffect: 'disadvantage_next_attack', reactionDuration: 'until_end_of_next_turn' },
         { name: 'Parry', effect: 'damage_reduction', actionType: 'reaction' },
         { name: 'Riposte', effect: 'melee_attack_reaction', actionType: 'reaction' },
-    ]),
-    loadWildMagicSurgeTable: vi.fn(async () => []),
-}));
+    ];
+    return {
+        loadManeuvers: vi.fn(async (rules) => (rules === '5e' ? MANEUVERS_5E : MANEUVERS_2024)),
+        loadWildMagicSurgeTable: vi.fn(async () => []),
+    };
+});
 
 vi.mock('../../../../services/encounters/combatData.js', () => ({
     getCurrentCombatRound: vi.fn(() => 1),
@@ -273,6 +284,65 @@ describe('executeManeuver — attack/bonus action effects', () => {
             sourceName: 'Evasive Footwork',
             round: 1,
         }), 'test-campaign');
+    });
+
+    // S245 (#1281) — 2014 Evasive Footwork (the 5e maneuvers.json row, the
+    // rules-aware mock's '5e' face): BOOK "When you move, you can expend one
+    // superiority die, rolling the die and adding the number rolled to your AC
+    // until you stop moving." The modal Use flow (executeManeuver RUNNER_STEPS)
+    // stamps the app's canonical temporary-AC surface (the baitAndSwitch trio)
+    // + the creature-anchored bait_and_switch_clear clock (the holder's next
+    // turn start — the shortest observable automatic seam; the book's "until
+    // you stop moving" boundary is GM-observed, no app observer). NO Disengage
+    // event/state — the 2014 movement mechanic is not the 2024 twin. The
+    // movement-lane twin (executeMovementManeuver) is pinned in
+    // combatSuperiorityMovementManeuvers.test.js.
+    it('S245: 5e Evasive Footwork (ac_bonus_while_moving) stamps the AC trio + clear clock, targetless description, NO Disengage event/state', async () => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'superiorityDice') return 4;
+            if (key === SELECTION_KEY) return ['Evasive Footwork'];
+            return undefined;
+        });
+
+        const result = await executeManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats({ rules: '5e' }),
+            'test-campaign',
+            'Evasive Footwork'
+        );
+
+        expect(result.type).toBe('popup');
+        // Book-true duration wording; TARGETLESS — no "Target: Goblin." suffix
+        // (the effect is in NO_TARGET_SUFFIX_EFFECTS; the mutant that drops it
+        // fails this exact-string pin).
+        expect(result.payload.description).toBe('Evasive Footwork: Rolled d8 for 4. You add 4 to your AC until you stop moving.');
+
+        // The canonical AC-bonus surface: the trio stamped with the ROLLED face
+        // + the maneuver as the display source (CharSummary AC badge copy).
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'baitAndSwitchActive', true, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'baitAndSwitchBonus', 4, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'baitAndSwitchSource', 'Evasive Footwork', 'test-campaign');
+
+        // The single clear clock: bait_and_switch_clear, creature-anchored on
+        // the holder (the Bait and Switch 2024 leg's byte-shape).
+        expect(addExpiration).toHaveBeenCalledWith({
+            attackerName: 'TestFighter',
+            targetName: 'TestFighter',
+            effects: [{ type: 'bait_and_switch_clear' }],
+            campaignName: 'test-campaign',
+            rounds: undefined,
+            expireOnCreatureName: 'TestFighter',
+        });
+
+        // The die is spent at handle time (not a picker effect).
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
+
+        // CONTRAST (2014 vs 2024): NO Disengage-action event stamp, NO
+        // targetEffects write — neither belongs to the 2014 movement mechanic
+        // (the 2024 ac_bonus_disengage leg above stamps BOTH; a mutant that
+        // copies them into this branch fails here).
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.anything(), 'test-campaign');
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
     });
 
     it('handles dash_and_damage effect', async () => {

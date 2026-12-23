@@ -14,24 +14,29 @@
 /*     consumed at the early generic-automation arm) stay mocked as    */
 /*     zero-dispatch landmines on EVERY row below, alongside the mock  */
 /*     of the deleted structurally dead Healing-Word execution leg.    */
-/*   - tail arms: Protection From Energy                               */
-/*     + Protection from Poison (swallow), Remove Curse (passThrough — */
-/*     fix#358 forwards its popup; the inline dispel fallback stays    */
-/*     name-gated), Resistance (swallow, final arm).                   */
+/*   - tail arm: Remove Curse (passThrough — fix#358 forwards its     */
+/*     popup; the inline dispel fallback stays name-gated). The        */
+/*     Protection From Energy + Protection from Poison + Resistance    */
+/*     tail legs were DELETED (#1266 F6 / fixpass#1278 Class C family */
+/*     extension — dead twins: disk rows consumed at the generic arm, */
+/*     lightweight shape a no-op) and stay times(0) landmines on      */
+/*     every row below.                                                */
 /*   - rider seam: every lane here exits via runPostCastTriggersMerged */
 /*     — riders RUN post-payment on this face (the FULL merged rider   */
 /*     block is owned by execution-post-cast-lanes.cla389.test.js).    */
 /*                                                                     */
 /*  Hijack disposition (disk facts verified against BOTH public/data   */
 /*  catalogs): SERVICE_HANDLED_SPELLS contains NO heal-family names,   */
-/*  so the early generic-automation arm consumes every REAL disk row   */
+/*  so the early generic-automation arm consumes every REAL disk row    */
 /*  carrying automation.type — Holy Aura + Heroism (both rulesets),    */
 /*  Mass Cure Wounds (2024), Spare the Dying + Enhance Ability (2024), */
 /*  both Protections, Remove Curse, Resistance (both rulesets), and    */
-/*  Mass Healing Word / Prayer of Healing. Their dedicated arms are    */
-/*  reachable in production ONLY via automation-free lightweight       */
-/*  payloads (the useActionSpellMetamagic.js:163 second-caller shape   */
-/*  {name, level, baseLevel}). Rows below use REAL disk rows where     */
+/*  Mass Healing Word / Prayer of Healing. The surviving dedicated     */
+/*  arms are reachable in production ONLY via automation-free          */
+/*  lightweight payloads (the useActionSpellMetamagic.js:163 second-   */
+/*  caller shape {name, level, baseLevel}); the retired Protections +  */
+/*  Resistance legs never are (buffs — CharActions.jsx gating, see     */
+/*  RETIRED_TAIL_LEGS below). Rows below use REAL disk rows where      */
 /*  disk automation is null (Mass Cure Wounds 5e, False Life both,     */
 /*  Longstrider both, Spare the Dying 5e, Enhance Ability 5e) and      */
 /*  documented lightweight rows otherwise.                             */
@@ -387,7 +392,30 @@ const FIRST_TAIL = [mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDyin
 // times(0) by runRow below.
 const MASS_ARMS = [mockMassCureWounds, mockFalseLife];
 const RETIRED_HEAL_LEGS = [mockMassHealingWord, mockPrayerOfHealing];
-const TAIL_ARMS = [mockProtectionFromEnergy, mockProtectionFromPoison, mockRemoveCurse, mockResistance];
+// fixpass#1273 (#1266 F6, Class E): the Resistance tail leg is DELETED — a
+// dead twin of the fix#121(c) retired heal legs above. Disk rows carry
+// automation.type on BOTH rulesets (5e resistance_save_bonus / 2024
+// damage_reduction) and 'resistance' is NOT in SERVICE_HANDLED_SPELLS, so
+// the early generic-automation arm consumes every REAL row; the only shape
+// that ever reached the leg (lightweight {name, level, baseLevel}) carries
+// no automation, and executeHandler dispatches by automation.type
+// (resolveHandler -> HANDLER_MAP[auto.type]) — {} resolves no handler, so
+// the forwarder produced nothing. The buff also never reaches the
+// lightweight producer in production (CharActions.jsx handleActionSpell-
+// DamageClick gates resolveSpellDamage on resolvedDamage || isSpellAtk&&
+// saveDc — Resistance has neither). The leg stays mocked as a landmine —
+// pinned times(0) by runRow below.
+// fixpass#1278 (#1273 F6 family note, Class C family extension): the
+// Protection From Energy + Protection from Poison tail legs are DELETED —
+// IDENTICAL dead twins of the Resistance leg (same `automation ?? {}`
+// no-op; all four disk rows — both Protections × both rulesets — carry
+// automation.type with NO effects, the names are NOT in SERVICE_HANDLED_
+// SPELLS, so the early generic arm consumes every REAL row; both are
+// Touch buffs with no damage/saveDc/attack_type, so the CharActions
+// lightweight gate above never reaches them either). They join the
+// landmine below. LIVE tail arm: Remove Curse only.
+const RETIRED_TAIL_LEGS = [mockResistance, mockProtectionFromEnergy, mockProtectionFromPoison];
+const TAIL_ARMS = [mockRemoveCurse];
 // Lanes that every handled no-damage arm must bypass (the generic-heal gate,
 // the save/damage tails).
 const HEAL_LANE_INERT = [rollExpression, resolveHealingBonusesWithDetails, applyHealingToTarget, markFortifiedHealthUsedIfGranted];
@@ -442,6 +470,8 @@ async function runRow(row) {
   for (const m of row.after) expect(m).toHaveBeenCalledTimes(0);
   // fix#121(c) landmine: the retired mass-heal hub legs never dispatch, from any row.
   for (const m of RETIRED_HEAL_LEGS) expect(m).toHaveBeenCalledTimes(0);
+  // #1266 F6 landmine: the retired Resistance tail leg never dispatches, from any row.
+  for (const m of RETIRED_TAIL_LEGS) expect(m).toHaveBeenCalledTimes(0);
   expectAscending(row.order);
 
   // Healing-Word landmine: the structurally dead execution leg is deleted —
@@ -626,7 +656,7 @@ describe('executeSpellCast — noDamage first-chain tail: each heal-family arm i
   }
 });
 
-describe('executeSpellCast — noDamage tail arms: Protections and Resistance swallow undefined; Remove Curse FORWARDS its popup (fix#358); none reaches the damage lane', () => {
+describe('executeSpellCast — noDamage tail arm: Remove Curse FORWARDS its popup (fix#358); none reaches the damage lane', () => {
   beforeEach(resetAllMocks);
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url) => ({
@@ -640,33 +670,19 @@ describe('executeSpellCast — noDamage tail arms: Protections and Resistance sw
     consoleError.mockRestore();
   });
 
-  const posBuff = (spell, _meta, stats) => [spell, stats, CAMPAIGN, undefined, executeHandler];
   const posHeal = (spell, meta, stats) => [spell, meta, stats, CAMPAIGN, undefined];
-  const objRes = (spell, meta, stats) => [{ spell, playerStats: stats, campaignName: CAMPAIGN, mapName: undefined, characters: undefined, executeHandler, metaCtx: meta }];
 
+  // fixpass#1278 (Class C, #1273 F6 family): the Protection From Energy +
+  // Protection from Poison tail rows are DELETED with their legs — the
+  // retired mocks stay pinned times(0) by the RETIRED_TAIL_LEGS landmine
+  // in runRow (factory keys kept, so re-adding a leg trips it). Remove
+  // Curse is the LIVE tail arm.
   const rows = [
-    // Disk automation non-null -> lightweight (the only production route).
-    // Disk name bytes differ per ruleset (5e "Protection From Energy"); the
-    // 5e byte-exact name is used.
-    {
-      spell: lightweight(diskRow(spells5e, 'Protection From Energy')), lane: 'swallow', arm: mockProtectionFromEnergy, tuple: posBuff,
-      before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS],
-      after: [mockProtectionFromPoison, mockRemoveCurse, mockResistance],
-      order: [...MASS_ARMS, mockProtectionFromEnergy, triggerWildMagicSurge],
-
-    },
-    {
-      spell: lightweight(diskRow(spells5e, 'Protection from Poison')), lane: 'swallow', arm: mockProtectionFromPoison, tuple: posBuff,
-      before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS, mockProtectionFromEnergy],
-      after: [mockRemoveCurse, mockResistance],
-      order: [...MASS_ARMS, mockProtectionFromEnergy, mockProtectionFromPoison, triggerWildMagicSurge],
-
-    },
     {
       spell: lightweight(diskRow(spells5e, 'Remove Curse')), lane: 'passThrough', arm: mockRemoveCurse, tuple: posHeal, // fix#358 (#1459): the remove-curse leg FORWARDS the handler result — pre-fix this lane swallowed undefined (the bare { handled:true } half of the DOUBLE-DISCARD)
-      before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS, mockProtectionFromEnergy, mockProtectionFromPoison],
+      before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS],
       after: [mockResistance],
-      order: [...MASS_ARMS, mockProtectionFromEnergy, mockProtectionFromPoison, mockRemoveCurse, triggerWildMagicSurge],
+      order: [...MASS_ARMS, mockRemoveCurse, triggerWildMagicSurge],
 
       extra: () => {
         // REAL inline dispel-name gate (local function, not mocked): the
@@ -674,13 +690,6 @@ describe('executeSpellCast — noDamage tail arms: Protections and Resistance sw
         // so triggerDispelMagic stays untouched.
         expect(triggerDispelMagic).toHaveBeenCalledTimes(0);
       },
-    },
-    {
-      spell: lightweight(diskRow(spells5e, 'Resistance')), lane: 'swallow', arm: mockResistance, tuple: objRes,
-      before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS, mockProtectionFromEnergy, mockProtectionFromPoison, mockRemoveCurse],
-      after: [],
-      order: [...MASS_ARMS, mockProtectionFromEnergy, mockProtectionFromPoison, mockRemoveCurse, mockResistance, triggerWildMagicSurge],
-
     },
   ];
 

@@ -26,11 +26,21 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(),
 }));
 
+// fixpass#1272 (queue S231 face b): the lane's 30-ft range gate REUSES the
+// universal isWithinRange mechanism. isDistanceInRange rides the factory only
+// to satisfy the REAL rangeValidation module's import (the pins want the real
+// rangeToFeet parser: the row's authored "30 ft" must reach the check as 30).
+vi.mock('../../../rules/combat/rangeCheck.js', () => ({
+  isWithinRange: vi.fn(),
+  isDistanceInRange: vi.fn(),
+}));
+
 import { handle, confirmBolsteringPerformance } from './tempHpBuffHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as automationService from '../../../combat/automation/automationService.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as logService from '../../../ui/logService.js';
+import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
 import { campaignName, makePlayerStats, makeAction } from './tempHpBuff.test-utils.js';
 
 function resetMocks() {
@@ -40,6 +50,7 @@ function resetMocks() {
   automationService.evaluateAutoExpression.mockClear().mockReset();
   damageUtils.getCombatContext.mockClear().mockReset();
   logService.addEntry.mockClear();
+  rangeCheck.isWithinRange.mockClear().mockReset().mockResolvedValue(true);
 }
 
 function makeInspiringLeaderSetup(psOverrides = {}) {
@@ -585,5 +596,98 @@ describe('confirmBolsteringPerformance', () => {
 
     expect(result.payload.description).toContain('1 creature');
     expect(result.payload.description).not.toContain('1 creatures');
+  });
+});
+
+// ────────────────────────────────────────────────────────────────
+// fixpass#1272 (queue S231 face b) — the feat's 30-foot book range face
+// ("within 30 feet of you" — 2014 PHB p.167 / 2024 PHB Bolstering
+// Performance; both disk rows author range: "30 ft") is ENFORCED at
+// confirm by REUSING the universal isWithinRange mechanism — the
+// confirmVitalityOfTheTree precedent in the handler file. The caster is
+// EXEMPT (self-distance is 0 — "which can include yourself"). The
+// confirmVitalityOfTheTree lane's range pins live in
+// tempHpBuffHandler.vitalityOfTheTree.test.js (healingRange face).
+// ────────────────────────────────────────────────────────────────
+
+describe('confirmBolsteringPerformance — 30-ft range gate (fixpass#1272)', () => {
+  beforeEach(resetMocks);
+
+  const rangeAction = () => makeAction(
+    { targets: 6, range: '30 ft', multiTargetAlly: true },
+    { name: 'Bolstering Performance', featName: 'Inspiring Leader' },
+  );
+
+  it('refuses an out-of-range ally: refusal log row, zero grants, latch NOT stamped, honest zero-granted popup', async () => {
+    const ps = makePlayerStats({ name: 'HeroesFeastBard' });
+    rangeCheck.isWithinRange.mockResolvedValue(false);
+
+    const result = await confirmBolsteringPerformance(rangeAction(), ps, campaignName, ['Ally1'], 20);
+
+    // The row's authored range face reaches the universal check as 30 ft
+    // through the REAL rangeToFeet parser — never a fabricated figure.
+    expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('HeroesFeastBard', 'Ally1', 30);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'inspiring_leader_refused',
+      characterName: 'HeroesFeastBard',
+      description: 'Bolstering Performance refused — Ally1 is not within 30 feet.',
+    }));
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toBe('Bolstering Performance: No targets granted.');
+    // Zero writes: no temp HP, no latch — the feat is RAW until it inspires.
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeObject).not.toHaveBeenCalled();
+  });
+
+  it('grants the in-range allies only — per-target rows over granted, latch stamped, summary excludes the refused target', async () => {
+    const ps = makePlayerStats({ name: 'HeroesFeastBard' });
+    rangeCheck.isWithinRange.mockImplementation(async (_caster, target) => target !== 'Ally2');
+
+    const result = await confirmBolsteringPerformance(rangeAction(), ps, campaignName, ['Ally1', 'Ally2'], 20);
+
+    const tempHpCalls = useRuntimeState.setRuntimeValue.mock.calls.filter((c) => c[1] === 'tempHp');
+    expect(tempHpCalls.map((c) => c[0])).toEqual(['Ally1']);
+    // The refused target gets NO temp_hp grant row — rows cover granted only.
+    const tempHpRows = logService.addEntry.mock.calls
+      .filter((c) => c[1]?.type === 'temp_hp')
+      .map((c) => c[1].targetName);
+    expect(tempHpRows).toEqual(['Ally1']);
+    expect(useRuntimeState.setRuntimeObject).toHaveBeenCalledWith(
+      'HeroesFeastBard',
+      { inspiringLeaderUsedSinceRest: true },
+      campaignName,
+    );
+    expect(result.payload.description).toContain('1 creature');
+    expect(result.payload.description).toContain('Ally1');
+    expect(result.payload.description).not.toContain('Ally2');
+  });
+
+  it('exempts the caster: self is never range-checked ("which can include yourself" — self-distance is 0)', async () => {
+    const ps = makePlayerStats({ name: 'HeroesFeastBard' });
+    useRuntimeState.getRuntimeValue.mockImplementation((name, key) =>
+      (name === 'HeroesFeastBard' && key === 'tempHp') ? 5 : 0,
+    );
+
+    await confirmBolsteringPerformance(rangeAction(), ps, campaignName, ['HeroesFeastBard'], 20);
+
+    expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeObject).toHaveBeenCalledWith(
+      'HeroesFeastBard',
+      { inspiringLeaderUsedSinceRest: true, tempHp: 20 },
+      campaignName,
+    );
+  });
+
+  it("passes the mechanism's null contract through: an absent range face reaches isWithinRange as null, never a fabricated figure", async () => {
+    const ps = makePlayerStats({ name: 'HeroesFeastBard' });
+    const action = makeAction(
+      { targets: 6, multiTargetAlly: true },
+      { name: 'Bolstering Performance' },
+    );
+
+    await confirmBolsteringPerformance(action, ps, campaignName, ['Ally1'], 20);
+
+    expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('HeroesFeastBard', 'Ally1', null);
   });
 });

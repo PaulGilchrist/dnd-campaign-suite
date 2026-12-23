@@ -223,6 +223,20 @@ function buildEnfeebleBadge(ctx) {
     return { label: 'Enfeeblement', cls: 'effect-debuff', icon: 'fa-hand', removable: true, removeAction: 'target_effect', effectType: 'ray_of_enfeeble_debuff', onClick: ctx.onRollConditionSave && rayDc !== null ? () => dispatchBadgeRepeatSave(ctx, { key: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', dc: rayDc, ability: 'con' }) : undefined, tooltip: `Ray of Enfeeblement from ${ctx.te?.source || 'unknown'}: -1d8 to damage rolls, Disadvantage on STR checks.${rayDc !== null ? ` Click to reroll the CON save (DC ${rayDc}); a success ends the spell.` : ''}` }
 }
 
+// fixpass#1279 (S251 F6): the 2014 attack face's badge — the sibling of
+// buildEnfeebleBadge above for the half-damage te (#1276's stamp; PHB p.269
+// "the target deals only half damage with weapon attacks that use Strength").
+// Same repeat-save dispatch shape (the book's end-of-turn CON save ends the
+// spell on success — the same semantics both faces, #1279 F2), 2014 rider copy
+// (never the 2024 "-1d8 / Disadvantage" text). The label carries the
+// (Half Damage) qualifier (the registry-label convention — unique accessible
+// name beside the 2024 sibling's 'Enfeeblement', dedupe-safe if both faces
+// ever stand on one creature).
+function buildEnfeebleHalfDamageBadge(ctx) {
+    const rayDc = resolveTeSaveDc(ctx, 'buildEnfeebleHalfDamageBadge')
+    return { label: 'Enfeeblement (Half Damage)', cls: 'effect-debuff', icon: 'fa-hand', removable: true, removeAction: 'target_effect', effectType: 'ray_of_enfeeble_half_damage', onClick: ctx.onRollConditionSave && rayDc !== null ? () => dispatchBadgeRepeatSave(ctx, { key: 'ray_of_enfeeble_half_damage', label: 'Enfeeblement (Half Damage)', dc: rayDc, ability: 'con' }) : undefined, tooltip: `Ray of Enfeeblement from ${ctx.te?.source || 'unknown'}: deals only half damage with weapon attacks that use Strength.${rayDc !== null ? ` Click to reroll the CON save (DC ${rayDc}); a success ends the spell.` : ''}` }
+}
+
 // fixpass #1025 (adjudication cluster #19, book-first 2026-12-21): the spell
 // imposes NO saving throw in EITHER edition — PHB'14 p.270 / PHB'24 p.310
 // (D&D Beyond "Attack/Save: None" ×2) — its book benefit is poison-ENDING +
@@ -546,6 +560,15 @@ const BADGE_SPECS = [
         find: ctx => findDirect(ctx, 'ray_of_enfeeble_debuff'),
         guard: ctx => ctx.effects.rayOfEnfeebleDamageReduction,
         build: buildEnfeebleBadge,
+    },
+    // fixpass#1279 (S251 F6): the 2014 half-damage face — adjacent to its 2024
+    // sibling (the B1-3 adjacency precedent). Find-only, NO compute guard: the
+    // 2014 te carries no rider flags (the fold is flag-less by design — #1276),
+    // so there is no folded effect to guard on; any standing row renders the
+    // badge (GM-added rows included — the dc-less face rides the #968 gate).
+    {
+        find: ctx => findDirect(ctx, 'ray_of_enfeeble_half_damage'),
+        build: buildEnfeebleHalfDamageBadge,
     },
     // MA-0102: Adult Gold Dragon Weakening Breath failed-save te badge.
     {

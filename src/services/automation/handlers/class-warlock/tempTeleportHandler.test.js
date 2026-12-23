@@ -628,6 +628,79 @@ describe('tempTeleportHandler', () => {
         });
     });
 
+    // fixpass#1269 (S234 census) — the book's Circle of the Moon face grants
+    // Moonlight Step "a number of times equal to your Wisdom modifier
+    // (minimum of once)" [#1265 8-mirror verification]. The handler's default
+    // leg (absent/null runtime bucket — a fresh character, or any post-Long-Rest
+    // character whose bucket the null re-arm cleared) must carry that floor. The
+    // mock below mirrors the evaluator's pinned _min_1 rewrite
+    // (automationExpressions.js:466-469; automationExpressions.test.js
+    // "honouring the min-1 floor": bonus -2 → usesMax 1) — the falsifier fails
+    // on the bare expression (raw ≤ 0 → exhaustion) and passes on
+    // 'WIS modifier_min_1' (floored 1 → the use is granted).
+    describe('moonlightStep uses floor — book minimum-of-once (fixpass#1269)', () => {
+        const floorFaithfulExpression = (expr, stats) => {
+            const wis = stats.abilities.find(a => a.name === 'Wisdom')?.bonus ?? 0;
+            return expr === 'WIS modifier_min_1' ? Math.max(1, wis) : wis;
+        };
+
+        it('falsifier: a negative-WIS-modifier Moon druid with an uninitialised bucket gets the book minimum-of-once use at the dispatch gate', async () => {
+            evaluateAutoExpression.mockImplementation(floorFaithfulExpression);
+            getRuntimeValue.mockReturnValue(null); // absent bucket — fresh / post-LR
+            const stats = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] });
+
+            const result = await handle(
+                makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
+                stats,
+                CAMPAIGN_NAME,
+                'test-map'
+            );
+
+            // The book's one use is available: the uses-paid teleport modal —
+            // NOT the "no uses remaining" popup / slot fallback.
+            expect(result.type).toBe('modal');
+            expect(result.modalName).toBe('teleport');
+            // The handler requested the FLOORED idiom (the bare 'WIS modifier'
+            // would compute -1 here and refuse).
+            expect(evaluateAutoExpression).toHaveBeenCalledWith('WIS modifier_min_1', stats);
+        });
+
+        it('falsifier: the spend leg floors the same default — the minimum-of-once use is consumed (decremented to 0), never skipped', async () => {
+            evaluateAutoExpression.mockImplementation(floorFaithfulExpression);
+            getRuntimeValue.mockReturnValue(null); // absent bucket
+            const stats = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] });
+
+            await confirmTeleport(
+                makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
+                stats,
+                CAMPAIGN_NAME,
+                false
+            );
+
+            // 1 use consumed (1 − 1 = 0). Pre-fix the spend leg computed −1 and
+            // skipped the write — the bucket stayed absent and the dispatch gate
+            // re-granted the use forever (free-teleport loop).
+            expect(writesFor('moonlightStepUses')).toEqual([[PLAYER_NAME, 'moonlightStepUses', 0, CAMPAIGN_NAME]]);
+        });
+
+        it('control: a positive-WIS-modifier character is unchanged — the floor does not clamp (WIS +3 → decrement 3→2)', async () => {
+            evaluateAutoExpression.mockImplementation(floorFaithfulExpression);
+            getRuntimeValue.mockReturnValue(null); // absent bucket
+            const stats = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: 3 }] });
+
+            await confirmTeleport(
+                makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
+                stats,
+                CAMPAIGN_NAME,
+                false
+            );
+
+            // The raw modifier (3) flows through the floor untouched → 3 − 1 = 2.
+            // A clamping floor would have written 0.
+            expect(writesFor('moonlightStepUses')).toEqual([[PLAYER_NAME, 'moonlightStepUses', 2, CAMPAIGN_NAME]]);
+        });
+    });
+
     // CLA-191 regression: cloud effects must enqueue pendingExpirations so they
     // clear at the start of the caster's next turn instead of persisting forever.
     describe('CLA-191 expiration enforcement', () => {

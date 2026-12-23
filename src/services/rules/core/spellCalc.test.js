@@ -4,6 +4,9 @@
 // Mystic Arcanum grants, class prepared rules, catalog population, sorting and the
 // feat/race fallback. Subclass-prerequisite, passive-gate and spell-thief
 // block/stolen list branches are owned by spellCalc-advanced.test.js (#1262).
+// S242/#1274 disk law (file tail): the 2014 Wizard lv20 Signature Spell row's
+// automation marker — the data half of the capstone grant; the 5e-lane
+// always-prepared reader it arms is pinned in spellCalc-advanced.test.js.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { getSpellAbilities } from './spellCalc.js';
 import { getStore } from '../../../hooks/runtime/useRuntimeState.js';
@@ -220,15 +223,21 @@ describe('spellCalc', () => {
       // persists it (the arm below).
       expect(heResult.spells).toEqual([]);
 
-      // S123: once the wizard selection lane persists the pick
-      // (playerStats.spells), the row carries the race-book INT stamp — the
-      // menu face still pushes nothing (the stamp rides the persisted row;
+      // S123/#1277: once the pick is RECORDED (raceCantripPicks — the
+      // provenance record; the bag alone cannot attribute a class-list name
+      // like Fire Bolt on a Wizard host — #1277 face a: the class could have
+      // granted it), the row carries the race-book INT stamp — the menu face
+      // still pushes nothing (the stamp rides the recorded pick's row;
       // INT == the container here, the stamp still rides the row — the #1140
-      // warlock-stacking shape).
-      const hePicked = casterWith('Intelligence', {
-        race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') },
-        spells: ['Fire Bolt'],
-      });
+      // warlock-stacking shape). makePlayerStats is a whitelist builder — the
+      // record rides alongside it (the magicInitiateInstances idiom, :764).
+      const hePicked = {
+        ...casterWith('Intelligence', {
+          race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') },
+          spells: ['Fire Bolt'],
+        }),
+        raceCantripPicks: ['Fire Bolt'],
+      };
       const hePickResult = getSpellAbilities([diskSpell('Fire Bolt')], hePicked);
       expect(hePickResult.cantrips_known).toBe(4); // 3 class + the menu pick-count
       expect(hePickResult.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBe('Intelligence');
@@ -269,17 +278,172 @@ describe('spellCalc', () => {
       expect(result.spells[0].prepared).toBe('Always');
     });
 
-    it('S123 control: the choice stamp touches menu-name rows only — a class row beside the pick stays unstamped', () => {
-      // High Elf Wizard (INT class): the pick (Fire Bolt — a menu name) stamps
-      // INT; the class row (Magic Missile — NOT a menu name) stays unstamped
-      // and resolves the INT container; the container is untouched.
-      const result = getSpellAbilities([diskSpell('Fire Bolt'), diskSpell('Magic Missile')], casterWith('Intelligence', {
-        race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') },
-        spells: ['Fire Bolt', 'Magic Missile'],
-      }));
+    it('S123/#1277 control: the choice stamp touches the RECORDED pick row only — a class row beside the pick stays unstamped', () => {
+      // High Elf Wizard (INT class): the recorded pick (Fire Bolt —
+      // raceCantripPicks) stamps INT; the class row (Magic Missile — NOT a menu
+      // name) stays unstamped and resolves the INT container; the container is
+      // untouched. #1277 face (a): Fire Bolt is ALSO class-list attributable
+      // (Wizard list), so only the RECORD attributes it — the bag alone cannot
+      // prove a menu-name row is the race pick rather than a class cantrip.
+      const result = getSpellAbilities([diskSpell('Fire Bolt'), diskSpell('Magic Missile')], {
+        ...casterWith('Intelligence', {
+          race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') },
+          spells: ['Fire Bolt', 'Magic Missile'],
+        }),
+        raceCantripPicks: ['Fire Bolt'],
+      });
       expect(result.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBe('Intelligence');
       expect(result.spells.find(s => s.name === 'Magic Missile').spellCastingAbility).toBeUndefined();
       expect(result.spellCastingAbility).toBe('Intelligence');
+    });
+
+    // #1277 (S244 — the provenance-bearing race-cantrip pick). The flat bag
+    // carried NO pick provenance, so the race lane stamped EVERY menu-name row
+    // (face a: class-list cantrips, MI rows and the subclass Light row all
+    // carried the race INT stamp) and the no-caster-host counter double-counted
+    // the menu grant (face b: High Elf Monk read 2, book 1). resolveRaceCan-
+    // TripPicks gives the pick its provenance (the persisted raceCantripPicks
+    // record, or derived elimination) — these pins are the owner's 2026-12-23
+    // re-adjudication falsifiers + the #1237 legal-build controls.
+    describe('#1277 (S244) — the race-cantrip pick provenance resolves both faces', () => {
+      const highElfRace = { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') };
+
+      it('face (a) falsifier: a High Elf Sorcerer CLASS cantrip stays unstamped; the RECORDED race pick stamps INT', () => {
+        // The (a)-2 live edge, both arms. All 14 menu names are Sorcerer-list
+        // cantrips on disk, so a class-list name is NEVER provably the race
+        // pick from the bag alone — only the record attributes it.
+        const catalog = [diskSpell('Fire Bolt'), diskSpell('Shocking Grasp'), diskSpell('Prestidigitation')];
+        const sorcerer = (overrides) => ({
+          ...casterWith('Charisma', {
+            class: { name: 'Sorcerer' },
+            race: highElfRace,
+            spells: ['Fire Bolt', 'Shocking Grasp', 'Prestidigitation'],
+          }),
+          ...overrides,
+        });
+
+        // Arm 1 — NO pick recorded: the class cantrips (menu names, but
+        // class-list attributable) carry NO race stamp; they resolve the CHA
+        // container. Pre-fix all three carried the race INT stamp.
+        const noPick = getSpellAbilities(catalog, sorcerer());
+        expect(noPick.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBeUndefined();
+        expect(noPick.spells.find(s => s.name === 'Shocking Grasp').spellCastingAbility).toBeUndefined();
+        expect(noPick.spells.find(s => s.name === 'Prestidigitation').spellCastingAbility).toBeUndefined();
+        expect(noPick.spellCastingAbility).toBe('Charisma');
+
+        // Arm 2 — the race pick RECORDED: it alone stamps the race-book INT;
+        // the class cantrips beside it stay unstamped (book CHA).
+        const withPick = getSpellAbilities(catalog, sorcerer({ raceCantripPicks: ['Prestidigitation'] }));
+        expect(withPick.spells.find(s => s.name === 'Prestidigitation').spellCastingAbility).toBe('Intelligence');
+        expect(withPick.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBeUndefined();
+        expect(withPick.spells.find(s => s.name === 'Shocking Grasp').spellCastingAbility).toBeUndefined();
+        expect(withPick.spellCastingAbility).toBe('Charisma');
+      });
+
+      it('face (b) falsifier: High Elf Monk cantrips_known == 1; Fighter + Magic Initiate + pick == 3', () => {
+        // The no-caster-host double-count, both falsifier builds. The pick row
+        // is attributed (derived elimination — a non-caster host's class list
+        // grants it nothing), so the fallback lane yields its count to the race
+        // lane's bump: the menu grant counts EXACTLY ONCE.
+        const monk = getSpellAbilities([diskSpell('Fire Bolt')], makePlayerStats({
+          class: { name: 'Monk', spell_casting_ability: 'Wisdom' },
+          race: highElfRace,
+          spells: ['Fire Bolt'],
+        }));
+        expect(monk.cantrips_known).toBe(1); // pre-fix: 2 (the row counted AND the bump)
+        expect(monk.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBe('Intelligence');
+
+        const fighter = {
+          ...makePlayerStats({
+            level: 1,
+            class: { name: 'Fighter', spell_casting_ability: 'Intelligence' },
+            race: highElfRace,
+            spells: ['Light', 'Vicious Mockery', 'Prestidigitation'],
+          }),
+          magicInitiateInstances: [{ class: 'Bard', cantrips: ['Light', 'Vicious Mockery'], level1Spell: null }],
+        };
+        const fighterResult = getSpellAbilities(
+          [diskSpell('Light'), diskSpell('Vicious Mockery'), diskSpell('Prestidigitation')],
+          fighter
+        );
+        expect(fighterResult.cantrips_known).toBe(3); // 2 MI cantrips + 1 race pick; pre-fix: 4
+        // The MI rows keep the feat-list CHA; the race pick carries INT.
+        expect(fighterResult.spells.find(s => s.name === 'Light').spellCastingAbility).toBe('Charisma');
+        expect(fighterResult.spells.find(s => s.name === 'Vicious Mockery').spellCastingAbility).toBe('Charisma');
+        expect(fighterResult.spells.find(s => s.name === 'Prestidigitation').spellCastingAbility).toBe('Intelligence');
+      });
+
+      it('#1237 control (a)-1: Magic Initiate rows keep their feat-list stamp — the race lane no longer overwrites them', () => {
+        // High Elf Fighter + MI (Bard) [Minor Illusion, Mending] + Charm Person
+        // (#1140's own MI (Bard) pin pair). Minor Illusion/Mending are menu
+        // names BUT feat-attributed — the derived arm never claims them, so the
+        // feat-list CHA survives. Pre-fix the race lane overwrote them to INT.
+        const catalog = [diskSpell('Minor Illusion'), diskSpell('Mending'), diskSpell('Charm Person')];
+        const fighter = {
+          ...makePlayerStats({
+            level: 1,
+            class: { name: 'Fighter', spell_casting_ability: 'Intelligence' },
+            race: highElfRace,
+            spells: ['Minor Illusion', 'Mending', 'Charm Person'],
+          }),
+          magicInitiateInstances: [{ class: 'Bard', cantrips: ['Minor Illusion', 'Mending'], level1Spell: 'Charm Person' }],
+        };
+        const result = getSpellAbilities(catalog, fighter);
+        expect(result.spells.find(s => s.name === 'Minor Illusion').spellCastingAbility).toBe('Charisma');
+        expect(result.spells.find(s => s.name === 'Mending').spellCastingAbility).toBe('Charisma');
+        expect(result.spells.find(s => s.name === 'Charm Person').spellCastingAbility).toBe('Charisma');
+      });
+
+      it('#1237 control (a)-3: the Light-domain Cleric subclass Light row keeps the Cleric WIS ability', () => {
+        // Light is a menu name, but the subclass-bonus row is not the bag's
+        // race pick — it stays unstamped and resolves the Cleric's WIS
+        // container. Pre-fix the race lane stamped it INT.
+        const cleric = casterWith('Wisdom', {
+          class: { name: 'Cleric', subclass: { name: 'Light' } },
+          race: highElfRace,
+          spells: [],
+        });
+        const result = getSpellAbilities([diskSpell('Light')], cleric);
+        expect(result.spells.find(s => s.name === 'Light').spellCastingAbility).toBeUndefined();
+        expect(result.spellCastingAbility).toBe('Wisdom');
+      });
+
+      it('#1237 control (b) pre-pick: the pending race grant still counts — the MI-only build reads 3', () => {
+        // #1032's disk pick-count design survives: the grant exists from
+        // creation (identity pending), so the bump still counts it. Light is
+        // feat-attributed (never the race pick), so the fallback lane counts
+        // both MI cantrips and the bump adds the pending grant.
+        const fighter = {
+          ...makePlayerStats({
+            level: 1,
+            class: { name: 'Fighter', spell_casting_ability: 'Intelligence' },
+            race: highElfRace,
+            spells: ['Light', 'Vicious Mockery'],
+          }),
+          magicInitiateInstances: [{ class: 'Bard', cantrips: ['Light', 'Vicious Mockery'], level1Spell: null }],
+        };
+        const result = getSpellAbilities([diskSpell('Light'), diskSpell('Vicious Mockery')], fighter);
+        expect(result.cantrips_known).toBe(3);
+      });
+
+      it('#1277: a raceCantripPicks entry outside the menu universe is refused LOUD; a valid entry still attributes', () => {
+        // B5-13 no-fallback law: the record never launders an out-of-universe
+        // name back into state (the signatureSpellsHandler :127-139 idiom).
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const stats = {
+          ...makePlayerStats({
+            class: { name: 'Monk', spell_casting_ability: 'Wisdom' },
+            race: highElfRace,
+            spells: ['Fire Bolt', 'Vicious Mockery'],
+          }),
+          raceCantripPicks: ['Fire Bolt', 'Vicious Mockery'], // Vicious Mockery is NOT in the 14-name menu
+        };
+        const result = getSpellAbilities([diskSpell('Fire Bolt'), diskSpell('Vicious Mockery')], stats);
+        expect(errSpy.mock.calls.some(c => String(c[0]).includes('outside the race-cantrip menu universe'))).toBe(true);
+        expect(result.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBe('Intelligence'); // valid entry attributes
+        expect(result.spells.find(s => s.name === 'Vicious Mockery').spellCastingAbility).toBeUndefined(); // refused entry does not
+        errSpy.mockRestore();
+      });
     });
 
     it('creates a race-only spellcasting container for non-caster classes', () => {
@@ -875,5 +1039,54 @@ describe('spellCalc', () => {
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Not A Real Spell'));
       errorSpy.mockRestore();
     });
+  });
+});
+
+// S242/#1274 disk law — the 2014 Wizard lv20 capstone row carries the
+// signature_spells automation marker: the DATA half of the Signature Spell grant.
+// The marker routes the feature into specialActions (automationRouter's
+// pushTo('specialActions') list), which arms the chooser button (CharSpecialActions)
+// and the rest re-arm gate (restRules-shortRest/longRest); the free-cast + upcast
+// faces are the shared spellPreparationService lane (masteryOrSavantFreeCast —
+// level 3 + once-per-rest latch; higher levels pay a slot), already pinned by
+// spellPreparationService.signatureUpcastPayment.test.js. The always-prepared face
+// is the spellCalc.js reader pinned in spellCalc-advanced.test.js. Marker bytes
+// mirror the 2024 row (public/data/2024/classes.json 'Signature Spells') and the
+// 2014 Spell Mastery sibling's block shape.
+describe('S242 disk law — 2014 Wizard Signature Spell capstone row', () => {
+  const wizard = classes.find(c => c.name === 'Wizard');
+  const lv20 = wizard.class_levels.find(l => l.level === 20);
+  const sigFeature = lv20.features.find(f => f.name === 'Signature Spell');
+
+  it('carries the signature_spells automation marker with the 2024 row bytes', () => {
+    expect(sigFeature.automation).toEqual({
+      type: 'signature_spells',
+      casting_time: 'passive',
+      action: 'action',
+    });
+  });
+
+  it('is the only signature_spells carrier in the 2014 classes data', () => {
+    const carriers = [];
+    for (const cls of classes) {
+      for (const levelRow of cls.class_levels || []) {
+        for (const feature of levelRow.features || []) {
+          if (feature.automation?.type === 'signature_spells') carriers.push(`${cls.name} lv${levelRow.level}`);
+        }
+      }
+    }
+    expect(carriers).toEqual(['Wizard lv20']);
+  });
+
+  it('description carries the book three benefit faces (2014 PHB p.115 / SRD 5.1)', () => {
+    for (const clause of [
+      'You always have these spells prepared',
+      "they don't count against the number of spells you have prepared",
+      'you can cast each of them once at 3rd level without expending a spell slot',
+      "you can't do so again until you finish a short or long rest",
+      'If you want to cast either spell at a higher level, you must expend a spell slot as normal',
+    ]) {
+      expect(sigFeature.description).toContain(clause);
+    }
   });
 });

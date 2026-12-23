@@ -502,6 +502,47 @@ export async function executeMovementManeuver(action, playerStats, campaignName,
         await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
     }
 
+    // S245 (#1281) — 2014 Evasive Footwork (ac_bonus_while_moving): the
+    // movement-lane twin of the executeManeuver.js RUNNER_STEPS leg. The
+    // synthesized combat_superiority_movement feature row (processManeuvers,
+    // maneuvers.js — effect passthrough) lands here via
+    // handleCombatSuperiorityMovement; the modal Use flow lands in
+    // executeManeuver. BOOK: "When you move, you can expend one superiority
+    // die, rolling the die and adding the number rolled to your AC until you
+    // stop moving." — the AC bonus rides the app's canonical temporary-AC
+    // surface (the baitAndSwitch trio; consumed by contextBuilder-sync/map +
+    // hitResolution + the CharSummary AC badge, which renders the maneuver
+    // name from baitAndSwitchSource) + the creature-anchored
+    // bait_and_switch_clear clock (the holder's next turn start — the shortest
+    // observable automatic seam; the app has NO turn-end consumer for holder
+    // effects, and the book's "until you stop moving" boundary is a
+    // GM-observed event with no app observer). The 2024 ac_bonus_disengage
+    // twin is a DIFFERENT mechanic (bonus action + Disengage) and never
+    // reaches this lane. The die is spent at handle time above (not a picker
+    // effect — the W10(a) deferral is the ac_bonus_and_swap picker alone).
+    if (maneuver.effect === 'ac_bonus_while_moving') {
+        await setRuntimeValue(playerStats.name, 'baitAndSwitchActive', true, campaignName);
+        await setRuntimeValue(playerStats.name, 'baitAndSwitchBonus', dieValue, campaignName);
+        await setRuntimeValue(playerStats.name, 'baitAndSwitchSource', maneuver.name, campaignName);
+        await addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
+            { type: 'bait_and_switch_clear' }
+        ], campaignName, rounds: undefined, expireOnCreatureName: playerStats.name });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: maneuver.name,
+                description: `<b>${maneuver.name}</b><br/>${dieDescription} You add ${dieValue} to your AC until you stop moving.`,
+            },
+            logEntries: [{
+                type: 'ability_use',
+                characterName: playerStats.name,
+                abilityName: maneuver.name,
+                description: `Used ${maneuver.name}. ${dieDescription} ${playerStats.name} adds ${dieValue} to their AC until they stop moving.`,
+            }],
+        };
+    }
+
     // Popup-fallback open row (no-picker movement effects — the die is spent AT
     // handle time above, so the declarative wording is not "before resolution"
     // here). The picker branch below builds its OWN honest row (#26).

@@ -166,16 +166,41 @@ export function useActionSpellMetamagic({
     const castNoSpellAttack = async (attack) => {
         // No actor `spell` row here (one-row law, top of file): the canonical
         // cast row lands via executeSpellCast → logGenericSpellCast.
-        const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, attack.name, attack.spellLevel || 0, playerStats, campaignName)
+        //
+        // BOOK'S CATEGORY LAW (S243 / fixpass#1275): a no-spellbook feature
+        // attack is NOT a spell — it carries NO spell level. The retired
+        // `attack.spellLevel || 0` tail (×3) was a B5-13 silent
+        // value-fabricating fallback on a face production rows NEVER stamp
+        // (zero producers — the #1218 census re-verified at current bytes: the
+        // only stamper in the tree is the test fixture makeAttack; the
+        // production attack-row builders spread the spellbook/feature row —
+        // `level`, never `spellLevel`) and that the category law says can never
+        // exist on a feature attack. It laundered the row's honest level-absence
+        // into a fabricated cantrip level on EVERY production row reaching the
+        // lane.
+        //
+        // Per-face category law (the laundered-level consumer census):
+        //  - isFreeCastAuthorized — LEVEL-KEYED (every free-cast grant branch
+        //    keys the spell level: mastery/Signature/arcanum/featureLevel/
+        //    ritual-adept/pastBaseLevel). It REFUSES a non-spell — no free-cast
+        //    grant can authorize a feature attack. Consultation retired; the
+        //    honest `false` rides instead. (Its output was dead anyway —
+        //    prepareSpellCast's cantrip branch returns before reading
+        //    freeCastAuthorized.)
+        //  - prepareSpellCast / executeSpellCast — the level-keyed spell
+        //    machinery receives the lane's OWN no-spell-level shape:
+        //    `level: 0` = the pipeline's no-slot/no-concentration branch — the
+        //    mechanically correct shape for a feature attack (it pays no slot,
+        //    concentrates on nothing) — NEVER a read of the row's level face.
         const metaCtx = {};
-        const result = await prepareSpellCast({ name: attack.name, level: attack.spellLevel || 0, baseLevel: 0 }, metaCtx, {
+        const result = await prepareSpellCast({ name: attack.name, level: 0, baseLevel: 0 }, metaCtx, {
             playerName: playerStats.name,
             playerStats,
             campaignName,
             isUpcast: false,
-            freeCastAuthorized,
+            freeCastAuthorized: false,
         });
-        const castResult = await executeSpellCast({ name: attack.name, level: attack.spellLevel || 0, baseLevel: 0 }, result.metaCtx, {
+        const castResult = await executeSpellCast({ name: attack.name, level: 0, baseLevel: 0 }, result.metaCtx, {
             rollAttack,
             rollDamage,
             playerStats,

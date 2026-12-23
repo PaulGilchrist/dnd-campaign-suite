@@ -92,12 +92,15 @@ describe('useInitiativeEffects - concentration clearing at the initiative seam',
     // Blade Ward intentionally shares bane_penalty with Bane. B1-3: Resistance
     // shares its spell name across both rulesets' te keys (2024 damage-reduction
     // + 2014 d4-to-one-save) — both rows match together, each a no-op for the
-    // other ruleset's bucket.
+    // other ruleset's bucket. fixpass#1279 (S251 F3): Ray of Enfeeblement shares
+    // its spell name the same way (2024 debuff + 2014 half-damage) — same
+    // both-rows-match-together, cross-bucket-no-op property, pinned per row below.
     const SOURCE_TABLE = [
         ['Bane', 'bane_penalty'],
         ['Blade Ward', 'bane_penalty'],
         ['Bless', 'bless_bonus'],
         ['Ray of Enfeeblement', 'ray_of_enfeeble_debuff'],
+        ['Ray of Enfeeblement', 'ray_of_enfeeble_half_damage'],
         ['Compelled Duel', 'compelled_duel'],
         ['Resistance', 'resistance_damage_reduction'],
         ['Resistance', 'resistance_save_bonus'],

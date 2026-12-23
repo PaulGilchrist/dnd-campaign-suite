@@ -3,15 +3,12 @@ import { triggerSeeInvisibility } from '../../../features/seeInvisibilityService
 import { triggerFleshToStone } from '../../../features/fleshToStoneService.js';
 import { triggerHoldMonster } from '../../../features/holdMonsterService.js';
 import { triggerBanishment } from '../../../features/banishmentService.js';
-import { triggerConfusion } from '../../../features/confusionService.js';
 import { triggerMaze } from '../../../features/mazeService.js';
 import { triggerPowerWordStun } from '../../../features/powerWordStunService.js';
-import { triggerHypnoticPattern } from '../../../features/hypnoticPatternService.js';
 import { triggerSlow } from '../../../features/slowService.js';
 import { triggerBaneSpell } from '../../../features/baneService.js';
 import { triggerBlessSpell } from '../../../features/blessService.js';
 import { triggerBeaconOfHope } from '../../../features/beaconOfHopeService.js';
-import { triggerMassSuggestion } from '../../../features/massSuggestionService.js';
 import { triggerSuggestion } from '../../../features/suggestionService.js';
 import { triggerOttoDance } from '../../../features/ottoDanceService.js';
 import { triggerResilientSphere } from '../../../features/resilientSphereService.js';
@@ -34,8 +31,6 @@ import { triggerTashasHideousLaughter } from '../../../features/tashasHideousLau
 import { triggerImprisonment } from '../../../features/imprisonmentService.js';
 import { triggerHolyAura } from '../../../features/holyAuraService.js';
 import { triggerMassCureWounds } from '../../../features/massCureWoundsService.js';
-import { triggerMassHealingWord } from '../../../features/massHealingWordService.js';
-import { triggerPrayerOfHealing } from '../../../features/prayerOfHealingService.js';
 import { triggerRemoveCurse } from '../../../features/removeCurseService.js';
 import { checkCompelledDuelAttackExpiry } from '../../../../automation/index.js';
 
@@ -115,14 +110,6 @@ async function handleBanishment({ spell, metaCtx, spellSaveDc, playerStats, camp
     return { handled: false };
 }
 
-async function handleConfusion({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName }) {
-    if (spell.name && spell.name.toLowerCase() === 'confusion') {
-        await triggerConfusion(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
-        return { handled: true };
-    }
-    return { handled: false };
-}
-
 async function handleMaze({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName }) {
     if (spell.name && spell.name.toLowerCase() === 'maze') {
         await triggerMaze(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
@@ -137,14 +124,6 @@ async function handlePowerWordStun({ spell, metaCtx, spellSaveDc, playerStats, c
         if (pwsResult) {
             return { handled: true, result: { automationPopup: pwsResult } };
         }
-        return { handled: true };
-    }
-    return { handled: false };
-}
-
-async function handleHypnoticPattern({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName }) {
-    if (spell.name && spell.name.toLowerCase() === 'hypnotic pattern') {
-        await triggerHypnoticPattern(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
         return { handled: true };
     }
     return { handled: false };
@@ -177,14 +156,6 @@ async function handleBless({ spell, metaCtx, spellSaveDc, playerStats, campaignN
 async function handleBeaconOfHope({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName }) {
     if (spell.name && spell.name.toLowerCase() === 'beacon of hope') {
         await triggerBeaconOfHope(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
-        return { handled: true };
-    }
-    return { handled: false };
-}
-
-async function handleMassSuggestion({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName }) {
-    if (spell.name && spell.name.toLowerCase() === 'mass suggestion') {
-        await triggerMassSuggestion(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
         return { handled: true };
     }
     return { handled: false };
@@ -467,22 +438,6 @@ async function handleMassCureWounds(spell, metaCtx, playerStats, campaignName, m
     return { handled: false };
 }
 
-async function handleMassHealingWord(spell, metaCtx, playerStats, campaignName, mapName) {
-    if (spell.name && spell.name.toLowerCase() === 'mass healing word') {
-        await triggerMassHealingWord(spell, metaCtx, playerStats, campaignName, mapName);
-        return { handled: true };
-    }
-    return { handled: false };
-}
-
-async function handlePrayerOfHealing(spell, metaCtx, playerStats, campaignName, mapName) {
-    if (spell.name && spell.name.toLowerCase() === 'prayer of healing') {
-        await triggerPrayerOfHealing(spell, metaCtx, playerStats, campaignName, mapName);
-        return { handled: true };
-    }
-    return { handled: false };
-}
-
 async function handleFalseLife(spell, metaCtx, playerStats, campaignName, mapName) {
     if (spell.name && spell.name.toLowerCase() === 'false life') {
         await triggerFalseLife(spell, metaCtx, playerStats, campaignName, mapName);
@@ -609,61 +564,18 @@ async function handleEnhanceAbility({ spell, metaCtx, playerStats, campaignName,
     return { handled: false };
 }
 
-async function handleProtectionFromEnergy(spell, playerStats, campaignName, mapName, executeHandler) {
-    if (spell.name && spell.name.toLowerCase() === 'protection from energy') {
-        const action = {
-            name: 'Protection from Energy',
-            spell: spell,
-            automation: spell.automation ?? {},
-        };
-        await executeHandler(action, playerStats, campaignName, mapName);
-        return { handled: true };
-    }
-    return { handled: false };
-}
-
-async function handleProtectionFromPoison(spell, playerStats, campaignName, mapName, executeHandler) {
-    if (spell.name && spell.name.toLowerCase() === 'protection from poison') {
-        const action = {
-            name: 'Protection from Poison',
-            spell: spell,
-            automation: spell.automation ?? {},
-        };
-        await executeHandler(action, playerStats, campaignName, mapName);
-        return { handled: true };
-    }
-    return { handled: false };
-}
-
-async function handleResistance({ spell, playerStats, campaignName, mapName, characters, executeHandler, metaCtx }) {
-    if (spell.name && spell.name.toLowerCase() === 'resistance') {
-        const action = {
-            name: 'Resistance',
-            spell: spell,
-            automation: spell.automation ?? {},
-            metaCtx,
-        };
-        await executeHandler(action, playerStats, campaignName, mapName, characters);
-        return { handled: true };
-    }
-    return { handled: false };
-}
-
 export {
     handleRegenerate,
     handleSeeInvisibility,
     handleFleshToStone,
     handleHoldMonster,
     handleBanishment,
-    handleConfusion,
     handleMaze,
     handlePowerWordStun,
-    handleHypnoticPattern,
     handleSlow,
     handleBane,
     handleBless,
     handleBeaconOfHope,
-    handleMassSuggestion,
     handleSuggestion,
     handleCommand,
     handleOttoDance,
@@ -687,17 +599,12 @@ export {
     handleImprisonment,
     handleHolyAura,
     handleMassCureWounds,
-    handleMassHealingWord,
-    handlePrayerOfHealing,
     handleFalseLife,
     handleRemoveCurse,
     handleHeroism,
     handleLongstrider,
     handleSpareTheDying,
     handleEnhanceAbility,
-    handleProtectionFromEnergy,
-    handleProtectionFromPoison,
-    handleResistance,
     handleGenericAutomation,
     SERVICE_HANDLED_SPELLS,
 };

@@ -1,38 +1,43 @@
 // @maintained-by-ai 2026-12-11
 /**
  * ray of enfeeblement — SINGLE spells lane on rayOfEnfeeblementHandler.js
- * (204 lines — was 211 at the 2026-12-11 full read, fixpass#292 cut the dead
- * export; 25 → 21 by consolidation).
+ * (393 lines at the fixpass#1276 full read — the 2014 attack face
+ * handleAttackFace + its book-cite comments; was 235 at #1263, 211 pre-#292).
  *
  * LIVE DISPATCH (verified): rules/spells/spellCastService/execution/
  * triggerSpells.js L327 → rayOfEnfeeblementService.js triggerRayOfEnfeeblement
  * (distinct module, own test file) → executeHandler → automation/index.js L575
  * `ray_of_enfeeblement: handleRayOfEnfeeblement` → handle() below.
  *
- * RULES SHAPE — pin what IS (repo's authored interpretation, matches registry):
- *  - Failed CON save → te `ray_of_enfeeble_debuff` with strCheckDisadvantage +
- *    rayOfEnfeebleDamageReduction (-1d8), duration 'concentration', dc stored
- *    for badge-click repeat saves. Registry text targetEffectDefinitions.js
- *    mirrors this ("Disadvantage on Strength-based d20 tests and -1d8").
- *    LIVE consumers pinned elsewhere: d20RollComputation.js (reads
- *    te.strCheckDisadvantage), handlePlainDamage.js (reads the te key),
- *    ConditionEffectBadges.jsx (badge + dc reroll click), conditionEffects.js
- *    (flag projection).
- *  - Successful save → one-shot te `disadvantage_next_attack` (shared multi-
- *    producer channel: ray, viciousMockeryHandler, reactionDebuffHandler,
- *    executeActionManeuvers, giantAncestryUtils, weaponMastery all write it —
- *    distinct producers, not dupes; this lane pins ray's own writes only).
- *    Consumed/cleared by attackPostProcessing.js; this lane's expiration seam
- *    carries expireOnCreatureName=caster ("until the start of caster's next
- *    turn") — an anchored seam, never a fabricated clock.
- *  - RULESET FACE GUARD (census #1263/F4): the name-keyed gate (triggerSpells.js:346
- *    → index.js:469) routes BOTH rulesets' casts here, but this lane models the
- *    2024 CON-save face ONLY (PHB'24 p.311) — an attack-face row (the 5e row:
- *    attack_type:"ranged", PHB p.269 — NO cast save; book-correct per #1257 §1)
- *    REFUSES before any side effect (B5-13 validate-first: loud console.error +
- *    honest popup, zero writes/prompts — GM adjudicates until the attack-lane
- *    model exists, feature-scale owner lane). The 2024 save-face row
- *    (attack_type:null + dc CON) passes unchanged — the control.
+ * RULES SHAPE — FACE DISPATCH on the row's attack_type (#1257 §1 / #1264
+ * data work adjudicated the two bytes); pin what IS per face:
+ *  - 2014 ATTACK face (the 5e row, attack_type:"ranged", PHB p.269 —
+ *    fixpass#1276, owner ruling 2026-12-23 "build it"): ranged spell attack
+ *    (rollD20 + spellAbilities.toHit + combat-summary ac, PP39 tri-state —
+ *    the warMagicSpellHandler handler-side shape) → HIT stamps te
+ *    `ray_of_enfeeble_half_damage` (registry; the B1-3 resistance_save_bonus
+ *    same-spell-second-face precedent — the 2024 key's name-keyed consumers
+ *    never fire on it, so NO 2024 rider rides the 2014 face) + concentration +
+ *    {10,'combat'} backstop + the end-of-turn CON-save record (dc + meta).
+ *    NO cast save (the book grants none): no prompt, no spell-save snapshot,
+ *    no save record. The #1263 validate-first refusal is RETIRED.
+ *  - 2024 SAVE face (the 2024 row, attack_type:null + dc CON, PHB'24 p.311 —
+ *    the control lane, unchanged):
+ *    - Failed CON save → te `ray_of_enfeeble_debuff` with strCheckDisadvantage +
+ *      rayOfEnfeebleDamageReduction (-1d8), duration 'concentration', dc stored
+ *      for badge-click repeat saves. Registry text targetEffectDefinitions.js
+ *      mirrors this ("Disadvantage on Strength-based d20 tests and -1d8").
+ *      LIVE consumers pinned elsewhere: d20RollComputation.js (reads
+ *      te.strCheckDisadvantage), handlePlainDamage.js (reads the te key),
+ *      ConditionEffectBadges.jsx (badge + dc reroll click), conditionEffects.js
+ *      (flag projection).
+ *    - Successful save → one-shot te `disadvantage_next_attack` (shared multi-
+ *      producer channel: ray, viciousMockeryHandler, reactionDebuffHandler,
+ *      executeActionManeuvers, giantAncestryUtils, weaponMastery all write it —
+ *      distinct producers, not dupes; this lane pins ray's own writes only).
+ *      Consumed/cleared by attackPostProcessing.js; this lane's expiration seam
+ *      carries expireOnCreatureName=caster ("until the start of caster's next
+ *      turn") — an anchored seam, never a fabricated clock.
  *
  * DURATION LAW (owner ruling 2026-11-29, G2 D1=B backstop): the failed lane
  * queues the authored 'Up to 1 minute' (disk spells.json, concentration:true)
@@ -82,6 +87,13 @@ vi.mock('../../common/damageRollback.js', () => ({
     addTargetResult: vi.fn(() => Promise.resolve()),
 }));
 
+// fixpass#1276 (S247 FACE 1): the 2014 attack face rolls d20 — the warMagic
+// handler-side precedent's roll seam. Factory default 15 (a hitting roll at
+// the standard test setup: 15 + toHit 5 >= AC 15).
+vi.mock('../../../dice/diceRoller.js', () => ({
+    rollD20: vi.fn(() => 15),
+}));
+
 // deleteRuntimeKey is exported to keep the mock module-complete for
 // writeTargetEffectsBucket (its evict branch never fires here — the bucket
 // always receives ≥1 row).
@@ -126,6 +138,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import storage from '../../../ui/storage.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { rollD20 } from '../../../dice/diceRoller.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -622,55 +635,250 @@ describe('rayOfEnfeeblementHandler', () => {
         });
     });
 
-    // ── Census #1263 (F4) — ruleset face guard ─────────────────────────────
-    // The name-keyed gate routes BOTH rulesets' casts here (triggerSpells.js:346
-    // → index.js:469), but this handler models the 2024 CON-save face ONLY. The
-    // 5e row is the 2014 attack face (attack_type:"ranged", NO cast save — PHB
-    // p.269; book-correct per #1257 §1, which nulled attack_type on the 2024
-    // save-spell row) — the guard refuses it BEFORE any side effect (B5-13).
-    // The discriminator is attack_type itself — the same byte #1257's data
-    // work adjudicated. makeAction carries no spell row (the synthetic shapes
-    // above predate the guard); the live caller (rayOfEnfeeblementService.js:8)
-    // always forwards the disk row, so these pins ride the REAL shapes.
+    // ── fixpass#1276 (S247 FACE 1) — the 2014 attack face + the 2024 control ──
+    // The name-keyed gate routes BOTH rulesets' casts here (triggerSpells.js →
+    // index.js:469). The #1263 validate-first refusal on attack-face rows is
+    // RETIRED (owner ruling 2026-12-23: "all book written rules must be honestly
+    // implemented and accurate to those rules"): the 5e row (attack_type:"ranged",
+    // PHB p.269 — book-correct per #1257 §1, KEPT-with-evidence by #1264) now
+    // EXECUTES the book structure — ranged spell attack + the half-damage te
+    // (`ray_of_enfeeble_half_damage`, the B1-3 same-spell-second-face precedent)
+    // + the end-of-turn CON-save record. The 2024 row (attack_type:null + dc CON,
+    // PHB'24 p.311) rides the unchanged CON-save lane — the control. makeAction
+    // carries no spell row (the synthetic shapes above predate the face
+    // dispatch); the live caller (rayOfEnfeeblementService.js:8) always forwards
+    // the disk row, so these pins ride the REAL shapes.
     const RAY_2024_FACE = { attack_type: null, dc: { dc_type: 'CON', dc_success: 'none' } };
-    const RAY_5E_FACE = { attack_type: 'ranged' }; // the 5e row carries NO dc key (no save exists)
+    const RAY_5E_FACE = { attack_type: 'ranged' }; // the 5e row carries NO dc key (no cast save exists)
 
-    describe('census #1263 (F4) — the 2014 attack-face row REFUSES; the 2024 save-face row passes (control)', () => {
-        it('refuses the 2014 attack-face row — exact console bytes, honest popup, zero writes/prompts/log entries (B5-13 validate-first)', async () => {
+    // The attack-face setup: a combat summary carrying the target's ac (the
+    // monster-row face — the handler-side AC source, warMagicSpellHandler
+    // precedent), a toHit-bearing caster, and a configurable d20.
+    function attackFace({ d20 = 15, toHit = 5, ac = 15 } = {}) {
+        rollD20.mockReturnValue(d20);
+        getCombatSummary.mockReturnValue({ creatures: [{ name: 'Goblin', ac }] });
+        return {
+            action: makeAction({ spell: RAY_5E_FACE }),
+            stats: makePlayerStats({ spellAbilities: { toHit } }),
+        };
+    }
+
+    describe('fixpass#1276 — the 5e attack-face row EXECUTES the book structure (the #1263 refusal is retired)', () => {
+        it('FALSIFIER — a hit casts the book face: the attack roll resolves + the half-damage effect stamps, NOT a refusal', async () => {
+            const { action, stats } = attackFace();
+
+            const result = await handle(action, stats, 'test-campaign', null);
+
+            // The roll happened — no refusal console.error, no refusal popup.
+            expect(rollD20).toHaveBeenCalledTimes(1);
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('was hit by the ranged spell attack');
+            // The book's effect is stamped under the 2014 key — NOT the 2024 key.
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
+                expect.objectContaining({ effect: 'ray_of_enfeeble_half_damage' }),
+            ], 'test-campaign');
+            expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects',
+                expect.arrayContaining([expect.objectContaining({ effect: 'ray_of_enfeeble_debuff' })]),
+                'test-campaign');
+            // NO cast-save face — the 2014 spell has NO cast save (PHB p.269):
+            // no prompt, no spell-save snapshot, no save record.
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(storeSpellLastAttack).not.toHaveBeenCalled();
+            expect(addTargetResult).not.toHaveBeenCalled();
+        });
+
+        it('hit — the exact attack-roll log row (PP39 verdict, the warMagic handler-side shape)', async () => {
+            const { action, stats } = attackFace();
+
+            await handle(action, stats, 'test-campaign', null);
+
+            expect(addEntry).toHaveBeenCalledTimes(2); // attack roll + condition applied
+            expect(addEntry).toHaveBeenNthCalledWith(1, 'test-campaign', {
+                type: 'roll',
+                characterName: 'Test Wizard',
+                rollType: 'attack',
+                name: 'Ray of Enfeeblement (spell attack)',
+                rolls: [15],
+                total: 20,
+                bonus: 5,
+                isNatural20: false,
+                isNatural1: false,
+                targetName: 'Goblin',
+                targetAc: 15,
+                hit: true,
+                timestamp: expect.any(Number),
+            });
+        });
+
+        it('hit — the exact te write: half-damage key, NO 2024 riders, no fabricated slotLevel, the book end-of-turn dc', async () => {
+            getRuntimeValue.mockReturnValue([]);
+            const { action, stats } = attackFace();
+
+            await handle(action, stats, 'test-campaign', null);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
+                {
+                    target: 'Goblin',
+                    effect: 'ray_of_enfeeble_half_damage',
+                    source: 'Test Wizard',
+                    duration: 'concentration',
+                    dc: 10,
+                },
+            ], 'test-campaign');
+        });
+
+        it('hit — the end-of-turn save meta (dc + con), caster concentration, persistence, and the {10, combat} backstop on the new key', async () => {
+            const cs = { creatures: [{ name: 'Goblin', ac: 15 }] };
+            getCombatSummary.mockReturnValue(cs);
+            getRuntimeValue.mockReturnValue([]);
+            const { action, stats } = attackFace();
+            let updateEvents = 0;
+            const onUpdate = () => { updateEvents++; };
+            window.addEventListener('combat-summary-updated', onUpdate);
+
+            try {
+                await handle(action, stats, 'test-campaign', null);
+
+                expect(metaWrites()).toEqual([
+                    ['Goblin', 'activeConditionMeta', { ray_of_enfeeble_half_damage: { dc: 10, ability: 'con' } }, 'test-campaign'],
+                ]);
+                expect(addConcentration).toHaveBeenCalledWith(cs, 'Test Wizard', 'Ray of Enfeeblement', 10);
+                expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, 'test-campaign');
+                expect(updateEvents).toBe(1);
+                expect(addExpiration).toHaveBeenCalledWith({
+                    attackerName: 'Test Wizard',
+                    targetName: 'Goblin',
+                    effects: [{
+                        type: 'remove_target_effect',
+                        effectKey: 'ray_of_enfeeble_half_damage',
+                        source: 'Test Wizard',
+                    }],
+                    campaignName: 'test-campaign',
+                    rounds: 10,
+                    until: 'combat',
+                });
+            } finally {
+                window.removeEventListener('combat-summary-updated', onUpdate);
+            }
+        });
+
+        it('hit — the exact condition log + popup (book copy, the end-of-turn save named)', async () => {
+            const { action, stats } = attackFace();
+
+            const result = await handle(action, stats, 'test-campaign', null);
+
+            expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
+                type: 'condition',
+                action: 'applied',
+                characterName: 'Goblin',
+                condition: 'Ray of Enfeeblement (half damage)',
+                reason: 'Ray of Enfeeblement (attack hit)',
+                note: 'Goblin deals only half damage with weapon attacks that use Strength until the spell ends (Concentration, up to 1 minute). At the end of each of its turns it can make a Constitution saving throw (DC 10) to end the spell.',
+                timestamp: expect.any(Number),
+            });
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Ray of Enfeeblement',
+                    targetName: 'Goblin',
+                    description: 'Goblin was hit by the ranged spell attack. Goblin deals only half damage with weapon attacks that use Strength until the spell ends (Concentration, up to 1 minute). At the end of each of its turns it can make a Constitution saving throw (DC 10) to end the spell.',
+                    automation: action.automation,
+                },
+            });
+        });
+
+        it('NO-FABRICATION — the hit face stamps NO cast save: no prompt, no spell-save snapshot, no save record, no CON-save cast bytes', async () => {
+            getRuntimeValue.mockReturnValue([]);
+            const { action, stats } = attackFace();
+
+            await handle(action, stats, 'test-campaign', null);
+
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(storeSpellLastAttack).not.toHaveBeenCalled();
+            expect(addTargetResult).not.toHaveBeenCalled();
+            // The 2024 cast log's bytes ("must make a CON save (DC X)") never
+            // appear — the only log rows are the attack roll + the condition.
+            const allLogBytes = JSON.stringify(addEntry.mock.calls);
+            expect(allLogBytes).not.toContain('must make a CON save');
+            expect(allLogBytes).not.toContain('save-ray-of-enfeeblement');
+        });
+
+        it('miss — a natural 1 is a definitive miss (PP39 auto-miss, AC-independent): roll logged, ZERO effect writes', async () => {
+            const { action, stats } = attackFace({ d20: 1, toHit: 20, ac: 15 }); // 1+20 >= 15 would hit — the auto-miss rule wins
+
+            const result = await handle(action, stats, 'test-campaign', null);
+
+            expect(addEntry).toHaveBeenCalledTimes(1); // the roll log ONLY
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'roll',
+                rollType: 'attack',
+                rolls: [1],
+                total: 21,
+                isNatural1: true,
+                hit: false,
+            }));
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addConcentration).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+            expect(storage.set).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(storeSpellLastAttack).not.toHaveBeenCalled();
+            expect(addTargetResult).not.toHaveBeenCalled();
+            expect(result.payload.description).toContain('missed Goblin');
+        });
+
+        it('miss — a plain miss (d20 + toHit < AC): roll logged with hit:false, ZERO effect writes', async () => {
+            const { action, stats } = attackFace({ d20: 3, toHit: 5, ac: 15 }); // 8 < 15
+
+            const result = await handle(action, stats, 'test-campaign', null);
+
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'roll',
+                rollType: 'attack',
+                rolls: [3],
+                total: 8,
+                isNatural1: false,
+                hit: false,
+                targetAc: 15,
+            }));
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addConcentration).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+            expect(result.payload.description).toContain('missed Goblin');
+        });
+
+        it('null verdict — AC unknown (a player-row face): the roll logs hit:null, NO effect, NO console.error (PP39 honest face, not a defect)', async () => {
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
-                const result = await handle(makeAction({ spell: RAY_5E_FACE }), makePlayerStats(), 'test-campaign', null);
+                const { action, stats } = attackFace();
+                // Re-override AFTER attackFace(): a target row with NO ac — the
+                // player-row face (combat-summary rows for players carry none;
+                // the character record is the player-AC source, a hub/UI-lane
+                // resolver the handler cannot reach — PP39 null verdict).
+                getCombatSummary.mockReturnValue({ creatures: [{ name: 'Goblin' }] });
 
-                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-                expect(consoleErrorSpy).toHaveBeenCalledWith("[rayOfEnfeeblement] refusing the ranged-spell-attack-face row — the handler models the 2024 CON-save face only (PHB'24 p.311); the 2014 attack model (PHB p.269) is unimplemented — GM adjudicates; zero writes, no save prompt");
+                const result = await handle(action, stats, 'test-campaign', null);
 
-                expect(result).toEqual({
-                    type: 'popup',
-                    payload: {
-                        type: 'automation_info',
-                        name: 'Ray of Enfeeblement',
-                        description: 'Ray of Enfeeblement (2014) is a ranged spell attack — on a hit, the target deals only half damage with weapon attacks that use Strength until the spell ends, and it can make a Constitution saving throw at the end of each of its turns to end the spell (PHB p.269). This automation models the 2024 Constitution-save face only; the 2014 attack model is unimplemented — the GM adjudicates this cast.',
-                    },
-                });
-
-                // Zero side effects — the refusal precedes buildSaveDc,
-                // storeSpellLastAttack, the save prompt, the te write, the log
-                // entries, the expiration clock, and the concentration add.
-                expect(buildSaveDc).not.toHaveBeenCalled();
-                expect(createSaveListener).not.toHaveBeenCalled();
-                expect(storeSpellLastAttack).not.toHaveBeenCalled();
-                expect(addTargetResult).not.toHaveBeenCalled();
+                expect(addEntry).toHaveBeenCalledTimes(1);
+                expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                    type: 'roll',
+                    rollType: 'attack',
+                    targetAc: null,
+                    hit: null,
+                }));
                 expect(setRuntimeValue).not.toHaveBeenCalled();
-                expect(addEntry).not.toHaveBeenCalled();
-                expect(addExpiration).not.toHaveBeenCalled();
                 expect(addConcentration).not.toHaveBeenCalled();
-                expect(storage.set).not.toHaveBeenCalled();
+                expect(addExpiration).not.toHaveBeenCalled();
+                expect(consoleErrorSpy).not.toHaveBeenCalled();
+                expect(result.payload.description).toContain('could not be resolved');
             } finally {
                 consoleErrorSpy.mockRestore();
             }
         });
 
-        it('the 2024 save-face row (attack_type:null + dc CON) passes the guard — rides the full CON-save lane (control, no regression)', async () => {
+        it('the 2024 save-face row (attack_type:null + dc CON) rides the full CON-save lane — the unchanged control', async () => {
             const result = await handle(makeAction({ spell: RAY_2024_FACE }), makePlayerStats(), 'test-campaign', null);
 
             expect(buildSaveDc).toHaveBeenCalledTimes(1);

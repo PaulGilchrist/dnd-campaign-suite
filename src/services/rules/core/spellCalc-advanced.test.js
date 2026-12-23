@@ -196,5 +196,46 @@ describe('spellCalc advanced', () => {
       const knownStats = makeCaster(5, { spells: ['Fire Bolt', 'Charm Person'], spellcasting: spellcasting({ spells_known: 0 }) });
       expect(getSpellAbilities(allSpells, knownStats).spells.filter(s => s.name === 'Charm Person')).toHaveLength(1);
     });
+
+    it('Signature Spells selection stamps always-prepared rows in the 5e lane (#1274/S242 — mirror of spellCalc2024.js:739)', () => {
+      // Disk-true universe: Fireball + Lightning Bolt are 3rd-level wizard spells
+      // (public/data/spells.json) — the chooser's level-3 wizard options.
+      const allSpells = [
+        { name: 'Fire Bolt', level: 0, classes: ['Wizard'] },
+        { name: 'Fireball', level: 3, classes: ['Wizard'] },
+        { name: 'Lightning Bolt', level: 3, classes: ['Wizard'] },
+      ];
+      const stats = makeCaster(20, {
+        spells: ['Fire Bolt', 'Fireball'],
+        spellcasting: spellcasting({ spells_known: 3 }),
+      });
+
+      // Falsifier arm 1 — the chooser's pair becomes always-prepared. Fireball is
+      // already in the spellbook: the existing bag row (default prepared '') is
+      // STAMPED 'Always' — the book's "You always have these spells prepared, they
+      // don't count against the number of spells you have prepared" (2014 PHB
+      // p.115 / SRD 5.1). A push-if-absent mirror (the 2024 addAlwaysPrepared
+      // shape — correct there only because 2024 wizard bag rows default to
+      // 'Prepared', spellCalc2024.js:925-928) would leave this row ''. Lightning
+      // Bolt is absent from the bag: pushed as a catalog-expanded Always row.
+      // Deduped: Fireball stays a single row.
+      setRuntimeValue('TestWizard', 'SignatureSpells_selection', ['Fireball', 'Lightning Bolt'], 'test-campaign');
+      const result = getSpellAbilities(allSpells, stats);
+      expect(result.spells.find(s => s.name === 'Fireball').prepared).toBe('Always');
+      expect(result.spells.filter(s => s.name === 'Fireball')).toHaveLength(1);
+      const granted = result.spells.find(s => s.name === 'Lightning Bolt');
+      expect(granted).toMatchObject({ prepared: 'Always', level: 3 });
+      // No counter fabrication: the stamp rides the row as the canonical record
+      // (the 2024 :739 mirror shape — no spells_known bump, truthy counter or not).
+      expect(result.spells_known).toBe(3);
+
+      // Falsifier arm 2 — clear the store: the granted row reverts away and the
+      // in-book row returns to the bag default (unprepared ''), never a stale
+      // 'Always'.
+      setRuntimeValue('TestWizard', 'SignatureSpells_selection', null, 'test-campaign');
+      const cleared = getSpellAbilities(allSpells, stats);
+      expect(names(cleared)).not.toContain('Lightning Bolt');
+      expect(cleared.spells.find(s => s.name === 'Fireball').prepared).toBe('');
+    });
   });
 });

@@ -230,10 +230,39 @@ async function handleMazeSuccess({ combatSummary, creatureName, condition, campa
     }
 }
 
+// fixpass#1279 (S251 F2): the repeat-save removal lane serves BOTH Ray of
+// Enfeeblement faces — the 2024 CON-save face (ray_of_enfeeble_debuff,
+// PHB'24 p.311) and the 2014 attack face (ray_of_enfeeble_half_damage,
+// PHB p.269; #1276's landed stamp). The book's end-of-turn semantics are
+// shared: "At the end of each of the target's turns, it can make a
+// Constitution saving throw against the spell. On a success, the spell ends."
+// (#1276 multi-mirror verification). The RIDER copy is per-face — the 2014
+// failure log carries the 2014 rider copy, NEVER the 2024 "-1d8 /
+// Disadvantage on STR checks" text (#1276 F2 flagged the old :270 note as
+// 2024-specific). The te key IS the face: the badge lane dispatches the key of
+// the te that stands (ConditionEffectBadges buildEnfeebleBadge /
+// buildEnfeebleHalfDamageBadge), so the dispatched key and the stored te can
+// never diverge. The matcher entries + the failure branch enumerate the table's
+// keys; a key outside the table never reaches these handlers.
+const ENFEEBLEMMENT_FACES = {
+    ray_of_enfeeble_debuff: {
+        conditionLabel: 'Ray of Enfeeblement debuff',
+        successTail: 'The spell ends; the enfeeblement debuff is removed.',
+        failureTail: '(-1d8 damage rolls, Disadvantage on STR checks).',
+    },
+    ray_of_enfeeble_half_damage: {
+        conditionLabel: 'Ray of Enfeeblement (half damage)',
+        successTail: 'The spell ends; the half-damage effect is removed.',
+        failureTail: '(the target deals only half damage with weapon attacks that use Strength).',
+    },
+};
+
 async function handleEnfeeblementSuccess({ combatSummary, creatureName, condition, campaignName }) {
-    const rayEffect = findTargetEffect(creatureName, 'ray_of_enfeeble_debuff')
+    const effectKey = String(condition.key).toLowerCase()
+    const face = ENFEEBLEMMENT_FACES[effectKey]
+    const rayEffect = findTargetEffect(creatureName, effectKey)
     if (!rayEffect) return
-    removeTargetEffect(creatureName, 'ray_of_enfeeble_debuff', campaignName)
+    removeTargetEffect(creatureName, effectKey, campaignName)
     const caster = combatSummary.creatures.find(c => c.name === rayEffect.source)
     if (caster && caster.concentration && caster.concentration.spell === 'Ray of Enfeeblement') {
         caster.concentration = null
@@ -246,28 +275,30 @@ async function handleEnfeeblementSuccess({ combatSummary, creatureName, conditio
         saveDc: condition.dc,
         saveType: 'CON',
         success: true,
-        description: `${creatureName} succeeded on CON save against Ray of Enfeeblement. The spell ends; the enfeeblement debuff is removed.`,
+        description: `${creatureName} succeeded on CON save against Ray of Enfeeblement. ${face.successTail}`,
     })
     await logEntry(campaignName, {
         type: 'condition',
         action: 'removed',
         characterName: creatureName,
-        condition: 'Ray of Enfeeblement debuff',
+        condition: face.conditionLabel,
         reason: 'Ray of Enfeeblement (successful repeat save)',
         note: `${creatureName} succeeded on the CON repeat save; Ray of Enfeeblement save ends.`,
         timestamp: Date.now(),
     })
 }
 
-async function handleEnfeeblementFailure({ creatureName, campaignName }) {
-    if (!findTargetEffect(creatureName, 'ray_of_enfeeble_debuff')) return
+async function handleEnfeeblementFailure({ creatureName, condition, campaignName }) {
+    const effectKey = String(condition.key).toLowerCase()
+    const face = ENFEEBLEMMENT_FACES[effectKey]
+    if (!findTargetEffect(creatureName, effectKey)) return
     await logEntry(campaignName, {
         type: 'condition',
         action: 'kept',
         characterName: creatureName,
-        condition: 'Ray of Enfeeblement debuff',
+        condition: face.conditionLabel,
         reason: 'Ray of Enfeeblement (failed repeat save)',
-        note: `${creatureName} failed the CON repeat save; Enfeeblement continues (-1d8 damage rolls, Disadvantage on STR checks).`,
+        note: `${creatureName} failed the CON repeat save; Enfeeblement continues ${face.failureTail}`,
         timestamp: Date.now(),
     })
 }
@@ -287,7 +318,10 @@ const SUCCESS_CLEANUPS = [
     // forcecaged branch retired 2026-11-30 (W17=A) with handleForcecageSuccess —
     // see the import-site note above.
     { matches: (key) => key === 'incapacitated', run: handleMazeSuccess },
-    { matches: (key) => key === 'ray_of_enfeeble_debuff', run: handleEnfeeblementSuccess },
+    // fixpass#1279 (S251 F2): BOTH RoE faces route to the face-aware
+    // handleEnfeeblementSuccess — the dispatched key selects the face (te key
+    // + rider copy) from ENFEEBLEMMENT_FACES.
+    { matches: (key) => key === 'ray_of_enfeeble_debuff' || key === 'ray_of_enfeeble_half_damage', run: handleEnfeeblementSuccess },
 ]
 
 // F26 (Class A, owner ruling 2026-11-09 "no DC, no roll"): the chokepoint's
@@ -376,7 +410,7 @@ export function createRollConditionSaveHandler({
             for (const cleanup of SUCCESS_CLEANUPS) {
                 if (cleanup.matches(conditionKey)) await cleanup.run(ctx)
             }
-        } else if (conditionKey === 'ray_of_enfeeble_debuff') {
+        } else if (conditionKey === 'ray_of_enfeeble_debuff' || conditionKey === 'ray_of_enfeeble_half_damage') {
             await handleEnfeeblementFailure(ctx)
         }
 

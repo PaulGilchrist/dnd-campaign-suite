@@ -1,3 +1,4 @@
+import { rollD20 } from '../../../dice/diceRoller.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -22,37 +23,27 @@ const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-autho
 
 
 export async function handle(action, playerStats, campaignName, _mapName) {
-    // Census #1263 (F4 — charter Class A/C bounded face): this handler models
-    // the 2024 CON-SAVE face ONLY (PHB'24 p.311: CON save → failed = Disadvantage
-    // on Strength-based d20 tests + subtract 1d8 from all damage rolls, repeat
-    // save at the end of each turn; success = Disadvantage on the next attack
-    // roll). The 2014 spell is a RANGED SPELL ATTACK with NO cast save (PHB
-    // p.269 — the 5e row's attack_type:"ranged" is book-correct, #1257 §1): on
-    // a hit the target deals only half damage with weapon attacks that use
-    // Strength, and it can make a CON save at the end of each of its turns to
-    // END the spell. The attack-lane model (spell-attack roll + the
-    // half-damage rider) is unimplemented (feature-scale — owner lane), and the
-    // name-keyed gate (triggerSpells.js:346, index.js:469) routes BOTH
-    // rulesets' casts here — so an attack-face row must NOT be resolved through
-    // this save lane (pre-guard behavior fabricated a CON-save prompt + the
-    // 2024 riders + "must make a CON save" log bytes for a 5e cast).
-    // VALIDATE-FIRST refusal (B5-13): loud console.error + honest popup, ZERO
-    // writes, zero prompts — the GM adjudicates (the #1257-F1 Sleep end-state
-    // shape). The 2024 row (attack_type:null + dc CON) passes unchanged — the
-    // control.
+    // fixpass#1276 (S247 FACE 1, owner ruling 2026-12-23 — "all book written
+    // rules must be honestly implemented and accurate to those rules"): FACE
+    // DISPATCH on the row's own book-true discriminator — attack_type. The 5e
+    // row carries "ranged" (the 2014 attack face, PHB p.269 — book-correct per
+    // #1257 §1, KEPT-with-evidence by #1264); the 2024 row carries null + dc
+    // CON (the CON-save face, PHB'24 p.311). The #1263 validate-first refusal
+    // on attack-face rows is RETIRED — handleAttackFace below IS the 2014 model
+    // (the owner ordered the book rule BUILT, not left refused/GM-adjudicated).
+    // Every row shape this name-keyed handler can receive is buildable (attack
+    // face / save face), so no refusal leg remains; the gate (triggerSpells.js
+    // → index.js:469) routes BOTH rulesets' casts here and each rides its own
+    // face. A corrupt valueless stamp (attack_type '') is falsy → the save
+    // face, whose buildSaveDc seam refuses a dc-less row loudly (sentinel
+    // idiom) — the census names exactly two row faces ('ranged' / null), both
+    // covered; no unbuildable face exists to refuse.
     const spell = action.spell;
     if (spell?.attack_type) {
-        console.error(`[rayOfEnfeeblement] refusing the ${spell.attack_type}-spell-attack-face row — the handler models the 2024 CON-save face only (PHB'24 p.311); the 2014 attack model (PHB p.269) is unimplemented — GM adjudicates; zero writes, no save prompt`);
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Ray of Enfeeblement',
-                description: 'Ray of Enfeeblement (2014) is a ranged spell attack — on a hit, the target deals only half damage with weapon attacks that use Strength until the spell ends, and it can make a Constitution saving throw at the end of each of its turns to end the spell (PHB p.269). This automation models the 2024 Constitution-save face only; the 2014 attack model is unimplemented — the GM adjudicates this cast.',
-            },
-        };
+        return await handleAttackFace(action, playerStats, campaignName);
     }
 
+    // 2024 CON-save face (PHB'24 p.311) — the control lane, unchanged.
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
 
@@ -165,6 +156,182 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             name: 'Ray of Enfeeblement',
             targetName,
             description: `${targetName} failed the CON save. ${targetName} has Disadvantage on Strength-based d20 tests and subtracts 1d8 from all damage rolls (Concentration, up to 1 minute). ${targetName} repeats the save at the end of each turn.`,
+            automation: auto,
+        },
+    };
+}
+
+// fixpass#1276 (S247 FACE 1, owner ruling 2026-12-23): the 2014 ATTACK face —
+// PHB p.269 (the 5e row's attack_type:"ranged", book-correct per #1257 §1 /
+// #1264 KEPT-with-evidence). Book structure, multi-mirror verified (SRD 5.1
+// dandwiki verbatim · dnd.plus SRD 5.1/5.2 verbatim · the app's own 5e row
+// verbatim · tabrpg/nessy/eldritch-foundry/tabletopjoab/lumenvtt/the-dungeon-
+// masters snippets):
+//   - RANGED SPELL ATTACK against the target — NO cast save (the #1263 refusal
+//     is retired; this leg IS the 2014 model).
+//   - HIT: "the target deals only half damage with weapon attacks that use
+//     Strength until the spell ends" — te `ray_of_enfeeble_half_damage`
+//     (registry; the B1-3 resistance_save_bonus same-spell-second-face
+//     precedent). The 2024 key's name-keyed consumers (handlePlainDamage
+//     rollRayOfEnfeebleReduction 1d8-on-all-damage, MonsterCardModal
+//     STR-check-disadvantage) key on `ray_of_enfeeble_debuff` and NEVER fire on
+//     this key — so the 2014 face carries NO 2024 rider (no strCheckDisadvantage,
+//     no rayOfEnfeebleDamageReduction): reusing the 2024 key would fabricate
+//     those riders on a 2014 face (the exact wrong-ruleset defect #1263
+//     refused). The half-damage consumer itself has no existing te consumer for
+//     that semantics (#1263 F1) — a follow-on; until it lands the te is the
+//     GM-facing record + registry-described badge (reported, not fabricated).
+//   - "At the end of each of the target's turns, it can make a constitution
+//     saving throw against the spell. On a success, the spell ends." — the
+//     book's end-of-turn save: its DC (the spell save DC, buildSaveDc — the
+//     fleet's DC-resolution machinery) stamps on the te + activeConditionMeta
+//     (the 2024 face's shape). The removal lane (createRollConditionSaveHandler
+//     SUCCESS_CLEANUPS) is keyed to the 2024 sibling until the lane follow-on
+//     lands — until then the GM ends the spell by badge-× removal, concentration
+//     break (clearCasterConcentrationTargetEffects is source+duration keyed and
+//     covers this te), or the backstop clock (reported).
+// Attack-roll machinery REUSED: the warMagicSpellHandler handler-side spell-
+// attack shape — rollD20 + spellAbilities.toHit + combat-summary AC with the
+// PP39 tri-state verdict (natural 1 = definitive miss; nullish AC = null
+// verdict, never a fabricated AC, never a hit claim on an unconfirmed roll).
+// The hub's rollAttack lane is UI-driven (useLoggedDiceRoll) and unreachable
+// from the handler — the cast is swallowed by the name-keyed service arm
+// (index.js:469), so the handler-side precedent IS the machinery here.
+// NO cast-save face is stamped: no save prompt, no storeSpellLastAttack
+// spell-save snapshot (rollType 'spell-save' + saveType would fabricate a save
+// this face does not have), no addTargetResult save record — the attack-roll
+// log is the resolution record.
+const HALF_DAMAGE_TE = 'ray_of_enfeeble_half_damage';
+
+// PP39 tri-state verdict — complexity-budget hoist (the §45/BATCH-2 extraction
+// idiom, #959/#969 precedent): the AC lookup + verdict computation. The
+// combat-summary row's ac is the handler-side AC source (warMagicSpellHandler.
+// js:554 shape) — monster rows carry it; player rows do not (the character
+// record is the player-AC source, targetAcComputation.js — a hub/UI-lane
+// resolver the handler cannot reach). Natural 1 is a definitive miss (rules
+// auto-miss, AC-independent); a nullish AC makes the verdict NULL — no hit
+// claim, no effect, never a fabricated AC (warMagicSpellHandler.js:555).
+function resolveAttackVerdict(combatSummary, targetName, d20, toHit) {
+    const targetAc = combatSummary?.creatures?.find(c => c.name === targetName)?.ac ?? null;
+    const hit = d20 === 1 ? false : (targetAc != null ? (d20 + toHit) >= targetAc : null);
+    return { targetAc, hit };
+}
+
+async function handleAttackFace(action, playerStats, campaignName) {
+    const auto = action.automation || {};
+    const targetName = auto.targetName || 'Unknown';
+    // The book's end-of-turn save DC (the spell save DC) — the 2024 face's own
+    // DC seam, reused.
+    const dc = buildSaveDc(auto, playerStats);
+    const toHit = playerStats.spellAbilities?.toHit ?? 0;
+    const combatSummary = getCombatSummary(campaignName);
+    const d20 = rollD20();
+    // PP39 tri-state verdict — complexity-budget hoist (resolveAttackVerdict
+    // above): the combat-summary AC lookup + natural-1 auto-miss + nullish-AC
+    // null verdict.
+    const { targetAc, hit } = resolveAttackVerdict(combatSummary, targetName, d20, toHit);
+
+    addEntry(campaignName, {
+        type: 'roll',
+        characterName: playerStats.name,
+        rollType: 'attack',
+        name: 'Ray of Enfeeblement (spell attack)',
+        rolls: [d20],
+        total: d20 + toHit,
+        bonus: toHit,
+        isNatural20: d20 === 20,
+        isNatural1: d20 === 1,
+        targetName,
+        targetAc,
+        hit,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[rayOfEnfeeblement] Error:", e); });
+
+    if (hit !== true) {
+        // Miss (hit === false) or null verdict (AC unknown — PP39 honest face,
+        // not a defect: no console.error, the roll row records the null).
+        const description = hit === false
+            ? `The ranged spell attack missed ${targetName} (d20 ${d20} + ${toHit} vs AC ${targetAc}). Ray of Enfeeblement has no effect.`
+            : `The ranged spell attack against ${targetName} could not be resolved — the target's AC is not on the combat summary. No effect; the GM adjudicates.`;
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Ray of Enfeeblement',
+                targetName,
+                description,
+            },
+        };
+    }
+
+    // ── Hit: the book's effect — te + duration + the end-of-turn save record ──
+
+    const allTargetEffects = [...getRuntimeValue('campaign', 'targetEffects') || []];
+    const existingIndex = allTargetEffects.findIndex(
+        te => te.target === targetName && te.effect === HALF_DAMAGE_TE && te.source === playerStats.name
+    );
+
+    const rayEffect = {
+        target: targetName,
+        effect: HALF_DAMAGE_TE,
+        source: playerStats.name,
+        duration: 'concentration',
+        dc,
+    };
+
+    if (existingIndex >= 0) {
+        allTargetEffects[existingIndex] = rayEffect;
+    } else {
+        allTargetEffects.push(rayEffect);
+    }
+
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
+
+    // The book's end-of-turn CON save (DC = the spell save DC) — meta stamp,
+    // the 2024 face's shape; the removal lane follows in the follow-on.
+    const existingMeta = getRuntimeValue(targetName, 'activeConditionMeta', campaignName) || {};
+    setRuntimeValue(targetName, 'activeConditionMeta', {
+        ...existingMeta,
+        [HALF_DAMAGE_TE]: {
+            ...(existingMeta[HALF_DAMAGE_TE] || {}),
+            dc,
+            ability: 'con',
+        },
+    }, campaignName);
+
+    // Caster concentration (hit ⟹ combatSummary truthy — the AC came from it;
+    // the guard mirrors the 2024 face's shape and documents the dependency).
+    if (combatSummary) {
+        addConcentration(combatSummary, playerStats.name, 'Ray of Enfeeblement', dc);
+        storage.set('combatSummary', combatSummary, campaignName);
+        window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+    }
+
+    // Backstop clock — the authored 'Up to 1 minute' (the 5e disk row's
+    // duration) parsed at cast time via clauseDurationClock → finite
+    // {rounds: 10, until: 'combat'} (the G2 D1=B shape, shared constant).
+    // CONCENTRATION remains the primary ender; first seam wins.
+    addExpiration({ attackerName: playerStats.name, targetName, effects: [
+        { type: 'remove_target_effect', effectKey: HALF_DAMAGE_TE, source: playerStats.name },
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+
+    addEntry(campaignName, {
+        type: 'condition',
+        action: 'applied',
+        characterName: targetName,
+        condition: 'Ray of Enfeeblement (half damage)',
+        reason: 'Ray of Enfeeblement (attack hit)',
+        note: `${targetName} deals only half damage with weapon attacks that use Strength until the spell ends (Concentration, up to 1 minute). At the end of each of its turns it can make a Constitution saving throw (DC ${dc}) to end the spell.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[rayOfEnfeeblement] Error:", e); });
+
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: 'Ray of Enfeeblement',
+            targetName,
+            description: `${targetName} was hit by the ranged spell attack. ${targetName} deals only half damage with weapon attacks that use Strength until the spell ends (Concentration, up to 1 minute). At the end of each of its turns it can make a Constitution saving throw (DC ${dc}) to end the spell.`,
             automation: auto,
         },
     };

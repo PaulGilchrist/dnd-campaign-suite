@@ -464,7 +464,11 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
         characterName: 'Goblin',
         condition: 'Charmed',
         reason: 'Dominate Beast spell',
-        note: 'Goblin is Charmed by TestCaster and regards them as a friendly acquaintance. You have a telepathic link with the target as long as you are on the same plane of existence. You can use this link to issue commands to the target (no action required). The spell ends if TestCaster or allies deal damage to the target, or when the target takes damage and succeeds on a WIS save.',
+        // fixpass#1278 (Class D log-honesty): the two fabricated clauses
+        // ("regards them as a friendly acquaintance" — charm-family text;
+        // "ends if ... deal damage" — omitted the book's re-save) are gone;
+        // the note is book-true in both editions (see dominateHandler.js).
+        note: 'Goblin is Charmed by TestCaster. You have a telepathic link with the target as long as you are on the same plane of existence. You can use this link to issue commands to the target (no action required). The spell ends when the target takes damage and succeeds on a WIS save.',
         timestamp: expect.any(Number),
       });
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({

@@ -2,9 +2,11 @@
 // Plain-damage BASE lane: core dispatch (entry → applyDamageToTarget → combined
 // damage-roll log → hp_change essentials + primary-leg invisibility), threshold
 // stamping, crit log formatting, storeDamageLastAttack, and the ray-of-enfeeble
-// reduction seam. Popup field passthrough lives in handlePlainDamage.popupData.test.js,
-// HP-effect writes in handlePlainDamage.hpEffects.test.js, secondary/rider families
-// in their own handlePlainDamage.<lane>.test.js siblings.
+// consumer seams (the 2024 1d8 reduction + the 2014 half-damage leg,
+// fixpass#1279 S251 F1). Popup field passthrough lives in
+// handlePlainDamage.popupData.test.js, HP-effect writes in
+// handlePlainDamage.hpEffects.test.js, secondary/rider families in their own
+// handlePlainDamage.<lane>.test.js siblings.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -345,6 +347,106 @@ describe('Plain damage core flow', () => {
         const popup = deps.setPopupHtml.mock.calls.at(-1)[0];
         expect(popup.damageApplied).toBeUndefined();
         errSpy.mockRestore();
+    });
+
+    // fixpass#1279 (S251 F1): the 2014 half-damage leg — PHB p.269 "the target
+    // deals only half damage with weapon attacks that use Strength until the
+    // spell ends" (the te `ray_of_enfeeble_half_damage`, #1276's stamp). The
+    // 2024 1d8 leg above is the unchanged control (its tests stay byte-identical
+    // — a different te key NEVER fires this leg and vice versa).
+    describe('ray-of-enfeeble 2014 half-damage leg (S251 F1)', () => {
+        const HALF_TE = { target: 'TestFighter', effect: 'ray_of_enfeeble_half_damage' };
+        const MELEE_HIT = { attackerName: 'TestFighter', hit: true, weaponType: 'melee' };
+
+        // Serves the te bucket + the campaign lastAttack (the resolved attack
+        // the halving gate reads); every other campaign read stays [] and
+        // per-creature reads null (the file-wide default shape).
+        function mockRoEState(tes, lastAttack) {
+            getRuntimeValue.mockImplementation((key, prop) => {
+                if (key === 'campaign' && prop === 'targetEffects') return tes;
+                if (key === 'campaign' && prop === 'lastAttack') return lastAttack;
+                return key === 'campaign' ? [] : null;
+            });
+        }
+
+        it('halves a Strength weapon attack while the te stands (floor), rolling NO die — the row claims exactly what applied', async () => {
+            mockRoEState([HALF_TE], MELEE_HIT);
+            applyDamageToTarget.mockReturnValue({ finalDamage: 4, newHp: 9, damageReduced: false });
+
+            await attack();
+
+            // floor(8/2) = 4 reached the engine — the halving shaped the pool.
+            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 4, ['slashing'], expect.any(Object));
+            // The halving is NOT a die reduction: no 1d8 rolled, and the row's
+            // die-reduction disclosure fields stay at their honest no-reduction
+            // baseline (no fabricated roll claim — #628 canon).
+            expect(rollExpression).not.toHaveBeenCalledWith('1d8');
+            expect(logRow()).toMatchObject({
+                total: 8,
+                finalDamage: 4,
+                rayOfEnfeebleReduction: 0,
+                rayOfEnfeebleRoll: null,
+            });
+        });
+
+        it('floors the halving on an odd total (7 → 3)', async () => {
+            mockRoEState([HALF_TE], MELEE_HIT);
+            applyDamageToTarget.mockReturnValue({ finalDamage: 3, newHp: 10, damageReduced: false });
+
+            await attack({}, { total: 7 });
+
+            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 3, ['slashing'], expect.any(Object));
+        });
+
+        it.each([
+            ['ranged weapon attack', { attackerName: 'TestFighter', hit: true, weaponType: 'ranged' }],
+        ])('does NOT halve a %s — ranged weapon attacks use Dexterity (PHB Making an Attack)', async (_label, lastAttack) => {
+            mockRoEState([HALF_TE], lastAttack);
+
+            await attack();
+
+            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 8, ['slashing'], expect.any(Object));
+        });
+
+        it.each([
+            ['isSpellDamage', { isSpellDamage: true }],
+            ['isCantrip', { isCantrip: true }],
+            ['autoDamageSchool', { autoDamageSchool: 'evocation' }],
+        ])('does NOT halve spell-origin damage carrying %s — spell attacks are not weapon attacks', async (_label, ctx) => {
+            mockRoEState([HALF_TE], MELEE_HIT);
+
+            await attack(ctx);
+
+            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 8, ['slashing'], expect.any(Object));
+        });
+
+        it.each([
+            ['a different attacker resolved the last attack', { attackerName: 'SomeoneElse', hit: true, weaponType: 'melee' }],
+            ['the last attack missed', { attackerName: 'TestFighter', hit: false, weaponType: 'melee' }],
+            ['no lastAttack stands', null],
+        ])('does NOT halve with %s — no resolved weapon attack from this attacker precedes the damage', async (_label, lastAttack) => {
+            mockRoEState([HALF_TE], lastAttack);
+
+            await attack();
+
+            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 8, ['slashing'], expect.any(Object));
+        });
+
+        it('composes halve-then-subtract when BOTH faces stand (mixed-campaign edge)', async () => {
+            mockRoEState(
+                [HALF_TE, { target: 'TestFighter', effect: 'ray_of_enfeeble_debuff' }],
+                MELEE_HIT
+            );
+            rollExpression.mockReturnValueOnce({ total: 3, rolls: [3], modifier: 0 });
+            applyDamageToTarget.mockReturnValue({ finalDamage: 1, newHp: 12, damageReduced: true });
+
+            await attack();
+
+            // floor(8/2) = 4, then the 2024 leg's 1d8 (3) subtracts → 1.
+            expect(rollExpression).toHaveBeenCalledWith('1d8');
+            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 1, ['slashing'], expect.any(Object));
+            expect(logRow()).toMatchObject({ total: 8, finalDamage: 1, rayOfEnfeebleReduction: 3, rayOfEnfeebleRoll: 3 });
+        });
     });
 
     // fixpass#628 (||-face sweep — the two plain-lane faces #624 deferred):

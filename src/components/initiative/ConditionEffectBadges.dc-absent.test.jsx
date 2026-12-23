@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-12-21
 // LANE: ConditionEffectBadges.dc-absent — F18 Class A no-fallback fleet sweep.
 // Locks the honest absent-DC contract for the te-row save-reroll badge family
-// (Enfeeblement / Otto's / Tasha's / Confusion): a te row WITHOUT a dc
+// (Enfeeblement / Enfeeblement (Half Damage) / Otto's / Tasha's / Confusion): a
+// te row WITHOUT a dc
 // renders NO DC claim anywhere in the lane (the display-side
 // `|| 0` default fabricated a false "DC 0" tooltip claim — no rules-honest 0
 // exists for a caster-derived spell DC — and dispatched a DC-0 save, a
@@ -10,7 +11,8 @@
 // CreatureCard.noDcBadgeClick.test.jsx), and offers NO save-reroll affordance,
 // with a loud console.error (builder name + te key). The PRESENT-dc
 // byte-unchanged copy is pinned by the existing owners and NOT repeated here:
-// spell-effects.test.jsx (Enfeeblement/Otto's), control-spells.test.jsx
+// spell-effects.test.jsx (Enfeeblement/Enfeeblement (Half Damage)/Otto's),
+// control-spells.test.jsx
 // (Tasha's/Confusion), auras.test.jsx (Confused eager-capture payload; the
 // Protection from Poison badge's click-inert face, #1025).
 // Maze is the family's RATIFIED exception (owner ruling 1.5 ratify-stay):
@@ -26,7 +28,7 @@
 // honest shape (the registry declares fields:['source'] — no dc), NOT a
 // defect face: the dedicated #1025 describe below pins the re-authored
 // badge (inert span, edition-aware book-true copy, zero dispatch, NO
-// console.error). The #968 gate itself is untouched — the four save-reroll
+// console.error). The #968 gate itself is untouched — the five save-reroll
 // faces above keep riding it.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -77,6 +79,17 @@ const DC_LESS_FACES = [
         guards: { rayOfEnfeebleDamageReduction: true },
         expectedTitle: 'Ray of Enfeeblement from Wizard: -1d8 to damage rolls, Disadvantage on STR checks.',
         builder: 'buildEnfeebleBadge',
+    },
+    {
+        // fixpass#1279 (S251 F6): the 2014 half-damage face joins the #968
+        // gate family — its te carries the book's end-of-turn save dc when the
+        // handler stamps it; a dc-less row (GM-added) gets the same honest
+        // absent-DC contract. Find-only spec: no compute guard.
+        name: 'Enfeeblement (Half Damage)',
+        te: { target: CREATURE_NAME, effect: 'ray_of_enfeeble_half_damage', source: 'Wizard' },
+        guards: {},
+        expectedTitle: 'Ray of Enfeeblement from Wizard: deals only half damage with weapon attacks that use Strength.',
+        builder: 'buildEnfeebleHalfDamageBadge',
     },
     {
         name: "Otto's Irresistible Dance",
@@ -164,7 +177,7 @@ describe('ConditionEffectBadges - absent te dc: no fabricated DC claim, no save 
         expect(errorSpy).not.toHaveBeenCalled();
     });
 
-    it('coexistence: all four dc-less faces together claim no DC anywhere, dispatch nothing, and each errors exactly once', () => {
+    it('coexistence: all five dc-less faces together claim no DC anywhere, dispatch nothing, and each errors exactly once', () => {
         computeConditionEffects.mockReturnValue({ rayOfEnfeebleDamageReduction: true });
         const onRollConditionSave = vi.fn();
         renderWithTargetEffect(DC_LESS_FACES.map(f => f.te), {

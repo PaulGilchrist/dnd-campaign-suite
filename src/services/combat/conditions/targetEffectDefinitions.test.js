@@ -128,6 +128,10 @@ const CENSUS = [
   ['resistance_damage_reduction', 'Resistance', 'fa-shield-halved', 'effect-buff', 'Spells', ['source']],
   ['resistance_save_bonus', 'Resistance (Save Bonus)', 'fa-shield-halved', 'effect-buff', 'Spells', ['source']],
   ['ray_of_enfeeble_debuff', 'Ray of Enfeeblement', 'fa-hand-fist', 'effect-disadvantage', 'Spells', ['source']],
+  // fixpass#1276 (S247 FACE 1): the 2014 RoE attack face (PHB p.269 half-damage
+  // rider + end-of-turn CON save) — the B1-3 same-spell-second-face precedent;
+  // census +1 (the golden bytes transcribed verbatim from the live module).
+  ['ray_of_enfeeble_half_damage', 'Ray of Enfeeblement (Half Damage)', 'fa-hand-fist', 'effect-disadvantage', 'Spells', ['source']],
   ['resilient_sphere', 'Resilient Sphere', 'fa-circle', 'effect-debuff', 'Spells', ['source']],
   ['silenced', 'Silenced', 'fa-volume-xmark', 'effect-disadvantage', 'Spells', ['source']],
   ['starry_form', 'Starry Form', 'fa-star', 'effect-buff', 'Spells', ['source', 'constellation']],

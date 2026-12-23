@@ -21,6 +21,12 @@ const CONCENTRATION_SOURCE_EFFECTS = [
     ['Blade Ward', 'bane_penalty'],
     ['Bless', 'bless_bonus'],
     ['Ray of Enfeeblement', 'ray_of_enfeeble_debuff'],
+    // fixpass#1279 (S251 F3): the 2014/5e attack face's te (#1276's stamp) —
+    // the B1-3 Resistance precedent (:26-31): the SAME spell name
+    // concentrates, so both RoE rows match together (each is a source+effect-
+    // keyed no-op for the other ruleset's bucket). Without this row the 2014
+    // te would orphan-badge past the initiative seam.
+    ['Ray of Enfeeblement', 'ray_of_enfeeble_half_damage'],
     ['Compelled Duel', 'compelled_duel'],
     ['Resistance', 'resistance_damage_reduction'],
     // B1-3 (owner ruling 2026-12-20): the 2014/5e Resistance lane's te — the

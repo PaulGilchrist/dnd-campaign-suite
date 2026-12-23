@@ -30,6 +30,13 @@
     "duration": "until_start_of_next_turn"
   },
   {
+    "name": "Evasive Footwork",
+    "description": "When you move, you can expend one superiority die, rolling the die and adding the number rolled to your AC until you stop moving.",
+    "actionType": "movement",
+    "effect": "ac_bonus_while_moving",
+    "dieExpression": "superiority_die"
+  },
+  {
     "name": "Feinting Attack",
     "description": "You can expend one superiority die and use a bonus action on your turn to feint, choosing one creature within 5 feet of you as your target. You have advantage on your next attack roll against that creature this turn. If that attack hits, add the superiority die to the attack's damage roll.",
     "actionType": "bonus_action",
@@ -49,6 +56,14 @@
     "damageBonus": true,
     "dieExpression": "superiority_die",
     "duration": "until_end_of_next_turn"
+  },
+  {
+    "name": "Lunging Attack",
+    "description": "When you make a melee weapon attack on your turn, you can expend one superiority die to increase your reach for that attack by 5 feet. If you hit, you add the superiority die to the attack's damage roll.",
+    "actionType": "attack_rider",
+    "trigger": "melee_weapon_attack_hit",
+    "damageBonus": true,
+    "dieExpression": "superiority_die"
   },
   {
     "name": "Maneuvering Attack",

@@ -86,6 +86,43 @@ function rollRayOfEnfeebleReduction(attacker) {
     return { rayReduction: rayRoll?.total || 0, rayOfEnfeebleRoll: rayRoll?.total ?? null };
 }
 
+// fixpass#1279 (S251 F1): the 2014 rider's ENFORCEMENT — PHB p.269 "the target
+// deals only half damage with weapon attacks that use Strength until the spell
+// ends" (#1276's multi-mirror book verification); the te
+// `ray_of_enfeeble_half_damage` is its stamp (#1276 handleAttackFace). The 2024
+// sibling's 1d8 leg (rollRayOfEnfeebleReduction above) is the precedent SHAPE —
+// same te read, same seam; this leg HALVES (floor) instead of subtracting,
+// gated on the book's Strength-weapon-attack discriminator:
+//   - identity: the campaign lastAttack — the resolved attack that preceded
+//     this damage (the Sentinel OA gate's read in applyDamageForTarget) —
+//     names this attacker and hit. A damage event with no resolved attack from
+//     this attacker (a fixed-damage chip, a spell cast) never matches.
+//   - melee: lastAttack.weaponType === 'melee' — the book's ability
+//     discriminator (PHB Making an Attack: ranged weapon attacks use
+//     Dexterity, melee weapon attacks use Strength). A ranged press never halves.
+//   - not spell-origin: the damage context carries no spell stamp — the
+//     handleNpcSaveDamage.js:56 spell-origin trio (isSpellDamage / isCantrip /
+//     autoDamageSchool). Spell attacks are not weapon attacks.
+// Monster melee weapon attacks are Strength by the book default: the census
+// (monsters.json — 636 monsters) carries zero per-row ability fields beyond the
+// two Duergar `strength_based` flags, which corroborate the default reading.
+// Known boundaries (reported, not fabricated here): a PC finesse-weapon DEX
+// choice / thrown-STR edge is not knowable at this seam (the damage context
+// carries no ability discriminator — the attack lane's weapon knowledge is
+// upstream, out of this fence), and the halving's row-level disclosure
+// (RollModifierBadges/RollAdjustmentNotices) is a renderer follow-on — the row
+// claims exactly what applied (#628 canon) with the die-reduction fields at
+// their honest no-reduction baseline (no d8 rolled).
+function rayOfEnfeebleHalfDamageApplies(attacker, lastAttack, context) {
+    const rayTargetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
+    const halfDamageOnAttacker = rayTargetEffects.some(te => te.target === attacker && te.effect === 'ray_of_enfeeble_half_damage');
+    if (!halfDamageOnAttacker) return false;
+    if (!lastAttack || lastAttack.attackerName !== attacker || lastAttack.hit !== true) return false;
+    if (lastAttack.weaponType !== 'melee') return false;
+    if (context?.isSpellDamage === true || context?.isCantrip === true || context?.autoDamageSchool) return false;
+    return true;
+}
+
 // MA-0102: Weakening Breath (Adult Gold Dragon) — the afflicted attacker
 // subtracts its te's damageSubtractDie (1d6) from its damage rolls until the
 // effect ends (repeat-save success or 1-minute auto-success). Mirrors the ray
@@ -573,7 +610,16 @@ async function applyDamageForTarget({ context, target, combatSummary, characters
     const { rayReduction, rayOfEnfeebleRoll } = rollRayOfEnfeebleReduction(attacker);
     const { weakeningReduction, weakeningBreathRoll } = rollWeakeningBreathReduction(attacker);
     const { resistanceReduction, resistanceRoll, resistanceRolled } = rollResistanceReduction(target, damageType, campaignName);
-    const reducedTotal = Math.max(0, adjustedTotal - rayReduction - weakeningReduction - resistanceReduction);
+    // fixpass#1279 (S251 F1): the 2014 half-damage rider — halve the rolled
+    // total (floor) BEFORE the die reductions (the book: the target "deals only
+    // half damage"; the 2024/Weakening/Resistance legs then subtract as before —
+    // a mixed-campaign creature carrying both faces composes halve-then-
+    // subtract). No disclosure fields are stamped: the halving rolls no die
+    // (the row's ray fields stay at their honest no-reduction baseline) and the
+    // renderer follow-on is reported, not fabricated.
+    const rayOfEnfeebleHalved = rayOfEnfeebleHalfDamageApplies(attacker, lastAttack, context);
+    const halvedTotal = rayOfEnfeebleHalved ? Math.floor(adjustedTotal / 2) : adjustedTotal;
+    const reducedTotal = Math.max(0, halvedTotal - rayReduction - weakeningReduction - resistanceReduction);
     const ignoreResistance = (context?.playerStats && hasIgnoreResistance(context.playerStats, damageType)) || false;
 
     const { applyResult, secondaryResult, secondaryFinalDamage, primaryLegSkipped } = await rollAndApplySecondaryPlainDamage({

@@ -283,6 +283,36 @@ const RUNNER_STEPS = [
         },
     },
     {
+        // S245 (#1281) — 2014 Evasive Footwork (the 5e maneuvers.json row):
+        // BOOK: "When you move, you can expend one superiority die, rolling the
+        // die and adding the number rolled to your AC until you stop moving."
+        // A MOVEMENT-attached AC bonus — no action, no bonus action, NO
+        // Disengage (the 2024 ac_bonus_disengage twin is a DIFFERENT mechanic:
+        // bonus action + Disengage + AC-until-start-of-next-turn). The AC
+        // bonus rides the app's canonical temporary-AC surface (the
+        // baitAndSwitch trio — consumed by contextBuilder-sync/map +
+        // hitResolution + the CharSummary AC badge, which renders the maneuver
+        // name from baitAndSwitchSource). The clear clock is the
+        // creature-anchored bait_and_switch_clear (fires at the holder's next
+        // turn start) — the SHORTEST observable automatic seam the app has for
+        // a self-stamped effect: the app has NO turn-end consumer for holder
+        // effects (the CLA-198 turnStartEffects precedent), and the book's
+        // "until you stop moving" boundary is a GM-observed event with no app
+        // observer (no movement-stop seam exists — turnState.hasMoved is a
+        // one-way per-turn latch). The description carries the BOOK's duration
+        // wording verbatim; the enforcement envelope is documented here.
+        test: m => m.effect === 'ac_bonus_while_moving',
+        run: async (m, d, ctx) => {
+            await setRuntimeValue(ctx.playerStats.name, 'baitAndSwitchActive', true, ctx.campaignName);
+            await setRuntimeValue(ctx.playerStats.name, 'baitAndSwitchBonus', ctx.dieValue, ctx.campaignName);
+            await setRuntimeValue(ctx.playerStats.name, 'baitAndSwitchSource', m.name, ctx.campaignName);
+            await addExpiration({ attackerName: ctx.playerStats.name, targetName: ctx.playerStats.name, effects: [
+                { type: 'bait_and_switch_clear' }
+            ], campaignName: ctx.campaignName, rounds: undefined, expireOnCreatureName: ctx.playerStats.name });
+            return ` You add ${ctx.dieValue} to your AC until you stop moving.`;
+        },
+    },
+    {
         test: m => m.effect === 'advantage_and_damage',
         run: (m, d, ctx) => applyAdvantageAndDamage(m, ctx.targetName, ctx.dieValue, ctx.playerStats, ctx.campaignName),
     },
@@ -380,6 +410,7 @@ async function applyAdvantageAndDamage(maneuver, targetName, dieValue, playerSta
 const NO_TARGET_SUFFIX_EFFECTS = new Set([
     'ac_bonus_disengage',
     'ac_bonus_and_swap',
+    'ac_bonus_while_moving',
     'dash_and_damage',
 ]);
 

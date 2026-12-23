@@ -183,18 +183,52 @@ describe('dataLoader', () => {
                 '[dataLoader] Unknown ruleset version "2024/" passed to loadSpells — refusing with []',
                 '[dataLoader] Unknown ruleset version "invalid" passed to loadManeuvers — refusing with []'
             ]);
-            // fixpass #1258: /data/maneuvers.json now exists on disk (the 5e
-            // maneuvers data gap is closed — the 13 rows of the 2014 book set
-            // whose mechanics the lane executes; Evasive Footwork / Lunging
-            // Attack / Parry await executor code work). The default '5e' route
-            // serves the real file bytes and caches them — the same routing
-            // law as every other routed file (the ROUTE_TABLE row above).
+            // fixpass #1258 → #1261 → #1281: /data/maneuvers.json now carries the
+            // FULL 16-row 2014 Battle Master set. #1258 authored the 13 rows
+            // whose mechanics the lane executed; #1261 landed Parry (the
+            // reaction lane's modifierAbility resolution); #1281 (S245) lands
+            // the final pair — Evasive Footwork (the movement-lane AC-bonus
+            // rider) + Lunging Attack (the melee-hit damage rider) — so the 5e
+            // selection modal offers all 16 once the fighter knows them. The
+            // default '5e' route serves the real file bytes and caches them —
+            // the same routing law as every other routed file (the ROUTE_TABLE
+            // row above).
             expect(existsOnDisk('/data/maneuvers.json')).toBe(true);
             const maneuvers5e = await loadManeuvers();
             expect(maneuvers5e).toBe(realData('/data/maneuvers.json'));
             expect(await loadManeuvers()).toBe(maneuvers5e); // cached: zero extra fetches
             expect(fetchMock.mock.calls.map(c => c[0])).toStrictEqual(['/data/maneuvers.json']);
             expect(console.error).toHaveBeenCalledTimes(3); // the routed success lane adds no log
+            // fixpass #1281 (S245): the 16/16 completion — the disk byte shape
+            // of the full 2014 book set. The name-set pin is the strongest
+            // form: a deleted, renamed, or duplicated row fails here (the
+            // selection modal validates picks against these names). The final
+            // pair's faces: Evasive Footwork = the movement actionType + the
+            // ac_bonus_while_moving effect token (live executor legs in
+            // executeManeuver.js RUNNER_STEPS + executeMovementManeuver);
+            // Lunging Attack = the melee_weapon_attack_hit trigger + the
+            // damageBonus flag (the generic rider fold — zero executor code).
+            expect(maneuvers5e.map(m => m.name).sort()).toStrictEqual([
+                "Commander's Strike", 'Disarming Attack', 'Distracting Strike', 'Evasive Footwork',
+                'Feinting Attack', 'Goading Attack', 'Lunging Attack', 'Maneuvering Attack',
+                'Menacing Attack', 'Parry', 'Precision Attack', 'Pushing Attack', 'Rally',
+                'Riposte', 'Sweeping Attack', 'Trip Attack',
+            ]);
+            const evasiveFootwork = maneuvers5e.find(m => m.name === 'Evasive Footwork');
+            expect(evasiveFootwork).toMatchObject({
+                actionType: 'movement',
+                effect: 'ac_bonus_while_moving',
+                dieExpression: 'superiority_die',
+            });
+            expect(evasiveFootwork.description).toBe('When you move, you can expend one superiority die, rolling the die and adding the number rolled to your AC until you stop moving.');
+            const lungingAttack = maneuvers5e.find(m => m.name === 'Lunging Attack');
+            expect(lungingAttack).toMatchObject({
+                actionType: 'attack_rider',
+                trigger: 'melee_weapon_attack_hit',
+                damageBonus: true,
+                dieExpression: 'superiority_die',
+            });
+            expect(lungingAttack.description).toBe("When you make a melee weapon attack on your turn, you can expend one superiority die to increase your reach for that attack by 5 feet. If you hit, you add the superiority die to the attack's damage roll.");
         });
     });
 

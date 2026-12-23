@@ -166,8 +166,6 @@ vi.mock('../../../features/baneService.js', () => ({ triggerBaneSpell: vi.fn(asy
 vi.mock('../../../features/blessService.js', () => ({ triggerBlessSpell: vi.fn(async () => {}) }))
 vi.mock('../../../features/beaconOfHopeService.js', () => ({ triggerBeaconOfHope: vi.fn(async () => {}) }))
 vi.mock('../../../features/massCureWoundsService.js', () => ({ triggerMassCureWounds: vi.fn(async () => {}) }))
-vi.mock('../../../features/massHealingWordService.js', () => ({ triggerMassHealingWord: vi.fn(async () => {}) }))
-vi.mock('../../../features/prayerOfHealingService.js', () => ({ triggerPrayerOfHealing: vi.fn(async () => {}) }))
 vi.mock('../../../features/confusionService.js', () => ({ triggerConfusion: vi.fn(async () => {}) }))
 vi.mock('../../../features/mazeService.js', () => ({ triggerMaze: vi.fn(async () => {}) }))
 vi.mock('../../../features/falseLifeService.js', () => ({ triggerFalseLife: vi.fn(async () => {}) }))
@@ -200,8 +198,6 @@ vi.mock('../../../../../services/encounters/combatData.js', () => ({
 
 const { triggerMassCureWounds: mockMassCureWounds } = await import('../../../features/massCureWoundsService.js')
 const { triggerFalseLife: mockFalseLife } = await import('../../../features/falseLifeService.js')
-const { triggerMassHealingWord: mockMassHealingWord } = await import('../../../features/massHealingWordService.js')
-const { triggerPrayerOfHealing: mockPrayerOfHealing } = await import('../../../features/prayerOfHealingService.js')
 const { triggerWildMagicSurge: mockWildMagicSurge } = await import('../../../features/wildMagicSurgeService.js')
 const { triggerPostCastRiderSaves: mockPostCastRiderSaves } = await import('../../postCastRiderService.js')
 const { executeHandler: mockExecuteHandler } = await import('../../../../automation/index.js')
@@ -514,10 +510,17 @@ describe('executeSpellCast — AoE-heal special chain (index.js :424-441, post-#
         .toBeLessThan(mockWildMagicSurge.mock.invocationCallOrder[0])
     })
 
-    it('#710-era hijack census: disk Mass Healing Word / Prayer of Healing rows carry automation.type WITHOUT effects and are consumed by the handleGenericAutomation arm (index.js:985) BEFORE the mass-heal chain — the heal feature triggers never run, the hub rolls no dice, and the consumed lane resolves undefined', async () => {
-      for (const [row, slotLevel, featureTrigger] of [
-        [MASS_HEALING_WORD, 3, mockMassHealingWord],
-        [PRAYER_OF_HEALING, 2, mockPrayerOfHealing],
+    // fixpass#1278 (S250 Class E, #1273 F8 cascade): the massHealingWordService /
+    // prayerOfHealingService modules are DELETED — their triggers were orphaned
+    // by the #1273 F8 forwarder deletion (zero production importers at the
+    // 100%-sure bar). The featureTrigger not-called landmines are GONE WITH
+    // the modules (the deletion IS the landmine now — nothing remains that
+    // could dispatch them). The census keeps its LIVE face: the generic arm
+    // consumes the disk-shape rows before the mass-heal chain.
+    it('#710-era hijack census: disk Mass Healing Word / Prayer of Healing rows carry automation.type WITHOUT effects and are consumed by the handleGenericAutomation arm (index.js:985) BEFORE the mass-heal chain — the hub rolls no dice, and the consumed lane resolves undefined', async () => {
+      for (const [row, slotLevel] of [
+        [MASS_HEALING_WORD, 3],
+        [PRAYER_OF_HEALING, 2],
       ]) {
         const services = makeServices()
         const input = { ...row }
@@ -528,7 +531,6 @@ describe('executeSpellCast — AoE-heal special chain (index.js :424-441, post-#
         const envelope = mockExecuteHandler.mock.calls[0][0]
         expect(envelope.spell).toBe(input)
         expect(envelope.automation).toBe(input.automation)
-        expect(featureTrigger).not.toHaveBeenCalled()
         expect(dice.rollExpression).not.toHaveBeenCalled()
         expect(result).toBeUndefined()
 

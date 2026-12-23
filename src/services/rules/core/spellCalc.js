@@ -161,6 +161,132 @@ function magicInitiateRowAbilities(playerStats) {
     return abilitiesByName;
 }
 
+// #1277 (S244 — the race-cantrip pick's provenance). The flat spell bag
+// (playerStats.spells — a bare array of names, the wizard picker's persistence
+// shape) carries NO pick provenance: a class-list cantrip, a feat-granted
+// cantrip, a subclass-bonus cantrip and the race menu's pick are all
+// indistinguishable bag names. That absence made BOTH faces of S244 live:
+// face (a) — the choice branch stamped EVERY menu-name row with the race-book
+// ability regardless of source (every High Elf Sorcerer's class Fire Bolt —
+// book CHA — carried the race INT stamp; the Light-domain Cleric's subclass
+// Light row — book WIS — and the Magic Initiate rows — book ability per the
+// chosen class — were overwritten the same way); face (b) — on a no-caster
+// host the menu grant was counted TWICE (the fallback lane counted the
+// materialised pick row AND the choice branch bumped the disk pick-count:
+// High Elf Monk read cantrips_known 2, book 1).
+//
+// This resolver gives the pick its provenance — ONE canonical shape, consumed
+// by both lanes (computed once in getSpellAbilities, before the fallback lane
+// — the lane that must yield the pick row's count to the race lane's bump —
+// and the race lane, which stamps the attributed row ONLY):
+//
+//  1. The persisted pick record — `playerStats.raceCantripPicks` (an array of
+//     names): the explicit provenance record for the player's race-cantrip
+//     pick, the same character-record shape class as magicInitiateInstances
+//     (#1140's feat provenance — a record alongside the bag, never a parallel
+//     store). Validated against the menu universe (the signatureSpellsHandler
+//     :127-139 validate-first idiom): a name outside the disk `from` pool is
+//     refused LOUD and never attributed (no-fallback law — a record never
+//     launders an out-of-universe name back into state). A valid non-empty
+//     record IS the provenance; the derived arm below does not run over it.
+//
+//  2. Derived attribution — when no valid record exists: a bag row is the
+//     race pick only when it is provably the race's and no other lane's:
+//     the name is in the menu pool AND the row is not feat-attributed (the
+//     Magic Initiate lane owns those rows — magicInitiateRowAbilities) AND
+//     the spell is not class-list-attributable (the host class's own list
+//     could have granted it — a row the class could own is NOT provably the
+//     race's; honest absence, never a guess — this is what keeps every High
+//     Elf Sorcerer's class Fire Bolt unstamped, since all 14 menu names are
+//     Sorcerer/Wizard-list cantrips on disk). Capped at the disk `choose`
+//     count in bag order (the book: "You know ONE cantrip").
+//
+// The menu scan mirrors the grant lane's own walk (race-level traits + the
+// chosen subrace's racial_traits, the same reader and context labels).
+// Collect the choice menus (the disk `spell_options` face) across a character's
+// race-level traits AND the chosen subrace's racial_traits — the same walk the
+// grant lane performs, the same reader, the same context labels.
+function collectRaceCantripMenus(playerStats) {
+    const menus = [];
+    const raceName = playerStats.race.name || 'unknown race';
+    const raceTraits = Array.isArray(playerStats.race.traits) ? playerStats.race.traits : [];
+    for (const trait of raceTraits) {
+        const { choicePool, choiceCount } = readSubraceSpellGrants(trait, `${raceName} / ${trait?.name || 'unnamed trait'}`);
+        if (choiceCount > 0) menus.push({ choicePool, choiceCount });
+    }
+    const subrace = playerStats.race.subrace;
+    if (subrace && Array.isArray(subrace.racial_traits)) {
+        const subraceName = subrace.name || 'unnamed subrace';
+        for (const trait of subrace.racial_traits) {
+            const { choicePool, choiceCount } = readSubraceSpellGrants(trait, `${raceName} / ${subraceName} / ${trait?.name || 'unnamed trait'}`);
+            if (choiceCount > 0) menus.push({ choicePool, choiceCount });
+        }
+    }
+    return menus;
+}
+
+// The persisted-record arm: validate each entry against the menu universe
+// (B5-13 — an out-of-universe name is refused LOUD and never attributed; the
+// record never launders a foreign name back into state). Returns true when a
+// valid non-empty record was present — the record IS the provenance, so the
+// derived arm does not run over it. An absent / non-array / empty record
+// returns false (derived attribution runs; a non-array is loud).
+function attributeRaceCantripRecord(record, universe, playerName, attributed) {
+    if (record === undefined) return false;
+    if (!Array.isArray(record)) {
+        console.error(`[spellCalc] raceCantripPicks for ${playerName} is not an array — the record is refused and derived attribution runs`);
+        return false;
+    }
+    if (record.length === 0) return false;
+    for (const name of record) {
+        if (!universe.includes(name)) {
+            console.error(`[spellCalc] raceCantripPicks entry '${name}' for ${playerName} is outside the race-cantrip menu universe — refused (no-fallback law)`);
+            continue;
+        }
+        attributed.add(name);
+    }
+    return true;
+}
+
+// The derived arm — elimination. A bag row is the race pick only when it is
+// provably the race's and no other lane's: in the menu pool, not feat-
+// attributed (the Magic Initiate lane owns those rows), and not class-list
+// attributable (the host class's own list could have granted it — honest
+// absence, never a guess). Capped at the menu's choose count, bag order;
+// returns the claimed names for this menu.
+function attributeRaceCantripByElimination(menu, bag, featAbilities, allSpells, className) {
+    const claimed = [];
+    for (const name of bag) {
+        if (claimed.length >= menu.choiceCount) break;
+        if (!menu.choicePool.includes(name)) continue;
+        if (featAbilities.has(name)) continue;
+        const spellDetail = allSpells.find(spell => spell.name === name);
+        if (!spellDetail) continue; // catalog miss — the fallback lane is already loud; indeterminate, never attributed
+        if ((spellDetail.classes || []).includes(className)) continue;
+        claimed.push(name);
+    }
+    return claimed;
+}
+
+function resolveRaceCantripPicks(playerStats, allSpells) {
+    const attributed = new Set();
+    const menus = collectRaceCantripMenus(playerStats);
+    if (menus.length === 0) return attributed;
+    const universe = menus.flatMap(menu => menu.choicePool);
+    if (attributeRaceCantripRecord(playerStats.raceCantripPicks, universe, playerStats.name, attributed)) {
+        return attributed;
+    }
+    const bag = Array.isArray(playerStats.spells) ? playerStats.spells : [];
+    const featAbilities = magicInitiateRowAbilities(playerStats);
+    const className = playerStats.class?.name;
+    for (const menu of menus) {
+        for (const name of attributeRaceCantripByElimination(menu, bag, featAbilities, allSpells, className)) {
+            attributed.add(name);
+        }
+    }
+    return attributed;
+}
+
 // Fallback: if no spellcasting from class/subclass but character has spells from feats/races/etc
 // (e.g. Magic Initiate / racial caster rows on the sheet carrier). #1348 flip of the honest
 // #1263 drop-pin: the feat/race caster rows LAND in the container exactly like the class
@@ -177,7 +303,7 @@ function magicInitiateRowAbilities(playerStats) {
 // (the accepted residual split — the 2024 twin's shape); casts read the stamp
 // first. Rows with no resolvable feat ability land UNSTAMPED (honest container
 // fall-through — never invented).
-function buildFallbackSpellAbilities(playerStats, allSpells) {
+function buildFallbackSpellAbilities(playerStats, allSpells, attributedPicks) {
     let highestSpellLevel = 0;
     let cantripsKnown = 0;
     let spellsKnown = 0;
@@ -187,13 +313,21 @@ function buildFallbackSpellAbilities(playerStats, allSpells) {
         if (!spellDetail) {
             console.error(`[spellCalc] fallback spell '${spellName}' absent from catalog — row lands name-only, uncounted`);
         } else {
-            if (spellDetail.level === 0) {
+            if (spellDetail.level > highestSpellLevel) {
+                highestSpellLevel = spellDetail.level;
+            }
+            if (attributedPicks.has(spellName)) {
+                // #1277 (S244 — face b): the race lane's choice-branch bump OWNS
+                // the menu grant's count (the #1032 disk pick-count, counted
+                // from creation — the grant exists before the pick materialises).
+                // Counting the materialised pick row here AS WELL double-counted
+                // the grant on no-caster hosts (High Elf Monk read cantrips_known
+                // 2 for one known cantrip, book 1). The row still lands — the
+                // pick is the player's; only the COUNT yields to the bump.
+            } else if (spellDetail.level === 0) {
                 cantripsKnown += 1;
             } else {
                 spellsKnown += 1;
-            }
-            if (spellDetail.level > highestSpellLevel) {
-                highestSpellLevel = spellDetail.level;
             }
         }
         const featAbility = featAbilities.get(spellName);
@@ -278,10 +412,14 @@ function ensureRaceGrantContainer(spellAbilities, spellCastingAbility) {
 // (subraceSpellGrants.js stores no spell level by design — the catalog is the
 // single source); a catalog miss lands the row name-only, LOUD, uncounted (the
 // buildFallbackSpellAbilities no-fallback idiom). The choice menu bumps
-// cantrips_known by its disk `choose` count and stamps the PERSISTED pick's
-// row with the race-book ability (S123 — the menu face itself is never a
-// stamped grant: no row is pushed; the pick lands via the wizard selection
-// lane). min_character_level gates the ladder rows at the character level.
+// cantrips_known by its disk `choose` count, and the race-book ability stamps
+// ONLY the pick's attributed row (S244/#1277 — resolveRaceCantripPicks: the
+// persisted raceCantripPicks record, or derived elimination; the pre-#1277
+// shape stamped EVERY menu-name row unconditionally, dragging class-list
+// cantrips, Magic Initiate rows and the subclass-bonus Light row onto the
+// race ability — the menu face itself is never a stamped grant: no row is
+// pushed; the pick lands via the wizard selection lane).
+// min_character_level gates the ladder rows at the character level.
 // One trait's structured face → the (possibly newly created) container.
 // abilityName resolves the race-book spellcasting ability
 // (RACE_SPELLCASTING_ABILITIES): the RACE name for race-level traits, the
@@ -292,7 +430,7 @@ function ensureRaceGrantContainer(spellAbilities, spellCastingAbility) {
 // (computeCastingAbilityStats) can no longer drag race grants onto the class
 // ability (a Tiefling Fighter's Hellish Rebuke saves against CHA — PHB p.42,
 // not the Fighter's INT).
-function applyTraitSpellGrants(spellAbilities, trait, context, abilityName, { playerStats, allSpells }) {
+function applyTraitSpellGrants(spellAbilities, trait, context, abilityName, { playerStats, allSpells, attributedPicks }) {
     const { grants, choiceCount, choicePool } = readSubraceSpellGrants(trait, context);
     // Resolve once per trait — a trait with no grant face resolves nothing (the
     // reader's honest-absence silence stays correct for every non-granting trait).
@@ -327,23 +465,33 @@ function applyTraitSpellGrants(spellAbilities, trait, context, abilityName, { pl
     if (choiceCount > 0) {
         spellAbilities = ensureRaceGrantContainer(spellAbilities, raceBookAbility);
         bumpCounterIfTracked(spellAbilities, 'cantrips_known', choiceCount, abilityName);
-        // S123 (item 13 — the choice-menu face of the #1140 stamp mechanism,
+        // S123/#1277 (S244 — the choice-menu face of the #1140 stamp mechanism,
         // mirroring B1's landed shape): the menu face itself is never a stamped
         // grant — no row is pushed (the player picks). But the pick PERSISTS via
         // the wizard selection lane (playerStats.spells → the bag-built rows),
         // and the book scopes the race ability to it ("Intelligence is your
         // spellcasting ability for it" — High Elf Cantrip, races.json). Stamp
-        // the persisted pick's row by name with the race-book ability — the B1
-        // stamp shape (the twin's stampLegacyAbility, spellCalc2024.js:220-224:
-        // find-by-name, stamp, never push; never a container-level overwrite).
-        // No pick yet → no row → nothing stamped (honest absence — B1's "No
-        // choice yet → no stamp anywhere"); an unmapped race key leaves
+        // the pick's row with the race-book ability — the B1 stamp shape (the
+        // twin's stampLegacyAbility, spellCalc2024.js:220-224: find-by-name,
+        // stamp, never push; never a container-level overwrite). #1277 (S244
+        // face a): the stamp rides the ATTRIBUTED pick's row ONLY —
+        // resolveRaceCantripPicks resolved the pick's provenance (the persisted
+        // raceCantripPicks record, or derived elimination on a row no other
+        // lane could have granted). The pre-#1277 shape stamped EVERY menu-name
+        // row unconditionally on source and pick — every High Elf Sorcerer's
+        // class Fire Bolt (book CHA), the Magic Initiate rows (book ability per
+        // the chosen class) and the Light-domain Cleric's subclass Light row
+        // (book WIS) all carried the race INT stamp. A row the attribution does
+        // not name keeps its own source's ability (or the container's).
+        // No pick yet → no attributed row → nothing stamped (honest absence —
+        // B1's "No choice yet → no stamp anywhere"); an unmapped race key leaves
         // raceBookAbility undefined (the resolver's loud refusal already fired)
         // and the row stays unstamped — never invented. Cast resolution reads
         // the stamp first (execution/index.js:1143 + helpers.js:158) and the
         // finalizeSpellList carry (:542) rides it across the catalog remap.
         if (raceBookAbility) {
             for (const spellName of choicePool) {
+                if (!attributedPicks.has(spellName)) continue;
                 const row = spellAbilities.spells.find(spell => spell.name === spellName);
                 if (row) row.spellCastingAbility = raceBookAbility;
             }
@@ -353,13 +501,13 @@ function applyTraitSpellGrants(spellAbilities, trait, context, abilityName, { pl
 }
 
 // The SUBRACE leg: every subrace racial_traits row with a structured face.
-function applySubraceSpellGrants(spellAbilities, playerStats, allSpells) {
+function applySubraceSpellGrants(spellAbilities, playerStats, allSpells, attributedPicks) {
     const subrace = playerStats.race.subrace;
     if (!subrace || !Array.isArray(subrace.racial_traits)) return spellAbilities;
     const subraceName = subrace.name || 'unnamed subrace';
     for (const trait of subrace.racial_traits) {
         const context = `${playerStats.race.name || 'unknown race'} / ${subraceName} / ${trait?.name || 'unnamed trait'}`;
-        spellAbilities = applyTraitSpellGrants(spellAbilities, trait, context, subraceName, { playerStats, allSpells });
+        spellAbilities = applyTraitSpellGrants(spellAbilities, trait, context, subraceName, { playerStats, allSpells, attributedPicks });
     }
     return spellAbilities;
 }
@@ -380,14 +528,14 @@ function applySubraceSpellGrants(spellAbilities, playerStats, allSpells) {
 // applySubraceSpellGrants reads the structured faces through the same reader
 // the extraction + validation lanes consume; the retired High Elf / Forest
 // Gnome name branches produced byte-identical behavior from the disk faces.
-function applyRaceSpellTraits(spellAbilities, playerStats, allSpells) {
+function applyRaceSpellTraits(spellAbilities, playerStats, allSpells, attributedPicks) {
     const raceName = playerStats.race.name || 'unknown race';
     const raceTraits = Array.isArray(playerStats.race.traits) ? playerStats.race.traits : [];
     for (const trait of raceTraits) {
         const context = `${raceName} / ${trait?.name || 'unnamed trait'}`;
-        spellAbilities = applyTraitSpellGrants(spellAbilities, trait, context, raceName, { playerStats, allSpells });
+        spellAbilities = applyTraitSpellGrants(spellAbilities, trait, context, raceName, { playerStats, allSpells, attributedPicks });
     }
-    return applySubraceSpellGrants(spellAbilities, playerStats, allSpells);
+    return applySubraceSpellGrants(spellAbilities, playerStats, allSpells, attributedPicks);
 }
 
 // Compute modifier/to-hit/save DC from the current spellCastingAbility. Returns the
@@ -498,6 +646,32 @@ function addArcanumSpells(spellAbilities, playerStats, allSpells) {
     });
 }
 
+// Signature Spells (2014 Wizard lv20 capstone — the 'Signature Spell' row in
+// public/data/classes.json, automation type 'signature_spells'): reads the runtime
+// chooser's pair ('SignatureSpells_selection' — signatureSpellsHandler.js writes it)
+// and stamps them always prepared. Mirror of the 2024 lane's
+// spellCalc2024.js:739 addRuntimeSelectionSpells read — same store key, same
+// array-guard, same per-name grant. The grant primitive is this lane's own
+// stampAlwaysPrepared: the 2024 addAlwaysPrepared is push-if-absent because 2024
+// wizard bag rows default to 'Prepared' (spellCalc2024.js:925-928), while 5e wizard
+// bag rows default to '' (:105) — so the book's "You always have these spells
+// prepared, they don't count against the number of spells you have prepared"
+// (2014 PHB p.115 / SRD 5.1) requires STAMPING the existing row 'Always'
+// (CharSheet.jsx counts only 'Prepared' rows against maxPreparedSpells;
+// CharSpells.jsx:124 treats 'Always' as castable). The free-cast + upcast faces
+// are the shared spellPreparationService lane (masteryOrSavantFreeCast — level 3
+// + once-per-rest latch; higher levels fall through to normal slot payment). The
+// read is ungated, mirroring :739 — the direct store-write face is architectural
+// (#1217 §6.2 follow-on).
+function addSignatureSpellSelections(spellAbilities, playerStats) {
+    const selection = getRuntimeValue(playerStats.name, 'SignatureSpells_selection');
+    if (!selection) return;
+    const chosen = Array.isArray(selection) ? selection : [];
+    for (const spellName of chosen) {
+        stampAlwaysPrepared(spellAbilities, spellName);
+    }
+}
+
 // Class prepared-spell limit rule; default classes have all spells prepared.
 function applyClassPreparedRule(spellAbilities, playerStats, spellAbility) {
     switch (playerStats.class.name) {
@@ -598,6 +772,12 @@ function addContextualSpellLists(spellAbilities, playerStats, allSpells) {
 export function getSpellAbilities(allSpells, playerStats) {
     // Dependencies: Abilities, Class
     let spellAbilities = null;
+    // #1277 (S244 — pick provenance): resolve the race-cantrip pick ONCE, before
+    // both consumers — the fallback lane (which must yield the materialised
+    // pick row's count to the race lane's bump — face b) and the race lane
+    // (which stamps the attributed row ONLY — face a). Single computation,
+    // single source, no divergence between the two lanes.
+    const attributedPicks = resolveRaceCantripPicks(playerStats, allSpells);
     const spellcasting = resolveClassSpellcasting(playerStats);
     if (spellcasting) {
         spellAbilities = { ...spellcasting };
@@ -608,15 +788,16 @@ export function getSpellAbilities(allSpells, playerStats) {
 
     // Fallback: if no spellcasting from class/subclass but character has spells from feats/races/etc
     if (!spellAbilities && playerStats.spells && playerStats.spells.length > 0) {
-        spellAbilities = buildFallbackSpellAbilities(playerStats, allSpells);
+        spellAbilities = buildFallbackSpellAbilities(playerStats, allSpells, attributedPicks);
     }
 
-    spellAbilities = applyRaceSpellTraits(spellAbilities, playerStats, allSpells);
+    spellAbilities = applyRaceSpellTraits(spellAbilities, playerStats, allSpells, attributedPicks);
 
     if (spellAbilities) {
         const spellAbility = computeCastingAbilityStats(spellAbilities, playerStats);
         applySubclassAdjustments(spellAbilities, playerStats);
         addContextualSpellLists(spellAbilities, playerStats, allSpells);
+        addSignatureSpellSelections(spellAbilities, playerStats);
         applyClassPreparedRule(spellAbilities, playerStats, spellAbility);
         applySpellThiefLists(spellAbilities, playerStats);
         finalizeSpellList(spellAbilities, allSpells);

@@ -30,6 +30,9 @@ export const EFFECT_DESCRIPTIONS = {
     'Disadv vs': 'Attackers have disadvantage on attack rolls against this creature.',
     'Save Disadv': 'Has disadvantage on its next saving throw.',
     '-1d8 dmg': 'Damage dealt by this creature is reduced by 1d8 (e.g., from Ray of Enfeeblement).',
+    // fixpass#1279 (S251 F6): the 2014 face's token — the half-damage rider
+    // (PHB p.269), sibling of the two 2024 RoE tokens above.
+    'Enfeeblement (Half Damage)': 'Damage dealt by this creature with weapon attacks that use Strength is halved (e.g., from Ray of Enfeeblement).',
     'Speed -N': 'Speed is reduced by N feet.',
     '+N to hit': 'Attackers gain a +N bonus to hit this creature.',
     'No OA': 'Cannot make opportunity attacks.',
