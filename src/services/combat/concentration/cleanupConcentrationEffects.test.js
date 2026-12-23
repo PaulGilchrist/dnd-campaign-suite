@@ -33,7 +33,8 @@
 //  calm restore x2 .................................. -> T6  (restore + skip-existing + ONE merged write per target
 //                                                             — #990-fix(a) flipped, fix#27 §39 canon shape)
 //  calm buffs / protection from poison / faerie ..... -> T9  (aura+buff sweeps unified; caster-attributed strips only
-//                                                             — #990-fix(b)(c) flipped, foreign-stamped buffs survive)
+//                                                             — #990-fix(b)(c) flipped, foreign-stamped buffs survive;
+//                                                             the purity-key leg is liveness-scoped since S172/#1193)
 //  holy aura 'in order' ............................. -> T9  (no-duration holy te proves the lane fires past the
 //                                                             generic sweep; dirty-guarded caster-key reset pinned #990-fix(d))
 //  condition field / conditions array / retained .... -> T7  (one full-semantics test on a tasha-shaped te — the
@@ -59,6 +60,19 @@
 //                                                             — generic sweep already drains; verified
 //                                                             resilientSphereHandler.js:35-41, lane is a no-op re-scan)
 //  byte-inert zero-cleanup .......................... -> T14 (+ :466-473/#990-fix(d) dirty-guard flipped)
+//  S109 aura-te lane (fixpass #1180) ................. -> T15 (the aura te joins the sibling-cleaner shape:
+//                                                             BOTH producer shapes of the breaking caster's aura
+//                                                             te die at the seam — the no-duration manual-add
+//                                                             shape ONLY the aura lane can see — foreign caster
+//                                                             survives; owner ruling 29=A)
+//  S172 purity conditions-key scoping (fixpass #1193) . -> T16 (the key clear is LIVENESS-scoped: a break
+//                                                             that leaves a foreign caster's purity buff
+//                                                             alive takes ZERO key writes — the owner's
+//                                                             live-aura key survives a second caster's
+//                                                             break byte-intact; the owner's own break,
+//                                                             which strips the last purity buff, still
+//                                                             clears it; T9's aura-less-creature clear is
+//                                                             the rule's dead-record leg, expectation unchanged)
 //
 // #990 filter audit — FIXED 2026-10-22 (this lane, concentrationService.js):
 //  (a) :213-217 restoreSuppressedConditions spliced per-loop off one stale snapshot -> last write dropped earlier
@@ -453,14 +467,90 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         expect(h.doc('Charlie').activeBuffs).toEqual([AoL_C, FF_C, CE_C, HASTE_C])
         expect(callsFor('Charlie', 'activeBuffs')).toHaveLength(0)
         expect(h.doc('Bob').auraOfLifeHpMaxProtected).toBe(false)
-        // Quirk: purity save-advantage conditions clear for every roster creature with a stored
-        // list, even one carrying no Aura of Purity buff (concentrationService.js:320-323).
+        // S172 (#1193): the conditions-key leg is now LIVENESS-scoped — Bob carries NO
+        // Aura of Purity buff, so Alice's break leaves the creature aura-less and the stored
+        // (enforcement-inert, badge-inert) list is cleared as dead-record cleanup. A creature
+        // whose purity buff SURVIVES the break (a foreign caster's row) keeps its key byte-
+        // intact — pinned by the S172/#1193 two-caster test below.
         expect(h.doc('Bob').auraOfPuritySaveAdvantageConditions).toEqual([])
         // Caster-owned auxiliary holy-aura keys reset (dirty leg, #990-fix(d)).
         expect(h.doc('Alice').holyAuraTargets).toEqual([])
         expect(h.doc('Alice').holyAuraSaveDc).toBe(null)
         expect(te()).toEqual([{ target: 'Dave', effect: 'haste', source: 'Charlie', duration: 'concentration' }])
         expect(logConditionEvent).not.toHaveBeenCalled()
+        expectAllWritesCampaignPinned()
+    })
+
+    it('S109 (#1180): the aura te joins the sibling-cleaner lane — BOTH producer shapes of the breaking caster\'s aura te die at the seam (the no-duration manual-add shape only the aura lane can see), a foreign caster\'s aura te survives byte-intact', async () => {
+        // Cast-lane shape (registerTargetEffect stamps source + duration
+        // 'concentration'): the generic caster sweep drains it. Manual-add shape
+        // (buildEffectEntry — NO duration: B5-13 never fabricates a clock): the
+        // generic sweep CANNOT see it — only the aura lane's
+        // removeTargetEffectsByEffect (the clearProtectionFromPoison /
+        // clearFaerieFire sibling shape) removes it. Caster-scoped exactly like
+        // the siblings: Charlie's aura te survives byte-intact.
+        const AURA_CAST = { target: 'Bob', effect: 'aura_of_purity', source: 'Alice', duration: 'concentration' }
+        const AURA_MANUAL = { target: 'Eve', effect: 'aura_of_purity', source: 'Alice' }
+        const AURA_FOREIGN = { target: 'Zoe', effect: 'aura_of_purity', source: 'Charlie' }
+        seedCampaign([AURA_CAST, AURA_MANUAL, AURA_FOREIGN])
+        setCs([{ name: 'Bob' }, { name: 'Eve' }, { name: 'Zoe' }])
+
+        await cleanupConcentrationEffects('Alice', 'Aura of Purity', CAMPAIGN)
+
+        // Both aura legs drained in lane order (generic sweep first, then the
+        // aura lane) — exact survivors, exact write bytes per lane, campaign-
+        // pinned on every write.
+        expect(te()).toEqual([AURA_FOREIGN])
+        expect(teWrites()).toEqual([
+            ['campaign', 'targetEffects', [AURA_MANUAL, AURA_FOREIGN], CAMPAIGN, true],
+            ['campaign', 'targetEffects', [AURA_FOREIGN], CAMPAIGN, true],
+        ])
+        expectAllWritesCampaignPinned()
+    })
+
+    it('S172 (#1193): the purity conditions-key clear is liveness-scoped — the second caster\'s break leaves the owner\'s live-aura key byte-intact with ZERO key writes, and the owner\'s own break (last purity buff stripped) still clears it', async () => {
+        // Faithful two-caster store (producer shapes): Alice casts purity — buff row
+        // sourceCharacter 'Alice' + the flat key + the cast-lane te (auraOfPurityHandler).
+        // Dan casts on the SAME target — the handler's name-only existingAura gate adds NO
+        // second buff row; Dan's cast overwrites the flat key (which carries NO caster stamp)
+        // and stamps his own te. Dan's concentration breaks: the te lane kills only Dan's te
+        // (#1180), the buff filter finds no Dan row (Alice's survives), and the key must
+        // survive too — the enforcement gate (conditionSaveService rollConditionSave:
+        // isAuraOfPurityActive && key-includes) is still live for Alice's concentrating aura.
+        // Pre-fix the key clear was UNCONDITIONAL (the documented T9 quirk): Dan's — or any
+        // non-purity caster's — break wiped it, killing Alice's save-advantage leg mid-aura.
+        const SEVEN = ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned']
+        const AURA_BUFF_ALICE = { name: 'Aura of Purity', effect: 'aura_of_purity', sourceCharacter: 'Alice', resistanceTypes: ['poison'] }
+        const TE_ALICE = { target: 'Bob', effect: 'aura_of_purity', source: 'Alice', duration: 'concentration' }
+        const TE_DAN = { target: 'Bob', effect: 'aura_of_purity', source: 'Dan', duration: 'concentration' }
+        seedCampaign([TE_ALICE, TE_DAN])
+        setCs([{ name: 'Bob' }])
+        seed('Bob', { activeBuffs: [AURA_BUFF_ALICE], auraOfPuritySaveAdvantageConditions: [...SEVEN] })
+
+        // Leg 1 — Dan's break: his te dies (generic sweep), Alice's aura faces ALL survive
+        // byte-intact, and the key + buffs take ZERO writes (not even a rewrite).
+        await cleanupConcentrationEffects('Dan', 'Aura of Purity', CAMPAIGN)
+
+        expect(te()).toEqual([TE_ALICE])
+        expect(teWrites()).toEqual([['campaign', 'targetEffects', [TE_ALICE], CAMPAIGN, true]])
+        expect(h.doc('Bob').activeBuffs).toEqual([AURA_BUFF_ALICE])
+        expect(h.doc('Bob').auraOfPuritySaveAdvantageConditions).toEqual(SEVEN)
+        expect(callsFor('Bob', 'auraOfPuritySaveAdvantageConditions')).toHaveLength(0)
+        expect(callsFor('Bob', 'activeBuffs')).toHaveLength(0)
+
+        // Leg 2 — the OWNER's break (her broken spell IS 'Aura of Purity'): her buff row + te
+        // die and the key clear fires — cleanupBuffsByName strips her row BEFORE the aura lane,
+        // so no purity buff survives Bob and the aura is dead: the liveness gate clears the
+        // dead record. The emptied te bucket drains-to-evict (producer law,
+        // targetEffectsBucket.js).
+        await cleanupConcentrationEffects('Alice', 'Aura of Purity', CAMPAIGN)
+
+        expect(h.doc('campaign').targetEffects).toBeUndefined()
+        expect(h.doc('Bob').activeBuffs).toEqual([])
+        expect(h.doc('Bob').auraOfPuritySaveAdvantageConditions).toEqual([])
+        expect(callsFor('Bob', 'auraOfPuritySaveAdvantageConditions')).toEqual([
+            ['Bob', 'auraOfPuritySaveAdvantageConditions', [], CAMPAIGN],
+        ])
         expectAllWritesCampaignPinned()
     })
 

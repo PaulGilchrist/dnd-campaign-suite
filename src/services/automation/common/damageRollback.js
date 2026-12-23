@@ -170,9 +170,13 @@ export function normalizeSchool(value) {
  * @param {string|null} [config.damageType] - Damage type (null for condition-only spells)
  * @param {number} [config.damageOnSuccess] - Base damage on successful save (0 for most spells)
  * @param {number} [config.damageOnFailure] - Base damage on failed save (0 for condition-only spells)
+ * @param {number} [config.overchannelSpellLevel] - The slot level the cast PAID (upcast included),
+ *   threaded by upcast-aware lanes; stamped onto the row as the Counterspell
+ *   resolver's priority-2 face (#1214 honest-null law). Absent → the key stays
+ *   absent → the resolver falls through to the attackName lookup (base level).
  */
 export function storeSpellLastAttack(campaignName, config) {
-    const { casterName, spellName, saveType, saveDc, attackScope, damageFormula, damageType, damageOnSuccess, damageOnFailure, spellSchool } = config;
+    const { casterName, spellName, saveType, saveDc, attackScope, damageFormula, damageType, damageOnSuccess, damageOnFailure, spellSchool, overchannelSpellLevel } = config;
 
     if (!casterName) console.warn('[storeSpellLastAttack] casterName is missing');
     if (!spellName) console.warn('[storeSpellLastAttack] spellName is missing');
@@ -182,6 +186,20 @@ export function storeSpellLastAttack(campaignName, config) {
     const lastAttack = {
         attackerName: casterName || null,
         attackName: spellName || null,
+        // fixpass#1256 (S225 staged plan batch 1 — the #1214 honest-null law
+        // applied to the spell-save producer): the PAID slot level (upcast
+        // included) rides the row as the Counterspell resolver's priority-2
+        // face (MonsterCardModal resolveGatedSpellLevel reads the face with
+        // != null). The != null guard: an authored 0 (cantrip cast level)
+        // rides, never collapses (#495/#613 honest-null law). UNTHREADED
+        // callers carry no level → the key stays ABSENT — byte-identical rows
+        // for every unthreaded lane (the resolver's != null read makes absence
+        // the same honest fall-through to the attackName lookup). The literal
+        // unconditional `?? null` glyph was empirically rejected here: it
+        // stamps a null key onto EVERY row and reddens the fence-external
+        // exact-row pin (stinkingCloudHandler.test.js commit census) — the
+        // batch's byte-identity criterion for unthreaded callers governs.
+        ...(overchannelSpellLevel != null ? { overchannelSpellLevel } : {}),
         rollType: 'spell-save',
         // CLA-037: spell-origin school stamp (lowercased) so the manual Bewitching
         // Magic row can gate on the last cast's school; null for non-spell lanes.

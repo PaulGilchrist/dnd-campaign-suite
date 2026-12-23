@@ -220,6 +220,35 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
       expect(createSaveListener).not.toHaveBeenCalled();
     });
 
+    // fixpass#1256 (S225 staged plan batch 1 — Dominate ×3, one shared handler):
+    // the service resolves the PAID slot (generic lane: SP-007 metaCtx.slotLevel;
+    // metamagic lane: modifiedSpell.level) and the stamp must record it. MUTANT:
+    // revert the handler's overchannelSpellLevel cfg line → RED here.
+    it('fixpass#1256 upcast falsifier: an upcast cast stamps the PAID slot level, not the base', async () => {
+      setupBaseMocks({ success: true });
+
+      // Paid lv6 vs the 5e row's disk-true base (level 4 — the fixture's spell
+      // face carries it): a spell.level read would stamp 4 and redden this pin.
+      await handle(
+        makeAction({}, {
+          spell: { name: 'Dominate Beast', level: 4, duration: 'Up to 1 minute' },
+          spellSlotLevel: 6,
+        }),
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
+
+      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
+        casterName: 'TestCaster',
+        spellName: 'Dominate Beast',
+        saveType: 'WIS',
+        saveDc: DC,
+        attackScope: 'single',
+        overchannelSpellLevel: 6,
+      });
+    });
+
     it('opens WIS prompt with exact args, DC from buildSaveDc, mapName ignored, full-string cast log', async () => {
       setupBaseMocks();
 

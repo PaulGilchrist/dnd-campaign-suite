@@ -13,6 +13,35 @@ import { infoPopup } from '../../common/infoPopup.js';
 // of monsterSpellReflection's imports touch this lane (no cycle).
 import { spellOriginLastAttack } from '../../../encounters/monsterSpellReflection.js';
 
+// Charter Class A (B5-13 no-fallback law — fixpass#1254 S207 batch 4, the
+// #1248 §8.3(a) candidate): the retired `|| 3` tail in BOTH slot-return faces
+// (:49 round-refusal + :162 Spell Breaker refund) FABRICATED a level-3 refund
+// on a corrupt cast row. NOTE — the `|| 3` does NOT sit at the Counterspell
+// auto-counter boundary (#1207's ≤3 auto / ≥4 check): that boundary is the
+// MONSTER-side resolveCounterspellCheck (MonsterCardHelpers.js), which reads
+// the COUNTERED spell's level and is guarded upstream by #1209; this PLAYER-
+// side handler has NO auto-counter path at all (pinned by the spell-level-
+// honesty lane — handle() always arms the CON save). The `|| 3` here feeds the
+// SLOT-RETURN ledger (`spell_slots_level_N`), where a laundered 3 is an
+// unearned level-3 slot credit. Producer census: the live lane authors the
+// level — handleGenericAutomation (triggerSpells.js:516-521) stamps
+// `action.spell = spell` (the disk row), and the Counterspell row authors
+// level 3 in BOTH rulesets (5e spells.json:2333, 2024 spells.json:3086); the
+// upcast lane authors isUpcast+upcastLevel (SpellDetailPopup). A missing level
+// is corrupt-only. The #1218 refuseCorruptPendingSpellLevel template (the same
+// slot-level family). Validate-first (a Counterspell slot level is a positive
+// integer — 0 is NOT a legal refund here: the spell is never a cantrip), loud
+// console.error naming the defect + the corrupt spell, honest refusal (null —
+// the caller skips the refund; zero writes).
+function resolveCastSlotLevel(action) {
+    const level = (action.spell?.isUpcast && action.spell?.upcastLevel) || action.spell?.level;
+    if (!Number.isInteger(level) || level <= 0) {
+        console.error('[counterSpellHandler] Refusing the slot return — the cast spell authors no valid slot level (B5-13):', action.spell);
+        return null;
+    }
+    return level;
+}
+
 // CLA-322: reaction-spent round latch check + slot refund. Returns a refusal
 // popup when this round's Reaction is spent, null otherwise.
 function counterspellRoundRefusal({ playerName, featureName, auto, action, campaignName, currentRound }) {
@@ -45,18 +74,24 @@ function counterspellRoundRefusal({ playerName, featureName, auto, action, campa
     }
 
     // The cast path paid the slot before this handler ran — the reaction was
-    // not used, so return the charge to keep the slot ledger neutral.
-    const refusedLevel = (action.spell?.isUpcast && action.spell?.upcastLevel) || action.spell?.level || 3;
-    const refusedKey = `spell_slots_level_${refusedLevel}`;
-    if (!action.spell?.freeCastAuthorized) {
+    // not used, so return the charge to keep the slot ledger neutral. The
+    // B5-13 guard (resolveCastSlotLevel) refuses a corrupt level: NO refund
+    // (zero writes) + an honest copy (never "level 3 returned" for an
+    // unreadable level). Healthy faces are byte-identical.
+    const refusedLevel = resolveCastSlotLevel(action);
+    const slotReturnClause = refusedLevel == null
+        ? 'The spell slot level is unreadable — no slot returned.'
+        : `Spell slot level ${refusedLevel} returned.`;
+    if (refusedLevel != null && !action.spell?.freeCastAuthorized) {
+        const refusedKey = `spell_slots_level_${refusedLevel}`;
         const paidSlots = getRuntimeValue(playerName, refusedKey, campaignName);
         if (paidSlots != null && paidSlots >= 0) {
             setRuntimeValue(playerName, refusedKey, paidSlots + 1, campaignName);
         }
     }
     return infoPopup(featureName, corruptLatch
-        ? `${featureName} could not be used — its stored round latch is invalid. Spell slot level ${refusedLevel} returned.`
-        : `${featureName} — Reaction already used this round. Spell slot level ${refusedLevel} returned.`, auto);
+        ? `${featureName} could not be used — its stored round latch is invalid. ${slotReturnClause}`
+        : `${featureName} — Reaction already used this round. ${slotReturnClause}`, auto);
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -159,7 +194,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
         // CLA-322: refund keyed by the ACTUAL cast slot level (upcast-safe),
         // not hardcoded level 3, and logged (house rule: every automation logs).
-        const castLevel = (action.spell?.isUpcast && action.spell?.upcastLevel) || action.spell?.level || 3;
+        // The B5-13 guard (resolveCastSlotLevel) refuses a corrupt level: no
+        // refund, no log row (the #1218 honest-refusal shape — zero writes).
+        const castLevel = resolveCastSlotLevel(action);
+        if (castLevel == null) return;
         const slotKey = `spell_slots_level_${castLevel}`;
         const currentSlots = getRuntimeValue(playerName, slotKey);
         if (currentSlots != null && currentSlots >= 0) {

@@ -1,8 +1,12 @@
-// @maintained-by-ai 2026-12-22: 2026-12-22
+// @maintained-by-ai 2026-12-23: 2026-12-23
 // S71/#1143 (owner ruling 2026-12-22 #1→(a)): the 5e 'Stoneskin' gate-key
 // routing. The book-true one-word 2014 PHB row name must reach gateStoneSkin
 // through the SAME canonical key the 2024 two-word 'Stone Skin' uses
 // (whitespace-collapsed normalization — spellGates.js normalizeGateKey).
+// S126/#1206 (item 16 self-adjudication): the 2024 row's automation block
+// mirrors the 5e duration-only TYPELESS shape (#1143's landed treatment —
+// same spell, same handler); pin 2 carries the twin-shape falsifier and
+// closes #1143's follow-on F2 (the 2024 fall-through's live PFE key).
 // Owns: the gate-key matching faces for this lane + the PFE dead-end control
 // (#1089's mis-route finding: authoring the 5e automation block ALONE would
 // fall through to handleGenericAutomation → protectionFromEnergyHandler → the
@@ -102,6 +106,20 @@ describe('S71/#1143 — 5e Stoneskin gate-key routing (owner ruling #1→(a))', 
     expect(pending.spell).toBe(STONESKIN_2024);
     expect(pending.spellName).toBe('Stone Skin');
     expect(pending.spell.automation.duration).toBe('Concentration, up to 1 hour');
+
+    // S126/#1206 — the #1143 pin-5 falsifier re-run against the 2024 face
+    // (strongest form: the same-spell twin behaves as the 5e row does). The
+    // 2024 block is DURATION-ONLY TYPELESS — the SAME shape as the 5e twin
+    // (#1143). handleGenericAutomation's type gate (triggerSpells.js:515
+    // `spell.automation?.type && ...`) DECLINES the row, so even the
+    // no-target fall-through can NEVER dispatch it to
+    // protectionFromEnergyHandler → the consumer-less
+    // 'protectionFromEnergy_target_selection' popup. #1143's follow-on F2
+    // (the 2024 fall-through carrying a live PFE dispatch key) is CLOSED by
+    // this mirror: the key is gone and the 2024 lane is immune by
+    // construction exactly as the 5e lane is.
+    expect(STONESKIN_2024.automation.type).toBeUndefined();
+    expect(Object.keys(STONESKIN_2024.automation)).toEqual(['duration']);
   });
 
   it('the matching is NORMALIZATION, not a two-name allowlist (case/whitespace variants route identically)', () => {

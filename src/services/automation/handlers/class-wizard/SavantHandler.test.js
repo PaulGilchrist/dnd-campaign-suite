@@ -2,10 +2,11 @@
 // SavantHandler unit tests — deterministic pure-function coverage of the two LIVE exports:
 //   handle            (live: automation/index.js PASSIVE_RULE_EFFECTS via makeSavantHandler)
 //   onSavantSelected (live: CharSpecialActions.jsx SavantModal confirm)
-// DEAD-LANE (verified 2026-10-15, corroborated by docs/automations-manifest.json):
-//   onSavantLevelUp has zero production callers (no level-up dispatch anywhere wires it;
-//   spellCalc2024.js only READS the _School_Savant_selection keys). Its test block was
-//   removed in the test-suite trim; recommend removing the orphan export from SavantHandler.js.
+// Class E #1201/S180 LANDED: the orphan `onSavantLevelUp` export is DELETED — re-traced
+// 100% dead at current bytes (the 2026-10-15 DEAD-LANE advisory corroborated by
+// docs/automations-manifest.json:2389; spellCalc2024.js only READS the
+// _School_Savant_selection keys at :726-729; no level-up dispatch wires the export).
+// Its test block was already removed in the test-suite trim — zero pins died with it.
 
 import { handle, onSavantSelected } from './SavantHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -43,7 +44,7 @@ describe('SavantHandler', () => {
     });
 
     describe('handle', () => {
-        it('should return modal with spell options, optionDetails, current selections, and passthrough payload', async () => {
+        it('should return modal with spell options, current selections, and passthrough payload', async () => {
             const action = { name: 'Abjuration Savant', description: 'Choose two Wizard spells...' };
             getRuntimeValue.mockReturnValue(['Shield', 'Detect Magic']);
             loadSpells.mockResolvedValue(mockAbjurationSpells);
@@ -61,18 +62,6 @@ describe('SavantHandler', () => {
             expect(result.payload.school).toBe('Abjuration');
             expect(result.payload.spellOptions).toEqual(['Shield', 'Absorb Elements', 'Detect Magic', 'Mage Armor', 'Alarm']);
             expect(result.payload.selectedSpells).toEqual(['Shield', 'Detect Magic']);
-
-            // Verify optionDetails contains structured spell data
-            expect(result.payload.optionDetails).toBeDefined();
-            expect(result.payload.optionDetails['Shield']).toEqual({
-                name: 'Shield',
-                level: 1,
-                casting_time: '1 reaction',
-                range: '5 ft.',
-                description: 'An invisible barrier of magical force.',
-                damage: null,
-            });
-            expect(Object.keys(result.payload.optionDetails)).toHaveLength(5);
 
             // Payload carries modal consumer inputs by reference
             expect(result.payload.action).toBe(action);
@@ -101,7 +90,7 @@ describe('SavantHandler', () => {
         it('should filter spells by school, level (0-2), and Wizard class', async () => {
             getRuntimeValue.mockReturnValue([]);
             const allSpells = [
-                { name: 'Shield', school: 'Abjuration', level: 1, classes: ['Wizard'] },
+                { name: 'Shield', school: 'Abjuration', level: 1, casting_time: '1 reaction', classes: ['Wizard'] },
                 { name: 'Detect Magic', school: 'Divination', level: 1, classes: ['Wizard'] },
                 { name: 'Fire Bolt', school: 'Abjuration', level: 0, classes: ['Sorcerer'] },
                 { name: 'Counterspell', school: 'Abjuration', level: 3, classes: ['Wizard'] },
@@ -154,7 +143,7 @@ describe('SavantHandler', () => {
             for (const [school, modalName] of schools) {
                 getRuntimeValue.mockReturnValue([]);
                 loadSpells.mockResolvedValue([
-                    { name: 'Test Spell', school, level: 1, classes: ['Wizard'] },
+                    { name: 'Test Spell', school, level: 1, casting_time: '1 action', classes: ['Wizard'] },
                 ]);
 
                 const result = await handle(
@@ -184,30 +173,6 @@ describe('SavantHandler', () => {
 
             expect(result.payload.selectedSpells).toEqual([]);
             expect(result.payload.spellOptions).toEqual(['Shield', 'Absorb Elements', 'Detect Magic', 'Mage Armor', 'Alarm']);
-        });
-
-        it('should provide default casting_time and range when spell data lacks them', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            loadSpells.mockResolvedValue([
-                { name: 'Minimal Spell', school: 'Abjuration', level: 0, classes: ['Wizard'] },
-            ]);
-
-            const result = await handle(
-                { name: 'Abjuration Savant' },
-                mockPlayerStats,
-                mockCampaignName,
-                null,
-                'Abjuration'
-            );
-
-            expect(result.payload.optionDetails['Minimal Spell']).toEqual({
-                name: 'Minimal Spell',
-                level: 0,
-                casting_time: '1 action',
-                range: '',
-                description: '',
-                damage: null,
-            });
         });
     });
 

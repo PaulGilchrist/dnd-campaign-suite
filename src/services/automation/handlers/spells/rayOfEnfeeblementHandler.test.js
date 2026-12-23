@@ -25,6 +25,14 @@
  *    Consumed/cleared by attackPostProcessing.js; this lane's expiration seam
  *    carries expireOnCreatureName=caster ("until the start of caster's next
  *    turn") — an anchored seam, never a fabricated clock.
+ *  - RULESET FACE GUARD (census #1263/F4): the name-keyed gate (triggerSpells.js:346
+ *    → index.js:469) routes BOTH rulesets' casts here, but this lane models the
+ *    2024 CON-save face ONLY (PHB'24 p.311) — an attack-face row (the 5e row:
+ *    attack_type:"ranged", PHB p.269 — NO cast save; book-correct per #1257 §1)
+ *    REFUSES before any side effect (B5-13 validate-first: loud console.error +
+ *    honest popup, zero writes/prompts — GM adjudicates until the attack-lane
+ *    model exists, feature-scale owner lane). The 2024 save-face row
+ *    (attack_type:null + dc CON) passes unchanged — the control.
  *
  * DURATION LAW (owner ruling 2026-11-29, G2 D1=B backstop): the failed lane
  * queues the authored 'Up to 1 minute' (disk spells.json, concentration:true)
@@ -611,6 +619,69 @@ describe('rayOfEnfeeblementHandler', () => {
             expect(succeeded.type).toBe('popup');
 
             consoleErrorSpy.mockRestore();
+        });
+    });
+
+    // ── Census #1263 (F4) — ruleset face guard ─────────────────────────────
+    // The name-keyed gate routes BOTH rulesets' casts here (triggerSpells.js:346
+    // → index.js:469), but this handler models the 2024 CON-save face ONLY. The
+    // 5e row is the 2014 attack face (attack_type:"ranged", NO cast save — PHB
+    // p.269; book-correct per #1257 §1, which nulled attack_type on the 2024
+    // save-spell row) — the guard refuses it BEFORE any side effect (B5-13).
+    // The discriminator is attack_type itself — the same byte #1257's data
+    // work adjudicated. makeAction carries no spell row (the synthetic shapes
+    // above predate the guard); the live caller (rayOfEnfeeblementService.js:8)
+    // always forwards the disk row, so these pins ride the REAL shapes.
+    const RAY_2024_FACE = { attack_type: null, dc: { dc_type: 'CON', dc_success: 'none' } };
+    const RAY_5E_FACE = { attack_type: 'ranged' }; // the 5e row carries NO dc key (no save exists)
+
+    describe('census #1263 (F4) — the 2014 attack-face row REFUSES; the 2024 save-face row passes (control)', () => {
+        it('refuses the 2014 attack-face row — exact console bytes, honest popup, zero writes/prompts/log entries (B5-13 validate-first)', async () => {
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeAction({ spell: RAY_5E_FACE }), makePlayerStats(), 'test-campaign', null);
+
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith("[rayOfEnfeeblement] refusing the ranged-spell-attack-face row — the handler models the 2024 CON-save face only (PHB'24 p.311); the 2014 attack model (PHB p.269) is unimplemented — GM adjudicates; zero writes, no save prompt");
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Ray of Enfeeblement',
+                        description: 'Ray of Enfeeblement (2014) is a ranged spell attack — on a hit, the target deals only half damage with weapon attacks that use Strength until the spell ends, and it can make a Constitution saving throw at the end of each of its turns to end the spell (PHB p.269). This automation models the 2024 Constitution-save face only; the 2014 attack model is unimplemented — the GM adjudicates this cast.',
+                    },
+                });
+
+                // Zero side effects — the refusal precedes buildSaveDc,
+                // storeSpellLastAttack, the save prompt, the te write, the log
+                // entries, the expiration clock, and the concentration add.
+                expect(buildSaveDc).not.toHaveBeenCalled();
+                expect(createSaveListener).not.toHaveBeenCalled();
+                expect(storeSpellLastAttack).not.toHaveBeenCalled();
+                expect(addTargetResult).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(addExpiration).not.toHaveBeenCalled();
+                expect(addConcentration).not.toHaveBeenCalled();
+                expect(storage.set).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('the 2024 save-face row (attack_type:null + dc CON) passes the guard — rides the full CON-save lane (control, no regression)', async () => {
+            const result = await handle(makeAction({ spell: RAY_2024_FACE }), makePlayerStats(), 'test-campaign', null);
+
+            expect(buildSaveDc).toHaveBeenCalledTimes(1);
+            expect(createSaveListener).toHaveBeenCalledWith('test-campaign', {
+                targetName: 'Goblin',
+                saveType: 'CON',
+                saveDc: 10,
+                dcSuccess: 'none',
+                disadvantage: false,
+            });
+            expect(result.type).toBe('popup');
         });
     });
 

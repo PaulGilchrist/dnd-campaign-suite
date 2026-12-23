@@ -26,25 +26,49 @@ const REGEN_EFFECT_KEY = 'regenerate';
 // regenerateHandler.active.test.js records the retirement. applyRegenerateEffect
 // stays — the LIVE modal-lane face (regenerateService.js:23).
 
+// Charter Class A (B5-13 no-fallback law — S132/fixpass#1219, item-22
+// adjudication; S28/falseLife #1088-S4 precedent): the initial-heal expression
+// is an EXACT slot-level key lookup into the disk heal_at_slot_level ladder.
+// The three retired faces FABRICATED on a no-ladder gap: the `!healAtSlotLevel`
+// constant `'4d8 + 15'` (no ladder at all), the highest-key adjacent-rung read
+// (the input slot has no rung → the ADJACENT rung was read as if it were the
+// input's), and the `|| '4d8 + 15'` falsy-rung tail. Each fabricated value fed
+// rollInitialHeal → a real heal + real log rows + a popup claim on a corrupt
+// row (the `return 33` write consequence, #1155). Census (read-only): both
+// editions author the complete ladder + level (spells.json:259 /
+// 2024/spells.json:289 — level 7, {'7': '4d8 + 15'}), and the modal lane
+// forwards the raw disk row (useSimpleSpellHandlers.js:214 runRegenerate) →
+// corrupt-only in all three faces. The falseLife precedent's shape: no rung for
+// the input → validate-first, loud console.error naming the defect + the
+// corrupt row, honest refusal (null — console-only per the B3-1 family shape);
+// the caller refuses the cast with zero writes. Sibling family refuses LOUD on
+// the identical faces: arcaneVigor #1042 (missing ladder / no rung for slot).
 function resolveInitialHealExpression(spell) {
     const healAtSlotLevel = spell.heal_at_slot_level;
-    if (!healAtSlotLevel) return '4d8 + 15';
+    if (!healAtSlotLevel) {
+        console.error(`[regenerate] resolveInitialHealExpression: refusing — the spell row authors no heal_at_slot_level ladder, so no rung exists for the cast slot (a fabricated heal expression is forbidden); corrupt spell row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No heal, no stamp, no log row.`);
+        return null;
+    }
     // Charter Class A (B5-13 no-fallback law — #1072 handler-side slot family):
     // the slot rung is a ladder KEY — the retired `|| 7` tail FABRICATED
     // Regenerate's base rung onto a corrupt row (ladder authored, level
     // missing). Validate-first (== null — a legal level 0 flows through), loud
     // console.error naming the defect + the corrupt row, honest refusal (null —
     // console-only per the B3-1 family shape); the caller refuses the cast with
-    // zero writes. The no-ladder book constant above consumes no slot and stays
-    // untouched; the highest-key gap fallback reads an AUTHORED rung (A5
-    // precedent) and is likewise untouched.
+    // zero writes. (The two faces #1072 scoped out — the no-ladder constant +
+    // the highest-key gap read — were adjudicated into this same refusal shape
+    // by S132/fixpass#1219; see the function header.)
     if (spell.level == null) {
         console.error(`[regenerate] resolveInitialHealExpression: spell.level is missing while the row authors a heal ladder — refusing to fabricate a slot rung; corrupt spell row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No heal, no stamp, no log row.`);
         return null;
     }
     const slotLevel = spell.level;
-    const expression = healAtSlotLevel[slotLevel] || healAtSlotLevel[Object.keys(healAtSlotLevel).map(Number).sort((a, b) => a - b).pop()];
-    return expression || '4d8 + 15';
+    const expression = healAtSlotLevel[slotLevel];
+    if (!expression) {
+        console.error(`[regenerate] resolveInitialHealExpression: refusing — heal_at_slot_level[${slotLevel}] carries no usable rung (authored keys: ${Object.keys(healAtSlotLevel).join(', ')}; a fabricated adjacent rung or constant is forbidden); corrupt spell row ${JSON.stringify(spell)} (developer/data issue — console-only per family law). No heal, no stamp, no log row.`);
+        return null;
+    }
+    return expression;
 }
 
 function stampRegenerateEffect(targetName, casterName, campaignName) {
@@ -132,9 +156,10 @@ export async function applyRegenerateEffect(action, playerStats, campaignName, m
 
     // Calculate initial heal: 4d8 + 15
     const initialHealExpression = resolveInitialHealExpression(spell);
-    // Class A (#1072): the resolver refused a slotless corrupt row (loud
-    // console.error inside) — refuse the cast here with ZERO writes: no heal,
-    // no regenerateActive, no effect stamp, no log row.
+    // Class A (#1072 slotless / #1219 no-ladder / no-rung): the resolver
+    // refused a corrupt expression face (loud console.error inside) — refuse
+    // the cast here with ZERO writes: no heal, no regenerateActive, no effect
+    // stamp, no log row.
     if (initialHealExpression == null) {
         return null;
     }

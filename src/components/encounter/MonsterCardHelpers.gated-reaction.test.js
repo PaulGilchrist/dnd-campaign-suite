@@ -150,10 +150,11 @@ describe('MA-0006 resolveMonsterGatedReaction spend + refusal logging', () => {
 });
 
 // MA-0013: Aberrant Cultist Counterspell (2/Day). Reactive gate on a
-// spell-origin campaign lastAttack by a PC attacker; RAW level <3 auto,
-// ≥3 d20+WIS(+4) vs DC 10+level (CLA-322 shape); 2/Day spend; refusals
-// log counterspell_refused zero-spend; the triggering cast is stamped
-// counterspellResolved so the same cast can't be double-countered.
+// spell-origin campaign lastAttack by a PC attacker; RAW level ≤3 auto,
+// ≥4 d20+WIS(+4) vs DC 10+level (SRD 5.1 boundary — #1207; CLA-322 check
+// arithmetic); 2/Day spend; refusals log counterspell_refused zero-spend;
+// the triggering cast is stamped counterspellResolved so the same cast
+// can't be double-countered.
 const COUNTERSPELL_ACTION = monsters.find(m => m.index === 'aberrant-cultist').reactions[0];
 const CULTIST = 'Aberrant Cultist 1';
 const PC = 'DivinationWizard';
@@ -185,7 +186,7 @@ function makeCounterDeps({ lastAttack = pcSpellAttack(), round = 1, store = {}, 
       addEntry: vi.fn(async (c, e) => { logs.push(e); }),
       rollD20: vi.fn(() => d20),
       spellAbilityMod: 4,
-      resolveSpellLevel: vi.fn(async la => (la?.isCantrip ? 0 : 3)),
+      resolveSpellLevel: vi.fn(async la => Number(la?.spellLevel ?? 0)),
     },
   };
 }
@@ -220,16 +221,59 @@ describe('MA-0013 Counterspell registry + pure check', () => {
     }
   });
 
-  it('resolveCounterspellCheck: <3 auto-counters no roll; >=3 d20+WIS vs DC 10+level (CLA-322)', () => {
+  it('resolveCounterspellCheck: ≤3 auto-counters no roll; ≥4 d20+WIS vs DC 10+level (SRD 5.1, #1207)', () => {
     const auto = resolveCounterspellCheck({ spellLevel: 0, abilityMod: 4, rollD20: () => 1 });
     expect(auto).toMatchObject({ auto: true, countered: true, spellLevel: 0 });
     const auto2 = resolveCounterspellCheck({ spellLevel: 2, abilityMod: 0, rollD20: () => 1 });
     expect(auto2.auto).toBe(true);
     expect(auto2.countered).toBe(true);
-    const hit = resolveCounterspellCheck({ spellLevel: 3, abilityMod: 4, rollD20: () => 9 });
-    expect(hit).toMatchObject({ auto: false, total: 13, targetDC: 13, countered: true });
-    const miss = resolveCounterspellCheck({ spellLevel: 3, abilityMod: 4, rollD20: () => 8 });
-    expect(miss).toMatchObject({ total: 12, targetDC: 13, countered: false });
+    // #1207 boundary falsifier BOTH directions: a 3rd-level spell is "3rd
+    // level or lower" → AUTO, never rolls (the retired <3/≥3 split checked
+    // one level early); a 4th-level spell still checks (no overshoot).
+    const rollSpy = vi.fn(() => 1);
+    const auto3 = resolveCounterspellCheck({ spellLevel: 3, abilityMod: 4, rollD20: rollSpy });
+    expect(auto3).toMatchObject({ auto: true, countered: true, spellLevel: 3 });
+    expect(rollSpy).not.toHaveBeenCalled();
+    const hit = resolveCounterspellCheck({ spellLevel: 4, abilityMod: 4, rollD20: () => 10 });
+    expect(hit).toMatchObject({ auto: false, total: 14, targetDC: 14, countered: true });
+    const miss = resolveCounterspellCheck({ spellLevel: 4, abilityMod: 4, rollD20: () => 9 });
+    expect(miss).toMatchObject({ total: 13, targetDC: 14, countered: false });
+  });
+
+  // Class A #1209 (S184): the retired `Number(spellLevel) || 0` launders a
+  // corrupt level to 0 = cantrip = AUTO-counter (the #1174 round-latch shape on
+  // the level face). Direct RAW calls with explicit corrupt values — no helper
+  // default launders the face before the guard (the S49/#1166[a]
+  // fixture-launder discipline #1174 recorded). Mutant: restore `|| 0` → every
+  // corrupt row auto-counters ({auto:true,countered:true}) → reddens here.
+  it.each([
+    ['undefined (missing)', undefined],
+    ['null', null],
+    ['NaN', NaN],
+    ['non-numeric string', 'Fireball'],
+    ['numeric string', '3'],
+    ['non-integer', 2.5],
+    ['negative', -1],
+    ['Infinity', Infinity],
+  ])('resolveCounterspellCheck — corrupt spell level (%s) refuses level_corrupt, never rolls, loud console.error', (_label, spellLevel) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const rollSpy = vi.fn(() => 1);
+      const outcome = resolveCounterspellCheck({ spellLevel, abilityMod: 4, rollD20: rollSpy });
+      expect(outcome.ok).toBe(false);
+      expect(outcome.reason).toBe('level_corrupt');
+      expect(outcome.message).toBe('Counterspell: the triggering spell\'s level is unreadable — nothing rolled, nothing spent.');
+      expect(outcome.auto).toBeUndefined();
+      expect(outcome.countered).toBeUndefined();
+      expect(rollSpy).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0013] Counterspell — corrupt spell level (not a non-negative integer); refusing the counter, zero writes (never launder):',
+        { spellLevel },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('counterspellGate refuses a spell-origin cast whose attacker is not a PC (monster casts never arm)', () => {
@@ -243,7 +287,7 @@ describe('MA-0013 Counterspell registry + pure check', () => {
 });
 
 describe('MA-0013 resolveMonsterGatedReaction — Counterspell', () => {
-  it('auto (<3) and check (>=3) outcomes: countered/not-countered, spent, stamped, logged', async () => {
+  it('auto (≤3) and check (≥4) outcomes: countered/not-countered, spent, stamped, logged', async () => {
     const auto = makeCounterDeps({ lastAttack: pcSpellAttack({ spellLevel: 0 }) });
     const autoResult = await resolveMonsterGatedReaction({ action: COUNTERSPELL_ACTION, monsterName: CULTIST, campaignName: CAMPAIGN, deps: auto.deps });
     expect(autoResult.ok).toBe(true);
@@ -257,13 +301,24 @@ describe('MA-0013 resolveMonsterGatedReaction — Counterspell', () => {
     expect(auto.campaignWrites[0]).toMatchObject({ counterspellResolved: true, counteredBy: CULTIST, counteredSpell: 'Fire Bolt' });
     expect(auto.deps.rollD20).not.toHaveBeenCalled();
 
-    const failed = makeCounterDeps({ lastAttack: pcSpellAttack({ spellLevel: 3, isCantrip: false }), d20: 1 });
+    // #1207 resolver-level falsifier: a 3rd-level cast is "3rd level or
+    // lower" → auto at the resolver too (the retired <3/≥3 split rolled a
+    // check here), stamped counterspellCheckFailed:false.
+    const auto3 = makeCounterDeps({ lastAttack: pcSpellAttack({ spellLevel: 3, isCantrip: false }) });
+    const auto3Result = await resolveMonsterGatedReaction({ action: COUNTERSPELL_ACTION, monsterName: CULTIST, campaignName: CAMPAIGN, deps: auto3.deps });
+    expect(auto3Result.ok).toBe(true);
+    expect(auto3Result.countered).toBe(true);
+    expect(auto3.deps.rollD20).not.toHaveBeenCalled();
+    expect(auto3.logs.find(l => l.type === 'ability_use').description).toMatch(/auto-countered/);
+    expect(auto3.campaignWrites[0]).toMatchObject({ counterspellResolved: true, counterspellCheckFailed: false });
+
+    const failed = makeCounterDeps({ lastAttack: pcSpellAttack({ spellLevel: 4, isCantrip: false }), d20: 1 });
     const failedResult = await resolveMonsterGatedReaction({ action: COUNTERSPELL_ACTION, monsterName: CULTIST, campaignName: CAMPAIGN, deps: failed.deps });
     expect(failedResult.ok).toBe(true);
     expect(failedResult.countered).toBe(false);
     expect(failed.state[`${CULTIST}.${MONSTER_REACTION_USES_KEY}`]).toEqual({ counterspell: 1 });
     const failedSpend = failed.logs.find(l => l.abilityName === 'Counterspell');
-    expect(failedSpend.description).toMatch(/d20 \(1\) \+ 4 = 5 vs DC 13/);
+    expect(failedSpend.description).toMatch(/d20 \(1\) \+ 4 = 5 vs DC 14/);
     expect(failedSpend.description).toMatch(/failed — spell resolves/);
     expect(failed.campaignWrites[0]).toMatchObject({ counterspellResolved: true, counterspellCheckFailed: true });
   });
@@ -282,6 +337,32 @@ describe('MA-0013 resolveMonsterGatedReaction — Counterspell', () => {
       expect(logs[0].description, label).toMatch(descRe);
       expect(state[`${CULTIST}.${MONSTER_REACTION_USES_KEY}`], label).toEqual(expectedUses);
       expect(deps.setRuntimeValue, label).not.toHaveBeenCalled();
+    }
+  });
+
+  // Class A #1209 (S184): a corrupt stamped level launders to NaN at the
+  // resolver's resolveSpellLevel (Number('Fireball') → NaN — `??` never catches
+  // NaN); the guard refuses BEFORE any write: zero latch, zero spend, zero
+  // stamp, no roll, one counterspell_refused audit row (the lane's refusal
+  // transport, identical row shape to the gate refusals above).
+  it('corrupt stamped spell level refuses before any write — zero spend, no roll, counterspell_refused row', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { state, logs, campaignWrites, deps } = makeCounterDeps({ lastAttack: pcSpellAttack({ spellLevel: 'Fireball', isCantrip: false }) });
+      const result = await resolveMonsterGatedReaction({ action: COUNTERSPELL_ACTION, monsterName: CULTIST, campaignName: CAMPAIGN, deps });
+      expect(result.ok).toBe(false);
+      expect(result.message).toMatch(/level is unreadable/);
+      expect(deps.rollD20).not.toHaveBeenCalled();
+      expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+      expect(campaignWrites).toEqual([]);
+      expect(state[`${CULTIST}.${MONSTER_REACTION_USES_KEY}`]).toBeUndefined();
+      expect(state[`${CULTIST}._counterspell_usedRound`]).toBeUndefined();
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatchObject({ type: 'automation', automationType: 'counterspell_refused', name: 'Counterspell', characterName: CULTIST });
+      expect(logs[0].description).toMatch(/level_corrupt/);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      errSpy.mockRestore();
     }
   });
 });
@@ -412,8 +493,9 @@ describe('MA-0341 resolveMonsterGatedReaction — Parry', () => {
 
 // Parry DATA twins — routine re-authors of the MA-0341 byte-shape on disk
 // (each reactions[0] was prose-only = gate-null inert; the fix authors the
-// byte-shape with THAT monster's RAW acBonus — MUST be authored because
-// buildParryBuff silently defaults 2). One folded it.each (standing rec): per
+// byte-shape with THAT monster's RAW acBonus — MUST be authored: since #1184
+// a row without acBonus refuses at parryGate (acBonus_corrupt); no silent
+// default exists). One folded it.each (standing rec): per
 // monster locks automation byte-shape, prose acBonus, At Will sentinel, arms
 // the gate, and runs resolve end-to-end so the stamped bonus and AC-flip log
 // carry the authored value (never the silent default). Gate refusal/latch and
@@ -784,6 +866,108 @@ describe('S107 corrupt-round gates (this file: counterspell / parry / elemental 
       expect(logs).toHaveLength(1);
       expect(logs[0].automationType).toBe('feather_fall_refused');
       expect(logs[0].description).toMatch(/refused \(round_corrupt\)/);
+      expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+      expect(state).toEqual({});
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});
+
+// fixpass#1184 S114 — the non-zero default-tails census: the parry acBonus
+// `|| 2` and the Elemental Absorption tempHp `|| 10` fabrication tails are
+// RETIRED. ALL 14 parry disk rows author automation.acBonus PER-ROW
+// (2/3/4/5/6 — the data locks above pin them verbatim) and the Elemental
+// Cultist row authors tempHp 10 (pinned verbatim above), so an absent/corrupt
+// face is CORRUPT-ONLY: the retired tails fabricated +2 AC / 10 THP on a row
+// that never authored them (and the parry bonus is row-specific — there is no
+// single RAW default to launder toward). The gates refuse LOUD with zero
+// writes (the #1174 round_corrupt shape); the resolver rides the lane's own
+// `!gate.ok` refusal transport. Direct RAW calls with explicit corrupt values
+// (S49/#1166[a] fixture-launder discipline). Mutant: restore either tail →
+// the corrupt rows PROCEED (ok:true, buff/THP grant stamped) → every
+// assertion reddens.
+describe('S114 corrupt-row tails (this file: parry acBonus / elemental absorption tempHp)', () => {
+  const corruptRows = [
+    ['missing', {}],
+    ['non-numeric', { acBonus: 'abc' }],
+    ['zero', { acBonus: 0 }],
+  ];
+
+  it.each(corruptRows)('parryGate — corrupt automation.acBonus (%s) refuses acBonus_corrupt + loud console.error', (_label, auto) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = parryGate({ lastAttack: meleeHitOnCaptain(), monsterName: CAPTAIN, currentRound: 1, storedUses: {}, usedRound: 0, action: { name: 'Parry', automation: { type: 'reaction', trigger: 'melee_hit', effect: 'parry', ...auto } } });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('acBonus_corrupt');
+      expect(g.message).toBe('Parry: the row\'s AC bonus is unreadable — nothing armed, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0341] Parry — corrupt automation.acBonus (missing/non-finite/zero); refusing the press, zero writes (never launder):',
+        { monsterName: CAPTAIN, acBonus: auto.acBonus },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('parry resolver lane — corrupt row (no acBonus) → parry_refused (acBonus_corrupt), ONE log row, zero writes', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { state, logs, deps } = makeParryDeps({ round: 2 });
+      const corruptAction = { name: 'Parry', description: 'Corrupt parry row (S114 census pin).', usage: 'At Will', uses: 999, maxUses: 999, automation: { type: 'reaction', trigger: 'melee_hit', effect: 'parry' } };
+      const result = await resolveMonsterGatedReaction({ action: corruptAction, monsterName: CAPTAIN, campaignName: CAMPAIGN, deps });
+      expect(result.ok).toBe(false);
+      expect(result.message).toMatch(/AC bonus is unreadable/);
+      expect(logs).toHaveLength(1);
+      expect(logs[0].automationType).toBe('parry_refused');
+      expect(logs[0].description).toMatch(/refused \(acBonus_corrupt\)/);
+      expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+      expect(state).toEqual({});
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  // The EA corrupt rows keep the authored damageTypes (the #1168 family's
+  // identity/type legs must PASS so the tempHp leg is the refuser under test —
+  // a row missing damageTypes refuses earlier at 'type').
+  const corruptEaRows = [
+    ['missing', {}],
+    ['non-numeric', { tempHp: 'abc' }],
+    ['zero', { tempHp: 0 }],
+  ];
+
+  it.each(corruptEaRows)('elementalAbsorptionGate — corrupt automation.tempHp (%s) refuses tempHp_corrupt + loud console.error', (_label, auto) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const corruptAuto = { type: 'reaction', trigger: 'damage_taken_elemental', effect: 'elemental_absorption', damageTypes: ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'], ...auto };
+      const g = elementalAbsorptionGate({ lastAttack: pendingFireHitOnCultist(), monsterName: CULTIST_681, currentRound: 1, storedUses: {}, usedRound: 0, action: { automation: corruptAuto } });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('tempHp_corrupt');
+      expect(g.message).toBe('Elemental Absorption: the row\'s temp HP grant is unreadable — nothing armed, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0681] Elemental Absorption — corrupt automation.tempHp (missing/non-finite/zero); refusing the press, zero writes (never launder):',
+        { monsterName: CULTIST_681, tempHp: auto.tempHp },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('EA resolver lane — corrupt row (no tempHp) → elemental_absorption_refused (tempHp_corrupt), ZERO THP grants, zero writes', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { state, logs, thpGrants, deps } = makeAbsorbDeps({ round: 4 });
+      const corruptAction = { name: 'Elemental Absorption', description: 'Corrupt EA row (S114 census pin).', usage: '1/Day', uses: 1, maxUses: 1, automation: { type: 'reaction', trigger: 'damage_taken_elemental', effect: 'elemental_absorption', damageTypes: ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'] } };
+      const result = await resolveMonsterGatedReaction({ action: corruptAction, monsterName: CULTIST_681, campaignName: CAMPAIGN, deps });
+      expect(result.ok).toBe(false);
+      expect(result.message).toMatch(/temp HP grant is unreadable/);
+      expect(logs).toHaveLength(1);
+      expect(logs[0].automationType).toBe('elemental_absorption_refused');
+      expect(logs[0].description).toMatch(/refused \(tempHp_corrupt\)/);
+      expect(thpGrants).toHaveLength(0);
       expect(deps.setRuntimeValue).not.toHaveBeenCalled();
       expect(state).toEqual({});
     } finally {

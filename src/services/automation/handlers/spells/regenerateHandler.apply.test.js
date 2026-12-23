@@ -106,7 +106,15 @@ function makeAction(overrides = {}) {
     return {
         name: 'Regenerate',
         automation: overrides.automation || {},
-        spell: { name: 'Regenerate', range: 'Touch', level: 7, ...overrides.spell },
+        // Fixture migrated with the S132/fixpass#1219 guard (S49-style
+        // migration owed alongside the guard — #1158 §8 idiom): the base now
+        // authors the DISK-FAITHFUL shape (both editions' rows carry
+        // heal_at_slot_level {'7': '4d8 + 15'} at level 7 — sp096.test.js:80
+        // twin). The pre-migration fixture authored NO ladder and rode the
+        // retired `return '4d8 + 15'` no-ladder constant for every
+        // no-override call; that face now refuses (pinned in 'healing
+        // calculation'). Overrides still replace the ladder wholesale.
+        spell: { name: 'Regenerate', range: 'Touch', level: 7, heal_at_slot_level: { '7': '4d8 + 15' }, ...overrides.spell },
     };
 }
 
@@ -166,9 +174,32 @@ describe('applyRegenerateEffect', () => {
     });
 
     describe('healing calculation', () => {
-        it('should use default expression 4d8+15 when no heal_at_slot_level', async () => {
-            await applyEffect('Goblin', { spell: { name: 'Regenerate' } }, { currentHitPoints: 5 });
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('4d8 + 15', expect.any(Object));
+        // Flipped to the strongest form by S132/fixpass#1219 (Class A B5-13
+        // no-fallback law — S28/falseLife #1088-S4 precedent): the retired
+        // `if (!healAtSlotLevel) return '4d8 + 15'` constant FABRICATED the
+        // book-true base expression onto a ladderless corrupt row and healed +
+        // logged it (real hp_change/ability_use/spell_effect rows + popup
+        // claim — the `return 33` write consequence, #1155). The resolver now
+        // refuses: loud console.error + null + ZERO writes. The no-ladder face
+        // is authored EXPLICITLY (the base fixture carries the disk-faithful
+        // ladder; `heal_at_slot_level: undefined` is the sibling-lane idiom —
+        // massCureWoundsHandler.test.js:243). Mutant: restore the constant →
+        // '4d8 + 15' rolls + heals + logs → every not-call assertion reddens.
+        it('Class A #1219: a ladderless row refuses — null, loud console.error, zero writes (no fabricated constant)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await applyEffect('Goblin', { spell: { name: 'Regenerate', heal_at_slot_level: undefined } }, { currentHitPoints: 5 });
+                expect(result).toBeNull();
+                expect(errorSpy).toHaveBeenCalledTimes(1);
+                expect(errorSpy.mock.calls[0][0]).toBe('[regenerate] resolveInitialHealExpression: refusing — the spell row authors no heal_at_slot_level ladder, so no rung exists for the cast slot (a fabricated heal expression is forbidden); corrupt spell row {"name":"Regenerate","range":"Touch","level":7} (developer/data issue — console-only per family law). No heal, no stamp, no log row.');
+                expect(evaluateAutoExpression).not.toHaveBeenCalled();
+                expect(getCombatSummary).not.toHaveBeenCalled();
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
         });
 
         it('should use heal_at_slot_level expression when available at current slot', async () => {
@@ -176,9 +207,51 @@ describe('applyRegenerateEffect', () => {
             expect(evaluateAutoExpression).toHaveBeenCalledWith('6d8 + 20', expect.any(Object));
         });
 
-        it('should fall back to highest slot level when current slot not in heal_at_slot_level', async () => {
-            await applyEffect('Goblin', { spell: { level: 7, heal_at_slot_level: { '5': '3d8 + 10' } } }, { currentHitPoints: 5 });
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('3d8 + 10', expect.any(Object));
+        // Flipped to the strongest form by S132/fixpass#1219: the retired
+        // highest-key adjacent-rung read FABRICATED the ADJACENT rung ('3d8 +
+        // 10') onto a slot whose rung does not exist — the exact "no rung for
+        // the input" face the S28/falseLife precedent refuses. The resolver now
+        // refuses: loud console.error naming the slot + the authored keys +
+        // ZERO writes. Mutant: restore the adjacent read → '3d8 + 10' rolls +
+        // heals → the not-call assertions + the refusal message redden.
+        it('Class A #1219: a slot with no rung refuses — null, loud console.error, zero writes (no adjacent-rung read)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await applyEffect('Goblin', { spell: { level: 7, heal_at_slot_level: { '5': '3d8 + 10' } } }, { currentHitPoints: 5 });
+                expect(result).toBeNull();
+                expect(errorSpy).toHaveBeenCalledTimes(1);
+                expect(errorSpy.mock.calls[0][0]).toBe('[regenerate] resolveInitialHealExpression: refusing — heal_at_slot_level[7] carries no usable rung (authored keys: 5; a fabricated adjacent rung or constant is forbidden); corrupt spell row {"name":"Regenerate","range":"Touch","level":7,"heal_at_slot_level":{"5":"3d8 + 10"}} (developer/data issue — console-only per family law). No heal, no stamp, no log row.');
+                expect(evaluateAutoExpression).not.toHaveBeenCalled();
+                expect(getCombatSummary).not.toHaveBeenCalled();
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
+        });
+
+        // Added by S132/fixpass#1219 — the falsy-rung face the retired
+        // `|| '4d8 + 15'` tail fabricated through: a rung EXISTS for the slot
+        // but its value is corrupt-falsy. The resolver refuses rather than
+        // substituting the book constant. Mutant: restore the tail →
+        // '' || '4d8 + 15' → the constant rolls + heals → the not-call
+        // assertions redden.
+        it('Class A #1219: a falsy rung refuses — null, loud console.error, zero writes (no constant substitution)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await applyEffect('Goblin', { spell: { level: 7, heal_at_slot_level: { '7': '' } } }, { currentHitPoints: 5 });
+                expect(result).toBeNull();
+                expect(errorSpy).toHaveBeenCalledTimes(1);
+                expect(errorSpy.mock.calls[0][0]).toBe('[regenerate] resolveInitialHealExpression: refusing — heal_at_slot_level[7] carries no usable rung (authored keys: 7; a fabricated adjacent rung or constant is forbidden); corrupt spell row {"name":"Regenerate","range":"Touch","level":7,"heal_at_slot_level":{"7":""}} (developer/data issue — console-only per family law). No heal, no stamp, no log row.');
+                expect(evaluateAutoExpression).not.toHaveBeenCalled();
+                expect(getCombatSummary).not.toHaveBeenCalled();
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
         });
 
         // Flipped to the strongest form by S63/fixpass#1155 (Class A B5-13

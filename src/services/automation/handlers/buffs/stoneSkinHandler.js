@@ -24,16 +24,17 @@ function resolveStoneSkinDuration(auto) {
 // Class A #1153 (S26 — the #1089 duration-face sibling; the #1131 gate-lane
 // resolver shape VERBATIM — spellGates resolveGateProtectionFromEnergyDamageTypes):
 // the validated damageTypes face (null = corrupt/missing — the caller refuses
-// loudly, never fabricates). Census at current bytes: the 2024 'Stone Skin'
-// disk row authors damageTypes ['Bludgeoning','Piercing','Slashing'] on its
-// automation; the 5e 'Stoneskin' row's automation is DURATION-ONLY (#1143)
-// and the gate+confirm lane (useCustomHandlers handleStoneSkinConfirm — the
-// ONLY production dispatch) stamps the book-true B/P/S trio as a lane
-// constant. The `|| ['Bludgeoning', 'Piercing', 'Slashing']` tail was
-// CORRUPT-ONLY (the lane always stamps) — DELETED: the handler never authors
-// the resistance types (a book-true default is still a fabrication — the
-// Death Ward lesson). Note the retired `||` never caught an EMPTY array
-// ([] is truthy) — this validator does (length === 0 refuses).
+// loudly, never fabricates). Census at current bytes (post-S126/#1206): BOTH
+// disk rows carry DURATION-ONLY automation — the 5e 'Stoneskin' block is
+// {duration} (#1143) and the 2024 'Stone Skin' block mirrors that same shape
+// (#1206 — same spell, same handler); the gate+confirm lane
+// (useCustomHandlers handleStoneSkinConfirm — the ONLY production dispatch)
+// stamps the book-true B/P/S trio as a lane constant. The
+// `|| ['Bludgeoning', 'Piercing', 'Slashing']` tail was CORRUPT-ONLY (the
+// lane always stamps) — DELETED: the handler never authors the resistance
+// types (a book-true default is still a fabrication — the Death Ward lesson).
+// Note the retired `||` never caught an EMPTY array ([] is truthy) — this
+// validator does (length === 0 refuses).
 function resolveStoneSkinDamageTypes(auto) {
     const damageTypes = auto?.damageTypes;
     if (!Array.isArray(damageTypes) || damageTypes.length === 0) return null;

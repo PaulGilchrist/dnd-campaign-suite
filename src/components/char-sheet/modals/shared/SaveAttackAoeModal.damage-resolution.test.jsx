@@ -185,7 +185,11 @@ describe('SaveAttackAoeModal - Damage resolution', () => {
   it('auto-resolves an NPC save: lastAttack stamp, full damage applied, rollback row, results summary closes', async () => {
     const onClose = vi.fn();
     // DC 999: unconditional fail (family RNG seam) — fail pays the FULL 12.
-    render(<SaveAttackAoeModal {...makeProps({ onClose, saveDc: 999 })} />);
+    // fixpass#1260 (S225 staged plan batch 2): the fixture now mirrors the REAL
+    // arming producer — savePath.js:167 always carries the resolved/paid level
+    // (slotLevel = metaCtx?.slotLevel || spell.level), here an upcast 5 vs
+    // Fireball's disk base 3 — and the stamp pin below demands it rides the row.
+    render(<SaveAttackAoeModal {...makeProps({ onClose, saveDc: 999, overchannelSpellLevel: 5 })} />);
     // Single-pool picker copy byte-check BEFORE confirm swaps the view to the
     // summary (MA-0563 negative: a single-pool row never grows a secondary clause).
     expect(screen.getByText('On a failed save, target takes 8d6 Fire damage. On a successful save, target takes half damage.')).toBeInTheDocument();
@@ -199,6 +203,9 @@ describe('SaveAttackAoeModal - Damage resolution', () => {
       saveDc: 999,
       attackScope: 'aoe',
       spellSchool: null,
+      // fixpass#1260: the payload's resolved level rides the stamp — paid 5,
+      // never the base (a missing cfg line drops the key and reddens here).
+      overchannelSpellLevel: 5,
     });
     // Exactly ONE apply leg, primary type only (MA-0563 negative).
     const targetCalls = applyDamage.applyDamageToTarget.mock.calls.filter(c => c[1] === 'Goblin A');

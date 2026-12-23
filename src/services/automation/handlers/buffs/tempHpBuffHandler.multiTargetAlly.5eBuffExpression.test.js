@@ -99,4 +99,42 @@ describe('multiTargetAlly lane — 5e Inspiring Leader buffExpression (fixpass#7
     expect(result.payload.tempHp).toBe(9);
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
+
+  // fixpass#1262 (B5-13 / charter Class A) — THE 5e FALSIFIER: the hardcoded
+  // level + max(CHA,WIS) fallback is RETIRED. A row whose face is ABSENT
+  // (no buffExpression, no tempHpExpression — the corrupt/edited-row face the
+  // pre-#758 lane silently fed with the 2024 formula) must refuse LOUDLY:
+  // console.error at the resolver + the caller's "Could not calculate" popup,
+  // ZERO writes. The WIS>CHA face is the discriminator: the pre-#1262
+  // fallback granted 7 + max(2, 5) = 12 — the 2024 formula's temp HP to a 5e
+  // cast — in a modal; a mutant that restores the fallback reddens this pin.
+  it('refuses loudly when the row carries NO readable expression — never fabricates the 2024 level + max(CHA,WIS) for a 5e cast', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'FiveELeader' }] });
+
+    const corruptAutomation = { ...ilRow.automation };
+    delete corruptAutomation.buffExpression;
+    delete corruptAutomation.tempHpExpression;
+
+    const result = await handle(
+      {
+        name: ilRow.name,
+        featName: ilRow.name,
+        automation: corruptAutomation,
+      },
+      makeFiveELeaderStats(),
+      CAMPAIGN,
+    );
+
+    expect(result.type).toBe('popup');
+    expect(result.modalName).toBeUndefined();
+    expect(result.payload.description).toBe('Inspiring Leader: Could not calculate temp HP.');
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining('neither buffExpression nor tempHpExpression'),
+      'Inspiring Leader',
+    );
+    expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
 });

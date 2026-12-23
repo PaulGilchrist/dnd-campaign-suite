@@ -1900,17 +1900,92 @@ function bolsterAdvantageContext(applies) {
   return applies ? { forcedMode: 'advantage', advantageReason: 'Bolstered' } : undefined;
 }
 
-function monsterSpellcastingMod(monster) {
-  return Number(monster?.ability_score_modifiers?.wis) || 0;
+// S121 (owner ruling item 30=A, 2026-12-22): the Counterspell check (MA-0013)
+// rolls d20 + the monster's SPELLCASTING ability modifier — SRD 5.1
+// Counterspell: "make an ability check using your spellcasting ability. The DC
+// equals 10 + the spell's level." The reaction row defers ("using the same
+// spellcasting ability as Spellcasting") and the stat block names exactly ONE
+// casting ability — the spell save DC and the spell attack both derive from it
+// (MM archmage: "Its spellcasting ability is Intelligence (spell save DC 18,
+// +10 to hit with spell attacks)" — 8+PB+INT / PB+INT). Derive that ability
+// from the row's AUTHORED face: the Spellcasting master row's structured
+// `spellcasting_ability`, else its prose ("using X as the spellcasting
+// ability" / "Its spellcasting ability is X"). The retired hardcode read WIS
+// for EVERY monster — an INT caster's Counterspell check (Arcanaloth INT +5)
+// read WIS +3 in production. B5-13: no silent default — no derivable face ⇒
+// null; the Counterspell press refuses loudly (handleGatedReaction guard),
+// never fabricating a check.
+const SPELLCASTING_ABILITY_KEYS = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function monsterSpellcastingAbility(monster) {
+  const master = (Array.isArray(monster?.actions) ? monster.actions : [])
+    .find(a => /^spellcasting$/i.test(a?.name || ''));
+  if (!master) return null;
+  const description = typeof master.description === 'string' ? master.description : '';
+  const authored = master.spellcasting_ability != null
+    ? String(master.spellcasting_ability)
+    : (/using\s+(\w+)\s+as\s+(?:the\s+)?spellcasting ability/i.exec(description)?.[1]
+      ?? /spellcasting ability is\s+(\w+)/i.exec(description)?.[1]
+      ?? null);
+  if (!authored) return null;
+  const key = toAbbr(authored);
+  return SPELLCASTING_ABILITY_KEYS.includes(key) ? key : null;
 }
 
-async function resolveGatedSpellLevel(lastAttack) {
-  if (!lastAttack) return 0;
-  if (lastAttack.spellLevel != null) return Number(lastAttack.spellLevel) || 0;
-  if (lastAttack.overchannelSpellLevel != null) return Number(lastAttack.overchannelSpellLevel) || 0;
+// eslint-disable-next-line react-refresh/only-export-components
+export function monsterSpellcastingMod(monster) {
+  const key = monsterSpellcastingAbility(monster);
+  if (!key) return null;
+  const mod = monster?.ability_score_modifiers?.[key];
+  return mod != null && Number.isFinite(Number(mod)) ? Number(mod) : null;
+}
+
+// S121/B5-13: the missing-face refusal face — a Counterspell press on a
+// monster whose Spellcasting row authors NO derivable casting ability. Loud
+// console.error + honest popup + audit row (the helper's counterspell_refused
+// stamp family); zero spend, no roll, the resolver never runs. Shape mirrors
+// refuseMonsterSpellAttack.
+async function refuseMonsterCounterspellNoCastingFace({ monsterName, campaignName, setPopupHtml }) {
+  const reason = 'no authored spellcasting ability on the Spellcasting row — the ability check cannot be derived';
+  console.error(`[MonsterCardModal] Counterspell refused for '${monsterName}': ${reason}`);
+  setPopupHtml(`<div class="mc-prerequisite-refusal"><h3>Counterspell Refused</h3><p>${monsterName}: ${reason}. Nothing spent, no roll.</p></div>`);
+  await addEntry(campaignName, {
+    type: 'automation',
+    characterName: monsterName,
+    automationType: 'counterspell_refused',
+    name: 'Counterspell',
+    description: `Counterspell refused (no_casting_face): ${monsterName} ${reason}. Zero spend, no roll.`,
+    timestamp: Date.now(),
+  }).catch((e) => { console.error('[MonsterCardModal] Error logging counterspell refusal:', e); });
+}
+
+// Class A #1211 (S186): the retired `|| 0` tails (and the `Number(...)`
+// coercions feeding them) LAUNDERED a corrupt/missing spell level into a
+// fabricated 0 = cantrip HERE at the modal — UPSTREAM of the #1209 helper
+// guard, which then received a healthy-looking 0 it could NOT distinguish
+// from an AUTHORED cantrip (`Number.isInteger(0)` passes) → auto-counter on
+// a fabricated level. Faces retired: `!lastAttack → 0` (latent — the trigger
+// gate refuses a falsy record first), `Number(spellLevel) || 0` and
+// `Number(overchannelSpellLevel) || 0` (garbage/empty/bool stamps laundered
+// to 0 or 1; no production lastAttack writer stamps spellLevel at all — the
+// face is corrupt-row-only), and `spell?.level || 0` (a FAILED lookup —
+// including the save/AOE lanes' rows, which stamp no attackName — minted 0).
+// The modal is the lane's INPUT BOUNDARY: authored values pass through
+// UNCHANGED (stamped levels, the `isCantrip` engine flag, spells.json
+// `level` — data-verified numeric 0-9, cantrips included); corrupt values
+// FLOW THROUGH to the helper's validate-first guard, which refuses them
+// loudly (level_corrupt, zero writes — #1209's shape). Sole consumer: the
+// Counterspell resolver's deps.resolveSpellLevel (the press lane below).
+// Census + per-face verdicts: .opencode/plans/fixpass-1211-modal-level-tails.md
+// eslint-disable-next-line react-refresh/only-export-components
+export async function resolveGatedSpellLevel(lastAttack) {
+  if (!lastAttack) return null;
+  if (lastAttack.spellLevel != null) return lastAttack.spellLevel;
+  if (lastAttack.overchannelSpellLevel != null) return lastAttack.overchannelSpellLevel;
   if (lastAttack.isCantrip === true) return 0;
   const spell = await findMonsterSpell(lastAttack.attackName);
-  return spell?.level || 0;
+  return spell?.level;
 }
 
 async function findMonsterSpell(spellName) {
@@ -3141,12 +3216,23 @@ function MonsterCardModal({ monster, onClose, campaignName, creatures, creatureN
   // has no fall-damage pipeline).
   // MA-0013: Counterspell (2/Day) routes through the same helper — gates on a
   // spell-origin campaign lastAttack by a PC attacker, resolves the CLA-322
-  // check (level <3 auto; ≥3 d20+WIS vs DC 10+level) and stamps the triggering
-  // cast resolved so the same cast can't be double-countered.
+  // check (level ≤3 auto; ≥4 d20+spellcasting mod vs DC 10+level — SRD 5.1
+  // boundary #1207; S121: the mod derives from the row's authored casting
+  // face) and stamps the triggering cast resolved so the same cast can't be
+  // double-countered.
   const spellAbilityMod = monsterSpellcastingMod(monster);
 
   const handleGatedReaction = useCallback(async (action) => {
-    if (!getGatedMonsterReaction(action)) return;
+    const def = getGatedMonsterReaction(action);
+    if (!def) return;
+    // S121/B5-13: Counterspell is the one gated reaction that rolls on the
+    // monster's spellcasting modifier. No derivable face ⇒ refuse loudly here
+    // — zero spend, no roll, the resolver never runs. The retired WIS hardcode
+    // fabricated a check for every caster instead of refusing.
+    if (def.effect === 'counterspell' && spellAbilityMod == null) {
+      await refuseMonsterCounterspellNoCastingFace({ monsterName, campaignName, setPopupHtml });
+      return;
+    }
     const result = await resolveMonsterGatedReaction({
       action,
       monsterName,

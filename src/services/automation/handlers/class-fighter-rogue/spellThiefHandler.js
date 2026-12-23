@@ -164,12 +164,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const saveDc = buildSaveDc(auto, playerStats);
 
-    // Backlog fix-then-pin (run2#1749): the prompt/success/failure descriptions below
-    // hardcoded 'INT save' regardless of automation.saveType — mirror this file's own
-    // roll-log idiom (logThiefSave: auto.saveType || 'INT') so every surface renders
-    // the automation's save ability. The stock row (2024 classes.json Spell Thief,
-    // saveType INT) renders byte-identically.
-    const saveType = auto.saveType || 'INT';
+    // Backlog fix-then-pin (run2#1749): the prompt/success/failure descriptions
+    // below render the automation's save ability — the stock row (2024
+    // classes.json Spell Thief, saveType INT) renders byte-identically.
+    // No-fallback law (charter Class A — item 26 self-adjudication 2026-12-22,
+    // fixpass#1216 S134; executes the #1166 §4 owner-short-list prescription):
+    // the retired `|| 'INT'` tail fabricated INT for ANY automation row that
+    // lost saveType, and the run2#1749 pin ("missing automation.saveType
+    // defaulting to INT") blessed that fabrication. Census: the sole disk row
+    // (public/data/2024/classes.json Spell Thief — 2024-only feature) AUTHORS
+    // saveType "INT", so the tail was corrupt-only. A row without one refuses
+    // loudly: console.error + the fleet refusal row + popup, ZERO writes —
+    // before the save listener, the use row, and the uses spend (W13=A
+    // player-facing row-corrupt refusal, the S94a precedent). The proven value
+    // rides through to logThiefSave, whose own second tail is retired with it.
+    if (!auto.saveType) {
+        console.error('[spellThiefHandler] Refusing — automation row carries no saveType (never fabricate):', action);
+        return refuse(`${featureName} — the automation row defines no saving throw.`, 'saveType_missing', 'the automation row defines no saving throw.');
+    }
+    const saveType = auto.saveType;
 
     const { promise } = createSaveListener(campaignName, {
         targetName: casterName,
@@ -189,7 +202,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
 
-    logThiefSave({ campaignName, featureName, playerName, casterName, saveDc, auto, saveResult, success });
+    logThiefSave({ campaignName, featureName, playerName, casterName, saveDc, saveType, saveResult, success });
 
     const resultDescription = await resolveThiefSaveOutcome({
         success, attackEvent, cs, campaignName, featureName, playerName, casterName, spellName, saveDc, saveType, isMonsterCaster,
@@ -235,7 +248,11 @@ function didTargetThief(attackEvent, playerName) {
         || (attackEvent.affectedTargets || []).includes(playerName);
 }
 
-function logThiefSave({ campaignName, featureName, playerName, casterName, saveDc, auto, saveResult, success }) {
+// fixpass#1216 S134: the roll-log row consumes the handle()-level
+// validate-first-PROVEN saveType (threaded by the caller) — the second
+// `auto.saveType || 'INT'` fabrication site is retired with the first; there
+// is exactly ONE saveType derivation in this lane, and it refuses first.
+function logThiefSave({ campaignName, featureName, playerName, casterName, saveDc, saveType, saveResult, success }) {
     addEntry(campaignName, {
         type: 'roll',
         name: featureName,
@@ -243,7 +260,7 @@ function logThiefSave({ campaignName, featureName, playerName, casterName, saveD
         rollType: 'save-damage',
         targetName: casterName,
         saveDc,
-        saveType: auto.saveType || 'INT',
+        saveType,
         saveResult: success ? 'success' : 'failure',
         total: saveResult.total ?? 0,
         rolls: [saveResult.roll ?? 0],

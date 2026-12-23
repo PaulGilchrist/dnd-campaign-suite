@@ -54,10 +54,15 @@ const HOUND_ALARM_RANGE_FT = 30;
 // '8 hours' keeps flowing verbatim into log copy.
 const HOUND_DURATION_TOKEN = '8_hours';
 
-function resolveHoundDamageFormula(spell) {
+// Disk damage-ladder read with the house highest-below fallback
+// (resolveGuardianDamage twin). Class A #1182 (the #1076-fu1 slot-level
+// family — the identical twin guardianOfFaithHandler's retired face): the
+// slot level is the caller's validate-first face (handle()'s
+// parseFiniteFace(spell.level) guard) — the retired `spell.level || 4`
+// tail never re-fabricates a level here.
+function resolveHoundDamageFormula(spell, slotLevel) {
     const ladder = spell?.damage?.damage_at_slot_level;
     if (!ladder || typeof ladder !== 'object') return null;
-    const slotLevel = spell.level || 4;
     const levels = Object.keys(ladder).map(Number).filter(n => !isNaN(n)).sort((a, b) => a - b);
     const expression = ladder[String(slotLevel)] ?? ladder[slotLevel]
         ?? (levels.filter(l => l <= slotLevel).length ? ladder[levels.filter(l => l <= slotLevel).pop()] : null);
@@ -123,13 +128,18 @@ export function getFaithfulHoundForce(playerStats, campaignName) {
     return buffs.find(b => b.name === HOUND_BUFF_NAME && b.effect === HOUND_EFFECT) || null;
 }
 
-function buildHoundBuffRow({ spell, playerStats, damageFormula, damageType, attackBonus, markerName, activatedRound }) {
+function buildHoundBuffRow({ slotLevel, playerStats, damageFormula, damageType, attackBonus, markerName, activatedRound }) {
     return {
         name: HOUND_BUFF_NAME,
         effect: HOUND_EFFECT,
         spell: HOUND_BUFF_NAME,
         duration: HOUND_DURATION_TOKEN,
-        slotLevel: spell.level || 4,
+        // Class A #1182 (the #1076-fu1 slot-level family — the twin
+        // buildGuardianBuffRow shape): bare pass-through of the caller's
+        // validate-first-proven slotLevel (handle()'s guard) — the retired
+        // `spell.level || 4` fabrication never reaches the stored row (the
+        // summons log copy quotes it).
+        slotLevel,
         damageFormula,
         // Class A #1055: bare pass-through of the caller's validate-first-
         // proven damage_type (the retired `|| 'Piercing'` fabrication).
@@ -146,11 +156,42 @@ function buildHoundBuffRow({ spell, playerStats, damageFormula, damageType, atta
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
-    const damageFormula = resolveHoundDamageFormula(spell);
+
+    // No-fallback law (charter Class A — fixpass#1182, the #1076-fu1
+    // slot-level family — the identical twin guardianOfFaithHandler's
+    // retired face): the `spell.level || 4` tails (resolveHoundDamageFormula's
+    // ladder-rung pick, buildHoundBuffRow's stored slotLevel the summons log
+    // copy quotes, and the ladder refusal's console.error) laundered a
+    // fabricated slot level 4 for a corrupt/missing-level spell row. The disk
+    // row (5e spells.json 'Faithful Hound', census above) authors level 4, so
+    // a row without a finite level is corrupt. S98/#1169 post-spend doctrine:
+    // handle() runs AFTER the slot pay on every production route (the
+    // executeSpellCast early chain — execution/index.js:1205 — is downstream
+    // of gateMetamagic → prepareSpellCast → runCast charge:true,
+    // useSpellCastExecutor.js:61-68), so the W13=A refusal row's "Nothing
+    // spent." tail would be a FALSE claim here. Validate-first with the
+    // identical twin shape (the #1076-fu1 parseFiniteFace idiom — finite
+    // faces, numeric strings included): loud console.error + honest popup
+    // carrying NO spend claim + ZERO state writes — no buff row, no clock, no
+    // summons log.
+    const slotLevel = parseFiniteFace(spell.level);
+    if (slotLevel == null) {
+        console.error('[faithfulHoundHandler] Spell row carries no finite level — no hound, no clock (never fabricate):', spell);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${HOUND_BUFF_NAME} refused: the spell row's level could not be resolved — zero writes.`,
+            },
+        };
+    }
+
+    const damageFormula = resolveHoundDamageFormula(spell, slotLevel);
 
     if (!damageFormula) {
         // MA-1215 data hole — the row must author the 4d8 ladder.
-        console.error(`[faithfulHoundHandler] Disk damage ladder unresolvable for slot level ${spell.level || 4} — no hound, no clock (never fabricate).`);
+        console.error(`[faithfulHoundHandler] Disk damage ladder unresolvable for slot level ${slotLevel} — no hound, no clock (never fabricate).`);
         // S98/#1169 post-spend doctrine: handle() runs AFTER the slot pay on
         // every production route (the executeSpellCast early chain —
         // execution/index.js:1205 — is downstream of gateMetamagic →
@@ -232,7 +273,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const stored = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName);
     const buffs = Array.isArray(stored) ? stored : [];
     const buffRow = buildHoundBuffRow({
-        spell,
+        // Class A #1182: the validate-first face (handle()'s guard above) —
+        // the retired `spell.level || 4` fabrication never reaches the stored
+        // row (the #1076-fu1 buildGuardianBuffRow twin shape).
+        slotLevel,
         playerStats,
         damageFormula,
         damageType,
@@ -339,7 +383,21 @@ async function resolveHoundBiteTarget(cs, casterName, force, campaignName) {
             return { refusal: `${targetName} is dead — choose a living creature within 5 feet of the hound.` };
         }
     }
-    if (!await isWithinRange(targetName, force.markerName || HOUND_BUFF_NAME, rangeFt)) {
+    // No-fallback law (charter Class C — fixpass#1182, the #1076-fu1
+    // guardian markerName family extension): the retired
+    // `force.markerName || HOUND_BUFF_NAME` tail fabricated the range-gate
+    // marker input for a corrupt stored record — isValidHoundForce proves the
+    // bite fields but NOT markerName, and a fabricated markerName
+    // misidentifies the target token in isWithinRange's comparison. The cast
+    // lane always writes markerName, so a record missing it is corrupt:
+    // refuse LOUDLY here, BEFORE the range read (zero writes — the bite
+    // lane's pinned corrupt-record refusal idiom, the #1057 sibling shape:
+    // console.error + this lane's refusal channel).
+    if (typeof force.markerName !== 'string' || force.markerName.trim() === '') {
+        console.error('[faithfulHoundHandler] Refusing bite — stored force record is corrupt (markerName missing/corrupt; the fabricated-default tail is retired):', force);
+        return { refusal: `${casterName}'s Faithful Hound record is corrupt — re-cast Faithful Hound to rebuild it (the bite refuses rather than fabricate its marker).` };
+    }
+    if (!await isWithinRange(targetName, force.markerName, rangeFt)) {
         return { refusal: `${targetName} is not within ${rangeFt} feet of the Faithful Hound.` };
     }
     return { targetName };

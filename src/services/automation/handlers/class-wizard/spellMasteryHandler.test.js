@@ -78,7 +78,7 @@ describe('spellMasteryHandler.handle', () => {
     expect(result.payload.description).toBe(NO_ELIGIBLE_MSG);
   });
 
-  it('returns a modal with options and optionDetails and empty current values when no selection has been made', async () => {
+  it('returns a modal with options and empty current values when no selection has been made', async () => {
     loadSpells.mockResolvedValue([WIZARD_LEVEL1, WIZARD_LEVEL2]);
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
@@ -87,12 +87,11 @@ describe('spellMasteryHandler.handle', () => {
     expect(result.modalName).toBe('spellMastery');
     expect(result.payload.level1Options).toEqual(['Magic Missile']);
     expect(result.payload.level2Options).toEqual(['Web']);
-    expect(result.payload.optionDetails).toBeDefined();
     expect(result.payload.currentLevel1).toBe('');
     expect(result.payload.currentLevel2).toBe('');
   });
 
-  it('returns a modal with current selections and no optionDetails when both are already set', async () => {
+  it('returns a modal with current selections when both are already set', async () => {
     loadSpells.mockResolvedValue([WIZARD_LEVEL1, WIZARD_LEVEL2]);
     getRuntimeValue.mockImplementation((_name, key) => {
       if (key === 'SpellMastery_level1') return 'Magic Missile';
@@ -106,7 +105,6 @@ describe('spellMasteryHandler.handle', () => {
     expect(result.modalName).toBe('spellMastery');
     expect(result.payload.currentLevel1).toBe('Magic Missile');
     expect(result.payload.currentLevel2).toBe('Web');
-    expect(result.payload.optionDetails).toBeUndefined();
     expect(result.payload.level1Options).toEqual(['Magic Missile']);
     expect(result.payload.level2Options).toEqual(['Web']);
   });
@@ -123,7 +121,6 @@ describe('spellMasteryHandler.handle', () => {
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(result.type).toBe('modal');
-      expect(result.payload.optionDetails).toBeDefined();
       expect(result.payload.currentLevel1).toBe('');
       expect(result.payload.currentLevel2).toBe('');
     }
@@ -175,27 +172,6 @@ describe('spellMasteryHandler.handle', () => {
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(result.payload.level1Options).toEqual(['Magic Missile', 'Shield']);
-  });
-
-  it('uses fallback values in optionDetails when spell fields are missing', async () => {
-    const incompleteSpell = {
-      name: 'Incomplete',
-      level: 1,
-      classes: ['Wizard'],
-      casting_time: 'Action',
-    };
-    loadSpells.mockResolvedValue([incompleteSpell]);
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    expect(result.payload.optionDetails['Incomplete']).toEqual({
-      name: 'Incomplete',
-      level: 1,
-      casting_time: 'Action',
-      range: '',
-      description: '',
-      damage: null,
-    });
   });
 
   it('loads spells for the character ruleset, defaulting to 2024', async () => {

@@ -215,12 +215,29 @@ describe('massCureWoundsHandler handle() opener', () => {
       expect(rollExpression).toHaveBeenCalledWith('6d8 + 3');
     });
 
-    it('falls back to highest available slot below requested level', async () => {
+    // Class C #1221 (S197 — heal-ladder sibling-face completion): the retired
+    // highestBelow adjacent read laundered rung '5' as slot 9's expression on
+    // a row whose ladder carries no rung for the cast slot (the former pin
+    // 'falls back to highest available slot below requested level' blessed it
+    // → rolled '3d8 + 3'). Book-verified census: every served row authors the
+    // COMPLETE ladder (this fixture's own base is {5..9}; the 5e MCW
+    // higher_level is "+1d8 for each slot level above 5th") and a spell is
+    // never cast below its level — corrupt-only face. FLIPPED to the refusal
+    // (strongest form — exact-message toBe + zero reads, per the B3-1 pin
+    // idiom below): no rung → null + one loud console.error, no combat read,
+    // no roll, no write.
+    it('Class C #1221: a slot with no rung refuses the cast — null, loud console.error, no roll (no highestBelow adjacent read)', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = makeAction({
         spell: { level: 9, heal_at_slot_level: { '5': '3d8 + MOD' } },
       });
-      await handle(action, makePlayerStats(), campaignName, null);
-      expect(rollExpression).toHaveBeenCalledWith('3d8 + 3');
+      const result = await handle(action, makePlayerStats(), campaignName, null);
+      expect(result).toBeNull();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0][0]).toBe('[massHealUtils] Mass Cure Wounds: refusing cast — no heal expression resolves at slot level 9; the heal data is corrupt/unresolvable (developer/data issue — console-only per family law). No popup, no log row, no roll, no write.');
+      expect(getCombatContext).not.toHaveBeenCalled();
+      expect(rollExpression).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
     });
 
     it('defaults to slot level 5 when neither automation nor spell carries a level', async () => {

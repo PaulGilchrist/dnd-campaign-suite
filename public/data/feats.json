@@ -343,6 +343,7 @@
       "buffExpression": "level + CHA modifier",
       "range": "30 ft",
       "targets": 6,
+      "includesSelf": true,
       "action": "action",
       "casting_time": "1 action",
       "multiTargetAlly": true

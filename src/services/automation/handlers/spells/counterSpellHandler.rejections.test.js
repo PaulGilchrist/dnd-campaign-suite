@@ -84,6 +84,15 @@ function makeSpellBreakerStats() {
 function makeAction(automation = {}) {
   return {
     name: 'Counterspell',
+    // B5-13 fixpass#1254: the refund lane (resolveCastSlotLevel) now REQUIRES
+    // an authored cast level — the pre-fix fixtures rode the retired `|| 3`
+    // launder (no spell key). Migrated to the LIVE shape: handleGenericAutomation
+    // (triggerSpells.js:516-521) stamps `action.spell = spell` (the disk row),
+    // and the Counterspell row authors level 3 in both rulesets. The refund-
+    // guard describe below keys the refund to this authored level 3 (SLOT_KEY
+    // 'spell_slots_level_3') — the guard's behavior for the slot-count face is
+    // unchanged; only the fixture's level face moved from laundered to authored.
+    spell: { name: 'Counterspell', level: 3 },
     automation: {
       type: 'counterspell',
       saveType: 'CON',

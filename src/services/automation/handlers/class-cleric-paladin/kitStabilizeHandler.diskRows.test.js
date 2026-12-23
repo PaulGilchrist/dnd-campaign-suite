@@ -6,6 +6,10 @@
 // kitStabilizeHandler → the app's stabilize semantics + the +1 HP rider —
 // instead of dead-ending anywhere. Disk-import precedent:
 // tempHpBuffHandler.bareLaneDiskRows.test.js.
+// S143 falsifier (fixpass#1267): the CLICK-payload face joins the chain —
+// real builder envelope + real surface merge → the row CharSpecialActions
+// dispatches (the envelope→handler joint the S143 line claimed broken; the
+// gap was stale at current bytes — fixpass#677 un-dropped the transport).
 //
 // The TEND row (benefit 2, #108 — INSURANCE, unmodified) shares the feat's
 // automation ARRAY, so this lane also pins the tend row's dispatch stays
@@ -52,12 +56,18 @@ vi.mock('../../common/healingRoll.js', () => ({
 import { executeHandler } from '../../index.js';
 import { computeFeatBuffs } from '../../../character/featBuffService.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
+// S143 falsifier (fixpass#1267) — the click-payload chain faces: the collector
+// (builder + routing) and the surface merge that wraps the builder envelope
+// into the row CharSpecialActions dispatches.
+import { collectAutomationFromFeatures } from '../../../combat/automation/automationCollector.js';
+import { mergeAutomationSpecialActions } from '../../../rules/rules-helpers.js';
 import feats5e from '../../../../../public/data/feats.json';
 
 const { getRuntimeValue, setRuntimeValue } = await import('../../../../hooks/runtime/useRuntimeState.js');
 const { getCombatContext } = await import('../../../rules/combat/damageUtils.js');
 const { resolveTarget } = await import('../../common/targetResolver.js');
 const { applyHealingDirectly } = await import('../../common/healingRoll.js');
+const { addEntry } = await import('../../../ui/logService.js');
 const { handle: handleTend } = await import('../healing/healingHandler.js');
 
 const CAMPAIGN = 'TestCampaign';
@@ -160,6 +170,68 @@ describe('item-7 benefit-1 disk rows — kit_stabilize end-to-end (owner ruling 
         expect(result.payload.description).toBe('Ally1 becomes Stable and regains 1 Hit Point.');
         // The tend dispatcher was NEVER reached on the stabilize row.
         expect(handleTend).not.toHaveBeenCalled();
+    });
+
+    // S143 falsifier (fixpass#1267 — census verdict: the S143 gap was STALE at
+    // current bytes; fixpass#677 [owner ruling 2026-12-18, landed b054e94b7
+    // 2026-12-19] un-dropped healExpression + description from the builder
+    // envelope — "a heal-amount feature's envelope transports its heal
+    // expression"; the S143 line's click-delegate-re-resolution fix shape was
+    // preempted by that ruling). This pin owns the JOINT the S143 line claimed
+    // broken — the CLICK payload: the real builder envelope built from the
+    // REAL disk row, wrapped by the REAL surface merge
+    // (mergeAutomationSpecialActions — the exact row CharSpecialActions
+    // dispatches). The disk-row e2e above skips the builder (disk automation
+    // face); healing.test.js pins the builder face alone — neither covers the
+    // envelope→handler joint where the S143 defect lived. MUTANT: re-dropping
+    // healExpression from the builder envelope (the fixpass#299-era shape)
+    // reddens this pin — resolveKitHealAmount reads the missing expression →
+    // NaN → loud refusal → null → zero writes (the silent no-op era returns).
+    it('the CLICK payload end-to-end — real builder envelope from the disk row + real surface merge → executeHandler → stamp + exactly 1 HP + act row + popup (S143: the no-op era ended)', async () => {
+        getCombatContext.mockResolvedValue({
+            creatures: [
+                { name: 'War_Cleric', type: 'player' },
+                { name: 'Ally1', type: 'player' },
+            ],
+        });
+        getRuntimeValue.mockImplementation(runtimeHp({
+            War_Cleric: { currentHitPoints: 12, hitPoints: 14 },
+            Ally1: { currentHitPoints: 0, hitPoints: 11 },
+        }));
+        resolveTarget.mockResolvedValue({ target: { name: 'Ally1' } });
+        applyHealingDirectly.mockReturnValue({ maxHp: 11, newHp: 1, actualHeal: 1 });
+
+        // REAL chain: disk row → computeFeatBuffs → collector (builder +
+        // routing) → surface merge → the click row. Healer-filtered (the
+        // test-3 idiom) — the falsifier owns the Healer lane only.
+        const buffs = computeFeatBuffs(healerRows[0], '5e');
+        const collected = collectAutomationFromFeatures(buffs.features.filter(f => f.name === 'Healer'), playerStats);
+        const surfaceStats = { automation: collected, specialActions: [] };
+        mergeAutomationSpecialActions(surfaceStats);
+        const clickRow = surfaceStats.specialActions.find(row => row.name === "Healer's Kit Stabilize");
+        expect(clickRow).toBeDefined();
+        // The S143 gap face: the envelope transports the heal expression.
+        expect(clickRow.automation.healExpression).toBe('1');
+        // The row-body copy face (the S143 sub-question): benefits[0] verbatim.
+        expect(clickRow.description).toBe("When you use a healer's kit to stabilize a dying creature, that creature also regains 1 hit point.");
+
+        const result = await executeHandler(clickRow, playerStats, CAMPAIGN, null, []);
+
+        // The success path WITH writes — the falsifier's core: the handler's
+        // strict healExpression requirement is met by the envelope.
+        expect(setRuntimeValue).toHaveBeenCalledWith('Ally1', 'deathSaves', [true, true, true], CAMPAIGN);
+        expect(applyHealingDirectly.mock.calls).toEqual([
+            [playerStats, 'Ally1', 1, CAMPAIGN, 11],
+        ]);
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('Ally1 becomes Stable and regains 1 Hit Point.');
+        // The honest log: the act row rides the click payload's display name.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'ability_use',
+            abilityName: "Healer's Kit Stabilize",
+            description: expect.stringContaining('is stabilized and becomes Stable, regaining 1 Hit Point.'),
+        }));
     });
 
     it('the tend row keeps its dispatch on the shared array: executeHandler([tend, stabilize]) resolves actionable[0] = tend and never shadows it with the stabilize row', async () => {

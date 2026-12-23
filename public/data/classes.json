@@ -2783,6 +2783,7 @@
                   "damage": "2d10 + cleric level",
                   "damageType": "Radiant",
                   "saveType": "CON",
+                  "saveAbility": "WIS",
                   "shape": "emanation_30ft",
                   "resourceCost": "channel_divinity",
                   "casting_time": "1 action"

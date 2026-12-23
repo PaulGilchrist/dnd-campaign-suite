@@ -12,10 +12,13 @@ import {
     checkSuperiorityDice,
     buildNoDiceRemainingPopup,
     buildManeuverNotFoundPopup,
+    processManeuverSaveResult,
+    buildManeuverSaveDescription,
 } from './combatSuperiorityUtils.js';
 import { setCombatSummaryCache } from '../../../../services/encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { rollExpression } from '../../../../services/dice/diceRoller.js';
+import { addEntry } from '../../../ui/logService.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -26,6 +29,10 @@ vi.mock('../../../../services/dice/diceRoller.js', async (importOriginal) => {
     const actual = await importOriginal()
     return { ...actual, rollExpression: vi.fn(() => ({ total: 5, rolls: [5] })) }
 });
+
+vi.mock('../../../ui/logService.js', () => ({
+    addEntry: vi.fn().mockResolvedValue({}),
+}));
 
 const CAMPAIGN = 'test-campaign';
 
@@ -188,5 +195,88 @@ describe('buildManeuverNotFoundPopup — canonical full-string contract', () => 
                 description: 'Maneuver "Nonexistent Maneuver" not found.',
             },
         });
+    });
+});
+
+// ── fixpass#1229 face (f4) — B5-13 / charter Class A: the maneuver push
+// branch's `|| 15` tail FABRICATED a 15 ft push distance for a corrupt row.
+// Census: the sole push maneuver per ruleset — 2024/maneuvers.json Pushing
+// Attack AND the 5e maneuvers.json row added by fixpass #1258 — each authors
+// value: 15 (the book distance), and both callers source them via
+// loadManeuvers, so the tail is corrupt-only. The die
+// spend + save roll already happened upstream → the #1224 face (b2) honest-log
+// shape: the push effect still fired, so the honest text keeps the push claim
+// and drops only the fabricated distance + a loud console.error.
+
+describe('buildManeuverSaveDescription — push branch push-distance contract (fixpass#1229 face (f4))', () => {
+    it('healthy row — authored value rides verbatim into the pre-save description', () => {
+        const description = buildManeuverSaveDescription(
+            { name: 'Pushing Attack', effect: 'push', saveType: 'STR', value: 15 }, 15);
+        expect(description).toContain('or be pushed 15 feet away (no lingering effect)');
+    });
+
+    it.each([
+        ['missing', undefined],
+        ['zero', 0],
+        ['non-numeric', 'abc'],
+    ])('corrupt row — %s value → honest "pushed away" + loud console.error, never a fabricated 15 (B5-13 / fixpass#1229 face (f4))', (_label, corruptValue) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const description = buildManeuverSaveDescription(
+            { name: 'Pushing Attack', effect: 'push', saveType: 'STR', value: corruptValue }, 15);
+
+        expect(description).toContain('or be pushed away (no lingering effect)');
+        expect(description).not.toContain('15 feet');
+        expect(errorSpy).toHaveBeenCalledWith(
+            '[combatSuperiorityUtils] maneuver "Pushing Attack" authors no valid push distance — refusing to fabricate one:',
+            corruptValue);
+        errorSpy.mockRestore();
+    });
+});
+
+describe('processManeuverSaveResult — push branch push-distance contract (fixpass#1229 face (f4))', () => {
+    const pushManeuver = (value) => ({ name: 'Pushing Attack', effect: 'push', value });
+    const run = (value) => processManeuverSaveResult({
+        maneuver: pushManeuver(value),
+        targetName: 'Goblin',
+        saveDc: 15,
+        success: false,
+        playerStats: { name: 'TestFighter' },
+        campaignName: 'test-campaign',
+    });
+
+    it('healthy row — save failure rides the authored value into the description + log', async () => {
+        const description = await run(15);
+
+        expect(description).toContain('Goblin was pushed 15 feet away.');
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+            type: 'ability_use',
+            abilityName: 'Pushing Attack',
+            description: 'TestFighter pushed Goblin 15 feet away.',
+            targetName: 'Goblin',
+        }));
+    });
+
+    it.each([
+        ['missing', undefined],
+        ['zero', 0],
+        ['non-numeric', 'abc'],
+    ])('corrupt row — %s value → honest "pushed away" + loud console.error, never a fabricated 15 (B5-13 / fixpass#1229 face (f4))', async (_label, corruptValue) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const description = await run(corruptValue);
+
+        expect(description).toContain('Goblin was pushed away.');
+        expect(description).not.toContain('15 feet');
+        expect(errorSpy).toHaveBeenCalledWith(
+            '[combatSuperiorityUtils] maneuver "Pushing Attack" authors no valid push distance — refusing to fabricate one:',
+            corruptValue);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+            type: 'ability_use',
+            abilityName: 'Pushing Attack',
+            description: 'TestFighter pushed Goblin away.',
+            targetName: 'Goblin',
+        }));
+        errorSpy.mockRestore();
     });
 });

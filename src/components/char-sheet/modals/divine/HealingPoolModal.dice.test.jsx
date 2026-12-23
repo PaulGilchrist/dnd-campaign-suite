@@ -124,6 +124,9 @@ const basePlayerStats = {
   name: 'Paladin1',
   level: 3,
   hitPoints: 40,
+  // Disk-shaped CD authorship (fixpass#1259): the retired terminal-2 fallback
+  // no longer fabricates a max — the fixture authors what disk data authors.
+  class: { class_levels: [{ level: 3, channel_divinity: 2 }] },
   // Canonical abilities ARRAY (rulesFactory shape — { name, totalScore, bonus }
   // rows, bonus = floor((totalScore - 10) / 2) per abilityCalc). The former
   // object form `{ CHA: 14 }` is what pinned the object-read bug (fixpass⚠#20):
@@ -459,9 +462,10 @@ describe('HealingPoolModal - Dice Pool', () => {
   // ── Zero-CD heals-anyway quirk, dice path (HealingPoolModal.jsx:417-425) ──
 
   it('with zero Channel Divinity charges, each dice roll logs exactly one console.error, spends no charge, and still accumulates', async () => {
-    // Store value 0 is distinctive vs the fallback (no class_levels → default
-    // max 2): a mutant resolving through the fallback would spend charges
-    // instead of refusing, and every assertion below dies.
+    // Store value 0 is distinctive vs the authored class max of 2 (fixpass#1259
+    // retired the fabricated default-2 fallback): a mutant reading the class max
+    // instead of the stored 0 would spend charges instead of refusing, and every
+    // assertion below dies.
     store.Paladin1.channelDivinityCharges = 0;
     freezeRolls(12, [4, 2]);
     await renderModal({ resourceCost: 'channel_divinity' }, { current: 4, max: 4 });

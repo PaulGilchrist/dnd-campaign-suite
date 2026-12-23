@@ -655,11 +655,40 @@ function buildSavePopupData({ name, formula, rolls, modifier, target, saveResult
     };
 }
 
-function buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, primaryFinalDamage, spellSchool }) {
+// fixpass#1214 (S188 — the Counterspell producer-lane stamping, #1211's
+// follow-on 1 true-fix): the save-cast row's spell-identity + cast-level faces
+// — the two keys the Counterspell resolver reads (MonsterCardModal
+// resolveGatedSpellLevel: overchannelSpellLevel > isCantrip > attackName
+// lookup). Pre-fix the row stamped NEITHER, so a Counterspell press on a PC
+// save cast refused level_corrupt on a level the producer KNEW (the cast
+// context carries both — savePath buildSingleTargetSaveContext:
+// overchannelSpellLevel = metaCtx.slotLevel || spell.level, the slot level the
+// spell was cast at; name = the spell name — threaded like CLA-037 threads
+// spellSchool). SRD 5.1 Counterspell resolves "the spell's level" — for an
+// upcast that is the SLOT used (a Fireball cast at 5th level is a 5th-level
+// spell), so the slot level is the honest face, mirroring the weapon lane's
+// stamp (attackPostProcessing LAST_ATTACK_CONTEXT_DEFAULTS) and the sibling
+// spell-save producer (damageRollback storeSpellLastAttack stamps
+// attackName: spellName). ?? not ||: an authored 0 (cantrip cast level) must
+// ride — the #495/#613 honest-null law the sibling saveDc stamp follows; the
+// resolver reads the face with != null, so 0 stays distinguishable from the
+// honest null absence (which falls to the attackName lookup, never a
+// fabricated 0 — the #1211 boundary stays armed). Extracted to a sibling so
+// buildSaveLastAttackEntry stays under the complexity ceiling (playbook §5,
+// MA-0501 family split model).
+function buildCounterspellStampFields({ name, overchannelSpellLevel }) {
+    return {
+        attackName: name || null,
+        overchannelSpellLevel: overchannelSpellLevel ?? null,
+    };
+}
+
+function buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, primaryFinalDamage, spellSchool, overchannelSpellLevel }) {
     const saveOutcome = isSoulstitchProtected ? 'success' : (saveResult.success ? 'success' : 'failure');
     return {
         attackerName: attackerName || null,
         targetName: target.name,
+        ...buildCounterspellStampFields({ name, overchannelSpellLevel }),
         // CLA-037: spell-origin school stamp threaded from the cast context
         // (savePath buildSingleTargetSaveContext) so the manual Bewitching Magic
         // row gate can ever pass for spell-save lanes.
@@ -706,11 +735,11 @@ function buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets
 }
 
 function storeSaveLastAttack({ context, campaignName, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, primaryFinalDamage, characterName }) {
-    const { attackerName, statusEffects, affectedTargets, spellSchool } = context || {};
+    const { attackerName, statusEffects, affectedTargets, spellSchool, overchannelSpellLevel } = context || {};
     if (!attackerName || !target?.name) {
         console.error('[handleNpcSaveDamage] lastAttack missing required fields:', { attackerName, targetName: target?.name, characterName });
     }
-    const entry = buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, primaryFinalDamage, spellSchool });
+    const entry = buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, primaryFinalDamage, spellSchool, overchannelSpellLevel });
     setRuntimeValue('campaign', 'lastAttack', entry, campaignName);
 }
 

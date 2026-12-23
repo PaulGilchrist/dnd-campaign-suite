@@ -200,6 +200,15 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
         saveType: 'WIS',
         saveDc: dc,
         attackScope: 'single',
+        // fixpass#1256 (S225 staged plan batch 1 — Dominate Beast/Monster/Person,
+        // one shared handler per automation/index.js:542-544): the PAID slot
+        // level rides the stamp — action.spellSlotLevel is the service-resolved
+        // paid level in BOTH payment lanes (#1253 trace: generic lane stamps
+        // metaCtx.slotLevel via SP-007; metamagic lane's modifiedSpell.level is
+        // the effective level). Undefined on a slotless dispatch row → the
+        // producer's honest-absent face (resolver falls to the attackName
+        // lookup) — never fabricated.
+        overchannelSpellLevel: action.spellSlotLevel,
     });
 
     const targetInfo = await resolveTarget(campaignName, casterName);

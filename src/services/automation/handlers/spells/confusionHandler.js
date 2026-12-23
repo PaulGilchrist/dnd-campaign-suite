@@ -132,6 +132,22 @@ function resolveConfusionConcentrationDc(playerStats) {
     return 8 + (playerStats.proficiency || 2);
 }
 
+// fixpass#1260 (S225 staged plan batch 2 — the gated-lane CLA-312 face): the
+// PAID slot level derivation. action.spell carries the producer's upcastLevel
+// IFF the cast is an upcast (SpellDetailPopup :592/:602); the base cast IS at
+// base level — so `upcastLevel ?? level` IS the paid level (#1253 trace §5:
+// no runner changes). BOTH legs carry `spell` on the action — the G-lane
+// areaAction (useSimpleSpellHandlers.js:140) and the non-gated
+// confusionService.js:29 passthrough — so both resolve through this one face.
+// A spell-less dispatch row (GM/registry lane) carries neither face →
+// undefined → the producer's honest-absent face (damageRollback stamps no
+// key; the resolver falls to the attackName lookup) — never fabricated.
+// Module scope: the `?.`/`??` branches stay out of handle()'s complexity
+// budget.
+function resolvePaidSpellLevel(action) {
+    return action.spell?.upcastLevel ?? action.spell?.level;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
@@ -164,6 +180,11 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
         saveType: 'WIS',
         saveDc: dc,
         attackScope: 'aoe',
+        // fixpass#1260 (S225 staged plan batch 2 — Confusion): the PAID slot
+        // level rides the stamp via the CLA-312 face (resolvePaidSpellLevel
+        // above — BOTH legs carry `spell`: the G-lane areaAction and the
+        // non-gated confusionService passthrough, #1253 trace risk #5).
+        overchannelSpellLevel: resolvePaidSpellLevel(action),
     });
 
     // Get target names from metaCtx (CreatureSelectionModal) or fall back to all creatures except caster

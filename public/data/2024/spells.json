@@ -837,6 +837,7 @@
         "ritual": false,
         "duration": "Concentration, up to 1 minute",
         "concentration": true,
+        "casting_time": "Action",
         "level": 3,
         "attack_type": null,
         "damage": null,
@@ -1755,7 +1756,7 @@
         "index": "charm-monster",
         "name": "Charm Monster",
         "description": [
-            "<p>One creature you can see within range makes a Wisdom saving throw. It does so with Advantage if you or your allies are fighting it. On a failed save, the target has the Charmed condition until the spell ends or until you or your allies damage it. The Charmed creature is Friendly to you. When the spell ends, the target knows it was Charmed by you.</p>"
+            "<p>One creature you can see within range makes a Wisdom saving throw. It does so with Advantage if you or your allies are fighting it. On a failed save, the target has the Charmed condition until the spell ends or until you or your allies damage it. The Charmed creature is Friendly to you. When the spell ends, the target knows it was Charmed by you.</p><p><strong>Using a Higher-Level Spell Slot.</strong> You can target one additional creature for each spell slot level above 4.</p>"
         ],
         "range": "30 feet",
         "components": [
@@ -1800,7 +1801,7 @@
         "index": "charm-person",
         "name": "Charm Person",
         "description": [
-            "<p>One Humanoid you can see within range makes a Wisdom saving throw. It does so with Advantage if you or your allies are fighting it. On a failed save, the target has the Charmed condition until the spell ends or until you or your allies damage it. The Charmed creature is Friendly to you. When the spell ends, the target knows it was Charmed by you.</p>"
+            "<p>One Humanoid you can see within range makes a Wisdom saving throw. It does so with Advantage if you or your allies are fighting it. On a failed save, the target has the Charmed condition until the spell ends or until you or your allies damage it. The Charmed creature is Friendly to you. When the spell ends, the target knows it was Charmed by you.</p><p><strong>Using a Higher-Level Spell Slot.</strong> You can target one additional creature for each spell slot level above 1.</p>"
         ],
         "range": "30 feet",
         "components": [
@@ -3103,7 +3104,6 @@
             "casting_time": "1 reaction",
             "saveDc": "spell_save_dc",
             "saveType": "CON",
-            "saveAbility": "CHA",
             "range": "60 ft",
             "dc_type": "CON",
             "dc_success": "none",
@@ -3242,7 +3242,7 @@
         "index": "crown-of-madness",
         "name": "Crown of Madness",
         "description": [
-            "<p>One creature that you can see within range must succeed on a Wisdom saving throw or have the Charmed condition for the duration. The creature succeeds automatically if it isn't Humanoid.</p><p>A spectral crown appears on the Charmed target's head, and it must use its action before moving on each of its turns to make a melee attack against a creature other than itself that you mentally choose. The target can act normally on its turn if you choose no creature or if no creature is within its reach. The target repeats the save at the end of each of its turns, ending the spell on itself on a success.</p><p>On your later turns, you must take the Action to maintain control of the target, or the spell ends.</p>"
+            "<p>One creature that you can see within range must succeed on a Wisdom saving throw or have the Charmed condition for the duration. The creature succeeds automatically if it isn't Humanoid.</p><p>A spectral crown appears on the Charmed target's head, and it must use its action before moving on each of its turns to make a melee attack against a creature other than itself that you mentally choose. The target can act normally on its turn if you choose no creature or if no creature is within its reach. The target repeats the save at the end of each of its turns, ending the spell on itself on a success.</p><p>On your later turns, you must take the Magic action to maintain control of the target, or the spell ends.</p>"
         ],
         "range": "120 feet",
         "components": [
@@ -3255,7 +3255,7 @@
         "concentration": true,
         "casting_time": "Action",
         "level": 2,
-        "attack_type": "melee",
+        "attack_type": null,
         "damage": null,
         "school": "Enchantment",
         "classes": [
@@ -5715,8 +5715,7 @@
         "automation": {
             "type": "flesh_to_stone",
             "saveType": "CON",
-            "saveDc": "ability",
-            "saveAbility": "CON"
+            "saveDc": "spell_save_dc"
         }
     },
     {
@@ -5747,11 +5746,7 @@
         ],
         "subclasses": [],
         "area_of_effect": null,
-        "status_effects": [],
-        "dc": {
-            "dc_type": "WIS",
-            "dc_success": "none"
-        }
+        "status_effects": []
     },
     {
         "index": "fly",
@@ -5893,8 +5888,8 @@
         },
         "automation": {
             "type": "forcecage",
-            "saveDc": "ability",
-            "saveAbility": "CHA",
+            "saveDc": "spell_save_dc",
+            "saveType": "CHA",
             "duration": "Concentration, up to 1 hour",
             "concentration": true,
             "ruleset": "2024",
@@ -6285,10 +6280,6 @@
         "subclasses": [],
         "area_of_effect": null,
         "status_effects": [],
-        "dc": {
-            "dc_type": "WIS",
-            "dc_success": "none"
-        },
         "upcast_at_slot_level": {
             "5": "Uses stat block for level 5",
             "6": "Uses stat block for level 6",
@@ -7226,7 +7217,7 @@
         "index": "hold-monster",
         "name": "Hold Monster",
         "description": [
-            "<p>Choose a creature that you can see within range. The target must succeed on a Wisdom saving throw or have the Paralyzed condition for the duration. At the end of each of its turns, the target repeats the save, ending the spell on itself on a success.</p>"
+            "<p>Choose a creature that you can see within range. The target must succeed on a Wisdom saving throw or have the Paralyzed condition for the duration. At the end of each of its turns, the target repeats the save, ending the spell on itself on a success.</p><p><strong>Using a Higher-Level Spell Slot.</strong> You can target one additional creature for each spell slot level above 5.</p>"
         ],
         "range": "90 feet",
         "components": [
@@ -8339,11 +8330,7 @@
         ],
         "subclasses": [],
         "area_of_effect": null,
-        "status_effects": [],
-        "dc": {
-            "dc_type": "WIS",
-            "dc_success": "none"
-        }
+        "status_effects": []
     },
     {
         "index": "locate-object",
@@ -8376,11 +8363,7 @@
         ],
         "subclasses": [],
         "area_of_effect": null,
-        "status_effects": [],
-        "dc": {
-            "dc_type": "WIS",
-            "dc_success": "none"
-        }
+        "status_effects": []
     },
     {
         "index": "longstrider",
@@ -9453,10 +9436,6 @@
         "subclasses": [],
         "area_of_effect": null,
         "status_effects": [],
-        "dc": {
-            "dc_type": "INT",
-            "dc_success": "none"
-        },
         "upcast_at_slot_level": {
             "3": "+2 attack/damage bonus",
             "6": "+3 attack/damage bonus"
@@ -9530,11 +9509,7 @@
         ],
         "subclasses": [],
         "area_of_effect": null,
-        "status_effects": [],
-        "dc": {
-            "dc_type": "INT",
-            "dc_success": "none"
-        }
+        "status_effects": []
     },
     {
         "index": "mordenskains-sword",
@@ -10795,7 +10770,7 @@
         "concentration": true,
         "casting_time": "Action",
         "level": 2,
-        "attack_type": "ranged",
+        "attack_type": null,
         "damage": null,
         "school": "Necromancy",
         "classes": [
@@ -10873,11 +10848,7 @@
         ],
         "subclasses": [],
         "area_of_effect": null,
-        "status_effects": [],
-        "dc": {
-            "dc_type": "INT",
-            "dc_success": "none"
-        }
+        "status_effects": []
     },
     {
         "index": "ray-of-sickness",
@@ -12601,15 +12572,7 @@
         "area_of_effect": null,
         "status_effects": [],
         "automation": {
-            "type": "protection_from_energy",
-            "damageTypes": [
-                "Bludgeoning",
-                "Piercing",
-                "Slashing"
-            ],
-            "target": "willing_creature",
-            "duration": "Concentration, up to 1 hour",
-            "casting_time": "1 action"
+            "duration": "Concentration, up to 1 hour"
         }
     },
     {

@@ -4,8 +4,8 @@
 // which spell names the sheet rows / popups badge as "bonus action", gated on the
 // collector-stamped passives[].type 'spell_breaker' and its stamped
 // bonusActionSpells list ONLY (no school re-detection, no casting_time re-read).
-// Gate-source law: automationCollector.js:51-59 turns disk passive_rule
-// (classes.json 2024 :13366-13385, Abjurer lv10) into the stamped shape below;
+// Gate-source law: automationCollector.js:88-100 turns disk passive_rule
+// (classes.json 2024 :13308-13328, Abjurer lv10) into the stamped shape below;
 // the helper reads that stamped shape, so a raw pre-collector disk shape or a
 // same-named feature of another type never fires the badge. 5e regression gate:
 // 5e never stamps spell_breaker, so the badge stays false there (arm table).
@@ -33,12 +33,11 @@ import {
 
 const CAMPAIGN = 'test-campaign';
 
-// Collector-faithful stamped shape (automationCollector.js:54-59), values verbatim
-// from disk classes.json 2024 :13366-13385 (Abjurer lv10 'Spell Breaker').
+// Collector-faithful stamped shape (automationCollector.js:88-100), values verbatim
+// from disk classes.json 2024 :13308-13328 (Abjurer lv10 'Spell Breaker').
 const SPELL_BREAKER = {
   type: 'spell_breaker',
   name: 'Spell Breaker',
-  spellLevel: 1,
   alwaysPreparedSpells: ['Counterspell', 'Dispel Magic'],
   bonusActionSpells: ['Dispel Magic'],
   dispelAbilityCheckBonus: 'proficiency_bonus',
@@ -84,7 +83,7 @@ describe('spellSectionUtils — isSpellBreakerBonusActionSpell gate law (CLA-322
   });
 
   it('is false, not thrown, when the stamped passive lacks a populated bonusActionSpells list', () => {
-    // Collector defaults the list to [] when disk omits it (automationCollector.js:58);
+    // Collector defaults the list to [] when disk omits it (automationCollector.js:95);
     // a hand-built passive lacking the key entirely hits the '|| []' guard (utils :105).
     // Fresh objects — the shared SPELL_BREAKER fixture must stay intact for later tests.
     expect(isSpellBreakerBonusActionSpell(caster([{ ...SPELL_BREAKER, bonusActionSpells: [] }]), 'Dispel Magic')).toBe(false);

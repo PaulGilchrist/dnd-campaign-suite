@@ -7,8 +7,9 @@
 // Family ownership (verified, nothing re-driven here):
 //   dispatch order + condition-handler census + combine matrix + readers
 //     → conditionEffects.test.js (its "applyTargetEffect dispatch" block owns
-//        the early+generic and late-over-generic order faces; its
-//        "combineAttackModes" matrix owns the net-mode consumer rows)
+//        the early+generic order face — the late-over-generic save-bundle face
+//        was RETIRED with the family in fixpass#1239; its "combineAttackModes"
+//        matrix owns the net-mode consumer rows)
 //   attacksOther consumer gate → conditionEffectsCombine.test.js (its header
 //     forwards the producer-side te→field folds back HERE)
 //   restoreBalance (incl. CLA-295 never-passive) → restoreBalance.test.js
@@ -21,7 +22,7 @@
 //   Registry golden shape is targetEffectDefinitions.test.js (#820); the fold
 //     census below iterates the REAL registry, never hand-type — a new te with
 //     no handler pins {} automatically, an unpinned handler fold fails loudly.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { computeConditionEffects } from './conditionEffects.js';
 import { TARGET_EFFECT_DEFINITIONS } from './targetEffectDefinitions.js';
 
@@ -140,7 +141,14 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
   const OVERRIDE = {
     slasher_enhanced_critical: { targetAttackDisadvantageCount: 1 },
     disadvantage_next_attack: { attackDisadvantageCount: 1 },
-    next_attack_bonus: { riderAttackBonus: 5 },
+    // fixpass#1247 (B5-13 S207 batch 1 census): the next_attack_bonus OVERRIDE
+    // entry is REMOVED — the bare (valueless) next_attack_bonus te is now
+    // REFUSED by the fold's validate-first guard (the `|| 5` fabricator is
+    // retired; both live Sundering Blow producer rows author value: 5 and
+    // brutalStrikeGrants copies it). The census skips it (COVERED_ELSEWHERE
+    // below) and the loud refusal + the valid-value face are pinned in the
+    // standalone refusal pin + the parameterized-te table ("next_attack_bonus
+    // honors explicit value").
     next_attack_advantage: { attackAdvantageCount: 1, attackAdvantageReasons: ['Next Attack Advantage'] },
     distracting_strike_advantage: { targetAdvantageCount: 1, targetAdvantageReasons: ['Next Attack Adv vs Target'] },
     disadvantage_attack_rolls: { attackDisadvantageCount: 1 },
@@ -156,7 +164,14 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     // row renders through the registry generic-badge path. The defender-side
     // boolean-field fold (the 4.7(c) display face) is pinned in the
     // parameterized-te table below.
-    no_reactions: { riderNoReactions: true },
+    // fixpass#1236: the `no_reactions` fold is DELETED (Class E —
+    // consumer-absent at the 100%-sure bar: its only output riderNoReactions
+    // had zero readers; reaction denial is enforced by assertCanAct.js:40 on
+    // the te-row key channel). The bare no_reactions te now folds NOTHING
+    // (absent from OVERRIDE ⇒ the census expects {}); the producer te rows
+    // keep their fate — assertCanAct's reaction bucket + the badge lane's
+    // registry path. The producer shape is pinned inert in the
+    // parameterized table below.
     protection: { targetDisadvantageCount: 1 },
     advantage_abilities: { abilityCheckAdvantage: true },
     advantage_attacks: { attackAdvantageCount: 1 },
@@ -166,7 +181,10 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     // Footgun byte kept honest: handler creates the empty Disadvantage list
     // but addUniqueReason skips the undefined ability.
     hex_ability_check_disadvantage: { abilityCheckDisadvantageAbilities: [] },
-    dex_save_disadvantage: { slowDexSaveDisadvantage: true, saveDisadvantage: ['dex'] },
+    // fixpass#1236: the slowDexSaveDisadvantage stamp is DELETED (Class E —
+    // consumer-absent: zero readers; the saveDisadvantage bucket is the
+    // enforced channel, CharAbilities.jsx:171).
+    dex_save_disadvantage: { saveDisadvantage: ['dex'] },
     disadvantage_perception_checks: { abilityCheckDisadvantage: true },
     // F-991-1 (#991's deferred follow-on): Symbol: Discord's ability-check leg —
     // the pesky_swarm ability-check mechanism. The ATTACK face stays
@@ -180,33 +198,102 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     disadvantage_on_next_save: { riderSaveDisadvantage: true, saveDisadvantageCount: 1 },
     holy_aura: { targetDisadvantageCount: 1, saveAdvantageCount: 1, saveAdvantageReasons: ['Holy Aura'] },
     circle_of_power: { saveAdvantage: ['against_spell'], saveAdvantageReasons: ['Circle of Power'] },
-    death_strike: { saveType: 'CON' },
+    // fixpass#1239: the `death_strike` fold is DELETED (Class E — the
+    // save-bundle family sweep, S214: its only writes were the dead
+    // saveType/saveDc/saveAbility folded fields, zero readers). The bare
+    // death_strike te now folds NOTHING (absent from OVERRIDE ⇒ the census
+    // expects {}); the key stays REGISTERED (targetEffectDefinitions.js:845 —
+    // the badge lane's generic registry path renders the producer rows).
     foresight: { attackAdvantageCount: 1, attackAdvantageReasons: ['Foresight'], saveAdvantageCount: 1, saveAdvantageReasons: ['Foresight'], abilityCheckAdvantage: true, abilityCheckAdvantageReasons: ['Foresight'], targetDisadvantageCount: 1 },
     blur: { targetDisadvantageCount: 1 },
-    faerie_fire: { targetAdvantageCount: 1, noAdvantageAgainstInvisible: true },
+    // fixpass#1236: the noAdvantageAgainstInvisible leg is DELETED (Class E —
+    // consumer-absent: zero readers; the Invisible-suppression is enforced via
+    // conditionCtx.hasFaerieFire → the invisible condition handler, never the
+    // folded field).
+    faerie_fire: { targetAdvantageCount: 1 },
     resistance_damage_reduction: { resistanceDamageReduction: true },
     beacon_of_hope: { beaconOfHope: true, saveAdvantageAbilities: ['WIS'], saveAdvantageReasons: ['Beacon of Hope'] },
     pass_without_trace_bonus: { passWithoutTraceBonus: '10' },
-    ac_penalty: { acPenalty: 2 },
+    // fixpass#1241 (B5-13 S215 census): the ac_penalty OVERRIDE entry is
+    // REMOVED — the bare (valueless) ac_penalty te is now REFUSED by the fold's
+    // validate-first guard (the `|| 2` fabricator is retired; every live
+    // producer authors the parsed value). The census skips it (COVERED_ELSEWHERE
+    // below) and the loud refusal + the valid-value face are pinned in the
+    // standalone refusal pin + the parameterized-te table ("ac_penalty honors
+    // explicit value").
     // MA-0995: the passthrough writes NO value — consumer default 10 must
     // equal Hobgoblin Warlord Javelin RAW "−10 ft".
     speed_reduction: { speedReduction: 10 },
-    // MA-1012: frozen_grip = speed_reduction numeric leg + no_reactions.
-    frozen_grip: { speedReduction: 10, riderNoReactions: true },
-    push: { pushEffect: true, pushDistance: 10 },
+    // MA-1012: frozen_grip = speed_reduction numeric leg. fixpass#1236: the
+    // riderNoReactions marker byte is DELETED (consumer-absent — reaction
+    // denial is enforced on the te-row key channel by assertCanAct.js:40).
+    frozen_grip: { speedReduction: 10 },
+    // fixpass#1234: the `push` fold is DELETED (Class E — consumer-absent at the
+    // 100%-sure bar: its outputs pushEffect/pushDistance had zero production
+    // readers; #1229 f5 census re-verified). The bare push te now folds NOTHING
+    // (absent from OVERRIDE ⇒ the census expects {}); the producer te rows keep
+    // their own fate — the badge lane's generic registry path renders the 'push'
+    // definition (targetEffectDefinitions.js:1673). The value-bearing producer
+    // shape is pinned inert in the parameterized table below.
     speed_half: { speedHalved: true },
-    attached: { attachedBy: 'Attacher' },
+    // fixpass#1236: the `attached` fold is DELETED (Class E — consumer-absent
+    // at the 100%-sure bar: its only output attachedBy had zero readers). The
+    // bare attached te now folds NOTHING (absent from OVERRIDE ⇒ the census
+    // expects {}); the producer te rows keep their fate — the badge lane's
+    // generic registry path renders the 'attached' definition
+    // (targetEffectDefinitions.js:1607), and the hitClause owner lane pins the
+    // row landing. The source/target-bearing producer shape (MA-1531 stirge)
+    // is pinned inert in the parameterized table below.
   };
   // Bare folds with the same shape are pinned in the owner file — skipped,
   // not weakened: marked_as_prey/pesky_swarm → animal-spirit.test.js :39/:48;
   // bolster_advantage → bolster.test.js :37; hex_save_disadvantage bare pushes
   // [undefined] (te always carries ability in production) — the CON face is
-  // pinned in the parameterized-te table below.
-  const COVERED_ELSEWHERE = ['marked_as_prey', 'pesky_swarm', 'bolster_advantage', 'hex_save_disadvantage'];
+  // pinned in the parameterized-te table below. ac_penalty: the bare (valueless)
+  // shape is now corrupt-only — the fold's B5-13 guard refuses it LOUDLY
+  // (fixpass#1241), so the bare census (which would trip the guard's
+  // console.error) skips it; the refusal + valid-value faces are pinned below.
+  // next_attack_bonus: the same corrupt-only shape + the same LOUD refusal
+  // (fixpass#1247) — skipped here, pinned below.
+  const COVERED_ELSEWHERE = ['marked_as_prey', 'pesky_swarm', 'bolster_advantage', 'hex_save_disadvantage', 'ac_penalty', 'next_attack_bonus'];
   const CENSUS = TARGET_EFFECT_DEFINITIONS.map(d => d.effect).filter(e => !COVERED_ELSEWHERE.includes(e));
 
   it.each(CENSUS)('%s', (effect) => {
     expect(folded({ targetEffects: [{ effect }] })).toEqual(OVERRIDE[effect] || {});
+  });
+
+  // fixpass#1241 (B5-13 S215 census): the ac_penalty `|| 2` fabricator is
+  // RETIRED — a valueless ac_penalty te is corrupt-only (every live producer
+  // authors the parsed value: saveProcessing/SaveAttackAoeModal parse the −N
+  // from the save_effect text; the GM-add lane prefills the registry default),
+  // so the fold refuses it LOUDLY with zero writes. Strongest-form pin: the
+  // loud message + the honest {} refusal (no fabricated −2 AC penalty). The
+  // valid-value face is pinned in the parameterized table below.
+  it('ac_penalty valueless row is refused loudly — no fabricated −2 AC penalty (B5-13, fixpass#1241)', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(folded({ targetEffects: [{ effect: 'ac_penalty' }] })).toEqual({});
+    expect(consoleError).toHaveBeenCalledWith(
+      '[conditionEffects] ac_penalty te row authors no valid AC-penalty value — refusing to fabricate one (B5-13):',
+      undefined,
+    );
+    consoleError.mockRestore();
+  });
+
+  // fixpass#1247 (B5-13 S207 batch 1 census): the next_attack_bonus `|| 5`
+  // fabricator is RETIRED — a valueless next_attack_bonus te is corrupt-only
+  // (both live Sundering Blow producer rows author value: 5; brutalStrikeGrants
+  // copies it; the GM-add lane prefills the registry default), so the fold
+  // refuses it LOUDLY with zero writes. Strongest-form pin: the loud message +
+  // the honest {} refusal (no fabricated +5 attack bonus). The valid-value
+  // face is pinned in the parameterized table below.
+  it('next_attack_bonus valueless row is refused loudly — no fabricated +5 attack bonus (B5-13, fixpass#1247)', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(folded({ targetEffects: [{ effect: 'next_attack_bonus' }] })).toEqual({});
+    expect(consoleError).toHaveBeenCalledWith(
+      '[conditionEffects] next_attack_bonus te row authors no valid attack-bonus value — refusing to fabricate one (B5-13):',
+      undefined,
+    );
+    consoleError.mockRestore();
   });
 
   it('unregistered unknown te keys are inert — no crash, no byte moves (kept per #998)', () => {
@@ -225,27 +312,89 @@ describe('computeConditionEffects — parameterized te folds (exact diff)', () =
     ['next_attack_advantage with vexTarget routes to the vex channel', { targetEffects: [{ effect: 'next_attack_advantage', vexTarget: 'Goblin' }] }, { vexAdvantageTargets: ['Goblin'] }],
     ['taunting_step stamps attacksOtherDisadvantageSource (gate in combine file)', { targetEffects: [{ effect: 'taunting_step', source: 'Paladin' }] }, { attacksOtherDisadvantageSource: 'Paladin' }],
     ['compelled_duel stamps attacksOtherDisadvantageSource', { targetEffects: [{ effect: 'compelled_duel', source: 'Paladin' }] }, { attacksOtherDisadvantageSource: 'Paladin' }],
-    ['damage_bonus stamps bonus + expression + type', { targetEffects: [{ effect: 'damage_bonus', value: 5, damageExpression: '2d6', damageType: 'fire' }] }, { riderAttackBonus: 5, riderDamageExpression: '2d6', riderDamageType: 'fire' }],
-    ['prone_and_push folds push + prone', { targetEffects: [{ effect: 'prone_and_push', value: 5 }] }, { pushEffect: true, pushDistance: 5, proneEffect: true }],
-    ['topple CON save (kept per #998)', { targetEffects: [{ effect: 'topple', saveType: 'CON', saveDc: 14 }] }, { toppleEffect: true, saveType: 'CON', saveDc: 14, saveAbility: 'CON', conditionToApply: 'prone', conditionDuration: 'until_start_of_next_turn' }],
-    ['generic saveType+condition stamps the five-slot bundle', { targetEffects: [{ saveType: 'DEX', condition: 'prone', saveDc: 15, saveAbility: 'DEX' }] }, { saveType: 'DEX', saveDc: 15, saveAbility: 'DEX', conditionToApply: 'prone', conditionDuration: 'until_start_of_next_turn' }],
-    ['mass_fear carries range + frightened (kept per #998)', { targetEffects: [{ effect: 'mass_fear', saveType: 'WIS', saveDc: 13, condition: 'frightened', range: '30_ft' }] }, { saveType: 'WIS', saveDc: 13, conditionToApply: 'frightened', conditionDuration: 'until_start_of_next_turn', massFearRange: '30_ft' }],
-    ['mass_fear defaults frightened + 10_ft range', { targetEffects: [{ effect: 'mass_fear', saveType: 'WIS', saveDc: 13, condition: 'frightened' }] }, { saveType: 'WIS', saveDc: 13, conditionToApply: 'frightened', conditionDuration: 'until_start_of_next_turn', massFearRange: '10_ft' }],
-    ['death_strike damageDoubled legs (CON default)', { targetEffects: [{ effect: 'death_strike', damageDoubled: true }] }, { saveType: 'CON', damageDoubled: true }],
-    ['incapacitated+saveType = Hurl Through Hell (kept per #998)', { targetEffects: [{ effect: 'incapacitated', saveType: 'WIS', saveDc: 15 }] }, { saveType: 'WIS', saveDc: 15, conditionToApply: 'incapacitated', conditionDuration: 'until_end_of_next_turn', hurlThroughHell: true }],
+    // fixpass#1236: the riderDamageExpression/riderDamageType legs are DELETED
+    // (Class E — consumer-absent: zero readers; the damage expression rides
+    // chosenOption.damageExpression in the option lane). fixpass#1245
+    // (Class E, DEAD WEIGHT — the 100% bar): the riderAttackBonus leg is
+    // DELETED too — the sole te-row producer (buildRiderEffect) copies
+    // option.value, and every live damage_bonus option authors
+    // damageExpression/damageType, never a value, so the leg always added 0
+    // (invisible to every reader: the > 0 gates + the || 0 read). The key is
+    // now UNREGISTERED → inert by contract. The fixture keeps the value: 5
+    // shape — the strongest falsifier: even a value-bearing row folds NOTHING.
+    ['damage_bonus te row is inert — riderAttackBonus leg deleted (dead weight, fixpass#1245)', { targetEffects: [{ effect: 'damage_bonus', value: 5, damageExpression: '2d6', damageType: 'fire' }] }, {}],
+    // fixpass#1224 face (a) — the prone_and_push fold is DELETED (producerless:
+    // #1222 face (b) removed the sole te-row producer; the only prone_and_push
+    // in data is the thrust OPTIONS lane, condition + log only). The key is now
+    // an unregistered te key → inert, the same contract as the :212 pin.
+    ['prone_and_push te row is inert — fold deleted (producerless, fixpass#1224)', { targetEffects: [{ effect: 'prone_and_push', value: 5 }] }, {}],
+    // fixpass#1234 — the `push` fold is DELETED (Class E, consumer-absent: its
+    // outputs pushEffect/pushDistance had zero production readers — #1229 f5
+    // census). The value-bearing producer shape (WM-004 et al. write these te
+    // rows; the badge lane + grant logs keep their own consumers — the te rows'
+    // fate is independent of the fold) now folds NOTHING — the same inert
+    // contract as the prone_and_push pin above.
+    ['push te row is inert — fold deleted (consumer-absent, fixpass#1234)', { targetEffects: [{ effect: 'push', value: 5 }] }, {}],
+    // fixpass#1236: the toppleEffect stamp is DELETED (consumer-absent — zero
+    // readers; the te row's fate is independent: toppleCleanup.js:8/:41
+    // collects on the te-row channel). fixpass#1239: the save-bundle family
+    // is fully DELETED (S214 — the topple fold's only writes were the dead
+    // folded fields), so the topple te row now folds NOTHING.
+    ['topple te row is inert — fold deleted (save-bundle family, fixpass#1239)', { targetEffects: [{ effect: 'topple', saveType: 'CON', saveDc: 14 }] }, {}],
+    // fixpass#1239: the generic saveType+condition five-slot leg is DELETED
+    // (zero readers — the save prompts route through the pending-prompt lane
+    // channel; the spell-side DC math reads the AUTOMATION row via
+    // buildSaveDc). A bare saveType+condition te now folds NOTHING.
+    ['generic saveType+condition te is inert — leg deleted (fixpass#1239)', { targetEffects: [{ saveType: 'DEX', condition: 'prone', saveDc: 15, saveAbility: 'DEX' }] }, {}],
+    // fixpass#1236: the `mass_fear` fold is DELETED (Class E — PRODUCERLESS:
+    // nothing ever writes a mass_fear te row; the only 'mass_fear' in data is
+    // the Stalker's Flurry attack_rider OPTION, consumed by the
+    // resolveMassFear delegation lanes which write the frightened CONDITION
+    // directly). fixpass#1239: the generic five-slot leg the rows below once
+    // rode is also DELETED — mass_fear te rows now fold NOTHING (massFearRange
+    // was already gone with the fold).
+    ['mass_fear te row is inert — fold deleted (producerless, fixpass#1236) + generic leg deleted (fixpass#1239)', { targetEffects: [{ effect: 'mass_fear', saveType: 'WIS', saveDc: 13, condition: 'frightened', range: '30_ft' }] }, {}],
+    ['mass_fear defaults shape is inert — no massFearRange, no bundle (producerless, fixpass#1236 + #1239)', { targetEffects: [{ effect: 'mass_fear', saveType: 'WIS', saveDc: 13, condition: 'frightened' }] }, {}],
+    // fixpass#1236: the damageDoubled leg is DELETED (consumer-absent — zero
+    // readers of the folded field; hitResolution.js:372 gates on the
+    // automation rider's damageDoubled, the lane channel). fixpass#1239: the
+    // death_strike fold is DELETED (save-bundle family — its only writes were
+    // the dead folded fields, the CON default saveType among them).
+    ['death_strike te row is inert — fold deleted (save-bundle family, fixpass#1239)', { targetEffects: [{ effect: 'death_strike', damageDoubled: true }] }, {}],
+    // fixpass#1236: the hurlThroughHell marker is DELETED (consumer-absent —
+    // HurlThroughHellModal operates on props + the te-row channel, never the
+    // folded stamp). fixpass#1239: the incapacitated fold is DELETED (save-
+    // bundle family — its only writes were the dead folded fields).
+    ['incapacitated+saveType te row is inert — fold deleted (save-bundle family, fixpass#1239)', { targetEffects: [{ effect: 'incapacitated', saveType: 'WIS', saveDc: 15 }] }, {}],
     ['CLA-053 clairvoyant both legs: attacker adv + attacker-side defender disadv (compute rows are ours per #997)', { targetEffects: [{ effect: 'clairvoyant_combatant', attackerAdvantage: true, defenderDisadvantage: true }] }, { targetAdvantageCount: 1, targetAdvantageReasons: ['Clairvoyant Combatant'], targetAttackDisadvantageCount: 1 }],
     // Senses guards: Blindsight/Truesight suppress the defender-disadv leg.
     ['foresight + blindsight → no target disadvantage leg', { targetEffects: [{ effect: 'foresight' }], attackerSenses: [{ name: 'Blindsight' }] }, { attackAdvantageCount: 1, attackAdvantageReasons: ['Foresight'], saveAdvantageCount: 1, saveAdvantageReasons: ['Foresight'], abilityCheckAdvantage: true, abilityCheckAdvantageReasons: ['Foresight'] }],
     ['blur + truesight → fully inert', { targetEffects: [{ effect: 'blur' }], attackerSenses: [{ name: 'Truesight' }] }, {}],
-    ['MA-1012 frozen_grip honors explicit value', { targetEffects: [{ effect: 'frozen_grip', value: 15 }] }, { speedReduction: 15, riderNoReactions: true }],
+    ['MA-1012 frozen_grip honors explicit value — riderNoReactions marker deleted (fixpass#1236)', { targetEffects: [{ effect: 'frozen_grip', value: 15 }] }, { speedReduction: 15 }],
     ['speed_reduction honors explicit value', { targetEffects: [{ effect: 'speed_reduction', value: 15 }] }, { speedReduction: 15 }],
     ['ac_penalty honors explicit value', { targetEffects: [{ effect: 'ac_penalty', value: 3 }] }, { acPenalty: 3 }],
+    ['next_attack_bonus honors explicit value', { targetEffects: [{ effect: 'next_attack_bonus', value: 3 }] }, { riderAttackBonus: 3 }],
     ['enhance_ability upper-cases the chosen ability', { targetEffects: [{ effect: 'enhance_ability', ability: 'stealth' }] }, { abilityCheckAdvantageAbilities: ['STEALTH'] }],
     ['hex_save_disadvantage lower-cases the chosen ability', { targetEffects: [{ effect: 'hex_save_disadvantage', ability: 'CON' }] }, { saveDisadvantage: ['con'], saveDisadvantageCount: 1 }],
     ['hex_ability_check_disadvantage passes the ability through', { targetEffects: [{ effect: 'hex_ability_check_disadvantage', ability: 'CON' }] }, { abilityCheckDisadvantageAbilities: ['CON'] }],
     ['advantage_attacks attributes the source (attribution exemplar)', { targetEffects: [{ effect: 'advantage_attacks', source: 'Bard' }] }, { attackAdvantageCount: 1, attackAdvantageReasons: ['Bard'] }],
-    ['faerie_fire attributes the source', { targetEffects: [{ effect: 'faerie_fire', source: 'Cleric' }] }, { targetAdvantageCount: 1, targetAdvantageReasons: ['Cleric'], noAdvantageAgainstInvisible: true }],
-    ['MA-1531 attached stamps attachedBy from source', { targetEffects: [{ target: 'Bandit 1', effect: 'attached', source: 'Darkmantle 1' }] }, { attachedBy: 'Darkmantle 1' }],
+    ['faerie_fire attributes the source — noAdvantageAgainstInvisible leg deleted (fixpass#1236)', { targetEffects: [{ effect: 'faerie_fire', source: 'Cleric' }] }, { targetAdvantageCount: 1, targetAdvantageReasons: ['Cleric'] }],
+    // fixpass#1236: the `attached` fold is DELETED (consumer-absent —
+    // attachedBy had zero readers). The source/target-bearing producer shape
+    // (MA-1531 stirge row) now folds NOTHING — the same inert contract as the
+    // prone_and_push/push pins above. The te row keeps its fate: the badge
+    // lane's generic registry path renders the 'attached' definition.
+    ['attached te row is inert — fold deleted (consumer-absent, fixpass#1236)', { targetEffects: [{ target: 'Bandit 1', effect: 'attached', source: 'Darkmantle 1' }] }, {}],
+    // fixpass#1236 producer-shape inertness pins for the other deleted folds:
+    // cleave (producer row from weaponMasteryHandler applyMasteryEffect —
+    // unregistered key, badge lane refuses it) and no_reactions (producer row
+    // from the 5e Addle lane — the key stays REGISTERED for the badge lane +
+    // assertCanAct's reaction bucket, but the fold is gone). nick is
+    // producerless (no te row is ever written) — the bare-shape row pins the
+    // contract for the impossible row.
+    ['cleave te row is inert — fold deleted (consumer-absent, fixpass#1236)', { targetEffects: [{ target: 'Bandit 1', source: 'Cleave', option: 'Cleave', effect: 'cleave', value: null, duration: 'until_start_of_next_turn' }] }, {}],
+    ['nick te row is inert — fold deleted (producerless, fixpass#1236)', { targetEffects: [{ effect: 'nick' }] }, {}],
+    ['no_reactions te row is inert — fold deleted (consumer-absent, fixpass#1236)', { targetEffects: [{ target: 'Bandit 1', source: 'Open Hand Technique', option: 'Addle', effect: 'no_reactions', value: null, duration: 'until_end_of_next_turn' }] }, {}],
     // Owner ruling 4.7(c) (2026-12-21): the defender-side OA denial — the
     // `noOpportunityAttacks` boolean field (Open Hand Addle / Staggering Blow
     // rider rows) folds the 'No OA' badge flag under the SAME strict

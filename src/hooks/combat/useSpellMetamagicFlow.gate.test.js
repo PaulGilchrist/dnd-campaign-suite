@@ -206,6 +206,20 @@ describe('useSpellMetamagicFlow — gateMetamagic registry breadth', () => {
   });
 });
 
+describe('useSpellMetamagicFlow — gate row-authorship (S202/#1232)', () => {
+  it('holyAura stamps the ROW level — the gate authors no spellLevel face (#1110)', () => {
+    // S202/#1232 census: the retired `spellLevel: 8` literal extras override in
+    // gateHolyAura laundered ANY corrupt row to 8 (the slot-level fabrication
+    // class — the faerieFire #1218 twin). The validated makePending base stamp
+    // is the sole author: a corrupt row honestly stamps its own level. The
+    // healthy lv8 face is pinned by the registry-breadth row above; this is
+    // the corrupt-face complement. Mutant-discriminating: re-adding the literal
+    // reddens this pin (pending.spellLevel would be 8, not the row's 5).
+    const pending = gate({ name: 'Holy Aura', level: 5, range: 'Self' }, 'pendingHolyAura');
+    expect(pending.spellLevel).toBe(5);
+  });
+});
+
 describe('useSpellMetamagicFlow — empty board', () => {
   it('includeCaster gates still arm the caster alone with no creatures in combat', () => {
     const failures = [];
@@ -406,16 +420,49 @@ describe('useSpellMetamagicFlow — damage-type payloads', () => {
 // app-wide default, rules-helpers.js:8) gets NO chooser — effectMode
 // 'save_bonus' (the 2014 d4-to-one-save effect, pinned end-to-end in
 // useTwoStageHandlers.resistance.test.js + SavePromptModal.resistance.test.jsx).
-describe('useSpellMetamagicFlow — Resistance ruleset-aware gate (B1-3)', () => {
-  const ALL_TYPES = [
+// S116 (#1176 follow-on #1 — O-5 data-authority wiring): the 2024 chooser menu
+// now READS the disk row's authored damageTypes (the 2024 Resistance row
+// authors the book-true 11-type menu — PHB'24 p.312, #1176 S59[b]); the retired
+// spellGates.js:832 hardcoded constant is GONE. Validate-first per B5-13 (the
+// #1131 PfE twin): a 2024 row lacking the authored face REFUSES unpaid — no
+// pending, one W13=A refusal row. The 5e lane reads no menu (B1-3 — no
+// chooser; the #56 disk-token pin keeps its row trigger-free).
+describe('useSpellMetamagicFlow — Resistance ruleset-aware gate (B1-3 + S116 disk-menu wiring)', () => {
+  // Mirrors public/data/2024/spells.json resistance — the disk-authored
+  // book-true 11-type menu (PHB'24 p.312, #1176 S59[b]).
+  const DISK_DAMAGE_TYPES = [
     'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
     'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
   ];
 
-  it('2024 caster: damage-type chooser pending — all 11 types + damage_reduction mode', () => {
-    const pending = gate({ name: 'Resistance', level: 0 }, 'pendingResistance', { rules: '2024' });
+  it('2024 caster: chooser pending reads the DISK row menu — all 11 types + damage_reduction mode', () => {
+    const pending = gate(
+      { name: 'Resistance', level: 0, automation: { damageTypes: DISK_DAMAGE_TYPES } },
+      'pendingResistance',
+      { rules: '2024' },
+    );
     expect(pending?.effectMode).toBe('damage_reduction');
-    expect(pending?.damageTypes).toEqual(ALL_TYPES);
+    expect(pending?.damageTypes).toEqual(DISK_DAMAGE_TYPES);
+  });
+
+  it('S116: the pending menu IS the disk row array itself — the gate reads the row, never a constant', () => {
+    // A row whose authored menu differs from the retired :832 constant proves
+    // the wiring reads the row (the old constant would have pinned all 11).
+    const pending = gate(
+      { name: 'Resistance', level: 0, automation: { damageTypes: ['Fire', 'Cold'] } },
+      'pendingResistance',
+      { rules: '2024' },
+    );
+    expect(pending?.damageTypes).toEqual(['Fire', 'Cold']);
+  });
+
+  it('S116 B5-13: a 2024 row lacking the authored damageTypes face REFUSES unpaid — no pending, damage_types_missing refusal row', () => {
+    const api = gate({ name: 'Resistance', level: 0 }, null, { rules: '2024' });
+    expect(api.pendingResistance).toBeFalsy();
+    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
+      automationType: 'resistance_refused',
+      reason: 'damage_types_missing',
+    }));
   });
 
   it('5e caster (rules ABSENT — the app-wide default): no chooser, save_bonus mode', () => {

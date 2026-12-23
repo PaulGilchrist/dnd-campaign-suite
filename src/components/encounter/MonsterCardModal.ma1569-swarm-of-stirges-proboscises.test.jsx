@@ -32,8 +32,10 @@
 // charge-row label loop cut (talons charge-bonus :51). Sibling row loops cut — each row
 // byte-pinned by its own owner: bats ma1552, rats ma1565, claws/grasping-hands ma1555,
 // stirge+attached landing handlePlainDamage.hitClause.test.js :113/:272. Grapple/te
-// landing on the victim (condition write + attachedBy + grant log) owned by the same
-// hitClause owner lane — never re-pinned at the modal.
+// landing on the victim (condition write + attached te-ROW landing + grant log) owned
+// by the same hitClause owner lane — never re-pinned at the modal. (The attachedBy
+// folded field was DELETED in fixpass#1236 — consumer-absent; the hitClause lane owns
+// the te-ROW landing, never a folded field.)
 // Dead-mock purge per ma1552 baseline: diceRoller stub (rollAttack mocked, no roller fires
 // without the cut grant tests), AttackResultPopup stub (popup never renders — popupHtml
 // null), never-fired hook members (minimal shape renders per ma1160/ma1363).

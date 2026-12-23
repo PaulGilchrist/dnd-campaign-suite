@@ -13,7 +13,10 @@
 //    HoH-picker Cancel / heal-chooser refusals / SP-093 PfE skip);
 //  - paid pending    → the refund pair stays byte-identical, incl. the CLA-086
 //    upcast-level refund (refund at spell.upcastLevel || spellLevel) and the
-//    cast row at the base pending.spellLevel.
+//    cast row at the base pending.spellLevel;
+//  - corrupt paid pending (NO slot-level face) → refuseCorruptSkipPending
+//    refuses the refund pair LOUDLY (zero writes) — S190/#1215 census belt
+//    (the retired `|| 0` tails would have fabricated a level-0 refund + row).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useConfirmableFlow } from './useConfirmableFlow.js';
@@ -180,5 +183,36 @@ describe('useConfirmableFlow — skip pay-state gate', () => {
     await act(async () => { await confirm({}); });
 
     expect(seen.slotConsumed).toBeUndefined();
+  });
+
+  it('CORRUPT paid pending (no slot-level face): skip refuses the refund pair LOUDLY — zero writes (S190/#1215 census belt)', () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useConfirmableFlow(playerStats, CAMPAIGN));
+    // A shape NO production arm site can build (makePending validates
+    // spell.level; the multiTarget/metamagic arms stamp numbers) — the belt
+    // pin: should one ever reach the paid leg, the cast row + rollback refuse
+    // instead of laundering a level-0 refund. The guard reads the paid leg's
+    // OWN faces (spell.upcastLevel + spellLevel), NOT spell.level.
+    act(() => result.current.setPending('cureWounds', {
+      spellName: 'Cure Wounds',
+      spell: { name: 'Cure Wounds', level: 1 },
+      spellLevel: null,
+      castingTime: '1 action',
+      creatureTargets: ['AasimarTest'],
+      slotConsumed: true,
+    }));
+
+    act(() => result.current.createSkipHandler('cureWounds', (pending) => pending.creatureTargets)());
+
+    // Dismissed (the skip's clearPending ran) with nothing paid back: no
+    // phantom cast row, no slot refund, no free-cast credit — and the refusal
+    // is loud (B5-13 honest refusal, zero writes).
+    expect(result.current.getPending('cureWounds')).toBeNull();
+    expect(addEntry).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(slotWrites()).toHaveLength(0);
+    expect(incrementFreeCastResource).not.toHaveBeenCalled();
+    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('refusing the skip refund'));
+    consoleSpy.mockRestore();
   });
 });

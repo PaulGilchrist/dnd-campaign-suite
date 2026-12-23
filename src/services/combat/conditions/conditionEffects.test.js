@@ -2,8 +2,9 @@
 // Base-canon lane for the conditionEffects engine (conditionEffects.js).
 // Owned HERE: the CONDITIONS_THAT_CANNOT_ACT data set, the per-condition handler census
 // (exact changed-fields diff vs defaults = zero-leak falsifier), the
-// applyTargetEffect dispatch-order faces (early handler + both generic channels
-// in one te; LATE overwriting the generic save branch), the #996
+// applyTargetEffect dispatch-order faces (early handler + the surviving generic
+// channel in one te; the LATE-over-generic save-bundle face was RETIRED with
+// the family in fixpass#1239), the #996
 // foresight/bolster reason-ledger pin, the baseline net-math of
 // getNetAttackMode / combineAttackModes, and the hasSaveModifier /
 // hasSaveAdvantage / hasBeaconOfHope readers.
@@ -124,9 +125,12 @@ describe('conditionEffects', () => {
     // Registry-wide dispatch is the compute census lane (exact folds per key).
     // Kept HERE: the two dispatch-order faces no bare-te census can reach.
 
-    it('EARLY handler + both generic channels fold in one te (crusher leg)', () => {
-      // Early handler folds the advantage; the noOpportunityAttacks (:680) and
-      // saveType+condition (:684) generic channels fold on the same te.
+    it('EARLY handler + generic channel fold in one te (crusher leg)', () => {
+      // Early handler folds the advantage; the noOpportunityAttacks generic
+      // channel folds on the same te. fixpass#1239: the saveType+condition
+      // generic channel is DELETED (save-bundle family — zero readers), so
+      // the te's saveType/condition/saveDc bytes fold NOTHING (the fixture
+      // keeps them — the producer shape still carries them).
       expect(folded({ targetEffects: [{
         effect: 'crusher_enhanced_critical',
         source: 'Crusher 1',
@@ -138,26 +142,18 @@ describe('conditionEffects', () => {
         targetAdvantageCount: 1,
         targetAdvantageReasons: ['Crusher 1'],
         riderCannotOpportunityAttack: true,
-        saveType: 'DEX',
-        saveDc: 15,
-        conditionToApply: 'stunned',
-        conditionDuration: 'until_start_of_next_turn',
       });
     });
 
-    it('LATE handler overwrites the generic save branch (topple beats its own condition)', () => {
-      // te.saveType+te.condition trips the generic branch first; LATE topple
-      // then rewrites saveAbility and wins the conditionToApply byte.
+    // fixpass#1239: the LATE-over-generic save-bundle order face is RETIRED —
+    // the family (generic leg + the topple/incapacitated/death_strike bundle
+    // legs) is DELETED (zero readers); both writers of the ordering face are
+    // gone, so no ordering remains to pin. The topple producer shape now folds
+    // NOTHING (the te row's fate is independent — toppleCleanup.js collects it).
+    it('topple te row with saveType+condition is inert — save-bundle family deleted (fixpass#1239)', () => {
       expect(folded({ targetEffects: [{
         effect: 'topple', saveType: 'STR', saveDc: 13, condition: 'restrained',
-      }] })).toEqual({
-        toppleEffect: true,
-        saveType: 'STR',
-        saveDc: 13,
-        saveAbility: 'CON',
-        conditionToApply: 'prone',
-        conditionDuration: 'until_start_of_next_turn',
-      });
+      }] })).toEqual({});
     });
 
     it('#996 foresight APPENDS abilityCheckAdvantageReasons via addUniqueReason — co-existing bolster reason survives', () => {

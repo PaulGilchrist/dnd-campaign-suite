@@ -3,7 +3,7 @@
 // resolution matrix (numeric passthrough / 'ability' delegate / formula default),
 // FT-082 ordered setRuntimeValue census (stash before the save; restore+clear on
 // the success seam only), full-shape ordered addEntry census (prompt row then
-// outcome row, FROZEN timestamp), the expanded-Prone chooser payload (nowhere
+// outcome row, FROZEN timestamp), the expanded Push+Prone chooser payload (nowhere
 // else pinned), oncePerTurn skip passthrough. Prerequisite refusals (shield /
 // lastAttack) are owned by attackRiderHandler.shield-bash.test.js; handle()
 // routing + effect dispatch by attackRiderHandler.test.js; the Charger size gate
@@ -140,7 +140,7 @@ describe('attackRiderHandler - Shield Bash save flow', () => {
         vi.restoreAllMocks();
     });
 
-    it('failed save: stashes the base attack, prompts once, logs prompt+outcome in order, opens the chooser with the expanded Prone option', async () => {
+    it('failed save: stashes the base attack, prompts once, logs prompt+outcome in order, opens the chooser with the book expanded Push+Prone set', async () => {
         const stats = shieldStats();
         const action = makeShieldBashAction();
         setupShieldBashMocks(SAVE_FAIL);
@@ -183,15 +183,21 @@ describe('attackRiderHandler - Shield Bash save flow', () => {
             payload: {
                 action: {
                     name: 'Shield Bash',
-                    // empty authored options expand into the Prone chooser
-                    // option (expandPushOrProneOptions, pinned nowhere else).
-                    options: [{
-                        name: 'Prone',
-                        effect: 'prone',
-                        saveType: 'STR',
-                        saveDc: 15,
-                        saveAbility: 'STR',
-                    }],
+                    // empty authored options expand into the book's chooser
+                    // set (expandPushOrProneOptions — 2024 PHB Shield Master
+                    // "your choice" = Push 5 ft OR Prone, mirroring Lane 1's
+                    // authored shape shieldBash.js:203-206; pinned nowhere
+                    // else). fixpass#1220 (S191).
+                    options: [
+                        { name: 'Push', effect: 'push', value: 5 },
+                        {
+                            name: 'Prone',
+                            effect: 'prone',
+                            saveType: 'STR',
+                            saveDc: 15,
+                            saveAbility: 'STR',
+                        },
+                    ],
                     automation: action.automation,
                 },
                 playerStats: stats,

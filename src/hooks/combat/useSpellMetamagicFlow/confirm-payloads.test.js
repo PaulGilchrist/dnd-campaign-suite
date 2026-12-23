@@ -324,10 +324,28 @@ describe('useSpellMetamagicFlow — confirm payload authority', () => {
   // rigged rules:'2024'; the 5e/ruleset-ABSENT default is the single-stage
   // save-bonus lane (useTwoStageHandlers.resistance.test.js). ─────────────────
 
+  // S116 (#1188 — disk-menu wiring): gateResistance validate-firsts the 2024
+  // chooser menu (resolveGateChooserDamageTypes — a row without one REFUSES
+  // unpaid; the refusal face is pinned in useSpellMetamagicFlow.gate.test.js),
+  // so the synthetic row carries the authored disk face — the 11 book types of
+  // public/data/2024/spells.json (PHB'24 p.312, #1176 S59[b]; byte-identical
+  // to the RESISTANCE_DAMAGE_TYPES idiom in gate-two-stage.test.js).
+  const RESISTANCE_DAMAGE_TYPES = [
+    'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
+    'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
+  ];
+
   it('Resistance lv0: target→type two-stage applies per target, shows no popup', async () => {
-    const { result, setPopupHtml } = renderWithSpell('Resistance', 0, {}, { rules: '2024' });
+    const { result, setPopupHtml } = renderWithSpell(
+      'Resistance', 0,
+      { automation: { damageTypes: RESISTANCE_DAMAGE_TYPES } },
+      { rules: '2024' },
+    );
 
     expect(result.current.resistanceStage).toBe('target');
+    // S116: the gate threads the disk row's authored menu into the pending —
+    // this IS the production chooser menu (TargetSpellPopups renders it).
+    expect(result.current.pendingResistance.damageTypes).toEqual(RESISTANCE_DAMAGE_TYPES);
     act(() => {
       result.current.handleResistanceTargetSelect('Goblin A');
     });

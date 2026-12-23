@@ -67,7 +67,11 @@ const CASTING_GOLDEN_2024 = [
     ['8 hours', 'action'],
     ['12 hours', 'action'],
     ['24 hours', 'action'],
-    [null, 'action'],                    // missing casting_time (Aura of Vitality) — authored-data gap, reported 2026-10-19
+    // 2026-12-22 (fixpass #1187): the sole null-casting_time row on this disk
+    // (2024 Aura of Vitality — the known S59 silent row) authored casting_time
+    // 'Action' (2024 PHB p.244, multi-source web-verified). The null dialect no
+    // longer exists on disk, so it leaves the byte-exact census — the fixture
+    // moves WITH the data change (no-legacy law).
 ];
 const CASTING_GOLDEN_5E = [
     ['1 action', 'action'],

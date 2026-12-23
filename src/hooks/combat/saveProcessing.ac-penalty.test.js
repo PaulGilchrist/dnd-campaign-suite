@@ -167,4 +167,27 @@ describe('MA-0115 Noxious Miasma failed-save ac_penalty te', () => {
         expect((runtimeStore['campaign.targetEffects'] || []).length).toBe(0);
         expect(addExpiration).not.toHaveBeenCalled();
     });
+
+    // fixpass#1247 (B5-13 S207 batch 1 — the write-side sibling of the #1241
+    // fold guard + #1245 badge guard): the retired `Number(clause?.value) || 2`
+    // tail FABRICATED a −2 AC penalty at the WRITE side for a corrupt clause,
+    // laundering it into a valid-looking te value the bucket guards could never
+    // catch. The producer (parseAcPenaltyClause) always authors the parsed −N,
+    // so a valueless clause value is corrupt-only → the grant refuses LOUDLY
+    // with zero writes. Strongest-form pin: the loud message + no te, no
+    // expiry, no grant log.
+    it('a corrupt valueless clause is refused loudly — no fabricated −2 AC penalty te (B5-13, fixpass#1247)', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const corrupt = { ...miasmaContext, acPenaltyClause: { effect: 'ac_penalty' } };
+        await resolveSave(corrupt, false, 8);
+
+        expect((runtimeStore['campaign.targetEffects'] || []).length).toBe(0);
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(addEntryLogs.some(e => e.automationType === 'ac_penalty_granted')).toBe(false);
+        expect(consoleError).toHaveBeenCalledWith(
+            '[saveProcessing] ac_penalty clause authors no valid AC-penalty value — refusing to fabricate one (B5-13):',
+            undefined,
+        );
+        consoleError.mockRestore();
+    });
 });

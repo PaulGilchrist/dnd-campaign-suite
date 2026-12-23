@@ -121,7 +121,11 @@ import { getRuntimeValue, setRuntimeValue, __mem as mem } from '../../../hooks/r
 import { addEntry } from '../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 
-// Entry as the live builder assembles it: feature name + automation verbatim.
+// RAW disk-row shape: feature name + automation verbatim (drift-throw-pinned
+// above). NOT the live builder's collected entry — spell.js's free_spell tail
+// emits a wider object (uses/uses_expression/usesMax/recharge:''/duration etc.
+// — #1186) — but the diff is gate-invisible for this row (#1186 §5), so these
+// pins stay behaviorally authoritative on the RAW shape.
 const wcEntry = () => ({ name: wcFeature.name, ...WC_AUTO });
 
 function druidStats(overrides = {}) {

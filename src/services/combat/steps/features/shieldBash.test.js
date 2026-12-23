@@ -532,13 +532,22 @@ describe('applyShieldBashEffect', () => {
     expect(result.payload.automation).toBe(action.automation);
   });
 
-  it('Prone → exact te, addCondition wired to the resolved combat context, latch + log + popup', async () => {
+  it('Prone → NO targetEffect row (the condition lane is the sole book-true expression), addCondition wired to the resolved combat context, latch + log + popup', async () => {
     const cs = { round: 7, activeCreatureName: 'StaleMirrorName' };
     const result = await setup('Prone', { targetName: 'Orc1', saveDc: 16, cs });
 
-    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
-      { target: 'Orc1', source: 'Shield Bash', option: 'Prone', effect: 'prone_and_push', value: 5, duration: 'until_start_of_next_turn', saveType: 'STR', saveDc: 16, saveAbility: 'STR' },
-    ], CAMPAIGN);
+    // fixpass#1222 (S198 face (b)): the Prone leg writes NO targetEffect row.
+    // The book's Prone option grants the Prone CONDITION (2024 PHB Shield
+    // Master: "you either push the target 5 feet from you or cause it to have
+    // the Prone condition (your choice)" — mutually exclusive with the Push
+    // option), and the condition lane (addCondition + meta, pinned below) is
+    // its sole book-true expression. The former prone_and_push te row was an
+    // app-invented artifact: definition-less (the badge lane silently skips
+    // unknown keys), consumer-less (its conditionEffects fold has zero
+    // production readers), never expired (no seam reads its duration string),
+    // and book-divergent (its name/value modeled a push the option never
+    // grants). The save DC rides the condition meta instead.
+    expect(setRuntimeValue.mock.calls.find(([c, k]) => c === 'campaign' && k === 'targetEffects')).toBeUndefined();
     expect(addCondition).toHaveBeenCalledTimes(1);
     expect(addCondition).toHaveBeenCalledWith({
       combatSummary: cs, creatureName: 'Orc1', conditionDef: { key: 'prone', label: 'Prone' },
@@ -579,9 +588,11 @@ describe('applyShieldBashEffect', () => {
         automation: { keep: 'me' },
       },
     });
-    // All-or-nothing per #34(iv): no prone_and_push effect row, no addCondition,
+    // All-or-nothing per #34(iv): no addCondition,
     // no "has Prone" ability_use row, no once-per-turn stamp — only the FT-082
-    // collateral restore (the skip face's own two-write sequence).
+    // collateral restore (the skip face's own two-write sequence; the exact
+    // call list below also pins NO targetEffect write — the Prone leg writes
+    // none at all since fixpass#1222 face (b)).
     expect(addCondition).not.toHaveBeenCalled();
     expect(setRuntimeValue.mock.calls).toEqual([
       ['campaign', 'lastAttack', BASE_ATTACK, CAMPAIGN],

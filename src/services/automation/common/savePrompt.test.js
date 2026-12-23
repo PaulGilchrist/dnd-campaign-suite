@@ -23,6 +23,13 @@ import {
     unregisterLiveSaveListener,
     resolveConsumerlessSavePrompt,
 } from './savePrompt.js';
+// fixpass#1238 — the migrated races.json rows (disk-canon, the consumer
+// boundary of the RAW lane's DC resolution; see the pin block below).
+import races5e from '../../../../public/data/races.json';
+import races2024 from '../../../../public/data/2024/races.json';
+// fixpass#1242 — the authored 5e Radiance of the Dawn row (disk-canon
+// falsifier at radianceOfDawnHandler's seam; see the pin block below).
+import classes5e from '../../../../public/data/classes.json';
 
 // ── Dependency mocks ──────────────────────────────────────────────
 
@@ -94,8 +101,30 @@ describe('buildSaveDc', () => {
     const basePlayerStats = makePlayerStats();
 
     describe('saveDc === "ability"', () => {
+        // B5-13 no-fallback (charter Class A — #1244, the #1242-banked guard
+        // shape): the retired `|| 'CON'` tail fabricated a Constitution face
+        // for any 'ability' row that named none. The guard refuses LOUDLY with
+        // this function's own error-sentinel idiom. Strongest form — sentinel
+        // 10 + console.error + ZERO ability lookups — is decisive against the
+        // old CON face 13 (8+2+3, and it ASKED for 'CON'), any silent-0
+        // fabrication (a lookup returning 0 lands 11, not 10 — and every
+        // lookup-based number is excluded outright by the zero-lookups leg),
+        // and a silent return-10 (fails the console.error leg).
+        it('refuses a typeless row — sentinel 10 + loud console.error + ZERO ability lookups (the retired CON default is gone)', () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const dc = buildSaveDc({ saveDc: 'ability' }, basePlayerStats);
+
+                expect(dc).toBe(10);
+                expect(errSpy).toHaveBeenCalledTimes(1);
+                expect(String(errSpy.mock.calls[0][0])).toContain('no saveAbility');
+                expect(getAbilityModifier).not.toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
+        });
+
         it.each([
-            ['defaults to CON ability when saveAbility is not set', { saveDc: 'ability' }, 2, 13, 'CON'],
             ['uses a string saveAbility', { saveDc: 'ability', saveAbility: 'STR' }, 3, 14, 'STR'],
             ['uses the first saveAbility when provided as an array', { saveDc: 'ability', saveAbility: ['STR', 'DEX'] }, 3, 14, 'STR'],
             ['propagates a negative ability modifier without clamping', { saveDc: 'ability', saveAbility: 'INT' }, -1, 10, 'INT'],
@@ -153,6 +182,117 @@ describe('buildSaveDc', () => {
             expect(buildSaveDc({ saveDc: 'ability' }, null)).toBe(10);
             expect(buildSaveDc({ saveDc: 'spell_save_dc' }, undefined)).toBe(10);
         });
+    });
+});
+
+// ─── Migrated races.json rows — authored-face resolution (fixpass#1238) ───
+// Disk-canon pins at the consumer boundary of the RAW lane: CharActions →
+// executeHandler → saveAttackHandler.js:551 buildSaveDc(auto) — the disk
+// automation rides through UNCHANGED, so a row's authored saveAbility IS the
+// DC face it rolls. #1233 face (c) left the `|| 'CON'` fallback
+// load-bearing on these three rows — the 2024 Aasimar face BOOK-WRONG (the
+// fallback rolled 8+CON+prof against the book's 8+CHA+prof). #1238 migrated
+// them to their book-verified authored faces (2024 PHB: Necrotic Shroud
+// "DC 8 plus your Charisma modifier and Proficiency Bonus"; Dragonborn
+// Breath Weapon "DC 8 plus your Constitution modifier and Proficiency
+// Bonus" — both editions). These pins are the migration falsifiers:
+// reverting a row to the pre-migration shape (no saveAbility) reddens the
+// structural leg, and the behavioral leg proves the resolution reads the
+// AUTHORED face (the Dragonborn decoupling: 8+CON+prof now comes from the
+// authored 'CON', not the fallback's coincidence). The CON fallback itself is
+// RETIRED (#1244 — the B5-13 guard landed: a typeless 'ability' row now
+// refuses with the sentinel 10 + a loud console.error + ZERO ability lookups,
+// pinned in the buildSaveDc block above). #1238 migrated the races rows and
+// #1242 authored the 5e "Channel Divinity: Radiance of the Dawn" WIS face;
+// the seam-parity fixture (radianceOfDawnHandler.test.js) migrated with the
+// guard, so NO pin depends on the fallback anymore.
+describe('migrated races.json rows resolve their authored saveAbility (fixpass#1238)', () => {
+    const findTraitAutomation = (races, raceName, traitName) => {
+        const race = races.find(r => r.name === raceName);
+        const trait = race.traits.find(t => t.name === traitName);
+        return trait.automation;
+    };
+
+    it('2024 Aasimar Necrotic Shroud rolls 8 + CHA + prof — the book face, never the CON fallback', () => {
+        const shroudAuto = findTraitAutomation(races2024, 'Aasimar', 'Necrotic Shroud')[0];
+
+        // Structural leg — the migration itself: the row authors its face.
+        expect(shroudAuto.saveDc).toBe('ability');
+        expect(shroudAuto.saveAbility).toBe('CHA');
+
+        // Behavioral leg — the resolution reads the authored face (a non-CHA
+        // modifier stands in at 1: a fallback misroute would roll 12, not 16).
+        getAbilityModifier.mockImplementation((_abilities, ability) => (ability === 'CHA' ? 5 : 1));
+        const stats = makePlayerStats();
+        expect(buildSaveDc(shroudAuto, stats)).toBe(16); // 8 + 5 + 3
+        expect(getAbilityModifier).toHaveBeenCalledWith(stats.abilities, 'CHA');
+        expect(getAbilityModifier).not.toHaveBeenCalledWith(stats.abilities, 'CON');
+    });
+
+    it('5e + 2024 Dragonborn Breath Weapon roll 8 + CON + prof from the AUTHORED face — decoupled from the fallback coincidence', () => {
+        const bw5e = findTraitAutomation(races5e, 'Dragonborn', 'Breath Weapon');
+        const bw2024 = findTraitAutomation(races2024, 'Dragonborn', 'Breath Weapon');
+
+        // Structural leg — the decoupling: both editions author 'CON'
+        // explicitly (the pre-#1238 rows relied on the fallback's coincidence).
+        expect(bw5e.saveDc).toBe('ability');
+        expect(bw5e.saveAbility).toBe('CON');
+        expect(bw2024.saveDc).toBe('ability');
+        expect(bw2024.saveAbility).toBe('CON');
+
+        // Behavioral leg — the resolution reads the authored face (a non-CON
+        // modifier stands in at 9: a misroute would roll 20, not 13).
+        getAbilityModifier.mockImplementation((_abilities, ability) => (ability === 'CON' ? 2 : 9));
+        const stats = makePlayerStats();
+        expect(buildSaveDc(bw5e, stats)).toBe(13); // 8 + 2 + 3
+        expect(buildSaveDc(bw2024, stats)).toBe(13);
+        expect(getAbilityModifier).toHaveBeenCalledWith(stats.abilities, 'CON');
+    });
+});
+
+// ─── The 5e Radiance of the Dawn row — authored WIS face (fixpass#1242) ───
+// Disk-canon falsifier at radianceOfDawnHandler's consumer seam. The 5e
+// classes.json row authors NO saveDc — resolveRadianceSaveDc
+// (radianceOfDawnHandler.js:20-25) synthesizes `saveDc: auto.saveDc ??
+// 'ability'` as its declared contract — so the pin reproduces the handler's
+// EXACT input shape: the row's authored saveAbility IS the DC face it rolls.
+// Pre-#1242 the row named NO saveAbility → buildSaveDc's `|| 'CON'` fallback
+// rolled 8+CON+prof (BOOK-WRONG: the 2014 PHB Channel Divinity rule sets the
+// DC to the cleric's spell save DC — 8 + prof + Wisdom — and PHB'14 p.205
+// grants the CASTER's spellcasting ability to the DC; the app's own 2024
+// twin row authors saveAbility:'WIS'). Reverting the row to the
+// pre-authoring shape (no saveAbility) reddens BOTH legs: the structural leg
+// first, and the behavioral leg now meets the #1244 B5-13 guard's refusal
+// (sentinel 10 + console.error, zero lookups — not 16; under the retired CON
+// fallback it rolled 12, the non-WIS stand-in 1).
+describe('the 5e Radiance of the Dawn row rolls 8 + WIS + prof — the book face, never the CON fallback (fixpass#1242)', () => {
+    const findRadianceAutomations = (classes) => {
+        const found = [];
+        const walk = (node) => {
+            if (Array.isArray(node)) { node.forEach(walk); return; }
+            if (!node || typeof node !== 'object') return;
+            if (node.type === 'radiance_of_dawn') found.push(node);
+            Object.values(node).forEach(walk);
+        };
+        walk(classes);
+        return found;
+    };
+
+    it('authors saveAbility WIS and resolves 8 + WIS + prof through the handler synth — the CON fallback never fires', () => {
+        const rows = findRadianceAutomations(classes5e);
+        expect(rows).toHaveLength(1); // the 5e file carries exactly ONE Radiance row
+        const row = rows[0];
+
+        // Structural leg — the authoring itself: the row names its DC ability.
+        expect(row.saveAbility).toBe('WIS');
+
+        // Behavioral leg — the resolution reads the AUTHORED face (a non-WIS
+        // modifier stands in at 1: the pre-#1242 CON fallback rolled 12, not 16).
+        getAbilityModifier.mockImplementation((_abilities, ability) => (ability === 'WIS' ? 5 : 1));
+        const stats = makePlayerStats();
+        expect(buildSaveDc({ ...row, saveDc: row.saveDc ?? 'ability' }, stats)).toBe(16); // 8 + 5 + 3
+        expect(getAbilityModifier).toHaveBeenCalledWith(stats.abilities, 'WIS');
+        expect(getAbilityModifier).not.toHaveBeenCalledWith(stats.abilities, 'CON');
     });
 });
 

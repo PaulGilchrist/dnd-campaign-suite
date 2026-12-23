@@ -125,3 +125,57 @@ describe('MA-0544 resolveMonsterGatedReaction — Portent pool + recharge lifecy
     expect(second.rollTotal).toBe(12);
   });
 });
+
+// fixpass#1184 S114 — the non-zero default-tails census: the portent pool
+// round-stamp `|| 1` fabrication tail is RETIRED. The SOLE producer
+// (readGatedReactionContext `Number(cs?.round ?? 1)`) hands a FINITE round on
+// every healthy face — a non-numeric cs.round is a runtime-store hole (#1174's
+// census trace; JSON disk cannot persist NaN). NOTE the producer-launder faces
+// are NOT corrupt here: an absent/nullish cs.round rides `?? 1` → 1 (healthy),
+// and the fixture helper's `cs(round = 1)` default launders undefined the same
+// way — so the resolver-lane corrupt faces are exactly the values that survive
+// `??` as non-finite: 'abc' → NaN and a stored NaN round. The resolver
+// validates BEFORE the roll: the corrupt face rolls nothing, spends nothing,
+// writes nothing (the lane's own portent_refused transport, the dice-refusal
+// shape). Round 0 is a LEGITIMATE face (#1174's berserk round-0 control) —
+// only non-finite refuses; the round-0 pin below is the mutant that reddens a
+// truthiness guard (`if (!round)`). Direct RAW values, no helper laundering
+// before the guard sees them (S49/#1166[a] discipline).
+describe('S114 corrupt-round portent (resolver-lane end-to-end)', () => {
+  it.each([
+    ['non-numeric string', 'abc'],
+    ['NaN (runtime-store hole)', NaN],
+  ])('corrupt cs.round (%s) → portent_refused (round_corrupt), zero rolls, zero writes + loud console.error', async (_label, round) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { state, logs, deps } = makePortentDeps({ round });
+      const result = await resolveMonsterGatedReaction({ action: PORTENT_ACTION, monsterName: ORACLE, campaignName: CAMPAIGN, deps });
+      expect(result.ok).toBe(false);
+      expect(result.message).toBe('Portent: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(deps.rollExpression).not.toHaveBeenCalled();
+      expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logs).toHaveLength(1);
+      expect(logs[0].automationType).toBe('portent_refused');
+      expect(logs[0].description).toMatch(/refused \(round_corrupt\)/);
+      expect(state).toEqual({});
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-0544] Portent — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+        // The resolver sees the PRODUCER-converted value: `Number(cs?.round ?? 1)`
+        // already turned 'abc' into NaN before the guard runs — the payload
+        // carries what the guard actually received (NaN on BOTH producer faces;
+        // unlike the exported gates, the resolver has no raw-cs access).
+        { monsterName: ORACLE, currentRound: NaN },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('round 0 is legitimate — the press proceeds and the pool entry stamps round 0 verbatim (no laundering, no refusal)', async () => {
+    const { state, deps } = makePortentDeps({ round: 0, rollTotal: 14 });
+    const result = await resolveMonsterGatedReaction({ action: PORTENT_ACTION, monsterName: ORACLE, campaignName: CAMPAIGN, deps });
+    expect(result.ok).toBe(true);
+    expect(state[`${ORACLE}.${PORTENT_POOL_KEY}`][0]).toMatchObject({ roll: 14, round: 0 });
+  });
+});

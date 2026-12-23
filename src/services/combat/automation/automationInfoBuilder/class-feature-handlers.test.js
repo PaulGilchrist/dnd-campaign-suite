@@ -41,7 +41,7 @@
 // clouds_jaunt has NO disk-sourced automation of this type (races.json ships
 // Cloud's Jaunt as type 'teleport') — only custom user-created features reach
 // this handler, so its fixtures are synthetic shape tests of the machinery.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { classFeatureHandlers } from './class-feature-handlers.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 
@@ -86,8 +86,12 @@ describe('classFeatureHandlers – telekinetic_shove', () => {
         ['declared numeric 0 rides through (#495)', { saveDc: 0 }, 0],
         ['missing saveDc renders null — no fabricated DC (fixpass#629)', {}, null]
     ])('saveDc ternary: %s', (_label, automation, expectedDc) => {
+        // pushDistance: 5 + saveType/range/casting_time mirror the disk row
+        // (fixpass#1226/#1229 — the builder's honest-null guards console.error a
+        // row that authors none; these are saveDc-derivation machinery probes,
+        // not face probes).
         const result = classFeatureHandlers.telekinetic_shove(
-            makeFeature({ type: 'telekinetic_shove', ...automation }), BASE_STATS)
+            makeFeature({ type: 'telekinetic_shove', pushDistance: 5, saveType: 'STR', range: '30', casting_time: '1 bonus action', ...automation }), BASE_STATS)
         expect(result.saveDc).toBe(expectedDc)
     })
 
@@ -95,7 +99,14 @@ describe('classFeatureHandlers – telekinetic_shove', () => {
         const feature = makeFeature({
             type: 'telekinetic_shove',
             saveDc: 'ability',
-            saveAbility: 'INT'
+            saveAbility: 'INT',
+            // pushDistance + saveType/range/casting_time mirror the disk row
+            // (fixpass#1226/#1229 — machinery probe; the honest-null guards
+            // console.error rows that author none).
+            pushDistance: 5,
+            saveType: 'STR',
+            range: '30',
+            casting_time: '1 bonus action'
         })
         const stats = {
             ...BASE_STATS,
@@ -112,9 +123,66 @@ describe('classFeatureHandlers – telekinetic_shove', () => {
         ['explicit action beats casting_time', { action: 'action', casting_time: '1 bonus action' }, 'action'],
         ['unmatched casting_time falls back to bonus_action', { casting_time: '1 reaction' }, 'bonus_action']
     ])('action derivation: %s', (_label, automation, expectedAction) => {
+        // pushDistance: 5 + saveType/range mirror the disk row (fixpass#1226/
+        // #1229 — machinery probe, not a face probe; the honest-null guards
+        // console.error rows that author none; casting_time rides each probe's
+        // automation).
         const result = classFeatureHandlers.telekinetic_shove(
-            makeFeature({ type: 'telekinetic_shove', ...automation }), BASE_STATS)
+            makeFeature({ type: 'telekinetic_shove', pushDistance: 5, saveType: 'STR', range: '30', ...automation }), BASE_STATS)
         expect(result.action).toBe(expectedAction)
+    })
+
+    // fixpass#1226 face (b2) — B5-13 / charter Class A: the old `|| 5` tail
+    // FABRICATED a 5 ft push distance for a row that authored no valid
+    // pushDistance. Census: the sole disk producer (2024/feats.json
+    // Telekinesis benefits[2].automation, pushDistance: 5 — the feat's book
+    // distance "or be moved 5 feet toward or away from you") authors the
+    // field, so the tail was corrupt-only. The builder is a pure collector
+    // (no popup face): honest null + loud console.error (the starry/reaction
+    // builder-guard family idiom); the apply-side refusal is
+    // telekineticShoveHandler's guard (same fixpass, face (b1)).
+    it.each([
+        ['missing', {}, undefined],
+        ['zero', { pushDistance: 0 }, 0],
+        ['non-numeric', { pushDistance: '5 ft' }, '5 ft']
+    ])('corrupt row — pushDistance %s → honest null + loud console.error, never a fabricated 5 (B5-13 / fixpass#1226 face (b2))', (_label, autoOverrides, echoed) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        // saveType/range/casting_time mirror the disk row (fixpass#1229 — the
+        // face-(f3) guards console.error rows that author none; this probe pins
+        // the pushDistance face only).
+        const result = classFeatureHandlers.telekinetic_shove(
+            makeFeature({ type: 'telekinetic_shove', saveType: 'STR', range: '30', casting_time: '1 bonus action', ...autoOverrides }, 'Telekinetic Shove'), BASE_STATS)
+        expect(result.pushDistance).toBe(null)
+        expect(errorSpy).toHaveBeenCalledWith(
+            '[classFeatureHandlers] Builder: telekinetic_shove feature "Telekinetic Shove" authors no valid automation.pushDistance — passing the honest null through, refusing to fabricate a 5 ft distance:',
+            echoed)
+        errorSpy.mockRestore()
+    })
+
+    // fixpass#1229 face (f3) — B5-13 / charter Class A: the builder's
+    // `|| 'STR'` / `|| '30'` / `|| '1 bonus action'` tails FABRICATED
+    // save-type / range / casting-time faces for a corrupt row. Census: the
+    // sole disk producer (2024/feats.json Telekinesis benefits[2].automation —
+    // saveType "STR" :3154, range "30" :3157, casting_time "1 bonus action"
+    // :3160) authors all three, so the tails were corrupt-only → honest null +
+    // loud console.error (the resolveValidatedShoveStringFaces helper; the
+    // apply-side refusal is telekineticShoveHandler's guard, face (f1)). Each
+    // probe declares the OTHER faces valid so exactly one guard fires; the
+    // empty-string row proves the trim() leg (a bare typeof check would pass '').
+    it.each([
+        ['saveType missing', { saveType: undefined }, 'saveType', 'a save type', undefined],
+        ['saveType empty string', { saveType: '' }, 'saveType', 'a save type', ''],
+        ['range missing', { range: undefined }, 'range', 'a range', undefined],
+        ['casting_time missing', { casting_time: undefined }, 'casting_time', 'a casting time', undefined]
+    ])('corrupt row — %s → honest null + loud console.error, never fabricated (B5-13 / fixpass#1229 face (f3))', (_label, autoOverrides, field, fieldLabel, echoed) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const result = classFeatureHandlers.telekinetic_shove(
+            makeFeature({ type: 'telekinetic_shove', pushDistance: 5, saveType: 'STR', range: '30', casting_time: '1 bonus action', ...autoOverrides }, 'Telekinetic Shove'), BASE_STATS)
+        expect(result[field]).toBe(null)
+        expect(errorSpy).toHaveBeenCalledWith(
+            `[classFeatureHandlers] Builder: telekinetic_shove feature "Telekinetic Shove" authors no valid automation.${field} — passing the honest null through, refusing to fabricate ${fieldLabel}:`,
+            echoed)
+        errorSpy.mockRestore()
     })
 })
 
@@ -141,6 +209,24 @@ describe('classFeatureHandlers – arcane_ward_bonus_action', () => {
             makeFeature({ type: 'arcane_ward_bonus_action', ...automation }, name),
             BASE_STATS)
         expect(result).toEqual(expected)
+    })
+
+    // fixpass#1229 face (f3) — B5-13 / charter Class A: the `|| '1 bonus
+    // action'` tail FABRICATED a casting time for a corrupt row. Census: the
+    // sole disk producer (2024/classes.json Wizard lv3 "Arcane Ward - Bonus
+    // Action Restore", :13293) authors casting_time: "1 bonus action", so the
+    // tail was corrupt-only → honest null + loud console.error (this family's
+    // builder-guard idiom).
+    it('corrupt row — missing casting_time → honest null + loud console.error, never fabricated (B5-13 / fixpass#1229 face (f3))', () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const result = classFeatureHandlers.arcane_ward_bonus_action(
+            makeFeature({ type: 'arcane_ward_bonus_action' }, 'Test Feature'),
+            BASE_STATS)
+        expect(result.casting_time).toBe(null)
+        expect(errorSpy).toHaveBeenCalledWith(
+            '[classFeatureHandlers] Builder: arcane_ward_bonus_action feature "Test Feature" authors no valid automation.casting_time — passing the honest null through, refusing to fabricate a casting time:',
+            undefined)
+        errorSpy.mockRestore()
     })
 })
 

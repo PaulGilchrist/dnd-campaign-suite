@@ -37,6 +37,31 @@ function stampConfirmLaneSpellCast(spellName, playerStats, campaignName) {
   }, campaignName);
 }
 
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S193/#1218
+// spellLevel sibling-tail census): the retired `pending.spellLevel || 0` tails
+// in this file laundered a pending with NO spellLevel into a fabricated
+// level-0 refund (rollbackSpellSlot credits spell_slots_level_0), a level-0
+// cast row and a level-0 audit description. Census: every production arm site
+// for these five lanes stamps a numeric spellLevel (makePending validates
+// spell.level and throws on nullish — spellGateHelpers.js:111-114), so the
+// tails fired only on un-armable corrupt shapes — and the laundered 0 WOULD
+// reach the slot ledger + the chronicle. This is the custom lane's belt per
+// #1215's refuseCorruptSkipPending template. Validate-first (== null — a legal
+// level 0, i.e. a cantrip pending, flows through), loud console.error naming
+// the defect + the corrupt pending, honest refusal (true — the handler returns
+// BEFORE the writes; the unpaid-skip law's dismiss-without-money-writes
+// precedent). The passWithoutTrace share-trigger face (`{ slotLevel:
+// pending.spellLevel || 0 }`) is NOT covered here: its 0 is the documented
+// primalCompanionSpellShareService sentinel (service :50-58 — `||` keeps it
+// falling through to spell.level, with #1396's loud refusal backstop).
+function refuseCorruptPendingSpellLevel(pending, seam) {
+  if (pending.spellLevel == null) {
+    console.error(`[useCustomHandlers] ${seam}: refusing for "${pending.spellName}" — pending.spellLevel is missing; corrupt pending. No cast row, no rollback, no write.`);
+    return true;
+  }
+  return false;
+}
+
 async function consumeProtectionFromPoisonSlot(pending, playerStats, campaignName) {
   const isCantrip = (pending.spell?.level === 0)
   if (isCantrip || !pending.spell) return
@@ -59,7 +84,7 @@ async function consumeProtectionFromPoisonSlot(pending, playerStats, campaignNam
       characterName: playerStats.name,
       abilityName: pending.spellName,
       spellName: pending.spellName,
-      description: `${pending.spellName}: Expended a level ${(slotResult.modifiedSpell && slotResult.modifiedSpell.level) || pending.spellLevel || 0} spell slot.`,
+      description: `${pending.spellName}: Expended a level ${(slotResult.modifiedSpell && slotResult.modifiedSpell.level) || pending.spellLevel} spell slot.`,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
   }
@@ -91,7 +116,7 @@ async function consumeBarkskinSlot(pending, playerStats, campaignName) {
       characterName: playerStats.name,
       abilityName: pending.spellName,
       spellName: pending.spellName,
-      description: `${pending.spellName}: Expended a level ${(slotResult.modifiedSpell && slotResult.modifiedSpell.level) || pending.spellLevel || 0} spell slot.`,
+      description: `${pending.spellName}: Expended a level ${(slotResult.modifiedSpell && slotResult.modifiedSpell.level) || pending.spellLevel} spell slot.`,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
   }
@@ -148,7 +173,7 @@ async function consumeStoneSkinSlot(pending, playerStats, campaignName) {
       characterName: playerStats.name,
       abilityName: pending.spellName,
       spellName: pending.spellName,
-      description: `${pending.spellName}: Expended a level ${(slotResult.modifiedSpell && slotResult.modifiedSpell.level) || pending.spellLevel || 0} spell slot.`,
+      description: `${pending.spellName}: Expended a level ${(slotResult.modifiedSpell && slotResult.modifiedSpell.level) || pending.spellLevel} spell slot.`,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
   }
@@ -159,6 +184,10 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
     const pending = getPending('barkskin')
     if (!pending) return
 
+    // Charter Class A (S193/#1218 census): corrupt-pending belt — see
+    // refuseCorruptPendingSpellLevel.
+    if (refuseCorruptPendingSpellLevel(pending, 'handleBarkskinConfirm')) return
+
     cfClearPending('barkskin')
 
     const targets = pending.creatureTargets
@@ -168,7 +197,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       targetName: result?.[0] || null,
       targets: targets,
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
@@ -201,6 +230,10 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
     const pending = getPending('passWithoutTrace')
     if (!pending) return
 
+    // Charter Class A (S193/#1218 census): corrupt-pending belt — see
+    // refuseCorruptPendingSpellLevel.
+    if (refuseCorruptPendingSpellLevel(pending, 'handlePassWithoutTraceConfirm')) return
+
     cfClearPending('passWithoutTrace')
 
     addEntry(campaignName, {
@@ -209,7 +242,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       targetName: result?.[0] || null,
       targets: result || [],
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
@@ -262,6 +295,10 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
     const pending = getPending('protectionFromPoison')
     if (!pending) return
 
+    // Charter Class A (S193/#1218 census): corrupt-pending belt — see
+    // refuseCorruptPendingSpellLevel.
+    if (refuseCorruptPendingSpellLevel(pending, 'handleProtectionFromPoisonConfirm')) return
+
     cfClearPending('protectionFromPoison')
 
     const targetName = result?.[0]
@@ -273,7 +310,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       targetName: targetName,
       targets: [targetName],
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
@@ -311,17 +348,21 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       // PAID lane only: this gate arms UNPAID (SP-095 pays at confirm), so a skip
       // today never reaches the log — zero-write dismiss per the 2026-11-15
       // unpaid-skip law (bug-revivify-chooser-skip-rollback-inflates-unspent-slot).
-      const targets = pending.creatureTargets
-      addEntry(campaignName, {
-        type: 'spell',
-        characterName: playerStats.name,
-        targetName: targets?.[0] || null,
-        targets,
-        spellName: pending.spellName,
-        spellLevel: pending.spellLevel || 0,
-        castingTime: pending.castingTime,
-        timestamp: Date.now(),
-      }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
+      // Charter Class A (S193/#1218 census): corrupt-pending belt — the
+      // fabricated row is refused; the dismiss below still runs.
+      if (!refuseCorruptPendingSpellLevel(pending, 'handleProtectionFromPoisonSkip')) {
+        const targets = pending.creatureTargets
+        addEntry(campaignName, {
+          type: 'spell',
+          characterName: playerStats.name,
+          targetName: targets?.[0] || null,
+          targets,
+          spellName: pending.spellName,
+          spellLevel: pending.spellLevel,
+          castingTime: pending.castingTime,
+          timestamp: Date.now(),
+        }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
+      }
       // SP-095: no rollbackSpellSlot — the gate never spends the slot; it is spent
       // at confirm time in handleProtectionFromPoisonConfirm (mirrors SP-085/SP-093).
     }
@@ -343,6 +384,11 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
     // fix per the no-fallback doctrine.)
     if (!targetName) return
 
+    // Charter Class A (S193/#1218 census): corrupt-pending belt — see
+    // refuseCorruptPendingSpellLevel. BEFORE the dust leg + the clear: zero
+    // writes, pending stays armed.
+    if (refuseCorruptPendingSpellLevel(pending, 'handleStoneSkinConfirm')) return
+
     cfClearPending('stoneSkin')
     await consumeMaterial(playerStats, 'Diamond Dust (100 gp)', campaignName)
 
@@ -352,7 +398,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       targetName: targetName,
       targets: [targetName],
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
@@ -394,18 +440,23 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
     // "gate armed paid" premise was never true in the gate). Refund pair stays
     // byte-identical for a genuinely paid pending.
     if (pending && pending.slotConsumed) {
-      const targetName = pending.creatureTargets?.[0] || null
-      addEntry(campaignName, {
-        type: 'spell',
-        characterName: playerStats.name,
-        targetName: targetName,
-        targets: pending.creatureTargets,
-        spellName: pending.spellName,
-        spellLevel: pending.spellLevel || 0,
-        castingTime: pending.castingTime,
-        timestamp: Date.now(),
-      }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
-      rollbackSpellSlot(playerStats.name, pending.spellName, pending.spellLevel || 0, playerStats, campaignName)
+      // Charter Class A (S193/#1218 census): corrupt-pending belt for the paid
+      // leg — the fabricated row + refund are refused; the dismiss below still
+      // runs (see refuseCorruptPendingSpellLevel).
+      if (!refuseCorruptPendingSpellLevel(pending, 'handleStoneSkinSkip')) {
+        const targetName = pending.creatureTargets?.[0] || null
+        addEntry(campaignName, {
+          type: 'spell',
+          characterName: playerStats.name,
+          targetName: targetName,
+          targets: pending.creatureTargets,
+          spellName: pending.spellName,
+          spellLevel: pending.spellLevel,
+          castingTime: pending.castingTime,
+          timestamp: Date.now(),
+        }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
+        rollbackSpellSlot(playerStats.name, pending.spellName, pending.spellLevel, playerStats, campaignName)
+      }
     }
     cfClearPending('stoneSkin')
   }, [playerStats, campaignName, cfClearPending, getPending])
@@ -436,7 +487,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
         characterName: playerStats.name,
         abilityName: pending.spellName,
         spellName: pending.spellName,
-        description: `${pending.spellName}: Expended a level ${(slotResult.modifiedSpell && slotResult.modifiedSpell.level) || pending.spellLevel || 0} spell slot.`,
+        description: `${pending.spellName}: Expended a level ${(slotResult.modifiedSpell && slotResult.modifiedSpell.level) || pending.spellLevel} spell slot.`,
         timestamp: Date.now(),
       }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })
     }
@@ -456,6 +507,10 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
     const targetName = Array.isArray(result) ? result[0] : result
     if (!targetName) return
 
+    // Charter Class A (S193/#1218 census): corrupt-pending belt — see
+    // refuseCorruptPendingSpellLevel.
+    if (refuseCorruptPendingSpellLevel(pending, 'handleWardingBondConfirm')) return
+
     cfClearPending('wardingBond')
 
     addEntry(campaignName, {
@@ -464,7 +519,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       targetName: targetName,
       targets: [targetName],
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useCustomHandlers:log-error]", e); })

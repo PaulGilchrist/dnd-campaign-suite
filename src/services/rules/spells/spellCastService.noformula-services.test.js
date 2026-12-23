@@ -272,6 +272,9 @@ const ROSTER = [
   { spell: 'Expeditious Retreat', ruleset: '5e', trigger: triggerExpeditiousRetreat, shape: 'raw', consume: 'swallow' },
   { spell: 'Friends', ruleset: '5e', trigger: triggerFriends, shape: 'target', consume: 'forward' },
   { spell: 'Crown of Madness', ruleset: '2024', trigger: triggerCrownOfMadness, shape: 'target', consume: 'forward' },
+  // #1271 falsifier: the #1264-authored 5e row (REAL 5e disk bytes) routes through
+  // the SAME span arm with the SAME contract; the 2024 row above is the control.
+  { spell: 'Crown of Madness', ruleset: '5e', trigger: triggerCrownOfMadness, shape: 'target', consume: 'forward' },
   { spell: 'Animal Friendship', ruleset: '5e', trigger: triggerAnimalFriendship, shape: 'saveDc', consume: 'forward' },
   { spell: 'Dominate Beast', ruleset: '5e', trigger: triggerDominateBeast, shape: 'target', consume: 'forward' },
   { spell: 'Dominate Monster', ruleset: '5e', trigger: triggerDominateMonster, shape: 'target', consume: 'forward', duel: true },
@@ -338,7 +341,7 @@ describe('executeSpellCast - no-formula services lane (no-damage chain swallow/f
   // ------------------------------------------------------------------
   describe('span rows (service-routed arms of runNoDamagePath)', () => {
     for (const row of ROSTER) {
-      it(`${row.spell} routes through its span arm and the hub ${row.consume === 'swallow' ? 'swallows (service return discarded)' : 'forwards'} the trigger return`, async () => {
+      it(`${row.spell} [${row.ruleset}] routes through its span arm and the hub ${row.consume === 'swallow' ? 'swallows (service return discarded)' : 'forwards'} the trigger return`, async () => {
         const { envelope, playerStats, callerMetaCtx, services } = castRow(row)
         const before = cloneDeep(envelope)
         const metaCtx = expectedMetaCtx(row, callerMetaCtx)
@@ -422,11 +425,17 @@ describe('executeSpellCast - no-formula services lane (no-damage chain swallow/f
       sentinel: null, // swallow row: the cast resolves undefined
     },
     {
-      label: "'Crown of Madness' is ABSENT from 5e disk yet still routes by name",
-      disk: ['2024', 'Crown of Madness'],
-      castName: 'Crown of Madness',
-      service: triggerCrownOfMadness,
-      sentinel: { type: 'popup', payload: { type: 'automation_info', name: 'Crown of Madness', description: 'charmed' } },
+      // #1271 migration: CoM no longer exemplifies this face — #1264 authored
+      // the 5e row, so a 5e cast's lookup HITS and the old CoM case went RED
+      // (zero lookup-miss errors). "Otto's Irresistible Dance" is the ONLY
+      // span-arm name ABSENT from the 5e disk by exact name (the 5e row is
+      // 'Irresistible Dance' — the #1266 F5(d) name divergence), so it carries
+      // the lookup-miss scenario. Swallow row (ROSTER): the cast resolves undefined.
+      label: "\"Otto's Irresistible Dance\" (2024 name) is ABSENT from the 5e disk by exact name yet still routes by name",
+      disk: ['2024', "Otto's Irresistible Dance"],
+      castName: "Otto's Irresistible Dance",
+      service: triggerOttoDance,
+      sentinel: null, // swallow row: the cast resolves undefined
     },
   ])('$label', async ({ disk, castName, service, sentinel }) => {
     const errSpy = vi.spyOn(console, 'error')

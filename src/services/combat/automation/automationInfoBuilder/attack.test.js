@@ -4,7 +4,7 @@
 // automationInfoBuilder.test.js delegation table — not re-pinned here).
 // Strings are passed through unevaluated ('1d6' stays '1d6'); bonus_action_attack
 // uses_expression is the one real-evaluated field (real automationExpressions.js).
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { attackHandlers } from './attack.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 
@@ -50,15 +50,26 @@ describe('attackHandlers – attack_rider', () => {
         expect(attackHandlers.attack_rider(feature, { ...BASE_STATS, level: 20 }).damageExpression).toBe('3d6')
     })
 
-    it('derives a prone option from effect push_or_prone, defaulting or honouring custom save fields', () => {
+    it('derives the book push_or_prone set (Push 5 ft + Prone), honouring custom save fields on the Prone option', () => {
+        // fixpass#1222 (S198 face (a)): the LIVE click-lane chooser face —
+        // the book's set is BOTH options (2024 PHB Shield Master: "you either
+        // push the target 5 feet from you or cause it to have the Prone
+        // condition (your choice)"). Push mirrors Lane 1 byte-for-byte
+        // ({name:'Push', effect:'push', value:5}); Prone keeps the row's save
+        // face (?? not || — numeric saveDc 0 rides through). The pre-#1222
+        // Prone-only pin was collateral of batch e385d0a85, not an
+        // adjudication (#1220 record).
         const plain = attackHandlers.attack_rider(makeFeature({ type: 'attack_rider', effect: 'push_or_prone' }), BASE_STATS)
-        expect(plain.options).toEqual([{
-            name: 'Prone',
-            effect: 'prone',
-            saveType: 'STR',
-            saveDc: 'ability',
-            saveAbility: 'STR',
-        }])
+        expect(plain.options).toEqual([
+            { name: 'Push', effect: 'push', value: 5 },
+            {
+                name: 'Prone',
+                effect: 'prone',
+                saveType: 'STR',
+                saveDc: 'ability',
+                saveAbility: 'STR',
+            },
+        ])
 
         const custom = attackHandlers.attack_rider(makeFeature({
             type: 'attack_rider',
@@ -67,13 +78,16 @@ describe('attackHandlers – attack_rider', () => {
             saveDc: 17,
             saveAbility: 'STR',
         }), BASE_STATS)
-        expect(custom.options).toEqual([{
-            name: 'Prone',
-            effect: 'prone',
-            saveType: 'CON',
-            saveDc: 17,
-            saveAbility: 'STR',
-        }])
+        expect(custom.options).toEqual([
+            { name: 'Push', effect: 'push', value: 5 },
+            {
+                name: 'Prone',
+                effect: 'prone',
+                saveType: 'CON',
+                saveDc: 17,
+                saveAbility: 'STR',
+            },
+        ])
     })
 
     it('derives a speed_reduction option parsing the first number of speedReduction, defaulting to 10 ft', () => {
@@ -113,13 +127,38 @@ describe('attackHandlers – attack_rider', () => {
         expect(result.options).toEqual([
             { name: 'Fire', effect: 'damage_bonus', damageExpression: '2d6', damageType: 'Fire' },
             { name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d6', damageType: '' },            { name: 'Push 15 ft', effect: 'push', value: 15, sizeLimit: null },
-            { name: 'Thunder Push', effect: 'push', value: 10, sizeLimit: 'one_size_larger' },
+            // fixpass#1224 face (b): a distanceless push row rides an HONEST
+            // null value — the old `|| 10` tail fabricated value: 10 (pinned
+            // here until this pass).
+            { name: 'Thunder Push', effect: 'push', value: null, sizeLimit: 'one_size_larger' },
             { name: 'Poisoned', effect: 'poisoned', saveType: 'CON', saveDc: 'ability', saveAbility: 'CON' },
             { name: 'Prone', effect: 'prone', saveType: 'DEX', saveDc: 'ability', saveAbility: 'DEX' },
             { name: 'Unconscious', effect: 'unconscious', saveType: 'CON', saveDc: 'ability', saveAbility: 'CON' },
             { name: 'Blinded', effect: 'blinded', saveType: 'DEX', saveDc: 'ability', saveAbility: 'DEX' },
             { name: 'Knock Down', effect: 'knock_prone', value: 5, sizeLimit: null },
         ])
+    })
+
+    it('corrupt distanceless push row → honest null value + loud console.error, never a fabricated 10 (B5-13 / fixpass#1224 face (b))', () => {
+        // Producer census: every live effects-array push row authors a distance
+        // (Charger Attack '10 ft', Tavern Brawler '5 ft'); a distanceless row
+        // is corrupt-only. The fabricated 10 rode THROUGH the apply-side guard
+        // (10 is finite and positive) — the mapper must refuse to fabricate so
+        // the guard's honest refusal popup is the only outcome.
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const feature = makeFeature({
+            type: 'attack_rider',
+            effects: [{ option: 'push' }],
+        })
+        const result = attackHandlers.attack_rider(feature, BASE_STATS)
+        expect(result.options).toEqual([
+            { name: 'Push', effect: 'push', value: null, sizeLimit: null },
+        ])
+        expect(consoleError).toHaveBeenCalledWith(
+            '[attack.js] push effect row authors no parsable distance — refusing to fabricate one:',
+            { option: 'push' },
+        )
+        consoleError.mockRestore()
     })
 
     it('existing options array wins over effect and effects derivation', () => {

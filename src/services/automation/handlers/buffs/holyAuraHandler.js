@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration, KEY } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -7,6 +8,20 @@ import { registerTargetEffect } from '../../../combat/conditions/targetEffectDef
 
 const HOLY_AURA_TARGETS_KEY = 'holyAuraTargets';
 const HOLY_AURA_BUFF_NAME = 'Holy Aura';
+
+// SP-008 family (#1191/S174 census — the SP-008 adjudication for aura_of_life,
+// commit 87a0f78b8, extended to this identical instance): RAW duration is
+// Concentration, up to 1 minute (both editions — book-verified; the disk rows,
+// this buff row's own duration label and the te definition all agree) — 10
+// rounds per minute (owner duration law, 1 round = 6 s); single rounds:10
+// clock, NO round anchor (the retired anchor shape fired at the caster's
+// round-2 turn-start and truncated the aura buff to ~1 round while
+// concentration and the te badges lived on). Owner ruling D5 shape: the clock
+// arms with the class DERIVED via sweepClassForRounds(10) ⇒ 'combat' as a
+// BACKSTOP only — CONCENTRATION is the primary ender (the break seam flushes
+// the clock via clearPendingExpirations, and cleanupHolyAuraEffects strips
+// buff + te + caster keys together).
+const HOLY_AURA_DURATION_ROUNDS = 10;
 
 // S73 (fixpass #1139 — owner ruling 2026-12-22 #4→(a)): clock-replace-on-stamp.
 // Drop any queued remove_active_buff expiry for THIS buff on THIS target from
@@ -91,9 +106,13 @@ export async function applyHolyAura(action, playerStats, campaignName, mapName, 
         // S73: clock-replace-on-stamp — the old clock for this buff on this
         // target dies BEFORE the fresh one arms (dropQueuedBuffExpiry above).
         dropQueuedBuffExpiry(casterName, targetName, HOLY_AURA_BUFF_NAME, campaignName);
+        // SP-008 family (#1191/S174): explicit 1-minute clock (rounds 10),
+        // NO caster round anchor — the retired anchor leg expired at the
+        // caster's round-2 turn-start, truncating the aura buff to ~1 round
+        // (the exact shape SP-008 retired for aura_of_life, 87a0f78b8).
         addExpiration({ attackerName: casterName, targetName, effects: [
             { type: 'remove_active_buff', buffName: HOLY_AURA_BUFF_NAME }
-        ], campaignName, rounds: undefined, expireOnCreatureName: casterName });
+        ], campaignName, rounds: HOLY_AURA_DURATION_ROUNDS, until: sweepClassForRounds(HOLY_AURA_DURATION_ROUNDS) });
 
         appliedTargets.push(targetName);
 

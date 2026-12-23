@@ -58,7 +58,23 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
 function logBeaconOfHopeCast(campaignName, casterName, action, targetNames, now) {
     const targetList = targetNames.join(', ');
-    const spellLevel = action.spell?.level || 3;
+    // Class C #1183 (S120 — the log-side LEVEL twin of #1178's S112 casting_time face
+    // below; #1072 slot-level lineage): the retired `|| 3` tail FABRICATED Beacon of
+    // Hope's level 3 onto both log rows of a corrupt row. Envelope check (#1178's S112
+    // census, re-verified at current bytes): the picker-confirm envelope carries the
+    // spellbook row NESTED (useSimpleSpellHandlers applySpell → { name, spell:
+    // pending.spell }), the spellbook row is a DISK clone (remapSpellRow cloneDeep),
+    // and disk authors level 3 in BOTH rulesets → corrupt-only (the bless REPORT class
+    // does NOT apply). Validate-first (== null — a legal level 0 flows through,
+    // mirroring the handle() slot-level guard); both log rows omit spellLevel (honest
+    // absence — LogSpellEntry renders an empty level slot); the effect application is
+    // unaffected (log-only field — the bane valve). The pinned field-read contract
+    // (spellSlotLevel is deliberately NOT consulted on the log side) is untouched by
+    // guarding the default.
+    const spellLevel = action.spell?.level;
+    if (spellLevel == null) {
+        console.error('[beaconOfHopeHandler] logBeaconOfHopeCast: cast row carries no level — cast + summary log rows omit spellLevel (honest absence; no fabricated 3). Effect application unaffected.');
+    }
     // Class C #1178 (S112 — the #1171 S91 F-2 casting_time family): the retired
     // `|| '1 action'` tail FABRICATED the cast's casting time onto both log rows
     // of a corrupt row. Envelope check (the #1151 bless lesson, applied first):
@@ -70,8 +86,8 @@ function logBeaconOfHopeCast(campaignName, casterName, action, targetNames, now)
     // this reads the nested disk row, not an unstamped envelope key).
     // Validate-first: loud guard; both log rows omit castingTime (honest absence
     // — LogSpellEntry renders an empty slot); the effect application is unaffected
-    // (log-only field — the #1151[b] bane valve). The sibling `|| 3` on spellLevel
-    // is a separate slot-level family face — out of S112 scope (follow-on filed).
+    // (log-only field — the #1151[b] bane valve). The sibling spellLevel `|| 3` face
+    // was guarded in #1183/S120 (the level guard above).
     const castingTime = action.spell?.casting_time;
     if (!castingTime) {
         console.error('[beaconOfHopeHandler] logBeaconOfHopeCast: cast row carries no casting_time — cast + summary log rows omit castingTime (honest absence; no fabricated "1 action"). Effect application unaffected.');

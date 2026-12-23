@@ -52,6 +52,19 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
 
     const options = action.automation?.options || action.options || [];
 
+    // fixpass#1230 (S196 — display honesty, item-29=A: the display shows what
+    // the source wrote): the Addle chooser label is RULESET-ALIGNED with the
+    // handler's strict-check idiom (openHandTechniqueHandler.js
+    // grantsNoReactions = playerStats.rules !== '2024'; falsy resolves to the
+    // 5e face per the canonical rulesFactory.js:27 default). #1026 (ledger #25)
+    // landed the 5e no_reactions te row ALONGSIDE the OA rider — the label shows
+    // the 2014 book copy the source wrote ("It can't take reactions until the
+    // end of your next turn.", public/data/classes.json Open Hand Technique
+    // verbatim; the window matches the te row's until_end_of_next_turn duration).
+    // The 2024 OA copy stays byte-identical (2024/classes.json: "can't make
+    // Opportunity Attacks until the start of its next turn").
+    const grantsNoReactions = playerStats.rules !== '2024';
+
     const handleApply = async () => {
         if (!selected || dispatchedRef.current) return;
 
@@ -159,9 +172,14 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
                             const effects = [];
                             if (opt.effect === 'push_15ft') effects.push('Push 15 ft away (STR save)');
                             if (opt.effect === 'prone') effects.push('Gain Prone condition (DEX save)');
-                            if (opt.effect === 'addled') effects.push('Cannot make Opportunity Attacks');
+                            if (opt.effect === 'addled') effects.push(grantsNoReactions
+                                ? 'Cannot take Reactions until the end of your next turn'
+                                : 'Cannot make Opportunity Attacks');
                             if (opt.effect === 'disadvantage_next_attack') effects.push('Disadvantage on next attack roll');
-                            if (opt.effect === 'no_reactions') effects.push("Can't take Reactions until start of your next turn");
+                            // fixpass#1230 (S196): the standalone no_reactions
+                            // label branch is DELETED — dead (no source writes a
+                            // no_reactions OPTION for this lane; the 5e reaction
+                            // denial rides the addled label above, #1026).
                             const isSelected = selected === opt.name;
                             return (
                                 <label key={i} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>

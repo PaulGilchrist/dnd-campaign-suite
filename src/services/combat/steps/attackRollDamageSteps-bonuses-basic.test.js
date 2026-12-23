@@ -15,15 +15,18 @@
 // labels distinguishable-bytes (#1022); honest titles (#910); falsifiable (#842);
 // no wall-clock (#app). No disk fixtures: these steps read no public/data rules files.
 //
-// test map (12→11→10→13: old t7 null-roll leg folded into t5's seed — the dice stub's
+// test map (12→11→10→13→16: old t7 null-roll leg folded into t5's seed — the dice stub's
 // unparseable→null contract drives the identical `if (r)` skip branch, no override;
 // t11–t13 = fixpass#1161 S93 — the superiority-fold label gate, the pipeline twin
-// of #1159's face F / #1154's S86):
+// of #1159's face F / #1154's S86; t6 flipped + t6b/t6c added = fixpass#1249 S131
+// — the targetEffects ladder's fabricated final rung retired per B5-13):
 // t1 all three conditions in one table; t2 TWF guard-arm table ×7 + zero-writes;
 // t3 TWF gain exact full-acc; t4 targetEffects guard table ×3 + BOTH write lanes silent;
 // t5 targetEffects label-ladder incl. expressionless drop leg + null-roll skip leg, exact
-// full-acc + exact consumed-clear write; t6 same_as_weapon fallback + drain-to-evict
-// (the :247 targetEffects ladder — owner item 21, NOT the :272 superiority face);
+// full-acc + exact consumed-clear write; t6 label-less rider loud refusal — the
+// fabricated same_as_weapon rung retired (#1249 S131, owner item 21 self-adjudicated:
+// the targetEffects step's ladder, NOT the superiorityDieBonuses face) + t6b declared
+// same_as_weapon token faces + t6c ''/non-string corrupt faces;
 // t7 superiority consume-all exact acc + exact 7-writes (#786); t8 lunging
 // melee/unarmed-vs-ranged gate pair; t9 zero-value falsifier; t10 commanderStrike
 // default-label fallback vs t7's verbatim source stamp; t11 typeless-attack
@@ -334,17 +337,89 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
     expect(setRuntimeValue.mock.calls).toEqual([['campaign', 'targetEffects', [push], 'test-campaign']]);
   });
 
-  it('t6: targetEffects labels same_as_weapon when neither effect nor attack names a damage type', async () => {
+  // t6: fixpass#1249 (S131 — item 21 self-adjudicated): the fabricated final
+  // rung RETIRES per B5-13. An all-legs-absent rider (no label, no damageType,
+  // typeless attack row — the old `|| 'same_as_weapon'` tail fabricated the
+  // token HERE) receives the lane's loud per-rider refusal: zero formula bytes,
+  // zero dice (validate-first, #1148 ordering), and the rider is NOT consumed —
+  // the bucket POST carries it forward for the next attack (a GM-placed die is
+  // never spent on a corrupt face; NO drain-to-evict on a refusal).
+  // Strongest form: decisive against the old fabricated face (formula bytes),
+  // a silent return (the errSpy leg), consuming the rider on refusal (the
+  // setRuntimeValue shape leg — the old code drain-evicted here), and rolling
+  // the die anyway (the rollExpression leg).
+  // MUTANT: restore the tail (or the resolver's final null → 'same_as_weapon')
+  // → formula reddens to '1d8+3 + 1d6 [same_as_weapon]' AND the bucket
+  // drain-evicts the rider (setRuntimeValue never fires).
+  it('t6: label-less rider on a typeless attack row — loud refusal, zero formula bytes, zero dice, rider stays in the bucket', async () => {
     seed('campaign', 'targetEffects', [{ effect: 'damage_bonus', damageExpression: '1d6' }]);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });
     const result = await targetEffects.handler(ctx);
 
-    // 1d6 stubs to 4 (#1026): total 11+4 = 15. The consumed bonus empties the
-    // bucket → drain-to-evict DELETEs the key (never a `[]` POST).
-    expect(result.data).toEqual({ formula: '1d8+3 + 1d6 [same_as_weapon]', total: 15, rolls: [8, 3, 4] });
-    expect(setRuntimeValue.mock.calls).toEqual([]);
-    expect(deleteRuntimeKey.mock.calls).toEqual([['campaign', 'targetEffects', 'test-campaign']]);
+    expect(result.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
+    expect(rollExpression).not.toHaveBeenCalled(); // validate-first: zero dice on a refusal
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+    expect(setRuntimeValue.mock.calls).toEqual([['campaign', 'targetEffects', [{ effect: 'damage_bonus', damageExpression: '1d6' }], 'test-campaign']]);
+    expect(deleteRuntimeKey).not.toHaveBeenCalled();
+  });
+
+  // t6b: fixpass#1249 (S131) — the DECLARED 'same_as_weapon' token face retires
+  // with the tail: a token is a declaration, never a label (the old chain emitted
+  // '[same_as_weapon]' verbatim from rung 2/3 — the #1148-6b/#1161-t12 token
+  // leak, retired on THIS lane). Corrupt-only: the disk's token rows are all
+  // automation-block rows on other lanes (#1249 producer census). Both legs
+  // refuse loud; the rider survives in the bucket.
+  // MUTANT: admit the token (drop the `!== 'same_as_weapon'` leg) →
+  // '[same_as_weapon]' formula bytes return on both cases.
+  it('t6b: declared same_as_weapon token on the effect or the attack row — loud refusal, rider survives', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const cases = [
+      ['token on the effect damageType', { effect: 'damage_bonus', damageExpression: '1d6', damageType: 'same_as_weapon' }, {}],
+      ['token on the attack row', { effect: 'damage_bonus', damageExpression: '1d6' }, { damageType: 'same_as_weapon' }],
+    ];
+
+    for (const [label, rider, attack] of cases) {
+      seed('campaign', 'targetEffects', [rider]);
+      setRuntimeValue.mockClear();
+      const result = await targetEffects.handler(makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3], attack }));
+
+      expect(result.data, label).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
+      expect(setRuntimeValue.mock.calls, label).toEqual([['campaign', 'targetEffects', [rider], 'test-campaign']]);
+      expect(deleteRuntimeKey, label).not.toHaveBeenCalled();
+    }
+    expect(errSpy).toHaveBeenCalledTimes(2);
+    expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+    expect(String(errSpy.mock.calls[1][0])).toContain('same_as_weapon');
+  });
+
+  // t6c: fixpass#1249 (S131) — the builder's '' absence idiom and a non-string
+  // corrupt damageType refuse loud on THIS lane too (the old chain fabricated
+  // '[same_as_weapon]' on '' via the falsy fall-through to the tail, and
+  // TypeErrored on a truthy non-string: `(42).toLowerCase()` — the #1161-t13
+  // faces, retired here with the resolver; the '' fall-through to a TYPED
+  // attack row still resolves via rung 3 — pinned by t5's leg-3 rider).
+  // MUTANT: restore the tail → '[same_as_weapon]' bytes + the riders are
+  // consumed; restore the raw chain → the 42 face TypeErrors instead of refusing.
+  it('t6c: builder empty-string and non-string corrupt damageType faces refuse loud — no crash, riders survive', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const cases = [
+      ["builder '' absence idiom", ''],
+      ['non-string corrupt damageType', 42],
+    ];
+
+    for (const [label, damageType] of cases) {
+      const rider = { effect: 'damage_bonus', damageExpression: '1d6', damageType };
+      seed('campaign', 'targetEffects', [rider]);
+      setRuntimeValue.mockClear();
+      const result = await targetEffects.handler(makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] }));
+
+      expect(result.data, label).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
+      expect(setRuntimeValue.mock.calls, label).toEqual([['campaign', 'targetEffects', [rider], 'test-campaign']]);
+    }
+    expect(errSpy).toHaveBeenCalledTimes(2);
   });
 
   // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the GM manual damage_bonus die

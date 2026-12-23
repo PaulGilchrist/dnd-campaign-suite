@@ -636,20 +636,17 @@ describe('saveAttackHandler - handle (part 2)', () => {
 
   describe('handle - effect only (no damage)', () => {
     // Rider copy branches of getRiderDescription: explicit-value extraction
-    // (speed_reduction), the push default + saveType override, the
-    // speed_reduction default, and the raw-string default leg. Push
-    // explicit-value extraction is pinned via the roll-notes lane below
-    // ('5_ft' → 'pushed 5 ft'), so the popup table needs no explicit-push row.
+    // (speed_reduction), the speed_reduction default, and the raw-string
+    // default leg. Push explicit-value extraction is pinned via the
+    // roll-notes lane below ('5_ft' → 'pushed 5 ft'), so the popup table
+    // needs no explicit-push row; the push NO-value face moved to its own
+    // pin below (fixpass#1251 — it now errors loudly, so it left the
+    // silent table).
     it.each([
       {
         title: 'speed_reduction with explicit value',
         automation: { effect: 'speed_reduction', effectValue: '15_ft' },
         description: "Breath Weapon — DEX save DC 13. On a failed save, the target's Speed is reduced by 15 ft.",
-      },
-      {
-        title: 'push defaults to 10 ft and honors a saveType override',
-        automation: { effect: 'push', saveType: 'STR' },
-        description: 'Breath Weapon — STR save DC 13. On a failed save, the target is pushed 10 ft.',
       },
       {
         title: 'speed_reduction defaults to 15 ft',
@@ -675,6 +672,34 @@ describe('saveAttackHandler - handle (part 2)', () => {
           automation: action.automation,
         },
       });
+    });
+
+    // fixpass#1251 (S221 H4 — copy honesty): the retired `|| '10'` tail
+    // laundered a valueless effectValue into "pushed 10 ft" — copy that
+    // contradicts the book's 15 ft (Wrath of the Sea / Oceanic Gift) if it
+    // ever fired. Honest absence now: no fabricated distance + loud error.
+    // Falsifier: reverting the tail re-adds "10 ft" and silences the error.
+    it('push without an authored effectValue logs the push without a fabricated distance (B5-13, fixpass#1251)', async () => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const action = makeAction({ effect: 'push', saveType: 'STR' });
+
+      const result = await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Breath Weapon',
+          description: 'Breath Weapon — STR save DC 13. On a failed save, the target is pushed.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[saveAttackHandler] push rider authors no effectValue distance — logging the push without a fabricated distance (B5-13):',
+        undefined,
+      );
+      consoleErrorSpy.mockRestore();
     });
   });
 

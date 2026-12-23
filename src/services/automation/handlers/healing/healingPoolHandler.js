@@ -9,7 +9,18 @@ import { addEntry } from '../../../ui/logService.js'
 export function resolveChannelDivinityCharges(playerStats) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges')
     const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)
-    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2
+    const authoredCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges
+    // B5-13 no-fallback guard (fixpass#1259): the retired `?? 2` default
+    // FABRICATED 2 Channel Divinity uses on any row that authors none — levels
+    // the book grants none (5e Paladin L1-2: Channel Divinity arrives at 3rd)
+    // received a fake grant. Absent authorship is a corrupt row, not a grant:
+    // loud console.error + honest absence (max 0 flows into the existing
+    // exhaustion gate, which refuses with no_channel_divinity_charges — zero
+    // writes). Never fabricate.
+    if (authoredCharges == null) {
+        console.error('[healingPoolHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:', playerStats.name, playerStats.level)
+    }
+    const maxCharges = authoredCharges == null ? 0 : authoredCharges
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges
     return { currentCharges, maxCharges }
 }
@@ -23,8 +34,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         // run2#1831 precedent): resolveChannelDivinityCharges coerces a non-numeric
         // channelDivinityCharges bucket to NaN through Number(), and `NaN <= 0` is
         // FALSE — the gate below would PASS and the healing-pool modal would open
-        // on a corrupt charge pool. The default leg is provably finite (class data
-        // ?? class_specific ?? 2), so non-finite can ONLY be a corrupt stored bucket.
+        // on a corrupt charge pool. The default leg is provably finite (authored
+        // charges, guarded to 0 when absent — fixpass#1259), so non-finite can
+        // ONLY be a corrupt stored bucket.
         // Refuse loudly naming the defect, ZERO writes. Finiteness, not typeof.
         if (!Number.isFinite(currentCharges)) {
             console.error('[healingPoolHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerStats.name)

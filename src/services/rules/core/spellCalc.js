@@ -278,9 +278,10 @@ function ensureRaceGrantContainer(spellAbilities, spellCastingAbility) {
 // (subraceSpellGrants.js stores no spell level by design — the catalog is the
 // single source); a catalog miss lands the row name-only, LOUD, uncounted (the
 // buildFallbackSpellAbilities no-fallback idiom). The choice menu bumps
-// cantrips_known by its disk `choose` count — never a stamped row (the player
-// picks; the pick lands via the wizard selection lane). min_character_level
-// gates the ladder rows at the character level.
+// cantrips_known by its disk `choose` count and stamps the PERSISTED pick's
+// row with the race-book ability (S123 — the menu face itself is never a
+// stamped grant: no row is pushed; the pick lands via the wizard selection
+// lane). min_character_level gates the ladder rows at the character level.
 // One trait's structured face → the (possibly newly created) container.
 // abilityName resolves the race-book spellcasting ability
 // (RACE_SPELLCASTING_ABILITIES): the RACE name for race-level traits, the
@@ -292,7 +293,7 @@ function ensureRaceGrantContainer(spellAbilities, spellCastingAbility) {
 // ability (a Tiefling Fighter's Hellish Rebuke saves against CHA — PHB p.42,
 // not the Fighter's INT).
 function applyTraitSpellGrants(spellAbilities, trait, context, abilityName, { playerStats, allSpells }) {
-    const { grants, choiceCount } = readSubraceSpellGrants(trait, context);
+    const { grants, choiceCount, choicePool } = readSubraceSpellGrants(trait, context);
     // Resolve once per trait — a trait with no grant face resolves nothing (the
     // reader's honest-absence silence stays correct for every non-granting trait).
     const raceBookAbility = (grants.length > 0 || choiceCount > 0)
@@ -326,6 +327,27 @@ function applyTraitSpellGrants(spellAbilities, trait, context, abilityName, { pl
     if (choiceCount > 0) {
         spellAbilities = ensureRaceGrantContainer(spellAbilities, raceBookAbility);
         bumpCounterIfTracked(spellAbilities, 'cantrips_known', choiceCount, abilityName);
+        // S123 (item 13 — the choice-menu face of the #1140 stamp mechanism,
+        // mirroring B1's landed shape): the menu face itself is never a stamped
+        // grant — no row is pushed (the player picks). But the pick PERSISTS via
+        // the wizard selection lane (playerStats.spells → the bag-built rows),
+        // and the book scopes the race ability to it ("Intelligence is your
+        // spellcasting ability for it" — High Elf Cantrip, races.json). Stamp
+        // the persisted pick's row by name with the race-book ability — the B1
+        // stamp shape (the twin's stampLegacyAbility, spellCalc2024.js:220-224:
+        // find-by-name, stamp, never push; never a container-level overwrite).
+        // No pick yet → no row → nothing stamped (honest absence — B1's "No
+        // choice yet → no stamp anywhere"); an unmapped race key leaves
+        // raceBookAbility undefined (the resolver's loud refusal already fired)
+        // and the row stays unstamped — never invented. Cast resolution reads
+        // the stamp first (execution/index.js:1143 + helpers.js:158) and the
+        // finalizeSpellList carry (:542) rides it across the catalog remap.
+        if (raceBookAbility) {
+            for (const spellName of choicePool) {
+                const row = spellAbilities.spells.find(spell => spell.name === spellName);
+                if (row) row.spellCastingAbility = raceBookAbility;
+            }
+        }
     }
     return spellAbilities;
 }

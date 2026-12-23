@@ -162,7 +162,8 @@ function matchesSupplementalTrigger(lastAttack, trigger) {
     }
 
     if (trigger === 'damage_taken_of_chosen_resistance_type') {
-        // Resistance cantrip (public/data/spells.json + 2024/spells.json) — the
+        // Resistance cantrip (public/data/2024/spells.json only — the 5e row
+        // migrated to resistance_save_bonus with NO trigger in #56) — the
         // chosen-type byte match is the PASSIVE lane's gate (automationPassives
         // chosenResistanceGateAllows, runtime resistanceChosenDamageType) and
         // Energy Redirection's handler home (reactionDamageHandler). This case

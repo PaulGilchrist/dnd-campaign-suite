@@ -8881,7 +8881,6 @@
                   "effect": "mass_fear",
                   "saveType": "WIS",
                   "saveDc": "spell_save_dc",
-                  "saveAbility": "WIS",
                   "condition": "frightened",
                   "duration": "until_start_of_next_turn",
                   "range": "10_ft"

@@ -189,3 +189,56 @@ describe('MA-1170 resolveMonsterGatedReaction — Shield', () => {
     }
   });
 });
+
+// fixpass#1184 S114 — the non-zero default-tails census: the shield acBonus
+// `|| 5` fabrication tail ("default 5 matches the spell") is RETIRED. All 3
+// shield disk rows (Mind Flayer Arcanist / Noble Prodigy / Quaggoth Thonot)
+// author automation.acBonus 5 (pinned verbatim above), so an absent/corrupt
+// face is CORRUPT-ONLY — a book-true literal is still a fabrication (the
+// Death Ward lesson, #1168). The gate refuses LOUD with zero writes (the
+// #1174 round_corrupt shape); the resolver rides the lane's own `!gate.ok`
+// refusal transport. Direct RAW calls with explicit corrupt values
+// (S49/#1166[a] fixture-launder discipline). Mutant: restore `|| 5` → the
+// corrupt rows PROCEED (ok:true, +5 buff stamped) → every assertion reddens.
+describe('S114 corrupt-row tails (shield acBonus)', () => {
+  const corruptRows = [
+    ['missing', {}],
+    ['non-numeric', { acBonus: 'abc' }],
+    ['zero', { acBonus: 0 }],
+  ];
+
+  it.each(corruptRows)('shieldGate — corrupt automation.acBonus (%s) refuses acBonus_corrupt + loud console.error', (_label, auto) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const g = shieldGate({ lastAttack: spellAttackOnArcanist(), monsterName: ARCANIST, currentRound: 1, storedUses: {}, usedRound: 0, action: { name: 'Shield', automation: { type: 'reaction', trigger: 'targeted_by_spell', effect: 'shield', ...auto } } });
+      expect(g.ok).toBe(false);
+      expect(g.reason).toBe('acBonus_corrupt');
+      expect(g.message).toBe('Shield: the row\'s AC bonus is unreadable — nothing armed, nothing spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[MA-1170] Shield — corrupt automation.acBonus (missing/non-finite/zero); refusing the press, zero writes (never launder):',
+        { monsterName: ARCANIST, acBonus: auto.acBonus },
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('resolver lane — corrupt row (no acBonus) → shield_refused (acBonus_corrupt), ONE log row, zero writes', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { state, logs, deps } = makeShieldDeps({ round: 2 });
+      const corruptAction = { name: 'Shield', description: 'Corrupt shield row (S114 census pin).', usage: 'At Will', uses: 999, maxUses: 999, automation: { type: 'reaction', trigger: 'targeted_by_spell', effect: 'shield' } };
+      const result = await resolveMonsterGatedReaction({ action: corruptAction, monsterName: ARCANIST, campaignName: CAMPAIGN, deps });
+      expect(result.ok).toBe(false);
+      expect(result.message).toMatch(/AC bonus is unreadable/);
+      expect(logs).toHaveLength(1);
+      expect(logs[0].automationType).toBe('shield_refused');
+      expect(logs[0].description).toMatch(/refused \(acBonus_corrupt\)/);
+      expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+      expect(state).toEqual({});
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});

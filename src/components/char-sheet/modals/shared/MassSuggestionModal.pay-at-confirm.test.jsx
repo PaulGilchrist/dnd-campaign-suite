@@ -259,4 +259,36 @@ describe('SP-079 MassSuggestionModal pay-at-confirm', () => {
         }));
         expect(addExpiration).not.toHaveBeenCalled();
     });
+
+    // fixpass#1254 (B5-13 S207 batch 4 — #1248 §8.3(b), the consumer-side twin
+    // of #1080's producer guard in modalSpells.js): the retired `slotLevel || 6`
+    // tail FABRICATED Mass Suggestion's base level onto a falsy slotLevel prop
+    // and PAID the slot at confirm. Producer census: modalSpells.js authors the
+    // slot level — its #1080 `== null` guard refuses the both-null face but
+    // lets a 0 through, and the disk row authors level 6 (2024/spells.json:8799)
+    // — so the remaining falsy face (a 0/'' level row) is corrupt-only for a
+    // 6th-level spell. The guard refuses LOUDLY — no slot spent, no saves (the
+    // #1171 display-only valve does NOT apply — the slot is a game resource).
+    // Falsifier: reverting the guard laundries 0 → 6 and pays a lv6 slot → the
+    // prepareSpellCast-not-called assertion fails.
+    it('CORRUPT payload (slotLevel 0): loud guard, refuses the cast — no slot spent, no saves (B5-13, fixpass#1254)', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const onClose = vi.fn();
+        try {
+            render(<MassSuggestionModal {...makeProps({ slotLevel: 0, onClose })} />);
+            await selectAndConfirm();
+
+            await waitFor(() => {
+                expect(onClose).toHaveBeenCalledTimes(1);
+            });
+            // The guard fired loudly, naming the defect.
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('carries no valid slotLevel'));
+            // No slot spent, no saves, no log rows — the cast is refused.
+            expect(prepareSpellCast).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
 });

@@ -28,6 +28,10 @@
  *     8h buff preserve): clearAllExpirationEffects_rest_cleanup.test.js (#1286)
  *   - aura_of_life_hp_protection_end merged-write
  *     leg (SP-008): clearExpirationEffects.aura-of-life.test.js (#1289)
+ *   - Aura of Purity expiry cleanup leg (SP-008 family, #1189/S170):
+ *     clearExpirationEffects.aura-of-purity.test.js
+ *   - Holy Aura expiry cleanup leg (SP-008 family, #1196/S177):
+ *     clearExpirationEffects.holy-aura.test.js
  *   - calm_emotions_end (SP-020 B5): clearExpirationEffects.calm-emotions-end.test.js (#1290)
  *   - fly_speed_equals_walk_speed buff strip + CLA-096/CLA-096-incapacitated
  *     logs (direct dispatch): clearExpirationEffects.draconic-flight-expiry.test.js (#1291)

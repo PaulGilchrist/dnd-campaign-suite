@@ -26,18 +26,12 @@ export async function handle(action, playerStats, campaignName, _mapName, school
         };
     }
 
-    const optionDetails = {};
-    for (const s of schoolSpells) {
-        optionDetails[s.name] = {
-            name: s.name,
-            level: s.level,
-            casting_time: s.casting_time || '1 action',
-            range: s.range || '',
-            description: s.description || '',
-            damage: s.damage || null,
-        };
-    }
-
+    // Class E #1194: the optionDetails builder (with #1183's casting_time guard)
+    // is RETIRED — proven zero consumers: SavantModal destructures { school,
+    // spellOptions, selectedSpells } only. The repo's only optionDetails readers
+    // are the WarMagic modals (their own payloads) and saveAttackHandler.
+    // applyOptionDetails (action.automation.optionDetails — data-authored, a
+    // different object graph). Do not re-add.
     return {
         type: 'modal',
         modalName: `${school.toLowerCase()}Savant`,
@@ -47,7 +41,6 @@ export async function handle(action, playerStats, campaignName, _mapName, school
             campaignName,
             school,
             spellOptions: schoolSpells.map(s => s.name),
-            optionDetails,
             selectedSpells,
         },
     };
@@ -99,49 +92,3 @@ export async function onSavantSelected({ action, playerStats, campaignName, spel
     };
 }
 
-export async function onSavantLevelUp(action, playerStats, campaignName, spellName, school) {
-    const playerName = playerStats.name;
-    const selectionKey = `_${school}_Savant_selection`;
-
-    if (!spellName) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: `A ${school} school spell must be selected.`,
-            },
-        };
-    }
-
-    const allSpells = await loadSpells(playerStats.rules || '2024');
-    const spellDetail = allSpells.find(s => s.name === spellName);
-    if (!spellDetail || spellDetail.school !== school) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: `${spellName} is not ${['A','E','I','O','U'].includes(school[0]) ? 'an' : 'a'} ${school} school spell.`,
-            },
-        };
-    }
-
-    const currentSelection = getRuntimeValue(playerName, selectionKey, campaignName);
-    const updatedSelection = Array.isArray(currentSelection) ? [...currentSelection] : [];
-    if (!updatedSelection.includes(spellName)) {
-        updatedSelection.push(spellName);
-    }
-
-    await setRuntimeValue(playerName, selectionKey, updatedSelection, campaignName, true);
-
-    return {
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: action.name,
-            description: `${school} Savant: You have added <b>${spellName}</b> to your spellbook for free (gained new spell slot level). This spell is always prepared.`,
-            automation: action.automation,
-        },
-    };
-}

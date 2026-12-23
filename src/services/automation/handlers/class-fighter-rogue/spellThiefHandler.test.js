@@ -5,6 +5,8 @@
 // commit censuses (exact addEntry/setRuntimeValue mock.calls arrays in write ORDER).
 // saveType interpolation pins (backlog run2#1749): a synthetic non-INT automation row
 // drives the prompt/success/failure description bytes; stock INT rows stay unchanged.
+// The old 'missing automation.saveType defaulting to INT' blessing row is FLIPPED by
+// fixpass#1216 S134 (no-fallback law, charter Class A) into the loud-refusal pin.
 // Consumer key contract (isBlockedBySpellThief/hasStolenSpell) pinned here; long-rest
 // recharge lives in restRules-longRest tests, discovery in postCastRiderService tests,
 // stolen-spell injection in spellCalc tests.
@@ -377,18 +379,58 @@ describe('spellThiefHandler', () => {
                 .rejects.toThrow('save prompt failed');
         });
 
-        it.each([
-            ['automation saveType', { saveType: 'WIS' }, 'WIS'],
-            ['missing automation.saveType defaulting to INT', {}, 'INT'],
-        ])('prompts and logs the save with %s', async (_label, automation, saveType) => {
+        it('prompts and logs the save with the automation saveType', async () => {
             mockUses(1);
             buildSaveDc.mockReturnValue(15);
             mockSave(SUCCESS_SAVE);
 
-            await handle(makeAction({ automation }), makePlayerStats(), CAMPAIGN, null);
+            await handle(makeAction({ automation: { saveType: 'WIS' } }), makePlayerStats(), CAMPAIGN, null);
 
-            expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, { targetName: 'Goblin', saveType, saveDc: 15 });
-            expect(addEntry.mock.calls[1][1]).toEqual(expect.objectContaining({ type: 'roll', rollType: 'save-damage', saveType }));
+            expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, { targetName: 'Goblin', saveType: 'WIS', saveDc: 15 });
+            expect(addEntry.mock.calls[1][1]).toEqual(expect.objectContaining({ type: 'roll', rollType: 'save-damage', saveType: 'WIS' }));
+        });
+
+        // No-fallback law flip (charter Class A — fixpass#1216 S134): the old
+        // it.each row ['missing automation.saveType defaulting to INT', {}, 'INT']
+        // BLESSED the `|| 'INT'` fabrication — and doubly so: its `{}` fixture
+        // never exercised the tail at all (makeAction's default automation
+        // AUTHORS saveType 'INT' and the spread kept it — the fixture laundered
+        // the absence; the #1166 §2.3 raw-record lesson). The flipped pin rides
+        // the RAW record shape (delete the key — the honest missing face) and
+        // asserts the fixed behavior: loud refusal, ZERO writes. Mutant:
+        // restore `|| 'INT'` → the corrupt row proceeds with a fabricated INT
+        // save → every assertion reddens.
+        it('refuses loudly with zero writes when the automation row carries no saveType', async () => {
+            mockUses(1);
+            buildSaveDc.mockReturnValue(15);
+            const action = makeAction();
+            delete action.automation.saveType;
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(action, makePlayerStats(), CAMPAIGN, null);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Spell Thief',
+                        description: 'Spell Thief — the automation row defines no saving throw.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[spellThiefHandler] Refusing — automation row carries no saveType (never fabricate):', action,
+                );
+                // The fleet refusal row is the ONLY addEntry call — the use
+                // row, the roll row and every state write never happen.
+                expect(addEntry.mock.calls).toEqual([refusalLog('saveType_missing', 'the automation row defines no saving throw.')]);
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(createSaveListener).not.toHaveBeenCalled();
+                expect(rollbackSpellEffects).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 

@@ -267,7 +267,7 @@ export async function applyShieldBashEffect({ action, playerStats, campaignName,
     // Prone-immune target automatically succeeds — all-or-nothing per #34(iv):
     // the #1037 auto-success face (the #1040/#1064/#1073 idiom verbatim) — immune
     // save_result row naming the condition + the save DC, immune popup, NO
-    // prone_and_push effect row, NO addCondition, NO "has Prone" ability_use row,
+    // addCondition, NO "has Prone" ability_use row,
     // NO once-per-turn stamp (nothing applied ⇒ nothing consumed — the skip
     // leg's own "use not consumed" law). The FT-082 restore above still runs
     // (collateral repair, not an effect write). The #1040/#1064 idiom: the oracle
@@ -300,19 +300,23 @@ export async function applyShieldBashEffect({ action, playerStats, campaignName,
       };
     }
 
-    const newEffect = {
-      target: targetName,
-      source: 'Shield Bash',
-      option: 'Prone',
-      effect: 'prone_and_push',
-      value: 5,
-      duration: 'until_start_of_next_turn',
-      saveType: 'STR',
-      saveDc,
-      saveAbility: 'STR',
-    };
-    writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
-
+    // fixpass#1222 (S198 face (b)): the Prone leg writes NO targetEffect row —
+    // the condition lane below IS the book-true expression. The book's Prone
+    // option grants the Prone CONDITION (2024 PHB Shield Master,
+    // public/data/2024/feats.json:2660: "you either push the target 5 feet
+    // from you or cause it to have the Prone condition (your choice)" —
+    // mutually exclusive with the Push option, which grants no condition).
+    // The former prone_and_push te row (value: 5) was an app-invented
+    // artifact (born cb2d0f520, never an adjudication): its registry
+    // definition was stripped in e385d0a85 and never re-added (`push` was
+    // re-added for WM-004; `prone_and_push` never was — the badge lane
+    // silently skips definition-less keys, ConditionEffectBadges
+    // buildGenericBadges), its conditionEffects fold has ZERO production
+    // consumers, its duration string is expired by no seam, and its
+    // name/value modeled a push the option never grants. The sibling
+    // prone-option lane (telekineticThrustHandler.applyThrustEffect) already
+    // models this key book-true: condition + log, no te row. The save DC
+    // rides the condition meta (addCondition dc/ability below).
     const cs = await getCombatContext(campaignName);
     const conditionDef = { key: 'prone', label: 'Prone' };
     addCondition({ combatSummary: cs, creatureName: targetName, conditionDef, dc: saveDc, ability: 'STR', getRuntimeValue, setRuntimeValue, campaignName, playerStats });

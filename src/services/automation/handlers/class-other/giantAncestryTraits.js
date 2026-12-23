@@ -47,6 +47,51 @@ export async function handleCloudsJauntDirect(action, playerStats, campaignName)
     };
 }
 
+// No-fallback law (B5-13 / charter Class A — fixpass#1250 S207 batch 2, the
+// #1247-H2 follow-on; fixpass#1252 S207 batch 3 landed the identical Storm's
+// Thunder twins): the retired `damage || '1d10'` / `damage || '1d6'` /
+// `damage || '1d8'` (formula) + `damageType || 'Fire'` / `damageType || 'Cold'`
+// / `damageType || 'Thunder'` tails FABRICATED game value for a corrupt
+// automation row — the formula is the
+// ROLLED damage input (rollExpression → applyAncestryDamage → real HP on the
+// target) and the type rides applyDamageToTarget's resistance/immunity/
+// absorption/ward lanes + the log/popup copy. Producer census: the sole live
+// producers author BOTH fields — the Fire Giant row authors damage "1d10" +
+// damageType "Fire" (2024/races.json:548-549 — the book's "1d10 Fire damage"),
+// the Frost Giant row authors damage "1d6" + damageType "Cold"
+// (2024/races.json:571-572 — the book's "1d6 Cold damage"), and the Storm
+// Giant row authors damage "1d8" + damageType "Thunder"
+// (2024/races.json:640-641 — the book's "1d8 Thunder damage"), so a
+// valueless/garbage field is corrupt-only. Guard = the #1247 envenom two-gate precedent
+// (attackRiderHandler.js:779-790 — the same damage-family reach): (a) both
+// fields validate-first (non-empty strings); (b) the roll result non-null +
+// finite + > 0 (the #945 honest-null contract — rollExpression returns null
+// ONLY on empty/junk formulas, diceRoller.js:123-125/:163-164; gate (b) also
+// keeps applyAncestryDamage's `?? 0` leg — giantAncestryUtils.js:75, out of
+// fence — unreachable from these handlers). Refusal = this file's
+// defect-popup idiom (the #1247 face-5 ancestryInfoPopup shape —
+// defect-naming copy, ZERO writes, ZERO log rows), BEFORE the uses spend (the
+// roll itself writes nothing). Shared by all three guarded handlers
+// (no-duplication law); fixpass#1252 landed the Storm's Thunder twins with
+// the resolver call ABOVE its uses spend — its spend PRECEDED the reads,
+// the structural opposite of the guard-before-spend placement, so a tail
+// swap in place would have drained the spend on a corrupt face.
+function resolveAncestryDamageRoll(optName, automation) {
+    const formula = automation.damage;
+    const damageType = automation.damageType;
+    if (typeof formula !== 'string' || !formula.trim()
+        || typeof damageType !== 'string' || !damageType.trim()) {
+        console.error(`[giantAncestry] ${optName} automation authors no valid damage formula/damage type — refusing to fabricate the roll (B5-13):`, automation);
+        return { refusal: ancestryInfoPopup(optName, `${optName} could not be used — its automation row authors no valid damage formula or damage type. Nothing was spent.`, automation) };
+    }
+    const damageResult = rollExpression(formula);
+    if (!damageResult || !Number.isFinite(damageResult.total) || damageResult.total <= 0) {
+        console.error(`[giantAncestry] ${optName} damage roll produced no valid total — refusing to fabricate damage (B5-13):`, formula);
+        return { refusal: ancestryInfoPopup(optName, `${optName} could not be used — its damage roll produced no valid total. Nothing was spent.`, automation) };
+    }
+    return { formula, damageResult, damageType };
+}
+
 export async function handleFiresBurnDirect(action, playerStats, campaignName) {
     const optName = "Fire's Burn";
     const { usesKey, currentUses, corrupt } = resolveAncestryUses(playerStats, optName, campaignName);
@@ -64,9 +109,11 @@ export async function handleFiresBurnDirect(action, playerStats, campaignName) {
 
     const targetName = lastAttack.targetName;
 
-    const formula = action.automation.damage || '1d10';
-    const damageResult = rollExpression(formula);
-    const damageType = action.automation.damageType || 'Fire';
+    // fixpass#1250 S207 batch 2 corrupt face (the resolver guard logged the
+    // defect): refuse BEFORE the uses spend — zero writes, no row (the roll
+    // inside the resolver writes nothing).
+    const { formula, damageResult, damageType, refusal } = resolveAncestryDamageRoll(optName, action.automation);
+    if (refusal) return refusal;
 
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
 
@@ -107,10 +154,26 @@ export async function handleFrostsChillDirect(action, playerStats, campaignName)
 
     const targetName = lastAttack.targetName;
 
-    const formula = action.automation.damage || '1d6';
-    const damageResult = rollExpression(formula);
-    const damageType = action.automation.damageType || 'Cold';
-    const speedReduction = parseInt((action.automation.value || '').replace('_ft', ''), 10) || 10;
+    // fixpass#1250 S207 batch 2 corrupt face (the resolver guard logged the
+    // defect): refuse BEFORE the uses spend — zero writes, no row (the roll
+    // inside the resolver writes nothing).
+    const { formula, damageResult, damageType, refusal } = resolveAncestryDamageRoll(optName, action.automation);
+    if (refusal) return refusal;
+
+    // No-fallback law (B5-13 / charter Class A — fixpass#1247 S207 batch 1):
+    // the retired `|| 10` tail FABRICATED a −10 ft Speed reduction for a
+    // corrupt automation row. Producer census: the one live frosts_chill row
+    // authors "10_ft" (2024/races.json:574 — the book's "reduce its Speed by
+    // 10 feet"), so a valueless/garbage value is corrupt-only → validate-first
+    // with the family predicate, refuse LOUDLY with the file's defect-popup
+    // idiom (ancestryCorruptUsesPopup's shape — defect-naming copy, ZERO
+    // writes, ZERO log rows; the guard sits before the uses spend, and the
+    // roll above writes nothing).
+    const speedReduction = parseInt((action.automation.value || '').replace('_ft', ''), 10);
+    if (!Number.isFinite(speedReduction) || speedReduction <= 0) {
+        console.error(`[giantAncestry] Frost's Chill automation authors no valid speed-reduction value — refusing to fabricate one (B5-13):`, action.automation.value);
+        return ancestryInfoPopup(optName, "Frost's Chill could not be used — its automation row authors no valid speed-reduction value. Nothing was spent.", action.automation);
+    }
 
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
 
@@ -327,7 +390,22 @@ export async function handleStormsThunderDirect(action, playerStats, campaignNam
     // CLA-337: 60-ft trigger gate — the attacker must be within the trait's
     // range. Canonical isWithinRange helper (rangeCheck.js): strict token
     // distances on a mapped rig, lenient true when gridless/unpositioned.
-    const rangeFt = rangeToFeet(action.automation.range) ?? 60;
+    // No-fallback law (B5-13 / charter Class A — fixpass#1254 S207 batch 4,
+    // the #1252-N5 follow-on): the retired `?? 60` tail FABRICATED the 60-ft
+    // gate width on a corrupt automation row instead of refusing. Producer
+    // census: the sole live storms_thunder row authors range "60_ft"
+    // (2024/races.json:642 — the book's "within 60 feet"), so a
+    // valueless/garbage range is corrupt-only. The gate WIDTH is a game value
+    // (it decides the trigger's admit/refuse AND the out-of-range refusal
+    // copy). Validate-first (the family predicate: finite + > 0 — the gate
+    // needs a measurable width; null/0/negative/Infinity refuse), loud
+    // console.error, defect-popup refusal BEFORE the uses spend (zero writes —
+    // the #1250/#1252 defect idiom).
+    const rangeFt = rangeToFeet(action.automation.range);
+    if (!Number.isFinite(rangeFt) || rangeFt <= 0) {
+        console.error(`[giantAncestry] ${optName} automation authors no valid range — refusing to fabricate the trigger gate (B5-13):`, action.automation.range);
+        return ancestryInfoPopup(optName, `${optName} could not be used — its automation row authors no valid range. Nothing was spent.`, action.automation);
+    }
     const inRange = await isWithinRange(attackerName, playerStats.name, rangeFt);
     if (!inRange) {
         return stormsThunderRangeRefusal({
@@ -340,11 +418,16 @@ export async function handleStormsThunderDirect(action, playerStats, campaignNam
 });
     }
 
-    await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
+    // fixpass#1252 S207 batch 3 corrupt face (the resolver guard logged the
+    // defect): refuse BEFORE the uses spend — zero writes, no row (the roll
+    // inside the resolver writes nothing). Storm's Thunder's spend PRECEDED
+    // the damage reads, so the resolver call lands above the spend — the
+    // "resource never spent on a corrupt face" law (#1148/#1161; the #1250
+    // resolver's before-the-spend placement).
+    const { formula, damageResult, damageType, refusal } = resolveAncestryDamageRoll(optName, action.automation);
+    if (refusal) return refusal;
 
-    const formula = action.automation.damage || '1d8';
-    const damageResult = rollExpression(formula);
-    const damageType = action.automation.damageType || 'Thunder';
+    await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
 
     const cs = await getCombatContext(campaignName);
     const { actualDamage, oldHp, newHp } = await applyAncestryDamage({ cs, targetName: attackerName, damageResult, damageType, campaignName, playerStats });

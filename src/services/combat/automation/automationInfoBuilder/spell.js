@@ -15,7 +15,25 @@ export const spellHandlers = {
             uses: usesMax,
             uses_expression: auto.uses_expression || '',
             usesMax,
-            recharge: auto.recharge || 'long_rest',
+            // No-fallback law (charter Class A — fixpass#1186 S115, the #1177
+            // out-of-fence census's game-value face): the `|| 'long_rest'`
+            // tail was corrupt-only at the family's ONE game-value seam —
+            // spellPreparationService's entry.recharge gate (:103/:205/:711
+            // truthiness reads of THIS collected row) turned every counter-less
+            // disk row into a phantom free-cast pool. Census (2026-12-23): the
+            // tail fires on 4 disk rows — REACHABLE + CORRUPT on 2 (Wild
+            // Companion: the book pays a slot/Wild Shape use and the row's
+            // counter-absence is drift-throw-pinned; Mantle of Majesty: the
+            // book's free Command is activation + at-will-while-active,
+            // `freeCasts: 'at_will_while_active'` — no pool) and gate-INERT on
+            // 2 (Star Map — the uses_expression pooled branch; Telekinetic
+            // Master — the CLA-356 stamp lane authorizes first). Every
+            // pool-declaring row DECLARES recharge (13 disk rows + the rules.js
+            // Magic Initiate/Fey Touched/Shadow Touched synths) — zero
+            // production consumers of the fabricated value. Honest absence via
+            // this builder's own `|| ''` idiom (damage.js:172 control, #1116
+            // face [b]); declared values ride verbatim.
+            recharge: auto.recharge || '',
             action: auto.action || 'action',
             duration: auto.duration || '',
             concentration: !!auto.concentration,
@@ -41,6 +59,14 @@ export const spellHandlers = {
             uses: usesMax,
             uses_expression: auto.uses_expression || '',
             usesMax,
+            // fixpass#1186 S115 census: KEEP-WITH-EVIDENCE (not guarded) — the
+            // tail never fires on production data: the sole disk row (2024
+            // Ranger Fey Reinforcements lv11) DECLARES recharge 'long_rest'
+            // (the book's "regain on Long Rest"), and the row's
+            // uses_expression sends the gate down the pooled branch (the
+            // recharge channel stays dark regardless — spellPreparationService
+            // :103 uses_expression disjunct). 'long_rest' is the rule-defined
+            // value for this type — no reachable fabrication.
             recharge: auto.recharge || 'long_rest',
             action: auto.action || 'action',
             duration: auto.duration || '',
@@ -77,6 +103,11 @@ export const spellHandlers = {
             uses: usesMax,
             uses_expression: auto.uses_expression || '',
             usesMax,
+            // fixpass#1186 S115 census: KEEP-WITH-EVIDENCE (not guarded) — the
+            // tail never fires on production data: the sole disk row (2024
+            // Sorcerer Dragon Companion lv18) DECLARES recharge 'long_rest'
+            // (the book's "regain on Long Rest"). 'long_rest' is the
+            // rule-defined value for this type — no reachable fabrication.
             recharge: auto.recharge || 'long_rest',
             action: auto.action || 'action',
             noConcentration: false,

@@ -18,11 +18,13 @@
 // Honest quirks pinned: the apply popup and logs always report the REQUESTED target count
 // ('${targetNames.length} of ${targetNames.length}', 'N creature(s) affected'), never the fresh-added
 // count; the cast log is skipped only when ALL targets were duplicates (reasons.length === 0).
-// Log spellLevel reads action.spell?.level || 3 — spellSlotLevel is deliberately NOT consulted
-// on the log side (handle() payload slotLevel does consult it); pinned below.
+// Log spellLevel reads action.spell?.level behind a validate-first guard (#1183/S120 —
+// the retired `|| 3` tail; == null so a legal level 0 flows through) — spellSlotLevel is
+// deliberately NOT consulted on the log side (handle() payload slotLevel does consult it);
+// pinned below.
 // Log castingTime reads action.spell?.casting_time bare behind a validate-first guard
 // (#1178/S112 — the retired `|| '1 action'` tail; the minimal-action leg below pins the
-// honest omission + the loud guard; the spellLevel `|| 3` sibling is a separate family face).
+// honest omission + the loud guard).
 // bless mirror seam (#1877): bless/bane lanes closed; this lane keeps the merge-not-replace
 // makeAction shape (automation overrides land INSIDE the { type: 'beacon_of_hope' } base).
 
@@ -359,10 +361,13 @@ describe('applyBeaconOfHopeEffect', () => {
         // #1178 (S112) FLIP — old evidence: this leg expected castingTime '1 action'
         // from a spell-less action, satisfied ONLY by the retired `|| '1 action'`
         // tail (a fabrication blessing). New truth: the log rows honestly OMIT
-        // castingTime (loud guard, exact message pinned). The spellLevel `|| 3`
-        // sibling is a DIFFERENT family face (slot-level family, out of S112 scope)
-        // — its level-3 quirk stays pinned: spellSlotLevel: 5 with no spell object
-        // still logs level 3.
+        // castingTime (loud guard, exact message pinned).
+        // #1183 (S120) FLIP — the spellLevel leg of this same corrupt row: old
+        // evidence expected spellLevel 3, satisfied ONLY by the retired `|| 3` tail
+        // (a fabrication blessing). New truth: the log rows honestly OMIT spellLevel
+        // (loud guard, exact message pinned) — and the field-read contract still
+        // holds: spellSlotLevel: 5 with no spell object is NOT consulted (the log
+        // shows undefined, never 5).
         addEntry.mockClear();
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
@@ -374,12 +379,15 @@ describe('applyBeaconOfHopeEffect', () => {
                 ['Goblin'],
             );
             // Asserted INSIDE the try — mockRestore() clears the spy ledger.
-            expect(errorSpy).toHaveBeenCalledTimes(1);
-            expect(errorSpy.mock.calls[0][0]).toContain('carries no casting_time');
+            // Both log-face guards fire on the spell-less row, in read order:
+            // the level guard first, the casting_time guard second.
+            expect(errorSpy).toHaveBeenCalledTimes(2);
+            expect(errorSpy.mock.calls[0][0]).toContain('carries no level');
+            expect(errorSpy.mock.calls[1][0]).toContain('carries no casting_time');
         } finally {
             errorSpy.mockRestore();
         }
-        expect(addEntry.mock.calls[0][1].spellLevel).toBe(3);
+        expect(addEntry.mock.calls[0][1].spellLevel).toBeUndefined();
         expect(addEntry.mock.calls[0][1].castingTime).toBeUndefined();
     });
 

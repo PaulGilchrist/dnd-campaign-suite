@@ -73,6 +73,7 @@ import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { findLastAttack } from '../../common/damageRollback.js';
+import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { makePlayerStats } from './giantAncestry.test.setup.js';
 
 // resetAllMocks restores the factory defaults above (incl. the full-hit findLastAttack
@@ -203,6 +204,94 @@ describe('giantAncestry Fire\'s Burn (mocked findLastAttack seam)', () => {
             expect(addEntry).not.toHaveBeenCalled();
 
             consoleSpy.mockRestore();
+        });
+
+        // fixpass#1250 (B5-13 S207 batch 2 — the #1247-H2 follow-on): the
+        // retired `damage || '1d10'` / `damageType || 'Fire'` tails FABRICATED
+        // game value for a corrupt automation row — the formula is the ROLLED
+        // damage input and the type rides applyDamageToTarget's resistance/
+        // immunity lanes. Producer census: the sole live fire_burn row authors
+        // BOTH fields (2024/races.json:548-549 — the book's "1d10 Fire
+        // damage"), so a valueless/garbage field is corrupt-only → the
+        // resolver refuses LOUDLY with the defect-popup idiom, ZERO writes
+        // (before the uses spend: no spend, no roll, no damage, no log).
+        it('a corrupt damage field refuses loudly — zero roll/spend/damage/log (B5-13, fixpass#1250)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            makeUsesMock('firesBurnUses', 3);
+            const corruptAction = {
+                name: "Fire's Burn",
+                automation: { ...directAction.automation, damage: undefined },
+            };
+
+            const result = await handleFiresBurnDirect(corruptAction, makePlayerStats(), 'campaign');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe("Fire's Burn could not be used — its automation row authors no valid damage formula or damage type. Nothing was spent.");
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(consoleError).toHaveBeenCalledWith(
+                "[giantAncestry] Fire's Burn automation authors no valid damage formula/damage type — refusing to fabricate the roll (B5-13):",
+                corruptAction.automation,
+            );
+            consoleError.mockRestore();
+        });
+
+        it('a corrupt damageType field refuses loudly — zero roll/spend/damage/log (B5-13, fixpass#1250)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            makeUsesMock('firesBurnUses', 3);
+            const corruptAction = {
+                name: "Fire's Burn",
+                automation: { ...directAction.automation, damageType: undefined },
+            };
+
+            const result = await handleFiresBurnDirect(corruptAction, makePlayerStats(), 'campaign');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe("Fire's Burn could not be used — its automation row authors no valid damage formula or damage type. Nothing was spent.");
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(consoleError).toHaveBeenCalledWith(
+                "[giantAncestry] Fire's Burn automation authors no valid damage formula/damage type — refusing to fabricate the roll (B5-13):",
+                corruptAction.automation,
+            );
+            consoleError.mockRestore();
+        });
+
+        // The roll-result gate (the #1247 envenom gate-(b) precedent —
+        // attackRiderHandler.js:786-790): a junk formula passes the string
+        // field gate, but the #945 honest-null roll (rollExpression → null on
+        // junk, diceRoller.js:163-164) must NOT launder into a spent use +
+        // 0-damage log through applyAncestryDamage's `?? 0` leg (out of
+        // fence — giantAncestryUtils.js:75).
+        it('a junk damage formula (honest-null roll) refuses loudly — zero spend/damage/log (B5-13, fixpass#1250)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            makeUsesMock('firesBurnUses', 3);
+            rollExpression.mockReturnValue(null);
+            const corruptAction = {
+                name: "Fire's Burn",
+                automation: { ...directAction.automation, damage: 'banana' },
+            };
+
+            const result = await handleFiresBurnDirect(corruptAction, makePlayerStats(), 'campaign');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe("Fire's Burn could not be used — its damage roll produced no valid total. Nothing was spent.");
+            expect(rollExpression).toHaveBeenCalledWith('banana');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(consoleError).toHaveBeenCalledWith(
+                "[giantAncestry] Fire's Burn damage roll produced no valid total — refusing to fabricate damage (B5-13):",
+                'banana',
+            );
+            consoleError.mockRestore();
         });
     });
 });

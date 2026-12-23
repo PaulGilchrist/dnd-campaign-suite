@@ -356,6 +356,55 @@ describe('CharBonusActions - Rendering', () => {
     });
   });
 
+  // fixpass#1243 (S217 — display-honesty family completion, #1238 follow-on 2):
+  // the bonus-channel DC badge. Mirrors the landed CharActions surface — the
+  // badge resolves through the SAME buildSaveDc the save lanes roll
+  // (saveAttackHandler.js:551; CharActions.jsx:189's alignment), the same
+  // save_attack/warping_implosion type gate, the same badge text. Strongest
+  // form (#1216/#1238 precedent): the authored face, the caster's SPELL DC,
+  // and the 0-modifier fallback are decisively decoupled — three different
+  // wrong implementations render three different wrong numbers (18 / 11 vs 15).
+  describe('bonus action automation DC badges', () => {
+    it.each([
+      {
+        label: 'shows the numeric save DC badge alongside the damage badge',
+        automation: { type: 'save_attack', saveDc: 15, saveType: 'CHA', damage: '2d6', damageType: 'Fire' },
+        expectedBadges: [/DC 15 CHA/, /2d6 Fire/],
+      },
+      {
+        label: "resolves the 'ability' save DC to the rolled DC (8 + authored saveAbility + proficiency)",
+        automation: { type: 'save_attack', saveDc: 'ability', saveAbility: 'CON', saveType: 'CON' },
+        statsOverrides: {
+          abilities: [{ name: 'Constitution', bonus: 4 }],
+          proficiency: 3,
+          spellAbilities: { spells: [], saveDc: 18 },
+        },
+        expectedBadges: [/DC 15 CON/],
+      },
+      {
+        label: 'renders no DC badge for a save_attack row without a save DC',
+        automation: { type: 'save_attack', saveType: 'CON' },
+        expectedBadges: [],
+      },
+    ])('$label', ({ automation, expectedBadges, statsOverrides }) => {
+      vi.mocked(hasAutomation).mockReturnValue(true);
+      const stats = createStats({
+        bonusActions: [{ name: 'Bonus Save Feature', description: 'Do the thing.', automation }],
+        ...statsOverrides,
+      });
+
+      render(<CharBonusActions playerStats={stats} />);
+
+      expect(screen.getByText(/Bonus Save Feature:/)).toBeInTheDocument();
+      for (const badge of expectedBadges) {
+        expect(screen.getByText(badge)).toBeInTheDocument();
+      }
+      if (expectedBadges.length === 0) {
+        expect(screen.queryByText(/DC \d/)).not.toBeInTheDocument();
+      }
+    });
+  });
+
   describe('2024 rules Mastery column', () => {
     const bonusActionAttack = { name: 'Main Gauche', range: 5, hitBonus: 5, damage: '1d4+3', damageType: 'Piercing', type: 'Bonus Action' };
 

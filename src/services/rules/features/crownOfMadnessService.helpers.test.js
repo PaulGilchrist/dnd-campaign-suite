@@ -33,8 +33,8 @@ describe('crownOfMadnessService helper branches', () => {
     const campaignName = 'TestCampaign';
     const mapName = 'testMap';
     // Class A B5-13: the slot guard refuses a level-less row, so the fixture carries
-    // the disk-canon level 2 (public/data/2024/spells.json — index "crown-of-madness";
-    // the 5e SRD spells.json subset does not carry this spell).
+    // the disk-canon level 2 (index "crown-of-madness" — BOTH disk rows author
+    // level 2; #1264 authored the 5e row, the 2024 row is the original).
     const baseSpell = { name: 'Crown of Madness', level: 2 };
     const baseStats = {
         name: 'Wizard',

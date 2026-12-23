@@ -7,8 +7,9 @@
 // buildRallyModal in executeManeuver.js — the executeActionManeuvers.js
 // twins are pinned in combatSuperiorityMovementManeuvers +
 // executeActionManeuvers.rally),
-// damage_reduction text + HP restore (runDamageReduction; the
-// executeReactionManeuver economy lives in executeActionManeuvers.parry.mn013),
+// damage_reduction via the S232 (#1270) funnel to the gated reaction executor
+// (the effect's internals + economy live in executeActionManeuvers.parry.mn013
+// — the MN-003 grant_attack precedent; the funnel leg is pinned in this file),
 // the Riposte attack_roll envelope + no-attack PRE-ROLL gate refusal
 // (gateRiposteAttack — fixpass#910 census item 1, the runner-lane twin of the
 // executeActionManeuvers.riposte pre-roll no-attack gate; the reaction gates
@@ -17,7 +18,7 @@
 // expend (the executeAttackRiderManeuver twin lives in executeAttackRider.mn015).
 // grant_attack is NOT re-pinned here — MN-003 funnels it to the gated
 // executor, owned by combatSuperiorityGrantAttack.mn003 via executeManeuver.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { executeManeuver } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 
@@ -47,7 +48,9 @@ vi.mock('../../../../services/ui/dataLoader.js', () => ({
         { name: 'Ambush', actionType: 'skill_check', skills: ['Stealth'], initiativeBonus: true, dieExpression: 'superiority_die' },
         { name: 'Tactical Assessment', actionType: 'skill_check', skills: ['Insight'], ability: 'Wisdom', dieExpression: 'superiority_die' },
         { name: 'Commanding Presence', actionType: 'skill_check', reactionSaveType: 'WIS', reactionEffect: 'disadvantage_next_attack', reactionDuration: 'until_end_of_next_turn' },
-        { name: 'Parry', effect: 'damage_reduction', actionType: 'reaction' },
+        // S227 (#1261): the row authors its ability source — modifierAbility
+        // rides the disk shape (2024/maneuvers.json Parry: ["STR","DEX"]).
+        { name: 'Parry', effect: 'damage_reduction', actionType: 'reaction', modifierAbility: ['STR', 'DEX'] },
         { name: 'Riposte', effect: 'melee_attack_reaction', actionType: 'reaction' },
     ]),
     loadWildMagicSurgeTable: vi.fn(async () => []),
@@ -140,6 +143,10 @@ const makePlayerStats = (overrides = {}) => ({
 describe('executeManeuver — modal/reaction/skill_check effects', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
     });
 
     it('handles ac_bonus_and_swap by showing bait and switch modal', async () => {
@@ -278,12 +285,53 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         });
     });
 
-    it('handles damage_reduction effect with Parry', async () => {
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+    // ── S232 (#1270) — the damage_reduction funnel ─────────────────────────
+    // The modal "Use" flow's Parry path is GATED: executeManeuver funnels
+    // damage_reduction through the single gated reaction executor
+    // (executeReactionManeuver → executeParryReaction — the melee-damage
+    // trigger gate + reaction-economy round latch + one-parry-per-hit stamp +
+    // server-fresh HP read-modify-write). The effect's internals are NOT
+    // re-pinned here (the MN-003 grant_attack precedent — see the file
+    // header): owned by executeActionManeuvers.parry.mn013. What this file
+    // pins is the FUNNEL LEG — the pre-fix face applied the reduction with NO
+    // qualifying-hit consultation, so the modal Use parried on the holder's
+    // own turn with no enemy attack at all (the book: Parry is a REACTION —
+    // "when another creature damages you with a melee attack").
+
+    const PARRY_TRIGGER = {
+        // Qualifying trigger: a melee attack that HIT and applied damage to
+        // the holder — the #803 rollType-gated canonical attack record shape
+        // (executeActionManeuvers.parry.mn013's hitTrigger twin).
+        rollType: 'attack', attackerName: 'Goblin', targetName: 'TestFighter',
+        hit: true, damageApplied: true, weaponType: 'melee', d20: 16, bonus: 4, total: 20, primaryDamage: 8,
+    };
+
+    function mockParryStore(lastAttack) {
+        getRuntimeValue.mockImplementation((_playerName, key) => {
             if (key === 'superiorityDice') return 4;
             if (key === SELECTION_KEY) return ['Parry'];
+            if (key === 'hitPoints') return 20;
+            if (key === 'currentHitPoints') return 10;
+            if (key === 'lastAttack' && _playerName === 'campaign') return lastAttack;
             return undefined;
         });
+    }
+
+    function stubServerHp(entry) {
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true,
+            json: async () => ({ TestFighter: entry }),
+        })));
+    }
+
+    // The S232 falsifier: with NO qualifying hit on the campaign lastAttack,
+    // the modal Use refuses BEFORE the roll/spend — the reaction lane's
+    // trigger gate (parry_refused row). The pre-fix face applied the
+    // reduction here with no consultation at all (die spent, HP healed, no
+    // trigger asked).
+    it('S232: Parry Use with no qualifying hit refuses BEFORE the roll/spend — parry_refused row, zero writes', async () => {
+        mockParryStore(undefined);
+        const diceRoller = await import('../../../../services/dice/diceRoller.js');
 
         const result = await executeManeuver(
             { name: 'Parry', automation: { type: 'combat_superiority' } },
@@ -292,49 +340,54 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
             'Parry'
         );
 
-        expect(result.payload.description).toContain('Damage reduced by');
-        expect(result.payload.description).toContain('HP restored');
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('No pending hit is damaging you');
+        expect(result.payload.description).toContain('Nothing spent.');
+        expect(result.logEntries[0]).toMatchObject({ type: 'automation', automationType: 'parry_refused', reason: 'no_qualifying_hit' });
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(result.resolved).toBeUndefined();
     });
 
-    // NaN-GATE family PART 2(1) (fixpass⚠#360): a corrupt HP bucket coerces to
-    // NaN through Number() (and the maxHp default leg rides the RAW
-    // storedCurrentHp — a corrupt string there is non-finite uncoerced), and
-    // the write gate `newHp !== currentHp` is TRUE for NaN (NaN !== NaN) —
-    // Math.min with a NaN argument RETURNS NaN into currentHitPoints.
-    // runDamageReduction's guard skips the heal loudly: the maneuver's other
-    // clauses are unaffected, ZERO HP writes. Finiteness, not typeof.
-    it.each([
-        ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
-        ['an infinite number', Infinity],
-    ])('skips the heal with zero HP writes when currentHitPoints is %s — NaN would sail the `!==` write gate into the store', async (_label, hp) => {
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-            if (key === 'superiorityDice') return 4;
-            if (key === SELECTION_KEY) return ['Parry'];
-            if (key === 'currentHitPoints') return hp;
-            return undefined;
-        });
-        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            const result = await executeManeuver(
-                { name: 'Parry', automation: { type: 'combat_superiority' } },
-                makePlayerStats(),
-                'test-campaign',
-                'Parry'
-            );
+    // The funnel delivers the FULL reaction lane: qualifying hit → die
+    // spent, reaction-economy round latch stamped, HP restored (the
+    // server-fresh read), the triggering hit marked parryResolved (one parry
+    // per hit — the cross-lane economy face), ability_use logged.
+    it('S232: Parry Use with a qualifying hit rides the full reaction lane — spend + latch + HP + parryResolved stamp', async () => {
+        mockParryStore(PARRY_TRIGGER);
+        stubServerHp({ currentHitPoints: 10, hitPoints: 20 });
 
-            expect(result.payload.description).toContain('Damage reduced by');
-            expect(result.payload.description).not.toContain('HP restored');
-            expect(setRuntimeValue.mock.calls.filter(([, key]) => key === 'currentHitPoints')).toEqual([]);
-            expect(consoleErrorSpy).toHaveBeenCalledWith(
-                '[executeManeuver] Skipping damage-reduction heal — stored hitPoints/currentHitPoints are not finite numbers:',
-                'TestFighter',
-            );
-        } finally {
-            consoleErrorSpy.mockRestore();
-        }
+        const result = await executeManeuver(
+            { name: 'Parry', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Parry'
+        );
+
+        expect(result.type).toBe('popup');
+        // d8 rolled 4 + STR/DEX best-of — the file's fixture abilities carry
+        // ABBREVIATED names, which resolve to 0 through getAbilityModifier's
+        // normalization (the #1261 fixture quirk, recorded so the 0 is not
+        // mistaken for a resolution defect) = 4 reduction.
+        expect(result.payload.description).toContain('Damage reduced by 4 (4 + 0 from STR/DEX modifier).');
+        expect(result.payload.description).toContain('HP restored: 10 → 14.');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Parry_usedRound', { round: 1, activeCreature: 'TestFighter' }, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'currentHitPoints', 14, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', expect.objectContaining({ parryResolved: true, parriedBy: 'TestFighter' }), 'test-campaign');
+        expect(result.logEntries).toHaveLength(1);
+        expect(result.logEntries[0].type).toBe('ability_use');
+        expect(result.logEntries[0].description).toContain('Used Parry as a reaction.');
+        expect(result.resolved).toBe(true);
     });
+
+    // The effect's internals (the modifierAbility falsifier/twin, the
+    // corrupt-row refusal, the NaN-GATE heal skip) are owned by
+    // executeActionManeuvers.parry.mn013 on the reaction lane — the S232
+    // funnel routes the modal Use through that executor, so #1261's
+    // runner-lane twins retire with the funnelled branch (the MN-003
+    // grant_attack precedent: no regression-protectors of removed branches;
+    // the composed path stays pinned above via the two funnel legs).
 
     it('handles melee_attack_reaction (Riposte) with attack_roll return', async () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {

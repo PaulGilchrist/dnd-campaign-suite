@@ -111,8 +111,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // channelDivinityCharges bucket to NaN through Number(), and `NaN <= 0` is
     // FALSE — the gate below would PASS and the modal event would carry NaN as
     // the charge count, which useCharActionsModalHandlers then spends (NaN−1)
-    // into the store. The default leg is provably finite (class data ??
-    // class_specific ?? 2), so non-finite can ONLY be a corrupt stored bucket.
+    // into the store. The default leg is provably finite (authored charges,
+    // guarded to 0 when absent — fixpass#1259), so non-finite can ONLY be a
+    // corrupt stored bucket.
     // Refuse loudly naming the defect with the leg's own popup, ZERO writes, no
     // refusal-log row (a corrupt store is NOT a uses-exhausted row).
     // Finiteness, not typeof.

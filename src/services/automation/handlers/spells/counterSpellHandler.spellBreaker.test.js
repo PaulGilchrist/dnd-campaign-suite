@@ -198,28 +198,55 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
     removeEventListenerSpy.mockRestore();
   });
 
-  // castLevel derivation table (refund call site): (isUpcast && upcastLevel)
-  // || spell.level || 3 — pins the first and last branches.
-  it.each([
-    ['isUpcast + upcastLevel 7 beats base level', { level: 3, isUpcast: true, upcastLevel: 7 }, 7,
-      `Spell Breaker: Counterspell failed to counter '3. Frost Ray' — spell slot level 7 refunded.`],
-    ['no spell metadata on the action', 'DELETE', 3,
-      `Spell Breaker: Counterspell failed to counter '3. Frost Ray' — spell slot level 3 refunded.`],
-  ])('keys the refund to the actual cast slot (%s)', async (_label, spell, level, description) => {
+  // castLevel derivation (refund call site): (isUpcast && upcastLevel) ||
+  // spell.level — the B5-13 guard (resolveCastSlotLevel, fixpass#1254) retired
+  // the `|| 3` tail. The healthy upcast branch is pinned here; the corrupt
+  // (no-spell-metadata) face is pinned as a refusal below.
+  it('keys the refund to the upcast slot when isUpcast + upcastLevel beat base level', async () => {
     armHappyPath({ slots: 0 });
 
-    const action = makeAction(spell === 'DELETE' ? {} : { spell });
-    if (spell === 'DELETE') delete action.spell;
-
+    const action = makeAction({ spell: { level: 3, isUpcast: true, upcastLevel: 7 } });
     const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
       await armListener(action, makePlayerStats());
     await savedCallback({ detail: { promptId: 'sb-prompt-1', success: true } });
 
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', `spell_slots_level_${level}`, 1, campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'spell_slots_level_7', 1, campaignName);
     expect(saveSlotCalls()).toHaveLength(1);
     expect(spellBreakerLogs()).toHaveLength(1);
-    expect(spellBreakerLogs()[0][1].description).toBe(description);
+    expect(spellBreakerLogs()[0][1].description).toBe(
+      `Spell Breaker: Counterspell failed to counter '3. Frost Ray' — spell slot level 7 refunded.`);
 
+    addEventListenerSpy.mockRestore();
+    removeEventListenerSpy.mockRestore();
+  });
+
+  // The DELETE face MIGRATED (B5-13, fixpass#1254): the pre-fix it.each row
+  // pinned the `|| 3` launder (a no-spell-metadata action refunded a
+  // fabricated level-3 slot + log). The guard now REFUSES the corrupt level —
+  // no refund, no log row, loud console.error (the #1218 honest-refusal shape —
+  // zero writes). Falsifier: reverting the guard re-adds the level-3 refund →
+  // the zero-write + console-error assertions fail.
+  it('refuses a corrupt cast level loudly — no fabricated level-3 Spell Breaker refund (B5-13, fixpass#1254)', async () => {
+    armHappyPath({ slots: 0 });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const action = makeAction();
+    delete action.spell;
+    const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
+      await armListener(action, makePlayerStats());
+    await savedCallback({ detail: { promptId: 'sb-prompt-1', success: true } });
+
+    // Zero writes: no slot refund, no Spell Breaker log row.
+    expect(saveSlotCalls()).toHaveLength(0);
+    expect(spellBreakerLogs()).toHaveLength(0);
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      '[counterSpellHandler] Refusing the slot return — the cast spell authors no valid slot level (B5-13):',
+      undefined);
+
+    // The success branch still completed — one-shot listener disarmed itself.
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('save-result', savedCallback);
+
+    consoleErrorSpy.mockRestore();
     addEventListenerSpy.mockRestore();
     removeEventListenerSpy.mockRestore();
   });

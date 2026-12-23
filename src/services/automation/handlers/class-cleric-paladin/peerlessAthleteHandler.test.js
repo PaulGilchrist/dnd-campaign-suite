@@ -225,13 +225,40 @@ describe('peerlessAthleteHandler', () => {
         ['spends stored charges, which win over the class max', makePlayerStats(), 3, 2],
         ['uses class-level channel_divinity as the max when nothing is stored', makePlayerStats({ channelDivinity: 5 }), null, 4],
         ['falls back to class_specific.channel_divinity_charges', makePlayerStats({ channelDivinity: null, classSpecificCharges: 4 }), null, 3],
-        ['defaults to 2 max charges when the class level provides none', makePlayerStats({ channelDivinity: null }), null, 1],
     ])('charge sourcing: %s', async (_label, stats, stored, expectedRemaining) => {
         mockRuntime({ charges: stored });
 
         await handle(makeAction(), stats, campaignName, null);
 
         expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'channelDivinityCharges', expectedRemaining, campaignName);
+    });
+
+    // B5-13 falsifier (fixpass#1259): the retired `?? 2` default FABRICATED 2
+    // charges on rows that author none. Absent authorship must refuse loudly —
+    // never a silent 2, never a spend write.
+    it('refuses loudly with zero writes when the class row authors no channel-divinity charges — never a fabricated 2', async () => {
+        mockRuntime({ charges: null });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makePlayerStats({ channelDivinity: null }), campaignName, null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[peerlessAthleteHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:',
+                'TestCleric',
+                6,
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A: the honest absence rides the standard exhaustion refusal row.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'peerless_athlete_refused',
+                reason: 'no_channel_divinity_charges',
+            }));
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     it('respects an AUTHORED channel_divinity: 0 (?? not ||) — refuses with zero writes and never falls through to class_specific', async () => {

@@ -6,6 +6,22 @@ import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js
 
 const HOLY_NIMBUS_KEY = 'holyNimbusActive';
 
+// B5-13 no-fallback resolver (fixpass#1259): the retired `?? 2` default
+// FABRICATED 2 Channel Divinity uses on any row that authors none — levels the
+// book grants none (5e Paladin L1-2: Channel Divinity arrives at 3rd) received
+// a fake grant. Absent authorship is a corrupt row, not a grant: loud
+// console.error + honest refusal (max 0 → the exhaustion gate refuses with
+// no_channel_divinity_charges, zero writes). Never fabricate.
+function resolveMaxChannelDivinityCharges(playerStats) {
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const authoredCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges;
+    if (authoredCharges == null) {
+        console.error('[holyNimbusHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:', playerStats.name, playerStats.level);
+        return 0;
+    }
+    return authoredCharges;
+}
+
 // LANE WW2 PRE-ITEM P3 (owner dispatch 2026-11-30, Duration law): the toggle
 // lane previously had NO elapsed-time ender — the flag stood until a manual
 // toggle-off or the rest/initiative seam lists. The law-required FINITE clock
@@ -106,8 +122,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     // Check Channel Divinity charges
-    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
-    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
+    const maxCharges = resolveMaxChannelDivinityCharges(playerStats);
     const storedCharges = getRuntimeValue(playerName, 'channelDivinityCharges', campaignName);
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
@@ -117,7 +132,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // PASS and the spend would write NaN into the runtime store. Refuse loudly
     // naming the defect, ZERO writes, no refusal-log row (a corrupt store is NOT
     // a W13=A exhaustion row). No `storedCharges != null` antecedent: the default
-    // leg (class data ?? class_specific ?? 2) is provably finite, so non-finite
+    // leg (authored charges, guarded to 0 — fixpass#1259) is provably finite, so
     // can ONLY be a corrupt stored bucket — and the single-operand test keeps this
     // ratchet-capped handle() within the complexity ceiling (#295 law). Finiteness,
     // not typeof.

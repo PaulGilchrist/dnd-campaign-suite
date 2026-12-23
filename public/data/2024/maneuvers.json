@@ -175,7 +175,7 @@
     "effect": "secondary_damage",
     "damageBonus": false,
     "dieExpression": "superiority_die",
-    "range": "8 ft"
+    "range": "5 ft"
   },
   {
     "name": "Tactical Assessment",

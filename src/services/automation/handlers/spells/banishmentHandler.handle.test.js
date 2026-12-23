@@ -422,6 +422,35 @@ describe('banishmentHandler.handle', () => {
     });
   });
 
+  // fixpass#1260 (S225 staged plan batch 2 — Banishment): the CLA-312 face.
+  // banishmentService.js:23 carries `spell` through untouched (level = the disk
+  // base, upcastLevel = the paid slot IFF upcast — SpellDetailPopup :592/:602).
+  // The runner metaOf is BARE (:558) — the paid level rides ONLY the spell face
+  // (#1253 trace §4).
+  describe('upcast threading (fixpass#1260, CLA-312 face)', () => {
+    it('upcast cast stamps the PAID slot level, not the base', async () => {
+      createSaveListener.mockReturnValue(successfulListener('prompt-up'));
+
+      const action = makeBanishmentAction({ automation: { targetName: 'Goblin' }, spell: { name: 'Banishment', level: 4, upcastLevel: 5 } });
+      await handle(action, makePlayerStats(), campaignName, null);
+
+      // Paid 5 vs the fixture spell face's base 4 — a `spell.level` read would
+      // stamp 4 and redden; an unthreaded cfg stamps nothing.
+      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
+        expect.objectContaining({ spellName: 'Banishment', overchannelSpellLevel: 5 }));
+    });
+
+    it('base cast (no upcastLevel) stamps the base level — the derivation `?? level` leg', async () => {
+      createSaveListener.mockReturnValue(successfulListener('prompt-base'));
+
+      const action = makeBanishmentAction({ automation: { targetName: 'Goblin' }, spell: { name: 'Banishment', level: 4 } });
+      await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
+        expect.objectContaining({ spellName: 'Banishment', overchannelSpellLevel: 4 }));
+    });
+  });
+
   describe('log failure resilience', () => {
     it('a rejected ability_use log does not break the loop or the banish leg', async () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

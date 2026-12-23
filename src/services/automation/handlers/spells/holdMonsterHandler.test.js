@@ -344,6 +344,36 @@ describe('holdMonsterHandler.handle', () => {
     });
   });
 
+  // fixpass#1260 (S225 staged plan batch 2 — Hold Monster + 2024 Hold Person):
+  // the CLA-312 face. holdMonsterService.js:28 carries `spell` through untouched
+  // (level = the disk base, upcastLevel = the paid slot IFF upcast —
+  // SpellDetailPopup :592/:602). The runner metaOf is BARE (:549-550), so the
+  // service's action.spellSlotLevel stays BASE — the paid level rides ONLY the
+  // spell face (#1253 trace §4).
+  describe('upcast threading (fixpass#1260, CLA-312 face)', () => {
+    it('upcast cast stamps the PAID slot level, not the base', async () => {
+      await handle(
+        { ...makeAction({}, { holdMonsterTargets: [targetName] }), spell: { name: 'Hold Monster', level: 5, upcastLevel: 6 } },
+        makePlayerStats(), campaignName, null,
+      );
+
+      // Paid 6 vs the fixture spell face's base 5 — a `spell.level` read would
+      // stamp 5 and redden; an unthreaded cfg stamps nothing.
+      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
+        expect.objectContaining({ spellName: 'Hold Monster', overchannelSpellLevel: 6 }));
+    });
+
+    it('base cast (no upcastLevel) stamps the base level — the derivation `?? level` leg', async () => {
+      await handle(
+        { ...makeAction({}, { holdMonsterTargets: [targetName] }), spell: { name: 'Hold Monster', level: 5 } },
+        makePlayerStats(), campaignName, null,
+      );
+
+      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
+        expect.objectContaining({ spellName: 'Hold Monster', overchannelSpellLevel: 5 }));
+    });
+  });
+
   describe('single target - successful save', () => {
     it('paralyzes nothing on a success: summary, no condition writes, no concentration, success target result', async () => {
       resolveTarget.mockResolvedValue({ target: { name: targetName } });

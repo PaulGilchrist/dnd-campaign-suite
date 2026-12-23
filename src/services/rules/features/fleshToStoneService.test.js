@@ -56,12 +56,25 @@ describe('fleshToStoneService', () => {
         it.each([
             ['5e', spells5e],
             ['2024', spells2024],
-        ])('%s spells.json: why the literals — level 6 slot fallback, CON save', (_label, data) => {
+        ])('%s spells.json: why the literals — level 6 slot fallback, CON save, spell_save_dc DC token (S138 #1233)', (_label, data) => {
             const list = data.spells || data;
             const fts = list.find(s => s.name === 'Flesh to Stone');
             expect(fts.level).toBe(6);
             expect(fts.dc.dc_type).toBe('CON');
             expect(fts.dc.dc_success).toBe('none');
+            // S138 #1233 Class B flip (both editions) — the automation saveDc
+            // face: the book's general rule (PHB'14 p.205 / PHB'24) grants the
+            // CASTER's spellcasting ability to the DC (5e casters Warlock/CHA +
+            // Wizard/INT; 2024 Druid/WIS + Sorcerer/CHA + Wizard/INT — CON is
+            // no caster's), so the row carries the canonical 'spell_save_dc'
+            // token with NO fixed saveAbility (the old 'CON' fabricated
+            // 8+CON+prof). The save face stays CON — the spell text: "must make
+            // a Constitution saving throw" (2024: "The target makes a
+            // Constitution saving throw").
+            expect(fts.automation.type).toBe('flesh_to_stone');
+            expect(fts.automation.saveType).toBe('CON');
+            expect(fts.automation.saveDc).toBe('spell_save_dc');
+            expect(fts.automation).not.toHaveProperty('saveAbility');
             // near-miss REAL disk names backing the negative-gate rows below
             expect(list.some(s => s.name === 'Hold Monster')).toBe(true);
             expect(list.some(s => s.name === 'Stone Shape')).toBe(true);

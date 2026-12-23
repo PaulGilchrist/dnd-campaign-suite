@@ -211,6 +211,25 @@ describe('dominateHandler.handle (Dominate Person — name-variant lane, trio cl
     });
   });
 
+  // fixpass#1256 (S225 staged plan batch 1 — Dominate ×3, one shared handler):
+  // the service resolves the PAID slot (generic lane: SP-007 metaCtx.slotLevel;
+  // metamagic lane: modifiedSpell.level) and the stamp must record it — the
+  // #1253 trace proved the economy charges the upcast slot while the
+  // stamp-side context resolved base. MUTANT: revert the handler's
+  // overchannelSpellLevel cfg line → RED here.
+  it('fixpass#1256 upcast falsifier: an upcast cast stamps the PAID slot level, not the disk-row base', async () => {
+    setupBaseMocks({ success: true });
+
+    // Paid lv6 vs the real 5e disk row's base (level 5) — a spell.level read
+    // would stamp 5 and redden this pin.
+    await handle(makeServiceShell(6), makePlayerStats(), campaignName, null);
+
+    expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      spellName: 'Dominate Person',
+      overchannelSpellLevel: 6,
+    }));
+  });
+
   it('G2 D1=B base cast (Person, combat rung): exact raw-arg {10,combat} off the disk row + drain matrix vs the real queue', async () => {
     setupBaseMocks({ success: false, roll: 5, total: 7 });
     getRuntimeValue.mockReturnValue([]);

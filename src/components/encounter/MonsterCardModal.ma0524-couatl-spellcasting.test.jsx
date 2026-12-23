@@ -219,14 +219,17 @@ describe('MA-0524 MonsterCardModal Couatl Spellcasting chips', () => {
     for (const n of REAL_SPELLS.filter(x => !ONCE_PER_DAY.includes(x))) expect(linkByText(n).textContent).not.toMatch(/\/Day/);
   });
 
-  it('casts gated Sleep as an adjudicated advisory record — row DC 15 + WIS in the log, 1/Day spent, no bogus save roll', async () => {
+  it('casts gated Sleep as an adjudicated advisory record — row DC 15 + Wisdom in the log (#1257: the 5e row\'s fabricated WIS dc removed — 2014 PHB p.276 no save — so the log falls back to the monster\'s own save_type per MA-0012), 1/Day spent, no bogus save roll', async () => {
     renderCouatl();
     await act(async () => { fireEvent.click(linkByText('Sleep')); });
 
     await waitFor(() => expect(abilityUseEntries('Sleep').length).toBe(1));
     const entry = abilityUseEntries('Sleep')[0];
     expect(entry.characterName).toBe(MONSTER_NAME);
-    expect(entry.description).toMatch(/casts Sleep via Spellcasting \(spell save DC 15, WIS\)/);
+    // #1257 (S223c): buildMonsterSpellCastLog reads spell.dc.dc_type FIRST —
+    // the 5e Sleep row's dc was 2024 contamination (removed markers-only), so
+    // the ability now comes from the monster row's own save_type ('Wisdom').
+    expect(entry.description).toMatch(/casts Sleep via Spellcasting \(spell save DC 15, Wisdom\)/);
     expect(entry.description).toMatch(/1\/Day use spent — 0 remaining today/);
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ Sleep: 1 });
     // damageless + area_of_effect spell stays advisory (MA-0348/CLA-325)

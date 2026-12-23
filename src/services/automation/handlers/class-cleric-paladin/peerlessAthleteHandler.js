@@ -6,6 +6,22 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const PEERLESS_ATHLETE_KEY = 'peerlessAthleteActive';
 
+// B5-13 no-fallback resolver (fixpass#1259): the retired `?? 2` default
+// FABRICATED 2 Channel Divinity uses on any row that authors none — levels the
+// book grants none (5e Paladin L1-2: Channel Divinity arrives at 3rd) received
+// a fake grant. Absent authorship is a corrupt row, not a grant: loud
+// console.error + honest refusal (max 0 → the exhaustion gate refuses with
+// no_channel_divinity_charges, zero writes). Never fabricate.
+function resolveMaxChannelDivinityCharges(playerStats) {
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const authoredCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges;
+    if (authoredCharges == null) {
+        console.error('[peerlessAthleteHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:', playerStats.name, playerStats.level);
+        return 0;
+    }
+    return authoredCharges;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -26,8 +42,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     // Check Channel Divinity charges
-    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
-    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
+    const maxCharges = resolveMaxChannelDivinityCharges(playerStats);
     const storedCharges = getRuntimeValue(playerName, 'channelDivinityCharges', campaignName);
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 

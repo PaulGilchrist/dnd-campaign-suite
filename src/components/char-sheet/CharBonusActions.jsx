@@ -14,6 +14,7 @@ import { getBonusActionSpellNames, applyPotentSpellcasting } from '../../service
 import { castableRowTestId } from '../../services/shared/castableRowTestId.js'
 import { showWeaponMasteryPopup, buildFeatureDetailHtml } from '../../hooks/combat/useActionPopup.js'
 import { hasAutomation } from '../../services/combat/automation/automationService.js'
+import { buildSaveDc } from '../../services/automation/common/savePrompt.js'
 import { addEntry } from '../../services/ui/logService.js'
 
 import { getRuntimeValue, setRuntimeValue, useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
@@ -586,6 +587,27 @@ function findHordeBreakerMarker(playerStats) {
     return (playerStats.attacks || []).find(a => a.isHordeBreaker);
 }
 
+// fixpass#1243 (S217 — 29=A display honesty extended to the bonus channel,
+// #1238 follow-on 2): the bonus-channel DC badge. Mirrors the landed
+// CharActions surface — the badge DC IS the DC the handler rolls: 'ability'
+// rows resolve through the SAME buildSaveDc the save lanes compute
+// (CharActions.jsx:189's alignment), behind the same
+// save_attack/warping_implosion type gate and the same badge text
+// (CharActions.jsx:93). The bonus channel had NO DC badge lane at all
+// (pool + damage only). Module-scope helpers: the map callback stays under
+// the complexity ceiling, and the two decisions (resolve / gate+render)
+// mirror CharActions' renderFeatureActionRow + renderAutomationBadges split.
+function bonusRowBadgeSaveDc(auto, playerStats) {
+    return auto?.saveDc === 'ability' ? buildSaveDc(auto, playerStats) : auto?.saveDc;
+}
+
+function renderBonusSaveDcBadge(auto, badgeSaveDc) {
+    if ((auto?.type === 'save_attack' || auto?.type === 'warping_implosion') && badgeSaveDc) {
+        return <span className="automation-badge"> DC {badgeSaveDc} {auto.saveType}</span>;
+    }
+    return null;
+}
+
 function BonusFeatureList({ playerStats, onAutomationAction, setPopupHtml }) {
     return <div>
         {((playerStats.bonusActions || []).filter(a => getCategories(playerStats.rules || '5e').featuresToIgnore.includes(a.name) === false)).map((bonusAction) => {
@@ -597,8 +619,14 @@ function BonusFeatureList({ playerStats, onAutomationAction, setPopupHtml }) {
                     setPopupHtml(buildFeatureDetailHtml(bonusAction));
                 }
             };
+            const auto = bonusAction.automation;
+            // fixpass#1243 (S217): the badge DC IS the DC the handler rolls —
+            // resolution + gate/render live in the module-scope helpers above
+            // (the landed CharActions.jsx:189 alignment + :93 badge surface).
+            const badgeSaveDc = bonusRowBadgeSaveDc(auto, playerStats);
             return <div key={bonusAction.name}>
                 <b className={isBonusClickable ? "clickable" : ""} onClick={handleBonusClick}>{bonusAction.name}:</b> <span dangerouslySetInnerHTML={{ __html: sanitizeHtml(bonusAction.description) }}></span>
+                {renderBonusSaveDcBadge(auto, badgeSaveDc)}
                 {hasAutomation(bonusAction) && bonusAction.automation?.type === 'healing_pool' && <span className="automation-badge"> Pool: {bonusAction.automation.pool} HP</span>}
                 {hasAutomation(bonusAction) && bonusAction.automation?.damage && <span className="automation-badge"> {bonusAction.automation.damage} {bonusAction.automation.damageType}</span>}
             </div>;

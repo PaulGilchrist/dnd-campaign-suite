@@ -2,7 +2,7 @@
 // Opener lane of the massHealingWord trio (#1822; siblings: confirm #1820 maintained, #1821 deleted
 // as factory dupes). massHealingWordHandler.js is a 12-line config wrapper around
 // massHealUtils.createMassHealHandler. The shared opener contract inside the factory
-// (getSpellCastingMod branches, resolveHealExpression fallbacks, null-combat-context guard,
+// (getSpellCastingMod branches, resolveHealExpression exact-key lookup, null-combat-context guard,
 // unnamed-creature filtering, the <=maxTargets popup boundary at exactly-max, modal payload
 // schema, automation.maxTargets widening) is canonically pinned by massCureWoundsHandler.test.js
 // (main lane); confirmFn application behaviour lives in massCureWoundsHandler.confirm.test.js and

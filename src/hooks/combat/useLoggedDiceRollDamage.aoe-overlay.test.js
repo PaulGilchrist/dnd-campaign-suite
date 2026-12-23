@@ -337,6 +337,13 @@ describe('AoE overlay path', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', {
             attackerName: 'TestWizard',
             targetName: 'Fireball Zone',
+            // fixpass#1214 (S188 Counterspell producer stamping): the AOE-cast
+            // row carries the resolver's level faces — saveCtx authors no
+            // overchannelSpellLevel, so the honest null rides (the lookup leg
+            // stays the fallback). MUTANT: revert buildAoeLastAttackData's
+            // attackName/overchannelSpellLevel hunk → this exact-shape pin RED.
+            attackName: 'Fireball',
+            overchannelSpellLevel: null,
             rollType: 'aoe-damage',
             saveType: 'DEX',
             saveDc: 15,
@@ -360,6 +367,34 @@ describe('AoE overlay path', () => {
             affectedTargets: ['Goblin'],
             timestamp: FROZEN_NOW,
         }, 'test-campaign');
+    });
+
+    // fixpass#1214 (S188 — the Counterspell producer-lane falsifier, AOE face;
+    // the save-lane twin is handleNpcSaveDamage.test.js). The overlay-cast row
+    // now carries the level faces the Counterspell resolver reads (MonsterCardModal
+    // resolveGatedSpellLevel: overchannelSpellLevel > isCantrip > attackName
+    // lookup) — pre-fix it stamped NEITHER, so a Counterspell press on a PC
+    // overlay cast refused level_corrupt on a level the producer knew (#1211's
+    // follow-on 1). The resolver's resolution of these exact faces is pinned by
+    // the #1211 controls (MonsterCardModal.s186-level-tails.test.jsx: stamped
+    // overchannelSpellLevel passes through; attackName lookup resolves the
+    // spells.json level) and the ≤3 auto / ≥4 check boundary by #1207's pins.
+    // MUTANT: revert buildAoeLastAttackData's stamp hunk → both pins RED.
+    it('leveled AOE cast stamps the spell name + slot level — the Counterspell resolver faces (#1214)', async () => {
+        await cast({ ...saveCtx, overchannelSpellLevel: 3 });
+
+        const lastAttackWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
+        expect(lastAttackWrite[2].attackName).toBe('Fireball');
+        expect(lastAttackWrite[2].overchannelSpellLevel).toBe(3);
+    });
+
+    it('a cantrip AOE cast level 0 rides into the record — never collapses to null (#1214, the #495 honest-null law on the level face)', async () => {
+        // MUTANT: a `|| null` tail on overchannelSpellLevel collapses the
+        // authored 0 → the resolver falls past the stamped face → redden.
+        await cast({ ...saveCtx, overchannelSpellLevel: 0 });
+
+        const lastAttackWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
+        expect(lastAttackWrite[2].overchannelSpellLevel).toBe(0);
     });
 
     it('untyped AOE cast stamps an honest damageTypes [] — never [null] (#661)', async () => {

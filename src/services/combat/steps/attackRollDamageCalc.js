@@ -219,6 +219,38 @@ export function buildTwoWeaponFightingStep() {
   };
 }
 
+// fixpass#1249 (S131 — item 21 self-adjudicated 2026-12-22): the label
+// ladder's fabricated final rung RETIRES per B5-13. The old tail
+// `te.label || (te.damageType || ctx.attack?.damageType || 'same_as_weapon')`
+// FABRICATED the declaration token as the folded-die label when all three
+// authored legs were absent (#1148 §8.3 census: the ladder's final rung —
+// the book is silent on it, so the ladder honestly stops at the last
+// book-true rung). A token is a DECLARATION, never a default. The ladder:
+// te.label VERBATIM > te.damageType lowered > attack damageType lowered
+// (the three rungs byte-identical to the old chain); inputs beyond them —
+// absent/empty/declared-token/non-string on every leg — receive this lane's
+// loud per-rider refusal: the #1161 resolver idiom composed over this lane's
+// rungs. null = the caller's zero-contribution refusal: zero dice
+// (validate-first, #1148 ordering), zero formula bytes, zero total/rolls
+// mutation — and the rider is NOT consumed: it stays in the bucket for the
+// next attack (#1148 latch/uses-untouched doctrine: a GM-placed die is never
+// spent on a corrupt face). Producer census (#1249): the ONLY production
+// te-row producer is the option-modal builder (automationInfoBuilder/attack.js
+// mapAutomationEffectOption — stamps damageType '' when the option authors
+// none; the disk's same_as_weapon rows are ALL automation-block rows riding
+// the attackRollBonuses/executeAttackRider lanes, never this bucket), so
+// every refusal face is corrupt-only/hand-built — the healthy pipeline
+// resolves via the attack row's equipment-derived type (#1161 census).
+function targetEffectRiderLabel(te, ctx) {
+  if (typeof te.label === 'string' && te.label.trim() !== '') return te.label;
+  for (const authored of [te.damageType, ctx.attack?.damageType]) {
+    if (typeof authored === 'string' && authored.trim() !== '' && authored !== 'same_as_weapon') {
+      return authored.toLowerCase();
+    }
+  }
+  return null;
+}
+
 export function buildTargetEffectsStep() {
   return {
     name: 'targetEffects',
@@ -242,17 +274,31 @@ export function buildTargetEffectsStep() {
       // flat/unrollable expression returns null from BOTH dispatchers, so the
       // existing `if (r)` skip is unchanged on every face.
       const wasCrit = !!ctx.isCrit;
+      const refused = new Set();
       for (const te of riders) {
+        // fixpass#1249 (S131): validate-first label gate — BEFORE the roll
+        // (#1148 ordering): an unresolvable label refuses the rider PER-RIDER
+        // with zero dice, zero formula bytes, zero total/rolls mutation; the
+        // rider stays in the bucket (never consumed on a corrupt face).
+        const dt = targetEffectRiderLabel(te, ctx);
+        if (dt === null) {
+          refused.add(te);
+          console.error(`[attackRollDamageCalc] targetEffects damage_bonus rider cannot fold — no resolvable label (label absent/empty; damageType absent/empty/same_as_weapon on the effect AND the attack row): zero contribution, rider stays in the bucket`);
+          continue;
+        }
         const r = wasCrit ? rollExpressionDoubled(te.damageExpression) : rollExpression(te.damageExpression);
         if (r) {
-          const dt = te.label || (te.damageType || ctx.attack?.damageType || 'same_as_weapon').toLowerCase();
           formula += ` + ${wasCrit ? markCritDoubledGroups(te.damageExpression) : te.damageExpression} [${dt}]`;
           total += r.total;
           rolls = [...rolls, ...r.rolls];
         }
       }
 
-      const remaining = stored.filter(te => te.effect !== 'damage_bonus');
+      // fixpass#1249 (S131): the clear consumes every damage_bonus rider
+      // EXCEPT the refused ones — a refused rider stays in the bucket for the
+      // next attack (the #1148/#1161 "resource never spent on a corrupt
+      // face" law, composed onto this lane's bucket drain).
+      const remaining = stored.filter(te => te.effect !== 'damage_bonus' || refused.has(te));
       writeTargetEffectsBucket(remaining, ctx.campaignName);
 
       return { data: { formula, total, rolls } };

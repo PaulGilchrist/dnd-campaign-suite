@@ -9,6 +9,22 @@ import utils from '../../../../services/ui/utils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
+// APP-MECHANICS CONSTANT — the Addled condition's meta ability (item 26
+// self-adjudication 2026-12-22, fixpass#1216 S134; executes the #1166 §6.4
+// owner-short-list disposition). The book carries NO saving throw for Addle
+// in either ruleset (2014 "can't take reactions" / 2024 "can't make
+// Opportunity Attacks" — both disk rows author the Addle option saveless,
+// book-true), but the app's condition lane stamps activeConditionMeta and
+// the condition-save consumer reads it (conditionSaveService:
+// stampConditionMeta stores `ability`; rollConditionSave →
+// getCreatureSaveBonus reads condition.ability). The app's recorded
+// mechanics choice: the Addled face's meta ability is STR. Authored
+// EXPLICITLY here and passed by the addled caller below — never laundered
+// from an absent option field (the retired `saveType || 'STR'` tail at the
+// noOpportunityAttacks branch fabricated STR for ANY caller reaching it
+// with a missing saveType).
+const ADDLED_META_SAVE_ABILITY = 'STR';
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
 
@@ -170,7 +186,10 @@ export async function applyOpenHandTechnique({ action, playerStats, campaignName
             ? `${targetName} can't take reactions until the end of ${playerStats.name}'s next turn.`
             : `${targetName} cannot make Opportunity Attacks until the start of its next turn.`;
         const combatSummary = await getCombatContext(campaignName);
-        await applyOpenHandEffect({ action, playerStats, campaignName, targetName, option: chosenOption, saveDc, combatSummary, grantsNoReactions });
+        // fixpass#1216 S134: the Addle face carries NO book save in either
+        // ruleset — the explicit app-mechanics constant is the condition-meta
+        // ability the app stamps here, never a laundered option field.
+        await applyOpenHandEffect({ action, playerStats, campaignName, targetName, option: chosenOption, saveDc, combatSummary, grantsNoReactions, saveType: ADDLED_META_SAVE_ABILITY });
         addEntry(campaignName, {
             type: 'roll',
             name: action.name,
@@ -280,13 +299,16 @@ async function applyOpenHandEffect({ action, playerStats, campaignName, targetNa
         condition: option.condition || null,
     };
     // Ledger #25: the 5e Addle's broader reaction denial rides the registered
-    // no_reactions key ALONGSIDE the OA rider row above — both enforcement
-    // consumers key on this effect key (assertCanAct reaction bucket,
-    // conditionEffects riderNoReactions), so the rider row's
-    // noOpportunityAttacks boolean alone left the 2014 "can't take reactions"
-    // text dormant. The duration marker is the canonical until_end_of_next_turn
-    // (2 rounds — conditionHandler.js resolveDurationRounds): the 2014 book
-    // window, "until the end of your next turn."
+    // no_reactions key ALONGSIDE the OA rider row above. The SOLE enforcement
+    // consumer keys on this effect key — assertCanAct.js:40 blocks the reaction
+    // bucket on te.effect === 'no_reactions' (fixpass#1236 DELETED the
+    // conditionEffects riderNoReactions stamp this comment once named as a
+    // second leg — it was consumer-absent; the assertCanAct te-row-key leg is
+    // the real and only enforcement). The rider row's noOpportunityAttacks
+    // boolean alone left the 2014 "can't take reactions" text dormant. The
+    // duration marker is the canonical until_end_of_next_turn (2 rounds —
+    // conditionHandler.js resolveDurationRounds): the 2014 book window, "until
+    // the end of your next turn."
     const noReactionsRows = grantsNoReactions
         ? [{
             target: targetName,
@@ -307,10 +329,10 @@ async function applyOpenHandEffect({ action, playerStats, campaignName, targetNa
         const conditionDef = { key: 'prone', label: 'Prone' };
         // fixpass#1166 S100[e]: the `|| 'STR'` tail is RETIRED (Class E — the
         // 100%-sure bar). applyOpenHandEffect is module-private with exactly
-        // two call sites: the addled face (:173, no saveType — effect 'addled'
-        // can never be 'prone') and the save face (:220, saveType = the
-        // validate-first-proven optionSaveType — the S100[e] guard refuses a
-        // save-bearing option without one, so a prone option always carries
+        // two call sites: the addled face (passes ADDLED_META_SAVE_ABILITY —
+        // effect 'addled' can never be 'prone') and the save face (saveType =
+        // the validate-first-proven optionSaveType — the S100[e] guard refuses
+        // a save-bearing option without one, so a prone option always carries
         // it). The tail was provably dead; an honest absence would now flow to
         // stampConditionMeta instead of a fabricated STR.
         addCondition({ combatSummary, creatureName: targetName, conditionDef, dc: saveDc, ability: saveType, getRuntimeValue, setRuntimeValue, campaignName, playerStats: findOpenHandTargetStats(playerStats, campaignName, targetName) });
@@ -318,16 +340,16 @@ async function applyOpenHandEffect({ action, playerStats, campaignName, targetNa
 
     if (option.noOpportunityAttacks) {
         const conditionDef = { key: 'addled', label: 'Addled' };
-        // fixpass#1166 S100[e] REPORTED (owner short-list — NOT flipped): this
-        // tail is LOAD-BEARING on the healthy Addle path. The addled caller
-        // (:173) passes no saveType, so EVERY healthy disk-Addle use launders
-        // undefined → 'STR' into the Addled condition's activeConditionMeta
-        // ({ dc, ability: 'STR' }); meta.ability feeds the condition-save lane
-        // (rollConditionSave reads condition.ability). The book carries NO
-        // save for Addle in either ruleset, so retiring the tail would change
-        // the healthy face's meta stamp — the honest shape (should addled carry
-        // save-backed meta at all?) is an owner ruling, not a leaf flip.
-        addCondition({ combatSummary, creatureName: targetName, conditionDef, dc: saveDc, ability: saveType || 'STR', getRuntimeValue, setRuntimeValue, campaignName, playerStats: findOpenHandTargetStats(playerStats, campaignName, targetName) });
+        // fixpass#1216 S134 (item 26 self-adjudication — executes the #1166
+        // §6.4 owner-short-list disposition): the `saveType || 'STR'`
+        // laundering tail is RETIRED. Both callers of applyOpenHandEffect now
+        // pass an EXPLICIT condition-meta ability — the addled face passes
+        // ADDLED_META_SAVE_ABILITY (the authored app-mechanics constant: the
+        // book carries no save for Addle; the app's condition-save lane reads
+        // meta.ability), and the save face passes the validate-first-proven
+        // optionSaveType (the S100[e] guard refuses a save-bearing option
+        // without one). No face is fabricated at this branch.
+        addCondition({ combatSummary, creatureName: targetName, conditionDef, dc: saveDc, ability: saveType, getRuntimeValue, setRuntimeValue, campaignName, playerStats: findOpenHandTargetStats(playerStats, campaignName, targetName) });
     }
 }
 

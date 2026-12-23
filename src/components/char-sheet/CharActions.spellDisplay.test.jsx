@@ -312,18 +312,33 @@ describe('CharActions automation feature-row badges', () => {
       expectedBadges: [/DC 15 CHA/, /2d6 Fire/],
     },
     {
-      label: "resolves the 'ability' save DC placeholder to the caster's spell save DC",
-      automation: { type: 'save_attack', saveDc: 'ability', saveType: 'CON' },
-      expectedBadges: [/DC 13 CON/],
+      // fixpass#1238 FLIP (29=A display honesty — the #1216 strongest-form
+      // precedent): the OLD pin blessed the divergence — it fed an 'ability'
+      // row with NO saveAbility and expected the caster's SPELL save DC (13),
+      // the number the handler never rolls. The badge now resolves through the
+      // SAME buildSaveDc the save lanes compute: 8 + the row's authored
+      // saveAbility modifier + proficiency. The fixture decouples the two
+      // sources decisively: CON +4, prof 3 → DC 15, while the caster's SPELL
+      // save DC is parked at 18 — a badge still reading spellAbilities.saveDc
+      // would render 18 and fail; a badge reading a 0-modifier fallback would
+      // render 11 and fail.
+      label: "resolves the 'ability' save DC to the rolled DC (8 + authored saveAbility + proficiency)",
+      automation: { type: 'save_attack', saveDc: 'ability', saveAbility: 'CON', saveType: 'CON' },
+      statsOverrides: {
+        abilities: [{ name: 'Constitution', bonus: 4 }],
+        spellAbilities: { ...basePlayerStats.spellAbilities, saveDc: 18 },
+      },
+      expectedBadges: [/DC 15 CON/],
     },
     {
       label: 'renders no badge for automations without a save DC or damage',
       automation: { type: 'combat_stance' },
       expectedBadges: [],
     },
-  ])('$label', async ({ automation, expectedBadges }) => {
+  ])('$label', async ({ automation, expectedBadges, statsOverrides }) => {
     const stats = createStats({
       actions: [{ name: 'Feature Action', description: 'Do the thing.', automation }],
+      ...statsOverrides,
     });
 
     await renderActions(stats, 'test-campaign');

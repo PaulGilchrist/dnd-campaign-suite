@@ -161,6 +161,33 @@ function refuseCorruptConfirmPending(pending, type) {
   return false;
 }
 
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S190/#1215
+// spellLevel-tails census): the skip lane's paid-leg `|| 0` tails launders a
+// pending with NO slot-level face into a fabricated level-0 refund
+// (rollbackSpellSlot credits spell_slots_level_0) + a level-0 skip cast row.
+// Census: every production arm site stamps a numeric spellLevel — makePending
+// validates spell.level and throws on nullish (spellGateHelpers.js:111-114),
+// the holyAura/faerieFire extras stamp numbers (spellGates.js:433/:449), the
+// multiTarget/metamagic arms stamp spell.level || 0 / the guarded ?? chain
+// (useSpellMetamagicGates.js:380/:413) — and the refund sits behind
+// pending.slotConsumed, which the pay seams stamp only for leveled casts on
+// numerically-armed pendings (createConfirmHandler after
+// refuseCorruptConfirmPending; the arm-time payers useTwoStageHandlers.js:68
+// / useCustomHandlers.js:144 mirror it). So this is the skip-lane belt for
+// any future arm path — the exact twin of the confirm-lane guard above — with
+// the paid leg's OWN consumer faces (spell.upcastLevel + spellLevel, the
+// rollback resolution), so one refusal zeroes BOTH retired tails. Refusal
+// (true — the handler returns BEFORE the cast row + rollbackSpellSlot; the
+// pending is already dismissed by the skip's clearPending, zero game writes —
+// the unpaid-skip gate's dismiss-without-money-writes precedent).
+function refuseCorruptSkipPending(pending) {
+  if (pending.spell?.upcastLevel == null && pending.spellLevel == null) {
+    console.error(`[useConfirmableFlow] createSkipHandler: refusing the skip refund for "${pending.spellName}" — slot level is missing (pending.spell.upcastLevel and pending.spellLevel); corrupt pending. No cast row, no rollback, no write.`);
+    return true;
+  }
+  return false;
+}
+
 // Complexity extraction (#1002/#1063 precedent): the deferred-stamp finally leg
 // moved verbatim to module level (createConfirmHandler's branch budget stays
 // under the cap); byte-identical behavior.
@@ -330,6 +357,10 @@ export function useConfirmableFlow(playerStats, campaignName) {
       // precedent's money-state twin) keeps the byte-identical refund pair below.
       if (!pending.slotConsumed) return;
 
+      // Charter Class A (#1080 slot-level family, S190/#1215 census): the
+      // corrupt-pending belt for the paid leg — see refuseCorruptSkipPending.
+      if (refuseCorruptSkipPending(pending)) return;
+
       const targets = getTargets ? getTargets(pending, {}) : null;
       addEntry(campaignName, {
         type: 'spell',
@@ -337,14 +368,16 @@ export function useConfirmableFlow(playerStats, campaignName) {
         targetName: targets?.[0] || null,
         targets: targets,
         spellName: pending.spellName,
-        spellLevel: pending.spellLevel || 0,
+        spellLevel: pending.spellLevel,
         castingTime: pending.castingTime,
         timestamp: Date.now(),
       }).catch((e) => { console.error("[useConfirmableFlow:log-error]", e); });
 
       // CLA-086: refund the slot level actually consumed (the upcast level),
-      // not the base makePending.spellLevel.
-      rollbackSpellSlot(playerStats.name, pending.spellName, pending.spell?.upcastLevel || pending.spellLevel || 0, playerStats, campaignName);
+      // not the base makePending.spellLevel. The retired `|| 0` tail (#1080
+      // family, S190/#1215 census) is covered by refuseCorruptSkipPending
+      // above — a level face always resolves here.
+      rollbackSpellSlot(playerStats.name, pending.spellName, pending.spell?.upcastLevel || pending.spellLevel, playerStats, campaignName);
     };
   }, [playerStats, campaignName, clearPending]);
 

@@ -186,6 +186,8 @@ function clearHasteSaveAdvantage(targetName, campaignName) {
 }
 
 const AURA_OF_LIFE_CLEANUP_BUFF_NAME = 'Aura of Life';
+const AURA_OF_PURITY_CLEANUP_BUFF_NAME = 'Aura of Purity';
+const HOLY_AURA_CLEANUP_BUFF_NAME = 'Holy Aura';
 
 // Extra cleanup keyed by buffName, run after the buff itself is removed
 // from remove_active_buff expirations.
@@ -213,6 +215,54 @@ const ACTIVE_BUFF_NAME_CLEANUP = {
             auraOfLifeHpMaxProtected: false,
             turnStartEffects: turnEffects.filter(e => e.type !== 'aura_of_life_turn_start_heal'),
         }, campaignName);
+    },
+    // SP-008 family (#1189/S170 — Class C family extension of the entry above
+    // to its identical instance): when the Aura of Purity buff expires, strip
+    // the aura_of_purity te badge and the conditions save-advantage key in the
+    // same pass — before this leg the te (+ the key) persisted after the buff
+    // was purged ("badge lies"; the key is the cast lane's second enforcement
+    // face). TWO removal paths, one shape: the CONCENTRATION seam is the first
+    // (clearAuraOfPurityBuffs opens with removeTargetEffectsByEffect — #1180);
+    // this clock-driven expiry is the SECOND. The conditions key clears to [] —
+    // the purity lane's own clear value at that seam. Per-target keys go out as
+    // ONE merged write (§39: un-awaited per-key setRuntimeValue calls to the
+    // same endpoint reorder network-side and can resurrect a purged key).
+    'Aura of Purity': (targetName, campaignName, attackerName) => {
+        removeTargetEffectsIfChanged(campaignName, te => !(te.effect === 'aura_of_purity' && te.target === targetName && te.source === attackerName));
+        const buffs = Array.isArray(getRuntimeValue(targetName, 'activeBuffs')) ? getRuntimeValue(targetName, 'activeBuffs') : [];
+        setRuntimeObject(targetName, {
+            activeBuffs: buffs.filter(b => b.name !== AURA_OF_PURITY_CLEANUP_BUFF_NAME),
+            auraOfPuritySaveAdvantageConditions: [],
+        }, campaignName);
+    },
+    // SP-008 family (#1196/S177 — Class C family extension of the entries above
+    // to its identical instance, #1191 follow-on 2): when the Holy Aura buff
+    // expires (the rounds:10 'combat'-backstop clock maturity OR a sweep seam
+    // drains it), strip the holy_aura te badge AND drop this target from the
+    // caster's holyAuraTargets roster in the same pass — before this leg the
+    // te persisted after the buff was purged ("badge lies"). The roster is the
+    // lane's namesake enforcement key (the handler's own HOLY_AURA_TARGETS_KEY
+    // — isHolyAuraActive / the fiend-undead blind lane chain it, and the
+    // holy_aura_active condition modifier matches it roster-side), so its
+    // per-target faithful clear at THIS seam is dropping THIS target. The
+    // save-DC key is PER-CAST (one value for the whole cast) — deliberately
+    // NOT cleared here: a surviving target's blind lane still reads it, and it
+    // goes inert once this target's te dies (the blind lane is te-gated first)
+    // and re-stamps on the next cast. Per-target keys go out as ONE merged
+    // write (§39: un-awaited per-key setRuntimeValue calls to the same
+    // endpoint reorder network-side and can resurrect a purged key); the
+    // roster drop is the caster-side leg (different store, dirty-guarded —
+    // zero writes when the roster lacks this target).
+    'Holy Aura': (targetName, campaignName, attackerName) => {
+        removeTargetEffectsIfChanged(campaignName, te => !(te.effect === 'holy_aura' && te.target === targetName && te.source === attackerName));
+        const buffs = Array.isArray(getRuntimeValue(targetName, 'activeBuffs')) ? getRuntimeValue(targetName, 'activeBuffs') : [];
+        setRuntimeObject(targetName, {
+            activeBuffs: buffs.filter(b => b.name !== HOLY_AURA_CLEANUP_BUFF_NAME),
+        }, campaignName);
+        const roster = getRuntimeValue(attackerName, 'holyAuraTargets', campaignName);
+        if (Array.isArray(roster) && roster.includes(targetName)) {
+            setRuntimeValue(attackerName, 'holyAuraTargets', roster.filter(t => t !== targetName), campaignName);
+        }
     },
 };
 

@@ -348,6 +348,41 @@ describe('confusionHandler.handle', () => {
         attackScope: 'aoe',
       });
     });
+
+    // fixpass#1260 (S225 staged plan batch 2 — Confusion): the CLA-312 face.
+    // BOTH legs carry `spell` on the action — the G-lane areaAction
+    // (useSimpleSpellHandlers.js:140, `spell: pending.spell`) and the non-gated
+    // confusionService.js:29 passthrough — so the paid level resolves through
+    // one face (#1253 trace §5/risk #5).
+    it('upcast cast stamps the PAID slot level, not the base', async () => {
+      const ps = makePlayerStats();
+      const action = { ...makeAction(), spell: { name: 'Confusion', level: 4, upcastLevel: 5 } };
+      const ctx = makeCombatContext([{ name: 'Goblin' }]);
+      getCombatContext.mockResolvedValue(ctx);
+      buildSaveDc.mockReturnValue(15);
+      createSaveListener.mockReturnValue(successSaveListener());
+
+      await handle(action, ps, campaignName, null);
+
+      // Paid 5 vs the fixture spell face's base 4 — a `spell.level` read would
+      // stamp 4 and redden; an unthreaded cfg stamps nothing.
+      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
+        expect.objectContaining({ spellName: 'Confusion', overchannelSpellLevel: 5 }));
+    });
+
+    it('base cast (no upcastLevel) stamps the base level — the derivation `?? level` leg', async () => {
+      const ps = makePlayerStats();
+      const action = { ...makeAction(), spell: { name: 'Confusion', level: 4 } };
+      const ctx = makeCombatContext([{ name: 'Goblin' }]);
+      getCombatContext.mockResolvedValue(ctx);
+      buildSaveDc.mockReturnValue(15);
+      createSaveListener.mockReturnValue(successSaveListener());
+
+      await handle(action, ps, campaignName, null);
+
+      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
+        expect.objectContaining({ spellName: 'Confusion', overchannelSpellLevel: 4 }));
+    });
   });
 
   describe('target selection', () => {

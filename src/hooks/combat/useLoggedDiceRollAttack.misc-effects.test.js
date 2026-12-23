@@ -249,7 +249,7 @@ describe('createLogAndShow - Sundering Blow (target-side next_attack_bonus)', ()
         getDefaultMocks();
     });
 
-    it('folds the bonus into the log row and popup: default +5, parsed custom value, unparseable falls back to +5', async () => {
+    it('folds the bonus into the log row and popup: default +5, parsed custom value, unparseable refused loudly — no fabricated bonus (B5-13)', async () => {
         mockTargetEffects([{ target: 'Goblin', effect: 'next_attack_bonus', value: '5' }]);
         mockGoblinTarget(22);
         const fn = createFn();
@@ -271,12 +271,24 @@ describe('createLogAndShow - Sundering Blow (target-side next_attack_bonus)', ()
             bonus: 15,
         }));
 
+        // THIRD LEG FLIPPED (B5-13, fixpass#1254 — the #1247-H1 attack-roll
+        // twin of the conditionEffects fold guard): the corrupt valueless row
+        // is now REFUSED LOUDLY — no fabricated +5, the row contributes nothing
+        // (bonus stays the base 5, no 'Sundering Blow' detail). The pre-fix leg
+        // pinned the `|| 5` launder (bonus 10). Falsifier: reverting the guard
+        // re-adds the +5 → the bonus-5 + console-error assertions fail.
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         mockTargetEffects([{ target: 'Goblin', effect: 'next_attack_bonus', value: 'invalid' }]);
         mockGoblinTarget(22);
         await fn('Longsword', 5, 'attack', { targetName: 'Goblin' });
         expect(defaultDeps.logEntry).toHaveBeenLastCalledWith(expect.objectContaining({
-            bonus: 10,
+            bonus: 5,
+            bonusDetail: expect.not.stringContaining('Sundering Blow'),
         }));
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+            '[d20RollComputation] next_attack_bonus te row authors no valid attack-bonus value — refusing to fabricate one (B5-13):',
+            'invalid');
+        consoleErrorSpy.mockRestore();
     });
 
     it('is inert when the effect sits on the attacker, and on non-attack roll types', async () => {

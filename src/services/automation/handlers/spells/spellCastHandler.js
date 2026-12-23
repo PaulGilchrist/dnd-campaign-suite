@@ -158,7 +158,18 @@ async function activateWarGodsBlessing(action, auto, playerStats, campaignName) 
 
 function resolveChannelDivinityMaxCharges(playerStats) {
     const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
-    return classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
+    const authoredCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges;
+    // B5-13 no-fallback guard (fixpass#1259): the retired `?? 2` default
+    // FABRICATED 2 Channel Divinity uses on any row that authors none — levels
+    // the book grants none (5e Paladin L1-2: Channel Divinity arrives at 3rd)
+    // received a fake grant. Absent authorship is a corrupt row, not a grant:
+    // loud console.error + honest refusal (max 0 → the exhaustion gate refuses
+    // with no_channel_divinity_charges, zero writes). Never fabricate.
+    if (authoredCharges == null) {
+        console.error('[spellCastHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:', playerStats.name, playerStats.level);
+        return 0;
+    }
+    return authoredCharges;
 }
 
 // Returns a popup response to return from handle, or null to continue the cast flow.
@@ -171,8 +182,8 @@ async function handleChannelDivinity(action, auto, playerStats, campaignName) {
     // run2#360 precedent): a non-numeric channelDivinityCharges bucket coerces
     // to NaN through Number(), and `NaN <= 0` is FALSE — the gate below would
     // PASS and the spend line would write NaN−1 into the charge bucket. The
-    // default leg is provably finite (class data ?? class_specific ?? 2), so
-    // non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming the
+    // default leg is provably finite (authored charges, guarded to 0 when
+    // absent — fixpass#1259), so non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming the
     // defect with the leg's own popup, ZERO writes, no refusal-log row (a
     // corrupt store is NOT a uses-exhausted row). Finiteness, not typeof.
     if (!Number.isFinite(currentCharges)) {

@@ -31,7 +31,7 @@ import { executeHandler } from '../../services/automation/index.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { toggleBuff } from '../../services/automation/common/buffToggle.js';
 import { addExpiration } from '../../services/rules/effects/expirations.js';
-import { createSaveListener } from '../../services/automation/common/savePrompt.js';
+import { createSaveListener, buildSaveDc } from '../../services/automation/common/savePrompt.js';
 import CharActionModals from './CharActionModals.jsx';
 import { mergeModalStates } from './modalStateMerge.js';
 import CharActionSpellPopups from './CharActionSpellPopups.jsx';
@@ -177,8 +177,16 @@ function renderFeatureActionRow(action, playerStats, handleAutomationAction, set
     };
     const displayName = isMetamagic ? 'Empowered Spell' : action.name;
     const displayDesc = isMetamagic ? getEmpoweredSpellDescription(action, playerStats?.rules) : action.description;
-    // Resolve 'ability' save DC placeholder to the caster's numeric spell save DC
-    const badgeSaveDc = auto?.saveDc === 'ability' ? playerStats.spellAbilities?.saveDc : auto?.saveDc;
+    // fixpass#1238 (29=A display honesty): the badge DC IS the DC the handler
+    // rolls — 'ability' rows resolve through the SAME buildSaveDc the save
+    // lanes compute (8 + the row's authored saveAbility modifier +
+    // proficiency; the RAW disk automation rides through unchanged, so the
+    // display can never drift from the roll). The pre-#1238 badge read the
+    // caster's SPELL save DC for every 'ability' row — a different number
+    // whenever the two diverged (Dragonborn Breath Weapon / Aasimar rows
+    // showed a DC the handler never rolled). Numeric saveDc rows pass
+    // through byte-identical.
+    const badgeSaveDc = auto?.saveDc === 'ability' ? buildSaveDc(auto, playerStats) : auto?.saveDc;
     return <div key={action.name}>
         <b className={isClickable ? "clickable" : ""} onClick={handleClick}>{displayName}:</b> <span dangerouslySetInnerHTML={{ __html: sanitizeHtml(displayDesc) }}></span>
         {renderAutomationBadges(action, badgeSaveDc)}

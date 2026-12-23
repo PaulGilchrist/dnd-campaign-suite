@@ -1352,7 +1352,20 @@ function grantPushOnlyClause({ pushFeet, campaignName, targetName, casterName, a
 // sphere). Registry ac_penalty te with the parsed value; drained by a
 // rounds:2 clock (MA-0073/MA-0087 shape). Badge consumer: ConditionEffectBadges.
 function grantAcPenaltyClause({ acPenaltyClause, campaignName, targetName, casterName, actionName, saveType, saveDc }) {
-    const value = Number(acPenaltyClause?.value) || 2;
+    // No-fallback law (B5-13 / charter Class A — fixpass#1247 S207 batch 1):
+    // the write-side sibling of the #1241 fold guard + #1245 badge guard and
+    // the saveProcessing twin — the retired `|| 2` tail FABRICATED a −2 AC
+    // penalty at the WRITE side for a corrupt/absent clause (a valid-looking
+    // te value the bucket's guards could never catch). Producer census:
+    // parseAcPenaltyClause authors the parsed −N (positive finite or null) and
+    // the picker gate (:1197) admits only a truthy clause, so a valueless
+    // clause value is corrupt-only → validate-first, refuse LOUDLY, zero
+    // writes (no te, no clock, no log).
+    const value = Number(acPenaltyClause?.value);
+    if (!Number.isFinite(value) || value <= 0) {
+        console.error('[SaveAttackAoeModal] ac_penalty clause authors no valid AC-penalty value — refusing to fabricate one (B5-13):', acPenaltyClause?.value);
+        return;
+    }
     registerTargetEffect(campaignName, targetName, 'ac_penalty', casterName, {
         duration: 'until_end_of_next_turn',
         value,
@@ -1992,6 +2005,15 @@ function SaveAttackAoeModal({
             attackScope: 'aoe',
             // CLA-037: spell-origin school stamp for the Bewitching Magic manual gate.
             spellSchool: resolveActionSpellSchool(action),
+            // fixpass#1260 (S225 staged plan batch 2 — SaveAttackAoeModal stamp):
+            // the in-scope overchannelSpellLevel prop rides the stamp — the
+            // arming producer always carries the resolved/paid level
+            // (savePath.js:167, slotLevel = metaCtx?.slotLevel || spell.level;
+            // #1253 trace §6.2/§7 step 4). Prop read as-is per the trace: the
+            // `= 1` destructure floor (:1836) is a separate Class A follow-up,
+            // NOT this thread; monster-card rows opt out of the stamp entirely
+            // (storeLastAttack: false, MA-0031).
+            overchannelSpellLevel,
         });
 
         const results = [];

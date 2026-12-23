@@ -162,4 +162,27 @@ describe('MA-0115 Noxious Miasma ac_penalty grant', () => {
     expect(expirations.current.some(x => x.effects?.some(e => e.effectKey === 'ac_penalty'))).toBe(false);
     expect(addEntry.mock.calls.map(c => c[1]).find(e => e.condition === 'AC Penalty')).toBeFalsy();
   });
+
+  // fixpass#1247 (B5-13 S207 batch 1 — the write-side sibling of the #1241
+  // fold guard + #1245 badge guard): the retired `Number(acPenaltyClause?.value)
+  // || 2` tail FABRICATED a −2 AC penalty at the WRITE side for a corrupt
+  // clause. The producer (parseAcPenaltyClause) always authors the parsed −N
+  // and the picker gate admits only a truthy clause, so a valueless clause
+  // value is corrupt-only → the grant refuses LOUDLY with zero writes.
+  // Strongest-form pin: the loud message + no te, no expiry, no AC Penalty log.
+  it('a corrupt valueless clause is refused loudly — no fabricated −2 AC penalty te (B5-13, fixpass#1247)', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    spyRandom([0.01, 0.01, 0.01, 0.01]);
+    renderMiasma({ effect: 'ac_penalty' });
+    await confirmThugTarget();
+
+    expect((runtime.store['campaign.targetEffects'] || []).some(t => t.effect === 'ac_penalty')).toBe(false);
+    expect(expirations.current.some(x => x.effects?.some(e => e.effectKey === 'ac_penalty'))).toBe(false);
+    expect(addEntry.mock.calls.map(c => c[1]).find(e => e.condition === 'AC Penalty')).toBeFalsy();
+    expect(consoleError).toHaveBeenCalledWith(
+        '[SaveAttackAoeModal] ac_penalty clause authors no valid AC-penalty value — refusing to fabricate one (B5-13):',
+        undefined,
+    );
+    consoleError.mockRestore();
+  });
 });

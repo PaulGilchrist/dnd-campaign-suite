@@ -47,7 +47,22 @@ function getRiderDescription(effect, effectValue) {
             return `the target's Speed is reduced by ${feet} ft`;
         }
         case 'push': {
-            const dist = effectValue?.replace('_ft', '')?.replace('_', '') || '10';
+            // Copy-honesty census (fixpass#1251, S221 H4 — the priority face):
+            // the retired `|| '10'` tail laundered a valueless effectValue
+            // into "pushed 10 ft" — copy that CONTRADICTS the book's 15 ft
+            // (Wrath of the Sea / Oceanic Gift) if it ever fired. Every live
+            // producer authors "15_ft" (2024/classes.json:4262/:4316/:4332 —
+            // the only effectValue rows in public/data), so the tail was
+            // corrupt-only → the lane's honest-absence idiom (fix#167,
+            // useAttackDamageResolution.js:1429-1438): no fabricated distance,
+            // loud error. The push claim itself stays true; the enforcement
+            // value rides the te lane's own writes (this face is copy-only —
+            // #1247 faces #10/#11).
+            const dist = effectValue?.replace('_ft', '')?.replace('_', '');
+            if (!dist) {
+                console.error('[saveAttackHandler] push rider authors no effectValue distance — logging the push without a fabricated distance (B5-13):', effectValue);
+                return 'the target is pushed';
+            }
             return `the target is pushed ${dist} ft`;
         }
         default:

@@ -422,11 +422,17 @@ describe('auraOfVitalityHandler', () => {
         // levels are above slot level", "falls back to default when spell has no
         // heal_at_slot_level") are REMOVED — that tail is gone; a row with no
         // resolvable expression now refuses, pinned by the #1077-fu1 refusal
-        // test right below the table.
+        // test right below the table. Class C #1221 (S197 — heal-ladder
+        // sibling-face completion): the row 'spell table highestBelow when no
+        // exact match' (ladder {'2','4'} at slot 3 → rolled rung '2' — a
+        // below-rung launders as the cast slot's expression, a value the book
+        // grants no slot) is REMOVED with the retired highestBelow read; a
+        // rung-less slot now resolves through the row's AUTHORED healExpression
+        // (the healthy disk row authors both sources) or refuses loudly, pinned
+        // by the #1221 refusal test below.
         it.each([
             ['custom automation healExpression', { healExpression: '2d8' }, undefined, 3, '2d8'],
             ['spell table exact match beats default', undefined, { heal_at_slot_level: { '3': '3d6' } }, 3, '3d6'],
-            ['spell table highestBelow when no exact match', undefined, { heal_at_slot_level: { '2': '2d6+bonus', '4': '4d6' } }, 3, '2d6+bonus'],
             ['spell table beats automation healExpression', { healExpression: '2d8' }, { heal_at_slot_level: { '3': '3d6' } }, 3, '3d6'],
             ['automation slotLevel overrides spellSlotLevel', { slotLevel: 3 }, { heal_at_slot_level: { '3': '3d6', '5': '5d6' } }, 5, '3d6'],
         ])('resolves heal expression: %s', async (_label, automation, spell, spellSlotLevel, expected) => {
@@ -460,6 +466,35 @@ describe('auraOfVitalityHandler', () => {
                 name: 'Aura of Vitality',
                 automation: { type: 'aura_of_vitality' },
                 spell: { someOtherProp: true },
+                spellSlotLevel: 3,
+            };
+            const result = await applyAuraOfVitality(action, makePlayerStats(), campaignName, null, ['Ally1']);
+            expect(result).toBeNull();
+            expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            expect(registerTargetEffect).not.toHaveBeenCalled();
+            expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            consoleSpy.mockRestore();
+        });
+
+        // Class C #1221 (S197 — heal-ladder sibling-face completion): the
+        // retired highestBelow adjacent read laundered a below-rung as the cast
+        // slot's expression. The exact read now stands alone: a ladder with no
+        // rung for the slot AND no healExpression refuses LOUD before the roll,
+        // ZERO writes (the #1077-fu1 guard's own face); the healthy disk row
+        // authors BOTH sources, so its rung-less slots (the live lane forwards
+        // the paid slot) resolve through the authored healExpression — the
+        // value-neutral face the retired read also produced.
+        it('Class C #1221: a ladder with no rung for the slot and no healExpression refuses (never launders a below-rung)', async () => {
+            mockDefaultCombat();
+            const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+            const action = {
+                name: 'Aura of Vitality',
+                automation: { type: 'aura_of_vitality' },
+                spell: { heal_at_slot_level: { '2': '2d6+bonus', '4': '4d6' } },
                 spellSlotLevel: 3,
             };
             const result = await applyAuraOfVitality(action, makePlayerStats(), campaignName, null, ['Ally1']);
@@ -517,7 +552,7 @@ describe('auraOfVitalityHandler', () => {
             expect(logService.addEntry.mock.calls[1][1].type).toBe('ability_use');
         });
 
-        it('applies healing, registers targetEffect on target and caster, adds expirations and concentration', async () => {
+        it('applies healing, registers targetEffect on target and caster, arms the SP-008-family 1-minute backstop clock (te-strip leg, rounds 10, combat, NO caster anchor) and concentration', async () => {
             mockDefaultCombat();
             mockHealDice(8, [5, 3]);
             const result = await applyAuraOfVitality(defaultAction, makePlayerStats(), campaignName, null, ['Ally1']);
@@ -535,13 +570,22 @@ describe('auraOfVitalityHandler', () => {
             expect(registerTargetEffect).toHaveBeenCalledTimes(2);
             expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'aura_of_vitality', casterName);
             expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, casterName, 'aura_of_vitality', casterName);
+            // SP-008 family (#1196/S175+S176) — pin FLIPPED to the fixed shape
+            // (strongest form): the retired dead-clock pin
+            // { effects: [{ type: 'remove_active_buff', buffName: 'Aura of
+            // Vitality' }], rounds: undefined, expireOnCreatureName: casterName }
+            // documented the PHANTOM-buffName no-op clock — the leg is DELETED
+            // (no lane stamps an 'Aura of Vitality' buff row) and the clock
+            // re-armed as the landed te-strip backstop. toHaveBeenCalledWith is
+            // EXACT: a surviving remove_active_buff leg OR a surviving caster
+            // anchor fails this pin (the #1189/#1191 rationale).
             expect(expirations.addExpiration).toHaveBeenCalledWith({
                 attackerName: casterName,
                 targetName: 'Ally1',
-                effects: [{ type: 'remove_active_buff', buffName: 'Aura of Vitality' }],
+                effects: [{ type: 'remove_target_effect', effectKey: 'aura_of_vitality', source: casterName }],
                 campaignName,
-                rounds: undefined,
-                expireOnCreatureName: casterName,
+                rounds: 10,
+                until: 'combat',
             });
             expect(concentrationService.addConcentration).toHaveBeenCalledWith(expect.any(Object), casterName, 'Aura of Vitality', 12);
             expect(logService.addEntry).toHaveBeenCalledTimes(2);

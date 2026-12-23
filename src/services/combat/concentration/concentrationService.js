@@ -295,6 +295,17 @@ function clearAuraOfLifeBuffs(cs, casterName, campaignName) {
 }
 
 function clearAuraOfPurityBuffs(casterName, campaignName) {
+    // S109 (fixpass #1180, owner ruling 29=A — Class C family extension): the
+    // aura te JOINS THE SIBLING-CLEANER SHAPE — clearProtectionFromPoison and
+    // clearFaerieFire each remove their own te by caster (removeTargetEffectsByEffect,
+    // dual-channel source||caster per SP-014) BEFORE the buff sweep; this lane
+    // cleared buff+key but left the te, and NO expiry lane removed it: the generic
+    // duration sweep drains only the CAST-lane row (registerTargetEffect stamps
+    // duration 'concentration'), while the manual-add te carries NO clock (#905 —
+    // B5-13 never fabricates one). Same caster-scoped dirty-guarded helper as the
+    // siblings — zero matching rows = zero writes; an unattributed manual te stays
+    // the GM's badge-× removal.
+    removeTargetEffectsByEffect('aura_of_purity', casterName, campaignName);
     const cs = getCombatSummary(campaignName);
     if (!cs?.creatures) return;
     for (const creature of cs.creatures) {
@@ -303,9 +314,28 @@ function clearAuraOfPurityBuffs(casterName, campaignName) {
         if (filtered.length !== buffs.length) {
             setRuntimeValue(creature.name, 'activeBuffs', filtered, campaignName);
         }
-        const savedConditions = getRuntimeValue(creature.name, 'auraOfPuritySaveAdvantageConditions', campaignName);
-        if (savedConditions && savedConditions.length > 0) {
-            setRuntimeValue(creature.name, 'auraOfPuritySaveAdvantageConditions', [], campaignName);
+        // S172 (fixpass #1193 — Class C family extension of #990-fix(c)'s caster-scoped buff
+        // leg and #1180's caster-scoped te leg): the conditions-key clear was UNCONDITIONAL —
+        // ANY caster's concentration break (even a NON-purity caster's: cleanupConcentrationEffects
+        // dispatches this lane for every spell, never consulting spellName) wiped EVERY roster
+        // creature's key, killing the save-advantage leg of an aura still concentrating (the
+        // enforcement gate is isAuraOfPurityActive(buff row) && key-includes —
+        // conditionSaveService rollConditionSave). The key carries no caster stamp (flat
+        // condition list — the handler lane is a different fence), so the scoping signal is the
+        // creature's SURVIVING purity buff rows: clear ONLY when this caster's own strip leaves
+        // NO 'Aura of Purity' buff behind (aura dead -> the enforcement gate is off and the
+        // stored list is a dead record). A surviving row — a foreign caster's cast row (the
+        // second caster adds NO row: the handler's name-only existingAura gate), or a manual-add
+        // row — means the aura is STILL LIVE for the enforcement gate, so its key must survive
+        // this break. Liveness (not pre-strip ownership) is the only faithful channel here:
+        // cleanupBuffsByName (:392) strips this caster's own purity rows BEFORE this lane runs
+        // whenever the broken spell IS 'Aura of Purity' (the normal break path), so the owner's
+        // own row is already gone at read time — the SURVIVORS are what prove the aura dead.
+        if (!filtered.some(b => b.name === 'Aura of Purity')) {
+            const savedConditions = getRuntimeValue(creature.name, 'auraOfPuritySaveAdvantageConditions', campaignName);
+            if (savedConditions && savedConditions.length > 0) {
+                setRuntimeValue(creature.name, 'auraOfPuritySaveAdvantageConditions', [], campaignName);
+            }
         }
     }
 }

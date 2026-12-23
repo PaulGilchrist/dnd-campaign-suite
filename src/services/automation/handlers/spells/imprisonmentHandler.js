@@ -84,9 +84,28 @@ function rollNpcImprisonmentSave(targetCreature, dc, saveAdvantage, saveDisadvan
     return rollSaveForCreature(targetCreature, 'WIS', dc, saveDisadvantage, saveAdvantage);
 }
 
-async function applyImprisonmentEffect({ action, auto, casterName, targetName, dc, saveResult, campaignName }) {
-    // Failed save: apply imprisonment target effect (badge)
-    const prisonType = auto.options?.[0] || 'Slumber';
+// No-fallback law (B5-13 / charter Class A — fixpass#1205 S133): the prison
+// type is the spell's AUTHORED mode. Census (both editions): the 2024 disk row
+// authors automation.options ['Burial', 'Chaining', 'Hedged Prison',
+// 'Minimus Containment', 'Slumber'] and the sole producer
+// (imprisonmentService.js) hard-codes the SAME list — options[0] 'Burial' IS
+// the stamped face; Slumber is only the 5th of 5 options, never the authored
+// default. The retired `|| 'Slumber'` tail FABRICATED Slumber into the te row,
+// both log rows and the popup whenever the envelope lost its options. Returns
+// the authored options[0] or NULL (the caller refuses loudly — never a
+// default). Hoisted sibling to keep handle under the complexity ceiling (the
+// compulsionHandler BATCH-2 extraction idiom — same shape as the three above).
+function resolveAuthoredPrisonType(auto) {
+    const prisonType = Array.isArray(auto.options) ? auto.options[0] : undefined;
+    if (typeof prisonType !== 'string' || prisonType.trim() === '') return null;
+    return prisonType;
+}
+
+async function applyImprisonmentEffect({ action, casterName, targetName, dc, saveResult, campaignName, prisonType }) {
+    // Failed save: apply imprisonment target effect (badge). prisonType: the
+    // validate-first-proven AUTHORED face from handle()'s guard (fixpass#1205
+    // S133 — the `|| 'Slumber'` fabrication tail is retired; the face is
+    // derived ONCE at the top of handle() and threaded in, single source).
 
     const targetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const otherEffects = targetEffects.filter(
@@ -159,6 +178,25 @@ async function applyImprisonmentEffect({ action, auto, casterName, targetName, d
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
+
+    // Validate-first refusal (fixpass#1205 S133 — the hoisted sibling's
+    // comment carries the census): an envelope with no authored prison type
+    // refuses LOUDLY before any work — console.error + full-string popup,
+    // ZERO writes/logs/saves, BEFORE the save prompt (the
+    // openHandTechniqueHandler #1166 S100[e] shape).
+    const prisonType = resolveAuthoredPrisonType(auto);
+    if (prisonType === null) {
+        console.error('[imprisonment] Refusing — automation options carry no authored prison type (never fabricate):', auto.options);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} refused: the automation options carry no authored prison type. Nothing applied.`,
+            },
+        };
+    }
+
     const dc = buildSaveDc(auto, playerStats);
 
     const cs = await getCombatContext(campaignName);
@@ -296,5 +334,5 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     // Failed save: apply imprisonment target effect (badge)
-    return applyImprisonmentEffect({ action, auto, casterName, targetName, dc, saveResult, campaignName });
+    return applyImprisonmentEffect({ action, casterName, targetName, dc, saveResult, campaignName, prisonType });
 }

@@ -13,7 +13,18 @@ const LIGHT_TEXT = 'Your melee weapon sheds bright light in a 20-foot radius and
 
 function getMaxCharges(playerStats) {
     const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
-    return classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
+    const authoredCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges;
+    // B5-13 no-fallback guard (fixpass#1259): the retired `?? 2` default
+    // FABRICATED 2 Channel Divinity uses on any row that authors none — levels
+    // the book grants none (5e Paladin L1-2: Channel Divinity arrives at 3rd)
+    // received a fake grant. Absent authorship is a corrupt row, not a grant:
+    // loud console.error + honest refusal (max 0 → the exhaustion gate refuses
+    // with no_channel_divinity_charges, zero writes). Never fabricate.
+    if (authoredCharges == null) {
+        console.error('[sacredWeaponHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:', playerStats.name, playerStats.level);
+        return 0;
+    }
+    return authoredCharges;
 }
 
 function getRemainingCharges(playerStats, campaignName) {
@@ -68,8 +79,9 @@ export async function handle(action, playerStats, campaignName) {
     // run2#360 precedent): getRemainingCharges coerces a non-numeric
     // channelDivinityCharges bucket to NaN through Number(), and `NaN <= 0` is
     // FALSE — the gate below would PASS and the spend would write NaN−1 into
-    // the bucket. The default leg is provably finite (class data ??
-    // class_specific ?? 2), so non-finite can ONLY be a corrupt stored bucket.
+    // the bucket. The default leg is provably finite (authored charges,
+    // guarded to 0 when absent — fixpass#1259), so non-finite can ONLY be a
+    // corrupt stored bucket.
     // Refuse loudly naming the defect with the leg's own popup, ZERO writes, no
     // refusal-log row (a corrupt store is NOT a uses-exhausted row).
     // Finiteness, not typeof.
@@ -130,7 +142,7 @@ export async function cancelSacredWeapon(action, playerStats, campaignName) {
     // a corrupt bucket coerces to NaN through Number(), and Math.min(max,
     // NaN + 1) RETURNS NaN (Math.min with a NaN argument is NaN) into the
     // refund write. Refuse the refund loudly, ZERO writes. Finiteness, not
-    // typeof. The max leg is provably finite (class data ?? class_specific ?? 2).
+    // typeof. The max leg is provably finite (authored charges, guarded to 0 when absent — fixpass#1259).
     const refunded = Number(stored) + 1;
     if (!Number.isFinite(refunded)) {
         console.error('[sacredWeaponHandler] Refusing charge refund — stored channelDivinityCharges is not a finite number:', playerName)

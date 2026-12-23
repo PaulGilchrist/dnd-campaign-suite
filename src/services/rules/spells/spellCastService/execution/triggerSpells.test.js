@@ -41,13 +41,17 @@ import { handleGenericAutomation, handleEnhanceAbility, SERVICE_HANDLED_SPELLS }
 /* existence-census-first: REAL disk rows or throw. */
 const barkskin5e = spells5e.find(s => s.name === 'Barkskin' && s.automation?.type);
 const bladeWard2024 = spells2024.find(s => s.name === 'Blade Ward' && s.automation?.type === 'blade_ward');
-const colorSpray5e = spells5e.find(s => s.name === 'Color Spray' && s.automation?.type && s.automation?.effects?.fail);
+// #1264: the 5e Color Spray row's fabricated dc+automation were REMOVED (2014 book:
+// no save — 6d10 HP pool; the block was a verbatim copy of the 2024 row), so the 5e
+// effects.fail disk pin moves to Entangle — the 5e row whose book-true effects.fail
+// shape (save_only/STR + restrained) survives.
+const entangle5e = spells5e.find(s => s.name === 'Entangle' && s.automation?.type && s.automation?.effects?.fail);
 const colorSpray2024 = spells2024.find(s => s.name === 'Color Spray' && s.automation?.type && s.automation?.effects?.fail);
 const compulsion5e = spells5e.find(s => s.name === 'Compulsion' && !s.automation);
 for (const [label, row] of [
   ['Barkskin automation 5e', barkskin5e],
   ['Blade Ward blade_ward 2024', bladeWard2024],
-  ['Color Spray effects.fail 5e', colorSpray5e],
+  ['Entangle effects.fail 5e', entangle5e],
   ['Color Spray effects.fail 2024', colorSpray2024],
   ['Compulsion no-automation 5e', compulsion5e],
 ]) {
@@ -108,7 +112,7 @@ describe('handleGenericAutomation — gate truth table + result shaping (direct 
   });
 
   it('effects arms test TRUTHINESS not key presence: disk effects.fail rows decline BOTH rulesets; truthy effects.success declines (disk-dead arm guarded synthetically); present-but-falsy effects PASS; absent/null name folds for the lookup but the raw name key rides the action', async () => {
-    for (const row of [colorSpray5e, colorSpray2024]) {
+    for (const row of [entangle5e, colorSpray2024]) {
       const { result, executeHandler } = await gate(row);
       expect(result, `${row.name} effects.fail decline`).toStrictEqual({ handled: false });
       expect(executeHandler, `${row.name} must not dispatch`).not.toHaveBeenCalled();

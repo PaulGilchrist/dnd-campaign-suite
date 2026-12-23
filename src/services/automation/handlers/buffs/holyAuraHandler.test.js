@@ -250,7 +250,7 @@ describe('holyAuraHandler.applyHolyAura', () => {
     expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'holy_aura', 'Paladin');
   });
 
-  it('registers expiration for each target', async () => {
+  it('registers the SP-008-family 1-minute clock per target (rounds 10, combat backstop, NO caster anchor)', async () => {
     const ps = makePlayerStats({ name: 'Cleric' });
     const targets = ['Ally1', 'Ally2'];
 
@@ -258,6 +258,9 @@ describe('holyAuraHandler.applyHolyAura', () => {
 
     expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
     for (const targetName of targets) {
+      // Exact-object pin: toHaveBeenCalledWith is EXACT, so the absent
+      // expireOnCreatureName key is PROVEN absent (the retired SP-008 anchor
+      // shape would fail this pin) — mirrors auraOfPurityHandler.test.js.
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: 'Cleric',
         targetName,
@@ -265,8 +268,8 @@ describe('holyAuraHandler.applyHolyAura', () => {
           expect.objectContaining({ type: 'remove_active_buff', buffName: 'Holy Aura' }),
         ]),
         campaignName,
-        rounds: undefined,
-        expireOnCreatureName: 'Cleric',
+        rounds: 10,
+        until: 'combat',
       });
     }
   });
@@ -398,9 +401,11 @@ describe('holyAuraHandler S73 clock-replace-on-stamp', () => {
 
   it('re-grant after early consumption: the lingering (buff, target) clock is dropped BEFORE the fresh arm — ONE live clock, sibling-target + foreign-buff clocks survive byte-identical', async () => {
     // Early-consumed state: the buff row is GONE (manual removal), but the
-    // first cast's hold still rides the caster's pendingExpirations.
-    const OLD_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 1, expiryRounds: Infinity, expireOnCreatureName: 'TestHero' };
-    const SIBLING_CLOCK = { target: 'Ally2', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 2, expiryRounds: Infinity, expireOnCreatureName: 'TestHero' };
+    // first cast's clock still rides the caster's pendingExpirations — in the
+    // SP-008-family shape this lane arms (rounds 10 + 'combat' backstop, NO
+    // caster anchor; #1191/S174).
+    const OLD_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 1, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
+    const SIBLING_CLOCK = { target: 'Ally2', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 2, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
     const FOREIGN_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Bless' }], appliedRound: 1, expiryRounds: 100, until: 'combat', expireOnCreatureName: null };
     runtimeState.getRuntimeValue.mockImplementation((name, key) => {
       if (key === 'pendingExpirations' && name === 'TestHero') return [OLD_CLOCK, SIBLING_CLOCK, FOREIGN_CLOCK];
@@ -414,20 +419,21 @@ describe('holyAuraHandler S73 clock-replace-on-stamp', () => {
     // byte-identical in ONE kept-list write on the caster store.
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
       'TestHero', 'pendingExpirations', [SIBLING_CLOCK, FOREIGN_CLOCK], campaignName);
-    // The fresh arm: exactly ONE addExpiration (the anchored-hold shape).
+    // The fresh arm: exactly ONE addExpiration (the SP-008-family rounds:10
+    // 'combat' backstop shape — NO caster anchor; #1191/S174).
     expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'TestHero',
       targetName: 'Ally1',
       effects: [expect.objectContaining({ type: 'remove_active_buff', buffName: 'Holy Aura' })],
       campaignName,
-      rounds: undefined,
-      expireOnCreatureName: 'TestHero',
+      rounds: 10,
+      until: 'combat',
     });
   });
 
-  it('buff ALIVE re-cast (per-cast arm lane): the live hold is re-anchored via drop-then-arm — still exactly ONE clock, no buff rewrite, never a stacked twin', async () => {
-    const LIVE_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 1, expiryRounds: Infinity, expireOnCreatureName: 'TestHero' };
+  it('buff ALIVE re-cast (per-cast arm lane): the live clock is re-armed via drop-then-arm — still exactly ONE clock, no buff rewrite, never a stacked twin', async () => {
+    const LIVE_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 1, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
     runtimeState.getRuntimeValue.mockImplementation((name, key) => {
       if (key === 'pendingExpirations' && name === 'TestHero') return [LIVE_CLOCK];
       if (key === 'activeBuffs' && name === 'Ally1') return [{ name: 'Holy Aura', effect: 'holy_aura', sourceCharacter: 'TestHero' }];
@@ -436,8 +442,9 @@ describe('holyAuraHandler S73 clock-replace-on-stamp', () => {
 
     await applyHolyAura(makeAction(), makePlayerStats(), campaignName, null, ['Ally1']);
 
-    // The old hold is dropped (kept list empty) and the fresh one arms —
-    // ONE clock survives the re-cast, anchored at the fresh arm.
+    // The old clock is dropped (kept list empty) and the fresh one arms —
+    // ONE clock survives the re-cast, armed fresh at this cast (the
+    // SP-008-family rounds:10 'combat' shape, NO caster anchor).
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
       'TestHero', 'pendingExpirations', [], campaignName);
     expect(expirations.addExpiration).toHaveBeenCalledTimes(1);

@@ -185,6 +185,38 @@ describe('CharActionModals — inline modals', () => {
     expect(setModalState).toHaveBeenCalledWith({ attackRiderOptionsModal: null });
   });
 
+  // fixpass#1251 (S221 H5 — copy honesty): the next_attack_bonus chooser hint
+  // reads the authored option value (the lane's fix#167 idiom: finite positive
+  // → exact "+N"; valueless → general wording + loud error, never a
+  // fabricated bonus) instead of the retired hardcoded "+5" — the falsifier is
+  // a divergent authored value. Census: the lane's modal producer was removed
+  // 2026-08-10 (563f5e3fb), so this face is test-exercised only today
+  // (record: fixpass-1251).
+  it('attackRiderOptionsModal next_attack_bonus hint: authored value renders, valueless option refuses a fabricated bonus', () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const modalData = {
+      maneuver: { name: 'Test Maneuver' },
+      riderOptions: [
+        { name: 'Sundering Blow', effect: 'next_attack_bonus', value: 3 },
+        { name: 'Corrupt Blow', effect: 'next_attack_bonus' },
+      ],
+    };
+    render(<CharActionModals
+      {...createBaseProps({ handleAttackRiderOptionSelect: vi.fn() })}
+      modalState={{ attackRiderOptionsModal: modalData }}
+      setModalState={vi.fn()}
+    />);
+
+    expect(screen.getByText(/gains \+3 bonus/)).toBeInTheDocument();
+    expect(screen.queryByText(/\+5 bonus/)).not.toBeInTheDocument();
+    expect(screen.getByText(/gains a bonus to the roll/)).toBeInTheDocument();
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      '[attackRiderOptions] next_attack_bonus option carries no valid authored value — logging the hint without a fabricated bonus (B5-13):',
+      undefined,
+    );
+    consoleErrorSpy.mockRestore();
+  });
+
   describe.each([
     {
       isMove: false,

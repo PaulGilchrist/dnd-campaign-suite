@@ -12,11 +12,18 @@ import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js
 import { consumeArmedRestoreBalance } from '../../../combat/restoreBalanceState.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Crown of
-// Madness (2024-only spell; 5e disk carries no row) authored 'Concentration, up
-// to 1 minute' (2024 spells.json, concentration:true) ⇒ {rounds:10,
-// until:'combat'} (canonical parser ×10). BACKSTOP ONLY — CONCENTRATION remains
-// the primary ender (clearPendingExpirations, concentrationService.js:289,
-// untouched); the repeat-WIS-save lane ends it earlier by RAW; first seam wins.
+// Madness authors 'Concentration, up to 1 minute' on BOTH disk rows (#1264
+// authored the 5e row; the 2024 row is the original — byte-identical duration
+// strings, so this one constant parses identically for either ruleset) ⇒
+// {rounds:10, until:'combat'} (canonical parser ×10). BACKSTOP ONLY —
+// CONCENTRATION remains the primary ender (clearPendingExpirations,
+// concentrationService.js:289, untouched); first seam wins. #1271 CORRECTION
+// (was: "the repeat-WIS-save lane ends it earlier by RAW" — false for this
+// lane): CoM arms NO repeat-WIS-save lane — the charmed expiration carries no
+// repeatSave descriptor and no turn-end marker (contrast holdMonsterHandler's
+// HOLD_REPEAT_SAVE_MARKER, owner ruling 2026-12-19 Q13 item 1); both books'
+// end-of-turn repeat save is GM-adjudicated via the note/popup text (the
+// handler test's seam map) and unimplemented as a lane in BOTH rulesets.
 const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 async function recordCrownSaveSuccess({ campaignName, casterName, action, targetName, dc, saveResult }) {

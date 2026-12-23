@@ -120,7 +120,27 @@ function computeSunderingBlowBonus(context, rollType) {
     let bonus = 0;
     for (const te of allTargetEffects.filter(te => te.target === context.targetName)) {
         if (te.effect === 'next_attack_bonus') {
-            bonus += parseInt(te.value, 10) || 5;
+            // No-fallback law (B5-13 / charter Class C — fixpass#1254 S207
+            // batch 4, the #1247-H1 follow-on): the retired `|| 5` tail
+            // FABRICATED a +5 attack bonus on the ATTACK-ROLL lane for a
+            // valueless next_attack_bonus te row — the attack-roll twin of the
+            // conditionEffects.js:316 fold guard (#1247 face 7). Producer
+            // census: every live producer authors the value — both live
+            // Sundering Blow option rows author value: 5
+            // (2024/classes.json:581/745), brutalStrikeGrants copies it (its
+            // own `|| 5` producer-side tail retired in #1247), and the GM-add
+            // lane prefills the registry default (targetEffectDefinitions.js).
+            // 5 is not a universal book default, so a valueless row is
+            // corrupt-only → validate-first (the fold guard's family predicate:
+            // parseInt parse + finite + > 0), refuse LOUDLY; the corrupt row
+            // contributes nothing (per-row `continue` — the fold guard's
+            // per-row `return`), valid rows still fold.
+            const rowBonus = parseInt(te.value, 10);
+            if (!Number.isFinite(rowBonus) || rowBonus <= 0) {
+                console.error(`[d20RollComputation] next_attack_bonus te row authors no valid attack-bonus value — refusing to fabricate one (B5-13):`, te.value);
+                continue;
+            }
+            bonus += rowBonus;
         }
     }
     return bonus;

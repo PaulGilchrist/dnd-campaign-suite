@@ -26,15 +26,35 @@ function defaultRiderOptions(auto) {
         }];
     }
     if (auto.effect === 'push_or_prone') {
-        return [{
-            name: 'Prone',
-            effect: 'prone',
-            saveType: auto.saveType || 'STR',
-            // ?? not ||: the mirrored option's saveDc feeds the rider save-DC
-            // lane — numeric 0 must ride through as 0 (buildSaveDc contract).
-            saveDc: auto.saveDc ?? 'ability',
-            saveAbility: auto.saveAbility || 'STR',
-        }];
+        // fixpass#1222 (S198 face (a) — THE LIVE CURE of #1220's follow-on):
+        // the book's set is BOTH options — 2024 PHB Shield Master
+        // (public/data/2024/feats.json:2660): "you either push the target
+        // 5 feet from you or cause it to have the Prone condition (your
+        // choice)". #1220 aligned the contract-level producer
+        // (attackRiderHandler.expandPushOrProneOptions); THIS sibling was the
+        // remaining Prone-only synthesis on the face the LIVE click lane
+        // actually dispatches — the collector-built row's options come from
+        // here (resolveAttackRiderOptions → defaultRiderOptions), so the
+        // click-lane chooser rode THIS Prone-only set via handle()'s
+        // passthrough. Push mirrors Lane 1 byte-for-byte
+        // (shieldBash.js:204 — {name:'Push', effect:'push', value:5}, the
+        // book's distance; the row's distance: '5 ft' agrees); Prone keeps
+        // the row's save face verbatim. The Prone-only set since batch
+        // e385d0a85 was unexplained collateral of the te-row-modeling
+        // cleanup — a book-granted player choice dropped with no transport
+        // reason (the modal + name-driven apply express both outcomes).
+        return [
+            { name: 'Push', effect: 'push', value: 5 },
+            {
+                name: 'Prone',
+                effect: 'prone',
+                saveType: auto.saveType || 'STR',
+                // ?? not ||: the mirrored option's saveDc feeds the rider save-DC
+                // lane — numeric 0 must ride through as 0 (buildSaveDc contract).
+                saveDc: auto.saveDc ?? 'ability',
+                saveAbility: auto.saveAbility || 'STR',
+            },
+        ];
     }
     return null;
 }
@@ -47,12 +67,29 @@ const CONDITION_EFFECT_OPTION_DEFAULTS = {
 };
 
 function mapPushEffectOption(effect) {
-    const distMatch = String(effect.distance || '10 ft').match(/(\d+)/);
-    const dist = distMatch ? distMatch[1] : '10';
+    // No-fallback law (B5-13 / charter Class A — fixpass#1224 face (b)): the
+    // `|| '10 ft'` + `|| 10` tails FABRICATED a 10 ft push distance for a row
+    // that authored no parsable distance (and laundered an authored 0 into 10).
+    // Producer census (current bytes): every live effects-array push row
+    // authors a distance — Charger Attack (2024/feats.json:791, '10 ft') and
+    // Tavern Brawler Push (2024/feats.json:936, '5 ft'); the 2014 Charger row
+    // (feats.json:95) rides the options array and bypasses this mapper. No
+    // book row states a universal default push distance (#1222 face (c)
+    // census) — 10 is not a rules fact; absence is reachable only by a corrupt
+    // row. Validate-first: the value rides as null (the generic branch's
+    // honest shape below) and the apply-side guard (attackRiderHandler
+    // applyPushEffect, #1222 face (c)) refuses LOUDLY at application with an
+    // honest popup — zero fabricated distances anywhere.
+    const distMatch = effect.distance ? String(effect.distance).match(/(\d+)/) : null;
+    const dist = distMatch ? distMatch[1] : null;
+    const value = dist ? parseInt(dist, 10) : null;
+    if (value === null) {
+        console.error('[attack.js] push effect row authors no parsable distance — refusing to fabricate one:', effect);
+    }
     return {
-        name: effect.name || `Push ${dist} ft`,
+        name: effect.name || (value !== null ? `Push ${value} ft` : 'Push'),
         effect: 'push',
-        value: parseInt(dist, 10) || 10,
+        value,
         sizeLimit: effect.sizeLimit || null,
     };
 }

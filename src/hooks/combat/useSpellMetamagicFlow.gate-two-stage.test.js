@@ -217,7 +217,8 @@ function makePlayerStats(overrides = {}) {
 // A #1131: the Protection from Energy gate refuses a row without a usable
 // automation.damageTypes — the retired 5-type default fabricated the chooser
 // menu — so the PFE fixture carries the disk face, the same list the
-// two-stage lane owner test pins).
+// two-stage lane owner test pins. S116 extends the same law to the 2024
+// Resistance gate — the disk row's authored 11-type menu rides via spellExtras).
 function renderWithSpell(spellName, spellLevel, playerOverrides = {}, spellExtras = {}) {
   const { result } = renderHook(() =>
     useSpellMetamagicFlow({
@@ -256,6 +257,16 @@ function renderWithSpell(spellName, spellLevel, playerOverrides = {}, spellExtra
 // default fabricated the chooser menu), so the PFE fixture carries the disk
 // face via spellExtras.
 const PFE_DAMAGE_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
+// S116 (#1176 follow-on #1 — O-5 data-authority wiring): the 2024 Resistance
+// disk row authors the book-true 11-type menu (PHB'24 p.312, #1176 S59[b]) —
+// the gate now validate-first refuses a 2024 row without one (the retired
+// spellGates.js:832 hardcoded constant laundered corrupt rows past the B5-13
+// law), so the Resistance fixture carries the disk face via spellExtras (the
+// PFE idiom above).
+const RESISTANCE_DAMAGE_TYPES = [
+  'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
+  'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
+];
 const twoStageFlows = [
   {
     spell: 'Enhance Ability',
@@ -306,6 +317,9 @@ const twoStageFlows = [
     // save-bonus lane (target-select completes the cast) — pinned in
     // useTwoStageHandlers.resistance.test.js.
     playerStats: { rules: '2024' },
+    // S116: the gate validate-first refuses a 2024 row without the authored
+    // damageTypes face — the fixture carries the disk face (PHB'24 p.312).
+    spellExtras: { automation: { damageTypes: RESISTANCE_DAMAGE_TYPES } },
   },
 ];
 
@@ -373,8 +387,10 @@ describe('useSpellMetamagicFlow — two-stage gate flow', () => {
 
   it('Resistance has no stage-1 guard — type-select without a target still casts and clears', async () => {
     // B1-3: the no-target face is the 2024 chooser lane's contract (run2#1733)
-    // — rigged rules:'2024' (effectMode 'damage_reduction').
-    const result = renderWithSpell('Resistance', 0, { rules: '2024' });
+    // — rigged rules:'2024' (effectMode 'damage_reduction'). S116: the fixture
+    // carries the disk row's authored damageTypes face (the gate validate-first
+    // refuses a 2024 row without one).
+    const result = renderWithSpell('Resistance', 0, { rules: '2024' }, { automation: { damageTypes: RESISTANCE_DAMAGE_TYPES } });
 
     await act(async () => {
       await result.current.handleResistanceTypeSelect('lightning');

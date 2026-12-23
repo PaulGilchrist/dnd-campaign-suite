@@ -34,6 +34,28 @@ function stampConfirmLaneSpellCast(spellName, playerStats, campaignName) {
   }, campaignName);
 }
 
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S193/#1218
+// spellLevel sibling-tail census): the retired `pending.spellLevel || 0` tails
+// in this file laundered a pending with NO spellLevel into a fabricated
+// level-0 refund (rollbackSpellSlot credits spell_slots_level_0 / the
+// free-cast resource) + a level-0 cast row. Census: every production arm site
+// for these three lanes stamps a numeric spellLevel (makePending validates
+// spell.level and throws on nullish — spellGateHelpers.js:111-114), so the
+// tails fired only on un-armable corrupt shapes — and the laundered 0 WOULD
+// reach the slot ledger + the chronicle. This is the two-stage lane's belt per
+// #1215's refuseCorruptSkipPending template. Validate-first (== null — a legal
+// level 0, i.e. Resistance's own cantrip pending, flows through), loud
+// console.error naming the defect + the corrupt pending, honest refusal
+// (true — the handler returns BEFORE the writes; the unpaid-skip law's
+// dismiss-without-money-writes precedent).
+function refuseCorruptPendingSpellLevel(pending, seam) {
+  if (pending.spellLevel == null) {
+    console.error(`[useTwoStageHandlers] ${seam}: refusing for "${pending.spellName}" — pending.spellLevel is missing; corrupt pending. No cast row, no rollback, no write.`);
+    return true;
+  }
+  return false;
+}
+
 // Slot-owe fix (bug-enhance-ability-stone-skin-confirms-never-pay, owner ruling
 // 2026-11-15): the EA confirm previously consumed NOTHING — a 2nd-level
 // concentration spell was castable unbounded per rest. Pay exactly one casting
@@ -102,6 +124,7 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
     // to the 'type' stage exactly as before (effectMode 'damage_reduction', or
     // an unmarked pending — the gate is the sole producer and always stamps).
     if (pending?.effectMode === 'save_bonus') {
+      if (refuseCorruptPendingSpellLevel(pending, 'handleResistanceTargetSelect')) return
       cfClearPending('resistance')
       setResistanceStage(null)
       addEntry(campaignName, {
@@ -110,7 +133,7 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
         targetName,
         targets: [targetName],
         spellName: pending.spellName,
-        spellLevel: pending.spellLevel || 0,
+        spellLevel: pending.spellLevel,
         castingTime: pending.castingTime,
         timestamp: Date.now(),
       }).catch((e) => { console.error("[useTwoStageHandlers:log-error]", e); })
@@ -133,6 +156,9 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
     // B1-3: the 2014 lane completes at target-select — a type-select on it is
     // a stage-machine misfire (the 'type' stage never arms for it); zero writes.
     if (pending.effectMode === 'save_bonus') return
+    // Charter Class A (S193/#1218 census): the corrupt-pending belt for this
+    // lane's confirm leg — see refuseCorruptPendingSpellLevel.
+    if (refuseCorruptPendingSpellLevel(pending, 'handleResistanceTypeSelect')) return
 
     // Resistance target normalization (test-maintain-bugs run2#1733): the selection
     // state is ALWAYS an array ([] at rest, [targetName] after the stage-1 select),
@@ -152,7 +178,7 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
       targetName: targets[0] || null,
       targets,
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useTwoStageHandlers:log-error]", e); })
@@ -184,14 +210,18 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
     // byte-identical for a genuinely paid pending.
     if (!pending.slotConsumed) return
 
-    rollbackSpellSlot(playerStats.name, pending.spellName, pending.spellLevel || 0, playerStats, campaignName)
+    // Charter Class A (S193/#1218 census): the corrupt-pending belt for the
+    // paid leg — see refuseCorruptPendingSpellLevel.
+    if (refuseCorruptPendingSpellLevel(pending, 'handleResistanceSkip')) return
+
+    rollbackSpellSlot(playerStats.name, pending.spellName, pending.spellLevel, playerStats, campaignName)
 
     addEntry(campaignName, {
       type: 'spell',
       characterName: playerStats.name,
       targetName: null,
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useTwoStageHandlers:log-error]", e); })
@@ -205,6 +235,9 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
   const handleProtectionFromEnergyTypeSelect = React.useCallback(async (damageType) => {
     const pending = getPending('protectionFromEnergy')
     if (!pending || !protectionFromEnergySelectedTarget) return
+    // Charter Class A (S193/#1218 census): the corrupt-pending belt for this
+    // lane's confirm leg — see refuseCorruptPendingSpellLevel.
+    if (refuseCorruptPendingSpellLevel(pending, 'handleProtectionFromEnergyTypeSelect')) return
 
     const targetName = protectionFromEnergySelectedTarget
     cfClearPending('protectionFromEnergy')
@@ -217,7 +250,7 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
       targetName,
       targets: [targetName],
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useTwoStageHandlers:log-error]", e); })
@@ -267,17 +300,22 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
       // type-select confirm), so this lane's old unconditional cast row was a
       // phantom for a cast that never happened. Row bytes stay byte-identical
       // for a genuinely paid pending.
-      const targets = pending.creatureTargets
-      addEntry(campaignName, {
-        type: 'spell',
-        characterName: playerStats.name,
-        targetName: targets?.[0] || null,
-        targets,
-        spellName: pending.spellName,
-        spellLevel: pending.spellLevel || 0,
-        castingTime: pending.castingTime,
-        timestamp: Date.now(),
-      }).catch((e) => { console.error("[useTwoStageHandlers:log-error]", e); })
+      // Charter Class A (S193/#1218 census): the corrupt-pending belt — the
+      // fabricated row is refused; the dismiss below still runs (see
+      // refuseCorruptPendingSpellLevel).
+      if (!refuseCorruptPendingSpellLevel(pending, 'handleProtectionFromEnergySkip')) {
+        const targets = pending.creatureTargets
+        addEntry(campaignName, {
+          type: 'spell',
+          characterName: playerStats.name,
+          targetName: targets?.[0] || null,
+          targets,
+          spellName: pending.spellName,
+          spellLevel: pending.spellLevel,
+          castingTime: pending.castingTime,
+          timestamp: Date.now(),
+        }).catch((e) => { console.error("[useTwoStageHandlers:log-error]", e); })
+      }
       // SP-093: no rollback — the slot is only spent at type-select confirm, so a
       // skip here has consumed nothing and rolling back would inflate slots above max.
     }
@@ -311,6 +349,10 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
     const targets = Array.isArray(result) ? result : [result?.targetName || result]
     if (!targets.some(Boolean)) return
 
+    // Charter Class A (S193/#1218 census): the corrupt-pending belt for this
+    // lane's confirm leg — see refuseCorruptPendingSpellLevel.
+    if (refuseCorruptPendingSpellLevel(pending, 'handleEnhanceAbilityConfirm')) return
+
     cfClearPending('enhanceAbility')
     setEnhanceAbilityStage(null)
     setEnhanceAbilitySelectedAbility(null)
@@ -321,7 +363,7 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
       targetName: targets[0] || null,
       targets,
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useTwoStageHandlers:log-error]", e); })
@@ -363,7 +405,10 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
     // unspent slot" — the pin even named the inflation). Refund survives only for a
     // genuinely paid pending (the slotConsumed-stamped paid-rig twin).
     if (!pending.slotConsumed) return
-    rollbackSpellSlot(playerStats.name, pending.spellName, pending.spellLevel || 0, playerStats, campaignName)
+    // Charter Class A (S193/#1218 census): the corrupt-pending belt for the
+    // paid leg — see refuseCorruptPendingSpellLevel.
+    if (refuseCorruptPendingSpellLevel(pending, 'handleEnhanceAbilitySkip')) return
+    rollbackSpellSlot(playerStats.name, pending.spellName, pending.spellLevel, playerStats, campaignName)
   }, [cfClearPending, getPending, playerStats, campaignName])
 
   return {

@@ -433,9 +433,10 @@ export const reactionHandlers = {
     // steps/index.js:43-52 buildGenericSteps deletion-record precedent): the
     // honest press/display lane for Protection is reaction_debuff →
     // reactionDebuffHandler (the effect 'disadvantage_on_attacks_vs_ally'),
-    // fully guarded by #1141/#1147. Residual: the ROUTES 'protection' entry
-    // (automationRouter.js:225) is now inert metadata for a type no builder
-    // emits — out of this fence, filed as a Class E family-extension follow-on.
+    // fully guarded by #1141/#1147. Residual EXECUTED (S137/fixpass#1204
+    // comment pass): the ROUTES 'protection' entry was DELETED by #1181
+    // S65[b] (Class E — inline deletion record at automationRouter.js:226-241,
+    // the filed family-extension follow-on, now closed).
 
     'dread_ambush_damage': (feature, playerStats) => {
         const auto = feature.automation

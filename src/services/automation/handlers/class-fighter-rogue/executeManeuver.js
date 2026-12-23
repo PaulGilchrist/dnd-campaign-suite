@@ -9,7 +9,7 @@ import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { resolveAppliedDamage } from '../../../../hooks/combat/handlers/damageHandlerUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { getMonsterData } from '../../../npcs/monsterUtils.js';
-import { executeGrantAttackManeuver } from './executeActionManeuvers.js';
+import { executeGrantAttackManeuver, executeReactionManeuver } from './executeActionManeuvers.js';
 import {
     findManeuver,
     checkSuperiorityDice,
@@ -116,6 +116,22 @@ export async function executeManeuver(action, playerStats, campaignName, maneuve
         return executeGrantAttackManeuver(action, playerStats, campaignName, maneuverName);
     }
 
+    // S232 (#1270): funnel damage_reduction (Parry) through the single gated
+    // reaction executor (executeReactionManeuver → executeParryReaction: the
+    // melee-damage trigger gate + reaction-economy round latch + one-parry-
+    // per-hit stamp + server-fresh HP read-modify-write). One source of truth
+    // — the old RUNNER duplicate applied the reduction with NO trigger gate,
+    // so the modal "Use" flow parried with no qualifying hit at all (the book:
+    // Parry is a REACTION — "when another creature damages you with a melee
+    // attack"). Same MN-003 shape as the grant_attack funnel above. The
+    // effect's internals (modifierAbility resolution, corrupt-row refusal,
+    // NaN guard, economy) live in the reaction lane — pinned in
+    // executeActionManeuvers.parry.mn013; the funnel leg is pinned in
+    // combatSuperiorityHandlerManeuver-modals.
+    if (maneuver.effect === 'damage_reduction') {
+        return executeReactionManeuver(action, playerStats, campaignName, maneuverName);
+    }
+
     const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
     if (!hasDiceRemaining) {
@@ -125,26 +141,11 @@ export async function executeManeuver(action, playerStats, campaignName, maneuve
     const targetInfo = await resolveTarget(campaignName, playerStats.name);
     const targetName = resolveManeuverTargetName(targetInfo);
 
-    const sizeRefusal = await checkManeuverSizeGate(maneuver, targetName, playerStats, campaignName, auto);
-    if (sizeRefusal) return sizeRefusal;
-
-    // #27 (charter Class-C family extension — the runner-lane Rally twin of
-    // fixpass#906's gateManeuveringAllies): ally gate BEFORE the die roll
-    // (Rally MN-016 gateRallyAllies shape) — the rallyChoice picker offers a
-    // non-self ally; with none on the board the lane refuses without rolling,
-    // spending, or stamping.
-    const allyRefusal = await gateRallyAllies(maneuver, playerStats, campaignName);
-    if (allyRefusal) return allyRefusal;
-
-    // fixpass#910 census item 1 (charter Class-C — the runner-lane Riposte twin
-    // of executeActionManeuvers.js executeRiposteReaction's pre-roll no-attack
-    // gate): melee_attack_reaction ∉ PICKER_EFFECTS, so the die is rolled AND
-    // spent at handle time below — the no-attack refusal must fire BEFORE the
-    // roll/spend, or the player wastes an already-spent die on "No melee
-    // attack available." (the pre-fix face rolled + spent at the roll site and
-    // runRiposte's no-attack popup then discarded the SPENT die).
-    const riposteRefusal = gateRiposteAttack(maneuver, playerStats);
-    if (riposteRefusal) return riposteRefusal;
+    // Pre-spend gate chain (MN-015 die economy — every gate runs BEFORE the
+    // die roll, so a refusal never expends a die): size → allies → riposte
+    // attack. Each gate's own rationale lives on gatePreSpendRefusal.
+    const preSpendRefusal = await gatePreSpendRefusal(maneuver, targetName, playerStats, campaignName, auto);
+    if (preSpendRefusal) return preSpendRefusal;
 
     const { dieValue, dieDescription, expendedDie, superiorityDieSize } = rollManeuverDie(maneuver, playerStats, campaignName, auto.dieExpression);
     // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5, #821 remainder
@@ -304,10 +305,6 @@ const RUNNER_STEPS = [
 }),
     },
     {
-        test: m => m.effect === 'damage_reduction',
-        run: (m, d, ctx) => runDamageReduction(m, ctx.playerStats, ctx.dieValue, ctx.campaignName),
-    },
-    {
         test: m => m.effect === 'melee_attack_reaction',
         run: (m, d, ctx) => runRiposte({ maneuver: m, auto: ctx.auto, description: d, targetName: ctx.targetName, dieValue: ctx.dieValue, superiorityDieSize: ctx.superiorityDieSize, playerStats: ctx.playerStats, campaignName: ctx.campaignName }),
     },
@@ -383,7 +380,6 @@ async function applyAdvantageAndDamage(maneuver, targetName, dieValue, playerSta
 const NO_TARGET_SUFFIX_EFFECTS = new Set([
     'ac_bonus_disengage',
     'ac_bonus_and_swap',
-    'damage_reduction',
     'dash_and_damage',
 ]);
 
@@ -421,9 +417,9 @@ async function applyDamageBonusRider({ maneuver, targetName, dieValue, playerSta
     // NO W13=A refusal row: this lane spends the die at handle time
     // ('frightened' ∉ PICKER_EFFECTS), so the refusal row's hardcoded
     // "Nothing spent." would be a FALSE claim, and refusalLog.js routes
-    // fabricate-ban guards console-only — the runDamageReduction NaN guard is
-    // this lane's precedent (mid-maneuver description fragment: loud error +
-    // skip + zero writes).
+    // fabricate-ban guards console-only — the family's NaN-guard precedent
+    // (the reaction lane's applyManeuverDamageReduction: mid-maneuver
+    // description fragment: loud error + skip + zero writes).
     const dmgType = [lastAttack.damageType, maneuver.automation?.damageType].find((t) => typeof t === 'string' && t.trim() !== '');
     if (!dmgType) {
         console.error(`[MN-012] Refusing damage-bonus rider "${maneuver.name}" — neither lastAttack nor the maneuver row carries a damageType (never fabricate):`, targetName);
@@ -570,39 +566,6 @@ async function buildRallyModal({
     };
 }
 
-async function runDamageReduction(maneuver, playerStats, dieValue, campaignName) {
-    const strMod = (playerStats.abilities || []).find(a => a.name === 'Strength')?.bonus || 0;
-    const dexMod = (playerStats.abilities || []).find(a => a.name === 'Dexterity')?.bonus || 0;
-    const mod = Math.max(strMod, dexMod);
-    const reduction = dieValue + mod;
-    let description = ` Damage reduced by ${reduction} (${dieValue} + ${mod} from STR/DEX modifier).`;
-    const storedMaxHp = getRuntimeValue(playerStats.name, 'hitPoints', campaignName);
-    const storedCurrentHp = getRuntimeValue(playerStats.name, 'currentHitPoints', campaignName);
-    const maxHp = storedMaxHp != null ? Number(storedMaxHp) : (storedCurrentHp || 10);
-    const currentHp = storedCurrentHp != null ? Number(storedCurrentHp) : 10;
-    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
-    // run2#360 precedent): corrupt HP buckets coerce to NaN through Number()
-    // (and the maxHp default leg rides the RAW storedCurrentHp — a corrupt
-    // string there is non-finite uncoerced), and the write gate
-    // `newHp !== currentHp` is TRUE for NaN (NaN !== NaN) — Math.min with a
-    // NaN argument RETURNS NaN into currentHitPoints. The literal default legs
-    // (|| 10) are provably finite, so non-finite can ONLY be a corrupt stored
-    // bucket. Skip the heal loudly naming the defect — this function has no
-    // refusal popup of its own (it returns a description fragment mid-
-    // maneuver); the maneuver's other clauses are unaffected. ZERO writes.
-    // Finiteness, not typeof.
-    if (!Number.isFinite(maxHp) || !Number.isFinite(currentHp)) {
-        console.error('[executeManeuver] Skipping damage-reduction heal — stored hitPoints/currentHitPoints are not finite numbers:', playerStats.name)
-        return description;
-    }
-    const newHp = Math.min(maxHp, currentHp + reduction);
-    if (newHp !== currentHp) {
-        await setRuntimeValue(playerStats.name, 'currentHitPoints', newHp, campaignName);
-    }
-    description += ` HP restored: ${currentHp} → ${newHp}.`;
-    return description;
-}
-
 // fixpass#910 census item 1 (charter Class-C — mirror the executeActionManeuvers.js
 // Riposte twin's pre-roll no-attack gate: executeRiposteReaction refuses
 // "No melee attack available." BEFORE rollManeuverDie/expendSuperiorityDie).
@@ -639,6 +602,37 @@ function gateRiposteAttack(maneuver, playerStats) {
             description,
         }],
     };
+}
+
+// S227 (#1261): the pre-spend gate chain consolidated into ONE seam (the
+// complexity ceiling — each inline gate added a branch to executeManeuver;
+// the chain's contract is identical: MN-015 die economy, every gate runs
+// BEFORE the die roll so a refusal never expends a die). Gate logic and
+// order unchanged — size → allies → riposte attack. (S232 #1270: the
+// damage-reduction modifier-ability gate left this chain when damage_reduction
+// funneled to the gated reaction executor — executeParryReaction validates
+// the row's modifierAbility itself, pre-spend.)
+async function gatePreSpendRefusal(maneuver, targetName, playerStats, campaignName, auto) {
+    // MN-015: size gate runs BEFORE the die roll so a refusal never expends a die.
+    const sizeRefusal = await checkManeuverSizeGate(maneuver, targetName, playerStats, campaignName, auto);
+    if (sizeRefusal) return sizeRefusal;
+
+    // #27 (charter Class-C family extension — the runner-lane Rally twin of
+    // fixpass#906's gateManeuveringAllies): ally gate BEFORE the die roll
+    // (Rally MN-016 gateRallyAllies shape) — the rallyChoice picker offers a
+    // non-self ally; with none on the board the lane refuses without rolling,
+    // spending, or stamping.
+    const allyRefusal = await gateRallyAllies(maneuver, playerStats, campaignName);
+    if (allyRefusal) return allyRefusal;
+
+    // fixpass#910 census item 1 (charter Class-C — the runner-lane Riposte twin
+    // of executeActionManeuvers.js executeRiposteReaction's pre-roll no-attack
+    // gate): melee_attack_reaction ∉ PICKER_EFFECTS, so the die is rolled AND
+    // spent at handle time below — the no-attack refusal must fire BEFORE the
+    // roll/spend, or the player wastes an already-spent die on "No melee
+    // attack available." (the pre-fix face rolled + spent at the roll site and
+    // runRiposte's no-attack popup then discarded the SPENT die).
+    return gateRiposteAttack(maneuver, playerStats);
 }
 
 async function runRiposte({ maneuver, auto, description, targetName, dieValue, superiorityDieSize, playerStats, campaignName }) {

@@ -101,6 +101,20 @@ function buildAoeLastAttackData({ casterName, overlayLabel, saveType, saveDc, fo
     return {
         attackerName: casterName,
         targetName: overlayLabel,
+        // fixpass#1214 (S188 — the AOE-cast face of the Counterspell producer-lane
+        // stamping, #1211's follow-on 1 true-fix; the save-lane twin is
+        // handleNpcSaveDamage buildSaveLastAttackEntry). The overlay-cast summary
+        // row carried NO attackName and NO overchannelSpellLevel, so a Counterspell
+        // press on an overlay cast refused level_corrupt on a level the producer
+        // knew — the cast context (savePath buildSingleTargetSaveContext, the
+        // overlay-armed dispatch) carries the slot level (metaCtx.slotLevel ||
+        // spell.level) and the spell name. SRD 5.1: the resolver reads "the
+        // spell's level" — the SLOT used for an upcast — so the slot level rides
+        // ?? null (the #495/#613 honest-null law this row's saveDc stamp already
+        // follows): an authored 0 (cantrip) rides, absence stays the honest null
+        // that falls to the attackName lookup — never a fabricated 0 (#1211).
+        attackName: name || null,
+        overchannelSpellLevel: context?.overchannelSpellLevel ?? null,
         rollType: 'aoe-damage',
         saveType: saveType || null,
         // ?? not ||: an authored numeric saveDc: 0 must ride into the lastAttack

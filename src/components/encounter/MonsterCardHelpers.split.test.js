@@ -198,6 +198,48 @@ describe('Class A #1168 (S68) Split corrupt-row honest absence', () => {
   });
 });
 
+// Class A #1184 (S114 — the non-zero default-tails census, Split minHp face):
+// BOTH disk Split rows author minHp 10 (monsters.json — pinned verbatim above),
+// so an absent/corrupt face is CORRUPT-ONLY and the retired `|| 10` tail
+// fabricated the RAW floor. #1168's honest-absence shape applies to the
+// SIBLING leg: a corrupt row refuses the BLOODIED leg honestly (the leg cannot
+// confirm without an authored threshold) while the elemental leg —
+// independently row-authored and validated — stays live; both legs failing
+// rides the existing 'trigger' refusal, zero writes. Loud console.error.
+// Direct RAW calls with explicit corrupt values (S49/#1166[a] discipline).
+// Mutant: restore `|| 10` → the bloodied leg PROCEEDS on a corrupt row → the
+// refusal assertions redden.
+describe('Class A #1184 (S114) Split corrupt minHp honest absence', () => {
+  it.each([
+    ['missing', {}],
+    ['non-numeric', { minHp: 'abc' }],
+    ['zero', { minHp: 0 }],
+  ])('a row without usable minHp (%s) refuses the bloodied leg while the elemental leg stays live + loud console.error', (_label, auto) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const corruptAuto = { type: 'reaction', trigger: 'bloodied_or_lightning_slashing', effect: 'split', damageTypes: ['Lightning', 'Slashing'], ...auto };
+    // bloodied leg: hp 30 (≤ floor(68/2)) cannot confirm without an authored floor
+    expect(splitTriggerEvidence({ lastAttack: null, monster: combatant({ currentHp: 30 }), auto: corruptAuto }))
+      .toMatchObject({ satisfied: false, reason: 'trigger' });
+    // elemental leg: independently row-authored — the slashing hit still satisfies
+    expect(splitTriggerEvidence({ lastAttack: slashingAttack(), monster: combatant({ currentHp: 60 }), auto: corruptAuto }))
+      .toMatchObject({ satisfied: true, via: 'damage_type' });
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Split — row carries no usable minHp'),
+      corruptAuto,
+    );
+    errorSpy.mockRestore();
+  });
+
+  it('splitGate refuses a corrupt row\'s bloodied press with the existing trigger refusal (zero writes)', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const corruptAuto = { type: 'reaction', trigger: 'bloodied_or_lightning_slashing', effect: 'split', damageTypes: ['Lightning', 'Slashing'] };
+    const gate = splitGate({ lastAttack: null, monster: combatant({ currentHp: 30 }), monsterName: MONSTER, currentRound: 1, usedRound: 0, auto: corruptAuto });
+    expect(gate.ok).toBe(false);
+    expect(gate.reason).toBe('trigger');
+    errorSpy.mockRestore();
+  });
+});
+
 describe('MA-0399 resolveMonsterGatedReaction split wiring', () => {
   it('bloodied accept: latch stamped, At Will spends NO uses, ability_use + popup carry Medium 15/15 duplication instruction', async () => {
     const { state, logs, deps } = makeDeps({ lastAttack: null, round: 3, creatures: [combatant({ currentHp: 30 })] });

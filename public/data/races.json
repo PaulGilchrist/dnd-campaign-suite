@@ -41,6 +41,7 @@
                     "damageType": "variable",
                     "saveType": "DEX",
                     "saveDc": "ability",
+                    "saveAbility": "CON",
                     "shape": "variable",
                     "scaling": [
                         {

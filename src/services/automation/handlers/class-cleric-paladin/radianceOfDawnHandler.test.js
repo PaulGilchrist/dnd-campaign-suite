@@ -98,8 +98,8 @@ function makePlayerStats(overrides = {}) {
 
 // Fixture mirrors the real 2024 classes.json Radiance row: type radiance_of_dawn,
 // emanation_30ft, saveDc 'ability'/saveAbility 'WIS', "2d10 + cleric level" scaled
-// up to 6d10 here. The 5e row omits saveDc/saveAbility entirely (see the
-// seam-parity test in the confirm suite).
+// up to 6d10 here. The 5e row omits saveDc but authors saveAbility 'WIS' (#1242 —
+// see the seam-parity test in the confirm suite).
 function makeAction(automation = {}) {
   return {
     name: 'Radiance of the Dawn',
@@ -690,32 +690,36 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
   });
 
   it('seam parity: a disk-shaped row lacking saveDc resolves the SAME ability DC on modal-announce and save-resolution (the 5e classes.json shape)', async () => {
-    // The real 5e classes.json Radiance row carries NEITHER saveDc NOR
-    // saveAbility (only the 2024 row does). Both seams must feed buildSaveDc
-    // the same coerced input: a missing saveDc becomes the ability DC (CON via
-    // buildSaveDc's default) — never the error-path 10 on one seam while the
-    // other announces the ability DC.
+    // The real 5e classes.json Radiance row carries NO saveDc but DOES author
+    // saveAbility 'WIS' (#1242's book-verified authoring — the 2014 PHB
+    // Channel Divinity rule sets the DC to the cleric's spell save DC). Both
+    // seams must feed buildSaveDc the same coerced input: a missing saveDc
+    // becomes the ability DC (WIS via the authored face) — never the error-
+    // path/sentinel 10 on one seam while the other announces the ability DC.
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
     seedSummary([makeCreature('Goblin')]);
-    // Asymmetric scores make the DC discriminating: 9 (8 + CON −2 + prof 3) is
-    // only reachable via the coerced ability path; the raw error-path 10 and a
-    // WIS-based 13 both fail this pin.
+    // Asymmetric scores make the DC discriminating: 13 (8 + WIS 2 + prof 3) is
+    // only reachable via the coerced ability path reading the AUTHORED WIS —
+    // the retired CON fallback would roll 9 (8 + CON −2 + prof 3) and the
+    // B5-13 guard's sentinel is 10; both fail this pin.
     const stats = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: 2 }, { name: 'Constitution', bonus: -2 }] });
-    const action = makeAction({ saveDc: undefined, saveAbility: undefined });
+    const action = makeAction({ saveDc: undefined });
 
     const modal = await handle(action, stats, campaignName, null);
-    expect(modal.payload.saveDc).toBe(9);
+    expect(modal.payload.saveDc).toBe(13);
 
-    // Raw roll 9 + 0 ≥ DC 9 → success; the 5e face's dcSuccess 'half' (5e disk
-    // row: "half as much damage on a successful one") → floor(20/2) = 10. Under
-    // the old divergence the same roll FAILED vs the error-path DC 10.
+    // Raw roll 9 + 0 = 9 < DC 13 → FAILED; a failed save pays FULL damage 20
+    // (the 5e face's dcSuccess 'half' halves only a SUCCESS — "half as much
+    // damage on a successful one"). The same roll under the retired CON-
+    // fallback face (DC 9) would have SUCCEEDED (half 10) — the outcome itself
+    // discriminates; the description string pins the confirm seam's DC to 13.
     Math.random.mockReturnValue(0.42); // floor(0.42*20)+1 = 9
 
     const result = await confirmRadianceOfDawn(action, stats, campaignName, ['Goblin']);
 
-    expect(result.payload.results[0]).toMatchObject({ success: true, roll: 9, total: 9, saveBonus: 0, damage: 10, newHp: 20 });
-    expect(result.payload.description).toContain('(9+0=9 vs DC 9)');
+    expect(result.payload.results[0]).toMatchObject({ success: false, roll: 9, total: 9, saveBonus: 0, damage: 20, newHp: 10 });
+    expect(result.payload.description).toContain('(9+0=9 vs DC 13)');
     expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('no saveDc defined'));
   });
 

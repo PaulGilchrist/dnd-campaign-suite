@@ -22,6 +22,7 @@ import { useCustomHandlers } from './useCustomHandlers.js'
 import { applyStoneSkinHandler } from '../../../services/automation/index.js'
 import { consumeMaterial } from '../../../services/rules/spells/materialComponents.js'
 import { addEntry } from '../../../services/ui/logService.js'
+import { rollbackSpellSlot } from '../useConfirmableFlow.js'
 import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
 
 const CAMPAIGN = 'test-campaign'
@@ -309,5 +310,66 @@ describe('handleStoneSkinConfirm — slot AND dust pay-at-confirm (2026-11-15 sl
     })
 
     expect(store.spell_slots_level_4).toBe(2)
+  })
+})
+
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S193/#1218
+// spellLevel sibling-tail census): the corrupt-pending belt. The retired
+// `pending.spellLevel || 0` tails launders a pending with NO spellLevel into a
+// fabricated level-0 refund/row; makePending validates spell.level and throws
+// on nullish (spellGateHelpers.js:111-114), so the shapes below are ones no
+// production arm site can build.
+describe('corrupt pending (no spellLevel) — S193/#1218 sibling-tail belt', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    for (const k of Object.keys(store)) delete store[k]
+    store.spell_slots_level_4 = 3
+    store.spell_slots_level_5 = 1
+    sharedCombatSummary.creatures[0].concentration = null
+  })
+
+  it('confirm refuses LOUDLY before the dust leg — zero writes, pending stays armed', async () => {
+    const { result, pending, cfClearPending } = renderSS()
+    pending.spellLevel = null
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      await act(async () => {
+        await result.current.handleStoneSkinConfirm(TARGET)
+      })
+
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('handleStoneSkinConfirm'))
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('pending.spellLevel is missing'))
+      expect(cfClearPending).not.toHaveBeenCalled()
+      expect(consumeMaterial).not.toHaveBeenCalled()
+      expect(addEntry).not.toHaveBeenCalled()
+      expect(applyStoneSkinHandler).not.toHaveBeenCalled()
+      expect(slotWrites()).toEqual([])
+    } finally {
+      consoleSpy.mockRestore()
+    }
+  })
+
+  it('skip paid-leg refuses the refund pair LOUDLY — no row, no rollback; the dismiss still runs', async () => {
+    const { result, pending, cfClearPending } = renderSS()
+    pending.spellLevel = null
+    pending.slotConsumed = true
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      await act(async () => {
+        result.current.handleStoneSkinSkip()
+      })
+
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('handleStoneSkinSkip'))
+      expect(addEntry).not.toHaveBeenCalled()
+      expect(rollbackSpellSlot).not.toHaveBeenCalled()
+      expect(slotWrites()).toEqual([])
+      // The unpaid-skip law's dismiss-without-money-writes shape: the picker
+      // dismiss runs AFTER the paid block; only the money leg is refused.
+      expect(cfClearPending).toHaveBeenCalledWith('stoneSkin')
+    } finally {
+      consoleSpy.mockRestore()
+    }
   })
 })

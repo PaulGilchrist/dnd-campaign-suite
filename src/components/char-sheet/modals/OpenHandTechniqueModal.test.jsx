@@ -128,9 +128,17 @@ describe('OpenHandTechniqueModal', () => {
   it.each([
     ['push_15ft', /Push 15 ft away/],
     ['prone', /Gain Prone condition/],
-    ['addled', /Cannot make Opportunity Attacks/],
+    // fixpass#1230 (S196): default props carry NO rules field → the canonical
+    // 5e face (rulesFactory.js:27) — the Addle label is the 5e reaction-denial
+    // copy the lane grants (#1026's registered no_reactions te row), not the
+    // old hardcoded 2024 OA copy.
+    ['addled', /Cannot take Reactions until the end of your next turn/],
     ['disadvantage_next_attack', /Disadvantage on next attack roll/],
-    ['no_reactions', /Can't take Reactions until start of your next turn/],
+    // fixpass#1230 (S196): the standalone no_reactions label branch was DEAD —
+    // no source writes a no_reactions OPTION for this lane (the 5e reaction
+    // denial rides the ADDLED option's aligned label) — and is deleted. Honest
+    // absence pinned: the option renders name-only, no em-dash description.
+    ['no_reactions', null],
     ['unknown_type', null],
   ])('maps effect "%s" to its description (null = none)', async (effect, expectedText) => {
     renderModal({ action: singleOptionAction(effect) });
@@ -143,6 +151,34 @@ describe('OpenHandTechniqueModal', () => {
     } else {
       expect(screen.queryByText(/—/)).not.toBeInTheDocument();
     }
+  });
+
+  // ── fixpass#1230 (S196) — Addle chooser-label ruleset alignment: display
+  // honesty per the item-29=A principle (the display shows what the source
+  // wrote). The label was hardcoded 2024 copy for BOTH rulesets —
+  // under-reporting the now-live 5e reaction denial (#1026 landed the 5e
+  // no_reactions te row alongside the OA rider; the handler's strict-check
+  // idiom grantsNoReactions = rules !== '2024'). The 2014 book copy the 5e
+  // source wrote: "It can't take reactions until the end of your next turn."
+  // (public/data/classes.json Open Hand Technique verbatim); the 2024 OA copy
+  // is the byte-identical control.
+  describe('Addle chooser label — ruleset alignment', () => {
+    it('5e (rules: "5e"): shows the reaction-denial face the 5e lane grants — exact 2014 book copy, zero OA face', () => {
+      renderModal({ action: singleOptionAction('addled'), playerStats: { ...mockPlayerStats, rules: '5e' } });
+      expect(screen.getByText('— Cannot take Reactions until the end of your next turn')).toBeInTheDocument();
+      expect(screen.queryByText(/Cannot make Opportunity Attacks/)).not.toBeInTheDocument();
+    });
+
+    it('2024 control: byte-identical OA copy, zero reaction face', () => {
+      renderModal({ action: singleOptionAction('addled'), playerStats: { ...mockPlayerStats, rules: '2024' } });
+      expect(screen.getByText('— Cannot make Opportunity Attacks')).toBeInTheDocument();
+      expect(screen.queryByText(/Reactions/)).not.toBeInTheDocument();
+    });
+
+    it('falsy rules resolves to the 5e face (rulesFactory.js:27 canonical default — the handler idiom)', () => {
+      renderModal({ action: singleOptionAction('addled') });
+      expect(screen.getByText('— Cannot take Reactions until the end of your next turn')).toBeInTheDocument();
+    });
   });
 
   it('closes via Cancel with a zero-action witness (no handler dispatch)', () => {

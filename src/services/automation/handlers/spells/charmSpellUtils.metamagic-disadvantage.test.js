@@ -327,3 +327,43 @@ describe('storeSpellLastAttack — once per cast, before the target loop', () =>
         expect(callOrder).toEqual(['storeSpellLastAttack', 'auto:Bandit 1', 'auto:Bandit 2']);
     });
 });
+
+// fixpass#1260 (S225 staged plan batch 2 — the gated charm lanes): the CLA-312
+// face. The service's `spell,` passthrough carries the producer's faces onto the
+// action (charmMonsterService.js:117): `level` = the disk base, `upcastLevel`
+// = the paid slot IFF upcast (SpellDetailPopup :592/:602) — so
+// `action.spell?.upcastLevel ?? action.spell?.level` IS the paid level. The
+// runner's metaCtx carrier is NOT the route (the gated pendings carry NO metaCtx
+// carrier at all; fixpass#1268 deleted the runner's dead wrong-key `_metaCtx`
+// spread there, Class E — #1253 trace §4).
+describe('storeSpellLastAttack — upcast threading (fixpass#1260, CLA-312 face)', () => {
+    it('upcast cast stamps the PAID slot level, not the base', async () => {
+        getCombatContextResolved([bandit('Bandit 1')]);
+
+        await handleCharmSpell({
+            name: 'Charm Monster',
+            automation: { type: 'charm_monster', saveDc: 14 },
+            metaCtx: { charmMonsterTargets: ['Bandit 1'] },
+            // Paid 6 vs the fixture spell face's base 5 — a `spell.level` read
+            // would stamp 5 and redden; an unthreaded cfg stamps nothing.
+            spell: { name: 'Charm Monster', level: 5, upcastLevel: 6 },
+        }, plainPlayerStats(), CAMPAIGN, CHARMSHIELD_CONFIG);
+
+        expect(storeSpellLastAttack).toHaveBeenCalledWith(CAMPAIGN,
+            expect.objectContaining({ spellName: 'Charm Monster', overchannelSpellLevel: 6 }));
+    });
+
+    it('base cast (no upcastLevel) stamps the base level — the derivation `?? level` leg', async () => {
+        getCombatContextResolved([bandit('Bandit 1')]);
+
+        await handleCharmSpell({
+            name: 'Charm Monster',
+            automation: { type: 'charm_monster', saveDc: 14 },
+            metaCtx: { charmMonsterTargets: ['Bandit 1'] },
+            spell: { name: 'Charm Monster', level: 5 },
+        }, plainPlayerStats(), CAMPAIGN, CHARMSHIELD_CONFIG);
+
+        expect(storeSpellLastAttack).toHaveBeenCalledWith(CAMPAIGN,
+            expect.objectContaining({ spellName: 'Charm Monster', overchannelSpellLevel: 5 }));
+    });
+});

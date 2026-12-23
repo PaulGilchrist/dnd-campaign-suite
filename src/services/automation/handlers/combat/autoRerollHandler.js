@@ -11,6 +11,22 @@ import { evaluateAutoExpression } from '../../../combat/automation/automationSer
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 
+// B5-13 no-fallback resolver (fixpass#1259): the retired `?? 2` default
+// FABRICATED 2 Channel Divinity uses on any row that authors none — levels the
+// book grants none (5e Paladin L1-2: Channel Divinity arrives at 3rd) received
+// a fake grant. Absent authorship is a corrupt row, not a grant: loud
+// console.error + honest refusal (max 0 → the exhaustion gate refuses with
+// no_channel_divinity_charges, zero writes). Never fabricate.
+function resolveMaxChannelDivinityCharges(playerStats) {
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const authoredCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges;
+    if (authoredCharges == null) {
+        console.error('[autoRerollHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:', playerStats.name, playerStats.level);
+        return 0;
+    }
+    return authoredCharges;
+}
+
 // fixpass#1147 (S82 — the #1142 face [a] outcome-faithful #661 shape, Class C
 // twin of reactionBonusHandler's landed restoreTypelessReversalStamp): after
 // a TYPELESS apply the engine stamps the campaign lastAttack record VERBATIM
@@ -179,8 +195,7 @@ function handleSaveRoll(action, bonus, lastAttack) {
 
 async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges');
-    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
-    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
+    const maxCharges = resolveMaxChannelDivinityCharges(playerStats);
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
     // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler

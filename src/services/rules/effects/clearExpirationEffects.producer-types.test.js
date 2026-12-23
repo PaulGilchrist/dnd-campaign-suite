@@ -19,8 +19,9 @@
  *      effectKey, source, target} leg (confusionHandler shape) so the
  *      taunting_step te strips at the anchor's turn start.
  *   5. 'blinded' / 'restrained' — saveOnlyHandler.js fail legs (fixpass#23
- *      follow-on, filed 2026-12-13): Color Spray (5e+2024 spells.json) arms
- *      {type:'blinded'}, Entangle (5e+2024) and Arms of Hadar (2024) arm
+ *      follow-on, filed 2026-12-13): Color Spray (2024 spells.json — the 5e
+ *      row's fabricated dc+automation removed by #1264) arms {type:'blinded'},
+ *      Entangle (5e+2024) and Arms of Hadar (2024) arm
  *      {type:'restrained'}; the post-fixpass#23 "payloads ride the RESOLVED
  *      effects" law forbids a producer-side shape conversion, so the registry
  *      gained condition-name entries (the charmed/speed_zero idiom). Pre-fix
@@ -269,8 +270,9 @@ describe('clearExpirationEffects — confusion + taunting_step tuples drain clea
 
 // ---------------------------------------------------------------------------
 // 5. save_only fail tuples (saveOnlyHandler.js:150/:180 — the fixpass#23
-//    "payloads ride the RESOLVED effects" lane): Color Spray (5e+2024
-//    spells.json) arms {type:'blinded'}, Entangle (5e+2024) and Arms of Hadar
+//    "payloads ride the RESOLVED effects" lane): Color Spray (2024
+//    spells.json — the 5e row's fabricated dc+automation removed by #1264)
+//    arms {type:'blinded'}, Entangle (5e+2024) and Arms of Hadar
 //    (2024) arm {type:'restrained'}. The registry's condition-name entries
 //    (clearConditionEverywhere — the charmed/speed_zero idiom) must drain them
 //    at the turn-anchor seam with zero no-handler errors.

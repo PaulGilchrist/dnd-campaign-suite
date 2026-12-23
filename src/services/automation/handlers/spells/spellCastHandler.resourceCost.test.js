@@ -28,12 +28,15 @@
 //     ternary is GONE — fixpass#587 substituted rechargeTextFor, so the
 //     exhausted popup composes through the helper (short_rest surfaces its own
 //     arm); prose canon remains HERE.
-//   Q2 (FLIPPED — channel_divinity ||-chain family fix): resolveChannelDivinityMaxCharges
-//     now resolves via the level-matched find() idiom + a full ?? chain (the
-//     saveAttackHandler fixpass#14 shape). An authored channel_divinity: 0
-//     (disk-shaped 2024 Cleric L1 / 2024 Paladin L1-2; 5e Cleric L1 authors
-//     class_specific 0) is RESPECTED → refusal, zero writes; class_specific and
-//     the terminal 2 fire only on TRUE absence. Pinned below.
+//   Q2 (FLIPPED — channel_divinity ||-chain family fix; terminal 2 RETIRED by
+//     B5-13/fixpass#1259): resolveChannelDivinityMaxCharges resolves via the
+//     level-matched find() idiom + the ?? chain (the saveAttackHandler
+//     fixpass#14 shape). An authored channel_divinity: 0 (disk-shaped 2024
+//     Cleric L1 / 2024 Paladin L1-2; 5e Cleric L1 authors class_specific 0) is
+//     RESPECTED → refusal, zero writes; class_specific fires on TRUE absence of
+//     channel_divinity. The terminal 2 was a fabrication (levels the book
+//     grants none received a fake grant) — absent authorship now refuses loudly
+//     (console.error + W13=A row, zero writes). Pinned below.
 //   Q3 (FLIPPED — fixpass#600 head #17): on route[1] a multi-spell auto used
 //     to interpolate spellName as an ARRAY into the html — JS join gave
 //     'False Life,Invisibility' (comma, NO space). The resolution point now
@@ -229,24 +232,59 @@ describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleCh
     expect(storage.set).not.toHaveBeenCalled();
   });
 
-  it('resolveChannelDivinityMaxCharges: level-matched find() idiom + ?? chain — class_specific + terminal 2 fire only on TRUE absence (Q2 flipped)', async () => {
+  it('resolveChannelDivinityMaxCharges: level-matched find() idiom + ?? chain — class_specific honored for TRUE absence (Q2 flipped; the terminal 2 retired by B5-13/fixpass#1259)', async () => {
     const action = makeAction('Radiant Authority', { spell: 'Shield of Faith', resourceCost: 'channel_divinity' });
     // stored null everywhere → the default IS the max, and the write is max - 1.
     runtimeState.getRuntimeValue.mockReturnValue(null);
 
     const cases = [
-      { label: 'missing class entirely → terminal default 2', ps: makePlayerStats(), del: 'class', expectWrite: 1 },
       { label: 'level-matched find() wins over array position (find(), not indexing)', ps: makePlayerStats({ level: 3, class: { class_levels: [{ level: 3, channel_divinity: 5 }, { level: 9, channel_divinity: 7 }, { level: 1, channel_divinity: 3 }] } }), expectWrite: 4 },
       { label: 'absent channel_divinity falls through to class_specific charges (?? retains the fallback for TRUE absence)', ps: makePlayerStats({ level: 2, class: { class_levels: [{ level: 1 }, { level: 2, class_specific: { channel_divinity_charges: 3 } }] } }), expectWrite: 2 },
     ];
 
     for (const c of cases) {
       runtimeState.setRuntimeValue.mockClear();
-      if (c.del) delete c.ps[c.del];
       await handle(action, c.ps, campaignName, null);
       expect(chargeWrites(), c.label).toEqual([
         ['TestWizard', 'channelDivinityCharges', c.expectWrite, campaignName],
       ]);
+    }
+  });
+
+  // B5-13 falsifier (fixpass#1259): the retired terminal `?? 2` fabricated 2
+  // charges on rows that author none (levels the book grants none — 5e Paladin
+  // L1-2 — received a fake grant). Absent authorship must refuse loudly:
+  // console.error + the W13=A exhaustion row + ZERO writes. Never a silent 2.
+  it('refuses loudly with zero writes when the class row authors no channel-divinity charges — never a fabricated 2', async () => {
+    const action = makeAction('Radiant Authority', { spell: 'Shield of Faith', resourceCost: 'channel_divinity' });
+    runtimeState.getRuntimeValue.mockReturnValue(null);
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Radiant Authority',
+          description: 'No Channel Divinity charges remaining.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[spellCastHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:',
+        'TestWizard',
+        10,
+      );
+      // Zero-spend census: absent authorship → refusal halts before any write.
+      expect(chargeWrites()).toEqual([]);
+      // W13=A: the honest absence rides the standard exhaustion refusal row.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        reason: 'no_channel_divinity_charges',
+      }));
+    } finally {
+      consoleErrorSpy.mockRestore();
     }
   });
 
@@ -285,7 +323,8 @@ describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleCh
   });
 
   it('War God\'s Blessing (prod live, 2024/classes.json): the charge decrement is the first write before the #1971 intercept — popup content stays theirs', async () => {
-    // Verbatim prod automation row; stored charges null → max 2 → spend to 1.
+    // Verbatim prod automation row; stored charges null → the character authors
+    // channel_divinity: 2 (2024 disk shape) → spend to 1.
     const action = {
       name: "War God's Blessing",
       automation: {
@@ -300,7 +339,12 @@ describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleCh
       },
     };
 
-    const result = await handle(action, ps(), campaignName, null);
+    const result = await handle(
+      action,
+      makePlayerStats({ spellAbilities: { spells: knownSpells }, class: { class_levels: [{ level: 10, channel_divinity: 2 }] } }),
+      campaignName,
+      null,
+    );
 
     expect(runtimeState.setRuntimeValue.mock.calls[0]).toEqual(
       ['TestWizard', 'channelDivinityCharges', 1, campaignName],

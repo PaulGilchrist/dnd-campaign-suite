@@ -155,5 +155,38 @@ describe('ConditionEffectBadges', () => {
             expect(screen.getByText('No Opportunity Attacks')).toBeInTheDocument();
             expect(screen.queryAllByTestId('creature-badge')).toHaveLength(1);
         });
+
+        // B5-13 consumer-side guard (fixpass#1245 — the badge-lane sibling of
+        // fixpass#1241's fold guard): the badge reads the RAW te row, so a
+        // corrupt valueless ac_penalty row bypasses the fold's refusal — the
+        // retired `|| 2` tail would FABRICATE an "AC −2" claim for a row the
+        // fold refuses to enforce. The row must fall through to the generic
+        // registry copy (the 4.7(a) shape) with a loud disclosure.
+        it('a corrupt valueless ac_penalty row never renders a fabricated AC penalty number — the registry copy renders instead (B5-13, fixpass#1245)', () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            renderBadges({
+                targetEffects: [{ target: CREATURE_NAME, source: 'Adult Green Dragon 1', effect: 'ac_penalty', duration: 'until_end_of_next_turn' }],
+            });
+            expect(screen.queryByText('AC \u22122')).not.toBeInTheDocument();
+            expect(screen.getByText('AC Penalty')).toBeInTheDocument();
+            expect(screen.queryAllByTestId('creature-badge')).toHaveLength(1);
+            expect(consoleError).toHaveBeenCalledWith(
+                '[ConditionEffectBadges] ac_penalty te row authors no valid AC-penalty value — refusing to fabricate one (B5-13, consumer-side sibling of the fold guard):',
+                undefined,
+            );
+            consoleError.mockRestore();
+        });
+
+        // The guard's accept face: the producer-authored positive value renders
+        // verbatim (the retired `|| 2` tail never fired for valid rows — the
+        // guard must not over-reject them; the fold-side "ac_penalty honors
+        // explicit value" twin in conditionEffectsCompute.test.js).
+        it('an authored ac_penalty value renders verbatim — the guard accepts the producer-authored number (fixpass#1245)', () => {
+            renderBadges({
+                targetEffects: [{ target: CREATURE_NAME, source: 'Adult Green Dragon 1', effect: 'ac_penalty', value: 3, duration: 'until_end_of_next_turn' }],
+            });
+            expect(screen.queryAllByTestId('creature-badge')).toHaveLength(1);
+            expect(screen.getByText('AC \u22123')).toBeInTheDocument();
+        });
     });
 });

@@ -18,6 +18,7 @@ import {
     buildManeuverNotFoundPopup,
     buildNoDiceRemainingPopup,
     filterMeleeAttacks,
+    resolveManeuverModifierAbility,
 } from './combatSuperiorityUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
@@ -817,7 +818,8 @@ function buildParryRefusal(maneuver, description, reason) {
 function parryTriggerRefusal(lastAttack, playerName) {
     // #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): Parry is an
     // ATTACK-ONLY lane — "when another creature damages you with a melee attack"
-    // (2014 Combat Superiority; no 2024 maneuver row on disk). A non-attack stamp
+    // (2014 Combat Superiority; the 2024 row carries the same attack-only
+    // trigger — melee_damage_taken). A non-attack stamp
     // (save, spell-save, check, …) or a missing rollType is refused — fail-closed,
     // #689 canonical shape, same refusal face as the non-qualifying hit.
     if (!isTriggerAttackEvent(lastAttack) || lastAttack.targetName !== playerName || lastAttack.hit !== true || lastAttack.damageApplied !== true) {
@@ -885,13 +887,14 @@ async function fetchServerCharacterEntry(playerName, campaignName) {
     }
 }
 
-async function applyManeuverDamageReduction(playerStats, campaignName, dieValue) {
-    const abilities = playerStats.abilities || [];
-    const strMod = (abilities.find(a => a.name === 'Strength') || {}).bonus || 0;
-    const dexMod = (abilities.find(a => a.name === 'Dexterity') || {}).bonus || 0;
-    const mod = Math.max(strMod, dexMod);
-    const reduction = dieValue + mod;
-    let description = ` Damage reduced by ${reduction} (${dieValue} + ${mod} from STR/DEX modifier).`;
+async function applyManeuverDamageReduction(playerStats, campaignName, dieValue, modifier) {
+    // S227 (#1261): `modifier` is the row-driven resolution from
+    // resolveManeuverModifierAbility (validated pre-spend in
+    // executeParryReaction) — the retired hardcoded max(STR,DEX) ignored the
+    // row's authored ability source. The HP read-modify-write below is
+    // unchanged.
+    const reduction = dieValue + modifier.mod;
+    let description = ` Damage reduced by ${reduction} (${dieValue} + ${modifier.mod} from ${modifier.label} modifier).`;
     const fresh = (await fetchServerCharacterEntry(playerStats.name, campaignName)) || {};
     const storedMaxHp = fresh.hitPoints != null ? fresh.hitPoints : getRuntimeValue(playerStats.name, 'hitPoints', campaignName);
     const storedCurrentHp = fresh.currentHitPoints != null ? fresh.currentHitPoints : getRuntimeValue(playerStats.name, 'currentHitPoints', campaignName);
@@ -921,6 +924,27 @@ async function applyManeuverDamageReduction(playerStats, campaignName, dieValue)
 }
 
 async function executeParryReaction(maneuver, playerStats, campaignName, superiorityDice) {
+    // S227 (#1261): the ability source is the ROW's modifierAbility — 2014
+    // Parry is DEX-only, 2024 Parry is STR-or-DEX (your choice); the retired
+    // hardcoded max(STR,DEX) ignored the row and shipped the wrong source
+    // (a DEX-only row would still compute max). Validate BEFORE any
+    // store read, roll, spend, or stamp: a row without a valid
+    // modifierAbility is corrupt-only → loud refusal, ZERO writes, and NO
+    // logEntries (the corrupt-data convention — the corrupt-latch guard
+    // below: a corrupt row is NOT a usage-refusal row).
+    const modifier = resolveManeuverModifierAbility(maneuver, playerStats);
+    if (!modifier) {
+        console.error('[executeActionManeuvers] Refusing Parry — the maneuver row authors no valid modifierAbility (never fabricate the ability source):', maneuver.name, maneuver.modifierAbility);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: maneuver.name,
+                description: `${maneuver.name} could not be used — its row authors no valid modifier ability. Nothing spent.`,
+            },
+        };
+    }
+
     const gate = await gateParryReaction(maneuver, playerStats, campaignName);
     if (gate.refusal) return gate.refusal;
 
@@ -933,7 +957,7 @@ async function executeParryReaction(maneuver, playerStats, campaignName, superio
     await setRuntimeValue(playerStats.name, PARRY_USED_ROUND_KEY, { round: gate.currentRound, activeCreature: playerStats.name }, campaignName);
 
     let description = `<b>${maneuver.name}</b> (Reaction)<br/>${dieDescription}`;
-    description += await applyManeuverDamageReduction(playerStats, campaignName, dieValue);
+    description += await applyManeuverDamageReduction(playerStats, campaignName, dieValue, modifier);
 
     // Mark the triggering hit parried (MA-0341 parryResolved identity
     // shape) — campaign lastAttack rides its own endpoint, no char-store race.

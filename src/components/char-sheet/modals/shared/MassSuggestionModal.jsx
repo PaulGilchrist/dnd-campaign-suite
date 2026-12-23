@@ -462,6 +462,24 @@ function MassSuggestionModal({
         // here so a Skip/cancel spends nothing. One completed confirm = one slot + one
         // spell log; saves/stamps below are unchanged.
         if (deferSlotPayment) {
+            // Charter Class A (B5-13 no-fallback law — fixpass#1254 S207 batch 4,
+            // the #1248 §8.3(b) candidate — the consumer-side twin of #1080's
+            // producer guard in modalSpells.js): the retired `slotLevel || 6`
+            // tail FABRICATED Mass Suggestion's base level onto a falsy
+            // slotLevel prop, and the payload value PAID the slot at confirm
+            // (consumeMassSuggestionSlot → prepareSpellCast). Producer census:
+            // modalSpells.js handleMassSuggestion authors the slot level — its
+            // #1080 guard refuses the both-null face, and the disk row authors
+            // level 6 (2024/spells.json:8799) — so the remaining falsy face (a
+            // 0/'' level row) is corrupt-only for a 6th-level spell.
+            // Validate-first (a slot level is a positive integer), loud
+            // console.error, honest refusal: NO slot spent, NO saves (the #1171
+            // display-only valve does NOT apply — the slot is a game resource).
+            if (!Number.isInteger(slotLevel) || slotLevel <= 0) {
+                console.error(`[MassSuggestionModal] handleCreatureSelectionConfirm: refusing the cast — the chooser payload carries no valid slotLevel (${slotLevel}); corrupt payload. No slot spent, no saves.`);
+                onClose();
+                return;
+            }
             // Class A #1171 (S91 F2 — the MassSuggestion sibling of the #1151/
             // #1156 casting_time family): the retired `castingTime || 'Action'`
             // tail FABRICATED the chooser payload's casting time onto the cast
@@ -484,7 +502,7 @@ function MassSuggestionModal({
                 playerStats,
                 campaignName,
                 spellName: action.name,
-                slotLevel: slotLevel || 6,
+                slotLevel,
                 castingTime: castingTime,
                 saveDc,
             });
@@ -495,7 +513,7 @@ function MassSuggestionModal({
                     reason: 'no_slot',
                     characterName: playerStats.name,
                     spellName: action.name,
-                    description: `No level ${slotLevel || 6} spell slot available — ${action.name} is not cast.`,
+                    description: `No level ${slotLevel} spell slot available — ${action.name} is not cast.`,
                     timestamp: Date.now(),
                 }).catch((e) => { console.error('[MassSuggestionModal] Error logging refusal:', e); });
                 onClose();

@@ -73,6 +73,7 @@ import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { findLastAttack } from '../../common/damageRollback.js';
+import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { makePlayerStats } from './giantAncestry.test.setup.js';
 
@@ -173,6 +174,96 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
                 description: "Storm's Thunder refused — no_attacker: Storm's Thunder requires a target. No attacker found from the last attack.",
             }));
             expect(addExpiration).not.toHaveBeenCalled();
+        });
+
+        // fixpass#1252 (B5-13 S207 batch 3 — #1250's N1 follow-on): the
+        // retired `damage || '1d8'` / `damageType || 'Thunder'` tails
+        // FABRICATED game value for a corrupt automation row — and this
+        // handler's uses spend PRECEDED the reads, so a corrupt face spent a
+        // use BEFORE the launder. Producer census: the sole live storms_thunder
+        // row authors BOTH fields (2024/races.json:640-641 — the book's
+        // "1d8 Thunder damage"), so a valueless/garbage field is corrupt-only
+        // → the resolver refuses LOUDLY with the defect-popup idiom, ZERO
+        // writes (the resolver call now lands ABOVE the spend: no spend, no
+        // roll, no damage, no log).
+        it('a corrupt damage field refuses loudly — zero roll/spend/damage/log (B5-13, fixpass#1252)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            makeUsesMock('stormsThunderUses', 3);
+            const corruptAction = {
+                name: "Storm's Thunder",
+                automation: { ...directAction.automation, damage: undefined },
+            };
+
+            const result = await handleStormsThunderDirect(corruptAction, makePlayerStats(), 'campaign', 'map');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe("Storm's Thunder could not be used — its automation row authors no valid damage formula or damage type. Nothing was spent.");
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(consoleError).toHaveBeenCalledWith(
+                "[giantAncestry] Storm's Thunder automation authors no valid damage formula/damage type — refusing to fabricate the roll (B5-13):",
+                corruptAction.automation,
+            );
+            consoleError.mockRestore();
+        });
+
+        it('a corrupt damageType field refuses loudly — zero roll/spend/damage/log (B5-13, fixpass#1252)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            makeUsesMock('stormsThunderUses', 3);
+            const corruptAction = {
+                name: "Storm's Thunder",
+                automation: { ...directAction.automation, damageType: undefined },
+            };
+
+            const result = await handleStormsThunderDirect(corruptAction, makePlayerStats(), 'campaign', 'map');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe("Storm's Thunder could not be used — its automation row authors no valid damage formula or damage type. Nothing was spent.");
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(consoleError).toHaveBeenCalledWith(
+                "[giantAncestry] Storm's Thunder automation authors no valid damage formula/damage type — refusing to fabricate the roll (B5-13):",
+                corruptAction.automation,
+            );
+            consoleError.mockRestore();
+        });
+
+        // The roll-result gate (the #1247 envenom gate-(b) precedent —
+        // attackRiderHandler.js:786-790): a junk formula passes the string
+        // field gate, but the #945 honest-null roll (rollExpression → null on
+        // junk, diceRoller.js:163-164) must NOT launder into a spent use +
+        // 0-damage log through applyAncestryDamage's `?? 0` leg (out of
+        // fence — giantAncestryUtils.js:75). Pre-fix this handler spent the
+        // use BEFORE the roll, so the junk roll drained a use AND logged 0.
+        it('a junk damage formula (honest-null roll) refuses loudly — zero spend/damage/log (B5-13, fixpass#1252)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            makeUsesMock('stormsThunderUses', 3);
+            rollExpression.mockReturnValue(null);
+            const corruptAction = {
+                name: "Storm's Thunder",
+                automation: { ...directAction.automation, damage: 'banana' },
+            };
+
+            const result = await handleStormsThunderDirect(corruptAction, makePlayerStats(), 'campaign', 'map');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe("Storm's Thunder could not be used — its damage roll produced no valid total. Nothing was spent.");
+            expect(rollExpression).toHaveBeenCalledWith('banana');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(consoleError).toHaveBeenCalledWith(
+                "[giantAncestry] Storm's Thunder damage roll produced no valid total — refusing to fabricate damage (B5-13):",
+                'banana',
+            );
+            consoleError.mockRestore();
         });
     });
 });

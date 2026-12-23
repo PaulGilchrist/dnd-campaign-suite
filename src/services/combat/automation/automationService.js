@@ -1,5 +1,3 @@
-import { buildAttackInfo } from './automationInfoBuilder.js'
-
 export { buildAttackInfo } from './automationInfoBuilder.js'
 export { evaluateAutoExpression, resolveNumericExpression, resolveDiceExpression } from './automationExpressions.js'
 export { collectAutomationFromFeatures, processFeatureAutomation, collectTurnStartEffects } from './automationCollector.js'
@@ -168,15 +166,15 @@ export function getEvasionEffects(features) {
     return effects;
 }
 
-export function getAutomationInfo(feature, playerStats) {
-    if (!feature?.automation) return null
-    const automations = Array.isArray(feature.automation) ? feature.automation : [feature.automation]
-    for (const auto of automations) {
-        const info = buildAttackInfo({ ...feature, automation: auto }, playerStats)
-        if (info) return info
-    }
-    return null
-}
+// S137 (fixpass#1204, Class E — 2026-12-23): 'getAutomationInfo' was DELETED
+// from this facade — ZERO production callers repo-wide (#1181's face-[d] trace,
+// re-verified at current bytes: the ONLY references were this definition, the
+// facade-test lane, and the EXPECTED_SURFACE pin; deletion records at
+// automationService.buildAttackInfo.test.js + automationService.core.test.js).
+// Its orphaned `buildAttackInfo` import died WITH it (sole consumer was this
+// function; the re-export above is a standalone `export ... from` and stays —
+// it is LIVE: rules-fightingStyles.js:4 → :258/:289 ← rules.js:507/:510, the
+// getPlayerStats 2024 lane).
 
 function normalizeSaveName(name) {
     return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()

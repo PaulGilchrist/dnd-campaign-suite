@@ -38,16 +38,23 @@ describe('collectAutomationFromFeatures – special pre-router row shapes', () =
             expected: { type: 'arcane_ward', name: 'Test Feature', wardHpExpression: 'INT modifier * 5', wardRestoreExpression: 'full', bonusActionRestore: true },
         },
         {
+            // Class E (fixpass#1225 S194a): the `spellLevel || 1` stamp is DELETED —
+            // #1215's census proved ZERO readers of spell_breaker.spellLevel (the
+            // refunds key to castLevel / the actual cast slot level), the twin
+            // collector (turnStartEffects.js) never stamps it, and the sole disk row
+            // (2024/classes.json "Spell Breaker") doesn't author the field — the tail
+            // fired on EVERY healthy row. The blessing pin is flipped: the stamped row
+            // no longer carries the field (shape now byte-matches the twin's).
             name: 'spell_breaker defaults',
             automation: { type: 'passive_rule', effect: 'spell_breaker' },
             bucket: 'passives',
-            expected: { type: 'spell_breaker', name: 'Test Feature', spellLevel: 1, alwaysPreparedSpells: [], bonusActionSpells: [], dispelAbilityCheckBonus: '', slotRetentionSpells: [] },
+            expected: { type: 'spell_breaker', name: 'Test Feature', alwaysPreparedSpells: [], bonusActionSpells: [], dispelAbilityCheckBonus: '', slotRetentionSpells: [] },
         },
         {
             name: 'spell_breaker custom values pass through',
-            automation: { type: 'passive_rule', effect: 'spell_breaker', spellLevel: 3, alwaysPreparedSpells: ['dispel_magic'], bonusActionSpells: ['counterspell'], dispelAbilityCheckBonus: 'proficiency_bonus', slotRetentionSpells: ['counterspell', 'dispel_magic'] },
+            automation: { type: 'passive_rule', effect: 'spell_breaker', alwaysPreparedSpells: ['dispel_magic'], bonusActionSpells: ['counterspell'], dispelAbilityCheckBonus: 'proficiency_bonus', slotRetentionSpells: ['counterspell', 'dispel_magic'] },
             bucket: 'passives',
-            expected: { type: 'spell_breaker', name: 'Test Feature', spellLevel: 3, alwaysPreparedSpells: ['dispel_magic'], bonusActionSpells: ['counterspell'], dispelAbilityCheckBonus: 'proficiency_bonus', slotRetentionSpells: ['counterspell', 'dispel_magic'] },
+            expected: { type: 'spell_breaker', name: 'Test Feature', alwaysPreparedSpells: ['dispel_magic'], bonusActionSpells: ['counterspell'], dispelAbilityCheckBonus: 'proficiency_bonus', slotRetentionSpells: ['counterspell', 'dispel_magic'] },
         },
         {
             // S47 face [c] healthy control: the DISK-SHAPE row (both rulesets

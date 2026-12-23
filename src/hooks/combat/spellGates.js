@@ -429,8 +429,18 @@ function gateHolyAura({ spell, campaignName, cfSetPending, playerStats, setPopup
   if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
+    // Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S202/#1232
+    // census): the retired `spellLevel: 8` literal extras override FABRICATED a
+    // level-8 stamp over ANY corrupt row (a level-5 row's paid-skip refund would
+    // credit spell_slots_level_8; a level-0 row would stamp the fabricated 8 over
+    // the cantrip face) — zero healthy function (makePending's validated base
+    // stamp already carries the row's level; Holy Aura is lv8 on disk in BOTH
+    // rulesets, so the literal was byte-identical on every healthy row — upcast
+    // included, which rides the separate spell.upcastLevel face that every
+    // game-value consumer reads first). The row is the sole author (#1110 law);
+    // the corrupt nullish face is refused loudly by makePending's validate-first
+    // throw (spellGateHelpers.js:111-114).
     cfSetPending('holyAura', makePending('holyAura', spell, {
-      spellLevel: 8,
       range,
       creatureTargets,
     }));
@@ -445,8 +455,15 @@ function gateFaerieFire({ spell, campaignName, cfSetPending, playerStats, setPop
   if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName, { excludeCaster: true, casterName: playerStats.name });
   if (creatureTargets.length > 0) {
+    // Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S193/#1218
+    // census): the retired `spellLevel: spell.level || 1` extras override
+    // FABRICATED a level-1 stamp over a corrupt level-0 row — zero healthy
+    // function (makePending's validated base stamp already carries the row's
+    // level; Faerie Fire is lv1 on disk in BOTH rulesets, so the override was
+    // byte-identical on every healthy row). The row is the sole author (#1110
+    // law); the corrupt nullish face is refused loudly by makePending's
+    // validate-first throw (spellGateHelpers.js:111-114).
     cfSetPending('faerieFire', makePending('faerieFire', spell, {
-      spellLevel: spell.level || 1,
       range,
       creatureTargets,
     }));
@@ -743,34 +760,41 @@ function gateMageArmor({ spell, campaignName, cfSetPending, characters, setPopup
   return true;
 }
 
-// Class A #1131 (S46 — the #1125 damageTypes-chooser twin, gate-lane shape):
-// the validated chooser menu (null = corrupt/missing — the gate refuses loudly,
-// never fabricates a menu). The disk Protection from Energy rows (BOTH rulesets
-// — 5e spells.json 'Protection From Energy' + 2024 spells.json 'Protection from
-// Energy') author damageTypes ['Acid','Cold','Fire','Lightning','Thunder'] on
-// the protection_from_energy automation, and THIS pending's damageTypes IS the
-// primary production chooser menu (TargetSpellPopups renders it; the SP-093
-// two-stage lane threads it onto applyProtectionFromEnergy — #1125's handler
-// guard never covered this lane: the gate pending bypasses handle()). So a row
-// without a usable face is corrupt-only: the retired
-// `spell.automation?.damageTypes || ['Acid','Cold','Fire','Lightning','Thunder']`
-// tail FABRICATED the picker's option set (a book-true default is still a
-// fabrication — the Death Ward lesson).
-function resolveGateProtectionFromEnergyDamageTypes(spell) {
+// Class A #1131 (S46 — the #1125 damageTypes-chooser twin, gate-lane shape) +
+// S116 (#1176 follow-on #1 — O-5 data-authority wiring): the validated chooser
+// menu SHARED BY BOTH damage-type chooser gates. Protection from Energy: the
+// disk rows (BOTH rulesets — 5e spells.json 'Protection From Energy' + 2024
+// spells.json 'Protection from Energy') author damageTypes
+// ['Acid','Cold','Fire','Lightning','Thunder'] on the protection_from_energy
+// automation. 2024 Resistance: the disk row authors the book-true 11-type menu
+// (PHB'24 p.312 — #1176 S59[b]) on the damage_reduction automation. THIS
+// pending's damageTypes IS the primary production chooser menu (TargetSpellPopups
+// renders it; the SP-093 two-stage lane threads it — #1125's handler guard never
+// covered this lane: the gate pending bypasses handle()). So a row without a
+// usable face is corrupt-only: the retired
+// `spell.automation?.damageTypes || [<book-true default>]` tails FABRICATED the
+// picker's option set (a book-true default is still a fabrication — the Death
+// Ward lesson), and the retired gateResistance:832 hardcoded 11-type constant
+// LAUNDERED a corrupt row past the same law (S116 — the disk row is the sole
+// menu source; the row is the author, the #1092 lineage).
+function resolveGateChooserDamageTypes(spell) {
   const damageTypes = spell?.automation?.damageTypes;
   if (!Array.isArray(damageTypes) || damageTypes.length === 0) return null;
   return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
 }
 
 // §45-hoist (the refuseMissingGateRange twin above): the missing-damageTypes
-// refusal (validate-first guard + loud console.error + logFeatureRefusal +
-// popup, ZERO writes) — PRE-SPEND picker lane (the gate runs before pending
-// arms; SP-093 spends the slot at type-select confirm, which never opens), so
-// the W13=A refusal row is true. Returns true (handled): the cast STOPS before
-// cfSetPending — the same no-fallthrough law as the corrupt-range face (a
-// corrupt row never falls through to the slot-spending generic lane).
-function refuseMissingGateProtectionFromEnergyDamageTypes(spell, playerStats, campaignName, setPopupHtml) {
-  const spellName = spell?.name || 'Protection from Energy';
+// refusal SHARED BY BOTH chooser gates (validate-first guard + loud
+// console.error + logFeatureRefusal + popup, ZERO writes) — PRE-SPEND picker
+// lane (the gate runs before pending arms; SP-093 spends the slot at
+// type-select confirm, which never opens), so the W13=A refusal row is true.
+// Returns true (handled): the cast STOPS before cfSetPending — the same
+// no-fallthrough law as the corrupt-range face (a corrupt row never falls
+// through to the slot-spending generic lane). fallbackName is POPUP COPY ONLY
+// — the display name for a corrupt row that carries no name of its own (never
+// menu data; the row is the author).
+function refuseMissingGateChooserDamageTypes(spell, playerStats, campaignName, setPopupHtml, fallbackName) {
+  const spellName = spell?.name || fallbackName;
   console.error(`[spellGates] ${spellName}: refusing the cast — the spell row's automation carries no usable damageTypes; corrupt row, zero writes (never fabricate the chooser menu):`, spell);
   logFeatureRefusal(campaignName, {
     featureName: spellName,
@@ -794,8 +818,8 @@ function gateProtectionFromEnergy({ spell, campaignName, cfSetPending, playerSta
   if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   // Class A #1131 (S46): validate-first — corrupt damageTypes refuses unpaid
   // (never fabricate the chooser menu; #1125 handler twin, gate lane).
-  const damageTypes = resolveGateProtectionFromEnergyDamageTypes(spell);
-  if (!damageTypes) return refuseMissingGateProtectionFromEnergyDamageTypes(spell, playerStats, campaignName, setPopupHtml);
+  const damageTypes = resolveGateChooserDamageTypes(spell);
+  if (!damageTypes) return refuseMissingGateChooserDamageTypes(spell, playerStats, campaignName, setPopupHtml, 'Protection from Energy');
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
     cfSetPending('protectionFromEnergy', makePending('protectionFromEnergy', spell, {
@@ -810,27 +834,41 @@ function gateProtectionFromEnergy({ spell, campaignName, cfSetPending, playerSta
 
 // B1-3 (owner ruling 2026-12-20 — resistance-ruleset-aware): the gate arms the
 // RULESET-AWARE lane. The 2024 Resistance is damage reduction + a damage-type
-// chooser (effectMode 'damage_reduction' + damageTypes — byte-identical to the
-// pre-B1-3 pending). The 2014 (5e) Resistance is a SAVE BONUS — "the target can
-// roll a d4 and add the number rolled to one saving throw of its choice … then
-// the spell ends" (effectMode 'save_bonus', NO chooser: the two-stage lane
-// completes the cast at target-select). The ruleset signal is the caster's
-// `rules` field — rules-ABSENT defaults to 5e (the app-wide canonical:
-// rules-helpers.js:8 getRulesType, the #695/B5-7 precedent).
+// chooser (effectMode 'damage_reduction' + damageTypes). The 2014 (5e)
+// Resistance is a SAVE BONUS — "the target can roll a d4 and add the number
+// rolled to one saving throw of its choice … then the spell ends" (effectMode
+// 'save_bonus', NO chooser: the two-stage lane completes the cast at
+// target-select). The ruleset signal is the caster's `rules` field —
+// rules-ABSENT defaults to 5e (the app-wide canonical: rules-helpers.js:8
+// getRulesType, the #695/B5-7 precedent).
+// S116 (#1176 follow-on #1 — O-5 data-authority wiring): the 2024 chooser menu
+// READS the disk row's authored damageTypes (PHB'24 p.312 — #1176 S59[b])
+// through the SHARED chooser validation (resolveGateChooserDamageTypes): the
+// disk row is the sole menu source. Validate-first per B5-13 — a 2024 row
+// lacking the authored face REFUSES loudly (the retired :832 hardcoded
+// 11-type constant laundered a corrupt row past this law). The 5e save_bonus
+// lane has NO chooser (B1-3) and reads no menu — its row carries no damageTypes
+// by design (the #56 disk-token pin).
 function gateResistance({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
   // Class A #1110: validate-first — corrupt range refuses unpaid (never fabricate; #1092 twin).
   const range = resolveGateRange(spell);
   if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
+  const is2024 = (playerStats?.rules || '5e') === '2024';
+  // S116: the 2024 chooser menu validate-first — BEFORE the target face, so a
+  // corrupt 2024 row refuses unpaid on BOTH target faces (the no-fallthrough
+  // law: a corrupt row never falls through to the slot-spending generic lane).
+  let damageTypes = null;
+  if (is2024) {
+    damageTypes = resolveGateChooserDamageTypes(spell);
+    if (!damageTypes) return refuseMissingGateChooserDamageTypes(spell, playerStats, campaignName, setPopupHtml, 'Resistance');
+  }
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    const is2024 = (playerStats?.rules || '5e') === '2024';
     cfSetPending('resistance', makePending('resistance', spell, {
       range,
       creatureTargets,
       effectMode: is2024 ? 'damage_reduction' : 'save_bonus',
-      ...(is2024 ? {
-        damageTypes: ['Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning', 'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder'],
-      } : {}),
+      ...(is2024 ? { damageTypes } : {}),
     }));
     return true;
   }

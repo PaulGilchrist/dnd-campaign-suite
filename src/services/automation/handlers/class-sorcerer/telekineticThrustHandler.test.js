@@ -403,7 +403,7 @@ describe('telekineticThrustHandler', () => {
             expect(result.payload.description).toContain('Success');
         });
 
-        it('uses default push value when option has no value property', async () => {
+        it('refuses to fabricate a push distance when the option authors none — Prone still applies, log drops the push claim, LOUD (B5-13 / fixpass#1224 face (b))', async () => {
             setupSaveMock({ success: false, total: 10, roll: 8, saveBonus: 2 });
 
             const combatContext = {
@@ -413,6 +413,12 @@ describe('telekineticThrustHandler', () => {
             };
             damageUtils.getCombatContext.mockResolvedValue(combatContext);
 
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            // A corrupt row: a thrust option that authors NO value. The sole
+            // live producer (2024 Telekinetic Adept L7, classes.json:5634-5639)
+            // authors value: 10 — that 10 ft is the feature's book distance and
+            // rides in the DATA, never a code fallback. The old `|| 10` tail
+            // fabricated "pushed 10 feet away" for a valueless option.
             const actionWithoutValue = {
                 name: 'Telekinetic Thrust',
                 automation: {
@@ -431,9 +437,20 @@ describe('telekineticThrustHandler', () => {
                     saveType: 'STR',
                 });
 
+            // Loud: the corrupt option is named; no distance fabricated.
+            expect(consoleError).toHaveBeenCalledWith(
+                '[telekineticThrustHandler] option "Push" on "Telekinetic Thrust" authors no valid push distance — refusing to fabricate one:',
+                undefined,
+            );
+            // Honest log: the Prone claim stands; the fabricated "pushed 10
+            // feet away" tail is GONE (zero fabricated distances in any write).
             expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                description: 'TestHero knocked Goblin Prone and pushed 10 feet away.',
+                description: 'TestHero knocked Goblin Prone.',
             }));
+            // The mechanical effect is distance-independent: the Prone
+            // condition still applies.
+            expect(conditionSaveService.addCondition).toHaveBeenCalled();
+            consoleError.mockRestore();
         });
 
         it('rejects when save listener promise rejects', async () => {

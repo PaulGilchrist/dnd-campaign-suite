@@ -14,7 +14,9 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../../ui/dataLoader.js', () => ({
     loadManeuvers: vi.fn(async () => [
-        { name: 'Parry', description: 'When another creature damages you with a melee attack roll, you can use your Reaction and expend one Superiority Die to reduce the damage by the die + STR or DEX mod.', actionType: 'reaction', trigger: 'melee_damage_taken', effect: 'damage_reduction', dieExpression: 'superiority_die' },
+        // S227 (#1261): the row authors its ability source — modifierAbility
+        // rides the disk shape (2024/maneuvers.json Parry: ["STR","DEX"]).
+        { name: 'Parry', description: 'When another creature damages you with a melee attack roll, you can use your Reaction and expend one Superiority Die to reduce the damage by the die + STR or DEX mod.', actionType: 'reaction', trigger: 'melee_damage_taken', effect: 'damage_reduction', dieExpression: 'superiority_die', modifierAbility: ['STR', 'DEX'] },
     ]),
 }));
 
@@ -110,7 +112,9 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
         const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
 
         expect(result.type).toBe('popup');
-        // d12 rolled 4 + DEX 4 (auto Math.max STR/DEX, accepted model) = 8 reduction.
+        // d12 rolled 4 + DEX 4 (the row authors modifierAbility ["STR","DEX"];
+        // best listed wins — S227 row-driven resolution, the retired hardcoded
+        // max computed the same 4 for THIS row) = 8 reduction.
         expect(result.payload.description).toContain('Damage reduced by 8 (4 + 4 from STR/DEX modifier).');
         expect(result.payload.description).toContain('HP restored: 89 → 97.');
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 5, 'test-campaign');
@@ -120,6 +124,82 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
         expect(result.logEntries).toHaveLength(1);
         expect(result.logEntries[0].type).toBe('ability_use');
         expect(result.logEntries[0].description).toContain('Used Parry as a reaction.');
+    });
+
+    // ── S227 (#1261) — the ability source is the ROW's modifierAbility ──────
+    // The falsifier: a row whose authored source is DEX-only (the 2014 PHB
+    // face — "your Dexterity modifier") resolves DEX on a STR-heavy character.
+    // The retired hardcoded max(STR,DEX) would have paid STR +5 here — a rules
+    // violation shipped as code. The 2024 twin pin below keeps the "your
+    // choice" modeling: a ["STR","DEX"] row still pays the BEST listed
+    // modifier (byte-identical to the old max for the 2024 row).
+
+    const makeStrHeavyStats = () => ({
+        ...makePlayerStats(),
+        abilities: [{ name: 'Strength', bonus: 5 }, { name: 'Dexterity', bonus: 1 }],
+    });
+
+    it('falsifier: a DEX-only row (2014 face) resolves DEX — never the hardcoded max — on a STR-heavy character', async () => {
+        const loader = await import('../../../ui/dataLoader.js');
+        loader.loadManeuvers.mockResolvedValueOnce([
+            { name: 'Parry', description: '2014 face.', actionType: 'reaction', trigger: 'melee_damage_taken', effect: 'damage_reduction', dieExpression: 'superiority_die', modifierAbility: ['DEX'] },
+        ]);
+
+        const result = await executeReactionManeuver({ name: 'Parry' }, makeStrHeavyStats(), 'test-campaign', 'Parry');
+
+        // d12 rolled 4 + DEX 1 (NOT STR +5 — the max the old hardcode paid).
+        expect(result.payload.description).toContain('Damage reduced by 5 (4 + 1 from DEX modifier).');
+        expect(result.payload.description).not.toContain('STR/DEX');
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'currentHitPoints', 94, 'test-campaign');
+    });
+
+    it('2024 twin control: a ["STR","DEX"] row resolves the BEST listed modifier (your-choice modeling, byte-identical to the retired max)', async () => {
+        const loader = await import('../../../ui/dataLoader.js');
+        loader.loadManeuvers.mockResolvedValueOnce([
+            { name: 'Parry', description: '2024 face.', actionType: 'reaction', trigger: 'melee_damage_taken', effect: 'damage_reduction', dieExpression: 'superiority_die', modifierAbility: ['STR', 'DEX'] },
+        ]);
+
+        const result = await executeReactionManeuver({ name: 'Parry' }, makeStrHeavyStats(), 'test-campaign', 'Parry');
+
+        // d12 rolled 4 + STR 5 (best of the authored list).
+        expect(result.payload.description).toContain('Damage reduced by 9 (4 + 5 from STR/DEX modifier).');
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'currentHitPoints', 98, 'test-campaign');
+    });
+
+    // Corrupt-row refusals (B5-13 / charter Class A): a row that authors no
+    // valid modifierAbility is refused BEFORE any store read, roll, spend, or
+    // stamp — loud console.error, defect-naming popup, ZERO writes, NO
+    // logEntries (the corrupt-latch guard's convention: a corrupt row is NOT
+    // a usage-refusal row). The retired hardcode silently paid max(STR,DEX)
+    // for ANY row that reached the branch — the fabrication is gone.
+    it.each([
+        ['no modifierAbility at all', undefined],
+        ['an empty array', []],
+        ['a non-array face', 'DEX'],
+        ['a non-ability code', ['FOO']],
+        ['a non-string entry', [42]],
+    ])('corrupt row (%s): refuses loudly with zero writes, no roll, and no refusal row', async (_label, modifierAbility) => {
+        const loader = await import('../../../ui/dataLoader.js');
+        loader.loadManeuvers.mockResolvedValueOnce([
+            { name: 'Parry', description: 'corrupt.', actionType: 'reaction', trigger: 'melee_damage_taken', effect: 'damage_reduction', dieExpression: 'superiority_die', ...(modifierAbility !== undefined ? { modifierAbility } : {}) },
+        ]);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('authors no valid modifier ability');
+            expect(result.payload.description).toContain('Nothing spent.');
+            expect(result.logEntries).toBeUndefined();
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[executeActionManeuvers] Refusing Parry — the maneuver row authors no valid modifierAbility (never fabricate the ability source):',
+                'Parry', modifierAbility,
+            );
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     // NaN-GATE family PART 2(1) (fixpass⚠#360): a corrupt HP bucket coerces to

@@ -75,16 +75,25 @@ export function createMassHealSpellTrigger(config) {
             return null;
         }
 
+        // Charter Class C (#1223/S199 — heal-ladder family completion phase 2;
+        // S197/#1221 + S132/#1219 precedent, S28/falseLife #1088-S4 shape):
+        // the retired highestBelow adjacent read (no rung for the cast slot →
+        // the highest rung BELOW it answered as the slot's) laundered a value
+        // the book does not grant for that slot. Book-verified census (per
+        // served spell — every served row authors the COMPLETE ladder from the
+        // spell's level through 9): 5e Mass Cure Wounds [211] (higher_level
+        // "+1d8 … above 5th" → rungs 5-9), 2024 Mass Cure Wounds [227] (5-9),
+        // 5e Mass Healing Word [213] ("+1d4 … above 3rd" → 3-9), 2024 Mass
+        // Healing Word [229] (3-9) — and a spell is never cast in a slot below
+        // its level (no slot above 9 exists), so a healthy cast ALWAYS
+        // exact-hits; the adjacent read was corrupt-only. No rung for the
+        // input → validate-first refusal (B5-13): this file's own landed
+        // loudness placement (the MOD guard below) — loud console.error +
+        // null, absorbed by the trigger's existing `if (!healExpression)`
+        // leg; zero combat reads, zero writes, no log row.
         let expression = healAtSlotLevel[slotLevel];
         if (!expression) {
-            const levels = Object.keys(healAtSlotLevel).map(Number).sort((a, b) => a - b);
-            const highestBelow = levels.filter(l => l <= slotLevel).pop();
-            if (highestBelow) {
-                expression = healAtSlotLevel[highestBelow];
-            }
-        }
-
-        if (!expression) {
+            console.error(`${serviceTag} Refusing ${spellName} heal — heal_at_slot_level[${slotLevel}] carries no usable rung (authored keys: ${Object.keys(healAtSlotLevel).join(', ')}); a fabricated adjacent rung is forbidden (developer/data issue — console-only per family law). No roll, no write, no log.`);
             return null;
         }
 

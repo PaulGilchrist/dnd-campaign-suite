@@ -22,6 +22,37 @@ const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-autho
 
 
 export async function handle(action, playerStats, campaignName, _mapName) {
+    // Census #1263 (F4 — charter Class A/C bounded face): this handler models
+    // the 2024 CON-SAVE face ONLY (PHB'24 p.311: CON save → failed = Disadvantage
+    // on Strength-based d20 tests + subtract 1d8 from all damage rolls, repeat
+    // save at the end of each turn; success = Disadvantage on the next attack
+    // roll). The 2014 spell is a RANGED SPELL ATTACK with NO cast save (PHB
+    // p.269 — the 5e row's attack_type:"ranged" is book-correct, #1257 §1): on
+    // a hit the target deals only half damage with weapon attacks that use
+    // Strength, and it can make a CON save at the end of each of its turns to
+    // END the spell. The attack-lane model (spell-attack roll + the
+    // half-damage rider) is unimplemented (feature-scale — owner lane), and the
+    // name-keyed gate (triggerSpells.js:346, index.js:469) routes BOTH
+    // rulesets' casts here — so an attack-face row must NOT be resolved through
+    // this save lane (pre-guard behavior fabricated a CON-save prompt + the
+    // 2024 riders + "must make a CON save" log bytes for a 5e cast).
+    // VALIDATE-FIRST refusal (B5-13): loud console.error + honest popup, ZERO
+    // writes, zero prompts — the GM adjudicates (the #1257-F1 Sleep end-state
+    // shape). The 2024 row (attack_type:null + dc CON) passes unchanged — the
+    // control.
+    const spell = action.spell;
+    if (spell?.attack_type) {
+        console.error(`[rayOfEnfeeblement] refusing the ${spell.attack_type}-spell-attack-face row — the handler models the 2024 CON-save face only (PHB'24 p.311); the 2014 attack model (PHB p.269) is unimplemented — GM adjudicates; zero writes, no save prompt`);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Ray of Enfeeblement',
+                description: 'Ray of Enfeeblement (2014) is a ranged spell attack — on a hit, the target deals only half damage with weapon attacks that use Strength until the spell ends, and it can make a Constitution saving throw at the end of each of its turns to end the spell (PHB p.269). This automation models the 2024 Constitution-save face only; the 2014 attack model is unimplemented — the GM adjudicates this cast.',
+            },
+        };
+    }
+
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
 

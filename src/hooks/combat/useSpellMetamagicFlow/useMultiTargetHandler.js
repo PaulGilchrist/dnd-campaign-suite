@@ -1,9 +1,32 @@
 import { addEntry } from '../../../services/ui/logService.js'
 
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S193/#1218
+// spellLevel sibling-tail census): the retired `pending.spellLevel || 0` tails
+// in this file laundered a pending with NO spellLevel into a fabricated
+// level-0 cast row. Census: the production arm site stamps a numeric
+// spellLevel — handleMultiTargetGate validate-firsts spell.level and refuses
+// before the arm (useSpellMetamagicGates.js, S193/#1218), so the tails fired
+// only on un-armable corrupt shapes reaching these handlers — and the
+// laundered 0 WOULD reach the chronicle. This is the multi-target lane's belt
+// per #1215's refuseCorruptSkipPending template. Validate-first (== null — a
+// legal level 0, i.e. Word of Radiance's cantrip pending, flows through), loud
+// console.error naming the defect + the corrupt pending, honest refusal
+// (true — the handler returns BEFORE the clear + the row: no pending
+// dismissal, zero writes).
+function refuseCorruptPendingSpellLevel(pending, seam) {
+  if (pending.spellLevel == null) {
+    console.error(`[useMultiTargetHandler] ${seam}: refusing for "${pending.spellName}" — pending.spellLevel is missing; corrupt pending. No cast row, no execute, no write.`);
+    return true;
+  }
+  return false;
+}
+
 export function useMultiTargetHandler(playerStats, campaignName, cfClearPending, getPending, onExecute) {
   const handleConfirm = (result) => {
     const pending = getPending('multiTarget')
     if (!pending) return
+
+    if (refuseCorruptPendingSpellLevel(pending, 'handleConfirm')) return
 
     cfClearPending('multiTarget')
 
@@ -14,7 +37,7 @@ export function useMultiTargetHandler(playerStats, campaignName, cfClearPending,
       targetName: targets[0] || null,
       targets: targets,
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useMultiTargetHandler:log-error]", e); })
@@ -31,6 +54,8 @@ export function useMultiTargetHandler(playerStats, campaignName, cfClearPending,
     const pending = getPending('multiTarget')
     if (!pending) return
 
+    if (refuseCorruptPendingSpellLevel(pending, 'handleSkip')) return
+
     cfClearPending('multiTarget')
 
     const targets = pending.creatureTargets || []
@@ -40,7 +65,7 @@ export function useMultiTargetHandler(playerStats, campaignName, cfClearPending,
       targetName: targets[0] || null,
       targets: targets,
       spellName: pending.spellName,
-      spellLevel: pending.spellLevel || 0,
+      spellLevel: pending.spellLevel,
       castingTime: pending.castingTime,
       timestamp: Date.now(),
     }).catch((e) => { console.error("[useMultiTargetHandler:log-error]", e); })

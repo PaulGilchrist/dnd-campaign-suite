@@ -25,6 +25,15 @@
  *  - Class-5 duration law: 'Until dispelled' is indeterminate — cleared ONLY
  *    by manual GM action, never a sweep seam; counts advance at round seams
  *    only (no wall-clock anywhere in this handler).
+ *
+ * fixpass#1205 (S133): prisonType is the VALIDATE-FIRST-proven AUTHORED face —
+ * handle()'s guard refuses an envelope whose options lack a non-blank-string
+ * options[0] LOUDLY (console.error + full-string popup, ZERO writes/logs/
+ * saves, before the save prompt — the openHandTechniqueHandler #1166 S100[e]
+ * shape); the retired `|| 'Slumber'` fabrication tail is gone. Fixtures carry
+ * the production options list (the sole producer imprisonmentService.js and
+ * the 2024 disk row BOTH author 'Burial' first — Slumber is 5th of 5, never
+ * the authored default), so the composed-string pins read '(Burial)'.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -77,10 +86,17 @@ function makePlayerStats(overrides = {}) {
   return { name: 'TestCaster', ...overrides };
 }
 
+// The production envelope shape (fixpass#1205 S133): the sole producer
+// (imprisonmentService.js) and the 2024 disk row BOTH author this exact
+// options list — options[0] 'Burial' is the stamped prison type. The handler's
+// validate-first guard refuses an envelope without a non-blank-string
+// options[0], so every happy-corridor fixture must carry it.
+const PRODUCTION_OPTIONS = ['Burial', 'Chaining', 'Hedged Prison', 'Minimus Containment', 'Slumber'];
+
 function makeAction(overrides = {}) {
   return {
     name: 'Imprisonment',
-    automation: { type: 'imprisonment', saveType: 'WIS', saveDc: 15 },
+    automation: { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: PRODUCTION_OPTIONS },
     ...overrides,
   };
 }
@@ -360,7 +376,7 @@ describe('imprisonmentHandler.handle', () => {
       saveDc: 15,
       saveType: 'WIS',
       success: false,
-      description: 'Goblin failed WIS save against Imprisonment and is imprisoned (Slumber).',
+      description: 'Goblin failed WIS save against Imprisonment and is imprisoned (Burial).',
     });
 
     const condLogs = addEntryCalls(e => e?.type === 'condition');
@@ -371,7 +387,7 @@ describe('imprisonmentHandler.handle', () => {
       characterName: 'Goblin',
       condition: 'Imprisoned',
       reason: 'Imprisonment',
-      note: 'Goblin is imprisoned (Slumber) by Imprisonment.',
+      note: 'Goblin is imprisoned (Burial) by Imprisonment.',
       timestamp: expect.any(Number),
     });
   });
@@ -391,20 +407,67 @@ describe('imprisonmentHandler.handle', () => {
     }));
   });
 
+  // fixpass#1205 S133: prisonType = auto.options[0] — the AUTHORED face, no
+  // fabrication tail. Falsifiers: a non-default lead displays (options[0] is
+  // the stamp, never a static tail) and the production list stamps its authored
+  // lead 'Burial' (the 2024 disk row / imprisonmentService shape).
   it.each([
-    ['no options', undefined, 'Slumber'],
     ['only the first option wins', ['Chaining', 'Hedged Prison'], 'Chaining'],
-  ])('prisonType = auto.options?.[0] || \'Slumber\' (display-only; no per-type behavior) — %s → %s', async (_label, options, expectedType) => {
+    ['the production options list stamps its authored lead', PRODUCTION_OPTIONS, 'Burial'],
+  ])('prisonType = auto.options[0] (the authored face; display-only; no per-type behavior) — %s → %s', async (_label, options, expectedType) => {
     setupBaseMocks({ success: false, roll: 3, total: 5, bonus: 2 });
 
-    const action = makeAction();
-    if (options !== undefined) action.automation.options = options;
-
-    const result = await handle(action, makePlayerStats(), campaignName, null);
+    const result = await handle(
+      makeAction({ automation: { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options } }),
+      makePlayerStats(), campaignName, null);
 
     expect(result.payload.description).toBe(`Goblin failed WIS save and is imprisoned (${expectedType}).`);
     const written = setRuntimeValue.mock.calls[0][2];
     expect(written[written.length - 1].prisonType).toBe(expectedType);
+  });
+
+  // fixpass#1205 S133 (B5-13 / charter Class A — the retired `|| 'Slumber'`
+  // tail's replacement): an envelope with NO authored prison type refuses
+  // LOUDLY before any work — console.error naming the defect + full-string
+  // popup, ZERO writes/logs/saves (the openHandTechniqueHandler #1166 S100[e]
+  // shape: refuse BEFORE the save prompt). The old 'no options → Slumber' row
+  // pinned the fabrication; it flips here, never deleted.
+  it.each([
+    ['no options', { type: 'imprisonment', saveType: 'WIS', saveDc: 15 }],
+    ['empty options array', { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: [] }],
+    ['non-string options[0]', { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: [{ name: 'Burial' }] }],
+    ['blank options[0]', { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: ['   '] }],
+    ['non-array options', { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: 'Burial' }],
+  ])('automation with %s refuses LOUDLY — console.error + popup, zero writes/logs/saves', async (_label, automation) => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const result = await handle(makeAction({ automation }), makePlayerStats(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Imprisonment',
+          description: 'Imprisonment refused: the automation options carry no authored prison type. Nothing applied.',
+        },
+      });
+      expect(consoleSpy).toHaveBeenCalledTimes(1);
+      expect(consoleSpy.mock.calls[0][0]).toBe('[imprisonment] Refusing — automation options carry no authored prison type (never fabricate):');
+      // Validate-first: the guard fires BEFORE the DC build, combat read,
+      // target resolution, prompt creation, dice, state write and every log.
+      expect(buildSaveDc).not.toHaveBeenCalled();
+      expect(getCombatContext).not.toHaveBeenCalled();
+      expect(resolveTarget).not.toHaveBeenCalled();
+      expect(storeSpellLastAttack).not.toHaveBeenCalled();
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(createAutoResolvedSave).not.toHaveBeenCalled();
+      expect(rollSaveForCreature).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleSpy.mockRestore();
+    }
   });
 
   describe('log rejection resilience (every addEntry .catch guard)', () => {
@@ -416,7 +479,7 @@ describe('imprisonmentHandler.handle', () => {
       try {
         const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-        expect(result.payload.description).toBe('Goblin failed WIS save and is imprisoned (Slumber).');
+        expect(result.payload.description).toBe('Goblin failed WIS save and is imprisoned (Burial).');
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         // ability_use + save_result + condition guards — every catch live.
         await vi.waitFor(() => expect(consoleSpy).toHaveBeenCalledTimes(3));

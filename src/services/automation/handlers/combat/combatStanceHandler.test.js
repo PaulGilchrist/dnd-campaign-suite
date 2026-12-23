@@ -53,6 +53,9 @@ function makePlayerStats(overrides = {}) {
         name: 'TestBarbarian',
         level: 5,
         speed: 30,
+        // Disk-shaped CD authorship (fixpass#1259): the retired terminal-2 no
+        // longer fabricates a max — the fixture authors what disk data authors.
+        class: { class_levels: [{ level: 5, channel_divinity: 2 }] },
         ...overrides,
     };
 }

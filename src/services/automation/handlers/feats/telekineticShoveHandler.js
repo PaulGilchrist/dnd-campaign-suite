@@ -57,9 +57,85 @@ function logShoveSaveOutcome({ campaignName, playerName, targetName, saveType, s
     }).catch((e) => { console.error("[telekineticShove] Error:", e); });
 }
 
+// No-fallback law (B5-13 / charter Class A — fixpass#1229 face (f1)): the
+// `saveType || 'STR'` tail FABRICATED a STR save type for a row that authored
+// none, laundering it into the SAVE PROMPT ITSELF (the roll's ability), the
+// ability_use + save_result log rows and the popup. Producer census (current
+// bytes): the runtime lane reads the RAW disk automation and the sole producer
+// — 2024/feats.json Telekinesis benefits[2].automation (:3154) — authors
+// saveType: "STR", the feat's book save ("the target must succeed on a Strength
+// saving throw"); zero other telekinetic_shove rows in public/data/** or
+// public/campaigns/**. The rules fact lives in the DATA row, never in a code
+// fallback (#1224 face (b2) precedent); absence is reachable only by a corrupt
+// row → corrupt-only. The save prompt cannot honestly exist without a save type
+// ("must make a ? save"), so — same as handle's push-distance guard — refusal =
+// ZERO writes: no latch stamp, no save prompt, no log rows, no
+// telekinetic_movement te mirror. Returns the refusal popup, or null when the
+// row authors a valid save type (declared non-empty strings ride verbatim — the
+// producer's declaration is authoritative, the string-face idiom,
+// reaction.js:55). Out-of-line for the eslint complexity budget: the inline
+// guard pushed handle to 16 > 15 and the baseline is never raised (the #1226
+// face (b2) resolveValidatedShovePushDistance extraction precedent).
+function refuseInvalidShoveSaveType(action, auto) {
+    const hasSaveType = typeof auto.saveType === 'string' && auto.saveType.trim() !== '';
+    if (hasSaveType) {
+        return null;
+    }
+    console.error(`[telekineticShove] "${action.name}" automation row authors no valid save type — refusing to fabricate one:`, auto.saveType);
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            automationType: auto.type,
+            description: `${action.name} could not be used — its save type is missing or invalid. Nothing was spent.`,
+            automation: auto,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
-    const pushDistance = auto.pushDistance || 5;
+    // No-fallback law (B5-13 / charter Class A — fixpass#1226 face (b1)): the
+    // `|| 5` tail FABRICATED a 5 ft push distance for a row that authored no
+    // valid pushDistance. Producer census (current bytes): the runtime lane
+    // reads the RAW disk automation (the featBuffService benefits-flattening
+    // carries benefits[2].automation by identity into the bonusActions click
+    // row — featBuffService.ritualMaster.test.js:126 pins the identity), and
+    // the sole producer — 2024/feats.json Telekinesis benefits[2].automation
+    // (:3158) — authors pushDistance: 5, the feat's book distance ("or be
+    // moved 5 feet toward or away from you"). The rules fact lives in the DATA
+    // row, never in a code fallback (#1224 face (b2) precedent); absence is
+    // reachable only by a corrupt row → validate-first, refuse LOUDLY. The
+    // shove's ENTIRE effect is the movement (no independent condition effect),
+    // so refusal = ZERO writes: no latch stamp, no save prompt, no log rows,
+    // no telekinetic_movement te mirror — the #1222 face (c) "push WAS the
+    // effect" case, NOT #1224 face (b2)'s rider-drop (there the Prone
+    // condition was distance-independent).
+    const hasPushDistance = Number.isFinite(auto.pushDistance) && auto.pushDistance > 0;
+    if (!hasPushDistance) {
+        console.error(`[telekineticShove] "${action.name}" automation row authors no valid push distance — refusing to fabricate one:`, auto.pushDistance);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} could not be used — its push distance is missing or invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
+    // fixpass#1229 face (f1): the save-type validate-first guard (census +
+    // rationale at refuseInvalidShoveSaveType — complexity-ratchet extraction,
+    // the #1226 face (b2) precedent). Sits ABOVE the latch (corrupt data
+    // refuses unconditionally — the #1226 face (b1) placement), so a corrupt
+    // save type refuses with ZERO writes.
+    const saveTypeRefusal = refuseInvalidShoveSaveType(action, auto);
+    if (saveTypeRefusal) {
+        return saveTypeRefusal;
+    }
+    const pushDistance = auto.pushDistance;
     const playerName = playerStats.name;
 
     const cs = await getCombatContext(campaignName);
@@ -82,7 +158,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const targetInfo = await resolveTarget(campaignName, playerName);
     const targetName = targetInfo?.target?.name || playerName;
 
-    const saveType = auto.saveType || 'STR';
+    // fixpass#1229 face (f1): the validate-first guard above refuses a row that
+    // authors no valid save type, so this read is the authored value verbatim —
+    // no `|| 'STR'` fabrication tail.
+    const saveType = auto.saveType;
 
     const { promptId, promise } = createSaveListener(campaignName, {
         targetName,

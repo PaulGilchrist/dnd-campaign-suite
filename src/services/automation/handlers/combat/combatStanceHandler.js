@@ -8,6 +8,22 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { resolveHalfSpeedFeet } from '../../../rules/core/speedUtils.js';
 
+// B5-13 no-fallback resolver (fixpass#1259): the retired `?? 2` default
+// FABRICATED 2 Channel Divinity uses on any row that authors none — levels the
+// book grants none (5e Paladin L1-2: Channel Divinity arrives at 3rd) received
+// a fake grant. Absent authorship is a corrupt row, not a grant: loud
+// console.error + honest refusal (max 0 → the exhaustion gate refuses with
+// no_channel_divinity_charges, zero writes). Never fabricate.
+function resolveMaxChannelDivinityCharges(playerStats) {
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const authoredCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges;
+    if (authoredCharges == null) {
+        console.error('[combatStanceHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:', playerStats.name, playerStats.level);
+        return 0;
+    }
+    return authoredCharges;
+}
+
 function resolveResistanceTypes(resistanceTypes) {
     return resistanceTypes.flatMap(rt => {
         if (rt === 'all_except_force_necrotic_psychic_radiant') {
@@ -290,8 +306,7 @@ async function consumeStanceResource({ action, auto, playerStats, campaignName, 
 
 async function consumeChannelDivinityCharge(action, auto, playerStats, campaignName, playerName) {
     const storedCharges = getRuntimeValue(playerName, 'channelDivinityCharges', campaignName);
-    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
-    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
+    const maxCharges = resolveMaxChannelDivinityCharges(playerStats);
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
     // Validate-first guard (fixpass#18 NaN-GATE family idiom): a non-numeric

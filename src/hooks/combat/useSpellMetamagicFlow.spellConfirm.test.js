@@ -348,6 +348,28 @@ describe('useSpellMetamagicFlow — multi-target lane confirm/skip authority', (
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, rosterRow());
     expect(result.current.pendingMultiTarget).toBeNull();
   });
+
+  // Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S193/#1218
+  // census): the arm-site belt. handleMultiTargetGate validate-firsts spell.level
+  // and refuses BEFORE the modal/arm (the retired `spell.level || 0` arm tail
+  // launders a corrupt row into a level-0 pending). The corrupt shape below is
+  // one no production arm site can build (the sole entry threads disk-cloned
+  // spellbook rows — all 735 disk rows author a level).
+  it('corrupt row (no level) refuses the multi-target lane LOUDLY at the gate — no pending, no row', async () => {
+    const { result } = renderFlow();
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      getMultiTargetSpreadForSpell.mockReturnValueOnce({ range: '20 ft' });
+      await arm(result, { name: 'Word of Radiance', casting_time: 'Action', range: 'Self' });
+
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('refusing the multi-target lane'));
+      expect(result.current.pendingMultiTarget).toBeNull();
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
 });
 
 // ── Remove Curse lv3: chooser-confirm lifecycle (absent from simple-handlers) ──

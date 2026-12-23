@@ -39,7 +39,18 @@ export function buildSaveDc(auto, playerStats) {
         return 10;
     }
     if (auto.saveDc === 'ability') {
-        let ability = auto.saveAbility || 'CON';
+        // No-fallback law (charter Class A — B5-13): the retired `|| 'CON'` tail
+        // fabricated a Constitution face for any 'ability' row that named none —
+        // silently rolling book-wrong DCs (5e Radiance of the Dawn: 8+CON+prof
+        // against the book's 8+WIS+prof; #1233/#1238/#1242 census). Every live
+        // producer now AUTHORIZES saveAbility — a typeless row is corrupt-only:
+        // refuse LOUDLY with this function's own error-sentinel idiom (:68-69),
+        // zero writes (pure computation — nothing to write).
+        if (!auto.saveAbility) {
+            console.error(`[buildSaveDc] automation "${auto.type || 'unknown'}" declares saveDc 'ability' but authors no saveAbility — refusing to fabricate a CON default.`);
+            return 10;
+        }
+        let ability = auto.saveAbility;
         if (Array.isArray(ability)) ability = ability[0];
         const abilityBonus = getAbilityModifier(playerStats.abilities, ability);
         const prof = playerStats.proficiency || 0;

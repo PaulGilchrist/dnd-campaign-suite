@@ -146,32 +146,42 @@ function resolveInspiringLeaderTempHp(action, playerStats) {
     const featName = action.featName || action.name || 'Inspiring Leader';
     const chosenAbility = resolveFeatChosenAbility(featName, playerStats.featAbilityChoices);
 
-    const level = playerStats.level || 1;
+    // 2024 face — the book formula IS the feat's OWN ability increase:
+    // "Temporary Hit Points equal to your character level plus the modifier of
+    // the ability you increased with this feat" (2024 PHB, Bolstering
+    // Performance — web-verified 2026-12-23: dnd2024.wikidot.com, Roll20
+    // compendium, cinket.com). The recorded ASI choice drives the modifier.
     if (chosenAbility) {
         const modifier = getAbilityModifier(playerStats, chosenAbility);
-        return level + modifier;
+        return (playerStats.level || 1) + modifier;
     }
 
-    // fixpass#758 (backlog :376, gated ruling FIX THE CODE): the 5e Inspiring
-    // Leader row (public/data/feats.json 'inspiring-leader') carries its amount
-    // in its OWN buffExpression ("level + CHA modifier") — the lane must read
-    // the field and resolve it through the house vocabulary. A failed
-    // resolution returns as-is for handleMultiTargetAllyTempHp's guard to
-    // refuse; it must NEVER fall through to the 2024 hardcoded max(CHA,WIS)
-    // below — that fall-through is the defect (the 5e formula is level +
-    // Charisma modifier per the row's own description text).
+    // 5e face — "temporary hit points equal to your level + your Charisma
+    // modifier" (2014 PHB p.167 — web-verified 2026-12-23: Internet Archive
+    // PHB text, dnd5e.wikidot.com, aidedd.org, assortedmeeples). The 5e row
+    // authors the formula in its OWN buffExpression ("level + CHA modifier",
+    // public/data/feats.json 'inspiring-leader'); the 2024 row authors
+    // tempHpExpression. The code carries NO formula of its own: fixpass#758
+    // added the buffExpression read (closing the PP60 "never reads
+    // buffExpression" gap), and fixpass#1262 (B5-13 / charter Class A)
+    // RETIRES the last code-side formula — the hardcoded level +
+    // max(CHA,WIS) fallback fabricated the 2024 formula for ANY cast whose
+    // row face was absent/corrupt, so a 5e cast could receive the 2024
+    // formula's temp HP. Validate-first: an absent face is refused LOUDLY
+    // here (console.error + NaN); a failed evaluation returns as-is; both
+    // land on handleMultiTargetAllyTempHp's Number.isFinite guard, which
+    // refuses with a popup and ZERO writes. Never a silent second formula.
     const buffExpression = action.automation?.buffExpression || '';
     if (buffExpression) {
         return evaluateAutoExpression(buffExpression, playerStats);
     }
 
     const tempHpExpression = action.automation?.tempHpExpression || '';
-    const amount = evaluateAutoExpression(tempHpExpression, playerStats);
-    if (typeof amount === 'number' && amount > 0) return amount;
-
-    const chaMod = getAbilityModifier(playerStats, 'Charisma');
-    const wisMod = getAbilityModifier(playerStats, 'Wisdom');
-    return level + Math.max(chaMod, wisMod);
+    if (!tempHpExpression) {
+        console.error('[tempHpBuffHandler] Refusing Inspiring Leader — the row carries neither buffExpression nor tempHpExpression; no amount may be fabricated:', action.name);
+        return NaN;
+    }
+    return evaluateAutoExpression(tempHpExpression, playerStats);
 }
 
 async function handleMultiTargetAllyTempHp(action, playerStats, campaignName) {

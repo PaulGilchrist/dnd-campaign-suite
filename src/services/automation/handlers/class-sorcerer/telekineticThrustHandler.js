@@ -284,12 +284,27 @@ async function applyThrustEffect({ action, playerStats, campaignName, targetName
     addCondition({ combatSummary: combatContext, creatureName: targetName, conditionDef, dc: saveDc, ability: saveType, getRuntimeValue, setRuntimeValue, campaignName, playerStats });
     storage.set('combatSummary', combatContext, campaignName);
 
-    const pushValue = option.value || 10;
+    // No-fallback law (B5-13 / charter Class A — fixpass#1224 face (b)): the
+    // `|| 10` tail FABRICATED a 10 ft push distance for a valueless option in
+    // the ability_use log. Producer census: the sole producer (2024 Telekinetic
+    // Adept L7, classes.json:5634-5639) authors value: 10 — and 10 ft is THAT
+    // feature's book distance ("transport it up to 10 feet horizontally"), so
+    // the rules fact belongs in the data row, never in a code fallback.
+    // Absence is reachable only by a corrupt row → validate-first, refuse to
+    // fabricate: the Prone condition above (the mechanical, book-true,
+    // distance-independent effect) still applies; the log honestly drops the
+    // push claim. Zero fabricated distances in any write.
+    const hasPushDistance = Number.isFinite(option.value) && option.value > 0;
+    if (!hasPushDistance) {
+        console.error(`[telekineticThrustHandler] option "${option.name}" on "${action.name}" authors no valid push distance — refusing to fabricate one:`, option.value);
+    }
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: action.name,
-        description: `${playerStats.name} knocked ${targetName} Prone and pushed ${pushValue} feet away.`,
+        description: hasPushDistance
+            ? `${playerStats.name} knocked ${targetName} Prone and pushed ${option.value} feet away.`
+            : `${playerStats.name} knocked ${targetName} Prone.`,
         targetName: targetName,
     }).catch((e) => { console.error("[telekineticThrustHandler:log-error]", e); });
 }

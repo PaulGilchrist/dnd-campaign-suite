@@ -65,8 +65,11 @@ const CAMPAIGN = 'test-campaign'
 const CASTER = 'ClericOfTempus'
 const TARGET = 'GoblinC'
 
-// Mirrors public/data/spells.json resistance (lv0 Abjuration, 1 action, Touch,
-// concentration, "Up to 1 minute").
+// The automation mirrors the 2024 disk row (public/data/2024/spells.json —
+// the authored 11-type damageTypes menu, #1176 S59[b]; the 5e row migrated to
+// resistance_save_bonus in #56, no damage_reduction block). Data-fidelity
+// only: the lane never reads spell.automation.damageTypes (the hook
+// synthesizes its own apply automation — pinned below).
 const resistanceSpell = {
   index: 'resistance',
   name: 'Resistance',
@@ -79,7 +82,10 @@ const resistanceSpell = {
   automation: {
     type: 'damage_reduction',
     reductionExpression: '1d4',
-    damageTypes: [],
+    damageTypes: [
+      'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
+      'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
+    ],
     trigger: 'damage_taken_of_chosen_resistance_type',
     casting_time: '1 action',
   },
@@ -371,5 +377,84 @@ describe('B1-3 — 2014/5e save-bonus lane (effectMode save_bonus)', () => {
     expect(result.current.resistanceSelectedTargets).toEqual([TARGET])
     expect(applyResistanceSaveBonusEffect).not.toHaveBeenCalled()
     expect(addEntry).not.toHaveBeenCalled()
+  })
+})
+
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S193/#1218
+// spellLevel sibling-tail census): the corrupt-pending belt. The retired
+// `pending.spellLevel || 0` tails launders a pending with NO spellLevel into a
+// fabricated level-0 refund/row; makePending validates spell.level and throws
+// on nullish (spellGateHelpers.js:111-114), so the shapes below are ones no
+// production arm site can build. The guard (refuseCorruptPendingSpellLevel)
+// refuses LOUDLY at the seam — the healthy cantrip lane (spellLevel 0, pinned
+// above) flows through `== null` byte-identical.
+describe('corrupt pending (no spellLevel) — S193/#1218 sibling-tail belt', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  function renderCorruptResistance(pendingExtra = {}) {
+    const playerStats = { name: CASTER, class: { name: 'Cleric' }, level: 3, spellAbilities: { saveDc: 13 } }
+    const pending = {
+      spell: resistanceSpell,
+      spellName: resistanceSpell.name,
+      spellLevel: null, // ← the corrupt face (no production arm site can build this)
+      castingTime: resistanceSpell.casting_time,
+      range: resistanceSpell.range,
+      creatureTargets: [CASTER, TARGET],
+      ...pendingExtra,
+    }
+    const cfClearPending = vi.fn()
+    const getPending = (type) => (type === 'resistance' ? pending : null)
+    const { result } = renderHook(() =>
+      useTwoStageHandlers({
+        playerStats,
+        campaignName: CAMPAIGN,
+        cfClearPending,
+        getPending,
+        setPopupHtml: vi.fn(),
+      })
+    )
+    return { result, cfClearPending }
+  }
+
+  it('type-select refuses the cast row LOUDLY — zero writes, pending stays armed', async () => {
+    const { result, cfClearPending } = renderCorruptResistance()
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      await act(async () => {
+        await result.current.handleResistanceTypeSelect('Fire')
+      })
+
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('handleResistanceTypeSelect'))
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('pending.spellLevel is missing'))
+      expect(cfClearPending).not.toHaveBeenCalled()
+      expect(addEntry).not.toHaveBeenCalled()
+      expect(applyResistanceEffect).not.toHaveBeenCalled()
+      expect(result.current.resistanceStage).toBe('target')
+    } finally {
+      consoleSpy.mockRestore()
+    }
+  })
+
+  it('skip paid-leg refuses the refund pair LOUDLY — no rollback, no row; the dismiss still runs', async () => {
+    const { result, cfClearPending } = renderCorruptResistance({ slotConsumed: true })
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      await act(async () => {
+        result.current.handleResistanceSkip()
+      })
+
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('handleResistanceSkip'))
+      expect(rollbackSpellSlot).not.toHaveBeenCalled()
+      expect(addEntry).not.toHaveBeenCalled()
+      // The unpaid-skip law's dismiss-without-money-writes shape: the picker
+      // dismiss runs BEFORE the belt; only the money leg is refused.
+      expect(cfClearPending).toHaveBeenCalledWith('resistance')
+    } finally {
+      consoleSpy.mockRestore()
+    }
   })
 })

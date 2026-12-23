@@ -12,6 +12,14 @@
 //     automationExpressions.evaluateAutoExpression with hand-derived goldens
 //     (#820 golden-once, #710 no formula oracle); result `|| 1` collapses
 //     falsy only and OVERWRITES a declared uses.
+//   • fixpass#1186 (S115) recharge-tail census: free_spell's retired
+//     `recharge || 'long_rest'` tail was GUARDED to honest absence `|| ''`
+//     — the spellPreparationService entry.recharge gate reads the collected
+//     row (the family's ONE game-value seam; the phantom-pool census lives
+//     in the face comment at spell.js). fey_reinforcements /
+//     dragon_companion KEEP their tails (KEEP-WITH-EVIDENCE: the sole disk
+//     rows of both types DECLARE 'long_rest' — unreachable on production
+//     data + rule-defined value). BARE.free_spell.recharge is '' accordingly.
 //   • contact_patron emits uses_expression verbatim but NEVER resolves it
 //     (no usesMax key) — the collector's reresolveAutomationUsesMax
 //     (automationExpressions.js:196) re-resolves those entries later; the
@@ -76,7 +84,7 @@ const BARE = {
         uses: 1,
         uses_expression: '',
         usesMax: 1,
-        recharge: 'long_rest',
+        recharge: '',
         action: 'action',
         duration: '',
         concentration: false,
@@ -439,6 +447,52 @@ describe('spellHandlers', () => {
         // … and 0/"" flatten to false (= BARE).
         expect(build('spell_thief', { oncePerLongRest: 0 })).toEqual(BARE.spell_thief)
         expect(build('free_spell', { concentration: 0, perSpellTracking: '' })).toEqual(BARE.free_spell)
+    })
+
+    it('Class A #1186: counter-less disk rows emit honest absence — recharge stays "" (the phantom free-cast pool is dead at the builder seam)', () => {
+        // Census (fixpass#1186 S115): the two gate-live production shapes carry
+        // NO recharge on disk — Wild Companion (the resourceCost paid lane:
+        // the book pays a slot/Wild Shape use; the counter-absence is
+        // drift-throw-pinned in spellPreparationService.wildCompanion.test.js)
+        // and Mantle of Majesty (freeCasts 'at_will_while_active': the book's
+        // free Command is activation + at-will-while-active). The retired
+        // `|| 'long_rest'` tail fabricated a pool the spellPreparationService
+        // entry.recharge gate would honor. Declared rows keep riding verbatim
+        // (customs table above: 'short_rest').
+        const wc = spellHandlers.free_spell(makeFeature({
+            type: 'free_spell', spell: 'Find Familiar', action: 'action',
+            casting_time: '1 action', resourceCost: 'wild_companion'
+        }, 'Wild Companion'), BASE_STATS)
+        // Exact envelope of the production corrupt face — every byte.
+        expect(wc).toEqual({
+            type: 'free_spell',
+            name: 'Wild Companion',
+            description: '',
+            spell: 'Find Familiar',
+            uses: 1,
+            uses_expression: '',
+            usesMax: 1,
+            recharge: '',
+            action: 'action',
+            duration: '',
+            concentration: false,
+            noConcentration: false,
+            resourceCost: 'wild_companion',
+            freeCasts: '',
+            casting_time: '1 action',
+            perSpellTracking: false,
+            hasAutomation: true
+        })
+        const majesty = spellHandlers.free_spell(makeFeature({
+            type: 'free_spell', spell: 'Command', freeCasts: 'at_will_while_active',
+            action: 'bonus_action', duration: '1_minute', concentration: true,
+            casting_time: '1 bonus action'
+        }, 'Mantle of Majesty'), BASE_STATS)
+        expect(majesty.recharge).toBe('')
+        // The declared face is untouched: an authored recharge rides verbatim.
+        expect(spellHandlers.free_spell(makeFeature({
+            type: 'free_spell', spell: "Divine Smite", uses: 1, recharge: 'long_rest'
+        }, "Paladin's Smite"), BASE_STATS).recharge).toBe('long_rest')
     })
 
     it('throws TypeError for every handler when automation is null or undefined', () => {

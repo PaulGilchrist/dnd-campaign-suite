@@ -292,7 +292,9 @@ export function parseDreamPlaneBanishClause(saveEffect) {
 // (DM's choice), so the GM picks the variant at the chip-click chooser
 // (MonsterCardModal); the chosen clause lands state + log at the save
 // outcome seam (saveProcessing). Byte-inert (null) for every row that does
-// not carry ALL three named variant headers — no other wording matches.
+// not carry ALL three named variant headers — no other wording matches. A
+// trio row that does NOT author the THP phrase ("gains N temporary hit
+// points") also refuses (null) — the #1195 guard below.
 export function parseAnimalSpiritVariants(action) {
   const saveEffect = action?.save_effect;
   if (!saveEffect || typeof saveEffect !== 'string') return null;
@@ -300,12 +302,30 @@ export function parseAnimalSpiritVariants(action) {
   const prey = /marked as prey\s*\(\s*hunter only\s*\)/i.test(saveEffect);
   const swarm = /pesky swarm\s*\(\s*sage only\s*\)/i.test(saveEffect);
   if (!fortify || !prey || !swarm) return null;
+  // Class A #1195 (S166 — #1184 §7.3's filing, the fortify tempHp face): the
+  // SOLE trio row on disk (Animal Lord/Animal Spirit, monsters.json:5264-5272
+  // — deep-walk census: exactly ONE save_effect in the whole bestiary carries
+  // ANY trio header, and it authors "gains 20 Temporary Hit Points") authors
+  // the THP phrase, so a missing/zero capture is CORRUPT-ONLY — the retired
+  // `|| 20` tail fabricated a 20 THP grant on a row that never authored it,
+  // and the value rides setTempHp game state + the temp_hp log row at the
+  // save-outcome seam. A corrupt THP face refuses the WHOLE trio honestly
+  // (null = the parser's refusal transport — the chooser does not arm), loud,
+  // zero writes. Guard set mirrors #1190's medicineDc leg: non-finite OR 0
+  // (the values `Number(x) || 20` launders — a missing phrase captures NaN,
+  // '0'/'00' capture 0); `(\d+)` cannot capture empty or negative, so those
+  // faces are unreachable here.
   const thpMatch = saveEffect.match(/gains\s+(\d+)\s+temporary hit points/i);
+  const tempHp = thpMatch ? Number(thpMatch[1]) : NaN;
+  if (!Number.isFinite(tempHp) || tempHp === 0) {
+    console.error('[MA-0275] Animal Spirit — corrupt fortify tempHp (missing/non-finite/zero); the variant trio refuses to arm, zero writes (never launder):', { save_effect: saveEffect });
+    return null;
+  }
   const rangeMatch = String(action.description || '').match(/within\s+(\d+)\s*feet/i);
   return {
     rangeFt: rangeMatch ? Number(rangeMatch[1]) : null,
     variants: [
-      { key: 'fortify', label: 'Fortify', form: 'Forager', tempHp: Number(thpMatch?.[1]) || 20 },
+      { key: 'fortify', label: 'Fortify', form: 'Forager', tempHp },
       { key: 'marked_as_prey', label: 'Marked as Prey', form: 'Hunter' },
       { key: 'pesky_swarm', label: 'Pesky Swarm', form: 'Sage' },
     ],
@@ -368,11 +388,40 @@ export function parseTempHpGrantClause(saveEffect) {
 // (null), so no other monster's wound prose can double-arm.
 export function parseInfernalWoundClause(action) {
   if (!action || action.hit_target_effect !== 'infernal_wound') return null;
+  // Class A #1184 (S114 — non-zero default-tails census, infernal-wound expiry
+  // face) + Class C #1190 (S165 — the sibling tails, #1184 §7.2's filing): the
+  // SOLE infernal_wound disk row (Bearded Devil/Infernal Glaive, monsters.json
+  // :9081-9084 — all wound_* keys explicit, pinned in the co-located file)
+  // authors wound_expires_minutes 1, wound_bleed_die '1d10' and
+  // wound_medicine_dc 12, so an absent/corrupt face is CORRUPT-ONLY and the
+  // retired `|| 1` / `|| '1d10'` / `|| 12` tails each fabricated a game value
+  // (closure minute / bleed die / medicine DC) on a row that never authored
+  // it. A corrupt face refuses the WHOLE clause honestly (the wound does not
+  // arm — null is the parser's refusal transport; the save-fail consumer seams
+  // treat null as "no wound clause"), loud, zero writes. 0-faces refuse (a
+  // 0-minute closure is no closure; a 0 DC is no DC — the tails laundered
+  // them); the die's guard set is exactly the falsy set `|| '1d10'` launders
+  // (missing/null/empty); negative and truthy non-string faces pass through
+  // byte-identical (out of this family — the tails never fired on them).
+  const expiresMinutes = Number(action.wound_expires_minutes);
+  if (!Number.isFinite(expiresMinutes) || expiresMinutes === 0) {
+    console.error('[MA-0367] Infernal Wound — corrupt wound_expires_minutes (missing/non-finite/zero); the wound clause refuses to arm, zero writes (never launder):', { wound_expires_minutes: action.wound_expires_minutes });
+    return null;
+  }
+  if (!action.wound_bleed_die) {
+    console.error('[MA-0367] Infernal Wound — corrupt wound_bleed_die (missing/falsy); the wound clause refuses to arm, zero writes (never launder):', { wound_bleed_die: action.wound_bleed_die });
+    return null;
+  }
+  const medicineDc = Number(action.wound_medicine_dc);
+  if (!Number.isFinite(medicineDc) || medicineDc === 0) {
+    console.error('[MA-0367] Infernal Wound — corrupt wound_medicine_dc (missing/non-finite/zero); the wound clause refuses to arm, zero writes (never launder):', { wound_medicine_dc: action.wound_medicine_dc });
+    return null;
+  }
   return {
     effect: 'infernal_wound',
-    bleedDie: String(action.wound_bleed_die || '1d10').toLowerCase(),
-    expiresMinutes: Number(action.wound_expires_minutes) || 1,
-    medicineDc: Number(action.wound_medicine_dc) || 12,
+    bleedDie: String(action.wound_bleed_die).toLowerCase(),
+    expiresMinutes,
+    medicineDc,
   };
 }
 
@@ -1362,8 +1411,10 @@ const GATED_MONSTER_REACTIONS = {
   // MA-0013: Aberrant Cultist Counterspell (2/Day) — reactive spell-cast
   // reaction. Gate is a spell-origin campaign lastAttack by a NON-monster
   // attacker, unresolved-as-countered (CLA-325 spell-origin seam). RAW:
-  // spell level <3 auto-countered; ≥3 ability check d20+spellcasting mod
-  // vs DC 10+spellLevel (CLA-322 dispel shape, single ability mod — no PB).
+  // spell level ≤3 auto-countered; ≥4 ability check d20+spellcasting mod
+  // vs DC 10+spellLevel (CLA-322 dispel shape, single ability mod — no PB;
+  // boundary per SRD 5.1 "3rd level or lower fails / 4th or higher checks"
+  // — #1207, the retired <3/≥3 split checked one level early).
   counterspell: { effect: 'counterspell', trigger: 'enemy_spell_cast', label: 'Counterspell', icon: 'fa-shield' },
   // MA-0329: Azer Pyromancer Hellish Rebuke (2/Day) — reactive spell-damage
   // reaction. RAW trigger: takes damage from a creature it can see within
@@ -1670,18 +1721,36 @@ export function counterspellGate({ lastAttack, attackerIsPC, monsterName, curren
   return { ok: true, used, limit };
 }
 
-// CLA-322 dispel-check shape: level <3 auto-countered (no roll); ≥3 d20 +
-// spellcasting ability modifier vs DC 10 + spell level (ability mod only,
-// never PB stacked). rollD20 is a thunk so the auto path never rolls.
+// CLA-322 dispel-check arithmetic, SRD 5.1 boundary: level ≤3 auto-countered
+// (no roll — "If the creature is casting a spell of 3rd level or lower, its
+// spell fails and has no effect"); ≥4 d20 + spellcasting ability modifier vs
+// DC 10 + spell level (ability mod only, never PB stacked). rollD20 is a
+// thunk so the auto path never rolls. #1207: the boundary was <3/≥3 — one
+// level early (a 3rd-level spell is "3rd level or lower" = AUTO; CLA-322
+// itself cited the correct ≤3/≥4 split).
 export function resolveCounterspellCheck({ spellLevel, abilityMod, rollD20 }) {
-  const level = Number(spellLevel) || 0;
-  if (level < 3) return { auto: true, countered: true, spellLevel: level };
+  // Class A #1209 (S184): the retired `Number(spellLevel) || 0` LAUNDERED a
+  // corrupt level to 0 = cantrip = AUTO-counter — the #1174 round-latch shape
+  // on the level face: NaN from a garbage stamp (the caller's resolveSpellLevel
+  // `Number(...)` admits NaN; `??` never catches it) → 0 → ≤3 → auto — a
+  // monster silently auto-countering a spell whose level is unreadable,
+  // spending a use on a guaranteed win and stamping the cast resolved.
+  // Validate-first: a spell level IS a non-negative integer (0 = cantrip is an
+  // AUTHORED value; absence/null/NaN/non-integer/negative are corruption, not
+  // values). Refuse loud + honest — the resolver rides its pre-existing
+  // counterspell_refused transport (zero writes), mirroring #1203's
+  // refuseMonsterCounterspellNoCastingFace (loud + audit row + zero spend).
+  if (!Number.isInteger(spellLevel) || spellLevel < 0) {
+    console.error('[MA-0013] Counterspell — corrupt spell level (not a non-negative integer); refusing the counter, zero writes (never launder):', { spellLevel });
+    return { ok: false, reason: 'level_corrupt', message: 'Counterspell: the triggering spell\'s level is unreadable — nothing rolled, nothing spent.' };
+  }
+  if (spellLevel <= 3) return { auto: true, countered: true, spellLevel };
   const raw = typeof rollD20 === 'function' ? rollD20() : rollD20;
   const d20 = Number(raw);
   const mod = Number(abilityMod) || 0;
   const total = d20 + mod;
-  const targetDC = 10 + level;
-  return { auto: false, countered: total >= targetDC, d20, mod, total, targetDC, spellLevel: level };
+  const targetDC = 10 + spellLevel;
+  return { auto: false, countered: total >= targetDC, d20, mod, total, targetDC, spellLevel };
 }
 
 // MA-0329: event-identity refusal probe — no trigger-string stamp exists on
@@ -1939,6 +2008,7 @@ const PARRY_REFUSAL_MESSAGES = {
   round: () => 'Parry: Reaction already used this round — refused.',
   round_corrupt: () => 'Parry: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Parry: ${limit} uses already spent today — refused.`,
+  acBonus_corrupt: () => 'Parry: the row\'s AC bonus is unreadable — nothing armed, nothing spent.',
 };
 
 export function parryGate({ lastAttack, monsterName, currentRound, storedUses, usedRound, action }) {
@@ -1962,16 +2032,32 @@ export function parryGate({ lastAttack, monsterName, currentRound, storedUses, u
   if (used >= limit) {
     return { ok: false, reason: 'uses', message: PARRY_REFUSAL_MESSAGES.uses(limit) };
   }
-  return { ok: true, used, limit, attackerName: lastAttack.attackerName };
+  // Class A #1184 (S114 — non-zero default-tails census, Parry acBonus face;
+  // canonical shape: the round_corrupt leg above / the #1174 plan file). ALL
+  // 14 parry disk rows author automation.acBonus PER-ROW (2/3/4/5/6 — pinned
+  // in the co-located data locks), so an absent/corrupt face is CORRUPT-ONLY:
+  // the retired `|| 2` tail fabricated +2 AC on a row that never authored it
+  // (and there is no single RAW default to launder toward — the bonus is
+  // row-specific). Validate-first; the gate hands the validated value to
+  // buildParryBuff. Zero 0-face: a +0 Parry arms nothing and no authoring
+  // path produces it. Negative faces pass through byte-identical (the tail
+  // never fired on them — out of this family).
+  const acBonus = Number(action?.automation?.acBonus);
+  if (!Number.isFinite(acBonus) || acBonus === 0) {
+    console.error('[MA-0341] Parry — corrupt automation.acBonus (missing/non-finite/zero); refusing the press, zero writes (never launder):', { monsterName, acBonus: action?.automation?.acBonus });
+    return { ok: false, reason: 'acBonus_corrupt', message: PARRY_REFUSAL_MESSAGES.acBonus_corrupt() };
+  }
+  return { ok: true, used, limit, attackerName: lastAttack.attackerName, acBonus };
 }
 
 // MA-0341: At Will sentinel — never spends MONSTER_REACTION_USES (RAW
 // unlimited, uses:999 is an honest sentinel, MA-0006/0300/0305). The
 // _parry_usedRound round-latch + lastAttack.parryResolved identity stamp
-// are the only fire limits; the +2 AC rides activeBuffs until the next
-// resolved attack consumes it.
-function buildParryBuff(action, lastAttack) {
-  const acBonus = Number(action?.automation?.acBonus) || 2;
+// are the only fire limits; the authored +N AC rides activeBuffs until the
+// next resolved attack consumes it. acBonus arrives VALIDATED from
+// parryGate (#1184 — the retired `|| 2` fabrication tail is gone; a corrupt
+// row refuses at the gate, never here).
+function buildParryBuff(lastAttack, acBonus) {
   return {
     effect: 'parry',
     acBonus,
@@ -2015,7 +2101,7 @@ export async function resolveMonsterParry({ action, monsterName, campaignName, l
     });
     return { ok: false, message: gate.message };
   }
-  const buff = buildParryBuff(action, lastAttack);
+  const buff = buildParryBuff(lastAttack, gate.acBonus);
   const getRV = deps.getRuntimeValue || getRuntimeValue;
   const buffs = getRV(monsterName, 'activeBuffs') || [];
   const newBuffs = [...(Array.isArray(buffs) ? buffs : []), buff];
@@ -2056,6 +2142,7 @@ const SHIELD_REFUSAL_MESSAGES = {
   round: () => 'Shield: Reaction already used this round — refused.',
   round_corrupt: () => 'Shield: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Shield: ${limit} uses already spent today — refused.`,
+  acBonus_corrupt: () => 'Shield: the row\'s AC bonus is unreadable — nothing armed, nothing spent.',
 };
 
 export function shieldGate({ lastAttack, monsterName, currentRound, storedUses, usedRound, action }) {
@@ -2079,15 +2166,30 @@ export function shieldGate({ lastAttack, monsterName, currentRound, storedUses, 
   if (used >= limit) {
     return { ok: false, reason: 'uses', message: SHIELD_REFUSAL_MESSAGES.uses(limit) };
   }
-  return { ok: true, used, limit, attackerName: lastAttack.attackerName };
+  // Class A #1184 (S114 — non-zero default-tails census, Shield acBonus face;
+  // canonical shape: the round_corrupt leg above / the #1174 plan file). ALL
+  // 3 shield disk rows (Mind Flayer Arcanist / Noble Prodigy / Quaggoth
+  // Thonot) author automation.acBonus 5, so an absent/corrupt face is
+  // CORRUPT-ONLY: the retired `|| 5` tail ("default 5 matches the spell")
+  // fabricated +5 on a row that never authored it — a book-true literal is
+  // still a fabrication (the Death Ward lesson, #1168). Validate-first; the
+  // gate hands the validated value to buildShieldBuff. Zero 0-face (a +0
+  // Shield arms nothing); negative faces pass through byte-identical (out of
+  // this family — the tail never fired on them).
+  const acBonus = Number(action?.automation?.acBonus);
+  if (!Number.isFinite(acBonus) || acBonus === 0) {
+    console.error('[MA-1170] Shield — corrupt automation.acBonus (missing/non-finite/zero); refusing the press, zero writes (never launder):', { monsterName, acBonus: action?.automation?.acBonus });
+    return { ok: false, reason: 'acBonus_corrupt', message: SHIELD_REFUSAL_MESSAGES.acBonus_corrupt() };
+  }
+  return { ok: true, used, limit, attackerName: lastAttack.attackerName, acBonus };
 }
 
 // MA-1170: one-shot armed buff — oneShot:true marks the MONSTER reaction stamp
 // so consumeShieldAcBonus never strips a PC Shield-spell buff (shieldHandler
-// buff survives every attack until its own turn-start expiry). acBonus MUST
-// come from the authored row (RAW Shield = +5); default 5 matches the spell.
-function buildShieldBuff(action, lastAttack) {
-  const acBonus = Number(action?.automation?.acBonus) || 5;
+// buff survives every attack until its own turn-start expiry). acBonus arrives
+// VALIDATED from shieldGate (#1184 — the retired `|| 5` "default 5 matches
+// the spell" fabrication tail is gone; a corrupt row refuses at the gate).
+function buildShieldBuff(lastAttack, acBonus) {
   return {
     effect: 'shield',
     acBonus,
@@ -2125,7 +2227,7 @@ async function resolveMonsterShieldReaction({ action, monsterName, campaignName,
     });
     return { ok: false, message: gate.message };
   }
-  const buff = buildShieldBuff(action, lastAttack);
+  const buff = buildShieldBuff(lastAttack, gate.acBonus);
   const getRV = deps.getRuntimeValue || getRuntimeValue;
   const buffs = getRV(monsterName, 'activeBuffs') || [];
   const newBuffs = [...(Array.isArray(buffs) ? buffs : []), buff];
@@ -2184,9 +2286,28 @@ function resolveSplitTriggerTypes(auto) {
   return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
 }
 
+// Class A #1184 (S114 — the non-zero default-tails census, Split minHp face;
+// #1168's honest-absence shape applied to the sibling leg): BOTH disk Split
+// rows (Black Pudding + Ochre Jelly) author minHp 10 (monsters.json — pinned
+// verbatim in the co-located test file), so an absent/corrupt face is
+// CORRUPT-ONLY and the retired `|| 10` tail fabricated the RAW floor. The
+// validator returns NaN on a corrupt face — the bloodied comparison fails
+// CLOSED through its existing clause (hp >= NaN is false), mirroring how the
+// empty damageTypes set fails the elemental leg's .find; the caller logs it
+// loud. Zero 0-face (a 0 floor drops the RAW "10+ HP" clause); negative faces
+// pass through byte-identical (out of this family — the tail never fired on
+// them).
+function resolveSplitMinHp(auto) {
+  const minHp = Number(auto?.minHp);
+  return Number.isFinite(minHp) && minHp !== 0 ? minHp : NaN;
+}
+
 export function splitTriggerEvidence({ lastAttack, monster, auto }) {
   if (!monster) return { satisfied: false, reason: 'combatant' };
-  const minHp = Number(auto?.minHp) || 10;
+  const minHp = resolveSplitMinHp(auto);
+  if (Number.isNaN(minHp)) {
+    console.error('[MA-0399] Split — row carries no usable minHp (missing/non-finite/zero); the bloodied trigger leg refuses honestly (elemental leg unaffected; zero writes):', auto);
+  }
   const authoredTypes = resolveSplitTriggerTypes(auto);
   if (!authoredTypes) {
     console.error('[MonsterCardHelpers] Split row carries no usable damageTypes — the elemental trigger leg refuses honestly (bloodied leg unaffected; zero writes):', auto);
@@ -2356,6 +2477,21 @@ export function elementalAbsorptionMatchedType(lastAttack, auto) {
   return elementalAbsorptionIncomingTypes(lastAttack).find(t => types.includes(String(t).toLowerCase())) || null;
 }
 
+// Class A #1184 (S114 — non-zero default-tails census, EA tempHp face;
+// canonical shape: the round_corrupt leg in the gate below / the #1174 plan
+// file). The Elemental Cultist disk row authors automation.tempHp 10
+// (monsters.json — pinned verbatim in the co-located file), so an absent/
+// corrupt face is CORRUPT-ONLY: the retired `|| 10` tail fabricated the THP
+// grant on a row that never authored it. Returns the authored finite NON-ZERO
+// tempHp, or null on a corrupt face (the gate refuses loud, zero writes — the
+// grant rides game state and must never be laundered). Zero 0-face (a 0-THP
+// grant grants nothing); negative faces pass through byte-identical (out of
+// this family — the tail never fired on them).
+function resolveElementalAbsorptionTempHp(action) {
+  const tempHp = Number(action?.automation?.tempHp);
+  return Number.isFinite(tempHp) && tempHp !== 0 ? tempHp : null;
+}
+
 const ELEMENTAL_ABSORPTION_REFUSAL_MESSAGES = {
   trigger: (m) => `Elemental Absorption: ${m} was not the damaged target of the last attack — refused.`,
   miss: (m) => `Elemental Absorption: the last attack against ${m} missed — nothing to absorb.`,
@@ -2365,6 +2501,7 @@ const ELEMENTAL_ABSORPTION_REFUSAL_MESSAGES = {
   round: () => 'Elemental Absorption: Reaction already used this round — refused.',
   round_corrupt: () => 'Elemental Absorption: the combat round is unreadable — nothing rolled, nothing spent.',
   uses: (limit) => `Elemental Absorption: ${limit}/Day uses already spent today — refused. Uses reset at a long rest; GM-enforced for monsters.`,
+  tempHp_corrupt: () => 'Elemental Absorption: the row\'s temp HP grant is unreadable — nothing armed, nothing spent.',
 };
 
 export function elementalAbsorptionGate({ lastAttack, monsterName, currentRound, storedUses, usedRound, action }) {
@@ -2388,7 +2525,15 @@ export function elementalAbsorptionGate({ lastAttack, monsterName, currentRound,
   if (used >= limit) {
     return { ok: false, reason: 'uses', message: ELEMENTAL_ABSORPTION_REFUSAL_MESSAGES.uses(limit) };
   }
-  return { ok: true, used, limit, matchedType: elementalAbsorptionMatchedType(lastAttack, action?.automation), pendingDamage: elementalAbsorptionPendingDamage(lastAttack) };
+  // Class A #1184 (S114 — non-zero default-tails census, EA tempHp face;
+  // canonical census + shape: resolveElementalAbsorptionTempHp above — null =
+  // corrupt, refuse loud, zero writes; the grant rides game state).
+  const tempHp = resolveElementalAbsorptionTempHp(action);
+  if (tempHp === null) {
+    console.error('[MA-0681] Elemental Absorption — corrupt automation.tempHp (missing/non-finite/zero); refusing the press, zero writes (never launder):', { monsterName, tempHp: action?.automation?.tempHp });
+    return { ok: false, reason: 'tempHp_corrupt', message: ELEMENTAL_ABSORPTION_REFUSAL_MESSAGES.tempHp_corrupt() };
+  }
+  return { ok: true, used, limit, matchedType: elementalAbsorptionMatchedType(lastAttack, action?.automation), pendingDamage: elementalAbsorptionPendingDamage(lastAttack), tempHp };
 }
 
 // One-shot armed resistance to THAT instance; consumed once the triggering
@@ -2421,7 +2566,7 @@ export async function resolveMonsterElementalAbsorption({ action, monsterName, c
     });
     return { ok: false, message: gate.message, popupHtml: `<div class="mc-prerequisite-refusal"><h3>Elemental Absorption Refused</h3><p>${gate.message} Nothing spent.</p></div>` };
   }
-  const tempHp = Number(action?.automation?.tempHp) || 10;
+  const tempHp = gate.tempHp;
   const buff = buildElementalAbsorptionBuff(action, lastAttack, gate.matchedType);
   const buffs = getRV(monsterName, 'activeBuffs') || [];
   const newBuffs = [...(Array.isArray(buffs) ? buffs : []).filter(b => !(b && b.effect === 'elemental_absorption')), buff];
@@ -2943,7 +3088,7 @@ async function resolveRecordOnlyGatedReaction({ def, action, monsterName, campai
 
 // MA-0013: reactive Counterspell for monsters. Mirrors MA-0006 gated-reaction
 // economy (round latch + MONSTER_REACTION_USES spend + zero-spend refusals) and
-// CLA-322 dispel-check shape (level <3 auto; ≥3 d20+ability mod vs DC 10+level).
+// CLA-322 dispel-check arithmetic (level ≤3 auto; ≥4 d20+ability mod vs DC 10+level — SRD 5.1 boundary, #1207).
 // The triggering lastAttack is stamped `counterspellResolved:true` so a second
 // click on the same cast is refused (no double-countering), pass or fail.
 async function resolveMonsterCounterspell({ action, monsterName, campaignName, lastAttack, cs, currentRound, storedUses, usedRound, latchKey, deps }) {
@@ -2974,6 +3119,20 @@ async function resolveMonsterCounterspell({ action, monsterName, campaignName, l
   }
   const spellLevel = await resolveLevel(lastAttack);
   const outcome = resolveCounterspellCheck({ spellLevel, abilityMod, rollD20 });
+  // Class A #1209 (S184): a corrupt level refuses BEFORE any write — the
+  // resolver's pre-existing counterspell_refused transport (identical row
+  // shape to the gate refusals above): zero latch, zero spend, zero stamp.
+  if (outcome.ok === false) {
+    await log(campaignName, {
+      type: 'automation',
+      characterName: monsterName,
+      automationType: 'counterspell_refused',
+      name: 'Counterspell',
+      description: `Counterspell refused (${outcome.reason}): ${outcome.message}`,
+      timestamp: Date.now(),
+    });
+    return { ok: false, message: outcome.message };
+  }
   await setRV(monsterName, latchKey, currentRound, campaignName);
   await setRV(monsterName, MONSTER_REACTION_USES_KEY, { ...storedUses, counterspell: gate.used + 1 }, campaignName);
   const spellName = lastAttack?.attackName || 'the triggering spell';
@@ -3326,7 +3485,7 @@ export function buildCounterspellMessage({ monsterName, spellName, outcome, limi
   // (cosmetic defect ledger pass #517; finite-limits keep the N/Day byte).
   const limitLabel = isAtWillUsesLimit(limit) ? 'At Will' : `${limit}/Day`;
   const tail = `${limitLabel} · ${remaining} left today.`;
-  if (outcome.auto) return `${monsterName} Counterspells ${spellName} (spell level ${outcome.spellLevel} < 3) — auto-countered. ${tail}`;
+  if (outcome.auto) return `${monsterName} Counterspells ${spellName} (spell level ${outcome.spellLevel} ≤ 3) — auto-countered. ${tail}`;
   const verdict = outcome.countered ? 'countered' : 'failed — spell resolves';
   return `${monsterName} Counterspells ${spellName}: ability check d20 (${outcome.d20}) + ${outcome.mod} = ${outcome.total} vs DC ${outcome.targetDC} — ${verdict}. ${tail}`;
 }
@@ -3626,13 +3785,29 @@ async function resolveMonsterPortentReaction({ action, monsterName, campaignName
     await log(campaignName, buildRechargeRefusalLog({ monsterName, actionName: action?.name || 'Portent', rechargeKey: rechargeActionKey(action), threshold: parseRechargeThreshold(action?.recharge) }));
     return { ok: false, message: gate.message, popupHtml: buildRechargeRefusalPopup({ monsterName, actionName: action?.name || 'Portent', threshold: parseRechargeThreshold(action?.recharge) }) };
   }
+  // Class A #1184 (S114 — non-zero default-tails census, portent pool round-stamp
+  // face): the SOLE producer (readGatedReactionContext `Number(cs?.round ?? 1)`)
+  // hands a FINITE round on every healthy face — a non-numeric cs.round is a
+  // runtime-store hole (#1174's census trace). The retired `|| 1` tail laundered
+  // the corrupt NaN into a pool entry stamped round 1. Validate-first BEFORE the
+  // roll — the corrupt face rolls nothing, spends nothing, writes nothing (the
+  // lane's own portent_refused transport, the dice-refusal shape below). Round 0
+  // is a legitimate face (#1174's berserk round-0 control) — only non-finite
+  // refuses; the validated round rides the pool entry verbatim.
+  const round = Number(currentRound);
+  if (!Number.isFinite(round)) {
+    console.error('[MA-0544] Portent — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):', { monsterName, currentRound });
+    const message = 'Portent: the combat round is unreadable — nothing rolled, nothing spent.';
+    await log(campaignName, buildPortentRefusalLog({ monsterName, reason: 'round_corrupt', message }));
+    return { ok: false, message };
+  }
   const roll = rollDice('1d20');
   if (!roll) {
     const message = 'Portent: 1d20 did not resolve — nothing rolled, nothing spent.';
     await log(campaignName, buildPortentRefusalLog({ monsterName, reason: 'dice', message }));
     return { ok: false, message };
   }
-  const pool = [...portentPoolOf(getRV(monsterName, PORTENT_POOL_KEY)), { roll: roll.total, round: Number(currentRound) || 1, timestamp: Date.now() }];
+  const pool = [...portentPoolOf(getRV(monsterName, PORTENT_POOL_KEY)), { roll: roll.total, round, timestamp: Date.now() }];
   await setRV(monsterName, PORTENT_POOL_KEY, pool, campaignName);
   const entry = buildPortentSpendLog({ monsterName, roll, poolSize: pool.length, rechargeThreshold: gate.threshold || 4 });
   await log(campaignName, entry);

@@ -491,4 +491,62 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
             expect(lastAttack.primaryDamageType).toBeNull();
         });
     });
+
+    // fixpass#1214 (S188 — the Counterspell producer-lane stamping, #1211's
+    // follow-on 1 true-fix): the save-cast row stamped NO attackName and NO
+    // overchannelSpellLevel, so the Counterspell press lookup found neither
+    // level face and the #1209/#1211 guard refused level_corrupt on a level the
+    // producer KNEW (the cast context carries both — savePath
+    // buildSingleTargetSaveContext: overchannelSpellLevel = metaCtx.slotLevel ||
+    // spell.level, the slot level the spell was cast at; name = the spell name).
+    // The stamp makes the knowable knowable; the guards stay armed for genuinely
+    // missing faces (third pin — the honest null falls to the attackName lookup,
+    // never a fabricated 0). The resolver's resolution of these exact faces is
+    // pinned by the #1211 controls (MonsterCardModal.s186-level-tails.test.jsx);
+    // the ≤3 auto / ≥4 check boundary by #1207's pins. MUTANT: revert the
+    // buildSaveLastAttackEntry/storeSaveLastAttack stamp hunk → all three RED.
+    describe('save lastAttack Counterspell stamp (#1214 / S188)', () => {
+        function castSave({ name = 'Fire Bolt', context = {} } = {}) {
+            return createFn()({
+                name,
+                formula: '1d10',
+                total: 10,
+                rolls: [6, 4],
+                modifier: 0,
+                context: { ...defaultContext, attackerName: 'TestWizard', ...context },
+                adjustedTotal: 10,
+                combatSummary: defaultCombatSummary,
+            });
+        }
+
+        function stampedLastAttack() {
+            return setRuntimeValue.mock.calls.find((call) => call[1] === 'lastAttack')[2];
+        }
+
+        it('leveled save cast stamps the spell name + slot level — the Counterspell resolver faces', async () => {
+            await castSave({ name: 'Fireball', context: { overchannelSpellLevel: 3 } });
+
+            const lastAttack = stampedLastAttack();
+            expect(lastAttack.attackName).toBe('Fireball');
+            expect(lastAttack.overchannelSpellLevel).toBe(3);
+        });
+
+        it('cantrip save cast stamps level 0 — the authored zero rides, never collapses (#495 law on the level face)', async () => {
+            // MUTANT: a `|| null` tail on overchannelSpellLevel collapses the
+            // authored 0 → the resolver falls past the stamped face → redden.
+            await castSave({ name: 'Fire Bolt', context: { overchannelSpellLevel: 0, isCantrip: true } });
+
+            const lastAttack = stampedLastAttack();
+            expect(lastAttack.attackName).toBe('Fire Bolt');
+            expect(lastAttack.overchannelSpellLevel).toBe(0);
+        });
+
+        it('context without a level stamp carries the honest null — the resolver falls to the attackName lookup, never a fabricated 0', async () => {
+            await castSave();
+
+            const lastAttack = stampedLastAttack();
+            expect(lastAttack.attackName).toBe('Fire Bolt');
+            expect(lastAttack.overchannelSpellLevel).toBeNull();
+        });
+    });
 });

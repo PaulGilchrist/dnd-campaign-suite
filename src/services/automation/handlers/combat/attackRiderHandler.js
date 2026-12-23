@@ -224,15 +224,29 @@ function oncePerTurnUsedKey(action) {
 }
 
 function expandPushOrProneOptions(auto, options) {
-    // Expand push_or_prone effect into options (used by Shield Master 2024)
+    // Expand push_or_prone effect into options (used by Shield Master 2024).
+    // fixpass#1220 (S191): the book's set is BOTH options — 2024 PHB Shield
+    // Master (public/data/2024/feats.json:2660): "you either push the target
+    // 5 feet from you or cause it to have the Prone condition (your choice)".
+    // Mirrors Lane 1's authored shape (shieldBash.js:203-206). The Prone-only
+    // set this lane synthesized since batch e385d0a85 (2026-07-30, the "push
+    // is not a te state" cleanup stripped the Push option as collateral)
+    // dropped a book-granted player choice with NO transport reason — the
+    // effect transport expresses both outcomes name-driven
+    // (applyShieldBashEffect's Push/Prone branches). Prone keeps the row's
+    // save face: ?? not || — the option's saveDc feeds handleRiderSave's
+    // buildSaveDc, numeric 0 must ride through as 0 (#495 idiom).
     if (options.length > 0 || auto.effect !== 'push_or_prone') return options;
     return [
+        {
+            name: 'Push',
+            effect: 'push',
+            value: 5,
+        },
         {
             name: 'Prone',
             effect: 'prone',
             saveType: auto.saveType || 'STR',
-            // ?? not ||: the option's saveDc feeds handleRiderSave's
-            // buildSaveDc — numeric 0 must ride through as 0 (#495 idiom).
             saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'STR',
         },
@@ -632,7 +646,22 @@ function stripPsychicVeil(playerStats, campaignName) {
 
 // Push effect: just log and popup, no targetEffect (push is instant)
 function applyPushEffect({ action, auto, playerStats, campaignName, targetName, option }) {
-    const pushDistance = option.value || 10;
+    // No-fallback law (B5-13 / charter Class A — fixpass#1222 face (c)): the
+    // `|| 10` tail FABRICATED a 10 ft push distance for a valueless option.
+    // Producer census: every live producer authors a positive distance — the
+    // aligned push_or_prone syntheses (#1220's expansion + the
+    // defaultRiderOptions sibling) and Lane 1 author 5, and
+    // mapPushEffectOption parses the row's authored distance — and NO book row
+    // states a universal default push distance (every push feature states its
+    // own: Shield Bash 5 ft, Tavern Brawler 5 ft, Pushing Attack 15 ft). 10 is
+    // not a rules fact; absence is reachable only by a corrupt row →
+    // validate-first, refuse LOUDLY, zero fabricated writes (no ability_use
+    // row carrying a fabricated distance).
+    if (!Number.isFinite(option.value) || option.value <= 0) {
+        console.error(`[attackRiderHandler] push option "${option.name}" on "${action.name}" authors no valid push distance — refusing to fabricate one:`, option.value);
+        return riderNotice(action.name, auto, `${option.name} — ${targetName}: no push distance authored; the push was not applied.`);
+    }
+    const pushDistance = option.value;
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
@@ -733,20 +762,50 @@ async function applyEnvenomWeapons(playerStats, campaignName, targetName) {
     );
     if (!envenomPassive) return;
 
-    const rollResult = rollExpression(envenomPassive.automation?.damageExpression || '2d6');
-    const poisonDamage = rollResult?.total || 7;
-    if (poisonDamage <= 0) return;
+    // No-fallback law (B5-13 / charter Class A — fixpass#1247 S207 batch 1,
+    // the priority face): the retired tails FABRICATED game value —
+    // `rollResult?.total || 7` launders a FAILED roll (rollExpression returns
+    // null on junk, the #945 honest-null contract) to 7 DAMAGE; `|| '2d6'`
+    // launders a corrupt expression into the rolled input; `|| 'Poison'`
+    // launders a corrupt type into the resistance/absorption/ward lanes.
+    // Producer census: the one live passive authors damageExpression "2d6" +
+    // damageType "Poison" (2024/classes.json:10017-10018 — the book's "2d6
+    // Poison damage"), so every invalid face is corrupt-only → validate-first,
+    // refuse LOUDLY, zero writes (no damage, no log row; the poisoned
+    // condition + the save-outcome row are handleRiderSave's own lane and stay
+    // untouched). The old silent `if (poisonDamage <= 0) return;` is subsumed
+    // by the roll-result guard below — a non-positive total now refuses LOUDLY
+    // instead of laundering to 7 or returning silently.
+    const damageExpression = envenomPassive.automation?.damageExpression;
+    const damageType = envenomPassive.automation?.damageType;
+    if (typeof damageExpression !== 'string' || !damageExpression.trim()
+        || typeof damageType !== 'string' || !damageType.trim()) {
+        console.error('[attackRiderHandler] Envenom Weapons passive authors no valid damageExpression/damageType — refusing to fabricate the roll (B5-13):', envenomPassive.automation);
+        return;
+    }
+    const rollResult = rollExpression(damageExpression);
+    if (!rollResult || !Number.isFinite(rollResult.total) || rollResult.total <= 0) {
+        console.error('[attackRiderHandler] Envenom Weapons roll produced no valid total — refusing to fabricate damage (B5-13):', rollResult);
+        return;
+    }
+    const poisonDamage = rollResult.total;
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) return;
 
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
-    await applyDamageToTarget(combatSummary, targetName, poisonDamage, [envenomPassive.automation?.damageType || 'Poison'], { campaignName, characters: characters, ignoreResistance: true, attackerName: playerStats.name });
+    await applyDamageToTarget(combatSummary, targetName, poisonDamage, [damageType], { campaignName, characters: characters, ignoreResistance: true, attackerName: playerStats.name });
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: 'Envenom Weapons',
-        description: `2d6 Poison damage (${poisonDamage}) applied to ${targetName} on failed Cunning Strike poison save`,
+        // Copy-honesty census (fixpass#1251, S221 H3): the log row reads the
+        // AUTHORED face — the validated damageExpression/damageType locals
+        // above — instead of the retired hardcoded "2d6 Poison" (exact for the
+        // one live producer, 2024/classes.json:10017-10018, but a future data
+        // change would have made the copy lie; display shows what the source
+        // writes). Byte-identical for the live row.
+        description: `${damageExpression} ${damageType} damage (${poisonDamage}) applied to ${targetName} on failed Cunning Strike poison save`,
     }).catch((e) => { console.error("[attackRiderHandler:log-error]", e); });
 }
 

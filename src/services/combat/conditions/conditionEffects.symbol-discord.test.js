@@ -18,8 +18,10 @@ import { computeConditionEffects, combineAttackModes } from './conditionEffects.
 describe('F-991-1 Symbol: Discord ability-check leg', () => {
     // Exact producer stamp: symbolHandler.js registerTargetEffect for the
     // failed-save target (symbol_discord teKey — CON save 2014 / WIS 2024,
-    // dc + 1-minute duration). The te carries saveType but NO condition, so
-    // applyTargetEffect's saveType&&condition gate must NOT stamp the bundle.
+    // dc + 1-minute duration). The te carries saveType but NO condition — and
+    // since fixpass#1239 the saveType&&condition generic gate itself is
+    // DELETED (save-bundle family, zero readers), so the row's saveType/dc/
+    // duration stamp nothing by construction.
     const discordTe = {
         target: 'Goblin',
         effect: 'symbol_discord',
@@ -32,11 +34,13 @@ describe('F-991-1 Symbol: Discord ability-check leg', () => {
     it('the holder\'s ability checks roll at Disadvantage — the pesky_swarm mechanism, no save bundle', () => {
         const holderEffects = computeConditionEffects({ targetEffects: [discordTe] });
         expect(holderEffects.abilityCheckDisadvantage).toBe(true);
-        // The Discord clause is a Disadvantage, not a save-and-apply: the
-        // te's saveType/dc/duration stamp NO save bundle (no condition field)
-        // — the bundle fields stay at their buildBaseEffects null defaults.
-        expect(holderEffects.saveType).toBeNull();
-        expect(holderEffects.conditionToApply).toBeNull();
+        // The Discord clause is a Disadvantage, not a save-and-apply: this
+        // lane moves ZERO save-bundle bytes. fixpass#1239: the bundle fields
+        // themselves are DELETED from the engine (family removed — zero
+        // readers), so the pin asserts the fields' ABSENCE (stronger than the
+        // old toBeNull default-existence pin).
+        expect(holderEffects).not.toHaveProperty('saveType');
+        expect(holderEffects).not.toHaveProperty('conditionToApply');
     });
 
     // Coexistence with the #991 attack-leg enforcement: the ATTACK face stays

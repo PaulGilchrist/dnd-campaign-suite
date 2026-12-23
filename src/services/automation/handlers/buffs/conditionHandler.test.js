@@ -68,11 +68,15 @@ function makePlayerStats(overrides = {}) {
       { name: 'Strength', bonus: 4 },
     ],
     class: {
+      // Disk-shaped (fixpass#1259): level-matched entries authoring charges —
+      // the retired terminal-default-2 no longer fabricates a max for rows that
+      // author none, so a fixture must author what disk data authors.
       class_levels: [
-        {},
-        {},
-        {},
-        { channel_divinity: 3 },
+        { level: 1 },
+        { level: 2 },
+        { level: 3 },
+        { level: 4 },
+        { level: 5, channel_divinity: 2 },
       ],
     },
     ...overrides,
@@ -260,7 +264,6 @@ describe('conditionHandler.handle', () => {
       const cases = [
         ['class_levels[].channel_divinity', { class_levels: [{ level: 1 }, { level: 2 }, { level: 3 }, { level: 4, channel_divinity: 3 }] }, 3],
         ['class_specific.channel_divinity_charges', { class_levels: [{ level: 1 }, { level: 2 }, { level: 3 }, { level: 4, class_specific: { channel_divinity_charges: 5 } }] }, 5],
-        ['missing class data', null, 2],
       ];
 
       for (const [label, klass, expected] of cases) {
@@ -270,6 +273,35 @@ describe('conditionHandler.handle', () => {
         const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
 
         expect(result.payload.channelDivinityCharges, label).toBe(expected);
+      }
+    });
+
+    // B5-13 falsifier (fixpass#1259): the retired `?? 2` default FABRICATED 2
+    // charges on rows that author none — levels the book grants none (5e
+    // Paladin L1-2) received a fake grant. Absent authorship must refuse
+    // loudly: never a silent 2, never a modal.
+    it('refuses loudly with zero writes when the class row authors no channel-divinity charges — never a fabricated 2', async () => {
+      getRuntimeValue.mockReturnValue(undefined);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const ps = makePlayerStats({ level: 4, class: null });
+        const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[conditionHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:',
+          'TestHero',
+          4,
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // W13=A: the honest absence rides the standard exhaustion refusal row.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+          reason: 'no_channel_divinity_charges',
+        }));
+      } finally {
+        consoleErrorSpy.mockRestore();
       }
     });
   });

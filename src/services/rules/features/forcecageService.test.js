@@ -45,10 +45,24 @@ const playerStats = {
 };
 const stats2024 = { ...playerStats, rules: '2024' };
 
-// Per-ruleset divergent automation fields, each byte-identical to its disk row
-// (cross-checked against spells5e/spells2024 in the disk-canon test below):
-//   5e   public/data/spells.json          Forcecage.automation (:4633-4641)
-//   2024 public/data/2024/spells.json    Forcecage.automation (:5881-5889)
+// The SERVICE envelope's automation literal (forcecageService.js synthesizes
+// it — saveDc 'ability' + saveAbility 'CHA' are HARDCODED there, never read
+// from disk). The ruleset-DIVERGENT fields (duration / concentration /
+// ruleset) stay byte-identical to their disk rows (cross-checked in the
+// disk-canon test below):
+//   5e   public/data/spells.json          Forcecage.automation
+//   2024 public/data/2024/spells.json    Forcecage.automation
+// The saveDc face DIVERGES from disk since S138 (#1233, 2026-12-23, Class B):
+// the disk rows carry the book-true 'spell_save_dc' token — the book's general
+// rule (PHB'14 p.205 / PHB'24: spell save DC = 8 + the CASTER's
+// spellcasting-ability modifier + proficiency bonus) grants no fixed ability,
+// and the row's old 'CHA' fits only 2 of the 3 classes (Bard/Warlock CHA,
+// Wizard INT). The service keeps the pre-S117 'ability' + 'CHA' literal:
+// forcecageHandler's resolveForcecageDc overrides it to
+// playerStats.spellAbilities.saveDc whenever that exists, so the player-lane
+// DC resolves book-true on both shapes. Aligning the service literal + the
+// override is a filed follow-on (owner) — behavior-affecting, out of #1233's
+// fence.
 const AUTO = {
     '5e': {
         type: 'forcecage',
@@ -92,21 +106,44 @@ describe('forcecageService', () => {
         consoleSpy.mockRestore();
     });
 
-    describe('disk canon — the AUTO literals are pinned to the disk rows', () => {
+    describe('disk canon — the disk-row edition fields mirror the AUTO literals; the saveDc face is the book-true caster-DC token (S138 #1233); the saveType face is the book CHA target save, consumer-dead (S213 #1240)', () => {
         it.each([
             ['5e', spells5e, { duration: '1 hour', concentration: false, ruleset: '5e' }],
             ['2024', spells2024, { duration: 'Concentration, up to 1 hour', concentration: true, ruleset: '2024' }],
-        ])('%s: level 7, CHA, 100 feet, automation byte-equal to AUTO (divergent by ruleset — unity would be the #1365 bug)', (_label, data, expectAuto) => {
+        ])('%s: level 7, 100 feet, automation.saveDc "spell_save_dc" with NO fixed saveAbility (divergent edition fields — unity would be the #1365 bug)', (_label, data, expectAuto) => {
             const fc = findSpell(data, 'Forcecage');
             expect(fc.level).toBe(7);
             expect(fc.range).toBe('100 feet');
             expect(fc.automation.type).toBe('forcecage');
-            expect(fc.automation.saveDc).toBe('ability');
-            expect(fc.automation.saveAbility).toBe('CHA');
+            // S138 #1233 Class B flip (both editions): the book's general rule
+            // (PHB'14 p.205 / PHB'24) grants the CASTER's spellcasting ability
+            // to the DC — the old saveAbility 'CHA' fabricated 8+CHA+prof,
+            // wrong for the Wizard/INT caster (CHA fits only Bard/Warlock).
+            expect(fc.automation.saveDc).toBe('spell_save_dc');
+            expect(fc.automation.saveAbility).toBeUndefined();
             expect(fc.automation.duration).toBe(expectAuto.duration);
             expect(fc.automation.concentration).toBe(expectAuto.concentration);
             expect(fc.automation.ruleset).toBe(expectAuto.ruleset);
-            expect(AUTO[expectAuto.ruleset]).toEqual(fc.automation);
+            // Full disk shape pinned explicitly — the AUTO literal is the
+            // SERVICE envelope (its saveDc face intentionally diverges; see the
+            // AUTO comment above), so the old `toEqual(AUTO)` full-equality no
+            // longer describes the disk row.
+            // S213 #1240 face (b): the disk rows now author saveType 'CHA' — the
+            // book's target save ("must first make a Charisma saving throw", both
+            // editions) + the live lane's hardcode (forcecageHandler.js:235 save
+            // listener + :370 te stamp). The block stays consumer-dead (the
+            // service synthesizes the envelope — forcecageService.js:30-42 never
+            // reads spell.automation); the SERVICE envelope carries NO saveType
+            // (aligning it = the same filed owner follow-on as the saveDc face).
+            expect(fc.automation).toEqual({
+                type: 'forcecage',
+                saveDc: 'spell_save_dc',
+                saveType: 'CHA',
+                duration: expectAuto.duration,
+                concentration: expectAuto.concentration,
+                ruleset: expectAuto.ruleset,
+                range: '100 feet',
+            });
         });
     });
 

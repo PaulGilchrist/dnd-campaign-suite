@@ -305,6 +305,20 @@ function buildForcecageBadge(ctx) {
     return { label: 'Forcecaged', cls: 'effect-debuff', icon: 'fa-dungeon', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'forcecage', tooltip: `Trapped in a Forcecage from ${ctx.te.source || 'unknown'}: can't leave by nonmagical means, and no attack, spell, or effect can pass between inside and outside the prison. No repeat save — a trapped creature only escapes by attempting teleportation or interplanar travel (a CHA save ${ctx.te.dc ? `DC ${ctx.te.dc} ` : ''}on the attempt; the cage also extends into the Ethereal Plane, blocking ethereal travel), by breaking the bars (GM-adjudicated), or when the duration expires${ctx.te.concentration ? " or the caster's concentration ends" : ''}.` }
 }
 
+function buildImprisonmentBadge(ctx) {
+    // fixpass#1205 S133 (item-29=A): the tooltip interpolates the te row's
+    // STAMPED prisonType VERBATIM — the write-side guard (imprisonmentHandler
+    // handle()) stamps the authored options[0] or refuses, so a present face is
+    // always the source's own value. An ABSENT face claims NOTHING (the Aura of
+    // Purity #905 idiom — "a badge whose enforcement stores are gone claims
+    // nothing"): the retired `|| 'Slumber'` tail fabricated a prison type no
+    // source ever wrote — the 2024 disk row authors options[0]='Burial' and
+    // Slumber is 5th of 5, never the default.
+    const base = `Imprisoned by ${ctx.te.source || 'unknown'}`
+    const duration = ctx.te.duration || 'Until dispelled'
+    return { label: 'Imprisoned', cls: 'effect-debuff', icon: 'fa-dungeon', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'imprisonment', tooltip: ctx.te.prisonType ? `${base}: ${ctx.te.prisonType}. ${duration}` : `${base}. ${duration}` }
+}
+
 const BADGE_SPECS = [
     {
         guard: ctx => ctx.creatureName && ctx.campaignName && (getRuntimeValue(ctx.creatureName, 'stealthAttackCost', ctx.campaignName) ?? 0) > 0,
@@ -314,6 +328,15 @@ const BADGE_SPECS = [
     // BEFORE the speed_reduction accumulator guard so dedupeByLabel keeps
     // this spec's remove key ('frozen_grip' — the standing te); the
     // guard below still serves standalone speed_reduction te (MA-0995).
+    // B5-13 census (fixpass#1245): the `|| 10` tails are KEPT — the
+    // consumer-side twin of the fold tail #1241 ruled RULES-DEFINED. The sole
+    // valueless-row producer is the hit_target_effect passthrough (the
+    // valueless-by-design lane — applyHitClauseTargetEffect writes
+    // {duration, ability?}, no value; monsters.json:38410 Ice Devil Ice
+    // Spear — the book fixes "its Speed decreases by 10 feet"), and the
+    // GM-add lane always authors a numeric value (registry prefill 10). The
+    // tail can only fire on the book-correct 10 — guarding it would refuse
+    // the book-correct −10 ft (the fold-side keep's reasoning, verbatim).
     {
         find: ctx => findDirect(ctx, 'frozen_grip'),
         build: ctx => ({ label: `Speed -${ctx.te.value || 10}`, cls: 'effect-debuff', icon: 'fa-snowflake', removable: true, removeAction: 'target_effect', effectType: 'frozen_grip', tooltip: `Frozen Grip by ${ctx.te.source || 'unknown'}: Speed reduced by ${ctx.te.value || 10} ft and no Reactions until the end of the next turn; no Bonus Action, and it can move or take one action, not both (GM-enforced)` }),
@@ -328,9 +351,30 @@ const BADGE_SPECS = [
         build: ctx => ({ label: 'Speed Halved', cls: 'effect-debuff', icon: 'fa-gauge-high', removable: true, removeAction: 'target_effect', effectType: 'speed_half', tooltip: `Speed halved by ${ctx.te.source || 'unknown'} until the end of the next turn` }),
     },
     // MA-0115: Noxious Miasma failed-save ac_penalty te badge.
+    // B5-13 consumer-side guard (fixpass#1245 — the badge-lane sibling of
+    // fixpass#1241's fold guard): the badge reads the RAW te row (findDirect),
+    // so a corrupt valueless row bypasses the fold's refusal and the retired
+    // `|| 2` tail would FABRICATE an "AC −2" claim for a row the fold refuses
+    // to enforce (display/enforcement inconsistency). Producer census: every
+    // live producer authors the value — grantAcPenaltyClause (saveProcessing +
+    // SaveAttackAoeModal) parses the −N from the save_effect book text, and
+    // the GM-add lane always writes a numeric value (registry prefill 2; a
+    // cleared input lands 0, which the fold guard also refuses) — and no
+    // monster hit_target_effect row exists, so a valueless row is corrupt-
+    // only. Validate-first with the SAME predicate as the fold guard: refuse
+    // LOUDLY and let the row fall through to the generic registry badge
+    // (honest copy + × removal — the 4.7(a) mover-side shape). build then
+    // reads te.value verbatim; find guarantees a valid authored positive number.
     {
-        find: ctx => findDirect(ctx, 'ac_penalty'),
-        build: ctx => ({ label: `AC \u2212${ctx.te.value || 2}`, cls: 'effect-debuff', icon: 'fa-shield-halved', removable: true, removeAction: 'target_effect', effectType: 'ac_penalty', tooltip: `AC reduced by ${ctx.te.value || 2} by ${ctx.te.source || 'unknown'} until the end of the next turn` }),
+        find: ctx => {
+            const te = findDirect(ctx, 'ac_penalty')
+            if (te && (!Number.isFinite(te.value) || te.value <= 0)) {
+                console.error(`[ConditionEffectBadges] ac_penalty te row authors no valid AC-penalty value — refusing to fabricate one (B5-13, consumer-side sibling of the fold guard):`, te.value)
+                return undefined
+            }
+            return te
+        },
+        build: ctx => ({ label: `AC \u2212${ctx.te.value}`, cls: 'effect-debuff', icon: 'fa-shield-halved', removable: true, removeAction: 'target_effect', effectType: 'ac_penalty', tooltip: `AC reduced by ${ctx.te.value} by ${ctx.te.source || 'unknown'} until the end of the next turn` }),
     },
     // MA-1451: Shadow Draining Swipe numeric ability-score drain te badge —
     // states the live drained score ledger (te.score) on the victim card.
@@ -554,7 +598,45 @@ const BADGE_SPECS = [
     },
     {
         find: ctx => findDirect(ctx, 'aura_of_purity'),
-        build: ctx => ({ label: 'Aura of Purity', cls: 'effect-buff', icon: 'fa-shield-halved', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'aura_of_purity', tooltip: `Aura of Purity from ${ctx.te.source || 'unknown'}: Resistance to Poison damage, Advantage on saves vs Blinded, Charmed, Deafened, Frightened, Paralyzed, Poisoned, Stunned` }),
+        // Owner ruling 29=A (2026-12-22, S109/fixpass #1180): the tooltip reads
+        // the TWO LIVE enforcement stores instead of the static book list —
+        // the buff row's resistanceTypes (cast lane: the validated disk-row
+        // faces, auraOfPurityHandler; manual-add: ['Poison'],
+        // createEffectAdderHandlers' applyAuraOfPurityManualAdd) and the per-
+        // target auraOfPuritySaveAdvantageConditions key (cast-lane-only — the
+        // manual add deliberately writes NO conditions leg, #905). The stores
+        // DIVERGE BY DESIGN (#905): the display shows what each source actually
+        // wrote — a manual-add badge claims the resistance leg only, and a badge
+        // whose enforcement stores are gone claims nothing (never the two dead
+        // legs the static copy claimed). Faces validated with the same predicate
+        // as the handler's apply-lane resolvers (#1131 shape, mirrored per the
+        // #1172 surface-[1] precedent); values VERBATIM (S19 — the disk rows
+        // author lowercase; no re-capitalization), the handler-log join idiom
+        // (resistance `.join(' and ')` / conditions `.join(', ')`).
+        build: ctx => {
+            const auraBuff = ctx.activeBuffs.find(b => b.effect === 'aura_of_purity')
+            const resistanceTypes = auraBuff?.resistanceTypes
+            const saveAdvantageConditions = getRuntimeValue(ctx.creatureName, 'auraOfPuritySaveAdvantageConditions', ctx.campaignName)
+            const legs = []
+            if (Array.isArray(resistanceTypes) && resistanceTypes.length > 0
+                && resistanceTypes.every(t => typeof t === 'string' && t.trim() !== '')) {
+                legs.push(`Resistance to ${resistanceTypes.join(' and ')} damage`)
+            }
+            if (Array.isArray(saveAdvantageConditions) && saveAdvantageConditions.length > 0
+                && saveAdvantageConditions.every(c => typeof c === 'string' && c.trim() !== '')) {
+                legs.push(`Advantage on saves vs ${saveAdvantageConditions.join(', ')} conditions`)
+            }
+            const base = `Aura of Purity from ${ctx.te.source || 'unknown'}`
+            return {
+                label: 'Aura of Purity',
+                cls: 'effect-buff',
+                icon: 'fa-shield-halved',
+                removable: ctx.isLocalhost,
+                removeAction: 'target_effect',
+                effectType: 'aura_of_purity',
+                tooltip: legs.length > 0 ? `${base}: ${legs.join(', ')}` : base,
+            }
+        },
     },
     {
         find: ctx => findDirect(ctx, 'circle_of_power'),
@@ -616,7 +698,7 @@ const BADGE_SPECS = [
     },
     {
         find: ctx => findDirect(ctx, 'imprisonment'),
-        build: ctx => ({ label: 'Imprisoned', cls: 'effect-debuff', icon: 'fa-dungeon', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'imprisonment', tooltip: `Imprisoned by ${ctx.te.source || 'unknown'}: ${ctx.te.prisonType || 'Slumber'}. ${ctx.te.duration || 'Until dispelled'}` }),
+        build: buildImprisonmentBadge,
     },
     {
         find: ctx => findDirect(ctx, 'confusion'),

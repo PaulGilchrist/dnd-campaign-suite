@@ -76,6 +76,11 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
   setRuntimeObject: vi.fn(),
+  // fixpass#1247: writeTargetEffectsBucket's empty-bucket leg calls
+  // deleteRuntimeKey — the mock lacked it, exposed by the refused-grant pin
+  // (a zero-grant loop leaves the bucket empty). Honest completion, no
+  // behavior change for the non-empty lanes.
+  deleteRuntimeKey: vi.fn(),
 }));
 vi.mock('../../combat/automation/automationService.js', () => ({
   hasTwoWeaponFighting: vi.fn(() => false),
@@ -516,12 +521,17 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
       });
       // #1023: ONLY falsifier of the speed_reduction clock branch (:231-:252)
       // app-wide — Hamstring Blow te full-object + addExpiration exact payload + grant log.
+      // fixpass#1247 (B5-13 S207 batch 1): the fixture rides the LIVE data shape
+      // (2024/classes.json:413-414 — value "15_ft_until_start_of_next_turn");
+      // the old valueless fixture relied on brutalStrikeFeet's RETIRED
+      // `return fallback` launder (the no-legacy policy migrates the fixture
+      // with the removal — the valueless shape is now refused, pinned below).
       it('Hamstring Blow: speed_reduction te granted, addExpiration clock armed, grant logged', async () => {
         gvImpl((_, p) => p === '_brutalStrikeActive' ? true : p === '_brutalStrikeEffects' ? ['Hamstring Blow'] : p === 'targetEffects' ? [] : null);
         const r = await steps[10].handler(makeCtx({
           isMeleeOrUnarmed: true,
           targetName: 'Goblin',
-          playerStats: { name: 'TestChar', automation: { actions: [{ type: 'attack_rider', name: 'Brutal Strike', featureLevel: 9, trigger: 'strength_attack_hit_after_reckless', damageExpression: '1d6', damageType: 'slashing', options: [{ name: 'Hamstring Blow', effect: 'speed_reduction' }] }] } },
+          playerStats: { name: 'TestChar', automation: { actions: [{ type: 'attack_rider', name: 'Brutal Strike', featureLevel: 9, trigger: 'strength_attack_hit_after_reckless', damageExpression: '1d6', damageType: 'slashing', options: [{ name: 'Hamstring Blow', effect: 'speed_reduction', value: '15_ft_until_start_of_next_turn' }] }] } },
           formula: '1d8+3', total: 11, rolls: [8, 3],
         }));
         expect(r.data).toEqual({ formula: '1d8+3 + 1d6 [slashing]', total: 15, rolls: [8, 3, 4] });
@@ -541,6 +551,36 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
           type: 'ability_use', characterName: 'TestChar', abilityName: 'Hamstring Blow',
           description: "Hamstring Blow: Goblin speed reduced 15 ft until start of TestChar's next turn", targetName: 'Goblin',
         });
+      });
+
+      // fixpass#1247 (B5-13 S207 batch 1): the retired `return fallback` launder
+      // FABRICATED a 15-ft grant value for an option that authors no parsable
+      // token. Producer census: every live option embeds the feet in a token
+      // (2024/classes.json:409/414), so an unparsable option is corrupt-only →
+      // the grant refuses LOUDLY with zero writes (the lane's `!grant` skip —
+      // no te grant, no clock, no grant log; the rider dice leg is unaffected).
+      it('a valueless Hamstring Blow option refuses loudly — no fabricated 15-ft grant (B5-13, fixpass#1247)', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        gvImpl((_, p) => p === '_brutalStrikeActive' ? true : p === '_brutalStrikeEffects' ? ['Hamstring Blow'] : p === 'targetEffects' ? [] : null);
+        const r = await steps[10].handler(makeCtx({
+          isMeleeOrUnarmed: true,
+          targetName: 'Goblin',
+          playerStats: { name: 'TestChar', automation: { actions: [{ type: 'attack_rider', name: 'Brutal Strike', featureLevel: 9, trigger: 'strength_attack_hit_after_reckless', damageExpression: '1d6', damageType: 'slashing', options: [{ name: 'Hamstring Blow', effect: 'speed_reduction' }] }] } },
+          formula: '1d8+3', total: 11, rolls: [8, 3],
+        }));
+        // The rider dice leg still applies (the refusal is grant-only)...
+        expect(r.data).toEqual({ formula: '1d8+3 + 1d6 [slashing]', total: 15, rolls: [8, 3, 4] });
+        // ...but zero fabricated grant bytes: no Hamstring te, no clock, no log.
+        expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'targetEffects')
+          .some(c => (c[2] || []).some(te => te?.option === 'Hamstring Blow'))).toBe(false);
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(addEntry.mock.calls.map(c => c[1]).some(e => e?.abilityName === 'Hamstring Blow')).toBe(false);
+        expect(consoleError).toHaveBeenCalledWith(
+          '[brutalStrike] option "Hamstring Blow" authors no parsable feet token (value/effect) — refusing to fabricate a grant value (B5-13):',
+          undefined,
+          'speed_reduction',
+        );
+        consoleError.mockRestore();
       });
     });
   });

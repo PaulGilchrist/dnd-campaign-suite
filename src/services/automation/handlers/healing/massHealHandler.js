@@ -51,14 +51,26 @@ async function removeConditionsOnTarget(targetName, campaignName, spell, reason)
 // or otherwise unparsable expression — to a FABRICATED 700 pool. 700 is merely
 // Mass Heal's AUTHORED base value (disk heal_at_slot_level "9": "700"), so a
 // corrupt row silently opened the distribution modal on a fabricated pool.
-// Validate-first + loud refusal, B3-1 template (massHealUtils.js:128-131):
-// unresolvable → null and handle()'s guard refuses the cast. The map-driven
-// faces (exact slot key, and the highest-key gap fallback reading an AUTHORED
-// value) are unchanged; 'max' folds into the parseInt face (NaN → refusal).
+// Validate-first + loud refusal, B3-1 template (the massHealUtils.js
+// handle() refusal guard): unresolvable → null and handle()'s guard refuses
+// the cast. 'max' folds into the parseInt face (NaN → refusal).
+// Charter Class C (#1221/S197 — heal-ladder sibling-face completion; S132/
+// #1219 precedent, S28/falseLife #1088-S4 shape): the highest-key adjacent
+// read A5 left in place — `healAtSlotLevel[slotLevel] || <highest authored
+// rung>` — was BYTE-IDENTICAL to the face #1219 retired in regenerateHandler:
+// a row whose ladder carries no rung for the cast slot read the ADJACENT
+// (highest authored) rung as if it were the input's, laundering a pool value
+// the book does not grant for that slot (the distribution modal would open on
+// the adjacent rung's pool). Census (read-only): both editions author the
+// complete single-rung ladder — level 9, {'9': '700'} (spells.json index 212
+// / 2024/spells.json index 228) — Mass Heal has no upcast clause, and 9 is
+// the only legal slot, so a healthy cast ALWAYS exact-hits; the adjacent read
+// was corrupt-only. Retired: EXACT slot-key read only; no rung for the input →
+// null → handle()'s loud refusal (zero combat reads, zero writes) absorbs it.
 function resolveTotalHealPool(action, slotLevel) {
     const healAtSlotLevel = action.spell?.heal_at_slot_level;
     if (!healAtSlotLevel) return null;
-    const expression = healAtSlotLevel[slotLevel] || healAtSlotLevel[Object.keys(healAtSlotLevel).map(Number).sort((a, b) => a - b).pop()];
+    const expression = healAtSlotLevel[slotLevel];
     if (!expression) return null;
     const parsed = parseInt(expression, 10);
     return Number.isNaN(parsed) ? null : parsed;

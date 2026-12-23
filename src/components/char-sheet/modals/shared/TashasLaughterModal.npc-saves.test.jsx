@@ -234,6 +234,55 @@ describe('TashasLaughterModal NPC saves', () => {
         }
     });
 
+    // fixpass#1260 (S225 staged plan batch 2 — Tasha's modal stamp): the
+    // spellSlotLevel prop IS the resolved/paid level (the service throws
+    // validate-first when both slot faces are missing — the payload always
+    // carries it; #1253 trace §3/§7 step 3). The destructure (:122) has NO
+    // default, so an absent prop stays undefined → the producer's honest-absent
+    // face (damageRollback's conditional spread adds no key) — never fabricated.
+    it('upcast cast stamps the PAID spellSlotLevel prop, not a base', async () => {
+        seedRolls([0.01]); // natural 1 + 0 = 1 < DC 14
+        try {
+            render(<TashasLaughterModal {...makeProps({ spellSlotLevel: 3 })} />);
+            await selectRows(['Goblin']);
+            await clickConfirm();
+
+            await waitFor(() => {
+                expect(saveResultsFor('Goblin').length).toBe(1);
+            });
+
+            // Paid 3 (vs the spell's disk base 1) — the modal reads the prop
+            // as-is at its own stamp; an unthreaded cfg stamps nothing.
+            expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
+                expect.objectContaining({ spellName: "Tasha's Hideous Laughter", overchannelSpellLevel: 3 }));
+        } finally {
+            Math.random.mockRestore();
+        }
+    });
+
+    it('honest absence: prop absent → the stamp cfg carries NO overchannelSpellLevel key', async () => {
+        seedRolls([0.01]); // natural 1 + 0 = 1 < DC 14
+        try {
+            render(<TashasLaughterModal {...makeProps()} />);
+            await selectRows(['Goblin']);
+            await clickConfirm();
+
+            await waitFor(() => {
+                expect(saveResultsFor('Goblin').length).toBe(1);
+            });
+
+            // The value-honesty check at the modal seam: the cfg carries
+            // undefined (never a fabricated floor), which the producer's
+            // conditional face (damageRollback.js `!= null` guard — pinned in
+            // damageRollback.test.js #1256) turns into an ABSENT row key →
+            // the resolver falls to the attackName lookup (base).
+            const cfg = storeSpellLastAttack.mock.calls[0][1];
+            expect(cfg.overchannelSpellLevel).toBeUndefined();
+        } finally {
+            Math.random.mockRestore();
+        }
+    });
+
     it('successful NPC save logs the roll and closes without conditions, expiration, targetEffect, or popup', async () => {
         const onClose = vi.fn();
         const setPopupHtml = vi.fn();

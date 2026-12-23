@@ -8,11 +8,11 @@
  * 150 Hit Points or fewer, it has the Stunned condition. Otherwise, its Speed is 0
  * until the start of your next turn"): ≤150 (boundary INCLUDED — pinned at exactly
  * 150 via the hit_points.current fallback fixture) → stunned, no save, with
- * activeConditionMeta { dc, ability:'con' } for recurring CON saves; >150 →
- * speed_zero with addExpiration expireOnCreatureName=caster (turn-seam expiry,
- * rounds: undefined). Unified across BOTH rulesets (5e's "no effect" text is not
- * implemented). Unknown HP (no currentHp, no hit_points.current) falls to the
- * speed_zero branch — pinned behavior, not a rules claim.
+ * activeConditionMeta { dc, ability:'con' } for recurring CON saves; >150
+ * (2024 caster) → speed_zero with addExpiration expireOnCreatureName=caster
+ * (turn-seam expiry, rounds: undefined). Unknown HP (no currentHp, no
+ * hit_points.current) on a 2024 caster falls to the speed_zero branch —
+ * pinned behavior, not a rules claim.
  * Consolidated 2026-12-11 (19 → 10): per-path log/meta/expiration assertions folded
  * into the two comprehensive path tests; the two non-array coercion tests merged
  * (same Array.isArray-false branch); the >150 hit_points fallback test dropped
@@ -22,7 +22,7 @@
  * Mock isolation: addEntry's resolve implementation is re-armed in beforeEach so a
  * rejecting test cannot leak its implementation (vi.clearAllMocks keeps impls).
  * Added 2026-12-18 (10 → 11): speed_zero non-array coercion twin (backlog :721 —
- * mirrors the handler's :11-12 Array.isArray guard onto the speed_zero path;
+ * mirrors the handler's :12-13 Array.isArray guard onto the speed_zero path;
  * string input would spread char-by-char unguarded).
  * Migrated 2026-12-21 (#925 Class-D, B2-3 no-save-no-claim): the cast-time
  * save_result row (success:false, rollType 'save-power-word-stun') is REMOVED —
@@ -30,6 +30,15 @@
  * the per-band condition-applied entry + the counterspell ledger. Both band
  * tests now pin the ABSENCE of any save_result row (strongest form: filter all
  * addEntry calls), and the Stunned path pins its condition-applied row.
+ * Split 2026-12-23 (#1198 S178, mirroring the #1046 fleshToStone edition split):
+ * the >150 band was ungated — the 2024 speed_zero face ran for 5e casters too,
+ * though the 5e text says "Otherwise, the spell has no effect". Now: 2024 caster
+ * (rules:'2024') → speed_zero (face byte-identical to the pre-split pins; the
+ * unknown-HP routing pin follows the 2024 caster); 5e caster (default/absent
+ * rules) → NO effect: zero setRuntimeValue/addExpiration/addTargetResult writes,
+ * one ability_use cast row, no condition/save_result rows. The dead actionsTaken
+ * local (declared+pushed, never read — Class E trace in the fixpass record) was
+ * deleted with the restructure.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -79,8 +88,14 @@ function makeAction() {
   return { name: 'Power Word Stun', automation: { type: 'power_word_stun', saveDc: 15 } };
 }
 
-function makePlayerStats() {
-  return { name: casterName };
+function makePlayerStats(rules) {
+  // #1198 edition split (mirrors fleshToStoneHandler.test.js:66-77): the >150
+  // face is driven by the caster's rules field (is2024, explicit-wins defaults
+  // '5e') — 2024 → Speed 0 anchor, 5e (default/absent) → the spell has no effect.
+  return {
+    name: casterName,
+    ...(rules ? { rules } : {}),
+  };
 }
 
 const lowHpContext = {
@@ -95,6 +110,15 @@ const lowHpContext = {
 const highHpContext = {
   creatures: [
     { name: 'Dragon', type: 'monster', currentHp: 300, maxHp: 500 },
+    { name: casterName, gridX: 5, gridY: 10 },
+  ],
+  players: [{ name: casterName, gridX: 5, gridY: 10 }],
+  placedItems: [],
+};
+
+const mysteryHpContext = {
+  creatures: [
+    { name: 'Mystery', type: 'monster' },
     { name: casterName, gridX: 5, gridY: 10 },
   ],
   players: [{ name: casterName, gridX: 5, gridY: 10 }],
@@ -211,7 +235,7 @@ describe('powerWordStunHandler.handle - target with 150 HP or fewer (Stunned)', 
   });
 });
 
-describe('powerWordStunHandler.handle - target with more than 150 HP (Speed 0)', () => {
+describe('powerWordStunHandler.handle - 2024 target with more than 150 HP (Speed 0)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     addEntry.mockImplementation(() => Promise.resolve());
@@ -219,7 +243,7 @@ describe('powerWordStunHandler.handle - target with more than 150 HP (Speed 0)',
 
   it('should apply speed_zero with caster-turn expiration, log it, and store no stun meta', async () => {
     setupMocks({ context: highHpContext, targetName: 'Dragon' });
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats('2024'), campaignName, null);
 
     expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'activeConditions', ['speed_zero'], campaignName);
     expect(setRuntimeValue.mock.calls.some(call => call[1] === 'activeConditionMeta')).toBe(false);
@@ -253,7 +277,7 @@ describe('powerWordStunHandler.handle - target with more than 150 HP (Speed 0)',
 
   it('should append speed_zero to existing conditions without filtering', async () => {
     setupMocks({ context: highHpContext, targetName: 'Dragon', conditions: ['frightened'] });
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
+    await handle(makeAction(), makePlayerStats('2024'), campaignName, null);
 
     expect(conditionsWrittenTo('Dragon')).toEqual(['frightened', 'speed_zero']);
   });
@@ -262,10 +286,45 @@ describe('powerWordStunHandler.handle - target with more than 150 HP (Speed 0)',
     for (const stored of [null, 'frightened']) {
       vi.clearAllMocks();
       setupMocks({ context: highHpContext, targetName: 'Dragon', conditions: stored });
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction(), makePlayerStats('2024'), campaignName, null);
 
       expect(conditionsWrittenTo('Dragon')).toEqual(['speed_zero']);
     }
+  });
+});
+
+describe('powerWordStunHandler.handle - 5e target with more than 150 HP (no effect)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    addEntry.mockImplementation(() => Promise.resolve());
+  });
+
+  it('should apply NOTHING (zero condition/expiration/ledger writes) and log one ability_use cast row', async () => {
+    setupMocks({ context: highHpContext, targetName: 'Dragon' });
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    // 5e SRD 5.1: "Otherwise, the spell has no effect." — no condition, no
+    // expiration, no counterspell-ledger row (nothing applied → nothing to roll back).
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addExpiration).not.toHaveBeenCalled();
+    expect(addTargetResult).not.toHaveBeenCalled();
+    // The cast ledger stays (the spell WAS cast — pre-branch, slot spent).
+    expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      casterName,
+      spellName: 'Power Word Stun',
+    }));
+    // B2-3 (#925 Class-D): no save_result row in any band; the no-effect band's
+    // honest row is the ability_use cast entry — and NO condition row exists.
+    expect(addEntry.mock.calls.filter(c => c[1]?.type === 'save_result')).toHaveLength(0);
+    expect(addEntry.mock.calls.filter(c => c[1]?.type === 'condition')).toHaveLength(0);
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'ability_use',
+      characterName: casterName,
+      abilityName: 'Power Word Stun',
+    }));
+    expect(result.payload.description).toContain('no effect');
+    expect(result.payload.description).toContain('300 HP');
+    expect(result.payload.description).toContain('more than 150');
   });
 });
 
@@ -295,20 +354,32 @@ describe('powerWordStunHandler.handle - HP lookup', () => {
     expect(conditionsWrittenTo('Blob')).toEqual(['stunned']);
   });
 
-  it('should route unknown HP (no currentHp, no hit_points.current) to the speed_zero branch', async () => {
-    getCombatContext.mockResolvedValue({
-      creatures: [
-        { name: 'Mystery', type: 'monster' },
-        { name: casterName, gridX: 5, gridY: 10 },
-      ],
-      players: [{ name: casterName, gridX: 5, gridY: 10 }],
-      placedItems: [],
-    });
+  it('should route unknown HP (no currentHp, no hit_points.current) to the 5e no-effect branch', async () => {
+    // #1198: the 5e text's only non-stun outcome is "the spell has no effect" —
+    // an unknown-HP target cannot be proven ≤150, so the stun band cannot fire.
+    getCombatContext.mockResolvedValue(mysteryHpContext);
     resolveTarget.mockResolvedValue({ target: { name: 'Mystery' } });
     buildSaveDc.mockReturnValue(15);
     getRuntimeValue.mockReturnValue(null);
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addExpiration).not.toHaveBeenCalled();
+    expect(result.payload.description).toContain('unknown HP');
+    expect(result.payload.description).toContain('no effect');
+  });
+
+  it('should route unknown HP to the speed_zero branch for a 2024 caster', async () => {
+    // The pre-split unknown-HP routing pin, preserved on the edition whose else
+    // band IS Speed 0 ("Otherwise, its Speed is 0 until the start of your next
+    // turn") — the 2024 text's only non-stun outcome.
+    getCombatContext.mockResolvedValue(mysteryHpContext);
+    resolveTarget.mockResolvedValue({ target: { name: 'Mystery' } });
+    buildSaveDc.mockReturnValue(15);
+    getRuntimeValue.mockReturnValue(null);
+
+    const result = await handle(makeAction(), makePlayerStats('2024'), campaignName, null);
 
     expect(result.payload.description).toContain('unknown HP');
     expect(result.payload.description).toContain('Speed is 0');

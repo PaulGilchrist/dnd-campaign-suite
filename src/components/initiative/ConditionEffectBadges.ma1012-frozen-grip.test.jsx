@@ -39,9 +39,11 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(),
 }));
 
-// Fold-shaped base: conditionEffects.js:395's frozen_grip fold sets ONLY
-// speedReduction + riderNoReactions; every other guard reads falsy so the
-// badge set is exactly the collision pair pre-dedupe.
+// Fold-shaped base: conditionEffects.js's frozen_grip fold sets ONLY
+// speedReduction (fixpass#1236 DELETED the riderNoReactions byte —
+// consumer-absent; the reaction denial is enforced on the te-row key channel
+// by assertCanAct.js:40); every other guard reads falsy so the badge set is
+// exactly the collision pair pre-dedupe.
 vi.mock('../../services/combat/conditions/conditionEffects.js', () => ({
     computeConditionEffects: vi.fn(),
 }));
@@ -64,7 +66,7 @@ function renderBadges(targetEffects, foldedReduction) {
     getRuntimeValue.mockImplementation((name, key) =>
         name === 'campaign' && key === 'targetEffects' ? targetEffects : null
     );
-    computeConditionEffects.mockReturnValue({ speedReduction: foldedReduction, riderNoReactions: true });
+    computeConditionEffects.mockReturnValue({ speedReduction: foldedReduction });
     return render(
         <ConditionEffectBadges
             conditions={[]}

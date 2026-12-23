@@ -15,7 +15,8 @@
 // applyTargetChoice; vowOfEnmityHandler.listeners.test.js owns
 // setupVowTransferListener, the defeated-HP free-reactivation shapes
 // (currentHp / hit_points.current / missing-HP), cost-message wording, and
-// the level||1 / terminal-default-2 fallbacks.
+// the absent-authorship loud refusal (the terminal-default-2 fallback was
+// RETIRED by B5-13/fixpass#1259 — absent authorship refuses, never fabricates).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './vowOfEnmityHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -36,7 +37,7 @@ function makePlayerStats(overrides = {}) {
         class: {
             class_levels: [
                 { level: 1 }, { level: 2 }, { level: 3 }, { level: 4 },
-                { level: 5 }, { level: 6 }, { level: 7 },
+                { level: 5 }, { level: 6 }, { level: 7, channel_divinity: 2 },
             ],
         },
         ...overrides,

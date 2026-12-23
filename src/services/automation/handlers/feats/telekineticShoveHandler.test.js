@@ -168,14 +168,88 @@ describe('telekineticShoveHandler.handle', () => {
         expect.objectContaining({ targetName: 'Goblin', saveType: 'CON', saveDc: 13 }));
     });
 
-    it('defaults pushDistance and saveType when falsy', async () => {
-      mockCreateSaveListener('test-prompt-4', { success: false, promptId: 'test-prompt-4' });
+    // FLIPPED (fixpass#1226 face (b1), B5-13 / charter Class A): the old pin
+    // blessed the `|| 5` fabrication — a row authoring pushDistance: null
+    // laundered into a "5 feet" claim across the logs, the te mirror and the
+    // popup. Census: the sole disk producer (2024/feats.json Telekinesis
+    // benefits[2].automation) authors pushDistance: 5 — the feat's book
+    // distance ("or be moved 5 feet toward or away from you") — so the tail
+    // was corrupt-only. The shove's ENTIRE effect is the movement (no
+    // independent condition effect), so a corrupt distance refuses the whole
+    // shove: loud console.error + honest popup + ZERO writes (#1222 face (c)
+    // "push WAS the effect" shape, NOT #1224 face (b2)'s rider-drop — there
+    // the condition was distance-independent).
+    it.each([
+      ['null', null],
+      ['undefined', undefined],
+      ['zero', 0],
+      ['non-numeric', 'abc'],
+    ])('refuses a row authoring %s push distance — loud, honest popup, zero writes (B5-13 / fixpass#1226 face (b1))', async (_label, corruptDistance) => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      const result = await handle(makeAction({ pushDistance: null, saveType: undefined }), makePlayerStats(), campaignName, null);
+      const result = await handle(makeAction({ pushDistance: corruptDistance }), makePlayerStats(), campaignName, null);
 
-      expect(result.payload.description).toContain('5 feet');
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName,
-        expect.objectContaining({ targetName: 'Goblin', saveType: 'STR' }));
+      expect(errorSpy).toHaveBeenCalledWith(
+        '[telekineticShove] "Telekinetic Shove" automation row authors no valid push distance — refusing to fabricate one:',
+        corruptDistance);
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Telekinetic Shove',
+          automationType: 'telekinetic_shove',
+          description: 'Telekinetic Shove could not be used — its push distance is missing or invalid. Nothing was spent.',
+          automation: expect.objectContaining({ type: 'telekinetic_shove', pushDistance: corruptDistance }),
+        },
+      });
+      // ZERO writes: no save prompt, no latch stamp, no log rows, no te mirror.
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+      expect(teDefs.registerTargetEffect).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    // FLIPPED (fixpass#1229 face (f1), B5-13 / charter Class A): this pin used
+    // to bless the `|| 'STR'` tail — a row authoring saveType: undefined
+    // laundered into a fabricated STR save prompt + log rows + popup (it was the
+    // surviving saveType half of the old :171 fabrication-blessing pin, kept by
+    // fixpass#1226 with a valid distance). Census: the sole disk producer
+    // (2024/feats.json Telekinesis benefits[2].automation, saveType: "STR" — the
+    // feat's book "Strength saving throw") authors the field, so the tail was
+    // corrupt-only. The save prompt cannot honestly exist without a save type
+    // ("must make a ? save"), so a corrupt saveType refuses the whole shove:
+    // loud console.error + honest popup + ZERO writes (the #1226 face (b1)
+    // shape — the guard sits above the latch, so no latch stamp / prompt / log /
+    // te mirror). pushDistance: 5 keeps the #1226 distance guard untouched.
+    it.each([
+      ['undefined', undefined],
+      ['null', null],
+      ['empty string', ''],
+    ])('refuses a row authoring %s save type — loud, honest popup, zero writes (B5-13 / fixpass#1229 face (f1))', async (_label, corruptSaveType) => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(makeAction({ pushDistance: 5, saveType: corruptSaveType }), makePlayerStats(), campaignName, null);
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        '[telekineticShove] "Telekinetic Shove" automation row authors no valid save type — refusing to fabricate one:',
+        corruptSaveType);
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Telekinetic Shove',
+          automationType: 'telekinetic_shove',
+          description: 'Telekinetic Shove could not be used — its save type is missing or invalid. Nothing was spent.',
+          automation: expect.objectContaining({ type: 'telekinetic_shove', saveType: corruptSaveType }),
+        },
+      });
+      // ZERO writes: no save prompt, no latch stamp, no log rows, no te mirror.
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+      expect(teDefs.registerTargetEffect).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
     });
   });
 

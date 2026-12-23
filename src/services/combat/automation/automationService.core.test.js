@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-23
 // ── CORE LANE: automationService local surfaces + expression-application facade ───
 // Family split (automationService.*, full map):
 //   • THIS FILE — four unique faces, verified against every sibling owner:
@@ -8,11 +8,13 @@
 //          warns once with text) — automationExpressions.test.js pins no console bytes
 //       4. resolveNumericExpression numeric-application contract — covered NOWHERE
 //          else (engine-owner file omits it entirely; roller internals are diceRoller's)
-//   • automationService.buildAttackInfo.test.js — getAutomationInfo/buildAttackInfo
-//     facade (#971). APPLIED REC #971: this file's old getAutomationInfo block is
-//     DELETED — its null-guards ⊂ #971's guard battery (:37-53), its passive_rule
-//     positive ⊂ delegation-transparency pin (:63-73, loop is type-agnostic per
-//     automationService.js:148-152), its unknown-type null ⊂ guard battery (:46-48).
+//   • automationService.buildAttackInfo.test.js — the buildAttackInfo re-export
+//     identity pin ONLY. S137 (fixpass#1204): its former getAutomationInfo
+//     guard-battery/delegation/array-scan describes were DELETED WITH the
+//     function (zero prod callers — #1181's face-[d] trace, re-verified at
+//     current bytes; deletion record: that file's header). The re-export itself
+//     is LIVE (rules-fightingStyles.js:4 ← rules.js:507/:510, 2024 lane) and
+//     its identity pin + this file's EXPECTED_SURFACE entry both stay.
 //   • automationService.collection.test.js — catalog categorization (#972/#957/#960).
 //   • automationService.modifiers.test.js — getEvasionEffects + getAllSaveProficiencies
 //     rows (imports via facade — those local entry points are cited there, not here).
@@ -41,7 +43,8 @@ import { makePlayerStats } from './automationService.test-utils.js'
 // ── facade wiring: exact surface, identity bytes not wrappers (#796) ───────
 
 const EXPECTED_SURFACE = [
-  // delegation (#971 pins its envelope/transparency bytes)
+  // live re-export — identity pinned by automationService.buildAttackInfo.test.js
+  // (consumer: rules-fightingStyles.js:4, the getPlayerStats 2024 lane)
   'buildAttackInfo',
   // expression helpers (engine bytes owned by automationExpressions.test.js)
   'evaluateAutoExpression', 'resolveNumericExpression', 'resolveDiceExpression',
@@ -65,7 +68,11 @@ const EXPECTED_SURFACE = [
   'hasInterception', 'hasProtection', 'hasThrownWeaponFighting', 'hasBlessedWarrior',
   'applyGreatWeaponFightingToDamage',
   // local entry points (behavior owned by THIS file or the sibling cited above)
-  'hasAutomation', 'isInteractiveAutomation', 'getEvasionEffects', 'getAutomationInfo', 'getAllSaveProficiencies',
+  // S137 (fixpass#1204): 'getAutomationInfo' REMOVED WITH the deletion — it
+  // blessed the dead facade (zero prod callers repo-wide; #1181's face-[d]
+  // trace re-verified). Honest migration, same handling as the S65[c]
+  // getPassiveBuffs pin above; the remaining local entries stay pinned.
+  'hasAutomation', 'isInteractiveAutomation', 'getEvasionEffects', 'getAllSaveProficiencies',
 ]
 
 describe('automationService facade', () => {

@@ -63,8 +63,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // FALSE — the gate below would PASS and the modal payload would carry NaN
     // into SetConditionModal's confirm spend. Guarded by gatedByChannelDivinity-
     // Charges (a non-CD condition never spends charges — currentCharges rides
-    // null in its payload). The default leg is provably finite (class data ??
-    // class_specific ?? 2), so non-finite can ONLY be a corrupt stored bucket.
+    // null in its payload). The default leg is provably finite (authored
+    // charges, guarded to 0 when absent — fixpass#1259), so non-finite can ONLY
+    // be a corrupt stored bucket.
     // Refuse loudly naming the defect, ZERO writes, no refusal-log row. Finiteness,
     // not typeof.
     if (gatedByChannelDivinityCharges && !Number.isFinite(currentCharges)) {
@@ -140,7 +141,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 function resolveChannelDivinityCharges(playerStats) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges');
     const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
-    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
+    const authoredCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges;
+    // B5-13 no-fallback guard (fixpass#1259): the retired `?? 2` default
+    // FABRICATED 2 Channel Divinity uses on any row that authors none — levels
+    // the book grants none (5e Paladin L1-2: Channel Divinity arrives at 3rd)
+    // received a fake grant. Absent authorship is a corrupt row, not a grant:
+    // loud console.error + honest absence (max 0 → the exhaustion gate refuses
+    // with no_channel_divinity_charges, zero writes). Never fabricate.
+    if (authoredCharges == null) {
+        console.error('[conditionHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:', playerStats.name, playerStats.level);
+    }
+    const maxCharges = authoredCharges == null ? 0 : authoredCharges;
     return storedCharges != null ? Number(storedCharges) : maxCharges;
 }
 

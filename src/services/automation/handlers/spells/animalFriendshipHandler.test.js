@@ -210,6 +210,38 @@ describe('animalFriendshipHandler', () => {
       );
     });
 
+    // fixpass#1256 (S225 staged plan batch 1 — the #1253 payment seam): the
+    // economy charges the upcast slot while the gated confirm runner forwards
+    // the CLA-086 carrier (SP-002) — the stamp must record the PAID level so
+    // the Counterspell resolver resolves the slot, not the base. MUTANT:
+    // revert the handler's overchannelSpellLevel cfg line → RED here.
+    it('fixpass#1256 upcast falsifier: an upcast cast stamps the PAID slot level, not the base', async () => {
+      setupBaseMocks({ success: true });
+
+      // Paid lv2 (the selector offered it + the economy charged the 2nd-level
+      // slot); the spell face carries the disk-true base (lv1) — a spell.level
+      // read would stamp 1 and redden this pin.
+      await handle(
+        {
+          name: 'Animal Friendship',
+          automation: { type: 'animal_friendship', saveType: 'WIS', saveDc: 15, targetNames: ['Wolf'] },
+          spell: { name: 'Animal Friendship', level: 1 },
+          spellSlotLevel: 2,
+        },
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
+
+      expect(storeSpellLastAttack).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          spellName: 'Animal Friendship',
+          overchannelSpellLevel: 2,
+        }),
+      );
+    });
+
     it('NPC lane: auto-rolls the save through the prompt-free auto-resolve lane, logs save_result', async () => {
       autoRollWolfSucceeds();
 

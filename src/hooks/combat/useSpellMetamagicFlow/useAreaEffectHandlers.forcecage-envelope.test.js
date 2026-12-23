@@ -144,6 +144,23 @@ describe('useAreaEffectHandlers — Forcecage confirm-lane ruleset envelope (bug
     expect(SPELL_ROWS_2024['Forcecage'].automation).toMatchObject({ duration: 'Concentration, up to 1 hour', concentration: true });
   });
 
+  // The committed envelope is the SERVICE's literal (forcecageService.js:32-38
+  // hardcodes saveDc 'ability' + saveAbility 'CHA' — never read from disk).
+  // Since S138 (#1233, 2026-12-23) these literals DIVERGE from the disk rows on
+  // the saveDc face: disk carries the book-true 'spell_save_dc' token (the
+  // book's general rule grants the CASTER's spellcasting ability; 'CHA' fits
+  // only Bard/Warlock, never Wizard/INT), while the service keeps the pre-S117
+  // literal — forcecageHandler's resolveForcecageDc overrides it to
+  // spellAbilities.saveDc, so the player-lane DC resolves book-true on both
+  // shapes (see forcecageService.test.js's AUTO comment). The ruleset-DIVERGENT
+  // fields (duration/concentration/ruleset) below still mirror disk byte-for-
+  // byte — that is the face this file's bug-pin owns.
+  // S213 #1240 face (b) adds a THIRD divergent face: the disk rows now author
+  // saveType 'CHA' (the book's target save — "must first make a Charisma saving
+  // throw", both editions; the live lane hardcodes it at forcecageHandler.js
+  // :235 save listener + :370 te stamp) while the SERVICE envelope carries no
+  // saveType field at all (the disk block stays consumer-dead; service
+  // alignment = the same filed owner follow-on as the saveDc face).
   const ENVELOPE_ROWS = [
     {
       label: "rules:'5e' host",
@@ -163,7 +180,7 @@ describe('useAreaEffectHandlers — Forcecage confirm-lane ruleset envelope (bug
   ];
 
   for (const row of ENVELOPE_ROWS) {
-    it(`${row.label}: committed action.automation is byte-equal to the ruleset's disk-row envelope`, async () => {
+    it(`${row.label}: committed action.automation is byte-equal to the ruleset's SERVICE envelope (edition fields mirror disk; the saveDc face diverged at S138 #1233 and the saveType face at S213 #1240 — see the ENVELOPE_ROWS comment)`, async () => {
       const result = await renderGated(SPELL_ROWS['Forcecage'], row.stats);
       expect(result.current.pendingForcecage).not.toBeNull();
 

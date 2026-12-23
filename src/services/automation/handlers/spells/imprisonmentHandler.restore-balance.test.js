@@ -85,7 +85,11 @@ function makeAction(overrides = {}) {
   const { automation: automationOverrides, ...rest } = overrides;
   return {
     name: 'Imprisonment',
-    automation: { type: 'imprisonment', saveType: 'WIS', saveDc: 15, ...automationOverrides },
+    // fixpass#1205 S133: the handler's validate-first guard refuses an envelope
+    // with no authored options[0] (the `|| 'Slumber'` fabrication tail is
+    // retired) — the fixture carries the production options list (the sole
+    // producer + the 2024 disk row both author 'Burial' first).
+    automation: { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: ['Burial', 'Chaining', 'Hedged Prison', 'Minimus Containment', 'Slumber'], ...automationOverrides },
     ...rest,
   };
 }

@@ -368,8 +368,11 @@ describe('prayerOfHealingService (base, 2024 lane)', () => {
             { spell: modSpell(LADDER_MOD), metaCtx: { slotLevel: 4 }, stats: CLERIC, expr: '4d8 + 3' },
             // undefined metaCtx exercises the optional chain -> spell.level 2.
             { spell: modSpell(LADDER_MOD), metaCtx: undefined, stats: CLERIC, expr: '2d8 + 3' },
-            // slotLevel above every rung clamps to the HIGHEST rung below (:37-41).
-            { spell: modSpell(LADDER_LOW), metaCtx: { slotLevel: 9 }, stats: CLERIC, expr: '3d8 + 3' },
+            // Class C #1223 (S199): the row 'slotLevel above every rung clamps
+            // to the HIGHEST rung below' REMOVED per the family's landed idiom
+            // (fabrication-pinning rows removed, replaced by the refusal pin
+            // below): the retired highestBelow adjacent read laundered rung '3'
+            // as slot 9's expression on LADDER_LOW {2,3} → '3d8 + 3'.
             // Quirk: slotLevel 0 is falsy and falls through to spell.level.
             { spell: modSpell(LADDER_MOD), metaCtx: { slotLevel: 0 }, stats: CLERIC, expr: '2d8 + 3' },
             // spell.spellCastingAbility outranks playerStats.spellAbilities (:18).
@@ -389,6 +392,31 @@ describe('prayerOfHealingService (base, 2024 lane)', () => {
             expect(rollExpression).toHaveBeenCalledWith(expr);
             expect(result.formula).toBe(expr);
         }
+    });
+
+    // Class C #1223 (S199 — heal-ladder family completion phase 2; S197/#1221 +
+    // S132/#1219 precedent): the retired highestBelow adjacent read laundered a
+    // below-rung the book does not grant for the cast slot. Book-verified
+    // census: both editions author the COMPLETE Prayer of Healing ladder
+    // (5e [244] higher_level "+1d8 for each slot level above 2nd" → rungs 2-9;
+    // 2024 [273] 2-9) and a spell is never cast below its level — corrupt-only
+    // face. FLIPPED to the refusal (strongest form — exact-message toBe + zero
+    // census, per the family's landed #1221/#1219 pin idiom): no rung → null +
+    // one loud console.error (this file's own landed loudness placement — the
+    // MOD guard), no combat read, no roll, no write, no log row.
+    it('Class C #1223: a slot with no rung refuses the cast — null, loud console.error, no roll (no highestBelow adjacent read)', async () => {
+        clearCalls();
+        getCombatContext.mockResolvedValue(buildParty([['Cleric', 60], ['Ally1', 50]]));
+        seedStore({ Ally1: 10 });
+
+        expect(await triggerPrayerOfHealing(modSpell(LADDER_LOW), { slotLevel: 9 }, CLERIC, CAMPAIGN_NAME, MAP_NAME)).toBeNull();
+
+        expect(consoleSpy).toHaveBeenCalledTimes(1);
+        expect(consoleSpy.mock.calls[0][0]).toBe('[prayerOfHealingService] Refusing Prayer of Healing heal — heal_at_slot_level[9] carries no usable rung (authored keys: 2, 3); a fabricated adjacent rung is forbidden (developer/data issue — console-only per family law). No roll, no write, no log.');
+        expect(getCombatContext).not.toHaveBeenCalled();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(rollExpressionMaximized).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
     // fixpass#394 (PP159 faces 1+2): the retired "literal-MOD survivor" quirk

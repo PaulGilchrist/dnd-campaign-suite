@@ -199,6 +199,27 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
     });
   });
 
+  // fixpass#1256 (S225 staged plan batch 1 — Dominate ×3, one shared handler):
+  // the service resolves the PAID slot (generic lane: SP-007 metaCtx.slotLevel;
+  // metamagic lane: modifiedSpell.level) and the stamp must record it. MUTANT:
+  // revert the handler's overchannelSpellLevel cfg line → RED here.
+  it('fixpass#1256 upcast falsifier: an upcast cast stamps the PAID slot level, not the disk-row base', async () => {
+    setupBaseMocks({ success: true });
+
+    // Paid lv9 vs the real 5e disk row's base (level 8, ladder {8,9}) — a
+    // spell.level read would stamp 8 and redden this pin.
+    await handle(makeServiceShell(9), makePlayerStats(), campaignName, null);
+
+    expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
+      casterName: 'TestCaster',
+      spellName: 'Dominate Monster',
+      saveType: 'WIS',
+      saveDc: DC,
+      attackScope: 'single',
+      overchannelSpellLevel: 9,
+    });
+  });
+
   it('failed-save prose derives the monster name: rollType, reason, rest-rung early-end copy', async () => {
     // Live lane-result shape: saveBonus rides the dispatch — the failed-leg
     // copy renders the real number (fixpass#2 Cat-1 misread class).

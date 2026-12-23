@@ -363,6 +363,28 @@ describe('isFreeCastAuthorized — gate #11 Mantle of Majesty buff decision (act
   });
 });
 
+describe('isFreeCastAuthorized — recharge-channel honesty: uses-present + UNDECLARED-recharge entries stay counter-dark (fixpass#1186 — the Wild Companion / Mantle of Majesty phantom-pool face)', () => {
+  it('the post-#1186 builder shape (uses:1, uses_expression:"", recharge:"") authorizes NOTHING through the counter channel; the SAME entry with a DECLARED recharge grants — declared pools ride, fabricated pools are dead', () => {
+    // Census (fixpass#1186 S115): the retired builder tail (spell.js
+    // free_spell) fabricated recharge 'long_rest' on counter-less disk rows,
+    // minting a phantom free-cast pool at the :103 gate. Wild Companion's
+    // book text pays a slot/Wild Shape use; Mantle of Majesty's free Command
+    // is activation + at-will-while-active (gate #11 above) — neither ships
+    // a pool. The honest-absence builder shape keeps the channel dark; a
+    // DECLARED recharge still grants off the fresh counter.
+    const statsWith = (recharge) => makePlayerStats({
+      automation: {
+        actions: [{ type: 'free_spell', name: 'Counter-less Feature', spell: 'Fireball', uses: 1, uses_expression: '', usesMax: 1, recharge }],
+        bonusActions: [], specialActions: [], passives: [],
+      },
+    });
+    expect(isFreeCastAuthorized(CASTER, 'Fireball', 3, statsWith(''), CAMPAIGN)).toBe(false);
+    expect(isFreeCastAuthorized(CASTER, 'Fireball', 3, statsWith('long_rest'), CAMPAIGN)).toBe(true);
+    expect(setRuntimeValue).not.toHaveBeenCalled(); // oracle never writes
+    expect(addEntry).not.toHaveBeenCalled();        // oracle never logs
+  });
+});
+
 describe('isFreeCastAuthorized — gate #13 Aura of Vitality: campaign-tier bucket law + case-INSENSITIVE spell gate (latch + claim seam owned by auraOfVitalityFreeRecastLatch sibling)', () => {
   it('caster-owned aura row allows (case-insensitive name — the table\'s second after the #9 WGB fold); wrong target and empty bucket deny; the bucket is read at the literal "campaign" tier, never the playerName tier, and never written', () => {
     mem.set('targetEffects', [{ effect: 'aura_of_vitality', target: CASTER }]);

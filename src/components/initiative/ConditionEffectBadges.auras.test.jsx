@@ -163,3 +163,71 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
         expect(screen.getAllByTitle('Remove effect')).toHaveLength(1);
     });
 });
+
+// S109 (fixpass #1180, owner ruling 29=A 2026-12-22): the Aura of Purity badge
+// tooltip threads the TWO LIVE enforcement stores — the target buff row's
+// resistanceTypes and the per-target auraOfPuritySaveAdvantageConditions key —
+// instead of the retired static book list. The #905 divergence design stands:
+// the display shows what each source actually wrote. These pins prove the
+// display reads the stores in every reachable state (cast-lane bytes /
+// manual-add resistance-only leg / cleared-stores base-only / variant joins
+// follow-the-data).
+describe('ConditionEffectBadges - Aura of Purity tooltip threads the live stores (S109/#1180)', () => {
+    const AURA_TE = { target: CREATURE_NAME, effect: 'aura_of_purity', source: 'Cleric' };
+
+    function renderWithStores({ buffs = [], saveConditions = null } = {}) {
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name === CREATURE_NAME && key === 'activeBuffs') return buffs;
+            if (name === CREATURE_NAME && key === 'auraOfPuritySaveAdvantageConditions') return saveConditions;
+            return null;
+        });
+        computeConditionEffects.mockReturnValue({});
+        return render(badgesElement({ targetEffects: [AURA_TE] }));
+    }
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('cast lane: interpolates the buff resistanceTypes + the conditions key VERBATIM (the production 2024 row faces, lowercase — S19)', () => {
+        renderWithStores({
+            buffs: [{ name: 'Aura of Purity', effect: 'aura_of_purity', resistanceTypes: ['poison'], sourceCharacter: 'Cleric' }],
+            saveConditions: ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned'],
+        });
+
+        const badge = screen.getByText('Aura of Purity');
+        expect(badge.getAttribute('title')).toBe('Aura of Purity from Cleric: Resistance to poison damage, Advantage on saves vs blinded, charmed, deafened, frightened, paralyzed, poisoned, stunned conditions');
+    });
+
+    it('manual-add (#905 divergence): the resistance leg only — the manual lane NEVER writes the conditions key, so the badge claims NO save advantage', () => {
+        renderWithStores({
+            buffs: [{ name: 'Aura of Purity', effect: 'aura_of_purity', resistanceTypes: ['Poison'], sourceCharacter: 'Cleric' }],
+        });
+
+        const badge = screen.getByText('Aura of Purity');
+        expect(badge.getAttribute('title')).toBe('Aura of Purity from Cleric: Resistance to Poison damage');
+        // Falsifier for the retired static copy: the conditions claim must not
+        // leak from anywhere (the old hardcoded 7-condition list is dead).
+        expect(badge.getAttribute('title')).not.toMatch(/Advantage/);
+        expect(badge.getAttribute('title')).not.toMatch(/saves/);
+    });
+
+    it('cleared enforcement stores (stale-te residual window): the badge claims NOTHING — never the two dead legs', () => {
+        renderWithStores({ buffs: [], saveConditions: null });
+
+        const badge = screen.getByText('Aura of Purity');
+        expect(badge.getAttribute('title')).toBe('Aura of Purity from Cleric');
+        expect(badge.getAttribute('title')).not.toMatch(/Resistance/);
+        expect(badge.getAttribute('title')).not.toMatch(/Advantage/);
+    });
+
+    it('variant faces: the copy follows the data — multi-type/multi-condition joins, values verbatim (no re-capitalization)', () => {
+        renderWithStores({
+            buffs: [{ name: 'Aura of Purity', effect: 'aura_of_purity', resistanceTypes: ['poison', 'psychic'], sourceCharacter: 'Cleric' }],
+            saveConditions: ['charmed', 'frightened'],
+        });
+
+        const badge = screen.getByText('Aura of Purity');
+        expect(badge.getAttribute('title')).toBe('Aura of Purity from Cleric: Resistance to poison and psychic damage, Advantage on saves vs charmed, frightened conditions');
+    });
+});

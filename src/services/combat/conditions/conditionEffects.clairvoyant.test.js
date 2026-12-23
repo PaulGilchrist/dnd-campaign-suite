@@ -7,8 +7,9 @@
 // Producer: ClairvoyantCombatantModal.jsx:49-58 stamps the exact te bytes
 // below onto the campaign targetEffects; te rides the BONDED creature's
 // bucket (target = chosen creature). saveType/saveDc are consumed by the
-// producer's save-prompt lane only — with no `te.condition` the generic
-// applyTargetEffect:679 branch must leave the engine fold's save buckets null.
+// producer's save-prompt lane only — and since fixpass#1239 the generic
+// applyTargetEffect save branch is DELETED (save-bundle family, zero readers),
+// so the row's saveType/saveDc stamp nothing by construction.
 //
 // Family map: exact fold-count canon for this te lives in
 // conditionEffectsCompute.test.js:209 (counts 1/1/0); generic channel folds
@@ -53,8 +54,11 @@ describe('CLA-053 clairvoyant_combatant — combine consumer roles', () => {
         // Regression falsifier for the pre-fix defender-bucket fold: had it
         // bumped targetDisadvantageCount here, the net mode would be 'normal'.
         expect(combineAttackModes(empty, bonded, null)).toBe('advantage');
-        expect(bonded.saveType).toBeNull();
-        expect(bonded.conditionToApply).toBeNull();
+        // fixpass#1239: the save-bundle fields are DELETED from the engine
+        // (family removed — zero readers), so the pin asserts the fields'
+        // ABSENCE (stronger than the old toBeNull default-existence pin).
+        expect(bonded).not.toHaveProperty('saveType');
+        expect(bonded).not.toHaveProperty('conditionToApply');
     });
 
     it('bonded attacks holder: bonded bucket feeds the attacker-side channel → disadvantage', () => {

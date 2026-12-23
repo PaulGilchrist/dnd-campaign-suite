@@ -10,7 +10,7 @@
 // owner (seam mocked here; only call bytes pinned). Single-target ally routing
 // belongs to the healingHandler targeted lane; shared massHealUtils.js branches are
 // canonically owned by massCureWounds.main — the pool pins below exercise only this
-// file's LOCAL resolveTotalHealPool duplicate (massHealHandler.js:58-65), which has
+// file's LOCAL resolveTotalHealPool duplicate (massHealHandler.js:70-77), which has
 // no other coverage; they retire if production consolidates onto massHealUtils.
 // NOTE (run2#1828-1831 mirrored-fixture sweep 2026-11-27): applyHealingToTarget is a
 // bare spy — every clamp/pool/row number below is COMPUTED by the real handler from
@@ -267,12 +267,39 @@ describe('massHealHandler', () => {
 
         it.each([
             ['exact slot key', { spell: { level: 5, heal_at_slot_level: { 5: '200', 9: '700' } } }, 200],
-            ['highest key when cast level absent from map', { spell: { level: 9, heal_at_slot_level: { 5: '200' } } }, 200],
             ['automation.slotLevel outranks spell level', { automation: { slotLevel: 5 }, spell: { heal_at_slot_level: { 5: '200', 9: '700' } } }, 200],
         ])('pool: %s resolves the authored map value', async (_title, overrides, expectedPool) => {
             const result = await handle(makeAction(overrides), casterStats, campaignName, null);
 
             expect(result.payload.totalPool).toBe(expectedPool);
+        });
+
+        // Class C #1221 (S197 — heal-ladder sibling-face completion): the
+        // retired highest-key adjacent read (BYTE-IDENTICAL to the face #1219
+        // retired in regenerateHandler) answered a ladder with no rung for the
+        // cast slot with the ADJACENT (highest authored) rung — the former pin
+        // 'highest key when cast level absent from map' blessed that read
+        // ({'5': '200'} at slot 9 → pool 200). FLIPPED to the refusal face
+        // (strongest form — exact-message toBe + zero-read census, per this
+        // file's fixpass#397 and A5-block idioms): no rung → null, one loud
+        // console.error, zero combat reads, zero writes. Mutant-verified: the
+        // adjacent read restored reddens this pin alone.
+        it('pool: a slot with no rung refuses the cast — null, loud console.error, zero reads/writes (no highest-key adjacent read)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handle(makeAction({ spell: { level: 9, heal_at_slot_level: { 5: '200' } } }), casterStats, campaignName, null);
+
+            expect(result).toBeNull();
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toBe('[massHeal] Mass Heal: refusing cast — no heal pool resolves at slot level 9; the heal data is corrupt/unresolvable (developer/data issue — console-only per family law). No popup, no log row, no write.');
+            expect(getCombatContext).not.toHaveBeenCalled();
+            expect(resolveHealingBonusesWithDetails).not.toHaveBeenCalled();
+            expect(getAllyList).not.toHaveBeenCalled();
+            expect(isWithinRange).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(addEntry.mock.calls).toEqual([]);
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            errorSpy.mockRestore();
         });
 
         // Charter Class A (A5, 2026-12-20): the retired resolver defaulted these

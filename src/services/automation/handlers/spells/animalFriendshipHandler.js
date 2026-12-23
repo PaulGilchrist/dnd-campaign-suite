@@ -159,6 +159,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         saveType: 'WIS',
         saveDc: dc,
         attackScope: 'aoe',
+        // fixpass#1256 (S225 staged plan batch 1 — SP-002/CLA-086 lane): the
+        // PAID slot level rides the stamp so an upcast cast resolves at the
+        // slot the economy charged (the validate-first guard above guarantees
+        // it; runAnimalFriendship forwards the CLA-086 carrier as the paid
+        // level — the #1253 trace's in-family exception).
+        overchannelSpellLevel: slotLevel,
     });
 
     const cs = await getCombatContext(campaignName);

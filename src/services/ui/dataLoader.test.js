@@ -110,6 +110,7 @@ describe('dataLoader', () => {
             ['loadSpells("2024")', () => loadSpells('2024'), '/data/2024/spells.json'],
             ['loadBackgroundData("2024")', () => loadBackgroundData('2024'), '/data/2024/backgrounds.json'],
             ['loadManeuvers("2024")', () => loadManeuvers('2024'), '/data/2024/maneuvers.json'],
+            ['loadManeuvers("5e")', () => loadManeuvers('5e'), '/data/maneuvers.json'],
             ['loadAbilityScores()', () => loadAbilityScores(), '/data/ability-scores.json'],
             ['loadEquipment() shared-only', () => loadEquipment(), '/data/equipment.json'],
             ['loadMonsters() shared-only', () => loadMonsters(), '/data/monsters.json'],
@@ -171,7 +172,7 @@ describe('dataLoader', () => {
             expect(fetchMock).toHaveBeenCalledWith('/data/classes.json');
         });
 
-        it('loadSpells/loadManeuvers guard unknown versions loudly and refuse with []; a failed fetch is never cached', async () => {
+        it('loadSpells/loadManeuvers guard unknown versions loudly and refuse with []; the 5e maneuvers route serves its disk file', async () => {
             // Unknown versions are INVALID input: log loudly, return honest [], fetch nothing.
             await expect(loadSpells('invalid')).resolves.toStrictEqual([]);
             await expect(loadSpells('2024/')).resolves.toStrictEqual([]);
@@ -182,14 +183,18 @@ describe('dataLoader', () => {
                 '[dataLoader] Unknown ruleset version "2024/" passed to loadSpells — refusing with []',
                 '[dataLoader] Unknown ruleset version "invalid" passed to loadManeuvers — refusing with []'
             ]);
-            // maneuvers.json exists only in /data/2024/: the default '5e' route 404s
-            // (no log — the non-ok arm falls through silently) and resolves [] WITHOUT
-            // caching, so each call genuinely refetches.
-            expect(existsOnDisk('/data/maneuvers.json')).toBe(false);
-            expect(await loadManeuvers()).toStrictEqual([]);
-            expect(await loadManeuvers()).toStrictEqual([]);
-            expect(fetchMock.mock.calls.map(c => c[0])).toStrictEqual(['/data/maneuvers.json', '/data/maneuvers.json']);
-            expect(console.error).toHaveBeenCalledTimes(3); // the 404 lane adds no log
+            // fixpass #1258: /data/maneuvers.json now exists on disk (the 5e
+            // maneuvers data gap is closed — the 13 rows of the 2014 book set
+            // whose mechanics the lane executes; Evasive Footwork / Lunging
+            // Attack / Parry await executor code work). The default '5e' route
+            // serves the real file bytes and caches them — the same routing
+            // law as every other routed file (the ROUTE_TABLE row above).
+            expect(existsOnDisk('/data/maneuvers.json')).toBe(true);
+            const maneuvers5e = await loadManeuvers();
+            expect(maneuvers5e).toBe(realData('/data/maneuvers.json'));
+            expect(await loadManeuvers()).toBe(maneuvers5e); // cached: zero extra fetches
+            expect(fetchMock.mock.calls.map(c => c[0])).toStrictEqual(['/data/maneuvers.json']);
+            expect(console.error).toHaveBeenCalledTimes(3); // the routed success lane adds no log
         });
     });
 

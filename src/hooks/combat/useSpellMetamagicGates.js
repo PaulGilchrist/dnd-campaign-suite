@@ -100,7 +100,7 @@ async function openPowerWordTargetModal({ spell, metaCtx, creatureTargets, multi
         characterName: playerStats.name,
         targetName: secondTargetName,
         spellName: spell.name,
-        spellLevel: spell.level || 0,
+        spellLevel: spell.level,
         castingTime: spell.casting_time,
         timestamp: Date.now(),
       }).catch((e) => { console.error("[useSpellMetamagicGates:log-error]", e); });
@@ -117,7 +117,7 @@ async function openPowerWordTargetModal({ spell, metaCtx, creatureTargets, multi
           type: 'spell',
           characterName: playerStats.name,
           spellName: spell.name,
-          spellLevel: spell.level || 0,
+          spellLevel: spell.level,
           castingTime: spell.casting_time,
           timestamp: Date.now(),
         }).catch((e) => { console.error("[useSpellMetamagicGates:log-error]", e); });
@@ -368,6 +368,23 @@ function isPowerWordSpell(spell) {
 async function handleMultiTargetGate(spell, metaCtx, {
   campaignName, cfSetPending, characters, freeCastAuthorized, multiTargetSpread, onExecute, playerStats, setSecondaryTargetModal
 }) {
+  // Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S193/#1218
+  // spellLevel sibling-tail census): the retired `spell.level || 0` tails on
+  // this lane's faces (the multiTarget arm below + the Power Word modal cast
+  // rows in openPowerWordTargetModal) laundered a corrupt row (no level) into
+  // a level-0 pending/row. Census: the sole production entry threads the sheet
+  // spellbook row (disk clones — all 735 disk rows author a level, both
+  // rulesets), so the tails fired only on un-armable corrupt shapes — and the
+  // laundered 0 WOULD reach the pending → the multi-target cast rows + the
+  // Power Word cast rows. Validate-first (== null — a legal level 0, i.e.
+  // Word of Radiance's spread cantrip, flows through), loud console.error
+  // naming the defect + the corrupt row, honest refusal (return true — the
+  // cast is refused at this gate's door: no modal, no pending, zero writes;
+  // the queueSorceryMetamagic twin below is the same family shape).
+  if (spell.level == null) {
+    console.error(`[useSpellMetamagicGates] handleMultiTargetGate: refusing the multi-target lane for ${spell.name} — spell.level is missing; corrupt spell row. No modal, no pending, no write.`);
+    return true;
+  }
   const creatureTargets = getCreatureTargets(playerStats?.name, campaignName, characters);
   if (creatureTargets.length === 0) return false;
   if (isPowerWordSpell(spell) && setSecondaryTargetModal) {
@@ -377,7 +394,7 @@ async function handleMultiTargetGate(spell, metaCtx, {
   cfSetPending('multiTarget', {
     spell,
     spellName: spell.name,
-    spellLevel: spell.level || 0,
+    spellLevel: spell.level,
     castingTime: spell.casting_time,
     range: multiTargetSpread.range || '10 ft',
     creatureTargets,

@@ -214,9 +214,24 @@ describe('spellCalc', () => {
       const highElf = casterWith('Intelligence', { race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') } });
       const heResult = getSpellAbilities([], highElf);
       expect(heResult.cantrips_known).toBe(4);
-      // High Elf bumps the count only — no spell row is stamped (the disk
-      // `choose: 1` menu count; a menu is never a stamped grant).
+      // S123 honest absence: the menu face pushes NO row — no pick yet → no
+      // row, nothing stamped (the disk `choose: 1` menu count; a menu is never
+      // a stamped grant). The pick stamps only once the wizard selection lane
+      // persists it (the arm below).
       expect(heResult.spells).toEqual([]);
+
+      // S123: once the wizard selection lane persists the pick
+      // (playerStats.spells), the row carries the race-book INT stamp — the
+      // menu face still pushes nothing (the stamp rides the persisted row;
+      // INT == the container here, the stamp still rides the row — the #1140
+      // warlock-stacking shape).
+      const hePicked = casterWith('Intelligence', {
+        race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') },
+        spells: ['Fire Bolt'],
+      });
+      const hePickResult = getSpellAbilities([diskSpell('Fire Bolt')], hePicked);
+      expect(hePickResult.cantrips_known).toBe(4); // 3 class + the menu pick-count
+      expect(hePickResult.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBe('Intelligence');
 
       const gnome = casterWith('Intelligence', { race: { name: 'Gnome', subrace: diskSubrace('Gnome', 'Forest Gnome') } });
       const fgResult = getSpellAbilities([diskSpell('Minor Illusion')], gnome);
@@ -224,6 +239,47 @@ describe('spellCalc', () => {
       expect(fgResult.spells.map(s => [s.name, s.prepared])).toEqual([['Minor Illusion', 'Always']]);
       // #1140: the granted row carries the race-book INT stamp (Forest Gnome).
       expect(fgResult.spells[0].spellCastingAbility).toBe('Intelligence');
+    });
+
+    it('S123: the High Elf choice-menu pick stamps the race-book INT below a non-INT container (the #1140-F1 live edge)', () => {
+      // The #1140 F1 residual, now ruled (S123): the `choose: 1` menu's pick
+      // persists via the wizard selection lane; the race lane stamps the
+      // persisted row with the race-book ability (RACE_SPELLCASTING_ABILITIES
+      // 'High Elf' → Intelligence — the disk trait: "Intelligence is your
+      // spellcasting ability for it"), BELOW the container's class-field
+      // ability. The F1 live edge: a High Elf Monk (the 5e disk row authors
+      // spell_casting_ability 'Wisdom' with NO spellcasting table → the
+      // fallback container) — the chosen cantrip resolves INT (book), not the
+      // Monk's WIS class field.
+      const result = getSpellAbilities([diskSpell('Fire Bolt')], makePlayerStats({
+        class: { name: 'Monk', spell_casting_ability: 'Wisdom' },
+        race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') },
+        spells: ['Fire Bolt'],
+      }));
+      // The falsifier: the chosen cantrip carries the race-book INT stamp
+      // (pre-fix the row was unstamped and resolved the container's WIS).
+      expect(result.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBe('Intelligence');
+      // The container keeps the class-field ability — never a container-level
+      // overwrite (the B1 law; the display header stays the Monk's WIS and the
+      // container math is byte-identical).
+      expect(result.spellCastingAbility).toBe('Wisdom');
+      // The row is catalog-expanded and Always (cantrip) — the stamp rides the
+      // finalizeSpellList carry across the remap.
+      expect(result.spells[0].level).toBe(0);
+      expect(result.spells[0].prepared).toBe('Always');
+    });
+
+    it('S123 control: the choice stamp touches menu-name rows only — a class row beside the pick stays unstamped', () => {
+      // High Elf Wizard (INT class): the pick (Fire Bolt — a menu name) stamps
+      // INT; the class row (Magic Missile — NOT a menu name) stays unstamped
+      // and resolves the INT container; the container is untouched.
+      const result = getSpellAbilities([diskSpell('Fire Bolt'), diskSpell('Magic Missile')], casterWith('Intelligence', {
+        race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') },
+        spells: ['Fire Bolt', 'Magic Missile'],
+      }));
+      expect(result.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBe('Intelligence');
+      expect(result.spells.find(s => s.name === 'Magic Missile').spellCastingAbility).toBeUndefined();
+      expect(result.spellCastingAbility).toBe('Intelligence');
     });
 
     it('creates a race-only spellcasting container for non-caster classes', () => {

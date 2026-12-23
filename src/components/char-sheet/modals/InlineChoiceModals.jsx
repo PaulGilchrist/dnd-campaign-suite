@@ -25,6 +25,25 @@ import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFoc
 // release against (#528), and a new popup is a new key.
 const moonlightStepSlotInFlight = new WeakSet();
 
+// Copy-honesty census (fixpass#1251, S221 H5): the next_attack_bonus chooser
+// hint reads the AUTHORED option value instead of the retired hardcoded "+5"
+// — the lane's display idiom (fix#167, useAttackDamageResolution.js
+// :1429-1438: authored value → exact wording; no parseable number → general
+// wording + loud error, never a fabricated bonus). Live rows author value: 5
+// (2024/classes.json:581/:745 Sundering Blow — the book's "+5 bonus to the
+// roll"); a divergent authored value (upcast, homebrew) now renders honestly.
+// Census note: this lane's modal producer was removed 2026-08-10 (563f5e3fb —
+// the brutal-strike rider now applies immediate), so the face is
+// test-exercised only today; record: fixpass-1251.
+function nextAttackBonusHint(value) {
+    const bonus = Number(value);
+    if (Number.isFinite(bonus) && bonus > 0) {
+        return `— Next attack against target gains +${bonus} bonus`;
+    }
+    console.error('[attackRiderOptions] next_attack_bonus option carries no valid authored value — logging the hint without a fabricated bonus (B5-13):', value);
+    return '— Next attack against target gains a bonus to the roll';
+}
+
 export default function InlineChoiceModals({
     mergedModalState,
     setModalState,
@@ -136,7 +155,7 @@ export default function InlineChoiceModals({
                                     >
                                         <strong>{opt.name}</strong>
                                         {opt.effect === 'disadvantage_on_next_save' && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>— Target has Disadvantage on next saving throw</span>}
-                                        {opt.effect === 'next_attack_bonus' && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>— Next attack against target gains +5 bonus</span>}
+                                        {opt.effect === 'next_attack_bonus' && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>{nextAttackBonusHint(opt.value)}</span>}
                                         {opt.effect === 'push_15ft' && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>— Push target 15 feet</span>}
                                         {opt.effect === 'speed_reduction' && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>— Reduce target's speed by 15 feet</span>}
                                     </label>

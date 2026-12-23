@@ -347,6 +347,35 @@ describe('attackRiderHandler', () => {
             expect(teWrites()).toHaveLength(0);
         });
 
+        it('push option with no valid distance → refuse LOUDLY with zero fabricated writes (B5-13 / fixpass#1222 face (c))', async () => {
+            mockTargetEffects();
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            // A corrupt row: a push option that authors NO distance. Every live
+            // producer authors one (the aligned push_or_prone syntheses + Lane 1
+            // author 5; mapPushEffectOption parses the row's distance), so this
+            // face is only reachable by corrupt data — the old `|| 10` tail
+            // fabricated "pushed 10 feet" for it.
+            const action = makeAction({
+                automation: {
+                    type: 'attack_rider',
+                    options: [{ name: 'Shove', effect: 'push' }],
+                },
+            });
+            const result = await applyRiderOption(action, makePlayerStats(), 'campaign', 'Goblin', ['Shove']);
+
+            // Loud refusal: the corrupt option is named; no distance fabricated.
+            expect(consoleError).toHaveBeenCalledWith(
+                '[attackRiderHandler] push option "Shove" on "Cunning Strike" authors no valid push distance — refusing to fabricate one:',
+                undefined,
+            );
+            // Honest refusal popup — never the old "pushed 10 feet" fabrication.
+            expect(result.payload.description).toBe('Shove — Goblin: no push distance authored; the push was not applied.');
+            // Zero fabricated writes: no ability_use log carrying a distance.
+            const pushLog = addEntry.mock.calls.map(c => c[1]).find(e => e.description?.includes('pushed'));
+            expect(pushLog).toBeUndefined();
+            consoleError.mockRestore();
+        });
+
         it('should dispatch mass_fear to resolveMassFear and pass its result through', async () => {
             mockTargetEffects();
             const option = makeAction().automation.options.find(o => o.name === 'Mass Fear');
@@ -562,6 +591,123 @@ describe('attackRiderHandler', () => {
                 characterName: 'TestHero',
                 abilityName: 'Envenom Weapons',
                 description: '2d6 Poison damage (8) applied to Goblin on failed Cunning Strike poison save',
+            });
+        });
+
+        // fixpass#1247 (B5-13 S207 batch 1 — the priority face): the retired
+        // `rollResult?.total || 7` tail laundried a FAILED roll (rollExpression's
+        // honest null on junk, the #945 contract) to 7 DAMAGE; `|| '2d6'` /
+        // `|| 'Poison'` laundried a corrupt passive automation row into the
+        // rolled input / the resistance-adjacent type lane. The one live passive
+        // authors damageExpression "2d6" + damageType "Poison"
+        // (2024/classes.json:10017-10018), so every invalid face is corrupt-only
+        // → the leg refuses LOUDLY with zero writes (no damage, no envenom log
+        // row; the poisoned condition + the save-outcome row are handleRiderSave's
+        // own lane and stay untouched).
+        it('Envenom Weapons corrupt passive (no damageExpression/damageType) refuses loudly — zero damage, zero envenom log (B5-13, fixpass#1247)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockTargetEffects();
+            const action = makeAction({
+                automation: {
+                    type: 'attack_rider',
+                    options: [{ name: 'Poison', effect: 'poisoned', saveType: 'CON', requires: "Poisoner's Kit" }],
+                },
+            });
+            const stats = makePlayerStats({
+                toolProficiencies: ["Poisoner's Kit"],
+                automation: {
+                    passives: [
+                        { type: 'damage_bonus', trigger: 'cunning_strike_poison_save_fail', name: 'Envenom Weapons', automation: {} },
+                    ],
+                },
+            });
+            await applyRiderOption(action, stats, 'campaign', 'Goblin', ['Poison']);
+
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(addEntry.mock.calls.map(c => c[1]).some(e => e.abilityName === 'Envenom Weapons')).toBe(false);
+            expect(consoleError).toHaveBeenCalledWith(
+                '[attackRiderHandler] Envenom Weapons passive authors no valid damageExpression/damageType — refusing to fabricate the roll (B5-13):',
+                {},
+            );
+            consoleError.mockRestore();
+        });
+
+        it('Envenom Weapons failed roll (honest null) refuses loudly — no laundered 7 damage (B5-13, fixpass#1247)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            vi.mocked(rollExpression).mockReturnValue(null);
+            mockTargetEffects();
+            const action = makeAction({
+                automation: {
+                    type: 'attack_rider',
+                    options: [{ name: 'Poison', effect: 'poisoned', saveType: 'CON', requires: "Poisoner's Kit" }],
+                },
+            });
+            const stats = makePlayerStats({
+                toolProficiencies: ["Poisoner's Kit"],
+                automation: {
+                    passives: [
+                        { type: 'damage_bonus', trigger: 'cunning_strike_poison_save_fail', name: 'Envenom Weapons', automation: { damageExpression: '2d6', damageType: 'Poison' } },
+                    ],
+                },
+            });
+            await applyRiderOption(action, stats, 'campaign', 'Goblin', ['Poison']);
+
+            expect(rollExpression).toHaveBeenCalledWith('2d6');
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(addEntry.mock.calls.map(c => c[1]).some(e => e.abilityName === 'Envenom Weapons')).toBe(false);
+            expect(consoleError).toHaveBeenCalledWith(
+                '[attackRiderHandler] Envenom Weapons roll produced no valid total — refusing to fabricate damage (B5-13):',
+                null,
+            );
+            consoleError.mockRestore();
+        });
+
+        // fixpass#1251 (S221 H3 — copy honesty): the envenom log row reads the
+        // authored damageExpression/damageType (the validated locals), not the
+        // retired hardcoded "2d6 Poison" — the falsifier is a divergent
+        // authored value (the #1247 H3 census: a future data change, e.g. 1d8,
+        // would have made the hardcoded copy lie). The happy-path row above
+        // (fixture authors 2d6/Poison) stays byte-identical under the align.
+        it('Envenom Weapons log row shows the authored expression/type, not a hardcoded 2d6 Poison (fixpass#1251)', async () => {
+            vi.mocked(rollExpression).mockReturnValue({ total: 6 });
+            vi.mocked(getCombatContext).mockResolvedValue({
+                creatures: [{ name: 'Goblin' }],
+            });
+            getRuntimeValue.mockImplementation((_key, prop, _camp) => {
+                if (prop === 'targetEffects') return [];
+                return null;
+            });
+
+            const action = makeAction({
+                automation: {
+                    type: 'attack_rider',
+                    options: [{ name: 'Poison', effect: 'poisoned', saveType: 'CON', requires: "Poisoner's Kit" }],
+                },
+            });
+            const stats = makePlayerStats({
+                toolProficiencies: ["Poisoner's Kit"],
+                automation: {
+                    passives: [
+                        { type: 'damage_bonus', trigger: 'cunning_strike_poison_save_fail', name: 'Envenom Weapons', automation: { damageExpression: '1d8', damageType: 'Cold' } },
+                    ],
+                },
+            });
+            await applyRiderOption(action, stats, 'campaign', 'Goblin', ['Poison']);
+
+            expect(rollExpression).toHaveBeenCalledWith('1d8');
+            expect(applyDamageToTarget).toHaveBeenCalledWith(
+                { creatures: [{ name: 'Goblin' }] },
+                'Goblin',
+                6,
+                ['Cold'],
+                { campaignName: 'campaign', characters: [], ignoreResistance: true, attackerName: 'TestHero' },
+            );
+            expect(addEntry).toHaveBeenCalledWith('campaign', {
+                type: 'ability_use',
+                characterName: 'TestHero',
+                abilityName: 'Envenom Weapons',
+                description: '1d8 Cold damage (6) applied to Goblin on failed Cunning Strike poison save',
             });
         });
 

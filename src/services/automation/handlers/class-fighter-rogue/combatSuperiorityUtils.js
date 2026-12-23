@@ -12,6 +12,7 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { loadManeuvers } from '../../../ui/dataLoader.js';
 import { computeSuperiorityDiceMax } from '../../../rules/trackedResources.js';
+import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 export function applyConditionToTarget({ targetName, conditionKey, campaignName, combatSummary, saveDc, saveType, playerStats }) {
@@ -145,6 +146,43 @@ export async function findManeuver(maneuverName, rules) {
     return allManeuvers.find(m => m.name === maneuverName) || null;
 }
 
+// S227 (#1261) — the damage-reduction ability source is the ROW's
+// modifierAbility, never a hardcoded STR/DEX max. BOOK: 2014 PHB Parry adds
+// "your Dexterity modifier" (DEX ONLY — archive.org 2014 PHB full text,
+// Maneuvers section, verbatim); 2024 PHB Parry adds "your Strength or
+// Dexterity modifier (your choice)" — the 2024 row authors
+// modifierAbility: ["STR", "DEX"] (2024/maneuvers.json) and the 5e row
+// authors ["DEX"] (public/data/maneuvers.json). A multi-code list is the
+// player's choice set → the BEST listed ability wins (the lane's existing
+// pickBestSaveAbility semantics for the same "STR or DEX (your choice)"
+// formula — automationInfoBuilder/combatSuperiority.js); a single-code list
+// resolves that ability only. Modifier resolution reuses the app-wide
+// getAbilityModifier standard (shared/abilityLookup.js — the same oracle
+// pickBestSaveAbility consumes). Validate-first (B5-13 / charter Class A):
+// a row without a non-empty array of the six ability codes is corrupt —
+// return null and the executor refuses LOUDLY before any roll/spend/stamp
+// (never silently fabricate a max or a zero modifier from a bad row).
+const MANEUVER_MODIFIER_ABILITY_CODES = new Set(['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA']);
+
+export function resolveManeuverModifierAbility(maneuver, playerStats) {
+    const raw = maneuver.modifierAbility;
+    if (!Array.isArray(raw) || raw.length === 0) return null;
+    const codes = [];
+    for (const entry of raw) {
+        if (typeof entry !== 'string') return null;
+        const code = entry.replace(/\s+/g, '').toUpperCase();
+        if (!MANEUVER_MODIFIER_ABILITY_CODES.has(code)) return null;
+        codes.push(code);
+    }
+    const abilities = playerStats.abilities || [];
+    let mod = -Infinity;
+    for (const code of codes) {
+        const value = getAbilityModifier(abilities, code);
+        if (value > mod) mod = value;
+    }
+    return { mod, label: codes.join('/') };
+}
+
 export function checkSuperiorityDice(playerStats, campaignName) {
     const superiorityDice = getSuperiorityDice(playerStats, campaignName);
     const relentless = hasRelentless(playerStats);
@@ -198,13 +236,38 @@ export async function processManeuverSaveResult({ maneuver, targetName, saveDc, 
         } else if (maneuver.effect === 'disarm') {
             description += ` ${targetName} dropped the object it was holding.`;
         } else if (maneuver.effect === 'push') {
-            const pushDistance = maneuver.value || 15;
-            description += ` ${targetName} was pushed ${pushDistance} feet away.`;
+            // No-fallback law (B5-13 / charter Class A — fixpass#1229 face (f4)): the
+            // `|| 15` tail FABRICATED a 15 ft push distance for a maneuver row that
+            // authored no valid value, laundering it into the post-save description +
+            // the ability_use log. Producer census (current bytes): the push branch is
+            // reached only by rows with effect 'push' — the sole push maneuver is
+            // Pushing Attack (2024/maneuvers.json:139-151), which authors value: 15
+            // (the book distance "pushed up to 15 feet directly away from you"); both
+            // callers (executeManeuver / executeAttackRider) source the maneuver via
+            // loadManeuvers name-lookup, and since fixpass#1258 BOTH rulesets ship a
+            // maneuvers.json whose sole push row (Pushing Attack) authors value: 15
+            // (5e: public/data/maneuvers.json — "push the target up to 15 feet away";
+            // 2024: 2024/maneuvers.json). Absence is reachable only by a corrupt row
+            // → corrupt-only. The die spend
+            // + the save roll already happened upstream, so this is the #1224 face (b2)
+            // honest-log shape, NOT a full refusal: the push effect still fired (save
+            // failed → pushed — the headline effect of THIS maneuver, unlike #1224's
+            // Prone-carried rider), so the honest log keeps the push claim and drops
+            // only the fabricated distance; the developer gets a loud console.error.
+            const hasPushDistance = Number.isFinite(maneuver.value) && maneuver.value > 0;
+            if (!hasPushDistance) {
+                console.error(`[combatSuperiorityUtils] maneuver "${maneuver.name}" authors no valid push distance — refusing to fabricate one:`, maneuver.value);
+            }
+            description += hasPushDistance
+                ? ` ${targetName} was pushed ${maneuver.value} feet away.`
+                : ` ${targetName} was pushed away.`;
             await addEntry(campaignName, {
                 type: 'ability_use',
                 characterName: playerStats.name,
                 abilityName: maneuver.name,
-                description: `${playerStats.name} pushed ${targetName} ${pushDistance} feet away.`,
+                description: hasPushDistance
+                    ? `${playerStats.name} pushed ${targetName} ${maneuver.value} feet away.`
+                    : `${playerStats.name} pushed ${targetName} away.`,
                 targetName: targetName,
             }).catch((e) => { console.error("[combatSuperiorityUtils:log-error]", e); });
         } else if (maneuver.effect === 'goad') {
@@ -238,7 +301,19 @@ export function buildManeuverSaveDescription(maneuver, saveDc) {
     } else if (maneuver.effect === 'disarm') {
         description += ` or drop one object it's holding`;
     } else if (maneuver.effect === 'push') {
-        description += ` or be pushed ${maneuver.value || 15} feet away (no lingering effect)`;
+        // No-fallback law (B5-13 / charter Class A — fixpass#1229 face (f4)): the
+        // sibling `|| 15` tail — the IDENTICAL laundering as processManeuverSaveResult's
+        // push branch (charter Class-C family extension within this file; census at
+        // that guard). The pre-save description honestly drops the fabricated distance
+        // for a corrupt row (the push effect is still claimed — this maneuver's
+        // headline); loud console.error.
+        const hasPushDistance = Number.isFinite(maneuver.value) && maneuver.value > 0;
+        if (!hasPushDistance) {
+            console.error(`[combatSuperiorityUtils] maneuver "${maneuver.name}" authors no valid push distance — refusing to fabricate one:`, maneuver.value);
+        }
+        description += hasPushDistance
+            ? ` or be pushed ${maneuver.value} feet away (no lingering effect)`
+            : ` or be pushed away (no lingering effect)`;
     } else if (maneuver.effect === 'goad') {
         description += ` or have Disadvantage on attacks against targets other than you`;
     } else {

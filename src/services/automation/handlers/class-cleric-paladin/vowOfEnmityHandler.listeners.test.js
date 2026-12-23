@@ -44,10 +44,12 @@ function makePlayerStats(overrides = {}) {
     return {
         name: 'Paladin1',
         level: 7,
+        // Disk-shaped CD authorship (fixpass#1259): the retired terminal-2 no
+        // longer fabricates a max — the fixture authors what disk data authors.
         class: {
             class_levels: [
                 { level: 1 }, { level: 2 }, { level: 3 }, { level: 4 },
-                { level: 5 }, { level: 6 }, { level: 7 },
+                { level: 5 }, { level: 6 }, { level: 7, channel_divinity: 2 },
             ],
         },
         ...overrides,
@@ -116,31 +118,40 @@ afterEach(() => {
 
 describe('vowOfEnmityHandler fallbacks', () => {
 
-    it('handle: level undefined with empty class_levels → no level match → terminal default maxCharges 2', async () => {
-        setupRuntime(); // no stored charges → currentCharges = maxCharges = 2
-        mockCombat({ creatures: [{ name: 'Goblin' }] }, { name: 'Goblin' });
+    it('handle: level undefined with empty class_levels → no level match → refuses loudly with zero writes, never a fabricated 2 (B5-13, fixpass#1259)', async () => {
+        setupRuntime(); // no stored charges → currentCharges = maxCharges = 0 (absent authorship)
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const ps = { name: 'Paladin1', level: undefined, class: { class_levels: [] } };
-        const result = await handle(makeAction(), ps, campaignName);
+        try {
+            const ps = { name: 'Paladin1', level: undefined, class: { class_levels: [] } };
+            const result = await handle(makeAction(), ps, campaignName);
 
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Vow of Enmity',
-                automationType: 'vow_of_enmity',
-                description: 'Vow of Enmity activated against Goblin. (1 Channel Divinity charge remaining).',
-                automation: { type: 'vow_of_enmity' },
-            },
-        });
-        // Full activation write census: default-2 consumption plus every
-        // target/cost/buff write in source order.
-        expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
-            ['Paladin1', 'channelDivinityCharges', 1, campaignName],
-            ['Paladin1', 'vowOfEnmityTarget', 'Goblin', campaignName],
-            ['Paladin1', 'vowOfEnmityCostPaid', true, campaignName],
-            ['Goblin', 'activeBuffs', [activationBuff], campaignName],
-        ]);
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Vow of Enmity',
+                    automationType: 'vow_of_enmity',
+                    description: 'No Channel Divinity charges remaining.',
+                    automation: { type: 'vow_of_enmity' },
+                },
+            });
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[vowOfEnmity] Refusing Channel Divinity max — class row authors no channel_divinity charges:',
+                'Paladin1', undefined,
+            );
+            // The retired terminal 2 fabricated an activation + spend here; the
+            // honest absence halts before ANY write.
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A: the honest absence rides the standard exhaustion refusal row.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'vow_of_enmity_refused',
+                reason: 'no_channel_divinity_charges',
+            }));
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     it('applyTargetChoice: stored charges null → maxCharges from channel_divinity', async () => {

@@ -136,6 +136,9 @@ function makePlayerStats(overrides = {}) {
   return {
     name: 'TestWizard',
     level: 10,
+    // Disk-shaped CD authorship (fixpass#1259): the retired terminal-2 no
+    // longer fabricates a max — the fixture authors what disk data authors.
+    class: { class_levels: [{ level: 10, channel_divinity: 2 }] },
     ...overrides,
   };
 }

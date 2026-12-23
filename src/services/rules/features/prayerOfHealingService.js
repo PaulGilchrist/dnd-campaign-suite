@@ -40,15 +40,25 @@ function resolveHealExpression(spell, slotLevel, spellCastingMod) {
     const healAtSlotLevel = spell.heal_at_slot_level;
     if (!healAtSlotLevel) return null;
 
+    // Charter Class C (#1223/S199 — heal-ladder family completion phase 2;
+    // S197/#1221 + S132/#1219 precedent, S28/falseLife #1088-S4 shape):
+    // the retired highestBelow adjacent read (no rung for the cast slot →
+    // the highest rung BELOW it answered as the slot's) laundered a value
+    // the book does not grant for that slot. Book-verified census (served
+    // spell — both editions author the COMPLETE ladder from level 2 through
+    // 9): 5e Prayer of Healing [244] (higher_level "+1d8 … above 2nd" →
+    // rungs 2-9), 2024 Prayer of Healing [273] (2-9) — and a spell is never
+    // cast in a slot below its level (no slot above 9 exists), so a healthy
+    // cast ALWAYS exact-hits; the adjacent read was corrupt-only. No rung
+    // for the input → validate-first refusal (B5-13): this file's own landed
+    // loudness placement (the MOD guard below) — loud console.error + null,
+    // absorbed by the trigger's existing `if (!healExpression)` leg; zero
+    // combat reads, zero writes, no log row.
     let expression = healAtSlotLevel[slotLevel];
     if (!expression) {
-        const levels = Object.keys(healAtSlotLevel).map(Number).sort((a, b) => a - b);
-        const highestBelow = levels.filter(l => l <= slotLevel).pop();
-        if (highestBelow) {
-            expression = healAtSlotLevel[highestBelow];
-        }
+        console.error(`[prayerOfHealingService] Refusing ${spell?.name || 'Prayer of Healing'} heal — heal_at_slot_level[${slotLevel}] carries no usable rung (authored keys: ${Object.keys(healAtSlotLevel).join(', ')}); a fabricated adjacent rung is forbidden (developer/data issue — console-only per family law). No roll, no write, no log.`);
+        return null;
     }
-    if (!expression) return null;
 
     // Validate-first guard (fixpass#394 PP159 data-shape-leak faces, NaN-GATE
     // family idiom — this file's own #1393 loud-skip arm / healingRoll.js:22
@@ -69,15 +79,16 @@ function resolveHealExpression(spell, slotLevel, spellCastingMod) {
     }
     if (spellCastingMod !== null && spellCastingMod !== undefined) {
         // fixpass#393 sign-aware MOD fold AT THE SUBSTITUTION (PP158 census
-        // face 1; the #388 landed idiom — massHealUtils.js:49-52 /
-        // massHealSpellFactory.js:87-90 twins): a negative mod (ability score
-        // ≤9 → −1, ordinary) built '2d8 + -3' verbatim, and parseExpression
-        // strips ALL whitespace BEFORE its ([+-]\d+)+ tail match
+        // face 1; the #388 landed idiom — the massHealUtils.js and
+        // massHealSpellFactory.js sign-aware MOD-fold twins, de-lined to named
+        // guards per #1223 comment honesty: line refs drift): a negative mod
+        // (ability score ≤9 → −1, ordinary) built '2d8 + -3' verbatim, and
+        // parseExpression strips ALL whitespace BEFORE its ([+-]\d+)+ tail match
         // (diceRoller.js:82-87) — '+-' can never match → rollExpression NULL →
-        // the per-target heal silently vanishes (:181 `if (!rollResult) return
-        // null`). The negative fold consumes the authored '+' with its spacing
-        // and emits '2d8 - 3'; non-negative folds stay byte-identical to the
-        // in-place String() substitution.
+        // the per-target heal silently vanishes (healPrayerTarget's
+        // `if (!rollResult) return null` leg). The negative fold consumes the
+        // authored '+' with its spacing and emits '2d8 - 3'; non-negative folds
+        // stay byte-identical to the in-place String() substitution.
         if (spellCastingMod < 0) {
             expression = expression.replace(/\s*\+\s*MOD\b/g, () => ` - ${Math.abs(spellCastingMod)}`);
         }

@@ -1270,7 +1270,21 @@ async function grantSubtractDieDebuff({ context, campaignName, attackerName, app
 // conditionEffects acPenalty accumulation → CharSummary AC fold (live).
 async function grantAcPenaltyClause({ context, campaignName, attackerName, applyTarget }) {
     const clause = context.acPenaltyClause;
-    const value = Number(clause?.value) || 2;
+    // No-fallback law (B5-13 / charter Class A — fixpass#1247 S207 batch 1, the
+    // write-side sibling of the #1241 fold guard + #1245 badge guard): the
+    // retired `|| 2` tail FABRICATED a −2 AC penalty at the WRITE side for a
+    // corrupt/absent clause — laundering it into a VALID-looking te value the
+    // bucket's guards could never catch (G1: "the bucket never sees a valueless
+    // row from these producers"). Producer census: parseAcPenaltyClause always
+    // authors the parsed −N (MonsterCardHelpers.js:239 — a positive finite
+    // number or null) and both call sites gate on the clause's truthiness, so a
+    // valueless clause value is corrupt-only → validate-first with the landed
+    // family predicate, refuse LOUDLY, zero writes (no te, no clock, no log).
+    const value = Number(clause?.value);
+    if (!Number.isFinite(value) || value <= 0) {
+        console.error('[saveProcessing] ac_penalty clause authors no valid AC-penalty value — refusing to fabricate one (B5-13):', clause?.value);
+        return;
+    }
     const actionName = context?.actionName || context?.name || 'the action';
     registerTargetEffect(campaignName, applyTarget, 'ac_penalty', attackerName, {
         duration: 'until_end_of_next_turn',
@@ -1300,7 +1314,9 @@ async function grantAcPenaltyClause({ context, campaignName, attackerName, apply
 // chip-click chooser; the clause lands on EITHER save outcome (the save
 // gates only the 4d10+6 Radiant damage). Fortify (Forager): the lord gains
 // temp HP (replace-if-larger, tempHpService semantics; MonsterCardModal
-// reads tempHp for display). Marked as Prey (Hunter): registry te
+// reads tempHp for display; the amount rides the context as
+// animalSpiritFortifyHp — a non-finite/zero face refuses the grant loudly,
+// zero writes, #1197). Marked as Prey (Hunter): registry te
 // (marked_as_prey) on the LORD with vexTarget = the save target —
 // computeConditionEffects folds Advantage via the verified vexTarget channel
 // (CLA-341), rounds:2 clock anchored to the lord (MA-0104 shape,
@@ -1312,7 +1328,27 @@ async function applyAnimalSpiritVariantGrant({ context, saveSuccess, campaignNam
     const actionName = context?.actionName || context?.name || 'Animal Spirit';
     const outcomeNote = saveSuccess ? 'succeeded' : 'failed';
     if (variant === 'fortify') {
-        const amount = Number(context.animalSpiritFortifyHp) || 20;
+        // #1197 (S179 — Class C family-extension of #1195's parser-leg guard):
+        // the consumer's OWN `Number(...) || 20` tail is DELETED — post-#1195
+        // the chooser ALWAYS threads a validated finite non-zero variant.tempHp
+        // (MonsterCardModal.jsx:647), so the tail fired only on corrupt/missing
+        // context faces (the test fixture's undefined → 20 laundering was the
+        // live instance), laundering them into setTempHp game state + the
+        // temp_hp row. Validate-first per B5-13: the guard set is EXACTLY the
+        // tail's laundering set (the parser leg's set — missing/non-numeric →
+        // NaN, zero/null → 0; the !isFinite leg also refuses Infinity, the
+        // recorded #1195 superset). Refusal = loud console.error + ZERO writes
+        // (no setTempHp, no temp_hp row) — console-only per refusalLog.js:7-8
+        // (a developer-only data-hole guard is never a campaign-log row; this
+        // file's autoDamageDamageType refusal gate + the trio's own
+        // unknown-variant face are the console-only twins). Healthy faces pass
+        // through byte-identical — the disk row's authored 20 rides the parser
+        // capture.
+        const amount = Number(context.animalSpiritFortifyHp);
+        if (!Number.isFinite(amount) || amount === 0) {
+            console.error('[saveProcessing:animal-spirit-fortify-corrupt] Refusing MA-0275 Fortify THP grant — animalSpiritFortifyHp is not a finite non-zero number (never fabricate): zero writes (no setTempHp, no temp_hp row; console-only per refusalLog.js:7-8). Got:', context.animalSpiritFortifyHp);
+            return;
+        }
         setTempHp(attackerName, amount, campaignName);
         const granted = Number(getRuntimeValue(attackerName, 'tempHp', campaignName)) || 0;
         // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,

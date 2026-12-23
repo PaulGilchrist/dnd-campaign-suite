@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
@@ -8,6 +9,16 @@ import storage from '../../../ui/storage.js';
 
 const AURA_OF_PURITY_BUFF_NAME = 'Aura of Purity';
 const SAVE_ADVANTAGE_CONDITIONS_KEY = 'auraOfPuritySaveAdvantageConditions';
+
+// SP-008 family (#1189/S171 — Class C family extension of the SP-008
+// adjudication for aura_of_life, commit 87a0f78b8): RAW duration is
+// Concentration, up to 10 minutes — 10 rounds per minute (§37 minutes×10);
+// single rounds:100 clock, NO round anchor (the retired anchor shape fired at
+// the caster's round-2 turn-start and truncated the aura to ~1 round). Owner
+// ruling D5 shape: the clock arms with the class DERIVED via
+// sweepClassForRounds (⇒ 'combat') as a backstop; concentration is the
+// primary ender.
+const AURA_OF_PURITY_DURATION_ROUNDS = 100;
 
 // Class A #1131 (S46 — the #1089 duration-guard / #1125 damageTypes-guard
 // twins on the Aura of Purity automation faces): the validated faces (null =
@@ -105,10 +116,12 @@ export async function applyAuraOfPurity(action, playerStats, campaignName, mapNa
                 // Aura of Purity is 2024-only — the single disk row authors duration
                 // 'Concentration, up to 10 minutes' at BOTH top-level and on the
                 // automation block, byte-identical to this label. Display-only: the
-                // aura's expiry is concentration-based (expireOnCreatureName below),
-                // NOT driven by this field, so the clauseDuration/zoneDurationRounds
-                // clock-threading idiom does not apply. Landed twin circleOfPowerHandler
-                // (#1129, intentionally unchanged per #1092) keeps the identical hardcode.
+                // aura's expiry is concentration-driven with the SP-008-family
+                // rounds:100 'combat' backstop clock below (NO caster anchor), NOT
+                // driven by this field, so the clauseDuration/zoneDurationRounds
+                // clock-threading idiom does not apply. Landed twin
+                // circleOfPowerHandler (#1129, intentionally unchanged per #1092)
+                // keeps the identical hardcode.
                 duration: 'Concentration, up to 10 minutes',
                 sourceCharacter: casterName,
                 resistanceTypes,
@@ -125,9 +138,19 @@ export async function applyAuraOfPurity(action, playerStats, campaignName, mapNa
             campaignName
         );
 
+        // SP-008 family (#1189/S171): explicit 10-minute clock (rounds 100),
+        // NO caster round anchor — the anchor leg expired at the caster's next
+        // turn-start, truncating the aura to ~1 round (the exact shape SP-008
+        // retired for aura_of_life, 87a0f78b8). The single expiry leg strips
+        // buff + te badge + conditions key together via the
+        // ACTIVE_BUFF_NAME_CLEANUP 'Aura of Purity' entry (#1189/S170). Owner
+        // ruling D5 shape: the clock carries the sweep class DERIVED via
+        // sweepClassForRounds(100) ⇒ 'combat' as a BACKSTOP only —
+        // CONCENTRATION stays the primary ender (break clears the clock and
+        // the aura); the marker just prunes a stale aura across combats.
         addExpiration({ attackerName: casterName, targetName, effects: [
             { type: 'remove_active_buff', buffName: AURA_OF_PURITY_BUFF_NAME },
-        ], campaignName, rounds: undefined, expireOnCreatureName: casterName });
+        ], campaignName, rounds: AURA_OF_PURITY_DURATION_ROUNDS, until: sweepClassForRounds(AURA_OF_PURITY_DURATION_ROUNDS) });
 
         const combatSummary = getCombatSummary(campaignName);
         addConcentration(combatSummary, casterName, 'Aura of Purity', 10 + Math.floor(playerStats.concentrationBonus || 0));

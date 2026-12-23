@@ -161,7 +161,13 @@ describe('handleMultiTargetAllyTempHp', () => {
     expect(result.payload.tempHp).toBe(14);
   });
 
-  it('falls back to level + Math.max(CHA, WIS) when expression evaluation returns invalid result', async () => {
+  // fixpass#1262 (B5-13 / charter Class A): the hardcoded level +
+  // max(CHA,WIS) fallback is RETIRED — an unresolvable row face refuses
+  // (the caller's Number.isFinite guard), it never fabricates the 2024
+  // formula's amount. Pre-#1262 this pin expected the fabricated 14
+  // (10 + max(4, 2)) in a modal; the falsifier now reddens a mutant that
+  // restores the fallback.
+  it('refuses when the row expression does not resolve — NO fall-through to the retired max(CHA,WIS) fabrication', async () => {
     const ps = makePlayerStats({
       level: 10,
       name: 'Leader',
@@ -179,11 +185,17 @@ describe('handleMultiTargetAllyTempHp', () => {
 
     const result = await handle(action, ps, campaignName, 'test-map');
 
-    expect(result.type).toBe('modal');
-    expect(result.payload.tempHp).toBe(14);
+    expect(result.type).toBe('popup');
+    expect(result.modalName).toBeUndefined();
+    expect(result.payload.description).toBe('Second Wind: Could not calculate temp HP.');
+    expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('falls back to level + 0 modifiers when no abilities array exists', async () => {
+  // fixpass#1262: same retirement on the no-abilities face — the evaluator's
+  // undefined (a failed resolution) reaches the caller's guard and refuses;
+  // the retired level + max(0,0) = 10 fabrication must NOT fire.
+  it('refuses when the expression does not resolve with no abilities array — NO fall-through to the retired level+0 fabrication', async () => {
     const ps = makePlayerStats({
       level: 10,
       name: 'Leader',
@@ -197,8 +209,10 @@ describe('handleMultiTargetAllyTempHp', () => {
 
     const result = await handle(action, ps, campaignName, 'test-map');
 
-    // CHA/WIS not found, both modifiers default to 0, so level + max(0, 0) = 10
-    expect(result.payload.tempHp).toBe(10);
+    expect(result.type).toBe('popup');
+    expect(result.modalName).toBeUndefined();
+    expect(result.payload.description).toBe('Second Wind: Could not calculate temp HP.');
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
   // Non-finite refusal: resolveInspiringLeaderTempHp yields NaN when the chosen
@@ -206,9 +220,10 @@ describe('handleMultiTargetAllyTempHp', () => {
   // Math.floor(('not-a-number' - 10) / 2) = NaN, threaded through level +
   // modifier) — the guard's Number.isFinite arm refuses it instead of opening
   // the modal with tempHp: NaN (pre-fix both guard arms pass NaN: typeof is
-  // 'number', NaN <= 0 is false). The evaluator's own NaN can NOT reach this
-  // guard — resolveInspiringLeaderTempHp absorbs it into the modifier fallback;
-  // the corrupt-score modifier path is the only NaN source here.
+  // 'number', NaN <= 0 is false). fixpass#1262 note: the "evaluator NaN can
+  // NOT reach this guard" arm of the old comment is DEAD — the hardcoded
+  // modifier fallback that absorbed it is retired (B5-13), so a failed
+  // evaluation now reaches this guard too (pinned in the refusal pins below).
   it('refuses with the "Could not calculate" popup when the resolved amount is NaN (non-numeric ability score)', async () => {
     const ps = makePlayerStats({
       level: 5,
@@ -327,15 +342,25 @@ describe('FT-046 Inspiring Leader — featName resolves chosen ability', () => {
     expect(result.payload.tempHp).toBe(20);
   });
 
-  it('documents the fingerprint: without featName the fallback yields level + max(CHA,WIS) = 25', async () => {
+  // fixpass#1262 (B5-13): the retired hardcoded fallback would ALSO have
+  // yielded 25 on this CHA+5 face — the pin now proves the SOURCE: without
+  // featName the chosen-ability lookup misses and the ROW's own
+  // tempHpExpression drives the amount through the evaluator (the call is
+  // asserted), never a code-side formula. The companion refusal pins above
+  // prove the fabrication is gone when the row face fails to resolve.
+  it('without featName the chosen-ability lookup misses — the ROW tempHpExpression drives the amount, never the retired max(CHA,WIS) code formula', async () => {
     const { ps, action } = makeInspiringLeaderSetup();
     delete action.featName;
+    automationService.evaluateAutoExpression.mockReturnValue(25);
     damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
 
     const result = await handle(action, ps, campaignName, 'test-map');
 
     expect(result.type).toBe('modal');
     expect(result.payload.tempHp).toBe(25);
+    expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith(
+      'level + Math.max(CHA modifier, WIS modifier)', ps,
+    );
   });
 });
 

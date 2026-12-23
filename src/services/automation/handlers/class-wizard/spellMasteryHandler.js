@@ -55,17 +55,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const level1Options = eligibleSpells.filter(s => s.level === 1).map(s => s.name);
     const level2Options = eligibleSpells.filter(s => s.level === 2).map(s => s.name);
 
-    const optionDetails = {};
-    for (const s of eligibleSpells) {
-        optionDetails[s.name] = {
-            name: s.name,
-            level: s.level,
-            casting_time: s.casting_time || '1 action',
-            range: s.range || '',
-            description: s.description || '',
-            damage: s.damage || null,
-        };
-    }
+    // Class E #1194: the optionDetails builder is RETIRED — proven zero consumers
+    // at the 100%-sure bar. SpellMasteryModal destructures { level1Options,
+    // level2Options, currentLevel1, currentLevel2 } only; the repo's only
+    // optionDetails readers are the WarMagic modals (their own payloads) and
+    // saveAttackHandler.applyOptionDetails (action.automation.optionDetails —
+    // data-authored, a different object graph). Do not re-add.
 
     return {
         type: 'modal',
@@ -76,7 +71,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             campaignName,
             level1Options,
             level2Options,
-            optionDetails,
             currentLevel1: '',
             currentLevel2: '',
         },

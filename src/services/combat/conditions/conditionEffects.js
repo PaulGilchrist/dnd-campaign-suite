@@ -86,36 +86,51 @@ function buildBaseEffects() {
     illusoryReality: false,
     riderSaveDisadvantage: false,
     riderAttackBonus: 0,
-    riderDamageExpression: null,
-    riderDamageType: '',
-    damageDoubled: false,
+    // fixpass#1236: riderDamageExpression/riderDamageType/damageDoubled/
+    // riderNoReactions default fields are GONE — every fold that wrote them is
+    // deleted or stripped (consumer-absent, the #1234 push shape): the damage
+    // expression rides chosenOption.damageExpression in the option lane,
+    // damageDoubled rides the automation rider row (hitResolution.js:372),
+    // reaction denial is enforced by assertCanAct.js:40 on the te-row key
+    // channel. Also stripped below: weakeningBreathDamageSubtractDie (the
+    // damage consumer reads te.damageSubtractDie directly), cleaveAttack/
+    // nickExtraAttack (folds deleted), toppleEffect (stamp deleted).
     riderCannotOpportunityAttack: false,
-    riderNoReactions: false,
-    pushEffect: false,
-    pushDistance: null,
-    saveType: null,
-    saveDc: null,
-    saveAbility: null,
-     conditionToApply: null,
-     conditionDuration: null,
-     hexSaveDisadvantage: false,
-     hexSaveDisadvantageAbility: null,
-     strCheckDisadvantage: false,
+    // fixpass#1234: the pushEffect/pushDistance default fields are GONE — the
+    // push fold that wrote them is deleted (consumer-absent, see the tombstone
+    // above); zero writers, zero readers repo-wide (the #1229 f5 census).
+    // fixpass#1239: the save-bundle default fields (saveType/saveDc/
+    // saveAbility/conditionToApply/conditionDuration) are GONE — the family
+    // sweep (#1236 REPORTED-DEBT, S214): the generic leg + the death_strike/
+    // incapacitated/topple bundle legs were the only writers, and every folded
+    // field had ZERO readers (the save prompts route through the pending-prompt
+    // lane channel — SavePromptModal reads current.saveType/current.condition;
+    // the spell-side DC math reads the AUTOMATION row via buildSaveDc).
+    // hexSaveDisadvantage/hexSaveDisadvantageAbility are GONE with them —
+    // orphan defaults (ZERO writers/readers repo-wide; the hex_save_disadvantage
+    // fold writes saveDisadvantage/saveDisadvantageCount, both live).
+    strCheckDisadvantage: false,
      strCheckAdvantage: false,
      acPenalty: 0,
     rayOfEnfeebleDamageReduction: false,
     weakeningBreathDamageSubtract: false,
-    weakeningBreathDamageSubtractDie: null,
+    // fixpass#1236: weakeningBreathDamageSubtractDie is GONE — the fold leg is
+    // deleted (handlePlainDamage.js:97 + the badge tooltip read
+    // te.damageSubtractDie directly from the te row, never the folded copy).
     resistanceDamageReduction: false,
     seeInvisibilityActive: false,
     wardingBondAcBonus: 0,
-    cleaveAttack: false,
+    // fixpass#1236: cleaveAttack default field is GONE — the cleave fold is
+    // deleted (consumer-absent, tombstone at the LATE map site).
     vexAdvantageTargets: null,
-    nickExtraAttack: false,
-    toppleEffect: false,
-    toppleSaveType: null,
-    toppleSaveDc: null,
-    toppleSaveAbility: null,
+    // fixpass#1236: nickExtraAttack default field is GONE — the nick fold is
+    // deleted (consumer-absent AND producerless, tombstone at the site).
+    // toppleEffect default field is GONE — the topple stamp is deleted
+    // (consumer-absent). fixpass#1239: toppleSaveType/toppleSaveDc/
+    // toppleSaveAbility are GONE too — the #1236 follow-on (B) orphan
+    // defaults: ZERO writers repo-wide (the topple fold wrote
+    // saveType/saveDc/saveAbility instead — itself deleted in #1239), zero
+    // readers.
     saveBonusExpression: null,
    }
 }
@@ -299,7 +314,23 @@ const EARLY_TARGET_EFFECT_HANDLERS = {
     }
   },
   next_attack_bonus: (effects, te) => {
-    effects.riderAttackBonus = (effects.riderAttackBonus || 0) + (parseInt(te.value, 10) || 5);
+    // No-fallback law (B5-13 / charter Class A — fixpass#1247 S207 batch 1):
+    // the retired `|| 5` tail FABRICATED a +5 attack bonus for a valueless
+    // row. Producer census: every live producer authors the value — both live
+    // Sundering Blow option rows author value: 5 (2024/classes.json:581/745)
+    // and brutalStrikeGrants copies it (its own `|| 5` producer-side tail is
+    // retired in the same pass, class-C sibling); the GM-add lane prefills the
+    // registry default. 5 is not a universal book default, so a valueless row
+    // is corrupt-only → validate-first, refuse LOUDLY, zero writes — the
+    // ac_penalty guard's family predicate (parseInt parse + finite + > 0; the
+    // parse keeps this leg's own parseInt contract, so a numeric string
+    // parses exactly as before).
+    const bonus = parseInt(te.value, 10);
+    if (!Number.isFinite(bonus) || bonus <= 0) {
+      console.error(`[conditionEffects] next_attack_bonus te row authors no valid attack-bonus value — refusing to fabricate one (B5-13):`, te.value);
+      return;
+    }
+    effects.riderAttackBonus = (effects.riderAttackBonus || 0) + bonus;
   },
   distracting_strike_advantage: (effects, te) => {
     bumpCount(effects, 'targetAdvantageCount');
@@ -361,14 +392,17 @@ const EARLY_TARGET_EFFECT_HANDLERS = {
   disadvantage_attack_rolls: (effects) => {
     bumpCount(effects, 'attackDisadvantageCount');
   },
-  // MA-0553: Darkmantle Crush attach-clause — attach STATE stamp on hit.
-  // The te standing is the machine truth (badge + source via registry);
-  // Blinded/suffocation/speed-0/DC13-detach are GM-enforced advisory
-  // (§69 unbuilt attach state machine, MA-0434 advisory-duration family) —
-  // no fabricated Blinded grant, no numeric legs here.
-  attached: (effects, te) => {
-    effects.attachedBy = te.source || 'Attacher';
-  },
+  // fixpass#1236 — the `attached` fold is DELETED (Class E, consumer-absent at
+  // the 100%-sure bar): its only output attachedBy had ZERO readers repo-wide
+  // (the fold was the sole writer; the field never had a default — fold-only
+  // ephemera). The producer te rows keep their own fate: the hit_target_effect
+  // lane (MonsterCardHelpers.js:1051; monsters.json hit_target_effect:
+  // 'attached') keeps writing the row, and 'attached' is REGISTERED
+  // (targetEffectDefinitions.js:1607) — the badge lane's generic registry path
+  // renders it; the hitClause owner lane
+  // (handlePlainDamage.hitClause.test.js:231/:252) pins the row landing. The
+  // MA-0553 advisory legs (Blinded/suffocation/speed-0/DC13-detach) stay
+  // GM-enforced (§69) — the deleted stamp fed no consumer.
   reckless_attack: (effects) => {
     bumpCount(effects, 'targetAdvantageCount');
     effects.targetAdvantageReasons.push('Reckless Attack');
@@ -391,21 +425,51 @@ const EARLY_TARGET_EFFECT_HANDLERS = {
   compelled_duel: (effects, te) => {
     effects.attacksOtherDisadvantageSource = te.source;
   },
-  no_reactions: (effects) => {
-    effects.riderNoReactions = true;
-  },
+  // fixpass#1236 — the `no_reactions` fold is DELETED (Class E,
+  // consumer-absent at the 100%-sure bar): its only output riderNoReactions
+  // had ZERO readers repo-wide. The reaction denial is enforced on the TE-ROW
+  // KEY channel — assertCanAct.js:40 blocks the reaction bucket on
+  // te.effect === 'no_reactions' — never on the folded field (the
+  // openHandTechniqueHandler.js:304 comment's "conditionEffects riderNoReactions"
+  // enforcement claim named this dead stamp; the assertCanAct leg is the real
+  // enforcement). Producers keep their fate: the 5e Addle
+  // (openHandTechniqueHandler noReactionsRows), the Slow clause lanes
+  // (MonsterCardHelpers.js:179/:226) and SaveAttackAoeModal keep writing
+  // no_reactions te rows — the key is REGISTERED (badge lane renders it).
+  // frozen_grip's riderNoReactions byte died with the same field (below).
+  // B5-13 census (fixpass#1241 S215): the `|| 10` tail is KEPT — RULES-DEFINED.
+  // The sole valueless-row producer is the hit_target_effect passthrough
+  // (applyHitClauseTargetEffect writes {duration, ability?} — no value; the
+  // monsters.json rows carry the book prose, not a structured value), and the
+  // book fixes 10 ft for EVERY live row (Hobgoblin Warlord Javelin / Merrow
+  // Ocean Spear / Warrior Commander Longbow — "Speed decreases by 10 feet";
+  // the registry declares the same defaults.value: 10). The tail is the live
+  // mechanism for that lane — guarding it would refuse the book-correct −10 ft.
+  // Every value-bearing producer (brutalStrikeGrants 15 / Hamstring feat 10 /
+  // Slow mastery 10 / branches 1000 / Frost's Chill 10 / speedReduceClause
+  // parsed) authors a numeric value, so the tail never fires for them.
   speed_reduction: (effects, te) => {
     effects.speedReduction = (effects.speedReduction || 0) + (te.value || 10);
   },
   // MA-1012: Ice Devil Ice Spear composite hit-clause te — mirrors the
-  // MA-0087 trio consumers where live: speed_reduction numeric leg
-  // (te.value||10 = RAW −10 ft, consumed by charSummaryCalc) + no_reactions
-  // marker. The Bonus-Action block and move-or-one-action-not-both economy
-  // clauses have no consumer channel app-wide (§70) — GM-enforced advisory
-  // carried on the registry description + grant log.
+  // MA-0087 trio consumer where live: speed_reduction numeric leg
+  // (te.value||10 = RAW −10 ft, consumed by charSummaryCalc). fixpass#1236:
+  // the former no_reactions marker (effects.riderNoReactions) is DELETED —
+  // consumer-absent (zero readers; reaction denial is enforced on the te-row
+  // key channel by assertCanAct.js:40, never the folded field; the no_reactions
+  // fold tombstone above). The no-Reactions/Bonus-Action/move-economy clauses
+  // have no consumer channel app-wide (§70) — GM-enforced advisory carried on
+  // the registry description + grant log (the badge tooltip's "no Reactions"
+  // claim is registry copy). The producer te row keeps its fate: the hit-
+  // clause lane (monsters.json:38410 hit_target_effect: 'frozen_grip') writes
+  // it; the badge lane reads te.value/te.source directly.
+  // B5-13 census (fixpass#1241 S215): the `|| 10` tail is KEPT — RULES-DEFINED,
+  // the speed_reduction twin above. The passthrough producer is valueless by
+  // design and the book fixes 10 ft for the one live row (Ice Devil Ice Spear —
+  // "its Speed decreases by 10 feet"; registry defaults.value: 10). Guarding
+  // would refuse the book-correct −10 ft.
   frozen_grip: (effects, te) => {
     effects.speedReduction = (effects.speedReduction || 0) + (te.value || 10);
-    effects.riderNoReactions = true;
   },
   // MA-0073: Scorching Sands failed-save clause — halved Speed until the
   // end of the target's next turn. Consumed by charSummaryCalc (halved
@@ -414,45 +478,89 @@ const EARLY_TARGET_EFFECT_HANDLERS = {
     effects.speedHalved = true;
     if (te.source) effects.speedHalvedSource = te.source;
   },
-  push: (effects, te) => {
-    effects.pushEffect = true;
-    if (!effects.pushDistance) {
-      effects.pushDistance = te.value || 10;
-    }
-  },
-  damage_bonus: (effects, te) => {
-    effects.riderAttackBonus = (effects.riderAttackBonus || 0) + (te.value || 0);
-    if (te.damageExpression) {
-      effects.riderDamageExpression = te.damageExpression;
-      effects.riderDamageType = te.damageType || '';
-    }
-  },
-  prone_and_push: (effects, te) => {
-    effects.pushEffect = true;
-    if (!effects.pushDistance) {
-      effects.pushDistance = te.value || 10;
-    }
-    effects.proneEffect = true;
-  },
+  // fixpass#1234 — the `push` fold is DELETED (Class E, consumer-absent at the
+  // 100%-sure bar): its only outputs pushEffect/pushDistance had ZERO production
+  // readers (#1229 f5 census, re-verified at current bytes — every other
+  // pushEffect/pushDistance hit is an unrelated automation-field or local lane:
+  // shove's auto.pushDistance, saveAttack's auto.pushEffect string
+  // normalization, weaponMastery's local te-row variable, attackRider's local,
+  // wrath's pushDistanceFt). The 8 push-te producers keep writing their te rows
+  // — those rows keep their own fate: the badge lane's generic registry path
+  // renders the 'push' definition (targetEffectDefinitions.js:1673, the
+  // "Pushed" badge) and brutalStrike grant logs read te.value directly. The
+  // fold was one inert consumer of the bucket; its `te.value || 10` tail died
+  // WITH it — deletion is the stamp, no guard needed for a dead fold (#1215
+  // automationCollector precedent). An unregistered te key is inert by contract
+  // (applyTargetEffect's `if (early)` dispatch — pinned in
+  // conditionEffectsCompute.test.js).
+  // fixpass#1236: the riderDamageExpression/riderDamageType legs are DELETED
+  // (Class E, consumer-absent): zero readers repo-wide — the damage expression
+  // rides the OPTION lane (chosenOption.damageExpression —
+  // useAttackDamageResolution.js:181 / useModalHandlers.js:311 /
+  // AttackRiderModal.jsx:34), never the folded effects copy.
+  // fixpass#1245 (Class E, DEAD WEIGHT at the 100% bar): the
+  // riderAttackBonus leg is DELETED too. Producer census: the sole te-row
+  // producer (attackRiderHandler buildRiderEffect) copies option.value, and
+  // every live damage_bonus option authors damageExpression/damageType, never
+  // a numeric value (2024/feats.json:3259/3265 Enhanced Unarmed Strike; the
+  // `option: 'damage_bonus'` data rows map via mapAutomationEffectOption —
+  // automationInfoBuilder/attack.js:98 — with no value field; damage_bonus is
+  // UNREGISTERED so the GM-add lane cannot author it; no hit_target_effect
+  // row; no direct handler writer). So every live row launders null → 0:
+  // the leg always added 0 — invisible to EVERY reader of riderAttackBonus
+  // (the > 0 gates: MonsterCardBody.jsx:159 / ConditionEffectBadges.jsx:448;
+  // the || 0 attack-bonus read: MonsterCardModal.jsx:2934), and no reader
+  // expects the damage_bonus write. (fixpass#1241's tail census kept the
+  // `|| 0` launder as a no-op — compatible verdict: the tail was not a
+  // fabricator, but the leg's write is observationally identical to no write
+  // for every live row, so deletion is the cleaner end-state.) The field
+  // stays LIVE via next_attack_bonus (:317 — a different key, untouched).
+  // The key is now UNREGISTERED — the producer te row folds NOTHING, inert by
+  // contract (applyTargetEffect's `if (early)` dispatch). The te rows' fate
+  // is independent of the fold: attackRollDamageCalc.js:231 reads them
+  // directly on the option lane (te.damageExpression), and the grant-log
+  // descriptor (attackRiderHandler.js:909) reads damageExpression too.
+  // fixpass#1224 face (a) — the prone_and_push fold is DELETED (Class E,
+  // producerless at the 100%-sure bar): #1222 face (b) removed the sole te-row
+  // producer (shieldBash's Prone leg now routes to the condition lane), and
+  // the only prone_and_push in all data is the thrust OPTIONS lane
+  // (classes.json:5637), whose consumer writes condition + log only — never a
+  // te row. Its exclusive output field proneEffect had zero readers;
+  // pushEffect/pushDistance then rode the push fold above — itself DELETED in
+  // fixpass#1234 (consumer-absent; both fields are gone from buildBaseEffects).
+  // An unregistered te key is inert by contract (applyTargetEffect's `if (early)`
+  // dispatch — pinned in conditionEffectsCompute.test.js).
 }
 
 const LATE_TARGET_EFFECT_HANDLERS = {
-  // Handle mass_fear effect
-  mass_fear: (effects, te) => {
-    effects.saveType = te.saveType || 'WIS';
-    effects.saveDc = te.saveDc;
-    effects.saveAbility = te.saveAbility;
-    effects.conditionToApply = te.condition || 'frightened';
-    effects.conditionDuration = te.duration || 'until_start_of_next_turn';
-    effects.massFearRange = te.range || '10_ft';
-  },
-  // Handle Death Strike — doubles damage on failed CON save
-  death_strike: (effects, te) => {
-    effects.saveType = te.saveType || 'CON';
-    effects.saveDc = te.saveDc;
-    effects.saveAbility = te.saveAbility;
-    effects.damageDoubled = !!te.damageDoubled;
-  },
+  // fixpass#1236 — the `mass_fear` fold is DELETED (Class E, PRODUCERLESS at
+  // the 100%-sure bar — the #1224 prone_and_push shape): nothing ever writes a
+  // mass_fear te row. The only 'mass_fear' effect string in all data is the
+  // Stalker's Flurry attack_rider OPTION (2024/classes.json:8881), consumed by
+  // the two delegation lanes (attackRiderHandler.js:985, stalkersFlurry.js:13)
+  // — both call resolveMassFear, which resolves saves directly and writes the
+  // frightened CONDITION (massFearHandler.js applyFearCondition), never a te
+  // row. Unregistered (not GM-addable); zero rows in public/campaigns. Its
+  // massFearRange output had zero readers; the save-bundle bytes it wrote were
+  // the dead save-bundle family — DELETED in fixpass#1239 along with the
+  // generic leg that kept those fields as write targets, so a hypothetical
+  // mass_fear te row carrying saveType+condition now folds NOTHING (pinned in
+  // conditionEffectsCompute.test.js).
+  // Handle Death Strike — doubles damage on failed CON save.
+  // fixpass#1236: the damageDoubled leg is DELETED (Class E, consumer-absent —
+  // zero readers of the folded field: hitResolution.js:372 gates on the
+  // AUTOMATION rider's damageDoubled, the lane channel; attack.js:167 /
+  // attackRiderHandler.js:699 copy the rider row's own field). The producer te
+  // row keeps its fate: handlePlainDamage.js:395/:473 reads it directly from
+  // the bucket.
+  // fixpass#1239: the `death_strike` fold itself is DELETED (Class E, the
+  // save-bundle family sweep, S214): its only writes were the dead
+  // saveType/saveDc/saveAbility folded fields (ZERO readers — the save prompts
+  // route through the pending-prompt lane channel; the spell-side DC math reads
+  // the AUTOMATION row via buildSaveDc). The key stays REGISTERED
+  // (targetEffectDefinitions.js:845 — the badge lane's generic registry path
+  // renders the producer rows); a death_strike te now folds NOTHING — inert by
+  // contract (applyTargetEffect's `if (late)` dispatch).
   // Owner ruling 4.7(a) (2026-12-21): the mover-side `no_opportunity_attacks`
   // (Disengage family) fold into riderCannotOpportunityAttack is RETIRED —
   // that badge face reflects defender-side denials ONLY (a Disengaging
@@ -462,16 +570,19 @@ const LATE_TARGET_EFFECT_HANDLERS = {
   // definition's own honest copy. The defender-side display fold is the
   // te.noOpportunityAttacks boolean-field leg in applyTargetEffect below
   // (the same field the OA engine enforces — ruling 4.7(c)).
-  // Handle Hurl Through Hell — incapacitated condition with save
-  incapacitated: (effects, te) => {
-    if (!te.saveType) return;
-    effects.saveType = te.saveType;
-    effects.saveDc = te.saveDc;
-    effects.saveAbility = te.saveAbility;
-    effects.conditionToApply = 'incapacitated';
-    effects.conditionDuration = te.duration || 'until_end_of_next_turn';
-    effects.hurlThroughHell = true;
-  },
+  // Handle Hurl Through Hell — incapacitated condition with save.
+  // fixpass#1236: the hurlThroughHell marker is DELETED (Class E,
+  // consumer-absent — zero readers of the folded field: HurlThroughHellModal
+  // operates on props + the te-row channel (it writes the incapacitated te
+  // row itself at :233), never the folded stamp).
+  // fixpass#1239: the `incapacitated` fold itself is DELETED (Class E, the
+  // save-bundle family sweep, S214): its only writes were the dead
+  // saveType/saveDc/saveAbility/conditionToApply/conditionDuration folded
+  // fields (ZERO readers — the save prompts route through the pending-prompt
+  // lane channel). UNREGISTERED key — the producer te row (HurlThroughHellModal
+  // :233) keeps its fate on the te-row/props channel; the row folds NOTHING —
+  // inert by contract. (The incapacitated CONDITION handler — cannotAct/
+  // concentrationBroken — is a different map and stays.)
   // Handle Clairvoyant Combatant — target has Disadvantage on attacks against you, you have Advantage on attacks against target
   // CLA-053 defender-leg fold fix: the te rides on the BONDED creature's bucket, so
   // "bonded has Disadvantage on attacks against you" must fold on the ATTACKER side —
@@ -534,8 +645,11 @@ const LATE_TARGET_EFFECT_HANDLERS = {
       effects.targetAdvantageReasons = [];
     }
     addUniqueReason(effects.targetAdvantageReasons, te.source);
-    // Prevent benefiting from Invisible — suppress invisible's attackAdvantage when faerie_fire is active
-    effects.noAdvantageAgainstInvisible = true;
+    // The Invisible-suppression leg (noAdvantageAgainstInvisible) is DELETED —
+    // fixpass#1236 (Class E, consumer-absent: zero readers repo-wide). The
+    // suppression it claimed is ACTUALLY enforced via conditionCtx.hasFaerieFire
+    // (:927 → the invisible condition handler :196) — the te-row channel,
+    // never the folded field.
   },
   // Handle Hex — target has Disadvantage on ability checks of chosen ability
   hex_ability_check_disadvantage: (effects, te) => {
@@ -591,46 +705,69 @@ const LATE_TARGET_EFFECT_HANDLERS = {
   },
   // MA-0102: Weakening Breath (Adult Gold Dragon) — STR-test disadvantage
   // rides the same generic strCheckDisadvantage flag the check/grapple
-  // consumers already read; damageSubtractDie names the die the damage-roll
-  // consumer (handlePlainDamage) subtracts.
+  // consumers already read (CharAbilities.jsx:47 / useCharActionsBaseActions.js:377).
+  // fixpass#1236: the weakeningBreathDamageSubtractDie leg is DELETED (Class E,
+  // consumer-absent — zero readers of the folded field: the damage-roll
+  // consumer handlePlainDamage.js:97 and the badge tooltip read
+  // te.damageSubtractDie DIRECTLY from the te row, never the folded copy).
+  // weakeningBreathDamageSubtract stays (live badge guard,
+  // ConditionEffectBadges.jsx:523).
   weakening_breath: (effects, te) => {
     if (te.strCheckDisadvantage) effects.strCheckDisadvantage = true;
     if (te.damageSubtractDie) {
       effects.weakeningBreathDamageSubtract = true;
-      effects.weakeningBreathDamageSubtractDie = te.damageSubtractDie;
     }
   },
   // Handle Resistance — reduce damage of chosen type by 1d4 (once per turn)
   resistance_damage_reduction: (effects) => {
     effects.resistanceDamageReduction = true;
   },
-  // Handle Cleave — extra melee attack against second creature within 5 ft
-  cleave: (effects, te) => {
-    effects.cleaveAttack = true;
-    effects.cleaveTarget = te.target;
-    effects.cleaveSource = te.source;
-  },
-  // Handle Nick — extra attack as part of Attack action (Light weapon)
-  nick: (effects, te) => {
-    effects.nickExtraAttack = true;
-    effects.nickTarget = te.target;
-    effects.nickSource = te.source;
-  },
-  // Handle Topple — CON save, Prone condition on failure
-  topple: (effects, te) => {
-    effects.toppleEffect = true;
-    effects.saveType = te.saveType || 'CON';
-    // ?? not ||: an authored numeric saveDc: 0 must ride through as 0
-    // (savePrompt.js contract — #495 idiom); sibling te handlers above/below
-    // pass te.saveDc raw — only null/undefined take the 'ability' default.
-    effects.saveDc = te.saveDc ?? 'ability';
-    effects.saveAbility = te.saveAbility || 'CON';
-    effects.conditionToApply = 'prone';
-    effects.conditionDuration = te.duration || 'until_start_of_next_turn';
-  },
+  // fixpass#1236 — the `cleave` fold is DELETED (Class E, consumer-absent at
+  // the 100%-sure bar): cleaveAttack/cleaveTarget/cleaveSource had ZERO
+  // readers repo-wide. 'cleave' is UNREGISTERED (badge lane refuses it) and no
+  // lane reads the te rows directly (assertCanAct doesn't key on it). The
+  // producer (weaponMasteryHandler applyMasteryEffect via the WeaponMastery
+  // Modal lane) keeps writing its te row — the row is inert by contract, the
+  // identical contract #1234 pinned for push.
+  // fixpass#1236 — the `nick` fold is DELETED (Class E, consumer-absent AND
+  // producerless): nickExtraAttack/nickTarget/nickSource had ZERO readers
+  // repo-wide, and NO te row is ever written for the key — applyNickMastery
+  // writes the `_Nick_UsedRound` round-latch channel (weaponMasteryHandler.js:
+  // "It is a self-mode flag, so no targetEffect is written"), which the extra
+  // Light-attack enforcement reads (CharBonusActions.jsx:552 / CharSheet.jsx:427
+  // compare the latch against getCurrentCombatRound). 'nick' is UNREGISTERED
+  // (badge lane refuses it). The fold never fired.
+  // Handle Topple — CON save, Prone condition on failure.
+  // fixpass#1236: the toppleEffect stamp is DELETED (Class E, consumer-absent —
+  // zero readers repo-wide; the fold was the sole writer). The producer te row
+  // keeps its own fate: toppleCleanup.js:8/:41 collects on te.effect/
+  // te.appliedRound (the te-row channel), independent of the fold.
+  // fixpass#1239: the `topple` fold itself is DELETED (Class E, the save-bundle
+  // family sweep, S214): its only writes were the dead save-bundle folded
+  // fields (ZERO readers — the save prompts route through the pending-prompt
+  // lane channel; the fold's `te.saveDc ?? 'ability'` tail died WITH the write
+  // — the #495 saveDc:0 contract lives in the pending-prompt lane
+  // (buildPromptPayload/buildSaveDc), untouched). UNREGISTERED key — the
+  // producer te row (weaponMasteryHandler.js:15, the WeaponMasteryModal lane)
+  // folds NOTHING — inert by contract.
   // Handle Slow — AC penalty and DEX save disadvantage
   ac_penalty: (effects, te) => {
-    effects.acPenalty = (effects.acPenalty || 0) + (te.value || 2);
+    // No-fallback law (B5-13 / charter Class A — fixpass#1241 S215 tail census):
+    // the retired `|| 2` tail FABRICATED a −2 AC penalty for a valueless row.
+    // Producer census: every live producer authors the parsed value —
+    // saveProcessing + SaveAttackAoeModal grantAcPenaltyClause parse the −N
+    // from the save_effect book text (parseAcPenaltyClause), and the GM-add
+    // lane (EffectAdder) prefills the registry default. 2 is not a universal
+    // book default (every ac_penalty feature states its own −N), so a valueless
+    // row is reachable only by corruption → validate-first, refuse LOUDLY, zero
+    // fabricated writes (the attackRiderHandler push-guard idiom, fixpass#1222
+    // face (c)). The Slow CONDITION's −2 AC is a different lane (the 'slow'
+    // condition handler above — hardcoded, no te) and is untouched.
+    if (!Number.isFinite(te.value) || te.value <= 0) {
+      console.error(`[conditionEffects] ac_penalty te row authors no valid AC-penalty value — refusing to fabricate one (B5-13):`, te.value);
+      return;
+    }
+    effects.acPenalty = (effects.acPenalty || 0) + te.value;
     // MA-0115: source attribution (Noxious Miasma te) — CharSummary penalty
     // line reads the source; the Slow path (condition 'slow', no te) keeps
     // its byte-identical fallback label.
@@ -666,11 +803,23 @@ const LATE_TARGET_EFFECT_HANDLERS = {
     effects.saveAdvantage.push('against_spell');
     effects.saveAdvantageReasons.push('Circle of Power');
   },
+  // B5-13 census (fixpass#1241 S215): the `|| '10'` tail is KEPT — RULES-DEFINED.
+  // Book-verified: Pass Without Trace grants "+10 bonus to Dexterity (Stealth)
+  // checks" in BOTH rulesets (5e spells.json / 2024 spells.json), and the app
+  // models exactly that (CharAbilities passWithoutTraceStealthBonus parseInts it
+  // for Stealth only). The spell producer (passWithoutTraceService) always
+  // authors bonusExpression '+10'; the tail is the live mechanism for the GM-add
+  // lane, whose registry shape is fields ['source','value'] (EffectAdder writes
+  // `value`, never `bonusExpression`) — the tail launders that row to the
+  // book-correct '10'. Guarding would refuse a legitimate GM-added row.
   pass_without_trace_bonus: (effects, te) => {
     effects.passWithoutTraceBonus = te.bonusExpression || '10';
   },
   dex_save_disadvantage: (effects) => {
-    effects.slowDexSaveDisadvantage = true;
+    // fixpass#1236: the slowDexSaveDisadvantage stamp is DELETED (Class E,
+    // consumer-absent — zero readers repo-wide; the fold was the sole writer).
+    // The Slow spell's DEX-save disadvantage is enforced through the
+    // saveDisadvantage bucket the consumers read (CharAbilities.jsx:171).
     if (!effects.saveDisadvantage.includes('dex')) {
       effects.saveDisadvantage.push('dex');
     }
@@ -702,14 +851,16 @@ function applyTargetEffect(effects, te, attackerSenses) {
   if (te.noOpportunityAttacks === true) {
     effects.riderCannotOpportunityAttack = true;
   }
-  // Handle Cunning Strike and similar save-based condition effects
-  if (te.saveType && te.condition) {
-    effects.saveType = te.saveType;
-    effects.saveDc = te.saveDc;
-    effects.saveAbility = te.saveAbility;
-    effects.conditionToApply = te.condition;
-    effects.conditionDuration = te.duration || 'until_start_of_next_turn';
-  }
+  // fixpass#1239: the generic saveType+condition five-slot leg is DELETED
+  // (Class E, the save-bundle family sweep, S214 — the #1236 REPORTED-DEBT):
+  // all five folded fields (saveType/saveDc/saveAbility/conditionToApply/
+  // conditionDuration) had ZERO readers (the complete internal read/write
+  // audit — #1236 census, re-verified at current bytes). The save prompts
+  // demonstrably route through the pending-prompt lane channel:
+  // buildPromptPayload/createSaveListener build the prompt from the lane's own
+  // params and SavePromptModal reads current.saveType/current.condition — never
+  // from this fold. A te row carrying saveType+condition now folds NOTHING
+  // beyond its EARLY/LATE handler — inert by contract.
 
   const late = LATE_TARGET_EFFECT_HANDLERS[te.effect];
   if (late) late(effects, te, attackerSenses);

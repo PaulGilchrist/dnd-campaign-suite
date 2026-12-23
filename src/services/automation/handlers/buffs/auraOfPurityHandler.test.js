@@ -339,7 +339,7 @@ describe('auraOfPurityHandler', () => {
             consoleSpy.mockRestore();
         });
 
-        it('registers expiration for buff removal per target', async () => {
+        it('registers the SP-008-family 10-minute clock per target (rounds 100, combat backstop, NO caster anchor)', async () => {
             combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
             useRuntimeState.getRuntimeValue.mockReturnValue([]);
 
@@ -359,7 +359,15 @@ describe('auraOfPurityHandler', () => {
                 ['Ally1']
             );
 
-            expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: casterName, targetName: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Aura of Purity' }], campaignName, rounds: undefined, expireOnCreatureName: casterName });
+            // SP-008 family (#1189/S171): explicit 10-minute clock (rounds 100),
+            // NO caster round anchor — the anchor leg truncated the aura at the
+            // caster's round-2 turn-start (the shape SP-008 retired for
+            // aura_of_life, 87a0f78b8). Owner ruling D5 shape: the 'combat'
+            // sweep class is DERIVED via sweepClassForRounds(100) — BACKSTOP
+            // only, concentration stays the primary ender. The exact-object pin
+            // proves expireOnCreatureName is ABSENT (toHaveBeenCalledWith is
+            // exact — a surviving anchor key fails the pin).
+            expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: casterName, targetName: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Aura of Purity' }], campaignName, rounds: 100, until: 'combat' });
         });
 
         it('adds concentration for each target with the caster concentration bonus', async () => {

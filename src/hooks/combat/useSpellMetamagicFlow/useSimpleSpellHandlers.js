@@ -75,6 +75,28 @@ function stampConfirmLaneSpellCast(spellName, playerStats, campaignName) {
     }, campaignName);
 }
 
+// Charter Class A (B5-13 no-fallback law — #1080 slot-level family, S193/#1218
+// spellLevel sibling-tail census): the retired `pending.spellLevel || 0` tails
+// in this file laundered a pending with NO spellLevel into a fabricated
+// level-0 slot credit (rollbackSpellSlot credits spell_slots_level_0;
+// greaterRestoration's free-cast refund increments at level 0) + a level-0
+// cast row. Census: both faces are makePending-armed (spellGates.js:370/:1085
+// — makePending validates spell.level and throws on nullish,
+// spellGateHelpers.js:111-114), so the tails fired only on un-armable corrupt
+// shapes — and the laundered 0 WOULD reach the slot ledger + the chronicle.
+// This is the simple lane's belt per #1215's refuseCorruptSkipPending
+// template. Validate-first (== null — a legal level 0, i.e. a cantrip pending,
+// flows through), loud console.error naming the defect + the corrupt pending,
+// honest refusal (true — the caller skips the money leg; the unpaid-skip
+// law's dismiss-without-money-writes precedent).
+function refuseCorruptPendingSpellLevel(pending, seam) {
+    if (pending.spellLevel == null) {
+        console.error(`[useSimpleSpellHandlers] ${seam}: refusing for "${pending.spellName}" — pending.spellLevel is missing; corrupt pending. No refund, no cast row, no write.`);
+        return true;
+    }
+    return false;
+}
+
 // Shared runner helpers — every handler body is a small module-level function
 // invoked with (d, pending, result), where d carries the hook's render-scoped
 // deps (playerStats, campaignName, setPopupHtml, onExecute, …).
@@ -278,7 +300,12 @@ async function runRevivify(d, pending, result) {
   // suppressed too — a refunded cast must not log as if it fired.
   if (popup?.payload?.type === 'automation_info') {
     pending.castRefused = true
-    rollbackSpellSlot(d.playerStats.name, pending.spellName, pending.spellLevel || 0, d.playerStats, d.campaignName)
+    // Charter Class A (S193/#1218 census): corrupt-pending belt for the refund
+    // — the fabricated slot credit is refused; the refusal itself stands
+    // (castRefused + popup legs are unchanged). See refuseCorruptPendingSpellLevel.
+    if (!refuseCorruptPendingSpellLevel(pending, 'runRevivify refund')) {
+      rollbackSpellSlot(d.playerStats.name, pending.spellName, pending.spellLevel, d.playerStats, d.campaignName)
+    }
   }
   // B4-6b: the cast-event stamp is PROCEEDING-FACE-ONLY — a refused+refunded
   // Revivify is not a cast (#789 principle), so the castRefused flag that
@@ -358,7 +385,12 @@ function refundGreaterRestorationNoEffects(d) {
   // so the old unconditional refund+log credited a slot never spent. The
   // refund+log pair stays byte-identical for a genuinely paid pending.
   if (!pending.slotConsumed) return
-  const slotKey = `spell_slots_level_${pending.spellLevel || 0}`
+  // Charter Class A (S193/#1218 census): the corrupt-pending belt for the
+  // paid leg — see refuseCorruptPendingSpellLevel. The picker dismissal above
+  // already ran (the unpaid-skip law's dismiss-without-money-writes shape);
+  // the refund + row are refused.
+  if (refuseCorruptPendingSpellLevel(pending, 'refundGreaterRestorationNoEffects')) return
+  const slotKey = `spell_slots_level_${pending.spellLevel}`
   const current = getRuntimeValue(d.playerStats.name, slotKey, d.campaignName)
   const max = (d.playerStats.spellAbilities && d.playerStats.spellAbilities[slotKey]) || 0
   const available = current != null ? current : max
@@ -371,7 +403,7 @@ function refundGreaterRestorationNoEffects(d) {
     targetName: null,
     targets: [],
     spellName: pending.spellName,
-    spellLevel: pending.spellLevel || 0,
+    spellLevel: pending.spellLevel,
     castingTime: pending.castingTime,
     timestamp: Date.now(),
   }).catch((e) => { console.error("[useSimpleSpellHandlers:log-error]", e); })
@@ -521,8 +553,21 @@ const SIMPLE_SPELL_SPECS = [
   // hands off to onExecute → executeSpellCast, which lands the canonical full-
   // description spell row — the seam must not stamp a twin (a8c248a0c law).
   { name: 'animalFriendship', key: 'AnimalFriendship', run: runAnimalFriendship, castLogOwnedByExecution: true },
-  { name: 'charmPerson', key: 'CharmPerson', run: triggerSpell(() => triggerCharmPerson, (p, r) => ({ ...(p._metaCtx || {}), charmPersonTargets: toArray(r), characters: p.characters || [] })), confirmTargets: (d, pending, sel) => toArray(sel) },
-  { name: 'charmMonster', key: 'CharmMonster', run: triggerSpell(() => triggerCharmMonster, (p, r) => ({ ...(p._metaCtx || {}), charmMonsterTargets: toArray(r), characters: p.characters || [] })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  // Class E #1268 (S230): the dead `...(p._metaCtx || {})` spread is DELETED
+  // from both charm runners. Census: the SOLE producer of these pendings
+  // (gateCharmPerson/gateCharmMonster → makePending, spellGates.js:292/:309)
+  // arms NO metaCtx carrier under ANY key — CLA-219 (a9f464b2c) added the
+  // spread and never armed one (dead from birth); `_metaCtx` is a real carrier
+  // only on 'metamagic' pendings (useSpellMetamagicGates.js:443), a lane the
+  // charm gate short-circuits before (gateMetamagic returns on a handled gate,
+  // before queueSorceryMetamagic). The services rebuild action.metaCtx from
+  // NAMED fields only (charmPersonService :108-114/:139-143, charmMonsterService
+  // :51-55/:81-83), so the spread fed nothing on every reachable pending.
+  // CLA-219's Magical Ambush transport is handler-side (foldMagicalAmbush,
+  // charmSpellUtils.js) — untouched. Bare-metaOf sibling shape: holdMonster/
+  // holdPerson above. Falsifier: charm-runner-transport test (#1268).
+  { name: 'charmPerson', key: 'CharmPerson', run: triggerSpell(() => triggerCharmPerson, (p, r) => ({ charmPersonTargets: toArray(r), characters: p.characters || [] })), confirmTargets: (d, pending, sel) => toArray(sel) },
+  { name: 'charmMonster', key: 'CharmMonster', run: triggerSpell(() => triggerCharmMonster, (p, r) => ({ charmMonsterTargets: toArray(r), characters: p.characters || [] })), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'banishment', key: 'Banishment', run: triggerSpell(() => triggerBanishment, (p, r) => ({ banishmentTargets: toArray(r) }), showPopupIfPayload), confirmTargets: (d, pending, sel) => toArray(sel) },
   { name: 'prismatic_spray', key: 'PrismaticSpray', run: async (d, pending, result) => d.onExecute(pending.spell, { selectedTargets: toArray(result) }), castLogOwnedByExecution: true },
   { name: 'hex', key: 'Hex', run: runHex, confirmTargets: (d, pending, sel) => toArray(sel) },

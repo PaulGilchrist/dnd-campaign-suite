@@ -127,6 +127,38 @@ describe('CLA-337 Storms Thunder 60ft gate + spend log', () => {
             expect(loggedTypes).not.toContain('ability_use');
             expect(loggedTypes).not.toContain('roll');
         });
+
+        // fixpass#1254 (B5-13 S207 batch 4 — #1252's N5 follow-on): the
+        // retired `?? 60` tail FABRICATED the 60-ft gate width on a corrupt
+        // automation row instead of refusing. Producer census: the sole live
+        // storms_thunder row authors range "60_ft" (2024/races.json:642 — the
+        // book's "within 60 feet"), so a valueless/garbage range is
+        // corrupt-only. The guard refuses LOUDLY with the defect-popup idiom
+        // BEFORE the range gate + the spend — ZERO writes (no spend, no damage,
+        // no log; isWithinRange never consulted). Falsifier: reverting the
+        // guard laundries 60 → the gate is consulted + a use may spend.
+        it('a corrupt range refuses loudly — zero spend/damage/log, gate never consulted (B5-13, fixpass#1254)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            makeUsesMock('stormsThunderUses', 3);
+            const corruptAction = {
+                name: "Storm's Thunder",
+                automation: { ...directAction.automation, range: undefined },
+            };
+
+            const result = await handleStormsThunderDirect(corruptAction, makePlayerStats(), 'campaign', 'map');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe("Storm's Thunder could not be used — its automation row authors no valid range. Nothing was spent.");
+            expect(isWithinRange).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(consoleError).toHaveBeenCalledWith(
+                "[giantAncestry] Storm's Thunder automation authors no valid range — refusing to fabricate the trigger gate (B5-13):",
+                undefined,
+            );
+            consoleError.mockRestore();
+        });
     });
 
     describe('option text', () => {

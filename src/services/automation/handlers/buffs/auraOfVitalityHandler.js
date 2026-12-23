@@ -5,9 +5,29 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { featureSlug } from '../../common/refusalLog.js';
 import { healTargetIsDead } from '../../../shared/hpModifier.js';
+
+// SP-008 family (#1196/S175+S176 — the SP-008 adjudication for aura_of_life,
+// commit 87a0f78b8, extended via the #1191 holyAura twin to this instance):
+// RAW duration is Concentration, up to 1 minute (both editions — the lane's
+// own cast-log copy says so) — 10 rounds per minute (owner duration law,
+// 1 round = 6 s; "duration 1 minute" = 10 rounds is the CANONICAL example).
+// Single rounds:10 clock, NO round anchor, class derived via
+// sweepClassForRounds(10) ⇒ 'combat' as a BACKSTOP only — CONCENTRATION is
+// the primary ender (the break seam flushes the clock via
+// clearPendingExpirations and sweeps the duration:'concentration' te's).
+// The RETIRED shape { rounds: undefined, expireOnCreatureName: casterName }
+// carried a remove_active_buff leg for a PHANTOM 'Aura of Vitality' buff row:
+// the #1191/S174 + #1196/S175 census proved NO lane stamps that buff (the
+// generic concentration-buff producer is HM/Hex-whitelist-gated), so the
+// clock was a dead no-op when it fired — AND the sustained faces (the two
+// aura_of_vitality te's + concentration) carried NO finite clock, so
+// unbroken concentration outlived the book's 1-minute duration (the
+// free-recast window stayed open past the book end).
+const AURA_OF_VITALITY_DURATION_ROUNDS = 10;
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const combatSummary = await getCombatSummary(campaignName);
@@ -53,12 +73,23 @@ function resolveHealExpression(auto, action) {
         return null;
     }
     const spellLevel = auto.slotLevel || action.spellSlotLevel;
+    // Charter Class C (#1221/S197 — heal-ladder sibling-face completion): the
+    // ladder read is EXACT-slot-key only. The retired highestBelow adjacent
+    // read (no rung for the cast slot → the highest rung below it answered as
+    // the slot's) was SHAPE-DIVERGENT from #1219's retired highest-key face,
+    // so it got its own book-verify census: the 2024 disk row is the ONLY
+    // Aura of Vitality row (no 5e twin exists in public/data/spells.json) and
+    // authors rung '3' ('2d6') PLUS automation.healExpression ('2d6') with no
+    // higher-level clause recorded; the live lane forwards the paid slot
+    // (useSimpleSpellHandlers auraOfVitality spec — spellSlotLevel), so a
+    // rung-less slot resolves through the row's AUTHORED healExpression — the
+    // same '2d6' the adjacent read returned from rung '3' (value-neutral on
+    // the healthy row) — and a row with NEITHER an exact rung NOR healExpression
+    // refuses loudly via the #1077-fu1 guard below instead of laundering a
+    // below-rung (B5-13). The data-side question (whether the 2024 row should
+    // carry a 3-9 ladder if the physical 2024 PHB scales the spell) is a
+    // Class B owner-ruling follow-on, NOT this face.
     if (healAtSlotLevel?.[spellLevel]) return healAtSlotLevel[spellLevel];
-    if (healAtSlotLevel) {
-        const levels = Object.keys(healAtSlotLevel).map(Number).sort((a, b) => a - b);
-        const highestBelow = levels.filter(l => l <= spellLevel).pop();
-        if (highestBelow) return healAtSlotLevel[highestBelow];
-    }
     // Charter Class A (B5-13 no-fallback law — #1077-fu1 expression family):
     // the retired `|| '2d6'` tail FABRICATED Aura of Vitality's heal expression
     // onto a corrupt cast row (no heal_at_slot_level match and no
@@ -311,9 +342,21 @@ export async function applyAuraOfVitality(action, playerStats, campaignName, map
     // Also store on the caster (for free cast checking)
     registerTargetEffect(campaignName, casterName, 'aura_of_vitality', casterName);
 
+    // SP-008 family (#1196/S175+S176): the SP-008-family 1-minute BACKSTOP —
+    // rounds 10 + until 'combat' (sweepClassForRounds(10)), NO caster round
+    // anchor. The dead phantom-buffName remove_active_buff leg is DELETED
+    // (census: no lane stamps an 'Aura of Vitality' buff row — the clock was
+    // a no-op when it fired); the leg is the LANDED te-strip type
+    // (remove_target_effect — the symbolHandler finite-clock precedent, the
+    // protectionFromPoison/resistance/compelledDuel no-target-scope precedent)
+    // with NO target scope so BOTH te faces die at the seam: the target's
+    // badge AND the caster's free-recast gate (spellPreparationService
+    // gate #13 reads the caster's own aura_of_vitality te). The retired
+    // anchor fired at the caster's round-2 turn-start — a truncation the
+    // SP-008 family retired for every sustained aura.
     addExpiration({ attackerName: casterName, targetName, effects: [
-        { type: 'remove_active_buff', buffName: 'Aura of Vitality' },
-    ], campaignName, rounds: undefined, expireOnCreatureName: casterName });
+        { type: 'remove_target_effect', effectKey: 'aura_of_vitality', source: casterName },
+    ], campaignName, rounds: AURA_OF_VITALITY_DURATION_ROUNDS, until: sweepClassForRounds(AURA_OF_VITALITY_DURATION_ROUNDS) });
 
     const cs = getCombatSummary(campaignName);
     addConcentration(cs, casterName, 'Aura of Vitality', 10 + Math.floor(playerStats.concentrationBonus || 0));

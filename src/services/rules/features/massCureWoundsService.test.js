@@ -343,7 +343,7 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         expect(rollExpressionMaximized).not.toHaveBeenCalled();
     });
 
-    it('slot resolution chain: metaCtx > spell.level > 5 default, :0-swallow, highest-below fallback, null below ladder floor', async () => {
+    it('slot resolution chain: metaCtx > spell.level > 5 default, :0-swallow, null below ladder floor', async () => {
         getCombatContext.mockResolvedValue(cs([{ name: 'Ally', maxHp: 100 }]));
         seedHp('Ally', 50);
         const base = { name: 'Mass Cure Wounds', spellCastingAbility: 'Wisdom' };
@@ -358,11 +358,40 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         expect((await trigger({ ...full, level: undefined }, {})).formula).toBe('1d8 + 4'); // || 5 default
         roll('normal', 20, [20]);
         expect((await trigger({ ...full, level: 7 }, { slotLevel: 0 })).formula).toBe('3d8 + 4'); // :0 swallowed to spell.level
-        roll('normal', 20, [20]);
-        expect((await trigger(sparse, { slotLevel: 6 })).formula).toBe('4d8');           // exact miss -> highest below (5)
-        roll('normal', 20, [20]);
-        expect((await trigger(sparse, { slotLevel: 9 })).formula).toBe('6d8');           // beyond top -> highest (7)
-        expect(await trigger(sparse, { slotLevel: 4 })).toBeNull();                       // below floor -> null, no roll
+        // Below-floor slot: rung-less like every refused slot — null, no roll
+        // (the loud refusal face is pinned standalone below, Class C #1223).
+        expect(await trigger(sparse, { slotLevel: 4 })).toBeNull();
+        expect(diceQ).toEqual([]);
+    });
+
+    // Class C #1223 (S199 — heal-ladder family completion phase 2): the
+    // retired highestBelow adjacent read laundered rung '5' as slot 6's
+    // expression and rung '7' as slot 9's on the sparse {5,7} ladder — the
+    // former rows 'exact miss -> highest below (5)' / 'beyond top -> highest
+    // (7)' blessed it → REMOVED per the family's landed idiom (fabrication-
+    // pinning rows removed, replaced by the refusal pin below). Book-verified
+    // census: every served row authors the COMPLETE ladder from the spell's
+    // level through 9 (this file's own disk fixtures 5-9; the 5e MCW
+    // higher_level is "+1d8 for each slot level above 5th") and a spell is
+    // never cast below its level — corrupt-only face. FLIPPED to the refusal
+    // (strongest form — exact-message toBe + zero reads/writes, per the
+    // massCureWoundsHandler.test.js #1221 pin idiom): no rung → null + one
+    // loud console.error per refusal, no combat read, no roll, no write.
+    it('Class C #1223: a slot with no rung refuses the cast — null, loud console.error, no roll (no highestBelow adjacent read)', async () => {
+        getCombatContext.mockResolvedValue(cs([{ name: 'Ally', maxHp: 100 }]));
+        seedHp('Ally', 50);
+        const sparse = { name: 'Mass Cure Wounds', spellCastingAbility: 'Wisdom', level: 5, heal_at_slot_level: { 5: '4d8', 7: '6d8' } };
+
+        expect(await trigger(sparse, { slotLevel: 6 })).toBeNull(); // gap slot — the retired read laundered rung '5'
+        expect(await trigger(sparse, { slotLevel: 9 })).toBeNull(); // above the top — the retired read laundered rung '7'
+        expect(consoleSpy).toHaveBeenCalledTimes(2);
+        expect(consoleSpy.mock.calls[0][0]).toBe('[massCureWoundsService] Refusing Mass Cure Wounds heal — heal_at_slot_level[6] carries no usable rung (authored keys: 5, 7); a fabricated adjacent rung is forbidden (developer/data issue — console-only per family law). No roll, no write, no log.');
+        expect(consoleSpy.mock.calls[1][0]).toBe('[massCureWoundsService] Refusing Mass Cure Wounds heal — heal_at_slot_level[9] carries no usable rung (authored keys: 5, 7); a fabricated adjacent rung is forbidden (developer/data issue — console-only per family law). No roll, no write, no log.');
+        expect(getCombatContext).not.toHaveBeenCalled();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(rollExpressionMaximized).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(reads).toEqual([]);
         expect(diceQ).toEqual([]);
     });
 

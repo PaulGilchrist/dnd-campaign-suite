@@ -31,7 +31,7 @@
 /*      metaCtx fold + damage/save lane bypass (bypass census here is  */
 /*      delegated BY index.generic-metaCtx.test.js:379).               */
 /*   3. Consumed-null cast + caller-opts threading through the join.   */
-/*   4. Gate-decline fall-through (Color Spray reaches the save lane). */
+/*   4. Gate-decline fall-through (Entangle reaches the save lane).    */
 /*   5. The :680 metamagicHeighten stamp riding the real envelope.     */
 /*                                                                     */
 /*  Fixtures are REAL disk rows (#1455/57/58/68 fabricated-shape ban): */
@@ -373,11 +373,43 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
     // 'spell_save_dc', the book's general spell-save-DC rule — fills an
     // EXISTING automation.type 'imprisonment' block; it adds NO new
     // automation row, so it is invisible to this routing census).
-    const DECLINED_5E = ['Color Spray', 'Dominate Monster', 'Entangle', "Irresistible Dance", 'Regenerate', "Resilient Sphere", 'Sleep'].sort();
+    // Fixpass #1206's S126 data correction (landed 2026-12-23) then
+    // REMOVED the {type:'protection_from_energy', damageTypes, target,
+    // casting_time} faces from the 2024 'Stone Skin' row's automation —
+    // leaving ONLY {duration:'Concentration, up to 1 hour'}, mirroring the
+    // 5e 'Stoneskin' twin's duration-only typeless block (#1143's landed
+    // shape; same spell, same handler — the confirm lane stamps the B/P/S
+    // trio + the type as constants and reads the row for duration ONLY,
+    // useCustomHandlers.js:377). The row LEFT the consumed counts
+    // (2024 79->78) WITHOUT joining the declined lists: a row with no
+    // automation.type is counted in neither bucket (the Symbol precedent
+    // above). The removal IS the fix: the generic lane's type gate
+    // (triggerSpells.js:515) now DECLINES the row, so the consumer-less
+    // protectionFromEnergy_target_selection dead-end — #1143 follow-on F2's
+    // live 2024 fall-through key — is unreachable from it. Same generic
+    // full-file-census mechanics as #1129/#1135/#1145/#1176/#1179 — this
+    // census consumes EVERY row generically, so the pin moves WITH the
+    // data change.
+    // Fixpass #1263 census (S228, built on #1257 §3's landed data work): #1257
+    // REMOVED the 5e 'Sleep' row's dc+automation markers-only (2014 PHB p.276
+    // — HP-pool model, NO save; the removed block was a verbatim copy of the
+    // 2024 block), so the row no longer carries automation.type ⇒ counted in
+    // NEITHER bucket (the Symbol precedent above; same mechanism as #1206's
+    // Stone Skin). The row still casts bare through this lane with zero
+    // generic dispatch (the violation check below covers it) — 5e Sleep is the
+    // honest GM-adjudicated cast (#1257 F1 end-state until the HP-pool model
+    // is implemented). The 2024 'Sleep' row keeps automation+effects.fail ⇒
+    // stays in DECLINED_2024 (the generic gate's effects.fail guard declines
+    // it; that lane rides the handleSleep modal).
+    // #1264: the 5e Color Spray row's fabricated dc+automation were REMOVED (2014
+    // book: no save — 6d10 HP pool; the block was a verbatim copy of the 2024 row),
+    // so it LEFT the declined list — a row with no automation.type is counted in
+    // NEITHER bucket (same mechanism as the #1263 Sleep census above).
+    const DECLINED_5E = ['Dominate Monster', 'Entangle', "Irresistible Dance", 'Regenerate', "Resilient Sphere"].sort();
     const DECLINED_2024 = ['Arms of Hadar', 'Color Spray', 'Entangle', "Otiluke's Resilient Sphere", "Otto's Irresistible Dance", 'Regenerate', 'Sleep'].sort();
     const EXPECTED = [
       { rules: undefined, rows: spells5e, consumed: 45, declined: DECLINED_5E },
-      { rules: '2024', rows: spells2024, consumed: 79, declined: DECLINED_2024 },
+      { rules: '2024', rows: spells2024, consumed: 78, declined: DECLINED_2024 },
     ];
 
     // Row-level anomalies collect into `violations` and fail once at the end
@@ -500,8 +532,13 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
   /*  Decline falls through — the contrast case                        */
   /* ---------------------------------------------------------------- */
 
-  it('a REAL :455 gate decline is not a swallow — the Color Spray (effects.fail) cast falls through to the save lane', async () => {
-    const spell = diskRow('Color Spray', spells5e);
+  it('a REAL :455 gate decline is not a swallow — the Entangle (effects.fail) cast falls through to the save lane', async () => {
+    // #1264 migration: the 5e Color Spray row's fabricated dc+automation were REMOVED
+    // (2014 book: no save — 6d10 HP pool; the block was a verbatim copy of the 2024
+    // row), so the 5e effects.fail decline pin moves to Entangle — the 5e row whose
+    // book-true effects.fail shape (save_only/STR + restrained, dc STR) survives.
+    // Same mechanism: gate decline → save-lane fall-through (Entangle carries dc).
+    const spell = diskRow('Entangle', spells5e);
 
     await executeSpellCast(spell, { targetName: 'Goblin' }, makeOpts(makePlayerStats()));
 

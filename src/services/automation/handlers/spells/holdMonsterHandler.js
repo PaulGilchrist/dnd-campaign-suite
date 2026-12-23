@@ -130,6 +130,19 @@ async function selectHoldTargets(action, campaignName, casterName) {
     return { targetNames: [targetName] };
 }
 
+// fixpass#1260 (S225 staged plan batch 2 — the gated-lane CLA-312 face): the
+// PAID slot level derivation. action.spell carries the producer's upcastLevel
+// IFF the cast is an upcast (SpellDetailPopup :592/:602); the base cast IS at
+// base level — so `upcastLevel ?? level` IS the paid level (#1253 trace §5:
+// no runner changes; the runner metaOf is bare, :549-550). A spell-less
+// dispatch row (GM/registry lane) carries neither face → undefined → the
+// producer's honest-absent face (damageRollback stamps no key; the resolver
+// falls to the attackName lookup) — never fabricated. Module scope: the
+// `?.`/`??` branches stay out of handle()'s complexity budget.
+function resolvePaidSpellLevel(action) {
+    return action.spell?.upcastLevel ?? action.spell?.level;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
@@ -168,6 +181,11 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
         saveType: 'WIS',
         saveDc: dc,
         attackScope: 'single',
+        // fixpass#1260 (S225 staged plan batch 2 — Hold Monster + 2024 Hold
+        // Person, ONE shared handler): the PAID slot level rides the stamp via
+        // the CLA-312 face (resolvePaidSpellLevel above — the derivation lives
+        // out of handle()'s complexity budget).
+        overchannelSpellLevel: resolvePaidSpellLevel(action),
     });
 
     let paralyzedCount = 0;

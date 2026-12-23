@@ -254,9 +254,15 @@ describe('openHandTechniqueHandler.addled effect', () => {
       },
     ], campaignName);
 
+    // fixpass#1216 S134: the Addled condition's meta ability is the explicit
+    // app-mechanics constant ADDLED_META_SAVE_ABILITY ('STR') — pinned at the
+    // consumer boundary on the healthy disk face (the retired `|| 'STR'`
+    // laundering tail's output, now authored; the book carries no save for
+    // Addle — see the constant's ruling-record comment in the handler).
     expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({
       creatureName: 'Goblin',
       conditionDef: { key: 'addled', label: 'Addled' },
+      ability: 'STR',
       campaignName,
     }));
   });

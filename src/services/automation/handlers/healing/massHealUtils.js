@@ -33,14 +33,24 @@ export function resolveHealExpression(spell, slotLevel, spellCastingMod) {
     const healAtSlotLevel = spell.heal_at_slot_level;
     if (!healAtSlotLevel) return null;
 
+    // Charter Class C (#1221/S197 — heal-ladder sibling-face completion;
+    // S132/#1219 + S28/falseLife #1088-S4 precedent): the ladder read is an
+    // EXACT slot-level key lookup. The retired highestBelow adjacent read (no
+    // rung for the cast slot → the highest rung BELOW it answered as the
+    // slot's) laundered a value the book does not grant for that slot.
+    // Book-verified census (per served spell — every served row authors the
+    // COMPLETE ladder from the spell's level through 9): 5e Mass Healing Word
+    // (higher_level "+1d4 for each slot level above 3rd" → rungs 3-9), 5e
+    // Prayer of Healing ("+1d8 ... above 2nd" → 2-9), 2024 Mass Healing Word
+    // (3-9), 2024 Prayer of Healing (2-9), 2024 Mass Cure Wounds (5-9) — and
+    // a spell is never cast in a slot below its level (no slot above 9
+    // exists), so a healthy cast ALWAYS exact-hits; the adjacent read was
+    // corrupt-only. No rung for the input → validate-first refusal (null —
+    // B5-13); handle()'s B3-1 guard refuses the cast loud, console-only,
+    // zero writes. Shape-divergence note: the identical-instance face
+    // (massHealHandler.js highest-key read) auto-dispatched under #1219;
+    // this highestBelow variant was book-verified per face here.
     let expression = healAtSlotLevel[slotLevel];
-    if (!expression) {
-        const levels = Object.keys(healAtSlotLevel).map(Number).sort((a, b) => a - b);
-        const highestBelow = levels.filter(l => l <= slotLevel).pop();
-        if (highestBelow) {
-            expression = healAtSlotLevel[highestBelow];
-        }
-    }
     if (!expression) return null;
 
     // Validate-first guard (fixpass#394 PP159 data-shape-leak faces, NaN-GATE

@@ -200,3 +200,47 @@ describe('useSpellMetamagicFlow — Sorcerer pendingMetamagic payload', () => {
     expect(result.current.pendingMetamagic.spellLevel).toBe(5);
   });
 });
+
+// ── Sorcerer gate: corrupt-row slot-level guard (#1080 family — S193/#1218
+// bonus pin, closing the pin gap #1215 noted) ──────────────────────────────────
+// useSpellMetamagicGates.js queueSorceryMetamagic validate-first guard (the
+// #1080 slot-level family): three-face check (metaCtx.slotLevel / baseLevel /
+// level — `== null`, a legal level 0 flows through), loud console.error, honest
+// refusal BEFORE cfSetPending (no pending, zero writes). The healthy two faces
+// are pinned above (level default + metaCtx.slotLevel precedence); this block
+// completes the family: the corrupt refusal itself + the third face
+// (baseLevel-only sufficiency). Family idiom: the console message is pinned
+// (blur/bane/sleep …Service.test.js precedent).
+
+describe('useSpellMetamagicFlow — Sorcerer gate: corrupt-row slot-level guard', () => {
+  it('a corrupt row (metaCtx.slotLevel, baseLevel and level all missing) refuses the picker LOUDLY — no pending, no write', () => {
+    const { result, onExecute } = renderSorcererFlow();
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      act(() => {
+        result.current.gateMetamagic({ name: 'Fireball', casting_time: '1 Action' });
+      });
+
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('refusing the sorcery metamagic picker'));
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('slot level is missing'));
+      // Refusal-before-cfSetPending: no pending, no cast.
+      expect(result.current.pendingMetamagic).toBeNull();
+      expect(onExecute).not.toHaveBeenCalled();
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+
+  it('the third guarded face suffices: a baseLevel-only row passes the guard — spellLevel resolves to baseLevel', () => {
+    const { result, onExecute } = renderSorcererFlow();
+
+    act(() => {
+      result.current.gateMetamagic({ name: 'Fireball', baseLevel: 3, casting_time: '1 Action' });
+    });
+
+    expect(onExecute).not.toHaveBeenCalled();
+    expect(result.current.pendingMetamagic).not.toBeNull();
+    expect(result.current.pendingMetamagic.spellLevel).toBe(3);
+  });
+});

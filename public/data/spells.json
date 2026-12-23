@@ -1696,26 +1696,9 @@
         "subclasses": [
             "Lore"
         ],
-        "dc": {
-            "dc_type": "CON",
-            "dc_success": "none"
-        },
         "status_effects": [
             "Blinded"
-        ],
-        "automation": {
-            "type": "save_only",
-            "saveType": "CON",
-            "saveDc": "spell_save_dc",
-            "effects": {
-                "fail": [
-                    {
-                        "type": "blinded",
-                        "condition": "blinded"
-                    }
-                ]
-            }
-        }
+        ]
     },
     {
         "index": "command",
@@ -1815,6 +1798,10 @@
         "concentration": true,
         "casting_time": "1 bonus action",
         "level": 1,
+        "dc": {
+            "dc_type": "WIS",
+            "dc_success": "none"
+        },
         "school": "Enchantment",
         "classes": [
             "Paladin"
@@ -2343,7 +2330,6 @@
             "casting_time": "1 reaction",
             "saveDc": "spell_save_dc",
             "saveType": "CON",
-            "saveAbility": "CHA",
             "range": "60 ft",
             "dc_type": "CON",
             "dc_success": "none",
@@ -2474,6 +2460,38 @@
         "school": "Illusion",
         "classes": [
             "Sorcerer",
+            "Wizard"
+        ],
+        "subclasses": []
+    },
+    {
+        "index": "crown-of-madness",
+        "name": "Crown of Madness",
+        "description": [
+            "One humanoid of your choice that you can see within range must succeed on a Wisdom saving throw or become charmed by you for the duration. While the target is charmed in this way, a twisted crown of jagged iron appears on its head, and a madness glows in its eyes.<br/><br/>The charmed target must use its action before moving on each of its turns to make a melee attack against a creature other than itself that you mentally choose. The target can act normally on its turn if you choose no creature or if none are within its reach.<br/><br/>On your subsequent turns, you must use your action to maintain control over the target, or the spell ends. Also, the target can make a Wisdom saving throw at the end of each of its turns. On a success, the spell ends."
+        ],
+        "range": "120 feet",
+        "components": [
+            "V",
+            "S"
+        ],
+        "ritual": false,
+        "duration": "Concentration, up to 1 minute",
+        "concentration": true,
+        "casting_time": "1 action",
+        "level": 2,
+        "dc": {
+            "dc_type": "WIS",
+            "dc_success": "none"
+        },
+        "status_effects": [
+            "Charmed"
+        ],
+        "school": "Enchantment",
+        "classes": [
+            "Bard",
+            "Sorcerer",
+            "Warlock",
             "Wizard"
         ],
         "subclasses": []
@@ -4551,8 +4569,7 @@
         "automation": {
             "type": "flesh_to_stone",
             "saveType": "CON",
-            "saveDc": "ability",
-            "saveAbility": "CON"
+            "saveDc": "spell_save_dc"
         }
     },
     {
@@ -4705,8 +4722,8 @@
         "subclasses": [],
         "automation": {
             "type": "forcecage",
-            "saveDc": "ability",
-            "saveAbility": "CHA",
+            "saveDc": "spell_save_dc",
+            "saveType": "CHA",
             "duration": "1 hour",
             "concentration": false,
             "ruleset": "5e",
@@ -9484,26 +9501,7 @@
         ],
         "subclasses": [
             "Lore"
-        ],
-        "dc": {
-            "dc_type": "WIS",
-            "dc_success": "none"
-        },
-        "automation": {
-            "type": "sleep",
-            "saveType": "WIS",
-            "saveDc": "spell_save_dc",
-            "range": "60 feet",
-            "duration": "Concentration, up to 1 minute",
-            "effects": {
-                "fail": [
-                    {
-                        "type": "incapacitated",
-                        "condition": "incapacitated"
-                    }
-                ]
-            }
-        }
+        ]
     },
     {
         "index": "sleet-storm",

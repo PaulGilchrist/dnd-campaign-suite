@@ -164,5 +164,15 @@ describe('ConditionEffectBadges - Control Spell Badges', () => {
             expect(screen.getByText('Imprisoned')).toBeInTheDocument();
             expect(screen.getByTitle('Imprisoned by Wizard: Minimization. 1 hour')).toBeInTheDocument();
         });
+
+        // fixpass#1205 S133 (item-29=A): the tooltip interpolates the STAMPED
+        // prisonType verbatim; an absent face claims NOTHING — the retired
+        // `|| 'Slumber'` tail fabricated a prison type no source ever wrote
+        // (the 2024 row authors options[0]='Burial'; Slumber is 5th of 5).
+        it('claims NO prison type when the te row carries none — never a fabricated default', () => {
+            renderWithTargetEffect({ target: CREATURE_NAME, effect: 'imprisonment', source: 'Wizard' });
+            expect(screen.getByTitle('Imprisoned by Wizard. Until dispelled')).toBeInTheDocument();
+            expect(screen.queryByTitle(/Slumber/)).not.toBeInTheDocument();
+        });
     });
 });

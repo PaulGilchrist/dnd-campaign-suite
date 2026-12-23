@@ -231,6 +231,14 @@ function TashasLaughterModal({
             saveType,
             saveDc: saveDc,
             attackScope: 'single',
+            // fixpass#1260 (S225 staged plan batch 2 — Tasha's modal stamp): the
+            // in-scope spellSlotLevel prop IS the resolved/paid level (the
+            // service throws validate-first when both slot faces are missing, so
+            // the payload always carries it — #1253 trace §3/§7 step 3). Prop
+            // read as-is: the destructure (:122) has NO default, so an absent
+            // prop stays undefined → the producer's honest-absent face (the
+            // resolver falls to the attackName lookup) — never fabricated.
+            overchannelSpellLevel: spellSlotLevel,
         });
 
         for (const targetName of selectedNames) {
@@ -357,7 +365,7 @@ function TashasLaughterModal({
         persistAndNotify(getCombatSummary(campaignName), campaignName);
 
         return { results, prompts };
-    }, [campaignName, playerStats.name, action.name, saveDc, saveType, heightenTarget, applyLaughterConditionsToTarget, characters]);
+    }, [campaignName, playerStats.name, action.name, saveDc, saveType, heightenTarget, applyLaughterConditionsToTarget, characters, spellSlotLevel]);
 
     const handleSaveResult = useCallback(async (event) => {
         const detail = event.detail;

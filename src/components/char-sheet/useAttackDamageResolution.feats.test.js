@@ -252,7 +252,9 @@ describe('useAttackDamageResolution - feats', () => {
         // The only authored Shield Bash row in the rule data (2024 feats.json,
         // "Shield Bash" benefit) collects into the passive shape pinned below —
         // the automationInfoBuilder attack_rider output: trigger + push_or_prone
-        // + oncePerTurn + the synthesized Prone option. Collected passives carry
+        // + oncePerTurn + the synthesized {Push, Prone} option set (fixpass#1222
+        // face (a) — the book's "your choice" set; was Prone-only since batch
+        // e385d0a85). Collected passives carry
         // NO .automation sub-object (the data's saveDcExpression is top-level and
         // never read here), so the fallback 8+STR+PB is the branch real data
         // reaches. Gate refusals (attacker/shield/range/oncePerTurn) and both
@@ -272,7 +274,10 @@ describe('useAttackDamageResolution - feats', () => {
                     name: 'Shield Bash',
                     trigger: 'melee_hit_with_shield_equipped',
                     effect: 'push_or_prone',
-                    options: [{ name: 'Prone', effect: 'prone', saveType: 'STR', saveDc: 'ability', saveAbility: 'STR' }],
+                    options: [
+                        { name: 'Push', effect: 'push', value: 5 },
+                        { name: 'Prone', effect: 'prone', saveType: 'STR', saveDc: 'ability', saveAbility: 'STR' },
+                    ],
                     oncePerTurn: true,
                     saveType: 'STR',
                 }]),

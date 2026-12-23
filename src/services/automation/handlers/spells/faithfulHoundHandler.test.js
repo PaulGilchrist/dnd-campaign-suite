@@ -84,6 +84,10 @@ describe('faithfulHoundHandler (lane GZ)', () => {
         name: 'Faithful Hound',
         effect: 'faithful_hound',
         duration: '8_hours',
+        // Class A #1182: the validated slotLevel (handle()'s parseFiniteFace
+        // guard) — the healthy face the retired `spell.level || 4` fabrication
+        // used to shadow (the guardian twin pins its slotLevel the same way).
+        slotLevel: 4,
         damageFormula: '4d8',
         damageType: 'Piercing',
         attackBonus: 8, // modifier 5 + proficiency 3 (written bonus)
@@ -205,6 +209,34 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       // S98/#1169 post-spend doctrine — flipped to not-called (the slot is paid
       // BEFORE this guard runs, so the "Nothing spent." row was a false claim;
       // the guard writes nothing on the refusal path).
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain(' — zero writes.');
+      errSpy.mockRestore();
+    });
+
+    // No-fallback law (charter Class A — fixpass#1182, the #1076-fu1
+    // slot-level family — the identical twin guardianOfFaithHandler's retired
+    // face): the `spell.level || 4` tails (resolveHoundDamageFormula's
+    // ladder-rung pick, buildHoundBuffRow's stored slotLevel the summons log
+    // quotes, the ladder refusal's console.error) laundered a fabricated slot
+    // level 4 for a corrupt/missing-level spell row (the 5e disk row authors
+    // level 4 — census above). Same refusal family as MA-1215 above, ZERO
+    // state writes.
+    it.each([
+      ['missing', { name: 'Faithful Hound', duration: '8 hours', damage: { damage_type: 'Piercing', damage_at_slot_level: { '4': '4d8' } } }],
+      ['null', { ...HOUND_SPELL, level: null }],
+      ['non-numeric', { ...HOUND_SPELL, level: 'four' }],
+    ])('Class A #1182: a spell row with a %s level refuses console-only with zero state writes (never fabricated slot level 4)', async (_label, corruptSpell) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = { name: 'Faithful Hound', spell: corruptSpell };
+
+      const result = await handle(action, playerStats, CAMPAIGN_NAME, null);
+
+      expect(errSpy).toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // S98/#1169 post-spend doctrine — the slot is paid BEFORE this guard
+      // runs, so the guard writes NOTHING to the campaign log.
       expect(logPoster.addEntry).not.toHaveBeenCalled();
       expect(result.payload.description).toContain(' — zero writes.');
       errSpy.mockRestore();
@@ -362,6 +394,48 @@ describe('faithfulHoundHandler (lane GZ)', () => {
           '[faithfulHoundHandler] Refusing bite — target HP face unresolved (HP truth §2: PC = runtime currentHitPoints, monster = combat-summary currentHp; never fabricate an alive verdict):',
           'Goblin', { name: 'Goblin' },
         );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // houndRefusal — exactly one faithful_hound_refused row, no bite log.
+        expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
+        expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+          automationType: 'faithful_hound_refused',
+          characterName: PLAYER_NAME,
+        }));
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    // No-fallback law (charter Class C — fixpass#1182, the #1076-fu1 guardian
+    // markerName family extension): the retired `force.markerName ||
+    // HOUND_BUFF_NAME` tail fabricated the range-gate marker input for a
+    // corrupt stored record — isValidHoundForce proves the bite fields but NOT
+    // markerName, and a fabricated markerName misidentifies the target token
+    // in isWithinRange's comparison. The validate-first guard in
+    // resolveHoundBiteTarget refuses LOUDLY BEFORE the range read with ZERO
+    // state writes (the bite lane's pinned corrupt-record idiom — the #1057
+    // sibling: refusal row + popup, no latch, no bite log).
+    it.each([
+      ['missing', corrupt => { delete corrupt.markerName; }],
+      ['empty-string (the falsy-laundering case)', corrupt => { corrupt.markerName = ''; }],
+    ])('Class C #1182: a stored record with a %s markerName refuses the bite LOUDLY — refusal row, no range read, no latch write (never fabricated)', async (_label, corruptField) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const corrupt = { ...houndBuff };
+        corruptField(corrupt);
+        runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [corrupt] });
+        damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: PLAYER_NAME, targetName: 'Goblin' }, { name: 'Goblin', currentHp: 9 }] });
+
+        const res = await resolveFaithfulHoundBite(playerStats, CAMPAIGN_NAME);
+
+        expect(res.refused).toBe(true);
+        expect(res.message).toContain('corrupt');
+        expect(errSpy).toHaveBeenCalledWith(
+          '[faithfulHoundHandler] Refusing bite — stored force record is corrupt (markerName missing/corrupt; the fabricated-default tail is retired):',
+          expect.objectContaining({ name: 'Faithful Hound', effect: 'faithful_hound' }),
+        );
+        // The fabricated face never reaches the range gate.
+        expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         // houndRefusal — exactly one faithful_hound_refused row, no bite log.
         expect(logPoster.addEntry).toHaveBeenCalledTimes(1);

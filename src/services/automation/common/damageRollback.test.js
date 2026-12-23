@@ -540,6 +540,58 @@ describe('damageRollback', () => {
             expect(entry.damageOnSuccess).toBe(0);
             expect(entry.damageOnFailure).toBe(0);
         });
+
+        // fixpass#1256 (S225 staged plan batch 1 — the producer prerequisite):
+        // the Counterspell priority-2 face. MUTANT: revert the producer's
+        // overchannelSpellLevel hunk → the upcast pin + the cantrip pin RED.
+        describe('overchannelSpellLevel stamp (#1214 honest-null law)', () => {
+            it('upcast falsifier: a threaded paid level rides the row at the PAID slot (not the base)', () => {
+                storeSpellLastAttack(campaignName, {
+                    casterName: 'Wizard',
+                    spellName: 'Hold Monster',
+                    saveType: 'WIS',
+                    saveDc: 17,
+                    attackScope: 'aoe',
+                    overchannelSpellLevel: 5,
+                });
+
+                const entry = setRuntimeValue.mock.calls[0][2];
+                expect(entry.overchannelSpellLevel).toBe(5);
+            });
+
+            it('cantrip falsifier: an authored 0 rides, never collapses (?? -style guard, not ||)', () => {
+                storeSpellLastAttack(campaignName, {
+                    casterName: 'Wizard',
+                    spellName: 'Ray of Frost',
+                    saveType: 'DEX',
+                    saveDc: 13,
+                    attackScope: 'single',
+                    overchannelSpellLevel: 0,
+                });
+
+                const entry = setRuntimeValue.mock.calls[0][2];
+                expect(entry.overchannelSpellLevel).toBe(0);
+            });
+
+            it('unthreaded control: no config level → the key stays ABSENT — byte-identical row for the ~38 unthreaded call sites', () => {
+                storeSpellLastAttack(campaignName, {
+                    casterName: 'Wizard',
+                    spellName: 'Command',
+                    saveType: 'WIS',
+                    saveDc: 15,
+                    attackScope: 'single',
+                });
+
+                const entry = setRuntimeValue.mock.calls[0][2];
+                // Byte-identity law: the resolver reads the face with != null,
+                // so absence is the same honest fall-through to the
+                // attackName lookup — but the row itself must NOT grow a key
+                // (the literal unconditional `?? null` glyph reddened the
+                // fence-external exact-row pin stinkingCloudHandler.test.js;
+                // the conditional face keeps every unthreaded row byte-identical).
+                expect('overchannelSpellLevel' in entry).toBe(false);
+            });
+        });
     });
 
     // ─── addTargetResult ───────────────────────────────────────

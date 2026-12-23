@@ -700,15 +700,24 @@ describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch enve
   /* ---------------------------------------------------------------- */
   /*  :977 — Sleep. REAL producer (sole hub face, last modal leg):    */
   /*  exact payload bytes incl. fullSpell threading + the proven     */
-  /*  :955->:976 arm order via invocationCallOrder; disk automation  */
-  /*  row would be generic-hijacked at :984 without this intercept.  */
+  /*  :955->:976 arm order via invocationCallOrder; the disk row     */
+  /*  would be generic-hijacked at :984 without this intercept.     */
+  /*  #1257 (S223c) migrated the pin 5e→2024: the 5e Sleep row's    */
+  /*  dc+automation were a verbatim copy of the 2024 block (2014    */
+  /*  PHB p.276: HP-pool model, NO save — and the copied block      */
+  /*  contradicted the row's own 90-feet/1-minute/no-concentration  */
+  /*  fields) and were removed markers-only. The 2024 row (dc WIS   */
+  /*  — the book-true 2024 save model: save → Incapacitated →       */
+  /*  repeat → Unconscious, verified vs SRD 5.2 mirrors) arms this  */
+  /*  modal; the 5e row declines the arm (no dc) — pinned in the    */
+  /*  negative test below.                                          */
   /* ---------------------------------------------------------------- */
 
   it('reaches the final modal arm for Sleep at :977 in exact arm order (:955-:976 all ran declined), emits the exact modal bytes with the unmerged fullSpell identity, and never reaches the generic hijack', async () => {
-    const envelope = diskRow('Sleep');
+    const envelope = diskRow('Sleep', '2024');
     const ctx = { slotLevel: 1 };
 
-    const result = await executeSpellCast(envelope, ctx, makeOpts());
+    const result = await executeSpellCast(envelope, ctx, makeOpts({ playerStats: playerStats2024 }));
 
     expect(result).toStrictEqual({
       automationPopup: {
@@ -717,7 +726,7 @@ describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch enve
         payload: {
           action: { name: 'Sleep', automation: { type: 'sleep' } },
           spell: envelope,
-          playerStats,
+          playerStats: playerStats2024,
           campaignName: CAMPAIGN,
           saveType: 'WIS',
           saveDc: 17,
@@ -740,9 +749,21 @@ describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch enve
     expect([...order].sort((a, b) => a - b)).toEqual(order); // :955 < :956 < :957 < :959
     expect(triggerConfusion).not.toHaveBeenCalled(); // :966 producer declined by name
     expect(shapechangeHandle).not.toHaveBeenCalled(); // :976 producer declined by name
-    // disk sleep row: automation.type 'sleep', effects has no fail/success
-    // keys, name NOT in SERVICE_HANDLED_SPELLS (triggerSpells.js:42-65) —
+    // disk sleep row (2024 — #1257 migration): automation.type 'sleep',
+    // name NOT in SERVICE_HANDLED_SPELLS (triggerSpells.js:42-65) —
     // :977 intercept beats :984 (#1463 contrast)
     expectNoPostCastOrPaths();
+  });
+
+  it('#1257 (S223c): the 5e Sleep row (dc+automation removed markers-only — 2014 PHB p.276: HP-pool model, NO save; the removed block was a verbatim copy of the 2024 block) declines the sleep modal arm — no save modal, no handler dispatch, no save path', async () => {
+    const envelope = diskRow('Sleep'); // 5e default — the row now carries neither face
+    expect(envelope.dc).toBeUndefined();
+    expect(envelope.automation).toBeUndefined();
+
+    const result = await executeSpellCast(envelope, { slotLevel: 1 }, makeOpts());
+
+    expect(result?.automationPopup?.modalName ?? null).not.toBe('sleep');
+    expect(executeHandler).not.toHaveBeenCalled();
+    expect(handleSavePath).not.toHaveBeenCalled();
   });
 });
