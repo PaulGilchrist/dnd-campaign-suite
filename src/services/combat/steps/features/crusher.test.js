@@ -1,31 +1,26 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-24
 /**
  * Feature-decision lane: steps/features/crusher.js (2024 Crusher feat —
  * once-per-turn bludgeoning rider move + enhanced-critical advantage).
- * Owns: the bludgeoning damage-type byte gate (condition and the
- * applyCrusherRiderMove re-check), the oncePerTurn attack_rider lookup
- * bytes, the `_<name>_usedRound` latch key construction (spaces →
- * underscores), the campaign-keyed targetEffects append and latch stamp
- * bytes, the same-round refusal, the fixpass#849 census F7 corrupt-latch
- * NaN gate (Batch A: fail closed — rider-move skip, zero writes, one loud
- * console.error), and applyCrusherEnhancedCritical's te /
- * addExpiration / log bytes.
  *
- * ROUND READ (#1050 FIXED, same class as colossusSlayer.js:17 and
- * epitomeEmpoweredStrikes.js:14): crusher.js:33 now passes ctx.campaignName
- * to getCurrentCombatRound(campaignName), mirroring siblings
- * (assassinate.js:28, eldritchStrikes.js:27). Pre-fix the no-arg read
- * resolved getCurrentCombatRound(undefined) → getCombatSummary(undefined) →
- * null (combatData.js:48) → constant 1 fallback (combatData.js:81): after
- * one use the latch stamp sat at 1 forever — the rider never re-armed at a
- * new round, and any attack while a stale 1-byte existed mis-refused. The
- * live-cache capture test below pins the fix against the REAL combatData
- * cache with a second-campaign decoy.
+ * Owns:
+ *  - condition gate (bludgeoning damage-type byte, case-folded, passives present)
+ *  - the round-latch cycle against a LIVE combatData cache (#1050: the
+ *    campaign-keyed round read — fresh grant stamp, same-round refusal with
+ *    zero writes, round-wrap re-arm, second campaign reads its own round) and
+ *    the canonical { round, activeCreature } latch tuple + campaign-keyed
+ *    targetEffects append
+ *  - the corrupt-latch fail-closed gate (fixpass#849 F7 Batch A: non-finite
+ *    latch → rider skip, zero writes, one loud console.error, latch untouched)
+ *  - the handler re-check refusal matrix (non-bludgeoning, no matching rider,
+ *    no oncePerTurn, no target, no options)
+ *  - the enhanced-critical leg (te / addExpiration / addEntry bytes, non-crit
+ *    silence, missing-conditional_advantage silence)
  *
- * Consumer view: src/components/char-sheet/useAttackDamageResolution.feats
- * .test.js dispatches this rider through the pipeline with an
- * argument-agnostic getCurrentCombatRound mock (round stubbed 1) — that lane
- * stays byte-intact; this lane pins the step internals (#1050 site).
+ * Not owned here: the live 2024 disk row end-to-end (crusher.liveData.test.js),
+ * consumer-pipeline dispatch (useAttackDamageResolution.feats.test.js — which
+ * delegates these step internals here), downstream effect consumption
+ * (conditionEffects / contextBuilder-sync lanes).
  *
  * Store mock is faithful to useRuntimeState.js (reads consume
  * (characterKey, propertyName) only — the campaign byte is passed by callers
@@ -54,7 +49,10 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
 }));
 
 // Faithful to useRuntimeState.js: reads by (characterKey, propertyName) only;
-// writes record the full campaign-keyed tuple (#1049 shape).
+// writes record the full campaign-keyed tuple (#1049 shape). deleteRuntimeKey
+// serves writeTargetEffectsBucket's empty-bucket branch — crusher.js always
+// appends ≥1 row so it is never taken, present for mock faithfulness
+// (same shape as crusher.liveData.test.js).
 const runtimeStore = {};
 const runtimeWrites = [];
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -63,6 +61,9 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: (characterKey, propertyName, value, campaignName) => {
     runtimeWrites.push([characterKey, propertyName, value, campaignName]);
     runtimeStore[`${characterKey}:${propertyName}`] = value;
+  },
+  deleteRuntimeKey: (characterKey, propertyName) => {
+    delete runtimeStore[`${characterKey}:${propertyName}`];
   },
 }));
 
@@ -140,12 +141,12 @@ describe('crusher', () => {
     expect(crusher.condition(makeCtx({ playerStats: makeStats(undefined) }))).toBe(false);
   });
 
-  it('live-cache round read (#1050 fix): test-campaign round 7 grants and stamps 7; second campaign reads its own round; round-wrap re-arms', async () => {
-    // #1050 live capture: delegate the mocked seam to the REAL combatData
-    // cache so the campaign-keyed read runs production bytes. Pre-fix the
-    // no-arg read collapsed to constant 1 here (cache-miss fallback,
-    // combatData.js:81) — the fresh grant stamped 1 and the round-8 re-arm
-    // leg was unreachable.
+  it('live-cache round read (#1050): fresh round grants and stamps, same-round refuses with zero writes, round-wrap re-arms, second campaign reads its own round', async () => {
+    // Delegate the mocked seam to the REAL combatData cache so the
+    // campaign-keyed read runs production bytes. Pre-#1050 the no-arg read
+    // collapsed to the constant-1 cache-miss fallback: the fresh grant
+    // stamped 1 forever, the round-wrap re-arm never happened, and a stale
+    // 1-byte mis-refused live attacks.
     const real = await vi.importActual('../../../encounters/combatData.js');
     real.setCombatSummaryCache({ round: 7, creatures: [] }, CAMPAIGN);
     real.setCombatSummaryCache({ round: 5, creatures: [] }, OFF);
@@ -172,10 +173,10 @@ describe('crusher', () => {
       const latchWrite = runtimeWrites.find((w) => w[1] === LATCH);
       expect(latchWrite).toEqual(['Barbarian1', LATCH, { round: 7, activeCreature: 'Barbarian1' }, CAMPAIGN]); // pre-fix: stamped 1
 
-      // Same-round follow-up: latch equals the real round — refused, no re-grant.
+      // Same-round follow-up: latch equals the real round — refused, zero writes.
       runtimeWrites.length = 0;
       await crusher.handler(makeCtx(), PREV);
-      expect(runtimeWrites.find((w) => w[1] === LATCH)).toBeUndefined();
+      expect(runtimeWrites).toEqual([]);
 
       // Round-wrap re-arm: cache moves to 8 → rider fires again (pre-fix this
       // never happened: the production round read was pinned to 1).
@@ -193,22 +194,6 @@ describe('crusher', () => {
       real.setCombatSummaryCache(null, OFF);
       getCurrentCombatRound.mockReset();
     }
-  });
-
-  it('mocked-round latch cycle: fresh round grants once, same-round refuses, stale lower byte re-arms', async () => {
-    arm({ round: 4 });
-    await crusher.handler(makeCtx(), PREV);
-    let latch = runtimeWrites.find((w) => w[1] === LATCH);
-    expect(latch).toEqual(['Barbarian1', LATCH, { round: 4, activeCreature: 'Barbarian1' }, CAMPAIGN]);
-
-    runtimeWrites.length = 0;
-    await crusher.handler(makeCtx(), PREV); // same round 4 — refused
-    expect(runtimeWrites).toEqual([]);
-
-    getCurrentCombatRound.mockReturnValue(5); // stale 4 < 5 — re-arms
-    await crusher.handler(makeCtx(), PREV);
-    latch = runtimeWrites.find((w) => w[1] === LATCH);
-    expect(latch).toEqual(['Barbarian1', LATCH, { round: 5, activeCreature: 'Barbarian1' }, CAMPAIGN]);
   });
 
   // fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the
@@ -296,13 +281,14 @@ describe('crusher', () => {
     expect(addExpiration).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
 
-    // Crit without the conditional_advantage passive: the cc leg stays silent
-    // (the move leg firing on its own merits is correct behavior, verified in
-    // the fresh-grant test — hermetic store here so accumulation can't lie).
+    // Crit WITHOUT the conditional_advantage passive: the cc leg stays silent
+    // while the move leg fires on its own merits (latch stamped). Hermetic
+    // store here so accumulation can't lie.
     delete runtimeStore['campaign:targetEffects'];
     runtimeWrites.length = 0;
     arm();
     await crusher.handler(makeCtx({ isCrit: true, playerStats: makeStats([CRUSHER_FEAT]) }), PREV);
+    expect(runtimeWrites.find((w) => w[1] === LATCH)).toBeDefined(); // move leg ran
     expect(runtimeWrites.filter((w) => w[0] === 'campaign' && JSON.stringify(w[2]).includes('crusher_enhanced_critical'))).toEqual([]);
     expect(addExpiration).not.toHaveBeenCalled();
   });

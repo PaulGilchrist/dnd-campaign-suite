@@ -1,17 +1,21 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-24
 // bug-speedy-oa-disadvantage-inert: the 2024 Speedy feat (Agile Movement —
 // "Opportunity Attacks have Disadvantage against you") was consulted at OA
 // resolution against the combatSummary creature ROW, which carries no
 // `automation` key — the advisory was unreachable and both sheet OA press
-// lanes rolled mode:'normal' silently. These legs pin the fix: BOTH press
-// lanes (pending-trigger marker lane + legacy free-press lane) consult the
-// OA TARGET'S DERIVED stats through the characters list (the Initiative
-// "OA Disadv" badge lookup — RAW: the Speedy holder IS the OA's target) and,
-// when the target holds the passive, roll
-// with forced Disadvantage carrying the Agile Movement attribution, plus a
-// `speedy_opportunity_disadvantage` ledger row. Without the passive (or
-// without a characters-list entry) the roll options stay byte-identical to
-// the pre-fix shape — no forcedMode, no advantageReason key, no extra row.
+// lanes rolled mode:'normal' silently. The fix consults the OA TARGET'S
+// DERIVED stats through the characters list (the Initiative "OA Disadv"
+// badge lookup) and, when the target holds the passive, rolls with forced
+// Disadvantage carrying the Agile Movement attribution + a
+// `speedy_opportunity_disadvantage` ledger row.
+//
+// Lane map: the free-press Speedy roll face is the minimal pin in
+// CharReactions.opportunityAttack.test.jsx (exact options + exact ledger
+// wording), and the free-press economy gate/charge pins live in
+// CharReactions.opportunityAttackTriggered.test.jsx. THIS file owns the
+// PENDING-TRIGGER marker-lane Speedy matrix (the only Speedy coverage that
+// lane has anywhere) plus the consult-guard negative matrix: every shape
+// where the fold must NOT fire stays byte-identical to the pre-fix options.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, fireEvent, waitFor, screen } from '@testing-library/react';
@@ -160,8 +164,6 @@ import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
 import { buildFeatureDetailHtml } from '../../hooks/combat/useActionPopup.js';
 import { getCategories } from '../../services/character/featureCategories.js';
 import { getReactionSpellNames } from '../../services/ui/spellSectionUtils.js';
-import { assertCanAct } from '../../services/combat/assertCanAct.js';
-import { chargeSlot } from '../../services/combat/chargeEconomy.js';
 import { addEntry } from '../../services/ui/logService.js';
 import * as pendingOas from '../../services/combat/pendingOpportunityAttacks.js';
 
@@ -237,11 +239,9 @@ beforeEach(() => {
     buildFeatureDetailHtml.mockImplementation((r) => `<div>${r.name}</div>`);
     getCategories.mockReturnValue({ featuresToIgnore: [] });
     getReactionSpellNames.mockReturnValue(new Set());
-    getCombatContext.mockResolvedValue(null);
+    getCombatContext.mockResolvedValue(boardWithMover());
     getTargetFromAttacker.mockReturnValue(null);
     hasSpeedyOpportunityDisadvantage.mockReturnValue(false);
-    assertCanAct.mockReturnValue({ allowed: true, reason: null });
-    chargeSlot.mockReturnValue(true);
 });
 
 function clickOa() {
@@ -251,10 +251,9 @@ function clickOa() {
 describe('Pending-trigger marker lane vs a Speedy mover', () => {
     beforeEach(() => {
         pendingOasStore = { [DEFENDER]: MARKER };
-        getCombatContext.mockResolvedValue(boardWithMover());
     });
 
-    it('rolls the marked-mover OA with FORCED Disadvantage + Agile Movement attribution (was: silent mode:normal)', async () => {
+    it('rolls the marked-mover OA with FORCED Disadvantage + Agile Movement attribution, the ledger row, the derived-stats consult and marker consumption', async () => {
         charactersProp = [SPEEDY_CHARACTER];
         hasSpeedyOpportunityDisadvantage.mockReturnValue(true);
         renderSheet();
@@ -267,92 +266,40 @@ describe('Pending-trigger marker lane vs a Speedy mover', () => {
         expect(options.forcedMode).toBe('disadvantage');
         expect(options.advantageReason).toContain(MOVER);
         expect(options.advantageReason).toContain('Agile Movement');
-        expect(options.advantageReason).toContain('Disadvantage');
-        // Damage trio + marker pin from the (484e45ec6) fix stay intact.
-        expect(options.targetName).toBe(MOVER);
-        expect(options.isOpportunityAttack).toBe(true);
-        expect(options.autoDamageFormula).toBe('1d8+5');
-        // The consult resolves the DERIVED stats, never the cs row.
+        // The fold must not drop the marker-lane damage trio (484e45ec6).
+        expect(options).toMatchObject({ targetName: MOVER, isOpportunityAttack: true, autoDamageFormula: '1d8+5' });
+        // The consult resolves the DERIVED stats through the characters list,
+        // never the feature-less cs row.
         expect(hasSpeedyOpportunityDisadvantage).toHaveBeenCalledWith(SPEEDY_CHARACTER.computedStats);
-        // One-charge/consume law untouched by the fold.
-        expect(pendingOas.clearPendingOa).toHaveBeenCalledWith(CAMPAIGN, DEFENDER);
-    });
-
-    it('logs a speedy_opportunity_disadvantage ledger row naming attacker, action and mover', async () => {
-        charactersProp = [SPEEDY_CHARACTER];
-        hasSpeedyOpportunityDisadvantage.mockReturnValue(true);
-        renderSheet();
-        clickOa();
-
-        await waitFor(() => expect(rollAttackSpy).toHaveBeenCalled());
+        // One Speedy ledger row naming attacker + mover (the exact wording is
+        // builder-owned and pinned byte-exact in the free-press minimal pin).
         const rows = speedyRows();
         expect(rows).toHaveLength(1);
         expect(rows[0]).toEqual(expect.objectContaining({
             type: 'automation',
             automationType: 'speedy_opportunity_disadvantage',
             creatureName: DEFENDER,
-            characterName: DEFENDER,
-            name: 'Longsword',
             targetName: MOVER,
         }));
-        expect(rows[0].description).toContain(`${DEFENDER} has Disadvantage on Longsword`);
-        // OA provenance row (marker lane law) still lands alongside.
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ automationType: 'opportunity_attack' }));
-    });
-
-    it('OA target without the passive ⇒ roll options stay byte-identical (no forcedMode, no advantageReason key, no ledger row)', async () => {
-        charactersProp = [{ name: MOVER, computedStats: { automation: { passives: [] } } }];
-        renderSheet();
-        clickOa();
-
-        await waitFor(() => expect(rollAttackSpy).toHaveBeenCalled());
-        const options = rollAttackSpy.mock.calls[0][2];
-        expect(options.forcedMode).toBeUndefined();
-        expect(options).not.toHaveProperty('advantageReason');
-        expect(speedyRows()).toHaveLength(0);
-    });
-
-    it('mover absent from the characters list (bestiary monster) ⇒ honestly inert, never consulted on the cs row', async () => {
-        charactersProp = [];
-        renderSheet();
-        clickOa();
-
-        await waitFor(() => expect(rollAttackSpy).toHaveBeenCalled());
-        expect(hasSpeedyOpportunityDisadvantage).not.toHaveBeenCalled();
-        const options = rollAttackSpy.mock.calls[0][2];
-        expect(options.forcedMode).toBeUndefined();
-        expect(options).not.toHaveProperty('advantageReason');
-        expect(speedyRows()).toHaveLength(0);
+        // The Speedy face consumes the marker exactly like a clean press.
+        expect(pendingOas.clearPendingOa).toHaveBeenCalledWith(CAMPAIGN, DEFENDER);
     });
 });
 
-describe('Legacy free-press lane vs an armed Speedy target', () => {
-    beforeEach(() => {
-        getCombatContext.mockResolvedValue(boardWithMover());
-        getTargetFromAttacker.mockReturnValue({ name: MOVER, type: 'player', currentHp: 9 });
-    });
-
-    it('forced Disadvantage + attribution rides the gated press and the reaction still charges at fire', async () => {
-        charactersProp = [SPEEDY_CHARACTER];
-        hasSpeedyOpportunityDisadvantage.mockReturnValue(true);
-        renderSheet();
-        clickOa();
-
-        await waitFor(() => expect(rollAttackSpy).toHaveBeenCalled());
-        const options = rollAttackSpy.mock.calls[0][2];
-        expect(options.forcedMode).toBe('disadvantage');
-        expect(options.advantageReason).toContain('Agile Movement');
-        // Gate + charge shape unchanged; free press carries no target pin.
-        expect(assertCanAct).toHaveBeenCalledWith(expect.objectContaining({ bucket: 'reaction' }));
-        expect(chargeSlot).toHaveBeenCalledWith({ creatureName: DEFENDER, bucket: 'reaction', campaignName: CAMPAIGN });
-        expect(options).not.toHaveProperty('targetName');
-        expect(speedyRows()).toHaveLength(1);
-    });
-
-    it('no armed target ⇒ no defender lookup, options byte-identical to the pre-fix shape', async () => {
-        getTargetFromAttacker.mockReturnValue(null);
-        charactersProp = [SPEEDY_CHARACTER];
-        hasSpeedyOpportunityDisadvantage.mockReturnValue(true);
+describe('Consult guards — shapes where the Speedy fold must NOT fire', () => {
+    // [label, lane setup, characters, consult expected?, consult result]
+    it.each([
+        ['the target character lacks the passive', 'marker', [{ name: MOVER, computedStats: { automation: { passives: [] } } }], true, false],
+        ['the mover is absent from the characters list (bestiary monster)', 'marker', [], false, false],
+        ['the free press has no armed target despite an armed Speedy character', 'free', [SPEEDY_CHARACTER], false, true],
+    ])('%s ⇒ roll options stay byte-identical and no Speedy ledger row', async (_label, lane, characters, consultExpected, consultResult) => {
+        if (lane === 'marker') {
+            pendingOasStore = { [DEFENDER]: MARKER };
+        }
+        // 'free' lane: pendingOasStore stays null (top-level default) and the
+        // armed-target select resolves nothing (top-level default null).
+        charactersProp = characters;
+        hasSpeedyOpportunityDisadvantage.mockReturnValue(consultResult);
         renderSheet();
         clickOa();
 
@@ -360,7 +307,11 @@ describe('Legacy free-press lane vs an armed Speedy target', () => {
         const options = rollAttackSpy.mock.calls[0][2];
         expect(options.forcedMode).toBeUndefined();
         expect(options).not.toHaveProperty('advantageReason');
-        expect(hasSpeedyOpportunityDisadvantage).not.toHaveBeenCalled();
         expect(speedyRows()).toHaveLength(0);
+        if (consultExpected) {
+            expect(hasSpeedyOpportunityDisadvantage).toHaveBeenCalledTimes(1);
+        } else {
+            expect(hasSpeedyOpportunityDisadvantage).not.toHaveBeenCalled();
+        }
     });
 });

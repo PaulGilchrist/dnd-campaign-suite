@@ -1,25 +1,27 @@
-// @maintained-by-ai 2026-11-16
+// @maintained-by-ai 2026-12-24
 //
-// SAVE-DISMISSED lane (2026-11-16 TA): RR is a fire-and-forget
-// createSaveListener producer — before the logSaveDismissed opt-in, a GM
-// Dismiss on the un-rolled Relentless Rage prompt detached savePrompt.js's
-// own companion but left THIS module's raw `save-result` listener armed
-// forever and the ledger holding a `Relentless Rage triggered` row with no
-// resolution (creature parked at 0 HP). Rows here pin the opt-in shape
-// mirrored from saveOnlyHandler / the save-dismissed sweep family:
+// SAVE-DISMISSED lane: RR is a fire-and-forget createSaveListener producer —
+// before the logSaveDismissed opt-in, a GM Dismiss on the un-rolled prompt
+// detached savePrompt.js's own companion but left THIS module's raw
+// `save-result` listener armed forever and the ledger holding a
+// `Relentless Rage triggered` row with no resolution (creature parked at 0 HP).
+// Rows here pin the opt-in shape: the shared seam's row shape itself is pinned
+// by savePrompt.log-save-dismissed.test.js — this lane pins the CALL arguments
+// naming 'Relentless Rage', and the detach/single-fire observable of a
+// fire-and-forget producer:
 //
-//  • matching save-dismissed detaches BOTH producer listeners and logs
-//    exactly one refusal via the shared logSaveDismissed seam (the row SHAPE
-//    itself is pinned by savePrompt.log-save-dismissed.test.js — this lane
-//    pins the CALL arguments naming 'Relentless Rage');
-//  • ZERO state writes on dismissal: no relentlessRageUses bump, no HP
-//    write, no death-save FSM spawn;
-//  • the answered-Roll path stays byte-identical (no extra/duplicate rows)
-//    and detaches the dismissed companion — a trailing save-dismissed cannot
-//    log a phantom refusal;
-//  • dismissal detaches the result listener too — a late save-result echo is
-//    inert;
-//  • foreign promptIds stay inert for both events (mismatch guards).
+//  • matching save-dismissed logs exactly one refusal via the shared
+//    logSaveDismissed seam and writes NOTHING (no uses bump, no HP write, no
+//    death-save FSM spawn);
+//  • dismissal detaches BOTH listeners — a re-dismiss of the same id and a
+//    late save-result echo stay inert (single-fire, no phantom resolution);
+//  • foreign promptIds stay inert for save-dismissed (mismatch guard,
+//    falsified by the matching id still logging);
+//  • the answered-Roll path detaches the dismissed companion — a trailing
+//    save-dismissed cannot log a phantom refusal. The resolved success row's
+//    full bytes + write budget are pinned by the saveResults lane and are
+//    NOT re-pinned here; only the resolution itself proves the companion was
+//    consumed at the match.
 //
 // Collaborator mocks mirror the saveResults lane; the store fake records
 // every read/write so the zero-write budget is census-enforced.
@@ -85,7 +87,7 @@ function makeCreature() {
   return { name: NAME, type: 'player', currentHp: 0 };
 }
 
-function makeComputed(barbarianLevel = 11) {
+function makeComputed() {
   return {
     name: NAME,
     level: 3,
@@ -101,7 +103,7 @@ function makeComputed(barbarianLevel = 11) {
         },
       },
     ],
-    class: { class_levels: [{ name: 'Barbarian', level: barbarianLevel }] },
+    class: { class_levels: [{ name: 'Barbarian', level: 11 }] },
   };
 }
 
@@ -158,22 +160,7 @@ describe('relentlessRageService - save-dismissed opt-in', () => {
     window.removeEventListener('combat-summary-updated', combatSpy);
   });
 
-  it('registers exactly one save-result + one save-dismissed producer listener', () => {
-    // Sole observable of "no leak": after trigger + matching dismissal, a
-    // late echo of either event is fully inert (rows below). A double
-    // registration would surface as a double refusal log there.
-    const store = makeStore({
-      activeBuffs: [{ name: 'Rage', effect: 'stance' }],
-      relentlessRageUses: 0,
-    });
-    checkRelentlessRage(makeCreature(), makeComputed(), CAMPAIGN);
-    const promptId = lastPromptId();
-    dispatch('save-dismissed', { promptId, targetName: NAME });
-    expect(logSaveDismissed).toHaveBeenCalledTimes(1);
-    expect(store.writes).toEqual([]);
-  });
-
-  it('matching save-dismissed logs one save_dismissed refusal naming the feature, with zero state writes', async () => {
+  it('matching save-dismissed logs one refusal with exact bytes and zero writes, and detaches BOTH listeners (re-dismiss + late result echo are inert)', async () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 2, // non-zero seed: a bump would write 3 — census catches it
@@ -220,6 +207,22 @@ describe('relentlessRageService - save-dismissed opt-in', () => {
     // reaches the heal/failure branches.
     expect(store.reads).toEqual(TRIGGER_READ_BUDGET);
     expect(consoleError).not.toHaveBeenCalled();
+
+    // Dismissal detached BOTH listeners (single-fire, no leak): a second
+    // dismissal of the same id cannot double-log the refusal, and a late
+    // save-result echo for the swept promptId cannot resurrect a phantom
+    // resolution (heal/bump). The dismiss handler self-removes both at its
+    // match — the sole observable of "exactly one registration" without a
+    // listener-count spy.
+    dispatch('save-dismissed', { promptId, targetName: NAME });
+    dispatch('save-result', SUCCESS_DETAIL(promptId));
+    await flush();
+
+    expect(logSaveDismissed).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry.mock.calls.length).toBe(1); // trigger only
+    expect(store.writes).toEqual([]);
+    expect(store.state.relentlessRageUses).toBe(2);
+    expect(creature.currentHp).toBe(0);
   });
 
   it('save-dismissed for a different promptId stays inert (mismatch guard)', () => {
@@ -241,84 +244,36 @@ describe('relentlessRageService - save-dismissed opt-in', () => {
     expect(logSaveDismissed).toHaveBeenCalledTimes(1);
   });
 
-  it('answered-Roll path logs exactly as before and detaches the companion: a trailing save-dismissed cannot log a phantom refusal', async () => {
+  it('answered save-result detaches the dismiss companion: a trailing save-dismissed cannot log a phantom refusal', async () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
       hitPoints: 88, // B3-11 success-leg maxHp seed (never written by the service)
-      activeConditions: ['unconscious'],
     });
     const creature = makeCreature();
 
     checkRelentlessRage(creature, makeComputed(), CAMPAIGN);
     const promptId = lastPromptId();
 
+    // Resolve the prompt first. The full success bytes + six-write budget
+    // are pinned by the saveResults lane — only the resolution itself is
+    // needed here to prove the companion was consumed at the match.
     dispatch('save-result', SUCCESS_DETAIL(promptId));
     await flush();
-
-    // Byte-identical resolution pair — no extra dismiss row anywhere. The
-    // success row is the B3-11 hp_change resurrection family (exact #831
-    // sibling shape) + the save-gate bytes; the trigger row stays ability_use.
     expect(logSaveDismissed).not.toHaveBeenCalled();
-    expect(logService.addEntry.mock.calls).toEqual([
-      [CAMPAIGN, TRIGGER_LOG(promptId, 10)],
-      [CAMPAIGN, {
-        type: 'hp_change',
-        targetName: NAME,
-        delta: 22,
-        currentHp: 22,
-        maxHp: 88,
-        isHealing: true,
-        isUnconscious: false,
-        sourceName: 'Relentless Rage',
-        resurrection: true,
-        saveRoll: 19,
-        saveBonus: 3,
-        saveTotal: 22,
-        saveDc: 10,
-        saveResult: 'success',
-      }],
-    ]);
-    expect(store.writes.map(([, key]) => key)).toEqual([
-      'currentHitPoints', 'deathSaves', 'deathFailures', 'isDead',
-      'activeConditions', 'relentlessRageUses',
-    ]);
+    expect(logService.addEntry.mock.calls.map(([, row]) => row.type)).toEqual(['ability_use', 'hp_change']);
+    expect(store.state.currentHitPoints).toBe(22); // 2 × lv11 Barbarian, clamped ≥ 1
+    expect(store.state.relentlessRageUses).toBe(1);
+    const writesAfterResolve = store.writes.length;
 
     // Trailing dismissal of the RESOLVED prompt: the companion already
-    // self-removed at the save-result match — zero refusal rows.
+    // self-removed at the save-result match — zero refusal rows, zero new
+    // writes, ledger unchanged.
     dispatch('save-dismissed', { promptId, targetName: NAME });
     await flush();
     expect(logSaveDismissed).not.toHaveBeenCalled();
     expect(logService.addEntry.mock.calls.length).toBe(2);
+    expect(store.writes.length).toBe(writesAfterResolve);
     expect(consoleError).not.toHaveBeenCalled();
-  });
-
-  it('dismissed prompt detaches the result listener: a late save-result echo never heals or bumps uses', async () => {
-    const store = makeStore({
-      activeBuffs: [{ name: 'Rage', effect: 'stance' }],
-      relentlessRageUses: 1,
-      currentHitPoints: 0,
-    });
-    const creature = makeCreature();
-
-    checkRelentlessRage(creature, makeComputed(), CAMPAIGN);
-    const promptId = lastPromptId();
-
-    dispatch('save-dismissed', { promptId, targetName: NAME });
-    expect(logSaveDismissed).toHaveBeenCalledTimes(1);
-
-    // A stray save-result for the swept promptId must NOT resurrect a
-    // phantom resolution (detach family, savePrompt.js:161-172 doctrine).
-    dispatch('save-result', SUCCESS_DETAIL(promptId));
-    await flush();
-
-    expect(store.writes).toEqual([]);
-    expect(store.state.relentlessRageUses).toBe(1);
-    expect(store.state.currentHitPoints).toBe(0);
-    expect(creature.currentHp).toBe(0);
-    expect(logService.addEntry.mock.calls.length).toBe(1); // trigger only
-    expect(logSaveDismissed).toHaveBeenCalledTimes(1); // companion single-fire
-    expect(sendDeathSavePrompt).not.toHaveBeenCalled();
-    expect(combatSpy).not.toHaveBeenCalled();
   });
 });

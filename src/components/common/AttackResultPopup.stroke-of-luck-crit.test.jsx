@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-06
+// @maintained-by-ai 2026-12-24
 // Regression ledger for bug-stroke-of-luck-natural-20-no-crit-damage:
 // a 2024 Stroke of Luck press turns the d20 FACE into a 20 — on an attack
 // roll that is a natural 20, so the popup must show the crit banner (not the
@@ -8,7 +8,8 @@
 // Non-crit twins pinned here (must stay byte-unchanged):
 //   • Boon of Combat Prowess ("you can hit instead" — never a 20)
 //   • 5e Stroke of Luck (canonical wording "turn the miss into a hit" —
-//     no face-20, no crit)
+//     the face still reads 20, but the crit channel is never armed:
+//     "Natural 20!" face, no crit banner, isCrit stays undefined)
 //   • Stroke of Luck on a saving throw (D20 Test face keeps "Natural 20!")
 // Sibling seams (persisted records): CharSheet.handlers.miss-conversion.test.jsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   triggerPostCastSelfHeals,
@@ -11,7 +11,7 @@ vi.mock('../../combat/automation/automationService.js', () => ({
 }))
 
 // resolveDiceExpression stays REAL (token resolution of 'spell_slot_level'
-// from automationExpressions.js:166 is part of this lane's contract).
+// is part of this lane's contract).
 vi.mock('../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn(),
 }))
@@ -69,14 +69,16 @@ describe('postCastHealService', () => {
       const fireSnap = JSON.stringify(baseStats)
 
       // Fireball is not a healing spell; 'healing word' at level 0 is a cantrip
-      // gate (source :51); unnamed spell cannot match the 15-name family (source :9-29).
+      // gate; unnamed spell cannot match the 15-name family.
       await expect(triggerPostCastSelfHeals({ name: 'Fireball', level: 3 }, {}, baseStats, 'camp', 'map')).resolves.toBeNull()
       await expect(triggerPostCastSelfHeals({ name: 'Healing Word', level: 0 }, {}, baseStats, 'camp', 'map')).resolves.toBeNull()
       await expect(triggerPostCastSelfHeals({ level: 1 }, {}, baseStats, 'camp', 'map')).resolves.toBeNull()
+      // A healing spell with no post_cast_self_heal passives also refuses before rolling.
+      await expect(triggerPostCastSelfHeals(healingSpell, {}, { ...baseStats, automation: { passives: [] } }, 'camp', 'map')).resolves.toBeNull()
       expect(evaluateAutoExpression).not.toHaveBeenCalled()
       expect(applyHealingDirectly).not.toHaveBeenCalled()
 
-      // Uppercase name still rides the lowercase set comparison (source :28).
+      // Uppercase name still rides the lowercase set comparison.
       const result = await triggerPostCastSelfHeals({ name: 'CURE WOUNDS', level: 1 }, {}, baseStats, 'camp', 'map')
       expect(result).toEqual([{ name: 'Test Heal', amount: 10, actualHeal: 10 }])
       expect(JSON.stringify(baseStats)).toBe(fireSnap) // input purity
@@ -94,17 +96,17 @@ describe('postCastHealService', () => {
       }
       const puritySnap = JSON.stringify([blessedStats, healingSpell])
 
-      // Range 'Self' refuses before the roll (source :84-86).
+      // Range 'Self' refuses before the roll.
       await expect(triggerPostCastSelfHeals({ ...healingSpell, range: 'Self' }, {}, blessedStats, 'camp', 'map')).resolves.toBeNull()
-      // Touch/ranged cast on self only refuses via target identity (source :89-91);
-      // singular metaCtx.targetName is folded into the name list (source :73-75).
+      // Touch/ranged cast on self only refuses via target identity; singular
+      // metaCtx.targetName is folded into the name list.
       await expect(triggerPostCastSelfHeals({ ...healingSpell, range: 'Touch' }, { slotLevel: 1, targetNames: ['Cleric1'] }, blessedStats, 'camp', 'map')).resolves.toBeNull()
       await expect(triggerPostCastSelfHeals({ ...healingSpell, range: '60 feet' }, { slotLevel: 1, targetName: 'Cleric1' }, blessedStats, 'camp', 'map')).resolves.toBeNull()
       expect(evaluateAutoExpression).not.toHaveBeenCalled()
       expect(applyHealingDirectly).not.toHaveBeenCalled()
 
       // Unknown target set (countHealedOthers === null) still fires — documented
-      // legacy fallback (source :70-77, :89 strict ===0).
+      // legacy fallback on the strict ===0 gate.
       const legacyResult = await triggerPostCastSelfHeals({ ...healingSpell, range: 'Touch' }, { slotLevel: 1 }, blessedStats, 'camp', 'map')
       expect(legacyResult).toEqual([{ name: 'Blessed Healer', amount: 10, actualHeal: 10 }])
 
@@ -134,11 +136,11 @@ describe('postCastHealService', () => {
       await triggerPostCastSelfHeals({ name: 'Cure Wounds', level: 2 }, {}, stats10, 'camp', 'map')
       expect(evaluateAutoExpression).toHaveBeenLastCalledWith('2d8', stats10, 2, 10, 2)
 
-      // metaCtx.slotLevel wins over spell.level (source :66).
+      // metaCtx.slotLevel wins over spell.level.
       await triggerPostCastSelfHeals({ name: 'Cure Wounds', level: 2 }, { slotLevel: 5 }, baseStats, 'camp', 'map')
       expect(evaluateAutoExpression).toHaveBeenLastCalledWith('1d8', baseStats, 2, 5, 5)
 
-      // quirk pin: source :66 uses ||, so metaCtx.slotLevel 0 falls back to spell.level.
+      // quirk pin: the || fallback means metaCtx.slotLevel 0 falls back to spell.level.
       await triggerPostCastSelfHeals({ name: 'Cure Wounds', level: 3 }, { slotLevel: 0 }, baseStats, 'camp', 'map')
       expect(evaluateAutoExpression).toHaveBeenLastCalledWith('1d8', baseStats, 2, 5, 3)
       expect(rollExpression).not.toHaveBeenCalled() // numeric evaluate path, no dice forwarder
@@ -154,14 +156,14 @@ describe('postCastHealService', () => {
         .rejects.toThrow('slot level is required for post-cast self heals')
       expect(evaluateAutoExpression).not.toHaveBeenCalled() // both throw paths precede the roll
 
-      // Roll of 0 is swallowed: no apply, no log, null result (source :104, :126).
+      // Roll of 0 is swallowed: no apply, no log, null result.
       evaluateAutoExpression.mockReturnValue(0)
       await expect(triggerPostCastSelfHeals(healingSpell, {}, baseStats, 'camp', 'map')).resolves.toBeNull()
       expect(applyHealingDirectly).not.toHaveBeenCalled()
       expect(logHealingToSSE).not.toHaveBeenCalled()
 
       // quirk pin: full target (apply reports actualHeal 0) still returns a row
-      // and logs a delta-0 heal to SSE (source :132-140, #1384/85 delta-0 class).
+      // and logs a delta-0 heal to SSE (#1384/85 delta-0 class).
       evaluateAutoExpression.mockReturnValue(10)
       applyHealingDirectly.mockReturnValue({ newHp: 20, maxHp: 20, actualHeal: 0 })
       await expect(triggerPostCastSelfHeals(healingSpell, {}, baseStats, 'camp', 'map'))
@@ -185,7 +187,7 @@ describe('postCastHealService', () => {
           ],
         },
       }
-      evaluateAutoExpression.mockReturnValue('2d8+1') // string -> forwarder branch (source :100-102)
+      evaluateAutoExpression.mockReturnValue('2d8+1') // string -> forwarder branch
       applyHealingDirectly.mockImplementation((_stats, _name, amount) => ({ newHp: 20, maxHp: 20, actualHeal: amount }))
       rollExpression.mockReturnValueOnce({ total: 0, rolls: [], formula: '2d8+1' })
 
@@ -217,7 +219,7 @@ describe('postCastHealService', () => {
       const noStarryStats = { ...chaliceStats, activeBuffs: [] }
       await expect(triggerPostCastAllyHeals(healingSpell, {}, noStarryStats, 'camp', 'map')).resolves.toBeNull()
 
-      // Archer/Dragon constellations must not arm the Chalice heal (source :42).
+      // Archer/Dragon constellations must not arm the Chalice heal.
       const archerStats = { ...chaliceStats, activeBuffs: [{ name: 'Starry Form', constellation: 'Archer' }] }
       await expect(triggerPostCastAllyHeals(healingSpell, {}, archerStats, 'camp', 'map')).resolves.toBeNull()
 
@@ -242,7 +244,7 @@ describe('postCastHealService', () => {
 
       const result = await triggerPostCastAllyHeals(healingSpell, {}, multiStats, 'camp', 'map')
       expect(result).toEqual({ needsModal: true, amount: 10 })
-      // Target census (source :165-175): caster first, combat creatures minus caster;
+      // Target census: caster first, combat creatures minus caster;
       // a duplicate caster entry in the summary is filtered out.
       expect(setRuntimeValue).toHaveBeenCalledTimes(1)
       expect(setRuntimeValue).toHaveBeenCalledWith(
@@ -255,14 +257,14 @@ describe('postCastHealService', () => {
     })
 
     it('prefers runtime activeBuffs over local stats and falls back when runtime is absent or non-array', async () => {
-      // Runtime array with Chalice arms even though local stats are empty (source :38-39).
+      // Runtime array with Chalice arms even though local stats are empty.
       getRuntimeValue.mockImplementation((_name, key) =>
         key === 'activeBuffs' ? [{ name: 'Starry Form', constellation: 'Chalice' }] : null)
       const emptyLocalStats = { ...chaliceStats, activeBuffs: [] }
       await expect(triggerPostCastAllyHeals(healingSpell, {}, emptyLocalStats, 'camp', 'map'))
         .resolves.toEqual({ needsModal: true, amount: 10 })
 
-      // Non-array runtime value falls back to local stats.activeBuffs (source :39).
+      // Non-array runtime value falls back to local stats.activeBuffs.
       getRuntimeValue.mockImplementation((_name, key) =>
         key === 'activeBuffs' ? 'junk' : null)
       await expect(triggerPostCastAllyHeals(healingSpell, {}, chaliceStats, 'camp', 'map'))
@@ -314,7 +316,7 @@ describe('postCastHealService', () => {
         if (key === 'pendingStarryChaliceHeal') {
           return { amount: 15, casterName: 'Cleric1', campaignName: 'camp', targetNames: ['Cleric1', 'Orc1'], sourceName: 'Ally Heal' }
         }
-        if (key === 'hitPoints') return 99 // must NOT win on the npc branch (source :198)
+        if (key === 'hitPoints') return 99 // must NOT win on the npc branch
         return null
       })
       applyHealingToTarget.mockReturnValue({ actualHeal: 10, oldHp: 5, newHp: 15 })

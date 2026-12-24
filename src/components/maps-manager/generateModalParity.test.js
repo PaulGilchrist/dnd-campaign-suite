@@ -1,5 +1,4 @@
-// @maintained-by-ai 2026-11-14
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-24
 // Twin-parity pin (UF backlog 2026-11-12, extended to the settlement TRIPLET
 // in settlement-maps Phase 6): the Dungeon/Terrain/Settlement generate modals
 // share their child styling through the neutral `gen-modal-*` prefix, defined
@@ -21,6 +20,7 @@
 import { readFileSync } from 'fs';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
+import { SEED_INPUT_PLACEHOLDER } from '../../services/maps/seedInput.js';
 
 // Vitest runs from the repo root; import.meta.url is Vite-transformed here, so
 // resolve the twin files against cwd explicitly.
@@ -91,10 +91,25 @@ describe('generate-modal twin class parity', () => {
     expect(src, `${file} must use the shared constant as the seed placeholder`).toContain(
       'placeholder={SEED_INPUT_PLACEHOLDER}'
     );
+    // The constant must come from the shared module — a twin-local redefinition
+    // would satisfy the grep above while recreating the VG drift bug.
+    expect(
+      src,
+      `${file} must import SEED_INPUT_PLACEHOLDER from the shared seedInput module`
+    ).toMatch(
+      /import\s*\{[^}]*\bSEED_INPUT_PLACEHOLDER\b[^}]*\}\s*from\s*'\.\.\/\.\.\/services\/maps\/seedInput\.js';/
+    );
     // No loose "Random…" placeholder strings may creep back into any twin.
     const looseSeedPlaceholders = [...src.matchAll(/placeholder="Random[^"]*"/g)]
       .map((match) => match[0]);
     expect(looseSeedPlaceholders, `${file} hard-codes a seed placeholder`).toEqual([]);
+  });
+
+  it('pins the shared seed placeholder copy — the value the twins once drifted on', () => {
+    // VG backlog 2026-11-12: the twins drifted to "Random if empty" vs "Random".
+    // The twins' USAGE of the constant is pinned above; this pins the VALUE so
+    // the constant itself cannot silently change copy.
+    expect(SEED_INPUT_PLACEHOLDER).toBe('Random if empty');
   });
 
   it('defines every shared child rule exactly once, in the shared stylesheet', () => {

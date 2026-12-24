@@ -1,13 +1,18 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // Lane: rules-languages.js channel dispatch (2024 class.major vs 5e class.subclass) and
 // disk-backed canonical language assembly through the rules.js facade.
+// Sole owner here: no subclass/major row on disk carries language_choices (the only
+// disk language_choices are class-level Ranger rows), so the dispatch channels are
+// provable only with synthetic fixtures — and this file is the only place that does it.
 // Owned elsewhere — NOT re-executed here:
-//   - throw guards (race/class/subrace languages "not an array"): rules.helpers.test.js:291-317
+//   - throw guards (race/class/subrace languages "not an array"): rules.helpers.test.js:345-380
 //   - 5e assembly math (counts, dedup, background +2, subrace, ranger level bonuses):
 //     rules.test.js's 'rules.getLanguages — 5e assembly rows with no sibling owner'
 //     block (:231-246) and rules.helpers.test.js's 'getLanguages guards + Ranger
-//     bonus' describe (:344-405)
-//   - facade passthrough identity (rules.getLanguages === getLanguages): rules-core.test.js:73
+//     bonus' describe (:344-404)
+//   - facade passthrough: behaviorally owned by rules.test.js's real-delegate rows
+//     (:231-246 call rules.getLanguages through the facade); rules-core.test.js
+//     removed its identity test 2026-12-12 (see its header :21-24)
 // No vi.mock: getLanguages is pure computation; the old dataLoader mock targeted a path
 // outside rules.js's import graph (src/services/rules/ui/ does not exist — the real
 // collaborator is src/services/ui/dataLoader.js) and stubbed nothing that runs here.
@@ -80,7 +85,8 @@ describe('rules.getLanguages disk-backed canon (5e)', () => {
 
     // Race [Common, Elvish] + subrace [] + class [Druidic] + player-chosen [Infernal].
     expect(languages).toEqual(['Common', 'Druidic', 'Elvish', 'Infernal']);
-    // 2 (race) + 2 (background) + 1 (High Elf language_options) + 0 (Druid, no 5e subclass picks).
+    // 2 (race) + 2 (background) + 1 (High Elf language_options) + 0 (5e class: no
+    // subclass row, and the injected major decoy choose:9 must not leak in 5e mode).
     expect(allowed).toBe(5);
   });
 });

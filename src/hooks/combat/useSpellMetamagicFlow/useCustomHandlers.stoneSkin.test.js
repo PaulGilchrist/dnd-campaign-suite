@@ -1,21 +1,35 @@
-// @maintained-by-ai 2026-11-15: 2026-11-15
+// @maintained-by-ai 2026-12-24
 // Stone Skin confirm payment seam (slot-owe fix, bug-enhance-ability-stone-skin-
 // confirms-never-pay, owner ruling 2026-11-15: pay BOTH lanes through the canonical
 // seam — RAW is slot AND diamond dust). Same template as
 // ./useCustomHandlers.protectionFromPoison.test.js (SP-095): the REAL
-// prepareSpellCast runs against a store-backed useRuntimeState mock. Pins:
+// prepareSpellCast runs against a store-backed useRuntimeState mock. The spell
+// fixture is DERIVED from the canonical public/data/2024/spells.json 'stone-skin'
+// row (Data Authority — the fixture can never silently drift; BOTH disk rows, the
+// 2024 'Stone Skin' and the 5e 'Stoneskin' twin, author DURATION-ONLY automation
+// and the lane is ruleset-agnostic; this file pins against the 2024 row). Pins:
 // one confirm consumes the Diamond Dust leg UNCHANGED (byte-identical call) AND
-// pays exactly one lv4 slot via prepareSpellCast with the consumeBarkskinSlot
-// options shape (CLA-312 effective-level free-cast gate) + the family's
-// ability_use audit row when slotConsumed; the type:'spell' cast row bytes stay
-// identical; a repeat cast decrements AGAIN (3→2, no double-spend); an upcast
-// pays the upcast key only (CLA-086); zero-slot caster = ZERO slot bytes with
-// the precedent's no-invented-refusal answer; pre-confirm Skip stays the
-// zero-write unpaid dismiss (73bc0c5e7 law survives — no dust, no slot, no row);
-// skip AFTER confirm nets exactly one spend (no refund of a paid slot); a
-// nullish confirm is the zero-write EA park — no dust, no slot, no row, no
-// apply, pending stays armed and recoverable (landed EA idiom,
-// useTwoStageHandlers.enhanceAbility.test.js no-target pin).
+// pays exactly one lv4 slot via prepareSpellCast (CLA-312 effective-level free-cast
+// gate) + the family's ability_use audit row when slotConsumed; the type:'spell'
+// cast row bytes stay identical; the applyStoneSkinHandler dispatch is ONE
+// full-shape four-positional pin — the synth automation must carry the row's
+// AUTHORED duration (#1089) AND the lane-stamped B/P/S damageTypes trio +
+// willing_creature target, because the real handler validate-firsts duration AND
+// damageTypes and refuses a row missing either with zero writes (#1153) and this
+// lane is the trio's ONLY producer; a repeat cast decrements AGAIN (3→2→1, no
+// double-spend); an upcast pays the upcast key only (CLA-086); zero-slot caster =
+// ZERO slot bytes with the precedent's no-invented-refusal answer; the skip money
+// laws — pre-confirm Skip stays the zero-write unpaid dismiss (73bc0c5e7 law
+// survives), a skip on a PAID pending (the confirm await-window race: clearPending
+// is async React state) refunds the pair through the canonical rollback seam, and
+// a skip AFTER a settled confirm never rolls the paid slot back; a nullish confirm
+// is the zero-write EA park — pending stays armed and recoverable; an unarmed lane
+// (no pending) is a pure no-op. The corrupt-pending (no spellLevel) belt for the
+// WHOLE custom-lane family lives in the second describe below (owned here per
+// useCustomHandlers.passWithoutTrace.test.js). Popup payload authority lives in
+// ./confirm-payloads.test.js; the custom-lane lastSpellCast stamp idiom (B4-6c) is
+// pinned by the barkskin sibling; the handler's own contract (buffs/key/clock/
+// concentration/log) lives in stoneSkinHandler.test.js.
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useCustomHandlers } from './useCustomHandlers.js'
@@ -24,6 +38,7 @@ import { consumeMaterial } from '../../../services/rules/spells/materialComponen
 import { addEntry } from '../../../services/ui/logService.js'
 import { rollbackSpellSlot } from '../useConfirmableFlow.js'
 import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
+import spells2024 from '../../../../public/data/2024/spells.json'
 
 const CAMPAIGN = 'test-campaign'
 const CASTER = 'Wild_Sage_Druid'
@@ -80,22 +95,23 @@ vi.mock('../../../services/rules/spells/metamagicRules.js', () => ({
   hasPsionicSorcery: vi.fn(() => false),
 }))
 
-// Mirrors public/data/2024/spells.json Stone Skin: lv4, concentration, Action,
-// Touch (Stone Skin is 2024-data-only — no 5e spells.json row).
+// Fixture DERIVED from the canonical 2024 disk row (PfP sibling idiom): the lane
+// consumes name/level/concentration/casting_time/range + automation.duration only.
+const diskRow = spells2024.find(s => s.index === 'stone-skin')
+if (!diskRow) throw new Error('Stone Skin fixture: stone-skin row missing from public/data/2024/spells.json')
+
+const stoneSkinRow = {
+  name: diskRow.name,
+  level: diskRow.level,
+  concentration: diskRow.concentration,
+  casting_time: diskRow.casting_time,
+  range: diskRow.range,
+  duration: diskRow.duration,
+  automation: diskRow.automation,
+}
+
 function makeSpell(overrides = {}) {
-  return {
-    name: 'Stone Skin',
-    level: 4,
-    concentration: true,
-    casting_time: 'Action',
-    range: 'Touch',
-    // Class A #1089: the 2024 disk row authors the automation duration
-    // ('Concentration, up to 1 hour') — the confirm lane now READS it off the
-    // row instead of hardcoding it (the handler validate-first refuses a row
-    // without one).
-    automation: { type: 'stone_skin', range: 'Touch', duration: 'Concentration, up to 1 hour' },
-    ...overrides,
-  }
+  return { ...stoneSkinRow, ...overrides }
 }
 
 function renderSS(spell = makeSpell()) {
@@ -119,7 +135,7 @@ function renderSS(spell = makeSpell()) {
 
 const slotWrites = () => setRuntimeValue.mock.calls.filter(c => String(c[1]).startsWith('spell_slots_'))
 
-describe('handleStoneSkinConfirm — slot AND dust pay-at-confirm (2026-11-15 slot-owe fix)', () => {
+describe('Stone Skin confirm/skip money seams — slot AND dust pay-at-confirm (2026-11-15 slot-owe fix)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     for (const k of Object.keys(store)) delete store[k]
@@ -129,7 +145,8 @@ describe('handleStoneSkinConfirm — slot AND dust pay-at-confirm (2026-11-15 sl
   })
 
   it('pays its lv4 slot via the canonical seam AND keeps the Diamond Dust leg — slot AND dust, audit rows intact', async () => {
-    const { result, playerStats, pending } = renderSS()
+    const spell = makeSpell()
+    const { result, playerStats, pending } = renderSS(spell)
 
     await act(async () => {
       await result.current.handleStoneSkinConfirm(TARGET)
@@ -163,15 +180,26 @@ describe('handleStoneSkinConfirm — slot AND dust pay-at-confirm (2026-11-15 sl
     expect(spendLog).toBeTruthy()
     expect(spendLog.characterName).toBe(CASTER)
 
+    // ONE full-shape pin of the FOUR-positional contract of applyStoneSkinHandler
+    // (action, playerStats, campaignName, targetName) — the SP-095 sibling idiom:
+    // the synth automation must carry the disk row's AUTHORED duration (#1089) AND
+    // the lane-stamped B/P/S damageTypes trio + willing_creature target — the real
+    // handler validate-firsts duration AND damageTypes and refuses a row missing
+    // either with zero writes (#1153), and this lane is the trio's ONLY producer
+    // (the fabricating `||` tail was deleted as corrupt-only).
     expect(applyStoneSkinHandler).toHaveBeenCalledTimes(1)
-    // Class A #1089: the lane READS the row's authored automation duration
-    // instead of hardcoding it — the synthesized automation carries the disk
-    // byte (the 2024 'Stone Skin' row authors 'Concentration, up to 1 hour').
     expect(applyStoneSkinHandler).toHaveBeenCalledWith(
-      expect.objectContaining({
-        automation: expect.objectContaining({ duration: 'Concentration, up to 1 hour' }),
-      }),
-      expect.any(Object),
+      {
+        name: 'Stone Skin',
+        spell,
+        automation: {
+          type: 'protection_from_energy',
+          damageTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
+          duration: 'Concentration, up to 1 hour',
+          target: 'willing_creature',
+        },
+      },
+      expect.objectContaining({ name: CASTER }),
       CAMPAIGN,
       TARGET,
     )
@@ -230,6 +258,65 @@ describe('handleStoneSkinConfirm — slot AND dust pay-at-confirm (2026-11-15 sl
     expect(spendLog).toBeUndefined()
   })
 
+  // Skip money laws, unpaid → paid → settled order.
+  it('skip BEFORE confirm stays the zero-write unpaid dismiss — no dust, no slot, no row (73bc0c5e7 survive-check)', () => {
+    const { result, pending, cfClearPending } = renderSS()
+
+    act(() => {
+      result.current.handleStoneSkinSkip()
+    })
+
+    expect(consumeMaterial).not.toHaveBeenCalled()
+    expect(slotWrites()).toHaveLength(0)
+    expect(store.spell_slots_level_4).toBe(3)
+    expect(addEntry).not.toHaveBeenCalled()
+    expect(applyStoneSkinHandler).not.toHaveBeenCalled()
+    expect(pending.slotConsumed).toBeUndefined()
+    expect(cfClearPending).toHaveBeenCalledWith('stoneSkin')
+  })
+
+  it('a skip on a PAID pending (confirm awaits in flight — clearPending is async React state) refunds the pair through the canonical seam, then dismisses', () => {
+    const { result, playerStats, pending, cfClearPending } = renderSS()
+    // The race-window state: confirm has paid (slotConsumed stamped) but the
+    // clearPending state update has not committed — getPending still arms it.
+    pending.slotConsumed = true
+
+    act(() => {
+      result.current.handleStoneSkinSkip()
+    })
+
+    // The refund pair: the spell row + the canonical rollback carrying the
+    // pending's own level — never a direct ledger write.
+    expect(addEntry).toHaveBeenCalledTimes(1)
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+      type: 'spell',
+      characterName: CASTER,
+      targetName: TARGET,
+      targets: [TARGET],
+      spellName: 'Stone Skin',
+      spellLevel: 4,
+      castingTime: 'Action',
+    }))
+    expect(rollbackSpellSlot).toHaveBeenCalledWith(CASTER, 'Stone Skin', 4, playerStats, CAMPAIGN)
+    expect(slotWrites()).toHaveLength(0)
+    expect(cfClearPending).toHaveBeenCalledWith('stoneSkin')
+  })
+
+  it('skip AFTER a settled confirm never rolls the paid slot back (pending already cleared)', async () => {
+    const { result } = renderSS()
+    await act(async () => {
+      await result.current.handleStoneSkinConfirm(TARGET)
+    })
+    expect(store.spell_slots_level_4).toBe(2)
+
+    act(() => {
+      result.current.handleStoneSkinSkip()
+    })
+
+    expect(store.spell_slots_level_4).toBe(2)
+    expect(rollbackSpellSlot).not.toHaveBeenCalled()
+  })
+
   it('confirm with a nullish target is guarded zero-write (EA park idiom) — no dust, no slot, no row, no apply; pending parked armed and recoverable', async () => {
     const { result, pending, cfClearPending } = renderSS()
 
@@ -280,36 +367,6 @@ describe('handleStoneSkinConfirm — slot AND dust pay-at-confirm (2026-11-15 sl
     expect(addEntry).not.toHaveBeenCalled()
     expect(applyStoneSkinHandler).not.toHaveBeenCalled()
     expect(cfClearPending).not.toHaveBeenCalled()
-  })
-
-  it('skip BEFORE confirm stays the zero-write unpaid dismiss — no dust, no slot, no row (73bc0c5e7 survive-check)', () => {
-    const { result, pending, cfClearPending } = renderSS()
-
-    act(() => {
-      result.current.handleStoneSkinSkip()
-    })
-
-    expect(consumeMaterial).not.toHaveBeenCalled()
-    expect(slotWrites()).toHaveLength(0)
-    expect(store.spell_slots_level_4).toBe(3)
-    expect(addEntry).not.toHaveBeenCalled()
-    expect(applyStoneSkinHandler).not.toHaveBeenCalled()
-    expect(pending.slotConsumed).toBeUndefined()
-    expect(cfClearPending).toHaveBeenCalledWith('stoneSkin')
-  })
-
-  it('skip AFTER confirm nets exactly one slot spent (paid slot is never rolled back)', async () => {
-    const { result } = renderSS()
-    await act(async () => {
-      await result.current.handleStoneSkinConfirm(TARGET)
-    })
-    expect(store.spell_slots_level_4).toBe(2)
-
-    act(() => {
-      result.current.handleStoneSkinSkip()
-    })
-
-    expect(store.spell_slots_level_4).toBe(2)
   })
 })
 

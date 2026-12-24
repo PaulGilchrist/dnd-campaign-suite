@@ -1,14 +1,16 @@
-// @maintained-by-ai 2026-10-23
+// @maintained-by-ai 2026-12-24
 // Leak pins for the damage-type-choice/skip window listeners in
 // useCharActionsEventListeners (⚠ defect, maintenance ledger run2 #5,
 // test-maintain-bugs.md:82). Pre-fix the effect registered both listeners
 // with NO cleanup return: every re-render of an active popup stacked a fresh
 // pair, stale closures survived dismissal/unmount, and a post-setPopupHtml(null)
-// click re-rolled a dead choice. These pins hold the corrected contract:
-// exact add/remove ledger pairs (#1348), replace-not-stack on reopen,
-// zero handler effect after dismissal, and zero handler effect after unmount
-// (the original intent of the prior post-unmount brittleness test deleted in
-// the maintained pass — restored here honestly at the hook seam).
+// click re-rolled a dead choice. ONE lifecycle pin holds the corrected
+// contract: a null popup registers nothing, an armed popup registers exactly
+// one pair per event, dismissal removes with the exact added identities,
+// reopen replaces (never stacks) with the FRESH closure state, and
+// post-dismissal / post-unmount dispatches have zero handler effect. The
+// rollDamage/setRuntimeValue argument SHAPES are pinned at the component seam
+// in CharActions.events.test.jsx — not restated here.
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import useCharActionsEventListeners from './useCharActionsEventListeners.js';
@@ -85,39 +87,35 @@ function makeHandlers() {
   };
 }
 
-function flush() {
-  return act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-}
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe('useCharActionsEventListeners damage-type-choice listener ledger', () => {
-  it('mount -> choose -> dismiss -> reopen -> unmount: exact add/remove pairs, one live listener per event, no post-dismissal fire', async () => {
+  it('null → armed → choose → dismiss → reopen → unmount: exact add/remove ledger, one live listener per event, no stale fire', async () => {
     const ledger = trackChoiceLedger();
     const handlers = makeHandlers();
-    const popup1 = choicePopup(1);
 
-    const view = render(<Harness popupHtml={popup1} handlers={handlers} />);
+    // Null popup: the effect guard registers NOTHING for the choice events.
+    const view = render(<Harness popupHtml={null} handlers={handlers} />);
+    expect(addsFor(ledger, 'damage-type-choice')).toHaveLength(0);
+    expect(addsFor(ledger, 'damage-type-skip')).toHaveLength(0);
 
-    // Open: exactly one registration per event, never stacked.
+    // Arm: exactly one registration per event, never stacked.
+    await act(async () => { view.rerender(<Harness popupHtml={choicePopup(1)} handlers={handlers} />); });
     expect(addsFor(ledger, 'damage-type-choice')).toHaveLength(1);
     expect(addsFor(ledger, 'damage-type-skip')).toHaveLength(1);
     expect(ledger.open['damage-type-choice']).toBe(1);
     expect(ledger.open['damage-type-skip']).toBe(1);
 
     // Choose on the live popup: rolls once, latches once, dismisses once.
+    // (The rollDamage/setRuntimeValue argument shapes are pinned at the
+    // component seam in CharActions.events.test.jsx — counts only here.)
     await act(async () => {
       window.dispatchEvent(new CustomEvent('damage-type-choice', { detail: { chosenType: 'Radiant' } }));
     });
     expect(handlers.rollDamage).toHaveBeenCalledTimes(1);
-    expect(handlers.rollDamage).toHaveBeenCalledWith({
-      name: 'Blessed Strikes 1', formula: '1d6', total: 1, rolls: [1], modifier: 0,
-      context: expect.objectContaining({ damageType: 'Radiant', targetName: 'Goblin', attackerName: 'TestCharacter' }),
-    });
     expect(handlers.setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(handlers.setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'used_key_1', { round: 1, activeCreature: 'TestCharacter' }, 'test-campaign');
     expect(handlers.setPopupHtml).toHaveBeenCalledTimes(1);
     expect(handlers.setPopupHtml).toHaveBeenCalledWith(null);
 
@@ -138,15 +136,13 @@ describe('useCharActionsEventListeners damage-type-choice listener ledger', () =
       window.dispatchEvent(new CustomEvent('damage-type-choice', { detail: { chosenType: 'Necrotic' } }));
       window.dispatchEvent(new CustomEvent('damage-type-skip'));
     });
-    await flush();
     expect(handlers.rollDamage).toHaveBeenCalledTimes(1);
     expect(handlers.setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(handlers.setPopupHtml).toHaveBeenCalledTimes(1);
 
     // Reopen: registers a FRESH pair (replace-not-stack) — still one live
     // listener per event type across the whole session.
-    const popup2 = choicePopup(2);
-    await act(async () => { view.rerender(<Harness popupHtml={popup2} handlers={handlers} />); });
+    await act(async () => { view.rerender(<Harness popupHtml={choicePopup(2)} handlers={handlers} />); });
     expect(ledger.open['damage-type-choice']).toBe(1);
     expect(ledger.open['damage-type-skip']).toBe(1);
 
@@ -156,72 +152,31 @@ describe('useCharActionsEventListeners damage-type-choice listener ledger', () =
       window.dispatchEvent(new CustomEvent('damage-type-choice', { detail: { chosenType: 'Necrotic' } }));
     });
     expect(handlers.rollDamage).toHaveBeenCalledTimes(2);
-    expect(handlers.rollDamage).toHaveBeenLastCalledWith({
-      name: 'Blessed Strikes 2', formula: '1d6', total: 2, rolls: [2], modifier: 0,
-      context: expect.objectContaining({ damageType: 'Necrotic' }),
-    });
+    expect(handlers.rollDamage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: 'Blessed Strikes 2', total: 2,
+        context: expect.objectContaining({ damageType: 'Necrotic' }),
+      })
+    );
 
-    // Unmount: ledger closes balanced — every add has a matching remove.
+    // Unmount while the popup is STILL ARMED: ledger closes balanced — every
+    // add has a matching remove.
     view.unmount();
     expect(ledger.open['damage-type-choice']).toBe(0);
     expect(ledger.open['damage-type-skip']).toBe(0);
     expect(addsFor(ledger, 'damage-type-choice')).toHaveLength(removesFor(ledger, 'damage-type-choice').length);
     expect(addsFor(ledger, 'damage-type-choice')).toHaveLength(2);
     expect(addsFor(ledger, 'damage-type-skip')).toHaveLength(removesFor(ledger, 'damage-type-skip').length);
-  });
 
-  it('stale-popup click after unmount fires nothing (restored intent of the deleted post-unmount brittleness test, run2 #5)', async () => {
-    const ledger = trackChoiceLedger();
-    const handlers = makeHandlers();
-
-    const view = render(<Harness popupHtml={choicePopup(1)} handlers={handlers} />);
-    expect(addsFor(ledger, 'damage-type-choice')).toHaveLength(1);
-
-    view.unmount();
-    expect(ledger.open['damage-type-choice']).toBe(0);
-    expect(ledger.open['damage-type-skip']).toBe(0);
-
+    // Post-unmount dispatch of both events: zero handler effect — the stale
+    // closures died with the sheet (restored intent of the deleted
+    // post-unmount brittleness test, run2 #5, honestly pinned at the hook seam).
     await act(async () => {
       window.dispatchEvent(new CustomEvent('damage-type-choice', { detail: { chosenType: 'Radiant' } }));
       window.dispatchEvent(new CustomEvent('damage-type-skip'));
     });
-    await flush();
-
-    expect(handlers.rollDamage).not.toHaveBeenCalled();
-    expect(handlers.setRuntimeValue).not.toHaveBeenCalled();
-    expect(handlers.setPopupHtml).not.toHaveBeenCalled();
-  });
-
-  it('three open/dismiss cycles never stack: adds == removes == cycles, each click rolls only its own live popup', async () => {
-    const ledger = trackChoiceLedger();
-    const handlers = makeHandlers();
-    const view = render(<Harness popupHtml={null} handlers={handlers} />);
-
-    for (let id = 1; id <= 3; id++) {
-      const popup = choicePopup(id);
-      await act(async () => { view.rerender(<Harness popupHtml={popup} handlers={handlers} />); });
-      expect(ledger.open['damage-type-choice']).toBe(1);
-      expect(ledger.open['damage-type-skip']).toBe(1);
-
-      await act(async () => {
-        window.dispatchEvent(new CustomEvent('damage-type-choice', { detail: { chosenType: 'Radiant' } }));
-      });
-      // One roll per dispatch, with THIS cycle's popup args.
-      expect(handlers.rollDamage).toHaveBeenCalledTimes(id);
-      expect(handlers.rollDamage).toHaveBeenLastCalledWith(
-        expect.objectContaining({ name: `Blessed Strikes ${id}`, total: id })
-      );
-
-      await act(async () => { view.rerender(<Harness popupHtml={null} handlers={handlers} />); });
-      expect(ledger.open['damage-type-choice']).toBe(0);
-      expect(ledger.open['damage-type-skip']).toBe(0);
-    }
-
-    expect(addsFor(ledger, 'damage-type-choice')).toHaveLength(3);
-    expect(removesFor(ledger, 'damage-type-choice')).toHaveLength(3);
-    expect(addsFor(ledger, 'damage-type-skip')).toHaveLength(3);
-    expect(removesFor(ledger, 'damage-type-skip')).toHaveLength(3);
-
-    view.unmount();
+    expect(handlers.rollDamage).toHaveBeenCalledTimes(2);
+    expect(handlers.setRuntimeValue).toHaveBeenCalledTimes(2);
+    expect(handlers.setPopupHtml).toHaveBeenCalledTimes(2);
   });
 });

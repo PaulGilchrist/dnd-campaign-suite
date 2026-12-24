@@ -1,22 +1,30 @@
-// @maintained-by-ai 2026-11-16
-// ─── Lane: POIContextMenu — the keyboard tier the hex menu was MISSING ────────
+// @maintained-by-ai 2026-12-24
+// ─── Lane: POIContextMenu — keyboard tier the hex menu was MISSING ────────
 // bug-hex-poi-menu-no-keyboard-rove-or-focus-first: 77ef39387 shipped the
 // full ARIA menu tier (open-focuses the first entry, Arrow/Home/End rove
 // with wrap) only inside the indoor ItemContextMenu; the hex twin mounted
 // role=menu + MenuOption rows but never adopted the rove machinery. These
-// pins lock the exact broken behaviors, mirrored from the indoor twin's
-// ItemContextMenu.keyboard.test.jsx faces now that both hosts ride the
-// shared useMenuRoving seam.
-// XF-backlog restore tier (2026-11-16): EVERY dismissal path re-focuses the
-// element focused before open (fallback: the board <svg> when focus was on
-// <body>) — the restore lives in the shared hook and is pinned here through
-// both the dismissal paths and the rename-lane yield faces.
+// pins lock the keyboard contract through the hex host. The shared
+// useMenuRoving mechanism faces that belong to NO single host (Home/End,
+// ArrowLeft/Right, root-arrow start position, ArrowDown preventDefault,
+// per-commit row re-query) and the whole close focus-restore tier (pre-open
+// anchor, body → board-<svg> fallback, detached anchor, rename-arm yield)
+// are pinned HERE for both menu families; the indoor host's own wiring faces
+// live in ../map/ItemContextMenu.keyboard.test.jsx.
+//
+// Trimmed 2026-12-24 (improve-and-trim pass): dropped the mock-only
+// "re-open after dismissal" face (same openKey null→truthy effect path as
+// open-focus), the duplicate rove→Enter rename face (the ✕ row pins the
+// composition; rename dispatch belongs to the click lane), and the ✕-row /
+// rename-revert restore faces (the hook keys restore on the single menuOpen
+// true→false transition the Hide-activation and commit tests already pin).
 //
 // NOT OWNED — cited to owner lanes:
-//   label census + per-option CLICK dispatch/close contract → POIContextMenu.test.jsx
-//   Enter/Space activation + Escape dismissal + rename commit/revert  → POIContextMenu.test.jsx
-//   open-focus/rove machinery unit behavior is pinned HERE through both hosts
-//   (the indoor faces live in ../map/ItemContextMenu.keyboard.test.jsx).
+//   label census + per-option CLICK/Enter/Space dispatch + close contract → POIContextMenu.test.jsx
+//   Escape dismissal zero-write + rename commit/revert/refused-blank laws → POIContextMenu.test.jsx
+//   Bind… row + row-shift math                                           → POIContextMenu.bind.test.jsx
+//   viewport clamp geometry                                              → POIContextMenu.viewport-clamp.test.jsx
+//   indoor host wiring faces (open-focus, walk/wrap, Escape, activation)  → ../map/ItemContextMenu.keyboard.test.jsx
 import { useState } from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -64,16 +72,6 @@ describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
             expectNoHandlers();
         });
 
-        it('re-opening after a dismissal (null → selected) re-focuses the first entry', () => {
-            const { rerender } = renderMenu({ selectedPoi: null });
-            expect(document.activeElement).toBe(document.body);
-            rerender(<POIContextMenu {...defaultProps} />);
-            expect(document.activeElement).toBe(
-                screen.getByRole('menuitem', { name: 'Hide', exact: true })
-            );
-            expectNoHandlers();
-        });
-
         it('opening while the rename editor is armed leaves focus on the input (autoFocus not stolen)', () => {
             renderMenu({ showRename: 'poi-1' });
             expect(document.activeElement).toBe(screen.getByRole('textbox'));
@@ -82,12 +80,11 @@ describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
     });
 
     describe('arrow-key roving navigation', () => {
+        // Row census/labels are owned by POIContextMenu.test.jsx; these walks
+        // address rows positionally and by accessible name only.
         it('ArrowDown/ArrowUp walk the rows and wrap at both ends', () => {
             const { container } = renderMenu();
-            const rows = menuItems(container); // Hide, Rename, Link to Map..., Delete, ✕
-            expect(rows.map((r) => r.textContent.trim())).toEqual([
-                'Hide', 'Rename', 'Link to Map...', 'Delete', '✕',
-            ]);
+            const rows = menuItems(container);
             expect(document.activeElement).toBe(rows[0]);
             fireEvent.keyDown(rows[0], { key: 'ArrowDown' });
             expect(document.activeElement).toBe(rows[1]);
@@ -117,9 +114,9 @@ describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
         });
 
         it('arrowing from the menu root (focus not on a row) starts at the top and never fires a handler', () => {
-            const { container } = renderMenu();
+            renderMenu();
             document.activeElement.blur();
-            fireEvent.keyDown(container.querySelector('.poi-context-menu'), { key: 'ArrowDown' });
+            fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
             expect(document.activeElement).toBe(
                 screen.getByRole('menuitem', { name: 'Hide', exact: true })
             );
@@ -139,12 +136,8 @@ describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
         });
 
         it('the rove re-queries rows per commit face: an opened link picker joins the walk', () => {
-            const { container } = renderMenu({ linkMapsByKind: { indoor: [], settlement: ['dungeon-map.json'] } });
+            renderMenu({ linkMapsByKind: { indoor: [], settlement: ['dungeon-map.json'] } });
             fireEvent.click(screen.getByText('Link to Map...'));
-            const rows = menuItems(container); // ..., Link to Map..., Dungeon Map, Delete, ✕
-            expect(rows.map((r) => r.textContent.trim())).toEqual([
-                'Hide', 'Rename', 'Link to Map...', 'Dungeon Map', 'Delete', '✕',
-            ]);
             const linkRow = screen.getByRole('menuitem', { name: 'Link to Map...', exact: true });
             linkRow.focus();
             fireEvent.keyDown(linkRow, { key: 'ArrowDown' });
@@ -157,25 +150,18 @@ describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
             );
         });
 
-        it('a focused row answers exactly one Enter after arrow navigation (rename lane live shape)', () => {
-            renderMenu();
-            const rows = menuItems(document.body);
-            fireEvent.keyDown(rows[0], { key: 'ArrowDown' }); // Hide → Rename
-            expect(document.activeElement).toBe(rows[1]);
-            fireEvent.keyDown(rows[1], { key: 'Enter' });
-            expect(defaultProps.setShowRename).toHaveBeenCalledTimes(1);
-            expect(defaultProps.setShowRename).toHaveBeenCalledWith('poi-1');
-            expect(defaultProps.onClose).not.toHaveBeenCalled();
-        });
-
-        it('the hex visibility lane (activating closes the menu) leaves a roved row firing exactly one activation', () => {
-            renderMenu();
-            const rows = menuItems(document.body);
+        it('Enter on a roved-to row fires exactly that row handler, once (rove → activate)', () => {
+            const { container } = renderMenu();
+            const rows = menuItems(container);
             fireEvent.keyDown(rows[0], { key: 'End' }); // walk to ✕
             expect(document.activeElement).toBe(rows[4]);
             fireEvent.keyDown(rows[4], { key: 'Enter' });
             expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
-            expect(defaultProps.onToggleVisibility).not.toHaveBeenCalled();
+            // Exactly ONE activation happened and it was the focused row's:
+            // every other mutation callback stays untouched.
+            Object.entries(defaultProps)
+                .filter(([key, v]) => typeof v === 'function' && key !== 'onClose')
+                .forEach(([, fn]) => expect(fn).not.toHaveBeenCalled());
         });
     });
 
@@ -194,13 +180,12 @@ describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
         }
 
         it('Enter on a roved-to Rename row moves focus into the editor and rove keys stay native there', () => {
-            const { container } = render(<Board />);
+            render(<Board />);
             const hideRow = screen.getByRole('menuitem', { name: 'Hide', exact: true });
             expect(document.activeElement).toBe(hideRow);
             fireEvent.keyDown(hideRow, { key: 'ArrowDown' });
             fireEvent.keyDown(document.activeElement, { key: 'Enter' }); // Rename
-            const input = container.querySelector('input.context-menu-input');
-            expect(input).toBeInTheDocument();
+            const input = screen.getByRole('textbox');
             expect(document.activeElement).toBe(input);
             // Arrows inside the input are NOT rove/preventDefault-ed (caret movement).
             const event = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
@@ -234,7 +219,9 @@ describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
         // Stateful parent mirrors HexMap.jsx: onClose nulls selectedPoiMenu
         // AND showRename together — EVERY dismissal path funnels through that
         // single menuOpen true→false transition, which is what the hook keys
-        // its restore on.
+        // its restore on. The hook cannot tell WHICH surface dismissed it, so
+        // one Escape path + one activation path pin the whole funnel; the
+        // rename face pins the arm-yield and the commit restore.
         function Board({ poiProps = {} } = {}) {
             const [selected, setSelected] = useState(SELECTED);
             const [renameId, setRenameId] = useState(null);
@@ -277,38 +264,17 @@ describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
             expect(document.activeElement).toBe(anchor);
         });
 
-        it('the ✕ close row returns focus to the pre-open anchor', async () => {
-            const anchor = focusAnchor();
-            render(<Board />);
-            fireEvent.keyDown(row('✕'), { key: 'Enter' });
-            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-            await flushRestore();
-            expect(document.activeElement).toBe(anchor);
-        });
-
         it('rename-commit (Enter in the editor) restores to the anchor and rename-arming alone does not', async () => {
             const anchor = focusAnchor();
-            const { container } = render(<Board />);
+            render(<Board />);
             fireEvent.keyDown(row('Rename'), { key: 'Enter' });
-            const input = container.querySelector('input.context-menu-input');
+            const input = screen.getByRole('textbox');
             expect(document.activeElement).toBe(input);
             // Arming the editor nulls openKey while the menu stays mounted:
             // the restore must NOT pull focus out of the live input.
             await flushRestore();
             expect(document.activeElement).toBe(input);
             fireEvent.keyDown(input, { key: 'Enter' });
-            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-            await flushRestore();
-            expect(document.activeElement).toBe(anchor);
-        });
-
-        it('rename-revert (Escape in the editor) restores to the anchor with zero rename writes', async () => {
-            const anchor = focusAnchor();
-            const { container } = render(<Board />);
-            fireEvent.keyDown(row('Rename'), { key: 'Enter' });
-            const input = container.querySelector('input.context-menu-input');
-            fireEvent.keyDown(input, { key: 'Escape' });
-            expect(defaultProps.onRename).not.toHaveBeenCalled();
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
             await flushRestore();
             expect(document.activeElement).toBe(anchor);

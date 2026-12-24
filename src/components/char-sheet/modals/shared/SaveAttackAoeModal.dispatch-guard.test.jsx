@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-24
 // SaveAttackAoeModal DISPATCH-Guard lane (picker-confirm-live-while-prompts-stack).
 // The picker route (real CreatureSelectionModal) stays MOUNTED behind the
 // save-prompt/evasion/Results overlay stack until the Results modal closes.
@@ -7,11 +7,19 @@
 // wave). Owned here (not duplicated in siblings):
 //   1. after confirm with prompts queued, the picker remains visible with
 //      its selection intact but the confirm button is disabled;
-//   2. clicking confirm again does NOT re-dispatch (sendSavePrompt /
-//      ability_use log stay at one);
-//   3. same-tick double-click collapses to one dispatch (ref guard);
-//   4. the prompt queue still round-trips and the Results summary + Close
-//      behave exactly as before (damage-resolution.test.jsx regression pair).
+//   2. repeated confirm clicks NEVER re-dispatch — the same-tick double
+//      click collapses (ref guard before the state flush) and post-settle
+//      clicks no-op behind the picker-level confirmDisabled check plus the
+//      host dispatchedRef latch (sendSavePrompt / ability_use stay at one);
+//   3. a handler REJECT releases the host latch (fixpass#527): confirm
+//      re-enables with the selection retained, the family error face rides,
+//      and the retry dispatches exactly once.
+// Owned elsewhere: the queue round-trip → Results summary → Close flow is
+// pinned more strongly by SaveAttackAoeModal.damage-resolution.test.jsx
+// (confirm → prompt arm → save-result → half/full rows → Close → onClose);
+// the picker's own confirmDisabled/error-face mechanics →
+// CreatureSelectionModal.test.jsx; the overlay-lane twin of the REJECT
+// release (#538) → SaveAttackAoeModal.overlay.test.jsx.
 //
 // Harness mirrors SaveAttackAoeModal.damage-resolution.test.jsx (real-mount,
 // honest half-on-save semantics, RNG stream keeping promptIds unique).
@@ -75,7 +83,6 @@ vi.mock('../../../../services/automation/common/damageRollback.js', () => ({
 // ── Re-import mocked modules ──
 
 import * as diceRoller from '../../../../services/dice/diceRoller.js';
-import * as damageRollback from '../../../../services/automation/common/damageRollback.js';
 import * as savePromptService from '../../../../services/combat/conditions/savePromptService.js';
 import * as logService from '../../../../services/ui/logService.js';
 
@@ -147,68 +154,36 @@ describe('SaveAttackAoeModal - picker dispatch guard', () => {
 
     expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
 
-    // Picker stays mounted (no premature summary): selection row still
-    // rendered and still checked — the view does not invite re-dispatch…
-    expect(document.querySelector('.sp-overlay')).toBeInTheDocument();
+    // Picker stays mounted (no premature summary): the selection row is
+    // still rendered and still checked — the view does not invite re-dispatch…
     expect(checkboxFor('Player One')).toBeChecked();
     // …because the confirm control is disabled for the whole queue.
     expect(confirmButton()).toBeDisabled();
   });
 
-  it('clicking confirm again during the prompt queue does NOT re-dispatch (no second prompt, no second log row)', async () => {
+  it('repeated confirm clicks never re-dispatch — same-tick double-click collapses and post-settle clicks no-op (one prompt, one log row)', async () => {
     render(<SaveAttackAoeModal {...baseProps} />);
     fireEvent.click(checkboxFor('Player One'));
+    // Same tick: the second click lands before the state flush — the ref
+    // guards (host dispatchedRef + picker latch) must collapse it.
     await act(async () => {
       fireEvent.click(confirmButton());
+      fireEvent.click(confirmButton());
     });
+
     expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
     expect(abilityUseLogs()).toHaveLength(1);
 
-    // fireEvent.click bypasses the browser's disabled suppression (jsdom),
-    // so this exercises the honest no-op guards behind the button: the
-    // picker-level confirmDisabled check and the dispatchedRef latch.
+    // Post-settle clicks: fireEvent bypasses the browser's disabled
+    // suppression (jsdom), so this exercises the honest no-op guards behind
+    // the button — the picker-level confirmDisabled check and the host
+    // dispatchedRef latch.
     fireEvent.click(confirmButton());
     fireEvent.click(confirmButton());
     await act(async () => { await Promise.resolve(); });
 
     expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
     expect(abilityUseLogs()).toHaveLength(1);
-  });
-
-  it('same-tick double-click collapses to a single dispatch (ref guard before state flush)', async () => {
-    render(<SaveAttackAoeModal {...baseProps} />);
-    fireEvent.click(checkboxFor('Player One'));
-    await act(async () => {
-      fireEvent.click(confirmButton());
-      fireEvent.click(confirmButton());
-    });
-
-    expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
-    expect(abilityUseLogs()).toHaveLength(1);
-  });
-
-  it('queue still resolves exactly as before: prompt round-trips, Results summary renders, Close works', async () => {
-    const onClose = vi.fn();
-    render(<SaveAttackAoeModal {...baseProps} onClose={onClose} />);
-    fireEvent.click(checkboxFor('Player One'));
-    await act(async () => {
-      fireEvent.click(confirmButton());
-    });
-
-    const [prompt] = savePromptService.sendSavePrompt.mock.calls.map(c => c[1]);
-    await dispatchSaveResult(prompt.promptId, {
-      success: true, saveBonus: 4, rawDamage: 12, total: 19, roll: 19, saveType: 'DEX', dcSuccess: 'half',
-    });
-
-    // Summary replaces the picker with the resolved row, Close dismisses.
-    await act(async () => { await Promise.resolve(); });
-    expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument();
-    expect(screen.getByText('Player One').closest('.abjure-result').textContent).toContain('Saved — takes 6 Fire damage');
-    expect(damageRollback.addTargetResult).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-      targetName: 'Player One', saveResult: 'success', appliedDamage: 6,
-    }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   // fixpass#527 REJECT-WEDGE: handleCreatureSelectionConfirm committed the host

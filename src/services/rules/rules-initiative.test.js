@@ -1,17 +1,20 @@
-// @maintained-by-ai 2026-10-23
+// @maintained-by-ai 2026-12-24
 // rules-initiative apex-guard lane (#204-class half-guarded apex at computeInitiative's
-// :10-era `?? []` site): the file is automation-TOLERANT (:10 `?? []` survives) but the
-// playerStats apex was bare. Posture: LOUD — this function's entire contract is WRITING
-// initiative onto playerStats and returning undefined; silent return would fake success on a
-// data hole (fix#191 handler-loud split; initiative is core combat state). Consumer gate:
-// sole prod caller rules.js:562 passes the object getPlayerStats constructed in-function —
-// pre-gated, so the guard arm is a direct-misuse tripwire only.
-// Golden pins preserved (owned elsewhere, never moved): the console-untouched dexAbility.bonus
-// TypeError quirk lives in rules.ft047-keenMind.test.js:408 (the sole explicit TypeError
-// test — rules.getPlayerStats.test.js never had one) — replicated here ONLY to prove the
-// new apex guard does NOT intercept apex-present crashes.
-// evaluateAutoExpression is REAL (unmocked): pure-arithmetic '1' resolves deterministically,
-// no dice, no clocks, no store.
+// `?? []` site): the file is automation-TOLERANT (`?? []` survives) but the playerStats
+// apex was bare. Posture: LOUD — this function's entire contract is WRITING initiative onto
+// playerStats and returning undefined; silent return would fake success on a data hole
+// (fix#191 handler-loud split; initiative is core combat state). Consumer gate: sole prod
+// caller rules.js:562 passes the object getPlayerStats constructed in-function — pre-gated,
+// so the guard arm is a direct-misuse tripwire only.
+// Golden pins preserved (owned elsewhere, never moved): the console-untouched
+// dexAbility.bonus TypeError quirk lives in rules.ft047-keenMind.test.js:408 — replicated
+// here ONLY to prove the apex guard does NOT intercept apex-present crashes.
+// The numeric/flag COMPOSITION lane (dex base, Dread Ambush, initiative_bonus stacking,
+// NaN/string rejection, per-flag sets) is owned by core/rules-playerStats-initiative.test.js
+// with the evaluator mocked — kept there, not duplicated here. What stays unique: the apex
+// guard arms, and ONE end-to-end fold with evaluateAutoExpression REAL (unmocked) to prove
+// the production wiring resolves and composes deterministically ('1' is pure arithmetic,
+// no dice, no clocks, no store).
 import { describe, it, expect, vi } from 'vitest';
 
 import { computeInitiative } from './rules-initiative.js';
@@ -38,7 +41,7 @@ describe('computeInitiative apex guard (#204-class, loud)', () => {
         spy.mockRestore();
     });
 
-    it('full-stats fold is byte-intact: dex base + dread ambush WIS + Alert expression, flags stamped', () => {
+    it('full-stats fold is byte-intact with the REAL evaluator: dex base + dread ambush WIS + Alert expression, flags stamped', () => {
         const stats = {
             abilities: [
                 { name: 'Dexterity', bonus: 3 },
@@ -57,14 +60,5 @@ describe('computeInitiative apex guard (#204-class, loud)', () => {
         expect(stats.initiativeAdvantage).toBe(true);
         expect(stats.noSurprise).toBe(true);
         expect(stats.unseenAttackerAdvantageNegate).toBe(true);
-    });
-
-    it('automation-absent apex survives tolerant at :20 (`?? []`): initiative is pure dex, flags false', () => {
-        const stats = { abilities: [{ name: 'Dexterity', bonus: -1 }] };
-        computeInitiative(stats);
-        expect(stats.initiative).toBe(-1);
-        expect(stats.initiativeAdvantage).toBe(false);
-        expect(stats.noSurprise).toBe(false);
-        expect(stats.unseenAttackerAdvantageNegate).toBe(false);
     });
 });

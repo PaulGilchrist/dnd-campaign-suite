@@ -1,17 +1,17 @@
-// @maintained-by-ai 2026-11-18
+// @maintained-by-ai 2026-12-24
 // SP-056 WIRE IT lock (owner decision 2026-11-19): the grease/sleet zone
-// clocks (greaseAreaSaveHandler.js:144 / sleetStormHandler.js:94 producers)
-// must reach a real EXPIRATION_HANDLERS consumer — both
-// types were silently skipped (unknown types fall through :644), leaving the
-// `_grease_<caster>` / `_sleetStorm_<caster>` tracking keys as ghosts forever.
-// Direct-handler contract of the inline 'remove_grease_area' and
-// 'remove_sleet_storm_area' entries (clearExpirationEffects.js), mirroring the
-// dragon-wings-expiry.test.js shape. Grease's handler performs at most two
-// setRuntimeValue writes (unconditional tracking-key null + conditional zone-
-// te strip, clear_silence_zone precedent — one type sweeps its own lane);
-// sleet's is the bare tracking-key null (its `sleet_storm` tes live on the
-// concentration-break sweep lane, untouched here). Neither logs (sibling
-// shape: 'clear_runtime_value' is a silent nuller).
+// clocks produced by greaseAreaSaveHandler.js / sleetStormHandler.js must
+// reach a real EXPIRATION_HANDLERS consumer — pre-fix both types silently
+// fell through as unknown, leaving the `_grease_<caster>` /
+// `_sleetStorm_<caster>` tracking keys as ghosts forever (the recurring
+// turn-start zone sweeps gate on them). Producer-side payloads are pinned in
+// the handler tests; this file owns the consumer contract of the inline
+// 'remove_grease_area' and 'remove_sleet_storm_area' entries
+// (clearExpirationEffects.js), mirroring the dragon-wings-expiry.test.js
+// shape. Grease nulls its tracking key and sweeps its own lane's `grease`
+// tes (clear_silence_zone precedent — foreign casters' tes survive); sleet
+// is a bare tracking-key null (its `sleet_storm` tes keep the
+// concentration-break sweep lane). Neither leg logs.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -64,68 +64,57 @@ const SLEET_TE = { target: 'Goblin', effect: 'sleet_storm', source: caster, dc: 
 const greaseExpiry = [{ type: 'remove_grease_area', greaseKey: GREASE_KEY }];
 const sleetExpiry = [{ type: 'remove_sleet_storm_area', sleetKey: SLEET_KEY }];
 
-describe('SP-056 remove_grease_area expiry', () => {
+describe('SP-056 zone expiry legs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('nulls the tracking key and strips only this caster\'s grease tes (foreign twins survive)', () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (name === 'campaign' && key === 'targetEffects') return [GREASE_TE, FOREIGN_GREASE_TE, SLEET_TE];
-      return null;
+  describe('remove_grease_area expiry', () => {
+    it('nulls the tracking key and strips only this caster\'s grease tes (foreign twins survive)', () => {
+      getRuntimeValue.mockImplementation((name, key) => {
+        if (name === 'campaign' && key === 'targetEffects') return [GREASE_TE, FOREIGN_GREASE_TE, SLEET_TE];
+        return null;
+      });
+
+      clearExpirationEffects(greaseExpiry, caster, caster, campaignName);
+
+      // Exact write budget: tracking-key null + one filtered te rewrite.
+      expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+      expect(setRuntimeValue).toHaveBeenCalledWith(caster, GREASE_KEY, null, campaignName);
+      // Own grease te goes; the other caster's grease te and the sleet te stand.
+      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [FOREIGN_GREASE_TE, SLEET_TE], campaignName);
+      // Silent expiry — sibling nullers (clear_runtime_value) log nothing.
+      expect(addEntry).not.toHaveBeenCalled();
     });
 
-    clearExpirationEffects(greaseExpiry, caster, caster, campaignName);
+    it.each([
+      ['no grease te stands', [SLEET_TE]],
+      ['the campaign targetEffects store is corrupt', 'not-an-array'],
+    ])('nulls the tracking key with zero te writes when %s', (_case, targetEffects) => {
+      getRuntimeValue.mockImplementation((name, key) => {
+        if (name === 'campaign' && key === 'targetEffects') return targetEffects;
+        return null;
+      });
 
-    // Exact write budget: tracking-key null + one filtered te rewrite.
-    expect(setRuntimeValue).toHaveBeenCalledTimes(2);
-    expect(setRuntimeValue).toHaveBeenCalledWith(caster, GREASE_KEY, null, campaignName);
-    // Own grease te goes; the other caster's grease te and the sleet te stand.
-    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [FOREIGN_GREASE_TE, SLEET_TE], campaignName);
-    // Silent expiry — sibling nullers (clear_runtime_value) log nothing.
-    expect(addEntry).not.toHaveBeenCalled();
-  });
+      clearExpirationEffects(greaseExpiry, caster, caster, campaignName);
 
-  it('nulls the tracking key with zero te writes when no grease te stands', () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (name === 'campaign' && key === 'targetEffects') return [SLEET_TE];
-      return null;
+      // Exact write budget: tracking-key null only — no te rewrite.
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith(caster, GREASE_KEY, null, campaignName);
     });
-
-    clearExpirationEffects(greaseExpiry, caster, caster, campaignName);
-
-    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith(caster, GREASE_KEY, null, campaignName);
-    expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('normalizes a corrupt campaign targetEffects store without a rewrite', () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (name === 'campaign' && key === 'targetEffects') return 'not-an-array';
-      return null;
+  describe('remove_sleet_storm_area expiry', () => {
+    it('nulls the sleet zone tracking key — one write, zero reads, no log', () => {
+      clearExpirationEffects(sleetExpiry, caster, caster, campaignName);
+
+      // Exact contract: the bare tracking-key null, nothing else. Zero
+      // reads prove no te sweep — the sleet_storm tes keep their
+      // concentration-break lane.
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith(caster, SLEET_KEY, null, campaignName);
+      expect(getRuntimeValue).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
     });
-
-    clearExpirationEffects(greaseExpiry, caster, caster, campaignName);
-
-    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith(caster, GREASE_KEY, null, campaignName);
-  });
-});
-
-describe('SP-056 remove_sleet_storm_area expiry', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('nulls the sleet zone tracking key — one write, no te sweep, no log', () => {
-    getRuntimeValue.mockReturnValue(null);
-
-    clearExpirationEffects(sleetExpiry, caster, caster, campaignName);
-
-    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith(caster, SLEET_KEY, null, campaignName);
-    // The sleet_storm tes keep their concentration-break sweep lane.
-    expect(getRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
-    expect(addEntry).not.toHaveBeenCalled();
   });
 });

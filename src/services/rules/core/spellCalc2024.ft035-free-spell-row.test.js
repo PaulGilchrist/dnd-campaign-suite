@@ -1,21 +1,23 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // BUG FT-035(a) lock: a feat's free_spell automation MUST surface its fixed spells as
 // castable sheet rows on ANY holder, even when the holder's slot table has no slot at
 // that spell level. Fey Touched's feats.json automation `spell:["Misty Step"]` was
 // collected into automation but silently dropped by keepSpellRow — the lv4 Fighter
 // half-caster fallback table (spellCalc2024.js HALF_CASTER_SLOTS) has only lv1 slots.
 // Fix shape (spellCalc2024.js): applyFreeSpellGrant stamps `_freeSpellGrantFreeCast` on
-// fresh rows (:293) AND on already-present rows (:273 — the exemption belongs to the
-// grant, not to how the row arrived); remapSpellRow carries the stamp across the detail
-// remap (:749-750); keepSpellRow exempts it (:790, CLA-356/CLA-234 exemption family,
+// fresh rows (push-and-stamp branch) AND on already-present rows (existing-row branch —
+// the exemption belongs to the grant, not to how the row arrived); remapSpellRow carries
+// the stamp across the detail remap; keepSpellRow exempts it via
+// SLOTLESS_FREE_CAST_EXEMPT_STAMPS (the CLA-356/CLA-234/S293 exemption census,
 // data-driven, not feat-name hardcoded). The full-row toEqual below is the non-masking
 // proof: the exemption is the FT-035 key alone — no `_telekineticMasterFreeCast`
-// (:742-743) or `_ritualOnly` (:781) bytes smuggled onto these rows (that lane is owned by
-// spellCalc2024-telekinetic-master.test.js:110, which asserts the converse).
+// (remapSpellRow carry) or `_ritualOnly` bytes smuggled onto these rows (that lane is
+// owned by spellCalc2024-telekinetic-master.test.js, which asserts the converse).
 // Authorization/consumption stay in spellPreparationService latches.
 //
-// NOT covered here (owned elsewhere): array-grant injection onto a slot-bearing caster
-// and free_spell dispatch across containers — spellCalc2024-automation.test.js:136/:260.
+// NOT covered here (owned elsewhere): array-grant row shape onto a slot-bearing caster
+// and free_spell dispatch across containers — spellCalc2024-automation.test.js
+// ("free_spell normalizes an array grant…" and "collects grants from actions…").
 import { describe, it, expect, vi } from 'vitest';
 import { cloneDeep } from 'lodash';
 import feats2024 from '../../../../public/data/2024/feats.json' with { type: 'json' };
@@ -45,9 +47,10 @@ const diskFreeSpellAuto = (featIndex, fixedSpell) => {
 };
 
 // lv4 Fighter (FeyNewTest repro shape): disk lv3/4 spellcasting is
-// required_major 'Eldritch Knight' and is rejected at spellCalc2024.js:517, so a
-// major-less Fighter falls through to the lv1-slot-only half-caster fallback container —
-// any lv2 row reaching the sheet must be alive via an FT-035 exemption, nothing else.
+// required_major 'Eldritch Knight' and is rejected by the required_major gate in
+// resolveCharacterSpellcasting, so a major-less Fighter falls through to the
+// lv1-slot-only half-caster fallback container — any lv2 row reaching the sheet must
+// be alive via an FT-035 exemption, nothing else.
 const EMPTY_AUTOMATION = () => ({ actions: [], bonusActions: [], passives: [], specialActions: [] });
 
 function makeFighterStats(automation, spells) {
@@ -66,7 +69,8 @@ function makeFighterStats(automation, spells) {
 }
 
 // Two DIFFERENT feats exercising the same generic lane — if the exemption were
-// feat-name-hardcoded (or a disk edit renamed a fixed spell), one leg would fall.
+// feat-name-hardcoded, one leg would fall (the diskFreeSpellAuto guard above already
+// fails loudly if a fixed spell is renamed or the automation drifts on disk).
 const DISK_FREE_SPELL_FEATS = [
   { featIndex: 'fey-touched', fixedSpell: 'Misty Step' },
   { featIndex: 'shadow-touched', fixedSpell: 'Invisibility' },
@@ -105,7 +109,7 @@ describe('FT-035(a) free_spell automation row injection (spellCalc2024)', () => 
 
     const result = getSpellAbilities([diskSpell('Detect Magic'), diskSpell('Misty Step')], stats);
 
-    // lv1 slots present: the hasAnySlot bypass (keepSpellRow :798) cannot rescue the
+    // lv1 slots present: the hasAnySlot bypass in keepSpellRow cannot rescue the
     // unstamped lv2 row — it is the missing FT-035 stamp that kills it.
     expect(result.spell_slots_level_1).toBeGreaterThan(0);
     expect(result.spell_slots_level_2).toBeUndefined();
@@ -114,8 +118,8 @@ describe('FT-035(a) free_spell automation row injection (spellCalc2024)', () => 
 
   it('stamps an already-present (disk-persisted) granted row so the exemption survives the filter', () => {
     // Row arrives via persisted spells BEFORE the automation grant: applyFreeSpellGrant
-    // must stamp :273, not just push-and-stamp :293 (control above shows the unstamped
-    // persisted lv2 row drops).
+    // must stamp the existing-row branch, not just push-and-stamp fresh rows (the
+    // control above shows the unstamped persisted lv2 row drops).
     const stats = makeFighterStats(
       { ...EMPTY_AUTOMATION(), actions: [diskFreeSpellAuto('fey-touched', 'Misty Step')] },
       ['Detect Magic', 'Misty Step'],

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../ui/dataLoader.js', () => ({
@@ -264,6 +264,9 @@ describe('rules.getPlayerStats - 5e basics', () => {
       const playerSummary = makePlayerSummary({ rules: undefined });
       const result = await rules.getPlayerStats({ allClasses: [], allEquipment: [], allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
       expect(result.rules).toBe('5e');
+      // The default must ROUTE the 5e sub-calculator lane, not just tag the output.
+      expect(abilityCalc.getAbilities).toHaveBeenCalled();
+      expect(result.abilities).toEqual(defaultAbilities);
     });
   });
 

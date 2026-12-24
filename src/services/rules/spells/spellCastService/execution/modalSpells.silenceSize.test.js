@@ -1,45 +1,42 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-24
 /* ------------------------------------------------------------------ */
-/*  #1471 + fix#107 TWIN CLOSE-OUT — modalSpells.js handleSilence    */
-/*  (POST-FIX :247-:316; pre-fix :231-:268) SIZE/RANGE PARSING,      */
-/*  REAL unit, injected fake                                           */
+/*  modalSpells.js handleSilence — range/aoe PARSING in isolation     */
+/*  (#1471 + fix#107 twin close-out; fixpass#1012 integer gate).      */
 /*                                                                     */
-/*  Boundary: noformula-modals owns the silenceTargetSelection hub   */
-/*  PAYLOAD bytes (its :410 disk-coincident-constants row) and        */
-/*  silenceService.test.js owns the #1413 zone lane. THIS face is    */
-/*  modalSpells' OWN range/aoe parsing in isolation — the fix#107    */
-/*  residual twin (ledger :1199: 'modalSpells.js:234-239 handleSilence*/
-/*  — same numeric-size-crash + plural-120 old-regex pair as fixed    */
-/*  #1413(a/b); twin fix at its lane turn').                         */
+/*  BOUNDARY: spellCastService.noformula-modals.test.js owns the       */
+/*  silenceTargetSelection hub payload bytes + metaCtx.slotLevel       */
+/*  precedence; features/silenceService.test.js owns the #1413 zone    */
+/*  lane. THIS file owns ONLY the module's own numeric-first size /    */
+/*  feet-mile range parsing plus the no-fallback refusal laws — the    */
+/*  silenceService FEET/MILE/RADIUS_TOKEN_RE helpers are module-       */
+/*  private there, so this mirror is the sole home of the fixed        */
+/*  parser law.                                                        */
 /*                                                                     */
-/*  LAW (fix#107, mirrored bytes in modalSpells.js — silenceService's*/
-/*  FEET_TOKEN_RE/MILE_TOKEN_RE/RADIUS_TOKEN_RE helpers are           */
-/*  module-private there, not importable): numeric-first size (5e     */
-/*  disk: area_of_effect.size is NUMBER on ALL 89 aoe rows — the old */
-/*  aoeSize.match(/(\d+)-foot-radius/) threw TypeError on it), plural */
-/*  feet/miles token set (old /(\d+)-?foot/ matched ZERO plural       */
-/*  forms), LOUD-refuse garbage to the documented Silence RAW         */
-/*  defaults 120ft range / 20ft sphere (no-fallbacks law — the gate   */
-/*  is name === 'silence', so any unmatched token here is             */
-/*  out-of-contract input and must be heard, not swallowed).         */
+/*  LAWS PINNED: (1) numeric-first size — 5e disk area_of_effect.size  */
+/*  is NUMBER (the old .match(/(\d+)-foot-radius/) threw TypeError     */
+/*  on it); (2) plural feet/miles token set (the old /(\d+)-?foot/     */
+/*  matched ZERO plural forms); (3) integer-and-positive size gate     */
+/*  (fixpass#1012 — fractional sizes refused, zero fabrication);       */
+/*  (4) LOUD refuse of out-of-contract tokens to the documented        */
+/*  Silence RAW defaults 120ft range / 20ft sphere (no-fallbacks law   */
+/*  — the gate is name==='silence', so any unmatched token is          */
+/*  out-of-contract input and must be heard, not swallowed);           */
+/*  (5) Class A slot-level guard — a level-less row is refused with    */
+/*  { handled: false } + loud error, never a fabricated `|| 2` (#1080); */
+/*  (6) guard-first symmetry — a nameless envelope declines with no    */
+/*  throw (#1471).                                                     */
 /*                                                                     */
-/*  FIXTURES: REAL disk rows pulled live (preflight catch): 5e        */
-/*  spells.json Silence range '120 feet' + size NUMBER 20; 2024      */
-/*  spells.json Silence size STRING '20-foot-radius'. Off-disk        */
-/*  tokens ('60 feet', 'Self', size 0/'10-foot Emanation'/junk) are  */
-/*  DOCUMENTED SYNTHETIC contract probes — the ledger itself cites    */
-/*  plural-120 and numeric-size as the crash class; honest strings.  */
+/*  FIXTURES: REAL disk rows pulled live (preflight throws on drift):  */
+/*  5e Silence range '120 feet' + size NUMBER 20; 2024 Silence size    */
+/*  STRING '20-foot-radius'. Off-disk tokens are documented synthetic  */
+/*  contract probes — the ledger cites plural-120 and numeric-size as  */
+/*  the crash class. Campaign locked 'test-campaign'. NO-CLOCK:        */
+/*  parsing is instantaneous; no timers, no state.                     */
 /*                                                                     */
-/*  NAMELESS-ENVELOPE SYMMETRY (#1471 guard-first law): handleSilence*/
-/*  :232 carries the `spell.name &&` guard; the row pins it declines  */
-/*  {} with NO throw — the same law that mends the heal gate :10.    */
-/*                                                                     */
-/*  MOCK ROSTER vs REAL import list (#1440): modalSpells.js imports  */
-/*  exactly {handle} from shapechangeHandler (:1) and {getCombatContext*/
-/*  } from damageUtils (:2) — both mocked direct-path (#1475/76);     */
-/*  neither is used by this arm (censused times(0)); the unit under   */
-/*  test stays REAL. Campaign locked 'test-campaign'. NO-CLOCK:       */
-/*  parsing is instantaneous; no timers, no state.                    */
+/*  MOCKS: modalSpells.js imports exactly {handle} (shapechangeHandler */
+/*  ) and {getCombatContext} (damageUtils) — both mocked direct-path   */
+/*  and censused times(0): this arm must not touch them. The unit      */
+/*  under test stays REAL.                                             */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -69,45 +66,39 @@ if (typeof disk2024.area_of_effect?.size !== 'string') throw new Error('2024 Sil
 const COMBAT_SUMMARY = { players: [{ name: 'TestWizard' }], creatures: [{ name: 'Goblin1' }] };
 const getCombatSummary = vi.fn(() => COMBAT_SUMMARY);
 
-function run(spell, errorCount) {
+/* Runs handleSilence with a mocked console.error; asserts the loud-error
+   count and hands the full result + the error spy to an optional check
+   callback (for payload-level / message-content pins) before restoring. */
+function run(spell, errorCount, check) {
   const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
-    return handleSilence({
+    const result = handleSilence({
       spell,
       metaCtx: {},
       playerStats: { name: 'TestWizard' },
       campaignName: CAMPAIGN,
       getCombatSummary,
-    }).result.automationPopup.payload.action;
+    });
+    if (check) check(result, errorSpy);
+    return result;
   } finally {
     expect(errorSpy).toHaveBeenCalledTimes(errorCount);
     errorSpy.mockRestore();
   }
 }
 
-describe('handleSilence size/range parsing (#107 twin, modalSpells.js:279-316)', () => {
+describe('handleSilence size/range parsing + refusal laws (#107 twin)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getCombatSummary.mockReturnValue(COMBAT_SUMMARY);
-  });
-
-  it('parses the REAL 5e disk shape honestly: numeric area_of_effect.size survives (old .match TypeError killed) and plural-feet range parses', () => {
-    // #1080 Class A: the fixture carries the REAL disk Silence level — the
-    // retired `|| 2` tail previously masked the missing face; the guard refuses
-    // level-less rows (the parse assertions below are unchanged).
-    const action = run({ name: 'Silence', level: disk5e.level, range: disk5e.range, area_of_effect: disk5e.area_of_effect }, 0);
-    expect(action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius: 20, range: 120 } });
-  });
-
-  it('parses the REAL 2024 disk string size and plural-feet range with zero loud noise', () => {
-    const action = run({ name: 'Silence', level: disk2024.level, range: disk2024.range, area_of_effect: disk2024.area_of_effect }, 0);
-    expect(action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius: 20, range: 120 } });
   });
 
   it.each([
     /* #1348 arms — same-name inputs, differing honest outputs.
        #1080 Class A: every probe carries the REAL Silence level (disk 5e = 2)
-       — the retired `|| 2` tail previously masked the missing face. */
+       — the retired `|| 2` tail previously masked the missing face; the
+       guard's own refusal is pinned in the Class A test below. */
+    { label: 'REAL 5e disk row: numeric area_of_effect.size survives (old .match TypeError killed) and plural-feet range parses', spell: { name: 'Silence', level: disk5e.level, range: disk5e.range, area_of_effect: disk5e.area_of_effect }, range: 120, aoeRadius: 20, errors: 0 },
+    { label: 'REAL 2024 disk row: string size and plural-feet range parse with zero loud noise', spell: { name: 'Silence', level: disk2024.level, range: disk2024.range, area_of_effect: disk2024.area_of_effect }, range: 120, aoeRadius: 20, errors: 0 },
     { label: 'plural feet off-disk range parses its own number (old digit-hyphen-foot regex matched ZERO plurals -> silent 120 drop)', spell: { name: 'Silence', level: disk5e.level, range: '60 feet' }, range: 60, aoeRadius: 20, errors: 0 },
     { label: 'abbrev ft range parses', spell: { name: 'Silence', level: disk5e.level, range: '60 ft' }, range: 60, aoeRadius: 20, errors: 0 },
     { label: 'mile range converts honestly (5 miles -> 26400 ft)', spell: { name: 'Silence', level: disk5e.level, range: '5 miles' }, range: 26400, aoeRadius: 20, errors: 0 },
@@ -118,7 +109,7 @@ describe('handleSilence size/range parsing (#107 twin, modalSpells.js:279-316)',
     { label: 'loud-refuse garbage string size -> 20ft sphere default, error HEARD once', spell: { name: 'Silence', level: disk5e.level, area_of_effect: { size: 'huge' } }, range: 120, aoeRadius: 20, errors: 1 },
     { label: 'missing range + missing aoe fall SILENTLY to the documented RAW defaults (null arms precede the loud arms)', spell: { name: 'Silence', level: disk5e.level }, range: 120, aoeRadius: 20, errors: 0 },
   ])('$label', ({ spell, range, aoeRadius, errors }) => {
-    const action = run(spell, errors);
+    const action = run(spell, errors).result.automationPopup.payload.action;
     expect(action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius, range } });
     expect(getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
     expect(getCombatContext).toHaveBeenCalledTimes(0);
@@ -130,42 +121,38 @@ describe('handleSilence size/range parsing (#107 twin, modalSpells.js:279-316)',
   // (size: 1.5 → a junk 1.5-ft radius riding the payload). Number.isInteger
   // subsumes isFinite — a fractional face is refused here too (loud
   // console.error + the documented 20ft sphere default, zero fabrication:
-  // the fractional value rides NOWHERE in the payload). The integer path
-  // stays byte-identical. Disk truth: ALL 91 5e aoe rows are integer
-  // NUMBERs (2024 rows are strings → the \d+ regex arm), so the tightened
-  // gate refuses only corrupt data.
-  it('fixpass#1012: a FRACTIONAL numeric size (1.5) is refused — loud console.error + documented 20ft default, the fractional value rides nowhere', () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const result = handleSilence({
-        spell: { name: 'Silence', level: disk5e.level, area_of_effect: { type: 'sphere', size: 1.5 } },
-        metaCtx: {},
-        playerStats: { name: 'TestWizard' },
-        campaignName: CAMPAIGN,
-        getCombatSummary,
-      });
+  // the fractional value rides NOWHERE in the payload, neither the action
+  // nor the top-level aoeRadius field the modal reads). Disk truth: ALL
+  // 5e aoe rows are integer NUMBERs (2024 rows are strings → the \d+
+  // regex arm), so the tightened gate refuses only corrupt data.
+  it('fixpass#1012: a FRACTIONAL numeric size (1.5) is refused — loud error naming the value, documented 20ft default, the fraction rides nowhere', () => {
+    const action = run({ name: 'Silence', level: disk5e.level, area_of_effect: { type: 'sphere', size: 1.5 } }, 1, (result, errorSpy) => {
       const payload = result.result.automationPopup.payload;
-      expect(payload.action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius: 20, range: 120 } });
       expect(payload.aoeRadius).toBe(20);
       expect(JSON.stringify(payload)).not.toContain('1.5');
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(String(errSpy.mock.calls[0][0])).toContain('Non-positive/non-integer numeric area_of_effect.size 1.5');
-    } finally {
-      errSpy.mockRestore();
-    }
+      expect(String(errorSpy.mock.calls[0][0])).toContain('Non-positive/non-integer numeric area_of_effect.size 1.5');
+    }).result.automationPopup.payload.action;
+    expect(action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius: 20, range: 120 } });
   });
 
-  it('fixpass#1012: the integer path is unchanged — size: 60 still resolves to 60 with zero noise', () => {
-    const action = run({ name: 'Silence', level: disk5e.level, range: '120 feet', area_of_effect: { type: 'sphere', size: 60 } }, 0);
-    expect(action).toEqual({ name: 'Silence', automation: { type: 'silence', aoeRadius: 60, range: 120 } });
+  // Charter Class A (B5-13 no-fallback law — #1080 slot-level family): the
+  // retired `|| 2` tail fabricated Silence's base level onto a corrupt cast
+  // row. Validate-first refuses a level-less row LOUDLY with { handled:
+  // false } — no modal, no roster fetch, no fabricated level.
+  it('Class A no-fallback law: a level-less Silence row is loudly refused — { handled: false }, no modal, no roster fetch', () => {
+    run({ name: 'Silence' }, 1, (result, errorSpy) => {
+      expect(result).toEqual({ handled: false });
+      expect(getCombatSummary).toHaveBeenCalledTimes(0);
+      expect(String(errorSpy.mock.calls[0][0])).toContain('slot level is missing');
+    });
   });
 
+  // #1471 guard-first law: handleSilence carries the `spell.name &&` guard —
+  // a nameless envelope declines with NO throw and zero side effects.
   it('#1471 guard-first symmetry: a nameless envelope declines { handled: false } with NO throw and zero side effects', () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const result = handleSilence({ spell: {}, metaCtx: {}, playerStats: { name: 'TestWizard' }, campaignName: CAMPAIGN, getCombatSummary });
-    expect(result).toEqual({ handled: false });
-    expect(getCombatSummary).toHaveBeenCalledTimes(0);
-    expect(errorSpy).toHaveBeenCalledTimes(0);
-    errorSpy.mockRestore();
+    run({}, 0, (result) => {
+      expect(result).toEqual({ handled: false });
+      expect(getCombatSummary).toHaveBeenCalledTimes(0);
+    });
   });
 });

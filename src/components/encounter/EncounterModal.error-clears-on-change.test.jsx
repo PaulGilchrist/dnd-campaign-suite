@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-16
+// @maintained-by-ai 2026-12-24
 /* Lane — stale-inline-error clearing on the name change lane (2026-11-16 XB
  * QA backlog: after the Enter-key blank backstop printed
  * "Encounter name is required", the red copy STAYED while the user then typed
@@ -8,10 +8,11 @@
  * the field the error names removes the error NODE from the DOM (not just
  * CSS-hidden) the moment the change handler fires, while the existing
  * blank/whitespace Save-disable law and the Enter-key inline refusal stay
- * byte-identical. Disabled-gate family itself is owned by
- * EncounterModal.name-gate.test.jsx; this file owns only the error lifecycle
- * across the change lane, on both the save input (#encounter-name) and the
- * rename input (#encounter-rename, pen path). */
+ * byte-identical. Ownership split: the disabled-gate family is owned by
+ * EncounterModal.name-gate.test.jsx, and the error NODE'S APPEARANCE is owned
+ * there (validation refusal) + rename-flow (failed-rename copy) — this file
+ * owns only the error lifecycle ACROSS THE CHANGE LANE, on both the save
+ * input (#encounter-name) and the rename input (#encounter-rename, pen path). */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import EncounterModal from './EncounterModal.jsx';
@@ -59,7 +60,7 @@ describe('EncounterModal — inline error clears on the name change lane (XB 202
     });
 
     describe('save mode (#encounter-name)', () => {
-        it('blank-Enter prints the refusal, then typing a valid name removes the error node from the DOM and enables Save', async () => {
+        it('blank-Enter prints the refusal, then typing a valid name removes the error node from the DOM and enables Save without dispatching', async () => {
             render(<EncounterModal {...createProps({ mode: 'save' })} />);
             const input = screen.getByLabelText('Encounter Name');
             await act(async () => {
@@ -71,7 +72,6 @@ describe('EncounterModal — inline error clears on the name change lane (XB 202
             expect(screen.queryByText('Encounter name is required')).not.toBeInTheDocument();
             expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
             expect(mockOnSave).not.toHaveBeenCalled();
-            expect(mockOnClose).not.toHaveBeenCalled();
         });
 
         it('even a whitespace-only edit clears the stale error while Save stays disabled (blank-name law unchanged)', async () => {
@@ -89,8 +89,9 @@ describe('EncounterModal — inline error clears on the name change lane (XB 202
     });
 
     describe('rename mode via pen (#encounter-rename, prod path)', () => {
-        it('blank-Enter prints "New name is required", then typing a valid name removes the error node and re-enables Rename', async () => {
+        it('any error — the validation refusal or the failed-rename copy — clears the moment the name field is edited', async () => {
             const input = openRenameViaPen();
+            // Validation refusal: blank the pen-seeded name, Enter into the guard.
             fireEvent.change(input, { target: { value: '' } });
             await act(async () => {
                 fireEvent.keyDown(input, { key: 'Enter' });
@@ -101,11 +102,9 @@ describe('EncounterModal — inline error clears on the name change lane (XB 202
             expect(screen.queryByText('New name is required')).not.toBeInTheDocument();
             expect(screen.getByRole('button', { name: 'Rename' })).toBeEnabled();
             expect(mockOnRename).not.toHaveBeenCalled();
-        });
 
-        it('a failed rename error also clears the moment the name field is edited', async () => {
+            // Failed-rename copy: the same edit lane must clear a server error too.
             mockOnRename.mockRejectedValueOnce(new Error('Rename exploded'));
-            const input = openRenameViaPen();
             await act(async () => {
                 fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
             });

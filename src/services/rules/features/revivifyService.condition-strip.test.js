@@ -1,18 +1,42 @@
-// @maintained-by-ai 2026-11-15: 2026-11-15
+// @maintained-by-ai 2026-12-24
 // Revive-crossing `unconscious` strip — Revivify SPELL-LANE end-to-end pin
-// (improve 2026-11-15, QY backlog). The lane commits through the CLA-092 heal
-// choke (applyHealingToTarget), whose oldHp<=0 -> newHp>0 branch now folds the
-// interceptor-parity strip (shared/reviveTargetHp.stripUnconsciousOnRevive —
-// sheds exactly `unconscious`, case-folded, prone rides through) into the ONE
-// merged victim batch: still a single setRuntimeBatch call, the merged census
-// GAINS the activeConditions key, zero extra setRuntimeValue/echo pair. The
-// refusal lanes (living target) never reach the crossing and never read the
-// condition bucket at all. Same strict owner-fake harness as
-// revivifyService.stale-corpse.test.js.
+// (QY backlog 2026-11-15; trimmed 2026-12-24). The lane commits through the
+// CLA-092 heal choke (applyHealingToTarget), whose oldHp<=0 -> newHp>0 branch
+// folds the interceptor-parity strip (shared/reviveTargetHp.stripUnconsciousOnRevive
+// — sheds exactly `unconscious`, case-folded, prone rides through) into the ONE
+// merged victim batch (players) or a single condition write (monsters). The
+// strip primitive's verdict table is unit-pinned by reviveTargetHp.test.js and
+// the choke's fold by applyHealing.test.js; THIS lane pins the composition
+// through triggerRevivify (3 faces):
+//   1. Player corpse crossing — the strip rides the ONE merged setRuntimeBatch
+//      (zero separate setRuntimeValue/echo), and the audit row is still owed
+//      exactly once (the fold must not corrupt the log).
+//   2. Monster corpse crossing — a single activeConditions write, never a batch,
+//      with the summary POST persisting the revived row.
+//   3. Living divergent bucket (stale isDead:1 over 18 HP) — the REAL dead gate
+//      refuses pre-consume: zero writes, bucket untouched, condition bucket
+//      never read. (The stale-corpse lane delegates this face here by header.)
+// 2026-12-24 trim (this pass):
+//   - plain-revive four-key row REMOVED: the exact four-key merged batch is
+//     pinned by revivifyService.test.js (PC happy path, seeded-empty bucket —
+//     its exact toHaveBeenCalledWith rejects any materialised activeConditions
+//     key), and the `['prone']` nothing-to-shed → zero condition bytes face is
+//     pinned by applyHealing.test.js (both monster legs) + reviveTargetHp.test.js
+//     (null contract) — the SAME applyHealing.js spread-of-null branch.
+//   - row 1's rt.writes census + full store mirror REMOVED: the strict fake's
+//     own expansion of the pinned batch call (toHaveBeenCalledWith already pins
+//     owner/keys/values/campaign/arity; the mirror re-tests the fake) — same
+//     brittleness call as revivifyService.test.js's 2026-12-12 trim. Its exact
+//     addEntry bytes REMOVED: the logging lane owns success-row bytes incl. the
+//     W11(a) resurrection stamp; the count-1 pin stays.
+//   - row 2's finalHeal assertion REMOVED: the full success envelope is pinned
+//     by revivifyService.test.js's monster row.
+//   - fake-timer harness REMOVED: the only Date.now() on this path (the log
+//     stamp, revivifyService.js:132) is no longer asserted anywhere in this file.
+// Same strict owner-fake harness as revivifyService.stale-corpse.test.js.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const CAMPAIGN = 'TestCampaign';
-const STAMP_MS = Date.UTC(2026, 10, 15, 12, 0, 0);
 
 const rt = vi.hoisted(() => ({
     owners: {},          // owner -> { key: value } (seeded per test)
@@ -24,7 +48,6 @@ const rt = vi.hoisted(() => ({
 const net = vi.hoisted(() => ({
     envelopes: [],       // queued full change-data bodies, consumed FIFO per trigger
     summaryPosts: [],    // storage.set('combatSummary', ...) payloads captured
-    diamondAvailable: true,
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -76,7 +99,7 @@ vi.mock('../../../services/ui/logService.js', () => ({
 }));
 
 vi.mock('../spells/materialComponents.js', () => ({
-    consumeMaterial: vi.fn(async () => net.diamondAvailable),
+    consumeMaterial: vi.fn(async () => true),
 }));
 
 import { triggerRevivify } from './revivifyService.js';
@@ -133,27 +156,23 @@ describe('triggerRevivify — death→life crossing sheds unconscious', () => {
         rt.writes = [];
         net.envelopes = [];
         net.summaryPosts = [];
-        net.diamondAvailable = true;
         vi.clearAllMocks(); // clears call records; vi.fn(impl) impls persist
-        vi.useFakeTimers();
-        vi.setSystemTime(STAMP_MS);
         consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     });
 
     afterEach(() => {
         consoleError.mockRestore();
-        vi.useRealTimers();
     });
 
-    it('player corpse at 0 HP carrying unconscious+prone: ONE merged batch sheds unconscious, keeps prone, single audit row', async () => {
+    it('player corpse carrying unconscious+prone: the strip rides the ONE merged batch — unconscious shed, prone kept, zero extra writes, audit row still owed once', async () => {
         seedCorpse('Ally', ['unconscious', 'prone']);
         queuePlayerRow('Ally');
 
-        const result = await triggerRevivify(spell, {}, caster, CAMPAIGN, 'Ally');
+        await triggerRevivify(spell, {}, caster, CAMPAIGN, 'Ally');
         await flush();
 
-        // ONE merged batch, zero separate setRuntimeValue — the strip folded
-        // INTO the same POST (no second victim write, no echo pair).
+        // ONE merged batch carrying the folded strip; zero separate
+        // setRuntimeValue — no second victim write, no echo pair.
         expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(setRuntimeBatch).toHaveBeenCalledWith('Ally', {
@@ -163,55 +182,20 @@ describe('triggerRevivify — death→life crossing sheds unconscious', () => {
             isDead: 0,
             activeConditions: ['prone'],
         }, CAMPAIGN);
-        // Merged-batch census: the four proven keys + the folded strip.
-        expect(rt.writes).toEqual([
-            ['Ally', 'currentHitPoints', 1, CAMPAIGN, undefined],
-            ['Ally', 'deathSaves', [false, false, false], CAMPAIGN, undefined],
-            ['Ally', 'deathFailures', [false, false, false], CAMPAIGN, undefined],
-            ['Ally', 'isDead', 0, CAMPAIGN, undefined],
-            ['Ally', 'activeConditions', ['prone'], CAMPAIGN, undefined],
-        ]);
-        // Mirror truth after the lane completes.
-        expect(rt.owners.Ally).toEqual({
-            currentHitPoints: 1,
-            isDead: 0,
-            hitPoints: 30,
-            deathSaves: [false, false, false],
-            deathFailures: [false, false, false],
-            activeConditions: ['prone'],
-        });
-        // Audit trio unaffected by the fold: exactly one hp_change row,
-        // byte-identical to the proven success contract (W11(a) resurrection
-        // discriminator included — the crossing landed, so the stamp is true).
+        // The fold happens INSIDE the heal choke, after which the service still
+        // owes its audit row — exactly one, unharmed (exact bytes + the W11(a)
+        // resurrection stamp are owned by revivifyService.logging.test.js).
         expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry.mock.calls[0]).toEqual([CAMPAIGN, {
-            type: 'hp_change', targetName: 'Ally', delta: 1, currentHp: 1, maxHp: 30,
-            isHealing: true, sourceName: 'Cleric', note: 'Revivify', timestamp: STAMP_MS,
-            resurrection: true,
-        }]);
-        expect(result.payload.formula).toBe('1 HP (revived)');
         expect(consoleError).not.toHaveBeenCalled();
     });
 
-    it('corpse without unconscious keeps the exact four-key batch (nothing materialised on a plain revive)', async () => {
-        seedCorpse('Ally', ['prone']);
-        queuePlayerRow('Ally');
-
-        await triggerRevivify(spell, {}, caster, CAMPAIGN, 'Ally');
-        await flush();
-
-        expect(rt.writes).toHaveLength(4);
-        expect(rt.writes.some(w => w[1] === 'activeConditions')).toBe(false);
-        expect(rt.owners.Ally.activeConditions).toEqual(['prone']);
-    });
-
-    it('monster corpse crossing sheds unconscious from its condition bucket; summary POST unchanged', async () => {
+    it('monster corpse crossing sheds unconscious from its condition bucket: single write, never a batch, summary POST persists the revived row', async () => {
         rt.owners.Goblin = { activeConditions: ['unconscious'] };
         net.envelopes.push({
             combatSummary: { round: 1, creatures: [{ name: 'Goblin', type: 'monster', maxHp: 7, currentHp: 0 }] },
         });
 
-        const result = await triggerRevivify(spell, {}, caster, CAMPAIGN, 'Goblin');
+        await triggerRevivify(spell, {}, caster, CAMPAIGN, 'Goblin');
         await flush();
 
         expect(setRuntimeBatch).not.toHaveBeenCalled();
@@ -220,7 +204,6 @@ describe('triggerRevivify — death→life crossing sheds unconscious', () => {
         ]);
         expect(net.summaryPosts).toHaveLength(1);
         expect(net.summaryPosts[0].creatures[0].currentHp).toBe(1);
-        expect(result.payload.finalHeal).toBe(1);
     });
 
     it('living 18-HP unconscious target: refusal through the REAL dead gate sheds nothing and never reads the condition bucket', async () => {

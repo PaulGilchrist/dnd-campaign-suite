@@ -1,20 +1,20 @@
-// @maintained-by-ai 2026-11-16
-/* Lane — name-gate validation family (2026-11-16 QA backlog: NPC/Quest modals
- * DISABLE Save on an empty/whitespace-only name while EncounterModal left it
- * enabled and refused inline after press; converged on the disabled majority:
- * NPCs.jsx `disabled={saving || !formData.name.trim()}`, Quests.jsx
- * `saveDisabled: saving || !formData.name.trim() || ...`).
- * OWNED HERE: both commit buttons (save-mode `#encounter-name`, rename-mode
- * `#encounter-rename` via the production pen path) are disabled while the
- * name is blank and enable the instant a non-blank name is typed; the
- * Enter-key lane keeps the inline refusal reachable (the disabled button
- * only absorbs the click lane — Enter never persists a blank); and a
- * non-blank commit through the enabled button is byte-identical to the old
- * flow (trimmed payload, modal close). Zero-monsters toolbar gate
- * (`.encounter-modal-error` "Encounter has no monsters to save") is a
- * different gate owned by EncounterBuilder.empty-save-gate.test.jsx. Modal
- * internals beyond the gate (list sorting, delete confirm, Escape/backdrop)
- * stay in EncounterModal.test.jsx / escape-backdrop-close.test.jsx. */
+// @maintained-by-ai 2026-12-24
+/* Lane — name-gate disabled family (2026-11-16 QA backlog convergence onto
+ * the NPCs/Quests disabled majority: `disabled={!name.trim()}` on both commit
+ * buttons). OWNED HERE: the #encounter-name save-mode gate and the
+ * #encounter-rename gate (via the production pen path) track the LIVE name —
+ * disabled on blank/whitespace-only, enabled the instant a non-blank name is
+ * typed, re-disabled when blanked again — plus the save-mode button-click
+ * commit lane (trimmed payload dispatched once, modal closed once).
+ * NOT owned here (sibling coverage, verified 2026-12-24): the blank-Enter
+ * inline refusal (error copy + no dispatch + modal held) lives in
+ * EncounterModal.error-clears-on-change.test.jsx — the identical
+ * `!name.trim()` branch for whitespace and empty; the rename click-commit is
+ * pinned by EncounterModal.test.jsx (trim + exact payload via Enter, same
+ * handler) and EncounterModal.rename-flow.test.jsx (click lane end-to-end
+ * through the real hook, closes on success); the zero-monsters toolbar gate
+ * lives in EncounterBuilder.empty-save-gate.test.jsx. Modal internals beyond
+ * the gate stay in EncounterModal.test.jsx / escape-backdrop-close.test.jsx. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import EncounterModal from './EncounterModal.jsx';
@@ -52,7 +52,7 @@ function openRenameViaPen() {
     return screen.getByLabelText('New Name');
 }
 
-describe('EncounterModal — name-gate disabled family (2026-11-16 convergence)', () => {
+describe('EncounterModal — name-gate disabled family', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
@@ -61,92 +61,50 @@ describe('EncounterModal — name-gate disabled family (2026-11-16 convergence)'
         vi.restoreAllMocks();
     });
 
-    describe('create mode (#encounter-name)', () => {
-        it('Save is disabled on mount, on empty and whitespace-only names, and enables the instant a non-blank name is typed', () => {
-            render(<EncounterModal {...createProps({ mode: 'save' })} />);
-            const input = screen.getByLabelText('Encounter Name');
-            const save = screen.getByRole('button', { name: 'Save' });
-            expect(save).toBeDisabled();
+    it('save-mode Save tracks the live name: disabled on mount, on empty and whitespace-only names; enabled the instant a non-blank name is typed; re-disabled when blanked again', () => {
+        render(<EncounterModal {...createProps({ mode: 'save' })} />);
+        const input = screen.getByLabelText('Encounter Name');
+        const save = screen.getByRole('button', { name: 'Save' });
+        expect(save).toBeDisabled();
 
-            fireEvent.change(input, { target: { value: '   ' } });
-            expect(save).toBeDisabled();
+        fireEvent.change(input, { target: { value: '   ' } });
+        expect(save).toBeDisabled();
 
-            fireEvent.change(input, { target: { value: 'Goblin Ambush' } });
-            expect(save).toBeEnabled();
+        fireEvent.change(input, { target: { value: 'Goblin Ambush' } });
+        expect(save).toBeEnabled();
 
-            // Back to blank — the gate tracks the live value, whitespace included.
-            fireEvent.change(input, { target: { value: ' \t ' } });
-            expect(save).toBeDisabled();
-        });
-
-        it('Enter on a whitespace-only name is the inline-refusal lane: error shown, no dispatch, modal held (guard reachability pin)', async () => {
-            render(<EncounterModal {...createProps({ mode: 'save' })} />);
-            const input = screen.getByLabelText('Encounter Name');
-            fireEvent.change(input, { target: { value: '  ' } });
-            expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-            await act(async () => {
-                fireEvent.keyDown(input, { key: 'Enter' });
-            });
-            expect(screen.getByText('Encounter name is required')).toBeInTheDocument();
-            expect(mockOnSave).not.toHaveBeenCalled();
-            expect(mockOnClose).not.toHaveBeenCalled();
-        });
-
-        it('a non-blank commit through the now-enabled button is unchanged: trimmed payload, close once', async () => {
-            render(<EncounterModal {...createProps({ mode: 'save' })} />);
-            const input = screen.getByLabelText('Encounter Name');
-            fireEvent.change(input, { target: { value: '  Goblin Ambush  ' } });
-            const save = screen.getByRole('button', { name: 'Save' });
-            expect(save).toBeEnabled();
-            await act(async () => {
-                fireEvent.click(save);
-            });
-            expect(mockOnSave).toHaveBeenCalledTimes(1);
-            expect(mockOnSave).toHaveBeenCalledWith('Goblin Ambush');
-            expect(mockOnClose).toHaveBeenCalledTimes(1);
-        });
+        // Back to blank — the gate tracks the live value, whitespace included.
+        fireEvent.change(input, { target: { value: ' \t ' } });
+        expect(save).toBeDisabled();
     });
 
-    describe('rename mode via pen (#encounter-rename, prod path)', () => {
-        it('pre-seeded name keeps Rename enabled; clearing to empty or whitespace disables it; retyping re-enables', () => {
-            const input = openRenameViaPen();
-            const rename = screen.getByRole('button', { name: 'Rename' });
-            expect(input).toHaveValue('goblin-ambush');
-            expect(rename).toBeEnabled();
+    it('pen-seeded rename field keeps Rename enabled; clearing to empty or whitespace disables it; retyping re-enables', () => {
+        const input = openRenameViaPen();
+        const rename = screen.getByRole('button', { name: 'Rename' });
+        expect(input).toHaveValue('goblin-ambush');
+        expect(rename).toBeEnabled();
 
-            fireEvent.change(input, { target: { value: '' } });
-            expect(rename).toBeDisabled();
+        fireEvent.change(input, { target: { value: '' } });
+        expect(rename).toBeDisabled();
 
-            fireEvent.change(input, { target: { value: '   ' } });
-            expect(rename).toBeDisabled();
+        fireEvent.change(input, { target: { value: '   ' } });
+        expect(rename).toBeDisabled();
 
-            fireEvent.change(input, { target: { value: 'Goblin Remix' } });
-            expect(rename).toBeEnabled();
+        fireEvent.change(input, { target: { value: 'Goblin Remix' } });
+        expect(rename).toBeEnabled();
+    });
+
+    it('a non-blank save commit through the enabled button is unchanged: trimmed payload dispatched once, modal closed once', async () => {
+        render(<EncounterModal {...createProps({ mode: 'save' })} />);
+        const input = screen.getByLabelText('Encounter Name');
+        fireEvent.change(input, { target: { value: '  Goblin Ambush  ' } });
+        const save = screen.getByRole('button', { name: 'Save' });
+        expect(save).toBeEnabled();
+        await act(async () => {
+            fireEvent.click(save);
         });
-
-        it('Enter on a blank rename field shows the inline refusal, never dispatches, form stays open (guard reachability pin)', async () => {
-            const input = openRenameViaPen();
-            fireEvent.change(input, { target: { value: '  ' } });
-            expect(screen.getByRole('button', { name: 'Rename' })).toBeDisabled();
-            await act(async () => {
-                fireEvent.keyDown(input, { key: 'Enter' });
-            });
-            expect(screen.getByText('New name is required')).toBeInTheDocument();
-            expect(mockOnRename).not.toHaveBeenCalled();
-            expect(screen.getByLabelText('New Name')).toBeInTheDocument();
-        });
-
-        it('a non-blank commit through the enabled button is unchanged: onRename(old, trimmed) once, close once', async () => {
-            const input = openRenameViaPen();
-            fireEvent.change(input, { target: { value: '  Goblin Remix  ' } });
-            const rename = screen.getByRole('button', { name: 'Rename' });
-            expect(rename).toBeEnabled();
-            await act(async () => {
-                fireEvent.click(rename);
-            });
-            expect(mockOnRename).toHaveBeenCalledTimes(1);
-            expect(mockOnRename).toHaveBeenCalledWith('goblin-ambush', 'Goblin Remix');
-            expect(mockOnClose).toHaveBeenCalledTimes(1);
-        });
+        expect(mockOnSave).toHaveBeenCalledTimes(1);
+        expect(mockOnSave).toHaveBeenCalledWith('Goblin Ambush');
+        expect(mockOnClose).toHaveBeenCalledTimes(1);
     });
 });

@@ -1,17 +1,30 @@
-// @maintained-by-ai 2026-11-13
+// @maintained-by-ai 2026-12-24
 /**
- * Backlog 2026-11-13 CF: the indoor mount-time players-reconcile silently
- * EVICTED doc `players` whose names miss the campaign roster (hand-seeded or
- * renamed tokens vanished within ~2s via the reconciled-array autosave).
+ * Lane: indoor map loader — the mount-time players-reconcile (backlog
+ * 2026-11-13 CF): drop doc `players` whose names miss the campaign roster
+ * (hand-seeded or renamed tokens vanished within ~2s via the reconciled-array
+ * autosave), with USER-visible feedback. Feedback was ADDED; the filter
+ * behavior is unchanged.
  *
- * Locked here (feedback added, behavior NOT changed):
- *   1. an eviction of N tokens fires the toast path with the count + reason
- *      ("Removed 1 token with no matching character", pluralized) AND a
- *      console.info listing the evicted names;
- *   2. the reconciled array still autosaves through the normal debounced
- *      whole-doc lane — the eviction itself is untouched;
- *   3. a clean open (players all in roster / doc has no players / empty
- *      characters list) stays SILENT: no toast, no eviction console.info.
+ * Coverage map (4 tests):
+ *   1. eviction fires (1 and 2 tokens, parameterized): toast copy with count
+ *      + reason (the ONLY coverage of the "token"/"tokens" pluralization —
+ *      buildTokenEvictionNotice is untested in mapLoadNotice.test.js),
+ *      console.info listing the evicted names, reconciled-array state, and
+ *      the reconciled array still riding the debounced whole-doc autosave
+ *      lane; no console.error.
+ *   2. clean open stays SILENT (all-in-roster / empty players,
+ *      parameterized): no toast, no eviction console.info, NO write —
+ *      reconcile returns null, the dirty baseline never moves.
+ *   3. players-less outdoor doc: reconcile is scoped to docs that HAVE the
+ *      lane — silent, no write, doc survives the open. Regression pin
+ *      1ff0a8a57 (a bare `|| []` blanked every outdoor open post-hydration).
+ *   4. empty roster: reconcile skipped entirely — silent, no eviction.
+ *      (Sibling useMapLoader.test.js delegates this case here.)
+ *
+ * Old→new (2026-12-24 trim, 6→4): evict-1(1)+evict-2(2)→1 parameterized;
+ * clean-open(3)+empty-players(4)→2 parameterized (empty-players gains the
+ * missing no-write assertion); outdoor(5)→3; empty-characters(6)→4.
  *
  * Mirror of useMapLoader.rejected-load.test.js harness (fake timers, real
  * gridSize state, spies on mapsService).
@@ -72,20 +85,29 @@ describe('useMapLoader — token-eviction feedback (backlog 2026-11-13 CF)', () 
     placedItems: [],
   });
 
-  it('evicts 1 roster-less token: toast names the count + reason, console.info lists the names, reconciled array still autosaves', async () => {
+  it.each([
+    {
+      evicted: ['ZZGhostToken'],
+      message: 'Removed 1 token with no matching character',
+    },
+    {
+      evicted: ['ZZGhostToken', 'RenamedGuy'],
+      message: 'Removed 2 tokens with no matching character',
+    },
+  ])('evicts 1-2 roster-less tokens: toast names the count + reason, console.info lists the names, reconciled array still autosaves', async ({ evicted, message }) => {
     loadMapDataSpy.mockResolvedValue(docWith([
       { name: 'Thorin', x: 1, y: 1 },
-      { name: 'ZZGhostToken', x: 2, y: 2 },
+      ...evicted.map((name, i) => ({ name, x: i + 2, y: i + 2 })),
     ]));
 
     const { result } = renderLoader();
     await act(async () => {});
 
     expect(evictToastSpy).toHaveBeenCalledTimes(1);
-    expect(evictToastSpy).toHaveBeenCalledWith('Removed 1 token with no matching character');
+    expect(evictToastSpy).toHaveBeenCalledWith(message);
     expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
     expect(consoleInfoSpy.mock.calls[0][0]).toContain('no matching character');
-    expect(consoleInfoSpy.mock.calls[0][1]).toEqual(['ZZGhostToken']);
+    expect(consoleInfoSpy.mock.calls[0][1]).toEqual(evicted);
 
     // Eviction behavior unchanged: state reconciled, and the delta dirtying
     // the document still rides the debounced whole-doc PUT lane.
@@ -98,22 +120,14 @@ describe('useMapLoader — token-eviction feedback (backlog 2026-11-13 CF)', () 
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 
-  it('evicts 2 tokens: toast pluralizes ("2 tokens") and console.info lists both names', async () => {
-    loadMapDataSpy.mockResolvedValue(docWith([
-      { name: 'ZZGhostToken', x: 2, y: 2 },
-      { name: 'RenamedGuy', x: 3, y: 3 },
-    ]));
-
-    renderLoader();
-    await act(async () => {});
-
-    expect(evictToastSpy).toHaveBeenCalledTimes(1);
-    expect(evictToastSpy).toHaveBeenCalledWith('Removed 2 tokens with no matching character');
-    expect(consoleInfoSpy.mock.calls[0][1]).toEqual(['ZZGhostToken', 'RenamedGuy']);
-  });
-
-  it('clean open (all players in roster): NO toast, NO eviction console.info, NO write', async () => {
-    loadMapDataSpy.mockResolvedValue(docWith([{ name: 'Mira', x: 4, y: 4 }]));
+  it.each([
+    { label: 'all players in roster', players: [{ name: 'Mira', x: 4, y: 4 }] },
+    // Canonical shape: every indoor creation path stamps `players` — the
+    // players-less-doc variant was tolerated by the load lane's `|| []`,
+    // removed with the no-legacy sweep (fixpass#49 method).
+    { label: 'empty players', players: [] },
+  ])('clean open ($label): NO toast, NO eviction console.info, NO write', async ({ players }) => {
+    loadMapDataSpy.mockResolvedValue(docWith(players));
 
     renderLoader();
     await act(async () => {});
@@ -122,20 +136,6 @@ describe('useMapLoader — token-eviction feedback (backlog 2026-11-13 CF)', () 
     expect(evictToastSpy).not.toHaveBeenCalled();
     expect(consoleInfoSpy).not.toHaveBeenCalled();
     expect(saveMapDataSpy).not.toHaveBeenCalled();
-  });
-
-  it('doc with empty players: silent clean open', async () => {
-    // Canonical shape: every indoor creation path stamps `players` — the
-    // players-less-doc variant was tolerated by the load lane's `|| []`,
-    // removed with the no-legacy sweep (fixpass#49 method).
-    loadMapDataSpy.mockResolvedValue(docWith([]));
-
-    renderLoader();
-    await act(async () => {});
-    await act(async () => { vi.advanceTimersByTime(5000); });
-
-    expect(evictToastSpy).not.toHaveBeenCalled();
-    expect(consoleInfoSpy).not.toHaveBeenCalled();
   });
 
   it('doc with NO players lane (outdoor): the reconcile skips — silent clean open, no write', async () => {
@@ -161,7 +161,7 @@ describe('useMapLoader — token-eviction feedback (backlog 2026-11-13 CF)', () 
     expect(result.current.mapData.type).toBe('outdoor');
   });
 
-  it('empty characters list: reconcile skipped entirely — silent, no eviction', async () => {
+  it('empty characters list: reconcile skipped entirely — silent, no eviction, no write', async () => {
     loadMapDataSpy.mockResolvedValue(docWith([{ name: 'ZZGhostToken', x: 2, y: 2 }]));
 
     renderLoader([]);
@@ -170,5 +170,6 @@ describe('useMapLoader — token-eviction feedback (backlog 2026-11-13 CF)', () 
 
     expect(evictToastSpy).not.toHaveBeenCalled();
     expect(consoleInfoSpy).not.toHaveBeenCalled();
+    expect(saveMapDataSpy).not.toHaveBeenCalled();
   });
 });

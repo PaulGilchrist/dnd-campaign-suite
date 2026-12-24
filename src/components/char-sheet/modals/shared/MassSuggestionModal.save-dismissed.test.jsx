@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-24
 // MassSuggestionModal — dismiss-softlock regression (save-dismissed sweep
 // family, 2026-11-05, playbook §66). The modal parks its cast on pendingPrompts
 // drained solely by save-result; the GM's un-rolled Dismiss never dispatches
@@ -6,8 +6,13 @@
 // The lane now opts into the promptId-keyed `save-dismissed` broadcast: the
 // dismissed target is simply NOT charmed (neutral — never treated as a failed
 // save), a save_dismissed log row lands, and the drain-to-empty rides the
-// same 500ms close path as a resolved save. Harness mirrors
-// MassSuggestionModal.saveResults.test.jsx.
+// same 500ms close path as a resolved save. Two pins: the dismiss terminal
+// (foreign promptIds inert, matching one resolves neutrally + detaches BOTH
+// listeners) and the save-result terminal (also tears down the dismissed
+// companion). Sibling lanes (do not re-grow here): save-result resolution →
+// MassSuggestionModal.saveResults.test.jsx; retire-echo exit →
+// MassSuggestionModal.retire-echo.test.jsx; confirm dispatch →
+// MassSuggestionModal.test.jsx / .pay-at-confirm.test.jsx.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MassSuggestionModal from './MassSuggestionModal.jsx';
@@ -46,7 +51,7 @@ vi.mock('./AreaEffectTargetModalBase.utils.jsx', () => ({
 // per target on confirm; this lane owns save-dismissed, NOT the gate (the base
 // lane's 'charm-immunity gate' describe owns the consultation pins). Mocked
 // wholesale with a false default so the bestiary never loads and the lane's
-// pins stay byte-identical; the beforeEach re-stub prevents leaks.
+// pins stay byte-identical.
 vi.mock('../../../../services/rules/features/charmImmunity.js', () => ({
     isCharmedImmune: vi.fn(() => Promise.resolve(false)),
 }));
@@ -58,7 +63,6 @@ import { getCombatSummary } from '../../../../services/encounters/combatData.js'
 import { addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
-import { isCharmedImmune } from '../../../../services/rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -121,7 +125,7 @@ function trackSaveLedger() {
     return ledger;
 }
 
-const dispatchDismissed = (promptId) => act(async () => {
+const dispatchSaveDismissed = (promptId) => act(async () => {
     window.dispatchEvent(new CustomEvent('save-dismissed', { detail: { promptId } }));
     await new Promise(r => setTimeout(r, 0));
 });
@@ -131,7 +135,6 @@ const automationRows = () => addEntry.mock.calls.map(c => c[1]).filter(e => e &&
 describe('MassSuggestionModal — dismissed save prompt', () => {
     beforeEach(() => {
         vi.resetAllMocks();
-        isCharmedImmune.mockResolvedValue(false);
         getCombatSummary.mockReturnValue(baseCombatSummary);
         getRuntimeValue.mockReturnValue([]);
         setRuntimeValue.mockReturnValue(undefined);
@@ -143,13 +146,20 @@ describe('MassSuggestionModal — dismissed save prompt', () => {
         vi.restoreAllMocks();
     });
 
-    it('a matching save-dismissed: no charm, save_dismissed row, drain-to-close, both listeners detached', async () => {
+    it('a save-dismissed: foreign promptIds stay inert; the matching one resolves neutrally (no charm, save_dismissed row) and drain-to-empty closes with both listeners detached', async () => {
         const ledger = trackSaveLedger();
         const onClose = vi.fn();
         const promptId = await selectAndConfirmPlayerTarget({ onClose });
         expect(ledger.open).toBe(2); // save-result + save-dismissed companions
 
-        await dispatchDismissed(promptId);
+        // Mismatch guard: an event for a different prompt is inert — no log
+        // rows, no close — and does NOT detach the listener (the real event
+        // still resolves below).
+        await dispatchSaveDismissed('someone-else-prompt');
+        expect(automationRows()).toHaveLength(0);
+        expect(onClose).not.toHaveBeenCalled();
+
+        await dispatchSaveDismissed(promptId);
 
         // Neutral outcome: the target is never charmed and no save_result row
         // is fabricated; the campaign log carries exactly one save_dismissed row.
@@ -171,16 +181,6 @@ describe('MassSuggestionModal — dismissed save prompt', () => {
         // Drain-to-empty closes via the same deferred path as a resolved save.
         await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
         await waitFor(() => expect(ledger.open).toBe(0)); // effect cleanup removed BOTH
-    });
-
-    it('a save-dismissed for a DIFFERENT promptId stays inert (mismatch guard)', async () => {
-        const onClose = vi.fn();
-        await selectAndConfirmPlayerTarget({ onClose });
-
-        await dispatchDismissed('someone-else-prompt');
-
-        expect(automationRows()).toHaveLength(0);
-        expect(onClose).not.toHaveBeenCalled();
     });
 
     it('a resolved save-result also tears down the dismissed companion (pending drains to close)', async () => {

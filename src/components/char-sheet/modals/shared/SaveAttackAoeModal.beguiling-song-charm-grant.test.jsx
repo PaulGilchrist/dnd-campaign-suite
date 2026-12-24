@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-24
 // SaveAttackAoeModal picker lane — same-effect charm survival (bug
 // beguiling-song-own-damage-strips-its-charm).
 // Family roles kept distinct from siblings:
@@ -202,6 +202,9 @@ describe('Beguiling Song lane — the row\'s own damage never strips its own Cha
     const { promptId } = savePromptService.sendSavePrompt.mock.calls[0][1];
     await dispatchSaveResult(promptId, { success: false, saveBonus: 0, rawDamage: 20, total: 4, roll: 4, saveType: 'WIS', dcSuccess: 'half' });
 
+    // Presence guard first: an absent damage-resolved (-1) must not let the
+    // ordering comparison pass vacuously.
+    expect(callSequence.indexOf('damage-resolved')).toBeGreaterThanOrEqual(0);
     expect(callSequence.indexOf('grant-charmed')).toBeGreaterThan(callSequence.indexOf('damage-resolved'));
     expect(callSequence).not.toContain('damage-strip');
     expect(store['Player One.activeConditions']).toEqual(['poisoned', 'charmed']);

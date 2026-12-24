@@ -1,15 +1,24 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-24
 // SaveAttackAoeModal — dismiss-softlock regression (save-dismissed sweep
-// family, 2026-11-05, playbook §66 named suspect). The picker lane parks on
-// pendingPrompts drained only by save-result; the GM's un-rolled Dismiss
-// never dispatches one, stranding the "Waiting for save roll..." view. The
-// lane opts into the promptId-keyed `save-dismissed` broadcast: the target is
-// neutral (NO damage adjudicated — never treated as a failed save), a
-// save_dismissed log row lands, the neutral dismissed row feeds the same
-// drain-to-summary commit, and the summary's Close works. The overlay lane
-// shares handleSaveDismissed through the base's handleSaveDismissedOverride
-// (forwarding pinned in AreaEffectTargetModalBase.save-dismissed.test.jsx).
-// Mock kit mirrors SaveAttackAoeModal.corona.test.jsx.
+// family, 2026-11-05, playbook §66 named suspect). The modal parks its cast
+// on pendingPrompts drained only by save-result; the GM's un-rolled Dismiss
+// never dispatches one (dismiss doctrine), stranding the "Waiting for save
+// roll..." view forever. Both lanes that arm save prompts opt into the
+// promptId-keyed `save-dismissed` broadcast and resolve the target NEUTRAL
+// (no damage adjudicated — never treated as a failed save): an honest
+// save_dismissed log row, a dismissed summary row, and a working Close.
+// Two lanes, one drain function (handleSaveDismissed):
+//   1. picker lane (ctx==null → local setters): a foreign promptId stays
+//      inert WITHOUT detaching the bus; the matching one drains into the
+//      Results summary and both listeners tear down;
+//   2. overlay lane (prompts armed into the BASE ctx queue, fixpass#525):
+//      the drain rides the base's handleSaveDismissedOverride forwarding
+//      and the ctx setters — the dismiss face of the #525 ctx-queue read.
+// The base's forwarding CONTRACT (registration lifetime, (event, live-ctx)
+// signature, inert without an override) is pinned in
+// AreaEffectTargetModalBase.save-dismissed.test.jsx; the consumer-side
+// drains are owned here (per that file's own division of labor). Mock kit
+// mirrors SaveAttackAoeModal.corona.test.jsx.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -53,7 +62,6 @@ vi.mock('../../../../services/encounters/combatData.js', () => ({
       { name: 'Player One', type: 'player', currentHp: 20, maxHp: 30, saveBonuses: { dex: 4 } },
     ],
   })),
-  getCombatContext: vi.fn(),
   setCombatSummaryCache: vi.fn(),
 }));
 
@@ -121,7 +129,14 @@ const dispatchDismissed = (promptId) => act(async () => {
 
 const automationRows = () => logService.addEntry.mock.calls.map(c => c[1]).filter(e => e && e.type === 'automation');
 
-describe('SaveAttackAoeModal — dismissed save prompt (picker lane)', () => {
+const noAdjudicationPins = () => {
+  // Neutral drain: nothing was ever rolled or applied for the dismissed target.
+  expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+  expect(addTargetResult).not.toHaveBeenCalled();
+  expect(logService.addEntry.mock.calls.map(c => c[1]).some(e => e && e.rollType === 'save-damage')).toBe(false);
+};
+
+describe('SaveAttackAoeModal — dismissed save prompt', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     diceRoller.rollExpression.mockImplementation(() => ({ total: 12, rolls: [12], modifier: 0 }));
@@ -131,7 +146,7 @@ describe('SaveAttackAoeModal — dismissed save prompt (picker lane)', () => {
     vi.restoreAllMocks();
   });
 
-  it('a matching save-dismissed drains neutral: no damage row, save_dismissed log, dismissed row in summary with working Close, listeners detached', async () => {
+  it('picker lane: a foreign promptId stays inert (bus stays attached), the matching one drains neutral into Results with a working Close and both listeners detached', async () => {
     const ledger = trackSaveLedger();
     const props = { ...baseProps, onClose: vi.fn() };
     render(<SaveAttackAoeModal {...props} />);
@@ -139,13 +154,18 @@ describe('SaveAttackAoeModal — dismissed save prompt (picker lane)', () => {
     expect(ledger.open).toBe(2); // save-result + save-dismissed companions
     expect(document.body.textContent).not.toMatch(/Results/);
 
+    // Mismatch guard: an event for a different prompt is inert — no log
+    // rows, no summary — and does NOT detach the bus (the real event
+    // still drains below).
+    await dispatchDismissed('someone-else-prompt');
+    expect(automationRows()).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(ledger.open).toBe(2);
+
     await dispatchDismissed(promptId);
 
-    // Neutral: no damage applied, no fabricated save-damage row, one honest
-    // save_dismissed automation row.
-    expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
-    expect(addTargetResult).not.toHaveBeenCalled();
-    expect(logService.addEntry.mock.calls.map(c => c[1]).some(e => e && e.rollType === 'save-damage')).toBe(false);
+    noAdjudicationPins();
     expect(automationRows()).toHaveLength(1);
     expect(automationRows()[0]).toMatchObject({
       automationType: 'save_dismissed',
@@ -163,15 +183,40 @@ describe('SaveAttackAoeModal — dismissed save prompt (picker lane)', () => {
     await waitFor(() => expect(ledger.open).toBe(0)); // pendingPrompts drained → effect cleanup
   });
 
-  it('a save-dismissed for a DIFFERENT promptId stays inert (mismatch guard)', async () => {
-    const props = { ...baseProps, onClose: vi.fn() };
-    render(<SaveAttackAoeModal {...props} />);
-    await pick('Player One');
+  it('overlay lane: the matching promptId drains through the BASE ctx queue — neutral row, save_dismissed log, all-resolved summary commits with a working Close', async () => {
+    const onClose = vi.fn();
+    render(<SaveAttackAoeModal {...baseProps} playerStats={{ name: 'Cleric1', level: 12, targetName: 'overlay-1' }} activeOverlay onClose={onClose} />);
 
-    await dispatchDismissed('someone-else-prompt');
+    const row = [...document.querySelectorAll('.abjure-target-row')].find(r => r.textContent.includes('Player One'));
+    fireEvent.click(row.querySelector('input[type="checkbox"]'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Fireball \(1 target\)/ }));
+    });
+    await act(async () => { await new Promise(r => setTimeout(r, 0)); });
 
-    expect(automationRows()).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
-    expect(props.onClose).not.toHaveBeenCalled();
+    // The prompt arms through the BASE ctx lane (the component-local queue
+    // stays empty here — fixpass#525) and the lane parks on the waiting row.
+    expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
+    const promptId = savePromptService.sendSavePrompt.mock.calls[0][1].promptId;
+    expect(document.querySelector('.abjure-result-pending')).not.toBeNull();
+
+    await dispatchDismissed(promptId);
+
+    // Neutral drain through the ctx setters: the #525 ctx-queue read finds
+    // the base-armed prompt, nothing is adjudicated, one honest log row.
+    noAdjudicationPins();
+    expect(automationRows()).toHaveLength(1);
+    expect(automationRows()[0]).toMatchObject({
+      automationType: 'save_dismissed',
+      characterName: 'Cleric1',
+      abilityName: 'Fireball',
+      targetName: 'Player One',
+    });
+
+    // The base's all-resolved gate flips, the summary commits, Close works.
+    const close = await screen.findByRole('button', { name: /Close/ });
+    expect(document.body.textContent).toMatch(/Save dismissed — unaffected/);
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

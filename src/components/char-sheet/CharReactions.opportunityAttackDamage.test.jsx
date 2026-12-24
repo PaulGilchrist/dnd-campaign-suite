@@ -1,15 +1,17 @@
-// @maintained-by-ai 2026-11-09
-// bug-sheet-oa-hit-deals-no-damage: both PC sheet OA press lanes (pending-
-// trigger marker lane + legacy free-press lane) rolled the attack WITHOUT the
-// autoDamageFormula/autoDamageName/damageType trio the damage stage in
-// useLoggedDiceRoll is gated on — an OA HIT printed "✓ HIT (N vs AC M)",
-// logged a roll row with hit:true, and dealt ZERO damage (no stage-2 popup,
-// no damage roll row, no hp_change). These legs pin the fix: the roll options
-// forwarded from BOTH lanes carry the chosen melee attack row's damage trio
-// (same derivation as the attack_roll automation lane), the OA/economy flags
-// stay byte-unchanged, and a damageless row honestly forwards null.
-// Marker math / consume / latch legs live in
-// CharReactions.opportunityAttackTriggered.test.jsx (untouched).
+// @maintained-by-ai 2026-12-24
+// bug-sheet-oa-hit-deals-no-damage: both PC sheet OA press lanes rolled the
+// attack WITHOUT the autoDamageFormula/autoDamageName/damageType trio the
+// damage stage in useLoggedDiceRoll (buildAutoDamage) is gated on — an OA
+// HIT printed "✓ HIT (N vs AC M)", logged a roll row with hit:true, and
+// dealt ZERO damage. These two legs pin the fix's core: EACH lane's roll
+// options carry the chosen melee row's damage trio (buildOpportunityAttack-
+// RollOptions, same derivation as the attack_roll automation lane). The
+// lanes' neighbours stay with their owners: marker economy/consumption/
+// refusals/latch + free-press economy gate/denial →
+// CharReactions.opportunityAttackTriggered.test.jsx; full-shape options for
+// damageless rows, the weapon picker and the typeless-row refusal →
+// CharReactions.opportunityAttack.test.jsx; Speedy faces →
+// CharReactions.opportunityAttackSpeedy.test.jsx.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -144,21 +146,14 @@ vi.mock('../../services/combat/chargeEconomy.js', () => ({
     refundSlot: vi.fn(() => false),
     chargeMovement: vi.fn(() => 0),
 }));
-// Real liveness/shape math; the bucket WRITE is spied.
-vi.mock('../../services/combat/pendingOpportunityAttacks.js', async (importActual) => {
-    const actual = await importActual();
-    return { ...actual, clearPendingOa: vi.fn(() => true) };
-});
+// pendingOpportunityAttacks stays REAL: every export the marker lane touches
+// is pure under this file's mocked runtime store (clearPendingOa finds no
+// stored marker through the mocked getRuntimeValue and zeroes out — no write
+// seam is reached).
 
 import { useRuntimeValue, getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js';
 import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
-import { buildFeatureDetailHtml } from '../../hooks/combat/useActionPopup.js';
-import { getCategories } from '../../services/character/featureCategories.js';
-import { getReactionSpellNames } from '../../services/ui/spellSectionUtils.js';
-import { assertCanAct } from '../../services/combat/assertCanAct.js';
-import { chargeSlot } from '../../services/combat/chargeEconomy.js';
-import * as pendingOas from '../../services/combat/pendingOpportunityAttacks.js';
 
 const CAMPAIGN = 'test-campaign';
 const DEFENDER = 'TestFighter';
@@ -213,25 +208,17 @@ beforeEach(() => {
     useRuntimeValue.mockImplementation((_charKey, prop) => (prop === 'pendingOAs' ? pendingOasStore : []));
     getRuntimeValue.mockReturnValue(null);
     useLoggedDiceRoll.mockReturnValue({ rollAttack: rollAttackSpy, rollDamage: vi.fn() });
-    buildFeatureDetailHtml.mockImplementation((r) => `<div>${r.name}</div>`);
-    getCategories.mockReturnValue({ featuresToIgnore: [] });
-    getReactionSpellNames.mockReturnValue(new Set());
     getCombatContext.mockResolvedValue(null);
-    assertCanAct.mockReturnValue({ allowed: true, reason: null });
-    chargeSlot.mockReturnValue(true);
 });
 
 function clickOa() {
     fireEvent.click(screen.getByText('Opportunity Attack:'));
 }
 
-describe('Pending-trigger OA press — HIT can reach the damage stage', () => {
-    beforeEach(() => {
+describe('CharReactions OA damage-trio transport (bug-sheet-oa-hit-deals-no-damage)', () => {
+    it('pending-trigger marker lane: the press carries the chosen row\u2019s damage trio alongside the marker-pinned target', async () => {
         pendingOasStore = { [DEFENDER]: MARKER };
         getCombatContext.mockResolvedValue(boardWithMover());
-    });
-
-    it('forwards the melee row\u2019s damage trio alongside the marker-pinned target (was: attack-only roll, hits dealt no damage)', async () => {
         renderSheet();
         clickOa();
 
@@ -246,51 +233,9 @@ describe('Pending-trigger OA press — HIT can reach the damage stage', () => {
                 damageType: 'Slashing',
             })
         ));
-        // Economy/flag law unchanged: marker lane never re-charges.
-        expect(chargeSlot).not.toHaveBeenCalled();
-        expect(pendingOas.clearPendingOa).toHaveBeenCalledWith(CAMPAIGN, DEFENDER);
     });
 
-    it('honours the row\u2019s own damageType (Piercing spear row is not forced to Slashing)', async () => {
-        playerStats = statsWithAttacks([
-            { name: 'Spear', type: 'Action', range: 5, hitBonus: 5, damage: '1d6+3', damageType: 'Piercing' },
-        ]);
-        renderSheet();
-        clickOa();
-
-        await waitFor(() => expect(rollAttackSpy).toHaveBeenCalledWith(
-            'Spear',
-            5,
-            expect.objectContaining({
-                autoDamageFormula: '1d6+3',
-                autoDamageName: 'Spear',
-                damageType: 'Piercing',
-            })
-        ));
-    });
-
-    it('damageless melee row honestly forwards formula null (no fabricated damage stage)', async () => {
-        // Class A #1098 flip: the row carries its OWN damageType (the OA press
-        // seams refuse a typeless row loudly — pinned below); the damage-less
-        // face this test pins is the formula-null transport, unchanged.
-        playerStats = statsWithAttacks([{ name: 'Rusty Nail', type: 'Action', range: 5, hitBonus: 6, damageType: 'Piercing' }]);
-        renderSheet();
-        clickOa();
-
-        await waitFor(() => expect(rollAttackSpy).toHaveBeenCalledWith(
-            'Rusty Nail',
-            6,
-            expect.objectContaining({
-                targetName: MOVER,
-                isOpportunityAttack: true,
-                autoDamageFormula: null,
-            })
-        ));
-    });
-});
-
-describe('Legacy free-press OA lane — same damage transport, gate law intact', () => {
-    it('forwards the damage trio with the gated (non-marker) press and still charges at fire', async () => {
+    it('legacy free-press lane: the gated press carries the chosen row\u2019s damage trio (non-null face — the damageless null face is pinned full-shape in CharReactions.opportunityAttack.test.jsx)', async () => {
         renderSheet();
         clickOa();
 
@@ -304,18 +249,5 @@ describe('Legacy free-press OA lane — same damage transport, gate law intact',
                 damageType: 'Slashing',
             })
         ));
-        // Free-press lane keeps its economy shape: gate + charge, no target pin.
-        expect(assertCanAct).toHaveBeenCalledWith(expect.objectContaining({ bucket: 'reaction' }));
-        expect(chargeSlot).toHaveBeenCalledWith({ creatureName: DEFENDER, bucket: 'reaction', campaignName: CAMPAIGN });
-        expect(rollAttackSpy.mock.calls[0][2]).not.toHaveProperty('targetName');
-    });
-
-    it('economy denial still refuses with zero roll (denied press forwards no damage options either)', async () => {
-        assertCanAct.mockReturnValue({ allowed: false, reason: 'No reaction left this turn.' });
-        renderSheet();
-        clickOa();
-        await waitFor(() => expect(assertCanAct).toHaveBeenCalled());
-        expect(rollAttackSpy).not.toHaveBeenCalled();
-        expect(chargeSlot).not.toHaveBeenCalled();
     });
 });

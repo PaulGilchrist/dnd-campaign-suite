@@ -1,10 +1,15 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getSpellAbilities } from './spellCalc2024.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
 // Automation lane: automation.actions/bonusActions/passives → spell-row payload assembly
-// for 2024 spells. Ownership map — cited, not re-pinned here:
+// for 2024 spells. Owned here: the always_prepared_spells feature-name gate incl. the
+// CLA-392 level-gated base-feature channel, free_spell array-grant injection,
+// spell_breaker rows, cantrip_spellcasting_ability (CLA-212), the psionic_spells_list
+// feature-name gate, Mage Hand Legerdemain (CLA-218), Spell Thief runtime lists
+// (CLA-325), and mixed-bucket dispatch tolerance.
+// Ownership map — cited, not re-pinned here:
 //   slotless trait container + fallback container: spellCalc2024.test.js (base)
 //   free_spell slot-filter exemption (FT-035): spellCalc2024.ft035-free-spell-row.test.js
 //   psionic tier gating (CLA-272): spellCalc2024-psionic-tiers.test.js
@@ -83,15 +88,21 @@ describe('spellCalc2024-automation', () => {
       expect(getSpellAbilities(allSpells, stats).spells.map(s => s.name)).toEqual(['Fire Bolt']);
     });
 
-    it('CLA-392: base-class feature grants (Bard lv20 Words of Creation) auto-prepare as Always rows', () => {
+    it('CLA-392: Words of Creation (Bard lv20 base-class feature) auto-prepares its grants at lv20, and the level gate holds at lv18', () => {
       const allSpells = [makeSpell('Power Word Heal', 9), makeSpell('Power Word Kill', 9)];
+      // No class.major at all — only the class_levels[].features channel can grant these.
+      // lv18/19 carry a lv9 slot so the lv18 negative arm is NON-VACUOUS: a leaked grant
+      // would survive keepSpellRow (lv9 row, lv9 slot) and only the level gate can keep
+      // the lv20 feature's spells off the sheet below lv20.
       const stats = makePlayerStats({
         level: 20,
         class: {
           name: 'Bard',
           class_levels: [
-            ...Array.from({ length: 19 }, (_, i) => ({ level: i + 1, spellcasting: { cantrips_known: 4, spell_slots: { '1': 4 } } })),
-            { level: 20, spellcasting: { cantrips_known: 6, spell_slots: { '9': 1 } }, features: [{ name: 'Words of Creation', level: 20, type: 'class_feature' }] },
+            ...Array.from({ length: 17 }, (_, i) => ({ level: i + 1, spellcasting: { cantrips_known: 4, spell_slots: { '1': 4 } } })),
+            { level: 18, spellcasting: { cantrips_known: 4, spell_slots: { '1': 4, '9': 1 } } },
+            { level: 19, spellcasting: { cantrips_known: 4, spell_slots: { '1': 4, '9': 1 } } },
+            { level: 20, spellcasting: { cantrips_known: 6, spell_slots: { '1': 4, '9': 1 } }, features: [{ name: 'Words of Creation', level: 20, type: 'class_feature' }] },
           ],
           spell_casting_ability: 'Charisma',
         },
@@ -101,34 +112,14 @@ describe('spellCalc2024-automation', () => {
         },
       });
 
-      const result = getSpellAbilities(allSpells, stats);
-
-      // No class.major at all — only the class_levels[].features channel can grant these.
+      const granted = getSpellAbilities(allSpells, stats);
       for (const detail of allSpells) {
-        expect(result.spells.find(s => s.name === detail.name)).toEqual({ ...detail, prepared: 'Always' });
+        expect(granted.spells.find(s => s.name === detail.name)).toEqual({ ...detail, prepared: 'Always' });
       }
-    });
 
-    it('CLA-392: does not inject base-class feature grants from a level above the current level', () => {
-      const stats = makePlayerStats({
-        level: 18,
-        class: {
-          name: 'Bard',
-          class_levels: [
-            ...Array.from({ length: 17 }, (_, i) => ({ level: i + 1, spellcasting: { cantrips_known: 4, spell_slots: { '1': 4 } } })),
-            { level: 18, spellcasting: { cantrips_known: 4, spell_slots: { '9': 1 } } },
-            { level: 19, spellcasting: { cantrips_known: 4, spell_slots: { '9': 1 } } },
-            { level: 20, spellcasting: { cantrips_known: 4, spell_slots: { '9': 1 } }, features: [{ name: 'Words of Creation', level: 20 }] },
-          ],
-          spell_casting_ability: 'Charisma',
-        },
-        abilities: [{ name: 'Charisma', baseScore: 20, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0, bonus: 5 }],
-        automation: {
-          passives: [{ type: 'passive_rule', effect: 'always_prepared_spells', name: 'Words of Creation', spells: ['Power Word Kill'] }],
-        },
-      });
-
-      expect(getSpellAbilities([makeSpell('Power Word Kill', 9)], stats).spells.map(s => s.name)).not.toContain('Power Word Kill');
+      // Level gate: the same host at lv18 does not yet hold the lv20 feature — no grant.
+      stats.level = 18;
+      expect(getSpellAbilities(allSpells, stats).spells.map(s => s.name)).not.toContain('Power Word Kill');
     });
 
     // ── Automation: free_spell (slot-filter exemption owned by FT-035 lane file) ──
@@ -326,18 +317,14 @@ describe('spellCalc2024-automation', () => {
 
     const mageHandDetail = () => ({ name: 'Mage Hand', level: 0, casting_time: 'Action', range: '30 feet', duration: '1 minute', description: ['<p>A spectral, floating hand appears.</p>'] });
 
-    it('CLA-218: overrides Mage Hand to Bonus Action with Legerdemain text at lv3+', () => {
-      const mageHand = getSpellAbilities([mageHandDetail()], makeArcaneTricksterStats(3)).spells.find(s => s.name === 'Mage Hand');
+    it('CLA-218: Legerdemain overrides Mage Hand to Bonus Action with its text at lv3+, and the level gate holds below lv3', () => {
+      const at3 = getSpellAbilities([mageHandDetail()], makeArcaneTricksterStats(3)).spells.find(s => s.name === 'Mage Hand');
+      expect(at3.casting_time).toBe('Bonus Action');
+      expect(at3.description.join('')).toContain('Mage Hand Legerdemain');
 
-      expect(mageHand.casting_time).toBe('Bonus Action');
-      expect(mageHand.description.join('')).toContain('Mage Hand Legerdemain');
-    });
-
-    it('CLA-218: leaves Mage Hand as an Action below lv3 (level-gate control)', () => {
-      const mageHand = getSpellAbilities([mageHandDetail()], makeArcaneTricksterStats(2)).spells.find(s => s.name === 'Mage Hand');
-
-      expect(mageHand.casting_time).toBe('Action');
-      expect(mageHand.description.join('')).not.toContain('Legerdemain');
+      const at2 = getSpellAbilities([mageHandDetail()], makeArcaneTricksterStats(2)).spells.find(s => s.name === 'Mage Hand');
+      expect(at2.casting_time).toBe('Action');
+      expect(at2.description.join('')).not.toContain('Legerdemain');
     });
 
     it('CLA-218: leaves a non-Arcane-Trickster Mage Hand and sibling cantrips untouched (class-gate control)', () => {

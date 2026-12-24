@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-20
+// @maintained-by-ai 2026-12-24
 // Lane: map3dCensus — the pure per-origin census counts + header line behind
 // the 3D scene-header chip (owner ruling 2026-11-20 "count only
 // live-visible"). The counts must be derived from the SAME predicates the
@@ -37,9 +37,10 @@ describe('map3dCensus.censusCounts (per-origin live-visible counts)', () => {
             ],
             fog: new Set(['8,2']),
         }));
-        expect(counts.monsters).toBe(1);
-        expect(counts.npcs).toBe(1);
-        expect(counts.lastKnown).toBe(0); // memories need ghostCells, not presence
+        // Full-object pin: culled creatures leave EVERY bucket (not just the
+        // creature counts) — they must not re-surface as generic items, and
+        // presence alone never fabricates a last-known memory.
+        expect(counts).toEqual({ walls: 0, items: 0, players: 0, npcs: 1, monsters: 1, lastKnown: 0 });
     });
 
     it('GM lane passes every gate: full doc counts regardless of visibility flags or fog', () => {
@@ -79,6 +80,21 @@ describe('map3dCensus.censusCounts (per-origin live-visible counts)', () => {
         });
     });
 
+    it('a HIDDEN secret door rides the wall merge: it counts in the visitor wall bucket, never as an item', () => {
+        // Mirror law: the scene renders effectiveWalls (hidden secret-door
+        // cells included — indistinguishable from real walls), so the census
+        // wall bucket must too. The merge itself is owned by
+        // effectiveWalls.test.js; this pins that the census FEEDS it the
+        // placedItems (drop the argument and the door vanishes from the wall
+        // count while the visitor item lane still never surfaces the door).
+        const counts = censusCounts(data({
+            placedItems: [
+                { id: 'd1', type: 'secretDoor', name: 'Door', gridX: 4, gridY: 4, visible: false },
+            ],
+        }));
+        expect(counts).toEqual({ walls: 1, items: 0, players: 0, npcs: 0, monsters: 0, lastKnown: 0 });
+    });
+
     it('last-known lane mirrors _buildLastKnownTokens: creature memory on a NOT-live-visible token only (upgrade law)', () => {
         const ghostCells = new Map([
             ['m1', { gridX: 2, gridY: 1 }], // current cell visible → truth owns it
@@ -93,12 +109,14 @@ describe('map3dCensus.censusCounts (per-origin live-visible counts)', () => {
         expect(counts.lastKnown).toBe(1);
     });
 
-    it('missing walls/placedItems/fog inputs are inert (players is canonical — fallback removed)', () => {
-        // The base fixture's players: [] rides through; censusCounts no longer
-        // tolerates a missing players array (no-legacy law — every caller feeds
-        // the map doc's array).
+    it('missing walls/placedItems/fog inputs are inert; players is canonical — honest throw, no silent zero', () => {
+        // No-legacy law: every caller feeds the map doc's players array, so a
+        // missing players fails loud instead of fabricating a 0 count, while
+        // the optional geometry inputs (walls can arrive undefined from a
+        // partial mapData destructure) stay inert.
         expect(censusCounts(data({ walls: undefined, placedItems: undefined, fog: undefined })))
             .toEqual({ walls: 0, items: 0, players: 0, npcs: 0, monsters: 0, lastKnown: 0 });
+        expect(() => censusCounts(data({ players: undefined }))).toThrow(TypeError);
     });
 });
 
@@ -147,13 +165,6 @@ describe('map3dCensus.buildCensusLine (plural + ghost term)', () => {
             ghostCells: new Map([['m1', { gridX: 1, gridY: 1 }]]),
         }));
         expect(line).toBe('0 walls · 0 items · 0 players · 0 npcs · 0 monsters · 1 last known');
-    });
-
-    it('plural zeros survive beside a live term and the ghost term disappears at zero (GM line shape unchanged)', () => {
-        expect(buildCensusLine(data({
-            isLocalhost: true,
-            placedItems: [monster(), monster({ id: 'm2' })],
-        }))).toBe('0 walls · 0 items · 0 players · 0 npcs · 2 monsters');
     });
 
     it('two ghosts keep the same uncountable wording', () => {

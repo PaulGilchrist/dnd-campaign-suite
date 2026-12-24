@@ -1,4 +1,9 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-24
+// Lane: the isHealing sign-stamp rows + the fixpass#378/#397 unresolvable-
+// target-max refusal family of massHealUtils.createMassHealHandler (driven
+// through confirmMassCureWounds). Per-target apply/clamp/log/popup behaviour
+// is canonically owned by massCureWoundsHandler.confirm.test.js — not
+// duplicated here.
 // Audit hygiene (2026-11-14 MM bullet, follow-up to bug-hoh-negative-heal-stale-
 // snapshot-clamp): the sign of the written delta is the truth for the isHealing
 // stamp (healingRoll.js:88 law). massHealUtils.healMassTarget clamps
@@ -81,23 +86,25 @@ function makeAction() {
 
 const hpRows = () => addEntry.mock.calls.filter(call => call[1].type === 'hp_change');
 
+// ── Shared world (re-seeded before every test) ──────────────────
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  rollExpression.mockReturnValue({ total: 18, rolls: [6, 7, 5], modifier: 0 });
+  getCombatContext.mockResolvedValue({
+    players: [{ name: 'TestCleric', gridX: 1, gridY: 1 }],
+    creatures: [
+      { name: 'Fighter', maxHp: 45, currentHp: 20, type: 'player' },
+      { name: 'Rogue', maxHp: 30, currentHp: 10, type: 'player' },
+    ],
+  });
+  hasHealingMaximizationForTarget.mockReturnValue(false);
+  applyHealingToTarget.mockReturnValue({ actualHeal: 18, oldHp: 20, newHp: 38 });
+});
+
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('massHealUtils isHealing sign-stamp', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    rollExpression.mockReturnValue({ total: 18, rolls: [6, 7, 5], modifier: 0 });
-    getCombatContext.mockResolvedValue({
-      players: [{ name: 'TestCleric', gridX: 1, gridY: 1 }],
-      creatures: [
-        { name: 'Fighter', maxHp: 45, currentHp: 20, type: 'player' },
-        { name: 'Rogue', maxHp: 30, currentHp: 10, type: 'player' },
-      ],
-    });
-    hasHealingMaximizationForTarget.mockReturnValue(false);
-    applyHealingToTarget.mockReturnValue({ actualHeal: 18, oldHp: 20, newHp: 38 });
-  });
-
   it('full-HP target: honest delta-0 row with isHealing:false, zero apply; positive twin keeps isHealing:true', async () => {
     getRuntimeValue.mockImplementation((name, prop) => {
       if (prop === 'currentHitPoints') return name === 'Fighter' ? 45 : 10;
@@ -144,9 +151,10 @@ describe('massHealUtils isHealing sign-stamp', () => {
       slotLevel: 5,
     });
 
-    const row = hpRows()[0][1];
-    expect(row.delta).toBeLessThanOrEqual(0);
-    expect(row.isHealing).toBe(false);
+    // headroom 45−50 = −5 clamps the roll 18 to exactly −5 — the honest signed
+    // delta ("an over-cap stored row even below 0"); the stamp follows the sign
+    // (isHealing:false) and actualHeal ≤ 0 never applies.
+    expect(hpRows()[0][1]).toMatchObject({ delta: -5, currentHp: 45, maxHp: 45, isHealing: false });
     expect(applyHealingToTarget).not.toHaveBeenCalled();
   });
 });
@@ -155,29 +163,37 @@ describe('massHealUtils isHealing sign-stamp', () => {
 // `|| playerStats.hitPoints || 0` tail fabricated the HEALER's frame as the
 // target ceiling; it now returns undefined and healMassTarget refuses the leg
 // (loud console.error, ZERO writes) — confirmFn skips null results.
-describe('massHealUtils unresolvable-target-max refusal (fixpass#378)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    rollExpression.mockReturnValue({ total: 18, rolls: [6, 7, 5], modifier: 0 });
+// fixpass#397 (PP149 follow-on to #378): the monster-row leg's same tail was
+// deleted too — a corrupt maxHp-less monster row resolved to the FINITE
+// healer frame, so #378's guard passed it → finite-but-wrong clamped writes +
+// lying hp_change rows. The row leg (creature.maxHp — the canonical
+// monsters.json bake) stays; an unresolvable row max now returns undefined
+// into the same validate-first guard. Both faces below pin the ONE guard.
+describe('massHealUtils unresolvable-target-max refusal (fixpass#378/#397)', () => {
+  it.each([
+    {
+      label: 'rowless target with no max anywhere (fixpass#378)',
+      targetName: 'Ghost',
+      creatures: [{ name: 'Fighter', maxHp: 45, currentHp: 20, type: 'player' }],
+    },
+    {
+      label: 'corrupt maxHp-less monster row — no healer-frame clamp (fixpass#397)',
+      targetName: 'Goblin',
+      creatures: [{ name: 'Goblin', type: 'npc' }], // corrupt row: no maxHp
+    },
+  ])('$label: loud refusal, zero writes, CLA-038 rider silent, skipped from results', async ({ targetName, creatures }) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     getCombatContext.mockResolvedValue({
       players: [{ name: 'TestCleric', gridX: 1, gridY: 1 }],
-      creatures: [
-        { name: 'Fighter', maxHp: 45, currentHp: 20, type: 'player' },
-      ],
+      creatures,
     });
-    hasHealingMaximizationForTarget.mockReturnValue(false);
-    applyHealingToTarget.mockReturnValue({ actualHeal: 18, oldHp: 20, newHp: 38 });
-  });
-
-  it('rowless target with no max anywhere: loud refusal, zero writes, skipped from results', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     getRuntimeValue.mockImplementation(() => null);
 
     const result = await confirmMassCureWounds({
       action: makeAction(),
-      playerStats: makePlayerStats(),
+      playerStats: makePlayerStats(), // hitPoints: 50 — the frame the retired tails fabricated
       campaignName,
-      selectedTargetNames: ['Ghost'],
+      selectedTargetNames: [targetName],
       healExpression: '3d8 + 3',
       maximize: false,
       bonusHeal: 0,
@@ -185,13 +201,15 @@ describe('massHealUtils unresolvable-target-max refusal (fixpass#378)', () => {
       slotLevel: 5,
     });
 
-    // 'Ghost' has no combatSummary row and no runtime 'hitPoints' bucket: the
-    // resolver returns undefined (never the HEALER frame / 0) and healMassTarget
-    // refuses before any clamp — no apply, no hp_change row, no pool claim.
+    // No combatSummary row max and no runtime 'hitPoints' bucket → the resolver
+    // returns undefined (never the HEALER frame / 0) and healMassTarget refuses
+    // before any clamp — no apply, no log row at all, no pool claim, CLA-038
+    // gate closed (zero results), empty payload.
     expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(errorSpy.mock.calls[0][0]).toContain('Ghost');
+    expect(errorSpy.mock.calls[0][0]).toBe(`[massHealUtils] Mass Cure Wounds: refusing heal of ${targetName} — unresolvable target maxHp (runtime 'hitPoints'=null, no combatSummary row max). No clamp, no write, no log, no latch.`);
     expect(applyHealingToTarget).not.toHaveBeenCalled();
-    expect(hpRows()).toEqual([]);
+    expect(addEntry.mock.calls).toEqual([]);
+    expect(triggerPostCastSelfHeals).not.toHaveBeenCalled();
     expect(result.payload.results).toEqual([]);
     expect(result.payload.totalHealed).toBe(0);
     errorSpy.mockRestore();
@@ -226,42 +244,6 @@ describe('massHealUtils unresolvable-target-max refusal (fixpass#378)', () => {
     const row = hpRows()[0][1];
     expect(row).toMatchObject({ delta: 18, currentHp: 118, maxHp: 143, isHealing: true });
     expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Fighter', 18, campaignName);
-  });
-
-  // fixpass#397 (PP149 follow-on to #378): the monster-row leg's
-  // `|| playerStats.hitPoints || 0` tail fabricated the HEALER's frame for a
-  // corrupt maxHp-less monster row — FINITE, so #378's guard passed it →
-  // finite-but-wrong clamped writes + lying hp_change rows. The tail is deleted
-  // (the row leg creature.maxHp stays — the canonical monsters.json bake); an
-  // unresolvable row max now returns undefined into the same validate-first guard.
-  it('corrupt maxHp-less monster row: loud refusal — no healer-frame clamp, zero writes, no lying hp_change row, CLA-038 rider silent (fixpass#397)', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    getCombatContext.mockResolvedValue({
-      players: [{ name: 'TestCleric', gridX: 1, gridY: 1 }],
-      creatures: [{ name: 'Goblin', type: 'npc' }], // corrupt row: no maxHp
-    });
-    getRuntimeValue.mockImplementation(() => null);
-
-    const result = await confirmMassCureWounds({
-      action: makeAction(),
-      playerStats: makePlayerStats(), // hitPoints: 50 — the frame the old tail fabricated
-      campaignName,
-      selectedTargetNames: ['Goblin'],
-      healExpression: '3d8 + 3',
-      maximize: false,
-      bonusHeal: 0,
-      bonusDetails: [],
-      slotLevel: 5,
-    });
-
-    expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(errorSpy.mock.calls[0][0]).toBe("[massHealUtils] Mass Cure Wounds: refusing heal of Goblin — unresolvable target maxHp (runtime 'hitPoints'=null, no combatSummary row max). No clamp, no write, no log, no latch.");
-    expect(applyHealingToTarget).not.toHaveBeenCalled();
-    expect(addEntry.mock.calls).toEqual([]); // no hp_change row, nothing logged
-    expect(triggerPostCastSelfHeals).not.toHaveBeenCalled(); // CLA-038 gate stays closed
-    expect(result.payload.results).toEqual([]);
-    expect(result.payload.totalHealed).toBe(0);
-    errorSpy.mockRestore();
   });
 
   it('sane monster row heals against its OWN row max — untouched face (fixpass#397)', async () => {

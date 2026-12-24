@@ -1,31 +1,29 @@
-// @maintained-by-ai 2026-11-12
-// ─── Lane: seed-lane PUT body vs the server map-PUT guards ──────────────────
+// @maintained-by-ai 2026-12-24
+// ─── Lane: seed-lane map PUT bodies vs the server map-PUT guards ─────────────
 // bug-erase-guard-breaks-seeded-campaign-create: `persistDungeonMap()` POSTs a
 // full indoor doc (type/gridSize/walls/placedItems all armed on disk) then
 // PUTs the RAW generateDungeon()/carveArena() output — which has no `type` —
 // so the generalized whole-map erasure guard (shipped 625db8fae) 400'd every
 // seeded dungeon: arena/starter quick-create half-seeded and Regenerate
-// adventure died. The fix stamps `type: 'indoor'` on the PUT body; these pins
-// run the REAL seed lanes and assert every map-doc PUT body passes BOTH
-// server guards (erasure + players-clobber) against the document the create
-// route stores, and pin the regression itself (raw generator output alone
-// still trips the guard — the fix must live client-side).
-// Cat-1 (fixpass#52 discovery 2026-12-14, fixed 2026-12-15): the SAME class
+// adventure died. The fix stamps `type: 'indoor'` on the PUT body.
+// Cat-1 (fixpass#52 2026-12-14) + PP4 follow-on (2026-12-15): the SAME class
 // on the starter lane's outdoor hex PUT — the create route stamps `hexCols`
-// (square law) and the guard set gained it 2026-12-08 (d271f4cd3), but the
-// hand-built PUT body omitted it. The old `createdOutdoorDoc` fixture stored
-// NO hexCols, so the guard's stored-doc-has-key test never fired here and the
-// defect hid behind a stale fixture; the fixture now mirrors the real
-// buildOutdoorMapData stamps and the starter pin asserts the body carries
-// hexCols back. PP4 follow-on (2026-12-15): the SAME body on the same PUT
-// also omitted miPerHex — then UNGUARDED, so the REPLACE 200'd and silently
-// flattened the stored scale stamp; the body now carries DEFAULT_MI_PER_HEX
-// back and the outdoor guard set names the omission.
+// (square law) and `miPerHex` (DEFAULT_MI_PER_HEX) on EVERY stored outdoor
+// doc, so a whole-doc REPLACE body omitting either 400s — or, before the
+// guard set caught miPerHex, silently flattened the stored stamp the legend
+// renders. The seed lane's bodies now carry both back.
+// These pins run the REAL seed lanes and assert EVERY map-doc PUT body the
+// lanes issue (arena ×2, starter dungeon+hex, regenerate dungeon+hex-echo)
+// passes BOTH server guards (erasure + players-clobber) against the document
+// the create route stores. ONE regression pin remains here — the hexCols arm
+// is this file's SOLE coverage: the server-side guard file's stored outdoor
+// fixture carries no hexCols, so its stored-doc-has-key test never fires for
+// that field there (the type/miPerHex omission pins it replaced live in
+// maps.whole-map-erasure-guard.test.js at the route level).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createSeededCampaign, regenerateAdventure } from './seededCampaign.js';
 import * as mapsService from '../maps/mapsService.js';
-import { generateDungeon } from '../maps/dungeonGenerator.js';
 import { wholeMapErasureError, erasesStoredPlayers } from '../../../server/routes/maps.js';
 import { hexColsForSquare, DEFAULT_MI_PER_HEX } from '../../config/outdoorConfig.js';
 import { loadStarterSeed } from './starterSeedService.js';
@@ -138,40 +136,22 @@ function expectGuardsPass(storedDoc, body, kind) {
   expect(erasesStoredPlayers(storedDoc, body)).toBe(false);
 }
 
-describe('seed dungeon PUT vs the whole-map erasure guard', () => {
-  it('pins the regression: raw generator output alone trips the guard', () => {
-    const raw = generateDungeon({ gridSize: 24, density: 0.55, seed: 3 });
-    // The generator really does omit `type` — the client merge is the fix.
-    expect(raw.type).toBeUndefined();
-    const message = wholeMapErasureError(createdIndoorDoc('raw', raw.gridSize), raw, 'indoor');
-    expect(message).toMatch(/^Map save rejected: a whole-map save must include the /);
-    expect(message).toContain('"type"');
-  });
-
-  it('pins the Cat-1 regression: an outdoor body without hexCols trips the guard against the real stored doc', () => {
+describe('seed-lane map PUTs vs the whole-map erasure guard', () => {
+  it('pins the Cat-1 regression: an outdoor body omitting hexCols trips the guard against the real stored doc', () => {
     // The seed lane's create body omits hexCols, so buildOutdoorMapData stamps
     // the square-law value (gridSize 12 → 10 cols); a follow-up whole-doc PUT
     // that drops it 400s — the body must carry it back (fixpass#52 2026-12-14).
+    // SOLE coverage of the hexCols guard arm: the server-side guard file's
+    // stored outdoor fixture carries no hexCols, so its stored-doc-has-key
+    // test never fires for that field there.
     const stored = createdOutdoorDoc('wilds', 12);
     expect(stored.hexCols).toBe(10);
-    const bodyWithoutHexCols = { type: 'outdoor', gridSize: 12, terrain: {}, pois: [] };
+    // miPerHex rides along so the omission isolates to hexCols alone.
+    const bodyWithoutHexCols = { type: 'outdoor', gridSize: 12, miPerHex: DEFAULT_MI_PER_HEX, terrain: {}, pois: [] };
     const message = wholeMapErasureError(stored, bodyWithoutHexCols, 'outdoor');
     expect(message).toMatch(/^Map save rejected: a whole-map save must include the /);
     expect(message).toContain('"hexCols"');
-  });
-
-  it('pins the PP4 regression: an outdoor body without miPerHex trips the guard against the real stored doc', () => {
-    // The create leg stamps DEFAULT_MI_PER_HEX on the stored doc and the guard
-    // set now names it — a follow-up whole-doc PUT that drops the scale 400s
-    // instead of 200-ing into a REPLACE that flattens the legend's stamp
-    // (PP4 follow-on, 2026-12-15; the body must carry the stamp back).
-    const stored = createdOutdoorDoc('wilds', 12);
-    expect(stored.miPerHex).toBe(DEFAULT_MI_PER_HEX);
-    const bodyWithoutMiPerHex = { type: 'outdoor', gridSize: 12, hexCols: 10, terrain: {}, pois: [] };
-    const message = wholeMapErasureError(stored, bodyWithoutMiPerHex, 'outdoor');
-    expect(message).toMatch(/^Map save rejected: a whole-map save must include the /);
-    expect(message).toContain('"miPerHex"');
-    expect(message).toContain('how many miles one hex spans');
+    expect(message).toContain('the board column count would be lost');
   });
 
   it('arena preset: both carved-hall PUT bodies pass the guards', async () => {
@@ -205,7 +185,7 @@ describe('seed dungeon PUT vs the whole-map erasure guard', () => {
     expectGuardsPass(createdOutdoorDoc(hexPut[1], hexPut[2].gridSize), hexPut[2], 'outdoor');
   });
 
-  it('regenerateAdventure: the fresh dungeon PUT body passes the guard', async () => {
+  it('regenerateAdventure: the fresh dungeon AND hex-echo PUT bodies pass their per-type guards', async () => {
     loadStarterSeed.mockResolvedValue({
       version: 1,
       seed: 99,
@@ -223,10 +203,18 @@ describe('seed dungeon PUT vs the whole-map erasure guard', () => {
     });
     loadQuests.mockResolvedValue([]);
     loadSettlement.mockResolvedValue(null);
+    // The hex PUT is a whole-doc echo of the GET'd stored doc — mirror the
+    // full stored outdoor doc the create lane stamped so the guard check is
+    // honest about what disk holds.
+    const storedHex = createdOutdoorDoc('Thornhollow Countryside', 12);
+    mapsService.loadMapData.mockResolvedValue(storedHex);
     const result = await regenerateAdventure('qa-starter');
     const dungeonPut = mapsService.saveMapData.mock.calls.find(([, , b]) => b.type === 'indoor');
+    const hexPut = mapsService.saveMapData.mock.calls.find(([, , b]) => b.type === 'outdoor');
     expect(dungeonPut).toBeTruthy();
+    expect(hexPut).toBeTruthy();
     expect(dungeonPut[1]).toBe(result.dungeonTitle);
     expectGuardsPass(createdIndoorDoc(dungeonPut[1], dungeonPut[2].gridSize), dungeonPut[2], 'indoor');
+    expectGuardsPass(storedHex, hexPut[2], 'outdoor');
   });
 });

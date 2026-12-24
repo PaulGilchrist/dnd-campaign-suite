@@ -1,38 +1,25 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // CLA-096 lane: the draconicFlightService.js retirement seam ITSELF —
-// isDraconicFlightBuff matcher identity (the EFFECT KEY — both 2024 disk rows
-// share fly_speed_equals_walk_speed; exported constants pinned to disk
-// canon) and endDraconicFlightBuff's RETRACT-path retire write + retracted
-// log copy (under the REAL buff name) + latch neutrality (retiring never
-// refunds the long-rest use). Triage head #20 regression: the Aasimar
-// "Heavenly Wings" row shape strips + logs its real name — the strip matches
-// the same family identity the buffHandler retract gate admits.
+// isDraconicFlightBuff matcher identity (the EFFECT KEY: both 2024 disk rows
+// share fly_speed_equals_walk_speed; exported constants pinned to disk canon)
+// and endDraconicFlightBuff's RETRACT path — one filtered activeBuffs write,
+// the real-name retract log, and latch neutrality (retiring never refunds the
+// long-rest use; the service stores no clock and stamps no expiry field).
 // Owner ruling 2026-12-14 (item 3 = B): the zero-caller 'expired' /
 // 'incapacitated' reason legs and the reason-parameter façade were DELETED —
-// this service's actual coverage is the retract path only (CharSummary.jsx
-// badge remove + buffHandler.js re-click, both 'retracted'). The RAW end
-// clauses live in their inline seams, owned by the sibling lanes:
-// Delegated away, cited from each sibling header:
-//  - automation/handlers/buffs/buffHandler.draconic-flight.test.js owns
-//    "the requiredLevel BLOCK branch refusal copy + side-effect-free gate,
-//    and the long-rest-recharge popup copy"; it MOCKS this service so the
-//    retract DISPATCH is pinned there — the Aasimar "Heavenly Wings" row and
-//    the honored false return (head #20) included — the bytes written live
-//    here. Its gate reads the latch `=== true` (buffHandler.js).
+// the live callers (CharSummary.jsx badge remove, buffHandler.js re-click) are
+// both on the retracted face, and the 'retracted' third argument is ignored.
+// Lane borders (delegated away, cited from each sibling header):
+//  - automation/handlers/buffs/buffHandler.draconic-flight.test.js owns the
+//    activation/refusal gates and the retract DISPATCH (it MOCKS this service,
+//    pinning the honored false return — the bytes written live here).
 //  - clearExpirationEffects.draconic-flight-expiry.test.js owns the
-//    "Direct-handler contract of handleFlySpeedEqualsWalkSpeed" — the
-//    duration-clock seam; its copy "duration has expired" is independent of
-//    this service (the dead 'expired' row that near-missed it is gone).
+//    duration-clock expiry copy.
 //  - turnStartEffects.draconic-flight-incapacitated.test.js owns the
-//    turn-start incapacitated face — endDraconicFlightIfIncapacitated in
-//    turnStartEffects.js, inline by design.
-//  - restRules-constants.cla096-draconic-flight.test.js owns SR zero-write /
-//    LR null re-arm and the disk recharge/duration canon, asserting
-//    "(draconicFlightService never touches the latch)" — that neutrality is
-//    pinned here; re-arm (null) is theirs, never this service's.
-// The service stores NO clock/date and stamps NO expiry field: retire is a
-// filtered activeBuffs write only (10_minutes ≥ 1min ⇒ combat-scoped, honest
-// to #1302's note that the latch cannot ride the buff).
+//    turn-start incapacitated face.
+//  - restRules-constants.cla096-draconic-flight.test.js owns the SR zero-write /
+//    LR null latch re-arm; this file pins that a retract never writes the
+//    latch at all.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import races2024 from '../../../../public/data/2024/races.json' with { type: 'json' };
 
@@ -54,11 +41,12 @@ import {
   DRACONIC_FLIGHT_BUFF_NAME,
   DRACONIC_FLIGHT_EFFECT,
 } from './draconicFlightService.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 
 const campaignName = 'test-campaign';
 const PLAYER = 'DragonbornTest';
+const BLESS = { name: 'Bless', effect: 'bless' };
 
 // Disk canon, derived programmatically (never transcribed): 2024 races.json
 // Draconic Flight automation row (recharge long_rest + duration 10_minutes
@@ -100,22 +88,6 @@ const HEAVENLY_BUFF = {
   duration: HEAVENLY_WINGS_TEMP_BUFF.duration,
 };
 
-const BLESS = { name: 'Bless', effect: 'bless' };
-
-// The single live end face: the retraction copy. (The 'expired' /
-// 'incapacitated' rows were zero-caller dead legs, deleted per owner ruling
-// 2026-12-14 item 3B — the inline seams in turnStartEffects.js /
-// clearExpirationEffects.js own their own copies.)
-const RETRACT_COPY = `${PLAYER} retracts the spectral wings (no action required) — Draconic Flight ends.`;
-
-const envelope = (description) => ({
-  type: 'ability_use',
-  characterName: PLAYER,
-  abilityName: diskFeature.name,
-  description,
-  timestamp: expect.any(Number),
-});
-
 describe('CLA-096 draconicFlightService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -140,57 +112,43 @@ describe('CLA-096 draconicFlightService', () => {
     expect(isDraconicFlightBuff(undefined)).toBe(false);
   });
 
-  it('retires on retract via ONE campaign-scoped spread write and never touches the latch', () => {
-    store.DragonbornTest.activeBuffs = [DISK_BUFF, BLESS];
-    store.DragonbornTest.draconicFlightUsed = true; // spent use from activation
+  // Both disk rows ride the one retraction path (same execution shape, two
+  // fixtures): the strip removes the family buff, preserves foreign buffs in
+  // ONE campaign-scoped write, logs under the REAL buff name, and never
+  // touches the spent long-rest latch.
+  it.each([
+    { label: 'Dragonborn Draconic Flight row', buff: DISK_BUFF, latchKey: 'draconicFlightUsed' },
+    { label: 'Aasimar Heavenly Wings row (head #20: same fly effect, other name)', buff: HEAVENLY_BUFF, latchKey: 'heavenlyWingsUsed' },
+  ])('retires the standing $label: one filtered write, real-name retract log, latch untouched', ({ buff, latchKey }) => {
+    store.DragonbornTest.activeBuffs = [BLESS, buff];
+    store.DragonbornTest[latchKey] = true; // spent use from activation
 
-    const removed = endDraconicFlightBuff(PLAYER, campaignName, 'retracted');
+    const removed = endDraconicFlightBuff(PLAYER, campaignName);
 
     expect(removed).toBe(true);
-    expect(getRuntimeValue).toHaveBeenCalledWith(PLAYER, 'activeBuffs', campaignName);
+    // One write only: the filtered survivor list, campaign-scoped.
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'activeBuffs', [BLESS], campaignName);
     expect(store.DragonbornTest.activeBuffs).toEqual([BLESS]);
-    // Refund-lie guard: retiring the wings must not write (nor null-clear)
-    // any runtime key besides the filtered buff list (buffHandler.js:255
-    // gate reads draconicFlightUsed === true; only LONG_REST nulls it).
-    expect(setRuntimeValue.mock.calls.every(([, key]) => key === 'activeBuffs')).toBe(true);
-    expect(addEntry).toHaveBeenCalledWith(campaignName, envelope(RETRACT_COPY));
-  });
-
-  it('strips the Aasimar Heavenly Wings row and logs under its REAL name (head #20 regression)', () => {
-    // The Aasimar row shares the fly effect under a different name — the
-    // retraction must ACTUALLY remove the buff and log the real name, never
-    // silently no-op behind a "toggled OFF" popup.
-    store.DragonbornTest.activeBuffs = [BLESS, HEAVENLY_BUFF];
-    store.DragonbornTest.heavenlyWingsUsed = true; // spent use from the commit lane
-
-    const removed = endDraconicFlightBuff(PLAYER, campaignName, 'retracted');
-
-    expect(removed).toBe(true);
-    expect(getRuntimeValue).toHaveBeenCalledWith(PLAYER, 'activeBuffs', campaignName);
-    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'activeBuffs', [BLESS], campaignName);
-    expect(store.DragonbornTest.activeBuffs).toEqual([BLESS]);
-    // Latch neutrality (same refund-lie guard as the Dragonborn row): the
-    // heavenlyWingsUsed flag must survive the retract (LONG_REST re-arms it).
-    expect(setRuntimeValue.mock.calls.every(([, key]) => key === 'activeBuffs')).toBe(true);
+    // Refund-lie guard: the spent latch survives the retract (only the
+    // Long Rest batch re-arms it — restRules-constants.cla096 owns that leg).
+    expect(store.DragonbornTest[latchKey]).toBe(true);
+    // The retract log names the REAL buff (head #20: never a hardcoded
+    // 'Draconic Flight' behind the Aasimar row).
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'ability_use',
       characterName: PLAYER,
-      abilityName: HEAVENLY_BUFF.name,
-      description: `${PLAYER} retracts the spectral wings (no action required) — ${HEAVENLY_BUFF.name} ends.`,
+      abilityName: buff.name,
+      description: `${PLAYER} retracts the spectral wings (no action required) — ${buff.name} ends.`,
       timestamp: expect.any(Number),
     });
   });
 
   it('is a no-op without a standing spectral-wing buff (no write, no log)', () => {
-    // No activeBuffs key at all (getRuntimeValue yields null). The third
-    // 'retracted' argument is the live call-site shape (CharSummary.jsx /
-    // buffHandler.js) — the 2-param signature must tolerate it.
-    expect(endDraconicFlightBuff(PLAYER, campaignName, 'retracted')).toBe(false);
+    // No activeBuffs key at all (the store yields null).
+    expect(endDraconicFlightBuff(PLAYER, campaignName)).toBe(false);
     // Foreign buffs only. The fly effect IS the family identity (both disk
-    // rows are spectral wings), so the no-op baits are WRONG-effect rows —
+    // rows are spectral wings), so the no-op bait is a WRONG-effect row —
     // dragon_wings is dragonWingsService.js's effect.
     const DRAGON_WINGS_BUFF = { name: 'Dragon Wings', effect: 'dragon_wings' };
     store.DragonbornTest.activeBuffs = [BLESS, DRAGON_WINGS_BUFF];

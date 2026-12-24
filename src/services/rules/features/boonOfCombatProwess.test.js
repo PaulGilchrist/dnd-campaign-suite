@@ -1,7 +1,7 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // FT-007: Boon of Combat Prowess once-per-turn round latch — OWNER lane.
 // This service owns only the latch bytes: the key string (hardcoded verbatim
-// by the re-arm lanes in initiative/navigationHandlers.js:58, Initiative.jsx:84
+// by the re-arm lanes in initiative/navigationHandlers.js:67, Initiative.jsx:164
 // and restRules-constants.js) plus the stamp/consult semantics. The round number
 // is FORWARDED from getCurrentCombatRound; miss-to-hit conversion math lives in
 // the attack pipeline, availability gating in contextBuilder-sync (passives
@@ -48,22 +48,27 @@ describe('FT-007 Boon of Combat Prowess round latch', () => {
         expect(BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY).toBe('_Boon_of_Combat_Prowess_usedRound');
     });
 
-    it('is locked only for the round the latch was spent', () => {
-        // Consult forwards the exact identity tuple to the store lane.
+    it('spending stamps the forwarded round; the latch locks that round only and re-arms after', async () => {
+        // Never spent consults as unlocked.
         expect(boonOfCombatProwessLocked('Monk', 'camp')).toBe(false);
-        expect(getRuntimeValue).toHaveBeenCalledWith(
-            'Monk', BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY, 'camp');
 
-        // Spent this round → locked (the canonical { round, activeCreature }
-        // record — W11(a) single-shape law; the legacy string/number echo faces
-        // retired with the numeric shape, no dual readers).
-        getCurrentCombatRound.mockReturnValue(4);
-        store.set(`Monk:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`, { round: 4, activeCreature: 'Monk' });
+        // Spent at round 7 → stamps the canonical { round, activeCreature }
+        // record (W11(a) single-shape law; the legacy string/number echo faces
+        // retired with the numeric shape, no dual readers) and returns the
+        // round it stamped. Exact write signature: (characterKey, key, value,
+        // campaignName) — no skipSync exists on the setRuntimeValue route
+        // (useRuntimeState.js:78), and this is a player-initiated self-cast —
+        // it must POST and broadcast.
+        getCurrentCombatRound.mockReturnValue(7);
+        await expect(markBoonOfCombatProwessUsed('Monk', 'camp')).resolves.toBe(7);
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'Monk', BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY, { round: 7, activeCreature: 'Monk' }, 'camp');
+
+        // Round-trip against the store: locked for the rest of round 7,
+        // re-armed at round 8 (the natural round-advance re-arm; round-wrap/
+        // initiative clears are the useInitiativeEffects lane, not re-pinned here).
         expect(boonOfCombatProwessLocked('Monk', 'camp')).toBe(true);
-
-        // Round advanced → re-armed (round-wrap/initiative clears covered in the
-        // useInitiativeEffects lane; this is the natural round-advance re-arm).
-        getCurrentCombatRound.mockReturnValue(5);
+        getCurrentCombatRound.mockReturnValue(8);
         expect(boonOfCombatProwessLocked('Monk', 'camp')).toBe(false);
 
         // Missing round source consults as round 1 — the same default the real
@@ -71,22 +76,5 @@ describe('FT-007 Boon of Combat Prowess round latch', () => {
         getCurrentCombatRound.mockReturnValue(undefined);
         store.set(`Monk:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`, { round: 1, activeCreature: 'Monk' });
         expect(boonOfCombatProwessLocked('Monk', 'camp')).toBe(true);
-    });
-
-    it('spending stamps the forwarded round and locks the rest of that round', async () => {
-        getCurrentCombatRound.mockReturnValue(7);
-        await expect(markBoonOfCombatProwessUsed('Monk', 'camp')).resolves.toBe(7);
-
-        // Exact write signature: (characterKey, key, value, campaignName). No
-        // skipSync exists on the setRuntimeValue route (useRuntimeState.js:78),
-        // and this is a player-initiated self-cast — it must POST and broadcast.
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-            'Monk', BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY, { round: 7, activeCreature: 'Monk' }, 'camp');
-
-        // Round-trip against the store: locked for the rest of round 7,
-        // re-armed at round 8.
-        expect(boonOfCombatProwessLocked('Monk', 'camp')).toBe(true);
-        getCurrentCombatRound.mockReturnValue(8);
-        expect(boonOfCombatProwessLocked('Monk', 'camp')).toBe(false);
     });
 });

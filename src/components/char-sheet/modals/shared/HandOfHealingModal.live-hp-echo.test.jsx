@@ -1,20 +1,23 @@
-// @maintained-by-ai 2026-11-13
+// @maintained-by-ai 2026-12-24
 //
-// improve heal-modal-live-hp-echo — Hand of Healing target-picker echo
-// adoption. GZ witnessed the radio aria staying `Select EvasiveFighter, 60 of
-// 112 HP` after an external refill to 112 while the picker dwelled open
-// (commit-time resolveLiveTargetHp was already honest post-f3950317c — only
-// the display misled). Picker rows now ride SecondaryTargetModal's liveHp tier
-// (per-row useRuntimeValue on the target's buckets + bucket-first
-// resolveLiveTargetHp), so aria updates mid-dwell WITHOUT a reopen — and the
-// confirm-time refusal face re-rides here: a target refilled to full while the
-// picker dwells still refuses with the inline note and zero writes.
+// HandOfHealingModal picker — BUCKET-side live-HP echo (mid-dwell adoption).
+// An external tab refilling a target's runtime bucket (currentHitPoints/
+// hitPoints) rewrites the picker row's aria + full-HP cue WITHOUT a reopen —
+// the picker rides SecondaryTargetModal's liveHp tier (per-row useRuntimeValue,
+// bucket-first resolveLiveTargetHp). This file is the bucket-side twin the
+// combatSummary-row-side owner (live-cs-hp-echo.test.jsx) names. The confirm
+// leg pins the f3950317c honesty face: a target refilled to full while the
+// picker dwells still refuses at confirm through the host commit lane (one
+// call, inline note on the re-armed picker, echo retained) with zero writes.
+// Refusal-note rendering itself is owned by refusal-note.test.jsx (both commit
+// doors) and not restated here beyond the echo-specific routing.
 //
 // Runs the REAL useRuntimeState module: the echo is driven through
 // setRuntimeObject(..., skipSync=true), the exact adopt-and-notify path the
-// SSE echo consumer (applyStoreUpdate) uses.
+// SSE echo consumer (applyStoreUpdate) uses. Display echoes must never POST.
 
-import { render, screen, fireEvent, act } from '@testing-library/react';import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HandOfHealingModal from './HandOfHealingModal.jsx';
 
 // ── Mocked modules (everything except the runtime store itself) ──
@@ -93,7 +96,7 @@ describe('HandOfHealingModal picker - mid-dwell bucket echo adoption (display-on
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('an echo-refilled-to-full target still refuses at confirm with the inline note and zero writes (f3950317c holds)', async () => {
+  it('an echo-refilled-to-full target still refuses at confirm: one commit call with the refilled target, the note rides the re-armed picker, zero writes (f3950317c holds)', async () => {
     const confirmHeal = vi.fn().mockResolvedValue({ refusal: `${FIGHTER} is already at full HP. No focus spent.` });
     render(<HandOfHealingModal {...makePendingProps(confirmHeal)} />);
 
@@ -102,11 +105,20 @@ describe('HandOfHealingModal picker - mid-dwell bucket echo adoption (display-on
     fireEvent.click(screen.getByRole('radio', { name: `Select ${FIGHTER}, 112 of 112 HP, At full HP` }));
     fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
 
+    // The picker never gates locally: the echo-refreshed row routes the refilled
+    // target through the host commit lane exactly once (commit-side honesty).
+    expect(confirmHeal).toHaveBeenCalledTimes(1);
+    expect(confirmHeal).toHaveBeenCalledWith(FIGHTER);
+
     const note = await screen.findByText(`${FIGHTER} is already at full HP. No focus spent.`);
     expect(note).toHaveClass('healing-restriction-note');
-    // Picker stays open for another choice; no result modal, no writes.
+    // Picker stays open for another choice; no result modal.
     expect(screen.getByText('Choose target for Hand of Healing')).toBeInTheDocument();
     expect(screen.queryByText(/HP restored/)).not.toBeInTheDocument();
+    // The re-armed picker KEEPS the echo: the refilled row re-renders with its
+    // live values and cue — no snap-back to the mount snapshot on refusal.
+    expect(screen.getByRole('radio', { name: `Select ${FIGHTER}, 112 of 112 HP, At full HP` })).toBeInTheDocument();
+    // Display + refusal path end to end: zero store writes.
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

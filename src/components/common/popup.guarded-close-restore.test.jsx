@@ -1,14 +1,25 @@
-// @maintained-by-ai 2026-11-17
+// @maintained-by-ai 2026-12-24
 // Guarded close-side focus landing (GK 2026-11-17): the guarded (staged-HIT)
-// face keeps its zero-pull-on-open law — opening moves NO focus, the chip that
-// held it keeps it — but its CLOSE side no longer strands keyboard users at
-// document root. Cancelling a staged attack unmounts the focused "Cancel
-// attack" (or the guarded face's own Done) under activeElement, so the
-// stranded-only restore now parks focus on the stamped tabindex="-1" fallback
-// host (the overlay's parent, the same useMenuRoving host the dismissable
-// tier's no-anchor lane uses) instead of BODY. A close where focus is still
-// healthily parked (e.g. on the chip) is never fought; zero damage dispatches
-// on cancel stays the void-guard law.
+// face keeps its zero-pull-on-open law — opening moves NO focus, whatever held
+// it keeps it — but its CLOSE side no longer strands keyboard users at document
+// root. Cancelling a staged attack unmounts the focused "Cancel attack" (or the
+// guarded face's own Done) under activeElement, so the stranded-only restore
+// parks focus on the stamped tabindex="-1" fallback host (the overlay's parent,
+// the same useMenuRoving host the dismissable tier's no-anchor lane uses)
+// instead of BODY. A close where focus is still healthily parked (e.g. on the
+// opening chip) is never fought. Zero damage dispatches on cancel stays the
+// void-guard law.
+//
+// Coverage split — do NOT duplicate here:
+//   • popup.test.jsx — guarded zero-pull-on-open (chrome never steals focus).
+//   • popup.close-restore.test.jsx — the dismissable faces' close-restore lanes
+//     and the guarded open anchor-retention.
+//   • AttackResultPopup.staged-cancel.test.jsx — the staged face's wiring:
+//     Cancel's honest attack_cancelled row, the chain-cancel signal, dispatch
+//     counts, and Done-commit payloads.
+// This file pins ONLY the guarded CLOSE-side focus contract: stranded focus
+// lands on the stamped host, healthy focus is never fought, and both honest
+// exits of the real staged face land focus the same way.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
@@ -29,9 +40,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
-
-const overlay = () => screen.getByTestId('popup-overlay');
-const panel = () => overlay().querySelector('.popup-modal');
 
 // Flush the restore microtask AND its 0-ms fallback tick.
 const settle = async () => {
@@ -63,46 +71,31 @@ function GuardedHarness() {
 }
 
 describe('Popup guarded close-restore', () => {
-  it('guarded open moves NO focus: the chip keeps whatever held focus', async () => {
-    render(<GuardedHarness />);
-    const chip = screen.getByTestId('chip');
-    chip.focus();
-    fireEvent.click(chip);
-
-    // Zero-pull contract: neither the panel nor any host steals the chip.
-    expect(document.activeElement).toBe(chip);
-    // Stamping while open is allowed (it never MOVES focus).
-    expect(overlay().parentElement.getAttribute('tabindex')).toBe('-1');
-    await settle();
-    expect(document.activeElement).toBe(chip);
-  });
-
-  it('guarded close lands on the stamped tabindex="-1" host, never BODY', async () => {
+  it.each([
+    { label: 'stranded (BODY) focus lands on the stamped host, never BODY', preFocus: false },
+    { label: 'healthily parked (chip) focus is never fought', preFocus: true },
+  ])('guarded close: $label', async ({ preFocus }) => {
     const { container } = render(<GuardedHarness />);
-    // Live lane: a real browser pre-focuses the tabIndex=0 chip on mousedown,
-    // but jsdom never moves focus on click — BODY holds it across the whole
-    // staged exchange (zero pull keeps it there), the stranded-host lane.
-    fireEvent.click(screen.getByTestId('chip'));
-    expect(document.activeElement).toBe(document.body);
-    expect(container.getAttribute('tabindex')).toBe('-1');
-
-    fireEvent.click(screen.getByRole('button', { name: /Cancel attack/i }));
-    await settle();
-    expect(document.activeElement).toBe(container);
-    expect(container.getAttribute('tabindex')).toBe('-1');
-  });
-
-  it('a close that leaves focus healthily parked is never fought', async () => {
-    render(<GuardedHarness />);
     const chip = screen.getByTestId('chip');
-    chip.focus();
+    // Live lane: a real browser pre-focuses the tabIndex=0 chip on mousedown,
+    // but jsdom never moves focus on click — with preFocus=false BODY holds it
+    // across the whole staged exchange (the stranded-host lane).
+    if (preFocus) chip.focus();
     fireEvent.click(chip);
 
+    // Zero-pull-on-open: whatever held focus still holds it — the guarded
+    // chrome never pulls — while the fallback host gets stamped (stamping while
+    // open never MOVES focus).
+    expect(document.activeElement).toBe(preFocus ? chip : document.body);
+    expect(container.getAttribute('tabindex')).toBe('-1');
+
     fireEvent.click(screen.getByRole('button', { name: /Cancel attack/i }));
     await settle();
-    // The stranded-only check stands down: focus never moved while open, so
-    // the close tier leaves the chip alone.
-    expect(document.activeElement).toBe(chip);
+
+    // Stranded-only restore: focus that fell to BODY is parked on the stamped
+    // host; focus still healthily on the chip is left untouched.
+    expect(document.activeElement).toBe(preFocus ? chip : container);
+    if (!preFocus) expect(container.getAttribute('tabindex')).toBe('-1');
   });
 
   // ── Consumer lane: the real staged HIT face ──
@@ -134,6 +127,8 @@ describe('Popup guarded close-restore', () => {
     );
   }
 
+  const panel = () => screen.getByTestId('popup-overlay').querySelector('.popup-modal');
+
   let captured = [];
   const capture = (e) => captured.push(e.detail);
 
@@ -153,20 +148,17 @@ describe('Popup guarded close-restore', () => {
     }
   }
 
-  it('staged HIT: Cancel attack lands on the stamped host, zero damage dispatch', async () => {
-    const container = await stageAndClose(/Cancel attack/i);
+  it.each([
+    { exit: 'Cancel attack', name: /Cancel attack/i, dispatches: 0 },
+    { exit: 'Done', name: /^Done$/i, dispatches: 1 },
+  ])('staged HIT: the $exit exit lands focus on the stamped host with $dispatches damage dispatch(es)', async ({ name, dispatches }) => {
+    const container = await stageAndClose(name);
     expect(document.activeElement).toBe(container);
     expect(container.getAttribute('tabindex')).toBe('-1');
-    // Zero-commit contract: cancelling persists no damage lane at all.
-    expect(captured).toHaveLength(0);
-  });
-
-  it('staged HIT: the face-own Done lands on the stamped host too (commit path)', async () => {
-    const container = await stageAndClose(/^Done$/i);
-    expect(document.activeElement).toBe(container);
-    expect(container.getAttribute('tabindex')).toBe('-1');
-    // Done is the COMMIT exit — its single dice-roll-done dispatch is existing
-    // law; the focus contract is that neither guarded exit strands BODY.
-    expect(captured).toHaveLength(1);
+    // Zero-commit contract rides the cancel exit: cancelling persists no
+    // damage lane at all; Done is the COMMIT exit whose single dice-roll-done
+    // dispatch is existing law (pinned in staged-cancel.test.jsx). Either way,
+    // the focus contract is that neither guarded exit strands BODY.
+    expect(captured).toHaveLength(dispatches);
   });
 });

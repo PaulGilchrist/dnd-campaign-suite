@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-24
 // HurlThroughHellModal — dismiss-softlock regression (save-dismissed sweep
 // family, 2026-11-05). handleConfirm parks the modal at step==='result' with
 // result===null awaiting save-result; the GM's un-rolled Dismiss never
@@ -131,6 +131,7 @@ describe('HurlThroughHellModal — dismissed save prompt', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
 
+    expect(logSaveDismissed).toHaveBeenCalledTimes(1);
     expect(logSaveDismissed).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       casterName: 'Throg',
       abilityName: 'Hurl Through Hell',
@@ -144,15 +145,16 @@ describe('HurlThroughHellModal — dismissed save prompt', () => {
     expect(expirations.addExpiration).not.toHaveBeenCalled();
     expect(popups).toHaveLength(0);
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('Goblin1', 'activeConditions', expect.anything(), CAMPAIGN);
-    expect(addEntry.mock.calls.map(c => c[1]).every(e => e.type !== 'save_result' && e.type !== 'roll')).toBe(true);
+    expect(addEntry.mock.calls.some(c => c[1].type === 'save_result' || c[1].type === 'roll')).toBe(false);
     expect(ledger.open).toBe(0);
   });
 
   // Escaped-render regression (#1957): the dismissed arm's copy shares the result
   // face's JSX-text render (:313) — a markup-laden targetName (GM-authored-data
-  // face) must render LITERALLY, never as injected elements. Mutant-discriminating
-  // against a dangerouslySetInnerHTML sink regression: the raw literal copy fails
-  // getByText (text split across injected elements) and the element census bites.
+  // face) must render LITERALLY, never as injected elements. The literal full-string
+  // findByText is the mutant discriminator against a dangerouslySetInnerHTML sink
+  // (injected elements split the text across nodes and fail the match); the element
+  // census backs it up.
   it('the dismissed copy escapes markup in targetName — literal text, zero element injection', async () => {
     const { container } = render(<HurlThroughHellModal {...makeProps({ targetName: '<b>Bolgor</b>' })} />);
     const promptId = await armPrompt();
@@ -161,7 +163,6 @@ describe('HurlThroughHellModal — dismissed save prompt', () => {
 
     const body = container.querySelector('.sp-body');
     expect(await screen.findByText("<b>Bolgor</b>'s save was dismissed — not hurled through the lower planes.")).toBeInTheDocument();
-    expect(body.innerHTML).toContain('&lt;');
     expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 

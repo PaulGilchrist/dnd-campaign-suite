@@ -1,142 +1,47 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-24
 // ---------------------------------------------------------------------------
-// spellPreparationService.test.js — BASE lane (the domain root) of the
-// spellPreparationService family. Face ratified VERBATIM by the resource-flow
-// sibling header (#1517): 'base (.test.js cantrips/concentration/buffs/
-// CLA-398 re-mark)'. The oracle sibling isFreeCastAuthorized.test.js cites
-// this file twice (:54 header, :454 describe title): 'prepareSpellCast
-// management owned by spellPreparationService.test.js' — that management is
-// owned HERE: resolveConcentrationChange :663-694 (every arm, incl. the
-// Summon Aberration exception :669, Eyebite recast :680, CLA-398 re-mark
-// :682-689), isConcentrationTargetDepleted :656-661 (all four arms),
-// applyNewConcentration :868-876 (targetName carry + saveDc ?? 10),
-// applyConcentrationTracking :915-945 (cleanup-before-set order, Eyebite
-// fresh stamp :941), trackConcentrationBuff :797-807 (buff channel + dedup
-// guard :805), the Eyebite-recast no-pay arm :832, the WGB concentration
-// guard :910-913, cantrip EARLY-DISPATCH into :960 (zero-payment face;
-// transform byte {...spell, baseLevel:0} owned by modifications T2 — cited,
-// never re-pinned) and the CLA-398/SP-068 re-mark log :926-938.
+// spellPreparationService.test.js — BASE lane of the spellPreparationService
+// family: cantrip zero-payment dispatch + concentration management (the span
+// the isFreeCastAuthorized oracle lane cites this file for) + the Psionic
+// Sorcery book-granted-pool absorption faces. Everything else routes to a
+// named sibling: payment ladder + PS SP ledger -> resource-flow; modifiedSpell
+// transform bytes -> modifications; oracle gate truth table ->
+// isFreeCastAuthorized; ritual faces -> ritualOnly/ritualAdept/quickRitual;
+// named CLA/FT features -> their lanes (see the folder).
 //
-// MASTER OWNERSHIP TABLE (span/feature -> owning lane file; family of 16 —
-// future lanes route from this table alone):
-//   result envelope :948-953 + SP-005 carry :1016-1017 ...................... resource-flow
-//   consumeBaseSlot/consumeUpcastSlot pay/deny ladder :718-789, falsy-upcast
-//     pays base :966, free-vs-pay exclusivity :834/:851 ..................... resource-flow
-//   #1516 :720/:767 arity-2 read vs arity-4 write hazard pin ................ resource-flow:427-428
-//   modifiedSpell transform bytes: upcast swap :997-999, cantrip byte
-//     :961, psychic :886-888, spell-breaker :890-892, phantasmal :812-825 .. modifications
-//   cantrip dispatch + zero-payment (store dark) .............................. BASE (this file)
-//   concentration management + buff channel + CLA-398 re-mark (span list above) BASE (this file)
-//   isFreeCastAuthorized oracle scan, gate truth table, gate #9 WGB auth,
-//     :985 payment-authority default-deny read-ledger, golden crash twin ...... isFreeCastAuthorized
-//   CLA-234 _ritualOnly consume ................................................. ritualOnly
-//   CLA-299 ritual adept auto + popup-tick faces ................................ ritualAdept
-//   FT-068 Quick Ritual consume + arity-3 seam .................................. quickRitual
-//   CLA-138 fey no-Concentration quirk + consume ................................ cla138-fey-reinforcements
-//   CLA-130 faithful steed latch auth + consume ............................... cla130-faithful-steed
-//   CLA-231 arcanum per-level counter key select .............................. mysticArcanum
-//   CLA-308 shadow_arts per-spell passive channel ............................. shadowArts
-//   FT-070 shadowTouched perSpellTracking feat ................................ shadowTouched
-//   CLA-323 spell mastery free-at-lowest/upcast-pays .......................... spellMasteryPayment
-//   CLA-312 signature lv3-free/upcast-pays .................................... signatureUpcastPayment
-//   CLA-388 wild companion paid-grant consume .................................. wildCompanion
-//   incrementFreeCastResource rollback producer (favored/NR/Bewitching/arcanum
-//     /recharge ledgers) ........................................................ incrementFreeCastResource
-//   WGB Spiritual Weapon cleanupBuffsByName :830/:628-639, decrement internals,
-//     uses_expression/perSpell/type-filter loop arms ......................... uncovered.*
+// Owned behavior (referenced by FUNCTION NAME — line numbers drift):
+//   • prepareSpellCast cantrip early return — the zero-payment face: no store
+//     reads/writes, no combat-summary consult, no concentration services, no
+//     log row (the {...spell, baseLevel:0} transform byte is modifications T2).
+//   • resolveConcentrationChange — every arm: the replace arm (break old +
+//     persist + cleanup-before-set), the fresh arm, the null-summary guard,
+//     the !isWgbSpell && spell.concentration && name !== 'Summon Aberration'
+//     gate, and the Eyebite recast arm.
+//   • isConcentrationTargetDepleted — all four arms: the CLA-398/SP-068
+//     Hunter's Mark re-mark (absent/dead tracked target MOVES the mark;
+//     living target / null tracked target are inert).
+//   • applyNewConcentration — targetName carry (Hunter's Mark/Hex only) + saveDc.
+//   • trackConcentrationBuff — the HM/Hex buff channel + the dedup guard (a
+//     re-mark never re-stacks the buff row).
+//   • applyConcentrationTracking — the Eyebite buff stamp + the
+//     hunters_mark_remarked log row.
+//   • applyPsionicSorceryPayment — the absorbing sorceryPoints read only: an
+//     ABSENT bucket defaults to the book-granted pool, a STORED 0 is never
+//     resurrected (the PS ledger/log bytes and refusal fall-throughs are
+//     resource-flow's, whose fixture has no class_levels -> pool 0).
 //
-// FIXTURES (disk is law #1365, fabrication-ban): every spell input is the
-// REAL public/data/2024/spells.json row, loaded at import with drift-throw
-// (fifteen-lane streak; retype-free derivation — names come from the rows).
-// Legacy fabrication retired here: the old lane cast 'Fireball' with a
-// FABRICATED concentration:true byte (disk byte is FALSE, census below) and
-// 5e 'Hex'/'Summon Aberration' rows that do not exist in spells.json.
-// Concentration decisions now ride disk-honest rows. Caster is the
-// non-impersonating synthetic 'Mira' (#1492, structural probe). Campaign is
-// 'test-campaign' on every tuple (legacy 'camp' swept — all 15 legacy
-// occurrences replaced).
-//
-// QUIRK SCAN verdicts (this lane's spans):
-//   golden unguarded-deref guard rows: :670 cs-null (REAL off-table null,
-//     pinned T4 arm B, store-faithful) and :672 creature-miss (unarmed caster
-//     row) — nothing throws; the anonymous-entry crash twin lives in the
-//     oracle lane (#1513/:1518 verbatim form) — cited not regrown.
-//   vacuous self-compute: trackConcentrationBuff :802 builds newBuffs BEFORE
-//     the :805 dedup guard returns — wasted allocation, unobservable; the
-//     observable side (zero writes on dedup) is pinned in T7/T8. Report-only
-//     neighbors: favored-enemy consume writes back the count it just read
-//     (:491-496) — home-owned uncovered.prepareSpellCast; + accumulator
-//     'null + N' forms are in the increment sibling (:580, null-guarded).
-//   :0-swallow: cantrip gate :955 is strict === 0 (string '0' rides the pay
-//     ladder) — quantified at load: EVERY disk row's level is typeof number.
-//     Payment-side :0-gates owned resource-flow (banked-0 deny rows).
-//   silent-undefined ?.: :872 ?.targetName || null — both faces run live in
-//     T3 (carry vs null); :928 ?.creatures reads the live summary post-break.
-//   dead twins, BOTH directions: FREE_CAST_ENTRY_TYPES (free_spell disk-hits
-//     15, fey_reinforcements 1, misty_wanderer 1, dragon_companion 1) all
-//     owned by named siblings; direction B — every arm inside this lane's
-//     spans is exercised by a row here (kill matrix), and no name-literal
-//     gate in the base spans (:669 Summon Aberration, CONCENTRATION_BUFF_
-//     EFFECTS keys, CONCENTRATION re-mark names) is disk-absent (censused at
-//     load). Summon Aberration's exception is a SERVICE-side hardcode against
-//     a real disk concentration:true row — design, pinned honestly.
-//   case trails: every name gate is case-exact disk Title Case; the only
-//     case-insensitive gate in the family is Aura of Vitality (oracle :374,
-//     cited). invocationCallOrder read-ledger pinned T2. arity census ->
-//     home resource-flow:427-428 (cited, not re-pinned).
-//   NO-CLOCK: zero timers in this lane; the only time-adjacent byte is the
-//     opaque log-row timestamp emitted by the service (:937) — pinned by
-//     typeof-number form in T7/T8, never generated or compared by this file.
-//   purity: input spell + playerStats JSON-snapshot-checked on EVERY cast
-//     via the cast() helper (:949/:997 spread-copy).
-//   :985 payment-authority (:1514 cite): prepareSpellCast never recomputes
-//     the oracle — freeCastAuthorized is caller-supplied truth; the WGB row
-//     in T6 pins the default-deny face (armed oracle state, still pays).
-//
-// KILL MATRIX (declared analytic, #1491 form):
-//   :669 drop spell.concentration gate .... T4-A (fireball would consult + stamp; expect consult dark)
-//   :669 drop Summon Aberration guard ...... T6-r1 (breakConcentration would fire over live concentration)
-//   :669 drop !isWgbSpell ................. T6-r2 (breakConcentration would fire under armed WGB)
-//   :670 guard removal (cs null) ......... T4-B (TypeError; today it returns clean)
-//   :673 replace-arm ternary ............ T2 (break/persist/cleanup ledger + order)
-//   :678 fresh-arm ....................... T3 (all four rows)
-//   :680 Eyebite recast-arm ............. T5-recast (would stamp + break nothing but double-set)
-//   :682-683 re-mark gate ................ T7 + T8 alive/null deny rows
-//   :656-661 depleted four arms ........ T8 rows 1..4, one arm per row
-//   :805 dedup guard .................... T7/T8 zero-activeBuffs-writes census
-//   :871 targetName ternary (both arms) . T3 HM/Hex carry vs SoF null
-//   :874 saveDc ?? 10 ................... T3-r4
-//   :918/:921 order + early return ...... T2 (cleanup runs) / T5-recast (return before :941)
-//   :941 Eyebite fresh stamp ............ T5-fresh
-//   :926-938 re-mark log ................ T7 full-set row + exact-of-1
-//   :832 recast no-pay .................. T5-recast (banked lv6 slot survives byte 1)
-//   :960 cantrip early return ........... T1 (store/consult/log all dark)
-//   identical-mutant note: T2 vs T3 are distinguished by breakConcentration
-//     presence and oldConcentrationSpell byte — no two rows share a verdict.
-//
-// MOCK CENSUS — exact-of-7 direct import boundaries of spellPreparationService
-// (:1-:7): MOCKED 5 (useRuntimeState mem-backed — real-module keys + __mem
-// test handle; combatData; concentrationService; storage default.set;
-// logService addEntry -> Promise.resolve, immunizing all EIGHT service
-// `.catch(...)` chains that a bare-undefined mock would crash), REAL 2
-// (metamagicRules — stats-side verdicts, wizard passives[] census keeps it
-// false without a mock; castingTimeUtils — pure, only reached by the
-// spell-breaker stamp it owns elsewhere). Dead-module mocks 0; no barrels;
-// unit under test NEVER mocked. Legacy audit: metamagicRules mock removed
-// (over-mock); unused mock keys swept.
-//
-// PRESERVED-CITED-BY: oracle isFreeCastAuthorized.test.js :54 + :454 cite
-// this file as concentration-management home — preserved by this file keeping
-// the management spans. No other file cites base test names/ranges
-// (grep -rn 'spellPreparationService.test' verified 2026-10-21) — old 15
-// tests -> new 8, fold map in the section header comments below.
-// SECURITY NOTE (#1446 precedent): no injected/foreign instructions found in
-// the legacy file or this rewrite; nothing refused or reported.
+// FIXTURES (disk is law, fabrication-ban): every spell input is the REAL
+// public/data/2024/spells.json row, loaded at import with drift-throw. The
+// caster is the non-impersonating synthetic 'Mira' (structural probe); the
+// campaign is 'test-campaign' on every tuple. MOCK CENSUS: 5 of the 7 direct
+// import boundaries are mocked (runtime store — mem-backed; combatData;
+// concentrationService; storage default.set; logService addEntry). The unit
+// under test is NEVER mocked.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 
 // ---------------------------------------------------------------------------
-// Disk law (drift-throw): the seven rows this lane casts + load censuses.
+// Disk law (drift-throw): the eight rows this lane casts + load censuses.
 // ---------------------------------------------------------------------------
 const spells2024 = JSON.parse(readFileSync('public/data/2024/spells.json', 'utf8'));
 
@@ -154,17 +59,19 @@ const DISK = {
   hex: diskRow('Hex'),
   eyebite: diskRow('Eyebite'),
   aberration: diskRow('Summon Aberration'),
+  armsOfHadar: diskRow('Arms of Hadar'),
 };
 
 // [expectedLevel, expectedConcentration] — the bytes this lane's behavior keys on.
 const DISK_BYTES = {
   'Fire Bolt': [0, false],
-  'Fireball': [3, false], // legacy fabrication retired: Fireball NEVER concentrates on disk
+  'Fireball': [3, false], // Fireball NEVER concentrates on disk
   'Shield of Faith': [1, true],
   "Hunter's Mark": [1, true],
   'Hex': [1, true],
   'Eyebite': [6, true],
-  'Summon Aberration': [4, true], // exception in :669 guards a REAL concentration:true row (design)
+  'Summon Aberration': [4, true], // the resolveConcentrationChange name guard defends a REAL concentration:true row (design)
+  'Arms of Hadar': [1, false],
 };
 for (const [name, [level, concentration]] of Object.entries(DISK_BYTES)) {
   const row = DISK[Object.keys(DISK).find(k => DISK[k].name === name)];
@@ -172,12 +79,12 @@ for (const [name, [level, concentration]] of Object.entries(DISK_BYTES)) {
     throw new Error(`base-lane disk drift: '${name}' byte changed (${JSON.stringify({ level: row.level, concentration: row.concentration })} !== ${JSON.stringify({ level, concentration })}) — re-read spells.json and update this lane`);
   }
 }
-// :0-swallow quantifier census: every disk level is numeric, so the strict === 0 gate never swallows a string.
+// The cantrip gate is a strict `spell.level === 0` — a string '0' would ride the pay ladder.
 const nonNumericLevel = spells2024.find(s => typeof s.level !== 'number');
-if (nonNumericLevel) throw new Error(`base-lane disk drift: ${nonNumericLevel.name}.level is not a number — strict cantrip gate :955 would mis-dispatch`);
+if (nonNumericLevel) throw new Error(`base-lane disk drift: ${nonNumericLevel.name}.level is not a number — the strict cantrip gate would mis-dispatch`);
 
 // ---------------------------------------------------------------------------
-// Mocks — exact-of-5-of-7 census (see header). Unit under test never mocked.
+// Mocks — 5-of-7 census (see header). Unit under test never mocked.
 // ---------------------------------------------------------------------------
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
   const mem = new Map();
@@ -215,7 +122,7 @@ import * as storageService from '../../../services/ui/storage.js';
 import { addEntry } from '../../../services/ui/logService.js';
 
 const CAMPAIGN = 'test-campaign';
-const CASTER = 'Mira'; // non-impersonating synthetic caster (#1492, structural probe)
+const CASTER = 'Mira'; // non-impersonating synthetic caster (structural probe)
 
 function wizardStats({ slots = {} } = {}) {
   return {
@@ -251,16 +158,14 @@ async function cast(spell, playerStats, options = {}) {
 describe('prepareSpellCast — base lane: cantrip dispatch', () => {
   beforeEach(resetLane);
 
-  it('T1: level-0 dispatch hits the :960 early return — banked slots, combat data, concentration services and log are ALL dark (transform byte owned by modifications T2)', async () => {
+  it('T1: level-0 dispatch hits the cantrip early return — banked slots, combat data, concentration services and log are ALL dark even with a live concentration present (transform byte owned by modifications T2)', async () => {
     __mem.set('spell_slots_level_3', 2);
     getCombatSummary.mockReturnValue(csOf(casterRow({ concentration: { spell: 'Hex', dc: 15 } })));
     const result = await cast(DISK.firebolt, wizardStats({ slots: { spell_slots_level_3: 2 } }));
 
     expect(result.slotConsumed).toBe(false);
     expect(result.freeCastUsed).toBe(false);
-    expect(result.metaCtx).toStrictEqual({}); // concentration stamps are NEVER written pre-:960 — dispatch-face proof
-    expect(result.modifiedSpell.baseLevel).toBe(0);
-    expect(result.modifiedSpell).not.toBe(DISK.firebolt);
+    expect(result.metaCtx).toStrictEqual({}); // no management keys are ever written pre-early-return
     expect(getRuntimeValue).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(getCombatSummary).not.toHaveBeenCalled();
@@ -269,11 +174,11 @@ describe('prepareSpellCast — base lane: cantrip dispatch', () => {
     expect(cleanupConcentrationEffects).not.toHaveBeenCalled();
     expect(storageService.default.set).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
-    expect(__mem.get('spell_slots_level_3')).toBe(2);
+    expect(__mem.get('spell_slots_level_3')).toBe(2); // banked slot untouched
   });
 });
 
-describe('prepareSpellCast — concentration management (oracle :54/:454 cede this span to this lane)', () => {
+describe('prepareSpellCast — concentration management (the oracle lane cedes this span to this file)', () => {
   beforeEach(resetLane);
 
   it('T2: replace-arm — breaks the old mark, persists, cleans up, sets the new one in read-ledger order; exact-of-2 write ledger (slot pay + buff row)', async () => {
@@ -291,10 +196,11 @@ describe('prepareSpellCast — concentration management (oracle :54/:454 cede th
     expect(cleanupConcentrationEffects).toHaveBeenCalledWith(CASTER, DISK.sof.name, CAMPAIGN);
     expect(addConcentration).toHaveBeenCalledTimes(1);
     expect(addConcentration).toHaveBeenCalledWith(cs, CASTER, DISK.hm.name, 17, null);
-    // quirk pinned honestly: the summary persists TWICE per replace (break-persist :676 + set-persist :875).
+    // pinned honestly: the summary persists TWICE per replace (break-persist in
+    // resolveConcentrationChange + set-persist in applyNewConcentration).
     expect(storageService.default.set).toHaveBeenCalledTimes(2);
     expect(storageService.default.set).toHaveBeenCalledWith('combatSummary', cs, CAMPAIGN);
-    // invocationCallOrder read-ledger (#1513 form): consult -> break -> persist -> cleanup -> re-consult -> set -> persist.
+    // invocation-call ledger: consult -> break -> persist -> cleanup -> re-consult -> set -> persist.
     const o = fn => fn.mock.invocationCallOrder;
     expect(o(getCombatSummary)[0]).toBeLessThan(o(breakConcentration)[0]);
     expect(o(breakConcentration)[0]).toBeLessThan(o(storageService.default.set)[0]);
@@ -307,7 +213,7 @@ describe('prepareSpellCast — concentration management (oracle :54/:454 cede th
     ]);
   });
 
-  it('T3: fresh-arm table (:678/:871-874/:797-807) — targetName carried for Hunter\'s Mark/Hex only, saveDc ?? 10 fallback, untracked spell writes no buff row, no break/cleanup on a fresh caster', async () => {
+  it('T3: fresh-arm table — targetName carried for Hunter\'s Mark/Hex only, saveDc ?? 10 fallback, untracked spell writes no buff row, no break/cleanup on a fresh caster', async () => {
     const rows = [
       { spell: DISK.hm, targetName: 'Goblin1', dropSaveDc: false, expectDc: 17, expectTarget: 'Goblin1', buffEffect: 'hunters_mark_concentration' },
       { spell: DISK.hex, targetName: 'Goblin2', dropSaveDc: false, expectDc: 17, expectTarget: 'Goblin2', buffEffect: 'hex_concentration' },
@@ -337,7 +243,7 @@ describe('prepareSpellCast — concentration management (oracle :54/:454 cede th
     }
   });
 
-  it('T4: guard arms — a non-concentration cast never consults combat data (:669 FALSE), and an off-table null summary sets nothing but still pays (:670)', async () => {
+  it('T4: guard arms — a non-concentration cast never consults combat data, and an off-table null summary sets nothing but still pays', async () => {
     __mem.set('spell_slots_level_3', 2);
     getCombatSummary.mockReturnValue(csOf(casterRow({ concentration: { spell: DISK.hex.name, dc: 15 } })));
     const fireball = await cast(DISK.fireball, wizardStats({ slots: { spell_slots_level_3: 2 } }));
@@ -367,7 +273,7 @@ describe('prepareSpellCast — concentration management (oracle :54/:454 cede th
     expect(setRuntimeValue.mock.calls).toEqual([[CASTER, 'spell_slots_level_1', 0, CAMPAIGN]]);
   });
 
-  it('T5: Eyebite — fresh cast stamps concentration + the eyebite_concentration row (:678/:941); same-name recast breaks nothing, pays nothing, writes nothing (:680/:832/:921)', async () => {
+  it('T5: Eyebite — fresh cast stamps concentration + the eyebite_concentration buff row; same-name recast breaks nothing, pays nothing, writes nothing', async () => {
     __mem.set('spell_slots_level_6', 2);
     const stats = wizardStats({ slots: { spell_slots_level_6: 2 } });
     const cs = csOf(casterRow());
@@ -395,19 +301,19 @@ describe('prepareSpellCast — concentration management (oracle :54/:454 cede th
     expect(addConcentration).not.toHaveBeenCalled();
     expect(cleanupConcentrationEffects).not.toHaveBeenCalled();
     expect(storageService.default.set).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled(); // :832 no-pay + :921 return before :941 — buff never stacks on recast
+    expect(setRuntimeValue).not.toHaveBeenCalled(); // the recast arm neither pays nor stamps — the buff never stacks
     expect(addEntry).not.toHaveBeenCalled();
     expect(__mem.get('spell_slots_level_6')).toBe(1); // banked lv6 slot survives the free recast
   });
 
-  it('T6: exceptions table — Summon Aberration (:669 name guard) and War God\'s Blessing casts (:910-913 !isWgbSpell guard) never break an existing concentration yet still pay their slot (:985 payment-authority default-deny face)', async () => {
+  it('T6: exceptions table — Summon Aberration (name guard) and War God\'s Blessing casts (isWgbSpell guard) never break an existing concentration yet still pay their slot (payment authority is caller-supplied — armed oracle state in the store is not authoritative)', async () => {
     const rows = [
       { spell: DISK.aberration, arm: 'Summon Aberration name guard', seed: 1 },
       { spell: DISK.sof, arm: 'WGB active flag guard', seed: 2 },
     ];
     for (const row of rows) {
       resetLane();
-      if (row.spell === DISK.sof) __mem.set('_War_Gods_Blessing_active', true); // oracle gate #9 would ALLOW — prepare never recomputes it (:985)
+      if (row.spell === DISK.sof) __mem.set('_War_Gods_Blessing_active', true); // the oracle gate would ALLOW — prepare never recomputes it
       __mem.set(`spell_slots_level_${row.spell.level}`, row.seed);
       const cs = csOf(casterRow({ concentration: { spell: DISK.hex.name, dc: 15 } }));
       getCombatSummary.mockReturnValue(cs);
@@ -430,7 +336,7 @@ describe('prepareSpellCast — concentration management (oracle :54/:454 cede th
 describe('prepareSpellCast — CLA-398/SP-068 Hunter\'s Mark re-mark', () => {
   beforeEach(resetLane);
 
-  it('T7: post-kill recast MOVES the mark to the re-armed target — no break, no purge, addConcentration once, exact-of-1 log row (full-set + opaque timestamp), zero activeBuffs writes (:805 dedup guard)', async () => {
+  it('T7: post-kill recast MOVES the mark to the re-armed target — no break, no purge, addConcentration once, exact-of-1 log row (full-set + opaque timestamp), zero activeBuffs writes (trackConcentrationBuff dedup guard)', async () => {
     __mem.set('spell_slots_level_1', 2);
     __mem.set('activeBuffs', [{ name: DISK.hm.name, effect: 'hunters_mark_concentration', duration: 'concentration' }]);
     const cs = csOf(
@@ -469,7 +375,7 @@ describe('prepareSpellCast — CLA-398/SP-068 Hunter\'s Mark re-mark', () => {
     expect(__mem.get('activeBuffs')).toHaveLength(1);
   });
 
-  it('T8: isConcentrationTargetDepleted table (:656-661, one arm per row) — absent target and currentHitPoints:0 MOVE the mark; living target and null tracked target are inert; every row is zero-write', async () => {
+  it('T8: isConcentrationTargetDepleted table — one arm per row: absent target and currentHitPoints:0 MOVE the mark; living target and null tracked target are inert; every row is zero-write', async () => {
     const rows = [
       { label: 'tracked target absent from summary', concentration: { spell: DISK.hm.name, dc: 17, target: 'Goblin 9' }, extra: null, moved: true },
       { label: 'currentHitPoints fallback byte 0', concentration: { spell: DISK.hm.name, dc: 17, target: 'Zombie 1' }, extra: { name: 'Zombie 1', currentHitPoints: 0 }, moved: true },
@@ -489,7 +395,7 @@ describe('prepareSpellCast — CLA-398/SP-068 Hunter\'s Mark re-mark', () => {
 
       const result = await cast(DISK.hm, wizardStats({ slots: { spell_slots_level_1: 0 } }));
 
-      expect(result.slotConsumed, row.label).toBe(false); // banked 0 honored (payment-gate home #1517, incidental census)
+      expect(result.slotConsumed, row.label).toBe(false); // banked 0 honored (payment-gate home is resource-flow, incidental census)
       expect(setRuntimeValue, row.label).not.toHaveBeenCalled();
       expect(breakConcentration, row.label).not.toHaveBeenCalled();
       expect(cleanupConcentrationEffects, row.label).not.toHaveBeenCalled();
@@ -511,15 +417,18 @@ describe('prepareSpellCast — CLA-398/SP-068 Hunter\'s Mark re-mark', () => {
   });
 });
 
-// S279 census lane (the S276 SP fleet canon — getCurrentSorceryPoints
-// `stored ?? maxSP` shape): the Psionic Sorcery payment reads the
-// sorceryPoints bucket with the absorbing fallback — an ABSENT bucket
-// (#1317 mid-session add) defaults to the book-granted pool (the disk
-// class_levels sorcery_points column via getClassFeatures), never a
-// fabricated 0 that refuses the payment and forces a slot until reload.
-describe('prepareSpellCast — Psionic Sorcery payment (absent-bucket absorption)', () => {
+// S279 absorption faces of applyPsionicSorceryPayment's `?? maxSP` read. The PS
+// ledger/log bytes, the effective-level cost and the refusal fall-throughs are
+// resource-flow's — its caster fixture carries no class_levels (pool 0), so it
+// cannot reach the two bucket-read faces pinned here.
+describe('prepareSpellCast — Psionic Sorcery SP read (book-granted pool absorption)', () => {
   beforeEach(resetLane);
 
+  // Synthetic probe: the class shape matches the 5e disk column that
+  // classRules.getSorcererFeatures reads (class_levels[].class_specific.
+  // sorcery_points — 5 at level 5), so an ABSENT bucket absorbs a real
+  // book-granted pool of 5. The passive lists Arms of Hadar — a REAL member of
+  // the disk Psionic Sorcery spell list (Fireball is NOT on it).
   function psionicSorcererStats() {
     return {
       name: CASTER,
@@ -527,31 +436,32 @@ describe('prepareSpellCast — Psionic Sorcery payment (absent-bucket absorption
       class: { name: 'Sorcerer', class_levels: [{ level: 5, class_specific: { sorcery_points: 5 } }] },
       abilities: [{ name: 'Charisma', bonus: 3 }],
       proficiency: 3,
-      spellAbilities: { spellCastingAbility: 'Charisma', spell_slots_level_3: 0 },
+      spellAbilities: { spellCastingAbility: 'Charisma', spell_slots_level_1: 0 },
       automation: {
         actions: [], bonusActions: [], specialActions: [],
-        passives: [{ type: 'psionic_sorcery', psionicSpells: [DISK.fireball.name] }],
+        passives: [{ type: 'psionic_sorcery', psionicSpells: [DISK.armsOfHadar.name] }],
       },
       hitPoints: 40,
     };
   }
 
-  it('pays from the book-granted pool when the sorceryPoints bucket is ABSENT (S279 mid-session-add face)', async () => {
-    // __mem deliberately holds NO sorceryPoints → getRuntimeValue undefined.
-    const result = await cast(DISK.fireball, psionicSorcererStats(), { usePsionicPayment: true });
+  it.each([
+    { label: 'an ABSENT bucket pays from the book-granted pool (5 SP - lv1 cost = 4 left)', absent: true },
+    { label: 'a STORED 0 is never resurrected to the pool — payment refused, zero writes', absent: false, seed: 0 },
+  ])('$label', async ({ absent, seed }) => {
+    if (!absent) __mem.set('sorceryPoints', seed);
 
-    expect(setRuntimeValue).toHaveBeenCalledWith(CASTER, 'sorceryPoints', 2, CAMPAIGN);
-    expect(result.metaCtx.psionicSorcery).toBe('sorceryPoints');
-    expect(result.metaCtx.psionicCost).toBe(3);
-  });
+    const result = await cast(DISK.armsOfHadar, psionicSorcererStats(), { usePsionicPayment: true });
 
-  it('stored-0 face unchanged: payment refused, no SP write, no stamp (the caster pays the slot instead)', async () => {
-    __mem.set('sorceryPoints', 0);
-
-    const result = await cast(DISK.fireball, psionicSorcererStats(), { usePsionicPayment: true });
-
-    expect(setRuntimeValue).not.toHaveBeenCalledWith(CASTER, 'sorceryPoints', expect.anything(), CAMPAIGN);
-    expect(result.metaCtx.psionicSorcery).toBeUndefined();
-    expect(result.slotConsumed).toBe(false); // fixture sits at 0 slots — honest no-consume
+    expect(result.slotConsumed).toBe(false); // fixture sits at 0 slots — honest no-consume either way
+    if (absent) {
+      // exact-of-1 ledger: the SP write only (the slot branch stays shut).
+      expect(setRuntimeValue.mock.calls).toEqual([[CASTER, 'sorceryPoints', 4, CAMPAIGN]]);
+      expect(result.metaCtx.psionicSorcery).toBe('sorceryPoints');
+      expect(result.metaCtx.psionicCost).toBe(1);
+    } else {
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(result.metaCtx.psionicSorcery).toBeUndefined();
+    }
   });
 });

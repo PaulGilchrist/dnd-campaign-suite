@@ -1,16 +1,25 @@
-// @maintained-by-ai 2026-11-06
+// @maintained-by-ai 2026-12-24
 // Regression ledger for bug-boon-nat1-conversion-keeps-critical-miss-banner:
 // Boon of Combat Prowess ("Fearless Aim") legitimately converts a natural-1
 // auto-miss (owner ruling 2026-11-06 — authored copy has no nat-1 carve-out),
 // but the converted face must show ONE verdict: "✓ HIT" with NO leftover
-// "Critical Miss!" fumble notice (mirror of the e923a05ef convertedNat20
-// suppression that replaced the "Natural 20!" face on the stroke lane).
-// The unconverted natural-1 face must stay byte-unchanged: banner + "✗ MISS".
-// Sibling seams: AttackResultPopup.stroke-of-luck-crit.test.jsx (banner-vs-
-// outcome contract on the stroke twins), CharSheet.handlers.miss-conversion.
-// test.jsx (persisted records). Fix lives in DiceRollResult.computed.js
-// (showFumble gated on missToHitApplied || boonUsed).
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// "Critical Miss!" fumble notice (fix lives in DiceRollResult.computed.js:
+// showFumble is gated on !(missToHitApplied || boonUsed)). The unconverted
+// natural-1 face must stay byte-unchanged: banner + "✗ MISS".
+// Coverage deliberately NOT duplicated here (sibling seams own it — do not
+// re-add twins):
+//   • banner gating matrix (isNatural1 × rollType; a non-nat-1 attack miss
+//     carries NO banner, which pins the isNatural1 guard) →
+//     DiceRollResult.rendering.test.jsx
+//   • non-nat-1 miss→hit boon flip: host + isCrit:undefined Done dispatch →
+//     AttackResultPopup.stroke-of-luck-crit.test.jsx; standalone flip
+//     sequence → DiceRollResult.boon-of-combat-prowess.test.jsx
+//   • ruleset split of the converted-20 crit channel (2024 crits / 5e does
+//     not) → AttackResultPopup.stroke-of-luck-crit.test.jsx — the fumble
+//     suppression itself has NO ruleset branch, so a 5e twin adds nothing
+//   • persisted records + FT-007 latch stamp →
+//     CharSheet.handlers.miss-conversion.test.jsx
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import AttackResultPopup from '../common/AttackResultPopup.jsx';
 import DiceRollResult from './DiceRollResult.jsx';
@@ -45,8 +54,7 @@ const AUTO_DAMAGE = {
   d20Roll: 1,
 };
 
-// Natural-1 attack: 1 + 11 = 12 vs AC 19 → auto-miss, fumble banner live,
-// Boon of Combat Prowess offered (owner ruling: the offer is correct).
+// Natural-1 attack: 1 + 11 = 12 vs AC 19 → auto-miss, fumble banner live.
 function nat1BoonPopup(overrides = {}) {
   return {
     name: 'Quarterstaff',
@@ -85,33 +93,25 @@ const boonButton = () => screen.queryByRole('button', { name: /Boon of Combat Pr
 const fumbleBanner = () => screen.queryByText('Critical Miss!');
 const critBanner = () => screen.queryByText('Critical Hit! — damage dice doubled');
 
-let captured = [];
-let removeCapture = null;
-
 describe('Boon of Combat Prowess on a natural 1 suppresses the fumble banner on the converted face', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getRuntimeValue.mockReturnValue(null); // FT-007 boon latch: unspent
-    captured = [];
-    const handler = (e) => captured.push(e.detail);
-    window.addEventListener('dice-roll-done', handler);
-    removeCapture = () => window.removeEventListener('dice-roll-done', handler);
+    getRuntimeValue.mockReturnValue(null); // FT-007 boon latch: unspent (host mount consult)
   });
 
-  afterEach(() => {
-    removeCapture();
-    removeCapture = null;
-  });
-
-  it('unconverted nat-1 face keeps CRITICAL MISS! + ✗ MISS while the boon offer stands', () => {
-    renderPopup(nat1BoonPopup(), { playerStats: playerStats('2024') });
+  it.each([
+    { label: 'offer live', autoRerollForAttack: true, offerShown: true },
+    { label: 'boon spent — producer omits the offer flag', autoRerollForAttack: false, offerShown: false },
+  ])('unconverted nat-1 face keeps CRITICAL MISS! + ✗ MISS ($label)', ({ autoRerollForAttack, offerShown }) => {
+    renderPopup(nat1BoonPopup({ autoRerollForAttack }), { playerStats: playerStats('2024') });
 
     // The fumble verdict on the un-converted face is honest — must stay
-    // byte-unchanged (rendering.test.jsx pins the no-offer twin too).
+    // byte-unchanged. The spent variant is the producer contract: a spent boon
+    // ships popupHtml WITHOUT autoRerollForAttack, so no offer row renders.
     expect(fumbleBanner()).toBeInTheDocument();
     expect(screen.getByText('✗ MISS (12 vs AC 19)')).toBeInTheDocument();
     expect(screen.queryByText(/✓ HIT/)).not.toBeInTheDocument();
-    expect(boonButton()).toBeInTheDocument();
+    expect(Boolean(boonButton())).toBe(offerShown);
   });
 
   it('2024 host: boon press keeps HIT with the conversion note and NO leftover Critical Miss! banner', () => {
@@ -123,47 +123,11 @@ describe('Boon of Combat Prowess on a natural 1 suppresses the fumble banner on 
     expect(fumbleBanner()).not.toBeInTheDocument();
     expect(screen.getByText('✓ HIT (12 vs AC 19)')).toBeInTheDocument();
     expect(screen.getByText(/Boon of Combat Prowess: Miss converted to Hit/)).toBeInTheDocument();
-    // The boon hits without becoming a 20: still no crit banner either.
+    // The boon hits without becoming a 20: still no crit banner either. (The
+    // Done-dispatch isCrit:undefined contract for the boon lives in
+    // AttackResultPopup.stroke-of-luck-crit.test.jsx — the crit channel is
+    // ruleset/nat-1 independent.)
     expect(critBanner()).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Done/i }));
-    // Conversion stays non-crit on the Done dispatch (stroke-crit twin owns
-    // the isCrit:true channel — this twin must dispatch isCrit:undefined).
-    expect(captured).toHaveLength(1);
-    expect(captured[0]).toEqual({ autoDamage: AUTO_DAMAGE, isCrit: undefined, hit: true });
-  });
-
-  it('5e host twin gets the same suppression (boon exists in both rulesets)', () => {
-    renderPopup(nat1BoonPopup(), { playerStats: playerStats('5e') });
-
-    expect(fumbleBanner()).toBeInTheDocument();
-    fireEvent.click(boonButton());
-
-    expect(fumbleBanner()).not.toBeInTheDocument();
-    expect(screen.getByText('✓ HIT (12 vs AC 19)')).toBeInTheDocument();
-  });
-
-  it('post-consume nat-1 roll (boon locked: flag already off at roll time) keeps CRITICAL MISS!', () => {
-    // boonOfCombatProwessAvailable folds the FT-007 round latch into the roll
-    // context, so a spent boon ships popupHtml WITHOUT autoRerollForAttack —
-    // the honest no-boon face must keep the fumble banner.
-    getRuntimeValue.mockReturnValue(1); // latch stamped on the current round
-    renderPopup(nat1BoonPopup({ autoRerollForAttack: false }), { playerStats: playerStats('2024') });
-
-    expect(boonButton()).not.toBeInTheDocument();
-    expect(fumbleBanner()).toBeInTheDocument();
-    expect(screen.getByText('✗ MISS (12 vs AC 19)')).toBeInTheDocument();
-  });
-
-  it('non-nat-1 miss boon face is byte-unchanged: no banners before or after the press', () => {
-    renderPopup(nat1BoonPopup({ rolls: [2], isNatural1: false }), { playerStats: playerStats('2024') });
-
-    // 2 + 11 = 13 vs AC 19 → plain miss: never a fumble banner.
-    expect(fumbleBanner()).not.toBeInTheDocument();
-    fireEvent.click(boonButton());
-    expect(fumbleBanner()).not.toBeInTheDocument();
-    expect(screen.getByText('✓ HIT (13 vs AC 19)')).toBeInTheDocument();
-    expect(screen.getByText(/Boon of Combat Prowess: Miss converted to Hit/)).toBeInTheDocument();
   });
 });
 

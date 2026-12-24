@@ -1,10 +1,19 @@
-// @maintained-by-ai 2026-11-06
-// Regression ledger for the Boon-of-Combat-Prowess hit-flag split
-// (bug-boon-combat-prowess-hit-flag-not-persisted): a miss converted to a hit
+// @maintained-by-ai 2026-12-24
+// Regression ledger for the miss→hit conversion lanes (CharSheet.handlers.js
+// handleStrokeOfLuck + persistConvertedAttackHit.js): a miss converted to a hit
 // deals damage AS A HIT (Done dispatches dice-roll-done {hit:true}), so the
 // persisted roll records — campaign.lastAttack and the <attacker>.lastAttackRoll
 // twin — must flip hit:true too, or every lastAttack.hit rider (Stunning
 // Strike's gate first among them) wrongly denies the legitimate hit.
+//
+// Lane ownership (2026-12-24 assertion-surface pass): the spend-flag isolation
+// (each conversion stamps its own flag, never the sibling's — including
+// strokeOfLuckUsed) lives in CharSheet.featureRiders.test.jsx; the Boon latch
+// BYTES in services/rules/features/boonOfCombatProwess.test.js; the Precision
+// Attack standalone conversion (same persistConvertedAttackHit helper) in
+// useAttackDamageResolution.missManeuver.test.js. This file owns: the record
+// rewrite contract, the 2024/5e + Boon crit-side matrix, the guard refusals,
+// the harmonized conversion copy, and the B6-7 mode-selected log face.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -19,7 +28,9 @@ import {
 } from './CharSheet.test-utils';
 
 // ---------------------------------------------------------------------------
-// Mocks — services (mirror CharSheet.featureRiders.test.jsx conventions)
+// Mocks — services (mirror CharSheet.featureRiders.test.jsx conventions; the
+// handler module statically imports the damage/heal/maneuver graph, so the
+// heavy siblings are fenced off even though this lane never calls them)
 // ---------------------------------------------------------------------------
 
 vi.mock('../../services/ui/logService.js', () => ({
@@ -128,16 +139,20 @@ describe('miss→hit conversion persists the hit flag', () => {
     mockStore.clear();
   });
 
-  it('FT-007: boon conversion flips campaign.lastAttack to hit:true with the missConverted marker, preserving the rest of the record', async () => {
+  it('FT-007: Boon conversion flips BOTH persisted records to hit:true with the marker, preserves the honest roll fields, and stamps the round latch', async () => {
     mockStore.set('campaign:lastAttack', missLastAttack());
+    mockStore.set('Disciplined_Monk:lastAttackRoll', missLastAttackRoll());
 
     await handleStrokeOfLuck(createPlayerStats(), campaignName, missAttackPopup(), 'boonOfCombatProwess');
 
-    const la = mockStore.get('campaign:lastAttack');
-    expect(la.hit).toBe(true);
-    expect(la.missConverted).toBe(true);
-    expect(la.convertedBy).toBe('Boon of Combat Prowess');
+    for (const key of ['campaign:lastAttack', 'Disciplined_Monk:lastAttackRoll']) {
+      const record = mockStore.get(key);
+      expect(record.hit).toBe(true);
+      expect(record.missConverted).toBe(true);
+      expect(record.convertedBy).toBe('Boon of Combat Prowess');
+    }
     // Honest-logging fields stay byte-unchanged (the d20 really was a 6 vs AC 18).
+    const la = mockStore.get('campaign:lastAttack');
     expect(la.d20).toBe(6);
     expect(la.d20Rolls).toEqual([6, 9]);
     expect(la.total).toBe(17);
@@ -145,34 +160,13 @@ describe('miss→hit conversion persists the hit flag', () => {
     expect(la.effectiveAc).toBe(18);
     expect(la.weaponType).toBe('melee');
     expect(la.damageFormula).toBe('1d6+5');
-  });
-
-  it('FT-007: boon conversion flips the attacker lastAttackRoll twin to hit:true with the same marker', async () => {
-    mockStore.set('Disciplined_Monk:lastAttackRoll', missLastAttackRoll());
-
-    await handleStrokeOfLuck(createPlayerStats(), campaignName, missAttackPopup(), 'boonOfCombatProwess');
-
-    const roll = mockStore.get('Disciplined_Monk:lastAttackRoll');
-    expect(roll.hit).toBe(true);
-    expect(roll.missConverted).toBe(true);
-    expect(roll.convertedBy).toBe('Boon of Combat Prowess');
-    expect(roll.targetAc).toBe(18);
-  });
-
-  it('FT-007: the latch stamp and the ability_use log survive alongside the record rewrite', async () => {
-    const { addEntry } = await import('../../services/ui/logService.js');
-    mockStore.set('campaign:lastAttack', missLastAttack());
-
-    await handleStrokeOfLuck(createPlayerStats(), campaignName, missAttackPopup(), 'boonOfCombatProwess');
-
-    // W11(a) single-shape pin: the canonical { round, activeCreature } record.
+    // W11(a) single-shape pin: the canonical { round, activeCreature } record
+    // the handler→markBoonOfCombatProwessUsed wiring stamps (the latch bytes
+    // themselves are owned by boonOfCombatProwess.test.js).
     expect(mockStore.get(`${playerName}:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`)).toEqual({ round: 1, activeCreature: playerName });
-    const entry = addEntry.mock.calls.at(-1)[1];
-    expect(entry.abilityName).toBe('Boon of Combat Prowess');
-    expect(entry.description).toContain('Miss converted to Hit');
   });
 
-  it('Stroke of Luck on a missed ATTACK roll (hit:false popup) also rewrites the persisted records', async () => {
+  it('Stroke of Luck on a missed ATTACK roll (hit:false popup) rewrites both persisted records', async () => {
     mockStore.set('campaign:lastAttack', missLastAttack());
     mockStore.set('Disciplined_Monk:lastAttackRoll', missLastAttackRoll());
 
@@ -181,63 +175,54 @@ describe('miss→hit conversion persists the hit flag', () => {
     expect(mockStore.get('campaign:lastAttack').hit).toBe(true);
     expect(mockStore.get('campaign:lastAttack').convertedBy).toBe('Stroke of Luck');
     expect(mockStore.get('Disciplined_Monk:lastAttackRoll').hit).toBe(true);
-    expect(mockStore.get('Disciplined_Monk:strokeOfLuckUsed')).toBe(true);
   });
 
   // bug-stroke-of-luck-natural-20-no-crit-damage: the 2024 wording turns the
-  // d20 FACE into a 20 → attack rolls crit. Both persisted records must carry
-  // the crit side; the 5e twin ("turn the miss into a hit") and the Boon
-  // ("hit instead") must NOT.
-  it('2024 Stroke on a missed ATTACK roll also stamps the crit side (isCrit/isNatural20/convertedNat20) on BOTH records', async () => {
+  // d20 FACE into a 20 → attack rolls crit. Only the 2024 Stroke attack face
+  // stamps the crit side; the 5e twin ("turn the miss into a hit", non-crit by
+  // its own canonical wording) and the Boon ("hit instead", never a 20) must
+  // NOT — on either ruleset.
+  it.each([
+    {
+      label: '2024 Stroke stamps the crit side on BOTH records',
+      rules: '2024',
+      featureKey: 'strokeOfLuck',
+      convertedBy: 'Stroke of Luck',
+      critSide: { convertedNat20: true, isCrit: true, isNatural20: true },
+    },
+    {
+      label: '5e Stroke stays non-crit (no crit-side keys)',
+      rules: '5e',
+      featureKey: 'strokeOfLuck',
+      convertedBy: 'Stroke of Luck',
+      critSide: { isCrit: false, isNatural20: undefined, convertedNat20: undefined },
+    },
+    {
+      label: '2024 Boon stays non-crit (hit instead, never a 20)',
+      rules: '2024',
+      featureKey: 'boonOfCombatProwess',
+      convertedBy: 'Boon of Combat Prowess',
+      critSide: { isCrit: false, isNatural20: undefined, convertedNat20: undefined },
+    },
+  ])('crit-side matrix — $label', async ({ rules, featureKey, convertedBy, critSide }) => {
     mockStore.set('campaign:lastAttack', missLastAttack());
     mockStore.set('Disciplined_Monk:lastAttackRoll', missLastAttackRoll());
 
-    await handleStrokeOfLuck(createPlayerStats({ rules: '2024' }), campaignName, missAttackPopup(), 'strokeOfLuck');
+    await handleStrokeOfLuck(createPlayerStats({ rules }), campaignName, missAttackPopup(), featureKey);
 
     for (const key of ['campaign:lastAttack', 'Disciplined_Monk:lastAttackRoll']) {
       const record = mockStore.get(key);
       expect(record.hit).toBe(true);
       expect(record.missConverted).toBe(true);
-      expect(record.convertedBy).toBe('Stroke of Luck');
-      expect(record.convertedNat20).toBe(true);
-      expect(record.isCrit).toBe(true);
-      expect(record.isNatural20).toBe(true);
-      // Honest-logging fields stay byte-unchanged (the die really was a 6).
-      expect(record.d20).toBe(6);
-      expect(record.bonus).toBe(11);
+      expect(record.convertedBy).toBe(convertedBy);
+      for (const [field, value] of Object.entries(critSide)) {
+        expect(record[field]).toBe(value);
+      }
     }
+    // Honest-logging fields stay byte-unchanged (the die really was a 6).
+    expect(mockStore.get('campaign:lastAttack').d20).toBe(6);
+    expect(mockStore.get('campaign:lastAttack').bonus).toBe(11);
     expect(mockStore.get('campaign:lastAttack').total).toBe(17);
-  });
-
-  it('5e Stroke on a missed ATTACK roll stays non-crit (no crit-side keys)', async () => {
-    mockStore.set('campaign:lastAttack', missLastAttack());
-    mockStore.set('Disciplined_Monk:lastAttackRoll', missLastAttackRoll());
-
-    await handleStrokeOfLuck(createPlayerStats({ rules: '5e' }), campaignName, missAttackPopup(), 'strokeOfLuck');
-
-    for (const key of ['campaign:lastAttack', 'Disciplined_Monk:lastAttackRoll']) {
-      const record = mockStore.get(key);
-      expect(record.hit).toBe(true);
-      expect(record.missConverted).toBe(true);
-      expect(record.isCrit).toBe(false);
-      expect(record.isNatural20).toBeUndefined();
-      expect(record.convertedNat20).toBeUndefined();
-    }
-  });
-
-  it('2024 Boon conversion stays non-crit (hit instead, never a 20)', async () => {
-    mockStore.set('campaign:lastAttack', missLastAttack());
-    mockStore.set('Disciplined_Monk:lastAttackRoll', missLastAttackRoll());
-
-    await handleStrokeOfLuck(createPlayerStats({ rules: '2024' }), campaignName, missAttackPopup(), 'boonOfCombatProwess');
-
-    for (const key of ['campaign:lastAttack', 'Disciplined_Monk:lastAttackRoll']) {
-      const record = mockStore.get(key);
-      expect(record.hit).toBe(true);
-      expect(record.missConverted).toBe(true);
-      expect(record.isCrit).toBe(false);
-      expect(record.convertedNat20).toBeUndefined();
-    }
   });
 
   it('Stroke of Luck on a check/save D20 test (no hit:false popup) writes nothing to the last-attack records', async () => {
@@ -252,24 +237,31 @@ describe('miss→hit conversion persists the hit flag', () => {
     expect(mockStore.get('Disciplined_Monk:lastAttackRoll').hit).toBe(false);
   });
 
-  it('refuses to rewrite a lastAttack that belongs to a different attacker or already hit', async () => {
-    mockStore.set('campaign:lastAttack', missLastAttack({ attackerName: 'EvasiveFighter' }));
-    mockStore.set('Disciplined_Monk:lastAttackRoll', missLastAttackRoll({ hit: true }));
+  it.each([
+    {
+      label: 'a lastAttack belonging to a different attacker and an already-hit twin',
+      campaign: missLastAttack({ attackerName: 'EvasiveFighter' }),
+      roll: missLastAttackRoll({ hit: true }),
+    },
+    {
+      label: 'an already-hit lastAttack belonging to the attacker (only hit===false records flip)',
+      campaign: missLastAttack({ hit: true }),
+      roll: null,
+    },
+  ])('refuses to rewrite $label', async ({ campaign, roll }) => {
+    mockStore.set('campaign:lastAttack', campaign);
+    if (roll) mockStore.set('Disciplined_Monk:lastAttackRoll', roll);
 
     await handleStrokeOfLuck(createPlayerStats(), campaignName, missAttackPopup(), 'boonOfCombatProwess');
 
-    expect(mockStore.get('campaign:lastAttack').hit).toBe(false);
-    expect(mockStore.get('campaign:lastAttack').missConverted).toBeUndefined();
-    // The already-hit twin must be left byte-untouched (no marker added).
-    expect(mockStore.get('Disciplined_Monk:lastAttackRoll').missConverted).toBeUndefined();
-  });
-
-  it('a hit-true lastAttack belonging to the attacker still upgrades nothing (only hit===false records flip)', async () => {
-    mockStore.set('campaign:lastAttack', missLastAttack({ hit: true }));
-
-    await handleStrokeOfLuck(createPlayerStats(), campaignName, missAttackPopup(), 'boonOfCombatProwess');
-
-    expect(mockStore.get('campaign:lastAttack').missConverted).toBeUndefined();
+    const la = mockStore.get('campaign:lastAttack');
+    expect(la.hit).toBe(campaign.hit);
+    expect(la.missConverted).toBeUndefined();
+    expect(la.convertedBy).toBeUndefined();
+    if (roll) {
+      // The already-hit twin must be left byte-untouched (no marker added).
+      expect(mockStore.get('Disciplined_Monk:lastAttackRoll').missConverted).toBeUndefined();
+    }
   });
 });
 
@@ -287,36 +279,42 @@ describe('harmonized miss→hit conversion copy', () => {
     mockStore.clear();
   });
 
-  it('boon description ends with the shared conversion sentence', async () => {
+  it.each([
+    {
+      label: 'the Boon attack face ends with the shared conversion sentence',
+      featureKey: 'boonOfCombatProwess',
+      popup: missAttackPopup(),
+      abilityName: 'Boon of Combat Prowess',
+      expectArithmetic: 'd20 6 + 11 = 17',
+      endsWith: SHARED_SENTENCE,
+    },
+    {
+      label: 'the Stroke attack face ends with the identical shared sentence (its own roll-detail prefix intact)',
+      featureKey: 'strokeOfLuck',
+      popup: missAttackPopup(),
+      abilityName: 'Stroke of Luck',
+      expectArithmetic: 'd20 6 → 20 (total 17 → 31)',
+      endsWith: SHARED_SENTENCE,
+    },
+    {
+      label: 'the Stroke check face carries no conversion sentence',
+      featureKey: 'strokeOfLuck',
+      popup: { name: 'Persuasion', rolls: [4], bonus: 5 },
+      abilityName: 'Stroke of Luck',
+      expectArithmetic: '(total 9 → 25)',
+      endsWith: '(total 9 → 25).',
+    },
+  ])('$label', async ({ featureKey, popup, abilityName, expectArithmetic, endsWith }) => {
     const { addEntry } = await import('../../services/ui/logService.js');
 
-    await handleStrokeOfLuck(createPlayerStats(), campaignName, missAttackPopup(), 'boonOfCombatProwess');
+    await handleStrokeOfLuck(createPlayerStats(), campaignName, popup, featureKey);
 
     const entry = addEntry.mock.calls.at(-1)[1];
-    expect(entry.abilityName).toBe('Boon of Combat Prowess');
-    expect(entry.description.endsWith(SHARED_SENTENCE)).toBe(true);
-  });
-
-  it('stroke attack-face description ends with the identical shared sentence', async () => {
-    const { addEntry } = await import('../../services/ui/logService.js');
-
-    await handleStrokeOfLuck(createPlayerStats(), campaignName, missAttackPopup(), 'strokeOfLuck');
-
-    const entry = addEntry.mock.calls.at(-1)[1];
-    expect(entry.abilityName).toBe('Stroke of Luck');
-    expect(entry.description.endsWith(SHARED_SENTENCE)).toBe(true);
-    // Roll-detail prefix is stroke's own and stays intact.
-    expect(entry.description).toContain('d20 6 → 20 (total 17 → 31)');
-  });
-
-  it('stroke check-face description carries no conversion sentence', async () => {
-    const { addEntry } = await import('../../services/ui/logService.js');
-
-    await handleStrokeOfLuck(createPlayerStats(), campaignName, { name: 'Persuasion', rolls: [4], bonus: 5 }, 'strokeOfLuck');
-
-    const entry = addEntry.mock.calls.at(-1)[1];
-    expect(entry.description).not.toMatch(/Miss converted/i);
-    expect(entry.description.endsWith('(total 9 → 25).')).toBe(true);
+    expect(entry.abilityName).toBe(abilityName);
+    expect(entry.description).toContain(expectArithmetic);
+    // The endsWith pin is the harmonization contract: the check face's
+    // exact tail excludes any appended conversion sentence.
+    expect(entry.description.endsWith(endsWith)).toBe(true);
   });
 });
 
@@ -362,6 +360,16 @@ describe('B6-7 — mode-selected log face (Boon + Stroke)', () => {
       popup: missAttackPopup({ rolls: [15, 3], forcedMode: 'disadvantage' }),
       expectArithmetic: 'd20 3 → 20 (total 14 → 31)',
       rejectArithmetic: 'd20 15 → 20',
+    },
+    {
+      // The Lucky-reroll shape stamps a SINGLE die that IS the selected face in
+      // any mode — a rerolled die under a disadvantage popup must log that die,
+      // never a two-die min/max that would fabricate 0 for the absent second die.
+      label: "a lucky-rerolled single die under a disadvantage popup logs the rerolled die (never a fabricated 0)",
+      featureKey: 'boonOfCombatProwess',
+      popup: missAttackPopup({ rolls: [14], forcedMode: 'disadvantage', luckyRerolled: true }),
+      expectArithmetic: 'd20 14 + 11 = 25',
+      rejectArithmetic: 'd20 0',
     },
   ])('$label', async ({ featureKey, popup, expectArithmetic, rejectArithmetic }) => {
     const { addEntry } = await import('../../services/ui/logService.js');

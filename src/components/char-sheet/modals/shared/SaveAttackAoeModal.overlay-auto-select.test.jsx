@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-24
 // Regression pin for the 2026-10-30 overlay-targeted AoE picker bug: casting an
 // area spell (repro: Fireball, sheet lane) while the caster's combatSummary
 // target was armed to `overlay-<id>` opened the fully-generic picker with ZERO
@@ -10,13 +10,18 @@
 // still auto-select: these tests never set playerStats.targetName.
 //
 // Owned here (not duplicated in siblings):
-//   1. armed overlay → creatures inside are pre-selected, outside ones are not;
-//   2. the lookup is keyed by the payload's campaignName + caster name
-//      (prop-threading pin — the exact wiring the bug starved);
-//   3. rangeFt threads the spell range into the distance-badge lookup;
-//   4. untargeted cast (getCurrentOverlayTarget → null) auto-selects nothing.
-// The base-branch lane (isOverlayTargeted && activeOverlay) is owned by
-// SaveAttackAoeModal.overlay.test.jsx and is deliberately NOT re-litigated.
+//   1. armed overlay → creatures inside are pre-selected, outside ones are not,
+//      with the FULL prop-threading contract in one pin: the lookups are keyed
+//      by the payload's campaignName + caster name and the spell range threads
+//      in as rangeFt (the exact wiring the bug starved — all three props);
+//   2. untargeted cast (getCurrentOverlayTarget → null) runs no inside lookup,
+//      auto-selects nothing, and leaves the CTA disabled at (0).
+// Owned elsewhere: badge rendering (status class + shape) →
+// CreatureSelectionModal.test.jsx; distanceBadgeText copy →
+// services/maps/spellOverlayService.test.js; the base-branch lane
+// (isOverlayTargeted && activeOverlay) → SaveAttackAoeModal.overlay.test.jsx;
+// the picker's branch-matrix fallback + chrome → overlay.test.jsx /
+// creature-selection.test.jsx.
 
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -118,6 +123,10 @@ function makeProps(overrides) {
   return { ...baseProps, ...overrides };
 }
 
+// Every picker target name (the combatSummary roster above) — the argument the
+// host's eligibleTargets hand the picker effect's lookups.
+const ALL_NAMES = ['Goblin A', 'Goblin B', 'Player One'];
+
 function rowFor(name) {
   return [...document.querySelectorAll('.secondary-target-row')]
     .find(row => row.textContent.includes(name));
@@ -137,16 +146,21 @@ describe('SaveAttackAoeModal - overlay-aware fallback picker (auto-select wiring
     mockGetTargetMapStatuses.mockResolvedValue(null);
   });
 
-  it('pre-selects creatures inside the armed overlay and leaves outside creatures unchecked', async () => {
+  it('pre-selects creatures inside the armed overlay (outside unchecked) and threads campaignName + caster + rangeFt into the lookups', async () => {
     mockGetCurrentOverlayTarget.mockResolvedValue(coneOverlay);
     mockGetCreaturesInsideOverlay.mockResolvedValue(['Goblin A']);
 
     render(<SaveAttackAoeModal {...makeProps()} />);
 
-    // The exact prop-threading the bug starved: the effect keys the lookup by
-    // the payload campaignName + caster name, over every picker target name.
-    await waitFor(() => expect(mockGetCurrentOverlayTarget).toHaveBeenCalledWith('test-campaign', 'Cleric1'));
-    expect(mockGetCreaturesInsideOverlay).toHaveBeenCalledWith('test-campaign', coneOverlay, ['Goblin A', 'Goblin B', 'Player One']);
+    // The exact prop-threading the bug starved, pinned in ONE waitFor: the
+    // effect keys the overlay lookup by the payload campaignName + caster name
+    // over every picker target, and threads the spell range (range: 20) in as
+    // rangeFt. Grouped because each call awaits the previous mock's resolution.
+    await waitFor(() => {
+      expect(mockGetCurrentOverlayTarget).toHaveBeenCalledWith('test-campaign', 'Cleric1');
+      expect(mockGetCreaturesInsideOverlay).toHaveBeenCalledWith('test-campaign', coneOverlay, ALL_NAMES);
+      expect(mockGetTargetMapStatuses).toHaveBeenCalledWith('test-campaign', 'Cleric1', ALL_NAMES, 20);
+    });
 
     await waitFor(() => {
       expect(checkboxFor('Goblin A')).toBeChecked();
@@ -156,29 +170,17 @@ describe('SaveAttackAoeModal - overlay-aware fallback picker (auto-select wiring
     expect(screen.getByRole('button', { name: /Fireball \(1\)/ })).not.toBeDisabled();
   });
 
-  it('threads rangeFt into the distance-badge lookup and renders badges', async () => {
-    mockGetTargetMapStatuses.mockResolvedValue({
-      'Goblin A': { status: 'in', distFt: 10 },
-      'Goblin B': { status: 'out', distFt: 90 },
-      'Player One': { status: 'off-map', distFt: null },
-    });
-
+  it('untargeted cast (no overlay resolved) runs no inside lookup, auto-selects nothing, and disables the CTA', async () => {
     render(<SaveAttackAoeModal {...makeProps()} />);
 
-    await waitFor(() => expect(mockGetTargetMapStatuses).toHaveBeenCalledWith('test-campaign', 'Cleric1', ['Goblin A', 'Goblin B', 'Player One'], 20));
-    await waitFor(() => {
-      expect(screen.getByText('In range · 10 ft')).toBeInTheDocument();
-      expect(screen.getByText('Out of range · 90 ft')).toBeInTheDocument();
-      expect(screen.getByText('Off map')).toBeInTheDocument();
-    });
-  });
-
-  it('untargeted cast (no overlay resolved) opens the picker with nothing auto-selected', async () => {
-    render(<SaveAttackAoeModal {...makeProps()} />);
-
-    await waitFor(() => expect(mockGetCurrentOverlayTarget).toHaveBeenCalled());
+    // getTargetMapStatuses is the effect's FINAL step: once it fires, the
+    // overlay branch has fully evaluated, so the inside lookup's absence is
+    // race-free — a "not called" checked mid-flight could pass a mutant that
+    // calls it after the check.
+    await waitFor(() => expect(mockGetTargetMapStatuses).toHaveBeenCalledWith('test-campaign', 'Cleric1', ALL_NAMES, 20));
+    expect(mockGetCurrentOverlayTarget).toHaveBeenCalledWith('test-campaign', 'Cleric1');
     expect(mockGetCreaturesInsideOverlay).not.toHaveBeenCalled();
-    for (const name of ['Goblin A', 'Goblin B', 'Player One']) {
+    for (const name of ALL_NAMES) {
       expect(checkboxFor(name)).not.toBeChecked();
     }
     expect(screen.getByRole('button', { name: /Fireball \(0\)/ })).toBeDisabled();

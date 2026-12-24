@@ -1,26 +1,27 @@
-// @maintained-by-ai 2026-11-17: 2026-11-17
+// @maintained-by-ai 2026-12-24
 // HL 2026-11-17 class-gate on the pendingCombatSuperiorityPrompt stamp
 // (storeRollContextAndSuperiorityPrompt, attackPostProcessing.js): Combat
 // Superiority is a fighter class feature, yet the write was unconditional — a
 // GM monster staged-HIT Done commit landed the prompt in the `Goblin`
 // change-data bucket (live, run HL). The gate REUSES the established holder
-// check — getKnownManeuvers (src/hooks/combat/battleMaster.js) reads the
-// BattleMasterManeuvers_selection runtime key, the same predicate
-// targetResolution.js applies at this roll seam and the same one the pending-
-// prompt CONSUMERS (combatSuperiorityQueries.js handleAttackRiderPrompt/
-// handleSkillCheckPrompt) enforce before adjudicating: with zero known
-// maneuvers they null the stamp, so a non-holder write was always dead
-// residue and the holder lane is byte-identical ungated-vs-gated. Both
-// rulesets ride this one write site (single caller, processAttackAfterResult,
-// shared by 5e + 2024 through createLogAndShow) — one canonical gate.
+// check — getKnownManeuvers (battleMaster.js reads the
+// BattleMasterManeuvers_selection runtime key; the canonical reader
+// combatSuperiorityUtils.js treats a non-array as zero, so key-absent and
+// [] both close the gate — the same predicate targetResolution.js applies at
+// this roll seam and the pending-prompt CONSUMERS (combatSuperiorityQueries.js
+// handleAttackRiderPrompt/handleSkillCheckPrompt) enforce before
+// adjudicating). Both rulesets ride this one write site (single caller,
+// processAttackAfterResult, shared by 5e + 2024 through createLogAndShow) —
+// one canonical gate.
 // _lastRollContext stays deliberately UNGATED (scope discipline): it is the
 // generic roll record every attacker lane writes — pinned still landing in the
 // monster bucket.
 // Falsified by dropping the holder gate (non-holder legs gain a stamp) and by
 // gating wrongly (holder legs lose the adjudicable prompt payload).
 // Family map: MN-017 riposte miss cleanup (.riposte), CLA-230 one-shot
-// advantage (.nextAttackAdvantage) and MA-1170 shield consume
-// (.ma1170-shield-consume) own their lanes — never re-litigated here.
+// advantage (.nextAttackAdvantage), MA-1170 shield consume
+// (.ma1170-shield-consume) and the attackContext saveDc transport
+// (.attackContext-saveDc, fixpass#647) own their lanes — never re-litigated here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
@@ -76,9 +77,8 @@ const SELECTION_KEY = 'BattleMasterManeuvers_selection';
 // stamped — a "no matching call" filter alone cannot tell absent-from-cleared.
 let store;
 
-function armStore(attackerBucket) {
-    store = { [attackerBucket]: {}, [TARGET]: {} };
-    Object.assign(store[attackerBucket], attackerBucket === HOLDER ? { [SELECTION_KEY]: ['Precision Attack', 'Riposte'] } : attackerBucket === MONSTER ? {} : { [SELECTION_KEY]: [] });
+function seedStore(attacker, bucket) {
+    store = { [attacker]: { ...bucket }, [TARGET]: {} };
 }
 
 function promptWrites() {
@@ -135,31 +135,23 @@ describe('processAttackAfterResult — HL 2026-11-17 Combat Superiority holder g
         });
     });
 
-    it('GM monster attacker (no maneuver selection): prompt key NEVER stamped in the monster bucket', async () => {
-        armStore(MONSTER);
-
-        await runAttack(MONSTER);
-
-        expect(promptWrites()).toHaveLength(0);
-        // Not even a null-ghost: the key is absent, not cleared.
-        expect('pendingCombatSuperiorityPrompt' in store[MONSTER]).toBe(false);
-    });
-
+    // Both zero-maneuver input shapes the canonical reader collapses to []:
+    // key absent (GM monster / never-armed) and a saved empty selection.
     it.each([
         ['a GM-controlled monster (selection key absent)', MONSTER, {}],
-        ['a non-holder player (selection never armed)', 'TestFighter', {}],
         ['a holder who cleared their selection ([] saved)', 'SelectionCleared', { [SELECTION_KEY]: [] }],
     ])('staged HIT by %s: zero prompt writes, key stays absent', async (_label, attacker, bucket) => {
-        store = { [attacker]: { ...bucket }, [TARGET]: {} };
+        seedStore(attacker, bucket);
 
         await runAttack(attacker);
 
         expect(promptWrites()).toHaveLength(0);
+        // Not even a null-ghost: the key is absent, not cleared.
         expect('pendingCombatSuperiorityPrompt' in store[attacker]).toBe(false);
     });
 
     it('holder attacker (known maneuvers selected): prompt STILL stamped, adjudicable payload intact', async () => {
-        armStore(HOLDER);
+        seedStore(HOLDER, { [SELECTION_KEY]: ['Precision Attack', 'Riposte'] });
 
         await runAttack(HOLDER);
 
@@ -184,7 +176,7 @@ describe('processAttackAfterResult — HL 2026-11-17 Combat Superiority holder g
     });
 
     it('monster bucket still receives the generic _lastRollContext record (deliberately ungated)', async () => {
-        armStore(MONSTER);
+        seedStore(MONSTER, {});
 
         await runAttack(MONSTER);
 

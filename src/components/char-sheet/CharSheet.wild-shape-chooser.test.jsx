@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-11-17
+// @maintained-by-ai 2026-12-24
 // ---------------------------------------------------------------------------
 // Wild Shape chooser lane regression (bug-wild-shape-chooser-cancel-leaves-ghost-buff).
 // Locks the two halves of the zero-write Cancel contract at the sheet seam:
-//  - Cancel on the beast chooser only closes the popup: zero runtime-store writes,
-//    zero log rows, activeBuffs byte-identical to before the chooser opened.
+//  - Cancel on the beast chooser only closes the popup: zero runtime-store
+//    writes, zero log rows, no form activation, activeBuffs byte-identical to
+//    before the chooser opened.
 //  - Confirm is the ONLY writer of the shape_shift buff (filter-then-append via
 //    computeToggledBuffs) before delegating the form/spend/log to activateWildShape.
 // The row-click leg's zero writes (buffHandler ON leg) are pinned in
@@ -16,7 +17,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import CharSheet from './CharSheet';
 import { activateWildShape } from '../../services/automation/handlers/class-druid/wildShapeCreatureBuilder.js';
-import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../services/ui/logService.js';
 
 import {
@@ -345,8 +346,11 @@ describe('Wild Shape chooser: Cancel is a zero-write dismissal', () => {
 
     sharedPopupReturnValue.setPopupHtml.mockClear();
     setRuntimeValue.mockClear();
-    getRuntimeValue.mockClear();
     addEntry.mockClear();
+    // activateWildShape is mocked (writes nothing itself) — pin its NON-call
+    // explicitly, else a Cancel that transformed into a beast would still
+    // satisfy the zero-write assertions below.
+    activateWildShape.mockClear();
 
     modalProps.onCancel();
 
@@ -355,6 +359,7 @@ describe('Wild Shape chooser: Cancel is a zero-write dismissal', () => {
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
     expect(mockStore.get(`${CHARACTER}:activeBuffs`)).toBeUndefined();
+    expect(activateWildShape).not.toHaveBeenCalled();
   });
 });
 

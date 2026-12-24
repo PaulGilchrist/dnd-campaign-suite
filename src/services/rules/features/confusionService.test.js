@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerConfusion } from './confusionService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -55,38 +55,20 @@ describe('confusionService', () => {
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    it('matches the spell name case-insensitively', async () => {
-        executeHandler.mockResolvedValue({ type: 'popup' });
-
-        const result = await triggerConfusion(
-            { name: 'CoNfUsIoN', level: 4 },
-            {},
-            defaultPlayerStats,
-            campaignName,
-            mapName,
-        );
-
-        expect(result).toEqual({ type: 'popup' });
-        expect(executeHandler).toHaveBeenCalledTimes(1);
-    });
-
-    it('builds the exact action envelope and forwards identical arguments', async () => {
-        executeHandler.mockResolvedValue({ type: 'popup' });
-        const spell = { name: 'Confusion', level: 4, school: 'Enchantment' };
+    // The name gate is case-insensitive and the envelope preserves the ORIGINAL
+    // spelling; every positional argument and the handler result ride through by identity.
+    it('matches case-insensitively, builds the exact action envelope, and forwards arguments and result by identity', async () => {
+        const sentinel = { type: 'popup', payload: { type: 'automation_info' } };
+        executeHandler.mockResolvedValue(sentinel);
+        const spell = { name: 'CoNfUsIoN', level: 4, school: 'Enchantment' };
         const metaCtx = { targets: ['Goblin'] };
 
-        const result = await triggerConfusion(
-            spell,
-            metaCtx,
-            defaultPlayerStats,
-            campaignName,
-            mapName,
-        );
+        const result = await triggerConfusion(spell, metaCtx, defaultPlayerStats, campaignName, mapName);
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
-        // Full envelope — no extra or missing fields.
+        // Full envelope — no extra or missing fields; original name casing preserved.
         expect(executeHandler.mock.calls[0][0]).toEqual({
-            name: 'Confusion',
+            name: 'CoNfUsIoN',
             automation: { type: 'confusion', saveDc: 15, saveType: 'WIS' },
             spell,
             spellSlotLevel: 4,
@@ -96,7 +78,7 @@ describe('confusionService', () => {
         expect(executeHandler.mock.calls[0][1]).toBe(defaultPlayerStats);
         expect(executeHandler.mock.calls[0][2]).toBe(campaignName);
         expect(executeHandler.mock.calls[0][3]).toBe(mapName);
-        expect(result).toEqual({ type: 'popup' });
+        expect(result).toBe(sentinel);
     });
 
     // #1002 roster transport: metaCtx.characters rides through to executeHandler's
@@ -193,31 +175,24 @@ describe('confusionService', () => {
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    it('prefers metaCtx.slotLevel over spell.level', async () => {
-        const action = await castAndCapture(
-            { name: 'Confusion', level: 4 },
-            { slotLevel: 6 },
-        );
-        expect(action.spellSlotLevel).toBe(6);
-    });
-
-    it('falls back to spell.level when metaCtx slotLevel is absent (missing, null, undefined, or undefined metaCtx)', async () => {
-        const metaCtxs = [
-            { label: 'empty', metaCtx: {} },
-            { label: 'undefined metaCtx', metaCtx: undefined },
-            { label: 'null slotLevel', metaCtx: { slotLevel: null } },
-            { label: 'undefined slotLevel', metaCtx: { slotLevel: undefined } },
+    it('resolves spellSlotLevel: metaCtx.slotLevel outranks spell.level, else falls back to it (missing, null, undefined, or undefined metaCtx)', async () => {
+        const rows = [
+            { label: 'metaCtx.slotLevel outranks spell.level', metaCtx: { slotLevel: 6 }, expected: 6 },
+            { label: 'empty metaCtx falls back to spell.level', metaCtx: {}, expected: 7 },
+            { label: 'undefined metaCtx falls back to spell.level', metaCtx: undefined, expected: 7 },
+            { label: 'null slotLevel falls back to spell.level', metaCtx: { slotLevel: null }, expected: 7 },
+            { label: 'undefined slotLevel falls back to spell.level', metaCtx: { slotLevel: undefined }, expected: 7 },
         ];
 
-        for (const { label, metaCtx } of metaCtxs) {
+        for (const { label, metaCtx, expected } of rows) {
             const action = await castAndCapture({ name: 'Confusion', level: 7 }, metaCtx);
-            expect(action.spellSlotLevel, label).toBe(7);
+            expect(action.spellSlotLevel, label).toBe(expected);
         }
     });
 
-    it('returns the executeHandler result by identity', async () => {
-        const sentinel = { type: 'popup', payload: { type: 'automation_info' } };
-        executeHandler.mockResolvedValue(sentinel);
+    it('returns null and logs with prefix when executeHandler rejects', async () => {
+        const error = new Error('Handler failed');
+        executeHandler.mockRejectedValueOnce(error);
 
         const result = await triggerConfusion(
             { name: 'Confusion', level: 4 },
@@ -227,27 +202,11 @@ describe('confusionService', () => {
             mapName,
         );
 
-        expect(result).toBe(sentinel);
-    });
-
-    it('returns null and logs with prefix when executeHandler rejects', async () => {
-        for (const error of [new Error('Handler failed'), new TypeError('Unexpected error')]) {
-            executeHandler.mockRejectedValueOnce(error);
-
-            const result = await triggerConfusion(
-                { name: 'Confusion', level: 4 },
-                {},
-                defaultPlayerStats,
-                campaignName,
-                mapName,
-            );
-
-            expect(result).toBeNull();
-            expect(consoleSpy).toHaveBeenCalledWith(
-                '[confusionService] Failed to execute Confusion handler:',
-                error,
-            );
-        }
-        expect(executeHandler).toHaveBeenCalledTimes(2);
+        expect(result).toBeNull();
+        expect(consoleSpy).toHaveBeenCalledWith(
+            '[confusionService] Failed to execute Confusion handler:',
+            error,
+        );
+        expect(executeHandler).toHaveBeenCalledTimes(1);
     });
 });

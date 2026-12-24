@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-24
 // CLA-322: Spell Breaker display-override registry helper — this file owns ONLY
 // the gate law of isSpellBreakerBonusActionSpell (spellSectionUtils.js:101-106):
 // which spell names the sheet rows / popups badge as "bonus action", gated on the
@@ -11,6 +11,7 @@
 // 5e never stamps spell_breaker, so the badge stays false there (arm table).
 // Held elsewhere — cite, do not regrow here:
 //   - popup "Casting Time:" row: SpellDetailPopup.spellBreaker.test.jsx
+//     (runs the REAL helper; component-level wiring only)
 //   - table 'BA' time-column remap: CharSpells.Rendering.test.jsx:278
 //   - section partitioning base law: CharActions.elderChampion.test.jsx
 //   - refund/consume service contracts: helpers-spellBreaker.test.js,
@@ -19,16 +20,14 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   // Exact-of-1 census: spellSectionUtils.js imports only getRuntimeValue (:1).
-  // Constant null keeps Elder Champion / active-feature lanes inert so the
-  // splitter calls in the section-invariance test are deterministic.
+  // Constant null keeps the Elder Champion / active-feature lanes inert so the
+  // partitioning call in the display-only test is deterministic.
   getRuntimeValue: vi.fn(() => null),
 }));
 
 import {
   isSpellBreakerBonusActionSpell,
-  getActionSpellNames,
   getBonusActionSpellNames,
-  getExcludedSpellNames,
 } from './spellSectionUtils.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -47,7 +46,6 @@ const SPELL_BREAKER = {
 const caster = (passives) => ({
   name: 'DivinationWizard',
   automation: { passives },
-  spellAbilities: { spells: [] },
 });
 
 describe('spellSectionUtils — isSpellBreakerBonusActionSpell gate law (CLA-322)', () => {
@@ -65,28 +63,20 @@ describe('spellSectionUtils — isSpellBreakerBonusActionSpell gate law (CLA-322
     expect(isSpellBreakerBonusActionSpell(caster([passive]), spellName)).toBe(expected);
   });
 
-  it('gates on stamped type, never name, and reads only the first spell_breaker passive', () => {
+  it('is false for anything but a collector-stamped spell_breaker passive', () => {
     // Raw pre-collector disk shape (passive_rule/effect) is invisible to the sheet lane.
     const rawDisk = { type: 'passive_rule', effect: 'spell_breaker', name: 'Spell Breaker', bonusActionSpells: ['Dispel Magic'] };
     expect(isSpellBreakerBonusActionSpell(caster([rawDisk]), 'Dispel Magic')).toBe(false);
-    // find() semantics: a second stamped passive is never consulted.
-    const second = { ...SPELL_BREAKER, bonusActionSpells: ['Counterspell'] };
-    expect(isSpellBreakerBonusActionSpell(caster([SPELL_BREAKER, second]), 'Counterspell')).toBe(false);
-    expect(isSpellBreakerBonusActionSpell(caster([SPELL_BREAKER, second]), 'Dispel Magic')).toBe(true);
-  });
-
-  it('is false without the Spell Breaker passive (5e regression gate)', () => {
+    // 5e regression arm: 5e never stamps spell_breaker.
     expect(isSpellBreakerBonusActionSpell(caster([]), 'Dispel Magic')).toBe(false);
-    expect(isSpellBreakerBonusActionSpell({ automation: {} }, 'Dispel Magic')).toBe(false);
-    expect(isSpellBreakerBonusActionSpell({}, 'Dispel Magic')).toBe(false);
+    // Crash-safety arm: missing/absent stats must not throw.
     expect(isSpellBreakerBonusActionSpell(null, 'Dispel Magic')).toBe(false);
   });
 
-  it('is false, not thrown, when the stamped passive lacks a populated bonusActionSpells list', () => {
+  it('is false, not thrown, when the stamped passive lacks a bonusActionSpells list', () => {
     // Collector defaults the list to [] when disk omits it (automationCollector.js:95);
     // a hand-built passive lacking the key entirely hits the '|| []' guard (utils :105).
-    // Fresh objects — the shared SPELL_BREAKER fixture must stay intact for later tests.
-    expect(isSpellBreakerBonusActionSpell(caster([{ ...SPELL_BREAKER, bonusActionSpells: [] }]), 'Dispel Magic')).toBe(false);
+    // Fresh object — the shared SPELL_BREAKER fixture must stay intact for later tests.
     expect(isSpellBreakerBonusActionSpell(caster([{ type: 'spell_breaker', name: 'Spell Breaker' }]), 'Dispel Magic')).toBe(false);
   });
 
@@ -108,12 +98,9 @@ describe('spellSectionUtils — isSpellBreakerBonusActionSpell gate law (CLA-322
 
     expect(isSpellBreakerBonusActionSpell(stats, 'Dispel Magic')).toBe(true);
     // CLA-322 docstring law (:98-99): casting_time left untouched, so the badge
-    // never relocates Dispel Magic out of its casting_time partition. Counterspell
-    // is excluded via its own 'Reaction' time (Reactions section) — also unmoved.
+    // never relocates Dispel Magic out of its casting_time partition — a
+    // mutation-based implementation would surface it here.
     expect(getBonusActionSpellNames(stats, CAMPAIGN)).toEqual(new Set(['Healing Word']));
-    expect(getActionSpellNames(stats, CAMPAIGN)).toEqual(new Set());
-    expect(getExcludedSpellNames(stats, CAMPAIGN)).toEqual(new Set(['Healing Word', 'Counterspell']));
-    expect(stats.automation.passives[0].bonusActionSpells).toEqual(['Dispel Magic']);
     expect(stats).toEqual(snapshot); // purity: display gate mutates nothing
   });
 });

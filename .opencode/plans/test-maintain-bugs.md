@@ -782,3 +782,135 @@
 
 ### CORROBORATIONS (no new items)
 - none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #376 SOURCE-BUG FLUSH (2026-12-24, pass run2#4011–#4025)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (5)
+- ⚠ `holyAuraService.js:19` — `8 + playerStats.proficiency` is unguarded: missing proficiency writes **NaN** to the store (JSON round-trip → null → consumer falsy gate bails). ~12 sibling feature services coerce `(proficiency || 2)` (baneService.js:112, animalFriendshipService.js:47, …); this lane alone doesn't, though it mirrors upstream canon `spellCalc.js:551` (also unguarded). Class A family divergence candidate — honestly pinned by the NaN test row. (run2#4012)
+- ⚠ `holyAuraService.js:39` — `spell.casting_time || '1 action'` is a value-fabricating fallback (Class A shape): a casting_time-less row gets 2014-era text '1 action' fabricated (2024 books say 'Action'). Unreachable with both current disk rows (both carry casting_time); the branch is untested by design — flagged rather than pinned. (run2#4012)
+- ⚠ `resilientSphereService.js:21` — the saveDc ladder `metaCtx?.spellSaveDc || ... || 8 + (proficiency || 2)` silently swallows 0 DC/proficiency via `||` (Class A B5-13 no-fallback family); the sibling slotLevel ladder already got the validate-first guard, this one didn't. (run2#4017)
+- ⚠ `resilientSphereService.js:13` — `return metaCtx?.slotLevel || spell.level` swallows a 0 `metaCtx.slotLevel` into the real `spell.level` (the source comment admits it "remains"; same Class A family). (run2#4017)
+- ⚠ `suggestionService.js:7` — `8 + (playerStats.proficiency || 2)` is a silent value-fabricating fallback (Class A no-fallback pattern, B5-13): missing proficiency silently floors the DC at 10 with no log/refusal, while the twin `massSuggestionService.js` throws on the same input (family divergence). Currently pinned as intentional ("honest zero-guard pin") in the test — flagged for Class-A triage. (run2#4022)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `resilientSphereService.js:48` — `...(targetName && { resilientSphereTargetName })` is inert dead code: `targetName` is re-read from the metaCtx line 46 which already spreads — it can never add/change/remove a key. Class E candidate; the tests now pin the observable contract (verbatim copy-forwarding) instead. (run2#4017)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (2)
+- 📌 `mazeService.js:22-23` — stale comment: claims the sole consumer "reads only auto.saveDc", but `mazeHandler.js` reads only `action.name` (no `saveDc` read exists repo-wide; the test lane map and D1 census already document this). Comment-only defect, no behavior impact. (run2#4014)
+- 📌 `sleetStormService.js:5-9` — `metaCtx.slotLevel: 0` passes the `== null` guard but the `||` selection drops it; with a nullish `spell.level` the envelope dispatches with `spellSlotLevel: undefined` (no floor, unlike the DC ladder's `8 + 2`). Unreachable in production (slot levels are ≥1; disk rows always carry `level`) — report-only, not pinned as a golden test. (run2#4020)
+
+### INFO NOTES (no action items)
+- ottoDanceService.js:20 `metaCtx?.spellSaveDc || ... || 8 + (proficiency || 2)` — the `||`-chain swallows a legit 0 spellSaveDc and fabricates +2 proficiency; both behaviors are test-pinned as intentional contracts (Class A charter: pinned contracts excluded from auto-dispatch). :13 `metaCtx?.slotLevel || spell.level` swallows slotLevel:0 — pinned in the test header as a remaining 0-swallow (joins the ~20-service family). (run2#4015)
+- powerWordStunService: the `||` DC chain swallowing `spellSaveDc: 0` is unreachable from `computeSpellStats` (min realistic DC is 5) — pinned as an intentional quirk. (run2#4016)
+- globeOfInvulnerabilityService: the `metaCtx?.slotLevel || spell.level` 0-swallow is disclosed in the file header as a known remaining quirk and honestly pinned (slot 0 doesn't exist in D&D rules — not a defect; joins the ~20-service family). (run2#4011)
+- `modalSpells.js:56/:76` `== null` vs `||` payload asymmetry — investigated, chain closes: a both-zero row flows to the modal where its loud slotLevel-0 guard fires (pinned in `MassSuggestionModal.pay-at-confirm.test.jsx:274`) — not a defect. (run2#4023)
+- `earlyReturns-modal.test.js` comments cite the dispatch call site as "index.js:957" — the actual current call site is `index.js:1358` (comment staleness only; file under concurrent maintenance, untouched). (run2#4023)
+- nick-dual-wielder: the `+2 Dagger` main-hand 'Action' in the magic case is correct source behavior (`< 2 light melee → all Action`; Longsword non-Light, only Dagger Light) — investigated and cleared. (run2#4024)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #377 SOURCE-BUG FLUSH (2026-12-24, pass run2#4026–#4040)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `spellCalc2024.js:468,482` — `applySpellThiefLists` runs bare `JSON.parse` on the runtime-store strings `_spellThiefCasterBlock` / `_spellThiefStolenList`; a corrupt value throws inside `getSpellAbilities` and takes down the whole spell-section computation (contrast the validate-first loud-refusal pattern at `readLineageCantrips :178-186`). The 2024 twin of the already-flushed `spellCalc.js:698,708` finding (batch #374) — both twins share the gap. (run2#4026)
+- ⚠ `boonOfCombatProwess.js:23` vs `:19` — the stamp path defaults a missing round to `?? 0` while the consult defaults to `?? 1`; if the round source ever returned undefined, mark would stamp round 0 and consult would compare against 1, so the latch would NEVER lock. Unreachable in production (real `combatData.getCurrentCombatRound` at `combatData.js:113-114` always returns a number ≥ 1), but the asymmetry is a latent no-fallback-law violation (`?? 0` is a silent fabricated value). (run2#4029)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `spellCalc2024.js:644-652` (`applyArcaneTricksterGrant`) — dead Mage Hand injection, **CORROBORATED by two independent lanes** (run2#4026 cited `:646-650`, run2#4040 cited `:644-652`): the row push (and its `existing` dedupe) runs only when `playerStats.spells` is truthy, but `getSpellAbilities:953-957` UNCONDITIONALLY replaces `spellAbilities.spells` with the persisted-list mapping immediately after (both if/else branches), so the pushed row is always overwritten; when `playerStats.spells` is falsy the guard skips the push entirely. Net: the `cantrips_known += 3` grant works, but the "adds Mage Hand to known spells" half of the feature never reaches the sheet on its own — a Mage Hand row only materializes if already persisted. Class E dead code; the base-lane test now documents the real mechanism instead of pinning the dead branch as behavior. (run2#4026 + run2#4040)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (0)
+- none this batch.
+
+### INFO NOTES (no action items)
+- `draconicFlightService.js:36-39` — live call sites pass a third `'retracted'` argument the 2-param signature ignores; explicitly documented as the intended shape after the 2026-12-14 dead-leg deletion. (run2#4035)
+- `postCastHealService.js:66` `||` slotLevel-0 quirk and `:208` `?? newHp` NPC terminal are already honestly pinned as intentional quirks with in-source justification comments. (run2#4038)
+- `helpers.js:150` `refundSpellBreakerSlot` dead production export — ALREADY ADJUDICATED KEEP (documented at `helpers.js:143-149` + `execution/index.js:1506` per the run2#1462 precedent: "documented-public and test-pinned, not deleted"); record only, no action implied. (run2#4039)
+- `rules-languages.js:34` unguarded `class.subclass` deref throwing a raw TypeError for class-less playerStats is an explicitly pinned intentional contract (`rules.helpers.test.js:375-378`). (run2#4036)
+- The unfloored-negative `usesMax: -1` quirk (CLA-229 lane) is a documented, intentional consequence of the expression carrying its own `_min_1` floor (data law, not a code defect). (run2#4028)
+
+### CORROBORATIONS
+- `spellCalc2024.js` dead Mage Hand injection — independently reported by TWO lanes this batch (run2#4026 + run2#4040); flushed once above.
+- `spellCalc2024.js:468,482` JSON.parse gap — twin of the `spellCalc.js:698,708` finding already flushed in batch #374.
+
+## TEST-MAINTAIN RUN6 — BATCH #378 SOURCE-BUG FLUSH (2026-12-24, pass run2#4041–#4055)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (5) — all Class-A no-fallback-law candidates (auto-dispatch class under the charter; report-only here)
+- ⚠ `spellPreparationService.js:1592` — `applyNewConcentration`: `playerStats.spellAbilities?.saveDc ?? 10` silently fabricates DC 10 for a caster missing the derived save DC (always present in well-formed PlayerStats); validate-first + loud refusal instead of a fabricated rule value flowing into `addConcentration`. Honestly pinned by spellPreparationService.test.js T3 row 4. (run2#4042)
+- ⚠ `spellPreparationService.js:1342` — `isConcentrationTargetDepleted`: `Number(target.currentHp ?? target.currentHitPoints ?? 1)` treats a creature row with neither HP byte as alive (`?? 1`); same Class-A family (fail-safe but silently fabricates the sentinel). (run2#4042)
+- ⚠ `modalSpells.js:399` — `const slotLevel = metaCtx?.slotLevel || spell.level` CONTRADICTS the guard's own stated contract at :393 ("`== null` — a legal level 0 flows through"): a legal `metaCtx.slotLevel` of 0 is falsy so `||` discards it — with `spell.level` null the payload ships `slotLevel: null`, and with a disk level present the paid 0 is overwritten by the disk level; `??` would honor the stated contract. Same `||`-vs-`??` family at `:76` (`handleMassSuggestion`). (run2#4045)
+- ⚠ `modalSpells.js:401-404` — `getCombatSummary(campaignName) || { creatures: [], players: [] }` plus the `|| []` tails silently fabricate an empty roster when the combat summary is falsy: the silence modal opens with zero creature targets, no `console.error`, no refusal — Class-A family candidate; contrast the loud-refusal discipline the same function applies to range/size tokens two lines above. (run2#4045)
+- ⚠ `computePassiveSkills.js:8` — string skill bonus CONCATENATES instead of adding (`10 + '5'` → `'105'`, not `'15'`); unreachable in production (abilityCalc/abilityCalc2024 always emit numeric bonuses), pinned honestly as current behavior in test 5 — type-confusion quirk, report only. (run2#4047)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch.
+
+### OWNER SHORT-LIST (1) — hard gate, adjudication required
+- `spellGates.js:420` — `gateBless` HARDCODES `maxTargets: 3` while its twin `gateBane` (:408) reads the upcast ladder via `extractMaxTargets(spell) || 3`: an upcast Bless caps at 3 targets in the picker though RAW says +1 target per slot above 1st. Compounded by a data asymmetry: `public/data/2024/spells.json` Bane carries `upcast_at_slot_level` (3→11) but Bless carries none, and neither 5e row has the field (only `higher_level` prose, which no code parses) — so even a ladder-aware `gateBless` would fall back to 3 on current data. A COMPLETE fix needs BOTH the gate behavior change (not derivable from an existing ruling) AND the data correction (Class-B candidate) — owner adjudication required. (run2#4044)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (0 new tier items — cross-file family mirrored to test-maintain-future-tidyup.md)
+- none this batch.
+
+### INFO NOTES (no action items)
+- `spellGates.js:408` `extractMaxTargets(spell) || 3` tail — Class-A-EXCLUDED: pinned intentional contract (`spellGates.bane.test.js:76-80` "falls back to lv1 cap 3 on the 5e data row"). (run2#4044)
+- `spellGates.bane.test.js:1` — stale malformed marker ("2026-10-15: 2026-10-14") pre-dating sibling maintenance; the date-gate re-queues it when due. (run2#4044)
+- `attackCalc.js:592-593` — 5e twin apex `playerStats.abilities.find` is UNGUARDED: an absent `abilities` key throws TypeError (production-reachable via any malformed sheet) — documented as intentional divergence ("fix ONLY 2024" scope; `:205`/`:501-503` cite the parity pin as the contract) and honestly pinned; a raw throw is loud, not a silent fabrication — Class A does not apply. (run2#4051)
+- `attackWeaponUtils.js:165` — `pickHighestDamageWeapon` reads `weapon.damage.damage_dice` unguarded, but all five callers pre-filter names through `resolveWeapon` + `weaponHasLight`/range so a resolvable weapon row is guaranteed — same latent-face idiom documented in `attackCalc-5e-fallback-guard.test.js`. (run2#4054)
+- `rules-initiative.js:17-18` unguarded `dexAbility.bonus` deref + `:28` `|| 0` WIS fallback — pre-existing pinned golden quirks/defensive choices documented in the lane header and locked by sibling tests. (run2#4053)
+
+### CORROBORATIONS
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #379 SOURCE-BUG FLUSH (2026-12-24, pass run2#4056–#4070)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (0)
+- none this batch.
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch.
+
+### OWNER SHORT-LIST (1) — hard gate, adjudication required
+- `DiceRollResult.computed.js:27` — `computeDisplayRoll` returns 20 for ANY `strokeResult`, no ruleset gate — the 5e Stroke-of-Luck conversion displays a "Natural 20!" face although the 5e wording is "turn the miss into a hit" (not a natural 20; in 5e a nat 20 would crit, which the app correctly does not arm) — cosmetic rules mismatch. The source's own comment at `:88-89` ("no face-20 → never crits") CONTRADICTS this pinned behavior, and the shape is intentionally pinned byte-unchanged across three files (the stroke-of-luck-crit test line 132, `DiceRollResult.interactive.test.jsx:166`, plus the ledger note). Adjudication needed: fix the display face (behavior change + re-pin three files) OR fix the comment (documentation only). (run2#4066)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (0 new tier items — cross-file family mirrored to test-maintain-future-tidyup.md)
+- none this batch.
+
+### INFO NOTES (no action items)
+- `CharReactions.jsx:655` — `oaTargetHasSpeedyDisadvantage`'s `!targetName` early return is redundant with the `!character` guard below it — behaviorally identical, harmless short-circuit, not a defect. (run2#4070)
+- `HurlThroughHellModal.jsx:410` — calls `logSaveDismissed` without `.catch()`, but the shared helper catches internally at `savePrompt.js:587` — not a defect. (run2#4063)
+
+### CORROBORATIONS
+- none this batch.
+
+### PROCESS NOTE (resolved — full record in test-maintain-state.md)
+- Concurrent-maintenance collision (run2#4068 ↔ run2#4069) created a coverage hole: BOTH lanes deleted their copy of the shared "economy denial refuses the untriggered press" law, each citing the OTHER file as the stronger keeper — the law was left pinned in NEITHER file. Caught by the orchestrator's cross-report reconciliation flag (the marker gate AND the suite both pass a missing test, so neither catches this class). The reconciliation follow-up to run2#4069 verified the hole read-only and re-pinned the law in the triggered file (the owner per the damage header's delegation) in its strongest form (waitFor the assertCanAct gate call + zero roll + zero charge). Standing rule recorded in state: when two concurrent lanes cite each other's file as the keeper of a shared law, reconcile at return time.
+
+## TEST-MAINTAIN RUN6 — BATCH #380 SOURCE-BUG FLUSH (2026-12-24, pass run2#4071–#4085)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### ALL TIERS ZERO THIS BATCH
+- 🔴 confirmed: 0 · ⚠ suspected/latent: 0 · 🗑 dead code/Class E: 0 · OWNER SHORT-LIST: 0 · 📌 tidy-up tier items: 0.
+- Batch #380 was CLEAN on source defects — all 15 lanes verified their source and reported "SOURCE BUGS: none". The only cosmetic observations (not defects): the redundant-but-harmless `!targetName` short-circuit at `CharReactions.jsx:655` (run2#4070, already INFO-noted in batch #379) and the variable typo `rerolved` at `seededCampaign.js:601` (run2#4073, behavior correct).
+- Cross-file family (all comment/prose-only tidy-up candidates) mirrored to test-maintain-future-tidyup.md.
+- QUEUE-SCOPE FINDING (resolves run2#4073): the queue builder `test-maintain-delta-queue.mjs` walks root `'src'` ONLY (line 48) — `server/` test files (e.g. `server/routes/maps.whole-map-erasure-guard.test.js`) are OUT OF PROGRAM SCOPE by design and are never enqueued; the recount's "dateless 0" is consistent (all 3881 src/ files dated). The server-file recommendations are informational for manual maintenance, not queue items. No queue-builder change (scope has been src/-only for all of RUN6; widening would need an owner ruling).

@@ -1,13 +1,25 @@
-// @maintained-by-ai 2026-11-01
-// Naming-surface contract (backlog 2026-11-01 AW): every placed-item marker
-// carries title={placedItemLabel(item)} so two same-type props are
-// distinguishable by a mouseless DOM probe — no hover/click discovery.
-// Parity with the click dock / delete confirm is pinned by asserting the
-// same placedItemLabel source of truth. Owned elsewhere (PlacedItems family):
-//   - PlacedItems.test.jsx — type dispatch, hit areas, drag shapes, rotation
-//   - PlacedItems-fog.test.jsx — fog/visibility hiding
-//   - PlacedItems-localhost-rendering{,-2}.test.jsx — NPC bytes, remote hiding
-//   - PlacedItems-event-handlers.test.jsx — hit-area event wiring
+// @maintained-by-ai 2026-12-24
+// Naming-surface contract (backlog 2026-11-01 AW): EVERY placed-item marker —
+// prop, door, NPC, monster, same-type twins alike — carries
+// title={placedItemLabel(item)}, so any marker is discoverable by a mouseless
+// DOM [title] probe (no hover/click) and the map title always matches the
+// click-dock / delete-confirm label. ONE sweep pins it: the full dispatch
+// matrix renders in a single pass and the sorted title multiset must equal the
+// sorted placedItemLabel multiset — this fails on a dropped title, a divergent
+// title source, a forgotten lane, or a dropped/duplicated marker (count check).
+// Not tautological: placedItemLabel's own outputs are pinned with hardcoded
+// strings in hooks/usePlacedItems.test.js; this file only tests the component
+// APPLYING that one source of truth to every marker.
+// Owned by siblings (not re-pinned here): label semantics
+// (hooks/usePlacedItems.test.js), ghost/unknown-type lane + renamed-ghost
+// title (PlacedItems.unknown-type.test.jsx), named-token title + npc-group
+// class (PlacedItems.tokens / -token-stacking.test.jsx), last-known ghost
+// title variant (PlacedItems.last-known.test.jsx), fog cull (PlacedItems-fog).
+// 2026-12-24 trim: the four single-purpose title tests folded into this sweep —
+// the named-twin and fallback cases ride its data (two same-type named chests;
+// every unnamed prop titles through the label fallback), and the "both lanes"
+// test was dropped because PlacedItems.jsx has no lane branch (one renderProp
+// path serves indoor decor and outdoor props alike).
 
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
@@ -23,45 +35,24 @@ const makeItem = (overrides) => ({
   ...overrides,
 });
 
-const renderItems = (items) => render(<PlacedItems {...baseProps} placedItems={items} />);
-
 describe('PlacedItems - marker name surface (title attrs)', () => {
-  it('titles two same-type props with their distinct names (no hover needed)', () => {
-    const { getByTitle } = renderItems([
-      makeItem({ id: 'a', type: 'chest', gridX: 4, gridY: 4, name: 'Ration Chest' }),
-      makeItem({ id: 'b', type: 'chest', gridX: 9, gridY: 2, name: 'Gold Chest' }),
-    ]);
-    expect(getByTitle('Ration Chest')).toHaveClass('placed-item');
-    expect(getByTitle('Gold Chest')).toHaveClass('placed-item');
-  });
-
-  it('unnamed props title as type + cell (placedItemLabel fallback)', () => {
-    const { getByTitle } = renderItems([makeItem({ type: 'barrel', gridX: 2, gridY: 3 })]);
-    expect(getByTitle('barrel (2,3)')).toBeInTheDocument();
-  });
-
-  it('titles markers in BOTH lanes — indoor decor and outdoor grid props', () => {
-    const { getByTitle } = renderItems([
-      makeItem({ id: 'in', type: 'bed', name: 'Four-poster' }),
-      makeItem({ id: 'out', type: 'tree', gridX: 5, gridY: 6, name: 'Old Oak' }),
-    ]);
-    expect(getByTitle('Four-poster')).toBeInTheDocument();
-    expect(getByTitle('Old Oak')).toBeInTheDocument();
-  });
-
-  it('NPC markers carry the label too', () => {
-    const { getByTitle } = renderItems([makeItem({ type: 'npc', name: 'Gollum' })]);
-    expect(getByTitle('Gollum')).toHaveClass('npc-group');
-  });
-
-  it('every rendered marker title equals placedItemLabel (dock/confirm parity)', () => {
-    const types = ['altar', 'barrel', 'bed', 'bookshelf', 'boulder', 'bush', 'chair',
-      'chest', 'crate', 'door', 'firepit', 'fountain', 'pillar', 'secretDoor',
-      'skeleton', 'stairs', 'statue', 'table', 'torch', 'trap', 'tree', 'web',
-      'arrowSlitWall'];
-    const items = types.map((type, i) => makeItem({ id: `i${i}`, type, gridX: i, gridY: i }));
-    items.push(makeItem({ id: 'npc-1', type: 'npc', name: 'Marta', gridX: 1, gridY: 9 }));
-    const { container } = renderItems(items);
+  it('every dispatched marker titles through placedItemLabel — twins distinguishable, all lanes covered', () => {
+    // Full dispatch matrix (every prop type + door + npc + monster) plus the
+    // two contract-critical extras: same-type named twins (the backlog-AW
+    // distinguishability case) and unnamed props (fallback label through the
+    // real component). One marker per item, each titled by the shared law.
+    const propTypes = ['altar', 'barrel', 'bed', 'bookshelf', 'boulder', 'bush',
+      'chair', 'chest', 'crate', 'door', 'firepit', 'fountain', 'pillar',
+      'secretDoor', 'skeleton', 'stairs', 'statue', 'table', 'torch', 'trap',
+      'tree', 'web', 'arrowSlitWall'];
+    const items = [
+      ...propTypes.map((type, i) => makeItem({ id: `p${i}`, type, gridX: i, gridY: i })),
+      makeItem({ id: 'twin-a', type: 'chest', gridX: 40, gridY: 4, name: 'Ration Chest' }),
+      makeItem({ id: 'twin-b', type: 'chest', gridX: 41, gridY: 4, name: 'Gold Chest' }),
+      makeItem({ id: 'npc-1', type: 'npc', name: 'Marta', gridX: 1, gridY: 42 }),
+      makeItem({ id: 'mon-1', type: 'monster', name: 'Skull Lord', gridX: 2, gridY: 42 }),
+    ];
+    const { container } = render(<PlacedItems {...baseProps} placedItems={items} />);
     const markers = container.querySelectorAll('g.placed-item, g.npc-group');
     expect(markers).toHaveLength(items.length);
     const rendered = Array.from(markers, (m) => m.getAttribute('title')).sort();

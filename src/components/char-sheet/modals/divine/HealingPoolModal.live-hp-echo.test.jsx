@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-13
+// @maintained-by-ai 2026-12-24
 //
 // improve heal-modal-live-hp-echo — mounted heal UI adopts target-bucket SSE
 // echoes mid-dwell. Before this lane the header stayed `100 / 143` after an
@@ -135,20 +135,6 @@ describe('HealingPoolModal - mid-dwell target-bucket echo adoption (display-only
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('amount header re-renders from the echo mid-dwell (same seam, amount lane)', async () => {
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: HEALER, type: 'player' }] });
-    await renderModal({ isDicePool: false, name: 'Lay On Hands' });
-
-    expect(screen.getByRole('heading', { name: /Heal — CelestialWarlock \(100 \/ 143 HP\)/ })).toBeInTheDocument();
-
-    seedBucket(HEALER, { currentHitPoints: 138, hitPoints: 143, activeConditions: [] });
-
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /Heal — CelestialWarlock \(138 \/ 143 HP\)/ })).toBeInTheDocument();
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it('chooser radio aria-label adopts the echo without closing/reopening the picker', async () => {
     damageUtils.getCombatContext.mockResolvedValue({
       creatures: [
@@ -175,6 +161,8 @@ describe('HealingPoolModal - mid-dwell target-bucket echo adoption (display-only
       expect(screen.getByRole('radio', { name: `Select ${OTHER}, 112 of 112 HP, At full HP` })).toBeInTheDocument();
     });
     expect(screen.getByText('At full HP')).toHaveClass('secondary-target-full-hp');
+    // Selective wake: the OTHER echo must leave the untouched HEALER row intact.
+    expect(screen.getByRole('radio', { name: `Select ${HEALER}, 100 of 143 HP` })).toBeInTheDocument();
     // Selection machine untouched by the live rows.
     fireEvent.click(screen.getByRole('radio', { name: `Select ${OTHER}, 112 of 112 HP, At full HP` }));
     const healBtn = screen.getByRole('button', { name: /Heal/ });

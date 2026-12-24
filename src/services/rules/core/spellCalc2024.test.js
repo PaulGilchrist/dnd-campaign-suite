@@ -1,17 +1,19 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // spellCalc2024 BASE lane: getSpellAbilities dispatch orchestration + the container/
-// slot-math faces siblings cite. PRESERVED-CITED faces (verbatim names): null-chain :60
-// (-advanced), header/first-table :86 (-advanced/-automation), major-spellcasting
-// fallback :114 (-advanced cites it under its pre-run2#1909 name 'getHighestMajorLevel
-// fallback' — the helper's number contract never carried a table), Arcane Trickster
-// grant-count :194 (-automation CLA-218),
-// non-Wizard Always :235 (-advanced), level-then-name sort :251 (-runtime). Containers
-// cited by -automation; slot tables cited by -psionic-tiers.
+// slot-math faces siblings cite. PRESERVED-CITED faces (verbatim names): null-chain +
+// required_major gate, header/first-table math, major-spellcasting fallback (disk
+// Warrior of Mercy), outer lv>2 major-spell gate, non-Wizard Always, level-then-name
+// sort (-advanced/-runtime cite them), Arcane Trickster grant-count (-automation
+// CLA-218 cites it; the Legerdemain stamp lives there), order-cantrip class-gated +1.
+// The half-caster fallback container is cited by -automation's ownership map as owned
+// HERE; the slotless TRAIT container face is owned by spellCalc2024-automation.test.js
+// (CLA-212 zero-caster host). Slot tables cited by -psionic-tiers. Wild Heart ritual
+// stamps, lineage, psionic tiers, arcanum, rituals and runtime-store picks are owned by
+// their sibling lanes and NOT re-pinned here.
 // Fixture discipline: class ladders, required_major gates, PBs and spell rows are read
 // from public/data/2024 disk (deep-cloned, full ladder, disk-accurate
 // spell_slots_level_* keys — truncated/hand-shaped tables silently take the slotless
-// path, #1270). Wild Heart ritual stamps, lineage, psionic tiers, arcanum, rituals and
-// runtime-store picks are owned by their sibling lanes and NOT re-pinned here.
+// path, #1270).
 import { describe, it, expect, vi } from 'vitest';
 import { cloneDeep } from 'lodash';
 import { getSpellAbilities } from './spellCalc2024.js';
@@ -21,8 +23,6 @@ import spells2024 from '../../../../public/data/2024/spells.json';
 // ── Module-level mocks for ESM collaborators ──
 // getRuntimeValue defaults to null; consumers override per-test and restore the
 // default. No resetAllMocks — it clears these factory implementations (#1270).
-// (The classRules2024 mock died with run2#1909: spellCalc2024 no longer calls
-// getHighestMajorLevel — its number contract never carried a spellcasting table.)
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn((_key, _prop) => null),
 }));
@@ -64,28 +64,35 @@ function makePlayerStats(overrides = {}) {
 describe('spellCalc2024', () => {
   // ── Null-container chain (resolveCharacterSpellcasting → null) ──
 
-  it('returns null when class level and the resolved major have no spellcasting', () => {
+  it('returns null when neither the class level nor the resolved major has a spellcasting table', () => {
     const noTableAtLevel = makePlayerStats({ class: { class_levels: [{ level: 1 }] } });
     expect(getSpellAbilities([], noTableAtLevel)).toBeNull();
     // empty ladder: same null face via the missing class_levels index
     expect(getSpellAbilities([], makePlayerStats({ class: { class_levels: [] } }))).toBeNull();
   });
 
-  // required_major gate on the disk Fighter table: a non-EK major resolves to null,
-  // the matching major passes the gate and keeps its disk slots.
-  it('returns null when required_major does not match major name or subclass name', () => {
-    const mismatch = makePlayerStats({ level: 5, class: { name: 'Fighter', major: { name: 'Champion' } } });
-    expect(getSpellAbilities([], mismatch)).toBeNull();
+  // required_major gate on the disk Fighter table: a non-EK major (by major OR subclass
+  // name) resolves to null, the matching major passes the gate and keeps its disk slots.
+  it('gates the class table on required_major — mismatch resolves null, match keeps the disk table', () => {
+    const ekTable = diskClass('Fighter').class_levels[4].spellcasting; // lv5, required_major 'Eldritch Knight'
+    expect(ekTable.required_major).toBe('Eldritch Knight'); // disk premise
+
+    const mismatch = getSpellAbilities([], makePlayerStats({ level: 5, class: { name: 'Fighter', major: { name: 'Champion' } } }));
+    expect(mismatch).toBeNull();
 
     const matched = getSpellAbilities([], makePlayerStats({ level: 5, class: { name: 'Fighter', major: { name: 'Eldritch Knight' } } }));
     expect(matched).not.toBeNull();
-    expect(matched.spell_slots_level_1).toBe(3);
-    expect(matched.cantrips_known).toBe(2);
+    expect(matched.spell_slots_level_1).toBe(ekTable.spell_slots_level_1);
+    expect(matched.cantrips_known).toBe(ekTable.cantrips_known);
+
+    // the gate also accepts the subclass name when no major is set
+    const matchedViaSubclass = getSpellAbilities([], makePlayerStats({ level: 5, class: { name: 'Fighter', subclass: { name: 'Eldritch Knight' } } }));
+    expect(matchedViaSubclass.cantrips_known).toBe(ekTable.cantrips_known);
   });
 
   // ── Successful spellcasting resolution: class_levels table + header math ──
 
-  it('returns spell abilities from class level spellcasting', () => {
+  it('returns spell abilities from the class level spellcasting table (full disk slot ladder forwarded, header math)', () => {
     const wizardLv1 = diskClass('Wizard').class_levels[0].spellcasting;
     const stats = makePlayerStats({ spells: ['Fire Bolt'] });
 
@@ -110,7 +117,7 @@ describe('spellCalc2024', () => {
   // an OBJECT, a shape the real producer never returns; its NUMBER contract made the
   // `?.spellcasting` read dead). Real disk shape: Monk L1-2 rows carry no spellcasting
   // and Warrior of Mercy is the only 2024 major with a spellcasting table.
-  it('supplies the major spellcasting table when class_levels lack spellcasting', () => {
+  it('supplies the major spellcasting table when class_levels lack spellcasting (disk Warrior of Mercy)', () => {
     const monk = diskClass('Monk');
     const warriorOfMercy = monk.majors.find(m => m.name === 'Warrior of Mercy');
     const stats = makePlayerStats({
@@ -134,48 +141,30 @@ describe('spellCalc2024', () => {
     expect(result.spells).toEqual([]);
   });
 
-  // The direct class.major.spellcasting read pinned with a minimal hand-shaped table
-  // (the disk-shaped face — full ladder, exact Warrior of Mercy values — lives above).
-  it('falls back to class.major.spellcasting when the class level has no table', () => {
-    const stats = makePlayerStats({
-      class: {
-        class_levels: [{ level: 1 }],
-        major: { spell_casting_ability: 'Intelligence', spellcasting: { cantrips_known: 1, spell_slots_level_1: 1 } },
-      },
-    });
+  // ── Order bonuses: cantrips_known math (disk base + 1), class-gated ──
 
-    const result = getSpellAbilities([], stats);
+  // Divine Order: Thaumaturge is Cleric-only; Primal Order: Magician is Druid-only —
+  // the same field on the wrong class is inert.
+  it('grants +1 cantrip only for the matching order-class pair (Thaumaturge→Cleric, Magician→Druid)', () => {
+    const clericCantrips = diskClass('Cleric').class_levels[0].spellcasting.cantrips_known;
+    const druidCantrips = diskClass('Druid').class_levels[0].spellcasting.cantrips_known;
 
-    expect(result).not.toBeNull();
-    expect(result.cantrips_known).toBe(1);
-    expect(result.spell_slots_level_1).toBe(1);
+    expect(getSpellAbilities([], makePlayerStats({ class: { name: 'Cleric', divineOrder: 'Thaumaturge' } })).cantrips_known).toBe(clericCantrips + 1);
+    expect(getSpellAbilities([], makePlayerStats({ class: { name: 'Druid', primalOrder: 'Magician' } })).cantrips_known).toBe(druidCantrips + 1);
+
+    // wrong-class controls: the same fields are inert elsewhere
+    expect(getSpellAbilities([], makePlayerStats({ class: { divineOrder: 'Thaumaturge' } })).cantrips_known).toBe(diskClass('Wizard').class_levels[0].spellcasting.cantrips_known);
+    expect(getSpellAbilities([], makePlayerStats({ class: { name: 'Cleric', primalOrder: 'Magician' } })).cantrips_known).toBe(clericCantrips);
   });
 
-  // ── Order bonuses: cantrips_known math (disk base + 1) ──
-
-  // Divine Order: Thaumaturge is Cleric-only — the same field on a Wizard is inert.
-  it('grants +1 cantrip for Divine Order Thaumaturge Cleric only', () => {
-    const cleric = getSpellAbilities([], makePlayerStats({ class: { name: 'Cleric', divineOrder: 'Thaumaturge' } }));
-    expect(cleric.cantrips_known).toBe(4); // disk cleric lv1 cantrips_known 3 + order cantrip
-
-    const wizard = getSpellAbilities([], makePlayerStats({ class: { divineOrder: 'Thaumaturge' } }));
-    expect(wizard.cantrips_known).toBe(3); // disk wizard lv1 unchanged — gate requires Cleric
-  });
-
-  // Primal Order: Magician is Druid-only — the same field on a Cleric is inert.
-  it('grants +1 cantrip for Primal Order Magician Druid only', () => {
-    const druid = getSpellAbilities([], makePlayerStats({ class: { name: 'Druid', primalOrder: 'Magician' } }));
-    expect(druid.cantrips_known).toBe(3); // disk druid lv1 cantrips_known 2 + order cantrip
-
-    const cleric = getSpellAbilities([], makePlayerStats({ class: { name: 'Cleric', primalOrder: 'Magician' } }));
-    expect(cleric.cantrips_known).toBe(3); // disk cleric lv1 unchanged — gate requires Druid
-  });
-
-  // ── Arcane Trickster grant-count (CLA-218 lane in -automation owns the stamp) ──
-  // Disk rogue lv3 table (required_major 'Arcane Trickster') knows 3 cantrips; the
-  // trickster grant adds +3 and guarantees the Mage Hand row exactly once even when
-  // the row already arrived from the persisted spell list.
-  it('adds Mage Hand and +3 cantrips for Arcane Trickster', () => {
+  // ── Arcane Trickster grant-count (CLA-218 lane in -automation owns the Legerdemain stamp) ──
+  // Disk rogue lv3 table (required_major 'Arcane Trickster') is bumped by the +3 grant.
+  // The Mage Hand row is pinned AS PERSISTED (exactly once, Always): the grant's own
+  // Mage Hand injection (spellCalc2024.js applyArcaneTricksterGrant) is overwritten by
+  // the persisted-list mapping a few lines later in getSpellAbilities — dead code,
+  // reported to the orchestrator, not re-pinned as working behavior here.
+  it('adds +3 cantrips for Arcane Trickster and keeps a persisted Mage Hand exactly once, Always', () => {
+    const rogueLv3Cantrips = diskClass('Rogue').class_levels[2].spellcasting.cantrips_known;
     const stats = makePlayerStats({
       level: 3,
       class: { name: 'Rogue', major: { name: 'Arcane Trickster' } },
@@ -184,7 +173,7 @@ describe('spellCalc2024', () => {
 
     const result = getSpellAbilities(diskSpells('Mage Hand'), stats);
 
-    expect(result.cantrips_known).toBe(6);
+    expect(result.cantrips_known).toBe(rogueLv3Cantrips + 3);
     const mageHands = result.spells.filter(s => s.name === 'Mage Hand');
     expect(mageHands).toHaveLength(1);
     expect(mageHands[0].prepared).toBe('Always');
@@ -192,29 +181,23 @@ describe('spellCalc2024', () => {
 
   // ── Spell mapping, prepared status and sort ──
 
-  it('maps spell names to spell details: wizard cantrips Always, level 1+ Prepared, and sets maxPreparedSpells', () => {
-    const stats = makePlayerStats({ spells: ['Fire Bolt', 'Magic Missile'] });
-
-    const result = getSpellAbilities(diskSpells('Fire Bolt', 'Magic Missile'), stats);
-
-    expect(result.spells).toHaveLength(2);
-    const fireBolt = result.spells.find(s => s.name === 'Fire Bolt');
+  // Wizards track prepared vs known (spellbook); every other 2024 class has all spells
+  // prepared. Cantrips land 'Always' via the detail remap even for a wizard.
+  it('wizard: cantrips Always, level spells Prepared, maxPreparedSpells tracked — non-wizard: every spell Always, no maxPreparedSpells', () => {
+    const wizard = getSpellAbilities(diskSpells('Fire Bolt', 'Magic Missile'), makePlayerStats({ spells: ['Fire Bolt', 'Magic Missile'] }));
+    expect(wizard.spells).toHaveLength(2);
+    const fireBolt = wizard.spells.find(s => s.name === 'Fire Bolt');
     expect(fireBolt.prepared).toBe('Always');
     expect(fireBolt.level).toBe(0);
-    const magicMissile = result.spells.find(s => s.name === 'Magic Missile');
+    const magicMissile = wizard.spells.find(s => s.name === 'Magic Missile');
     expect(magicMissile.prepared).toBe('Prepared');
     expect(magicMissile.level).toBe(1);
-    expect(result.maxPreparedSpells).toBe(4); // disk wizard lv1 prepared_spells
-  });
+    expect(wizard.maxPreparedSpells).toBe(diskClass('Wizard').class_levels[0].spellcasting.prepared_spells);
 
-  it('marks all spells Always prepared for non-wizard 2024 classes', () => {
-    const stats = makePlayerStats({ class: { name: 'Cleric' }, spells: ['Fire Bolt', 'Magic Missile'] });
-
-    const result = getSpellAbilities(diskSpells('Fire Bolt', 'Magic Missile'), stats);
-
-    expect(result.spells).toHaveLength(2);
-    expect(result.spells.every(s => s.prepared === 'Always')).toBe(true);
-    expect(result.maxPreparedSpells).toBeUndefined();
+    const cleric = getSpellAbilities(diskSpells('Fire Bolt', 'Magic Missile'), makePlayerStats({ class: { name: 'Cleric' }, spells: ['Fire Bolt', 'Magic Missile'] }));
+    expect(cleric.spells).toHaveLength(2);
+    expect(cleric.spells.every(s => s.prepared === 'Always')).toBe(true);
+    expect(cleric.maxPreparedSpells).toBeUndefined();
   });
 
   it('sorts spells by level ascending then name alphabetically', () => {
@@ -225,7 +208,7 @@ describe('spellCalc2024', () => {
     expect(result.spells.map(s => s.name)).toEqual(['Acid Splash', 'Fire Bolt', 'Magic Missile', 'Shield']);
   });
 
-  it('uses missing ability fallback values (modifier=0, toHit=proficiency, saveDc=8+proficiency)', () => {
+  it('uses missing-ability fallback math (modifier 0, toHit = proficiency, saveDc = 8 + proficiency)', () => {
     const stats = makePlayerStats({
       abilities: [{ name: 'Strength', baseScore: 10, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0, bonus: 0 }],
     });
@@ -241,7 +224,7 @@ describe('spellCalc2024', () => {
   // ── Subclass (major) spells: the lv>2 outer gate (inner unlock-level gates are
     // pinned against disk in -advanced / -wildheart) ──
 
-  it('adds major subclass spells from lv3 and never at lv2', () => {
+  it('adds major subclass spells from lv3 and never at lv2 (outer gate)', () => {
     const makeMajor = () => ({
       name: 'School of Evocation',
       spells: [{ name: 'Shield', level: 1 }, { name: 'Magic Missile', level: 1 }],
@@ -256,7 +239,7 @@ describe('spellCalc2024', () => {
     expect(lv2.spells).toHaveLength(0);
   });
 
-  it('uses major.spell_casting_ability when class does not have one', () => {
+  it('uses major.spell_casting_ability when the class does not carry one', () => {
     const stats = makePlayerStats({
       class: { spell_casting_ability: undefined, major: { spell_casting_ability: 'Charisma' } },
       abilities: [{ name: 'Charisma', baseScore: 16, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0, bonus: 3 }],
@@ -269,50 +252,34 @@ describe('spellCalc2024', () => {
     expect(result.saveDc).toBe(13);
   });
 
-  // ── Zero-caster containers (cited by -automation) ──
+  // ── Zero-caster half-caster fallback container (cited by -automation's ownership
+    // map as owned HERE; the slotless TRAIT container face lives in -automation) ──
 
-  it('zero-caster hosts: cantrip-trait passive builds a slotless container, persisted spells build the half-caster fallback capped to the highest persisted level', () => {
-    // disk rogue lv1 table is gated required_major 'Arcane Trickster' → nothing resolves;
-    // the trait container must carry no spell_slots_level_* keys (no fabricated slots).
-    const traitResult = getSpellAbilities(diskSpells('Light'), makePlayerStats({
-      class: { name: 'Rogue', major: { name: 'Assassin' } },
-      abilities: [{ name: 'Charisma', baseScore: 16, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0, bonus: 3 }],
-      automation: { passives: [{ type: 'cantrip_spellcasting_ability', cantripName: 'Light', spellcastingAbility: 'Charisma' }] },
-    }));
-    expect(traitResult).not.toBeNull();
-    expect(traitResult._slotlessTraitContainer).toBe(true);
-    expect(Object.keys(traitResult).some(k => k.startsWith('spell_slots_level_'))).toBe(false);
-    expect(traitResult.spellCastingAbility).toBe('Charisma');
-    expect(traitResult.spells.map(s => s.name)).toEqual(['Light']);
-
-    // disk fighter lv9, major Champion: no class table resolves at all, but one
-    // persisted lv1 spell takes the half-caster fallback — HALF_CASTER_SLOTS[9] is
-    // {1:4, 2:2} but capped to the highest persisted level (lv1) → only lv1 slots.
-    const fallbackResult = getSpellAbilities(diskSpells('Magic Missile'), makePlayerStats({
+  it('zero-caster with persisted spells builds the half-caster fallback capped to the highest persisted level', () => {
+    // disk fighter lv9, major Champion: the class table is required_major-gated to
+    // Eldritch Knight so nothing resolves, but one persisted lv1 spell takes the
+    // half-caster fallback — HALF_CASTER_SLOTS[9] is {1:4, 2:2} but capped to the
+    // highest persisted level (lv1) → only lv1 slots, no fabricated lv2.
+    const result = getSpellAbilities(diskSpells('Magic Missile'), makePlayerStats({
       level: 9,
       class: { name: 'Fighter', major: { name: 'Champion' } },
       spells: ['Magic Missile'],
     }));
-    expect(fallbackResult).not.toBeNull();
-    expect(Object.keys(fallbackResult).filter(k => k.startsWith('spell_slots_level_'))).toEqual(['spell_slots_level_1']);
-    expect(fallbackResult.spell_slots_level_1).toBe(4);
-    expect(fallbackResult.cantrips_known).toBe(0);
-    expect(fallbackResult.spellCastingAbility).toBe('Intelligence');
-    expect(fallbackResult.saveDc).toBe(15); // 8 + INT 3 + disk fighter lv9 PB 4
-    expect(fallbackResult.spells.map(s => s.name)).toEqual(['Magic Missile']);
+    expect(result).not.toBeNull();
+    expect(Object.keys(result).filter(k => k.startsWith('spell_slots_level_'))).toEqual(['spell_slots_level_1']);
+    expect(result.spell_slots_level_1).toBe(4);
+    expect(result.cantrips_known).toBe(0);
+    expect(result.spellCastingAbility).toBe('Intelligence');
+    expect(result.saveDc).toBe(15); // 8 + INT 3 + disk fighter lv9 PB 4
+    expect(result.spells.map(s => s.name)).toEqual(['Magic Missile']);
   });
 
-  // ── Automation robustness (the always_prepared payload grant lane is owned by
-    // -automation #1266; this pins only the malformed-container tolerance) ──
+  // ── Automation robustness (grant lanes owned by -automation; this pins only the
+    // container-tolerance faces: the automation guard + missing bucket arrays) ──
 
-  it('tolerates automation that is missing, null, empty, or contains no matching feature types', () => {
+  it('tolerates automation that is missing, null, or carries no bucket arrays', () => {
     const allSpells = diskSpells('Fire Bolt');
-    const variants = [
-      undefined,
-      null,
-      { actions: [], bonusActions: [], passives: [{ type: 'some_other_type', effect: 'something' }] },
-      { passives: [] }, // missing actions/bonusActions/specialActions arrays
-    ];
+    const variants = [undefined, null, {}]; // {} = no actions/bonusActions/passives/specialActions arrays
     for (const automation of variants) {
       const result = getSpellAbilities(allSpells, makePlayerStats({ automation, spells: ['Fire Bolt'] }));
       expect(result, `automation=${JSON.stringify(automation)}`).not.toBeNull();
@@ -322,7 +289,7 @@ describe('spellCalc2024', () => {
 
   // ── Unknown spell handling (remapSpellRow clone-spell passthrough) ──
 
-  it('handles spell not found in allSpells gracefully (no detail to merge)', () => {
+  it('handles a persisted spell not found in allSpells (clone passthrough, no detail to merge)', () => {
     const stats = makePlayerStats({ spells: ['Unknown Spell'] });
 
     const result = getSpellAbilities(diskSpells('Fire Bolt'), stats);

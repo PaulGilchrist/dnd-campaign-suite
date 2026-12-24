@@ -1,44 +1,24 @@
-// @maintained-by-ai 2026-11-07
+// @maintained-by-ai 2026-12-24
 // Label-set regression ledger for the .sp-modal rider-chooser footer family
 // (2026-11-07 QA backlog: one shared footer API, labels byte-pinned).
-// Every chooser face in the family must render its confirm/decline pair
-// through ChooserModalFooter with CHOOSER_FOOTER_LABELS bytes — a rename
-// here MUST be a deliberate re-bless, because live QA automation matches
-// these exact strings (`Apply Effects`, `Apply Effect`, `Trip Secondary
-// Target`, `Cancel`, `Skip (do not consume use)`).
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// This file owns TWO contracts — live QA automation matches these exact
+// strings, so any change here MUST be a deliberate re-bless:
+//   1. CHOOSER_FOOTER_LABELS canonical bytes (exact-set toEqual: re-adding a
+//      key fails, renaming a value fails).
+//   2. ChooserModalFooter's shared confirm+decline contract: the
+//      .sp-actions/.sp-roll-btn/.sp-dismiss-btn conventions, the confirmIcon
+//      glyph, zero inline styles, and the committed (DG paid-cost) latch —
+//      both faces inert, decline explains itself via title.
+// Per-face label rendering is pinned byte-literal by each modal's own test
+// file — stronger than the face smoke pins this file used to carry (trimmed
+// 2026-12-24, no duplicate coverage lost):
+//   AttackRiderModal.test.jsx / AttackRiderModal.versatileTrickster.test.jsx /
+//   AttackRiderModal.charger-rows.test.jsx / AttackRiderModal.option-aria-labels.test.jsx
+//   ../ShieldBashChoiceModal.test.jsx / ../OpenHandTechniqueModal.test.jsx
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
 import ChooserModalFooter from './ChooserModalFooter.jsx';
 import { CHOOSER_FOOTER_LABELS } from './chooserFooterLabels.js';
-import AttackRiderModal from './AttackRiderModal.jsx';
-import ShieldBashChoiceModal from '../ShieldBashChoiceModal.jsx';
-import OpenHandTechniqueModal from '../OpenHandTechniqueModal.jsx';
-
-vi.mock('../../../../services/automation/handlers/combat/attackRiderHandler.js', () => ({
-  applyRiderOption: vi.fn(),
-  handle: vi.fn(),
-}));
-vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
-  getRuntimeValue: vi.fn(),
-  setRuntimeValue: vi.fn(),
-}));
-vi.mock('../../../../services/automation/handlers/class-fighter-rogue/versatileTricksterHandler.js', () => ({
-  applyVersatileTrickster: vi.fn(),
-}));
-vi.mock('../../../../services/combat/steps/features/shieldBash.js', () => ({
-  applyShieldBashEffect: vi.fn(),
-}));
-vi.mock('../../../../services/automation/handlers/class-fighter-rogue/openHandTechniqueHandler.js', () => ({
-  applyOpenHandTechnique: vi.fn(),
-  handle: vi.fn(),
-}));
-
-import { applyRiderOption } from '../../../../services/automation/handlers/combat/attackRiderHandler.js';
-import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { applyShieldBashEffect } from '../../../../services/combat/steps/features/shieldBash.js';
-import {
-  makeProps, makeMultiSelectAction, selectSingleOption, clickApplySingle, defaultResult,
-} from './AttackRiderModal.test-utils.js';
 
 const L = CHOOSER_FOOTER_LABELS;
 
@@ -106,98 +86,5 @@ describe('ChooserModalFooter — shared pair mechanics', () => {
     fireEvent.click(decline);
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onDecline).not.toHaveBeenCalled();
-  });
-});
-
-describe('chooser faces render their footers through the shared API', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    getRuntimeValue.mockReturnValue(null);
-    applyRiderOption.mockResolvedValue(defaultResult);
-    applyShieldBashEffect.mockResolvedValue(null);
-  });
-
-  it('AttackRiderModal single-select (Charge/DS singular face): Apply Effect + Cancel', () => {
-    render(<AttackRiderModal {...makeProps()} />);
-    expect(screen.getByRole('button', { name: L.applyEffect })).toBeDisabled();
-    expect(screen.getByRole('button', { name: L.cancel })).toBeInTheDocument();
-    selectSingleOption('Burning Hands');
-    expect(screen.getByRole('button', { name: L.applyEffect })).not.toBeDisabled();
-  });
-
-  it('AttackRiderModal multi-select (DS plural face): Apply Effects + Cancel', () => {
-    render(<AttackRiderModal {...makeProps({ action: makeMultiSelectAction() })} />);
-    expect(screen.getByRole('button', { name: L.applyEffects })).toBeDisabled();
-    expect(screen.getByRole('button', { name: L.cancel })).toBeInTheDocument();
-  });
-
-  it('AttackRiderModal committed latch: Apply disables both faces with the paid-cost title on Cancel', async () => {
-    let resolve;
-    applyRiderOption.mockReturnValue(new Promise(r => { resolve = r; }));
-    render(<AttackRiderModal {...makeProps({ onClose: vi.fn() })} />);
-    selectSingleOption('Burning Hands');
-    clickApplySingle();
-    await waitFor(() => expect(applyRiderOption).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('button', { name: L.applyEffect })).toBeDisabled();
-    const cancel = screen.getByRole('button', { name: L.cancel });
-    expect(cancel).toBeDisabled();
-    expect(cancel.getAttribute('title')).toBe(L.paidCostCommittedTitle);
-    resolve(defaultResult);
-  });
-
-  it('Versatile Trickster picker face: Trip Secondary Target confirm (Skip decline lives in SecondaryTargetModal)', async () => {
-    getRuntimeValue.mockImplementation((charName, key) => {
-      if (key === 'versatileTricksterSecondaryTargets') return [{ name: 'Orc A', size: 'Medium' }];
-      if (key === 'versatileTricksterAction') return { name: 'Trip' };
-      return null;
-    });
-    render(<AttackRiderModal {...makeProps()} />);
-    selectSingleOption('Burning Hands');
-    clickApplySingle();
-    await waitFor(() => expect(screen.getByText('Versatile Trickster')).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: L.tripSecondaryTarget })).toBeInTheDocument();
-  });
-
-  it("Stalker's Flurry picker face: Attack Target confirm", async () => {
-    getRuntimeValue.mockImplementation((charName, key) => {
-      if (key === 'stalkersFlurrySecondaryTargets') return [{ label: 'Creature A', value: 'Creature A' }];
-      if (key === 'stalkersFlurryOptions') return ['Sudden Strike'];
-      return null;
-    });
-    render(<AttackRiderModal {...makeProps()} />);
-    selectSingleOption('Burning Hands');
-    clickApplySingle();
-    await waitFor(() => expect(screen.getByText("Stalker's Flurry")).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: L.attackTarget })).toBeInTheDocument();
-  });
-
-  it('ShieldBashChoiceModal: Apply Effect + Skip (do not consume use)', () => {
-    render(
-      <ShieldBashChoiceModal
-        action={{ name: 'Shield Bash' }}
-        playerStats={{ name: 'Fighter1' }}
-        campaignName="test-campaign"
-        targetName="Orc"
-        saveDc={17}
-        onClose={vi.fn()}
-      />
-    );
-    expect(screen.getByRole('button', { name: L.applyEffect })).toBeDisabled();
-    expect(screen.getByRole('button', { name: L.skipNoConsumeUse })).toBeInTheDocument();
-  });
-
-  it('OpenHandTechniqueModal: Apply Effect + Cancel', () => {
-    render(
-      <OpenHandTechniqueModal
-        action={{ name: 'Open Hand Technique', automation: { options: [{ name: 'Knock Down', effect: 'push_15ft' }] } }}
-        playerStats={{ name: 'Monk1' }}
-        campaignName="test-campaign"
-        targetName="Goblin"
-        saveDc={13}
-        onClose={vi.fn()}
-      />
-    );
-    expect(screen.getByRole('button', { name: L.applyEffect })).toBeDisabled();
-    expect(screen.getByRole('button', { name: L.cancel })).toBeInTheDocument();
   });
 });

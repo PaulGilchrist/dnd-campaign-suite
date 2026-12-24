@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-24
 // Regression for bug-alert-missing-origin-type-quickbuild-self-warns (2026-11-19):
 // the 2024 quick-build draft pre-selects the background-granted feat "Alert"
 // (Guard/Criminal in backgrounds.json), and the feats-step Origin validator used
 // to call that same draft illegal because public/data/2024/feats.json typed Alert
 // with no "Origin Feat" type — and the Human Versatile choice list omitted it too.
-// These pins ride the REAL disk data, not fixtures.
+// These pins ride the REAL disk data, not fixtures. Mocked validateFeats mechanics
+// live in featValidation.test.js — only disk fidelity lives here.
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../ui/dataLoader.js', async () => {
@@ -80,27 +81,26 @@ describe('2024 Origin-feat disk data (Alert tagging)', () => {
 });
 
 describe('quick-build Alert draft passes its own Origin validator', () => {
-  it('pre-selects Alert from the Guard background', async () => {
+  it('pre-selects Alert from the Guard background and warns ZERO times about the draft', async () => {
+    // Both assertions matter: the zero-warnings check alone would still pass if
+    // getPreSelectedFeats regressed to [] (Versatile Human grants allowance 1 and
+    // Alert is an Origin feat either way), so pre-selection is pinned explicitly.
     expect(await getPreSelectedFeats(QUICK_BUILD_DRAFT)).toEqual(['Alert']);
-  });
-
-  it('validateFeats returns ZERO warnings for the machine-generated draft', async () => {
-    const warnings = await validateFeats(QUICK_BUILD_DRAFT, FEATS_2024);
-    expect(warnings).toEqual([]);
+    expect(await validateFeats(QUICK_BUILD_DRAFT, FEATS_2024)).toEqual([]);
   });
 
   it('still warns when only a non-Origin feat is selected', async () => {
     const warnings = await validateFeats({ ...QUICK_BUILD_DRAFT, feats: ['Chef'] }, FEATS_2024);
-    expect(warnings.map((w) => w.message)).toEqual([
-      "Level 1 2024 characters should select an Origin feat. Your selected feats don't include an Origin feat.",
-      'Some selected feats are not Origin feats. Level 1 2024 characters typically take an Origin feat.',
-    ]);
-  });
-
-  it('still flags a non-Origin extra pick alongside the pre-selected Alert', async () => {
-    const warnings = await validateFeats({ ...QUICK_BUILD_DRAFT, feats: ['Alert', 'Chef'] }, FEATS_2024);
-    expect(warnings.map((w) => w.message)).toEqual([
-      'Some selected feats are not Origin feats. Level 1 2024 characters typically take an Origin feat.',
+    // Sole coverage in the suite of the non-Versatile missing-Origin warning (type included)
+    expect(warnings).toEqual([
+      {
+        message: "Level 1 2024 characters should select an Origin feat. Your selected feats don't include an Origin feat.",
+        type: 'warning',
+      },
+      {
+        message: 'Some selected feats are not Origin feats. Level 1 2024 characters typically take an Origin feat.',
+        type: 'info',
+      },
     ]);
   });
 });

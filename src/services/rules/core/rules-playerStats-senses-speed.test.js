@@ -1,10 +1,16 @@
-// @maintained-by-ai 2026-10-21
-// Lane owner: rules.getPlayerStats speed passthrough (applyElfisLineageSpeed +
-// applySpeedIncreasePassives, cited by #1254/#1255) and the computeSenses -> senseUtils
-// chain (Third Eye / Umbral / Truesight / Blindsight) for both rulesets.
-// canMoveThroughCreatureSpace -> rules-playerStats-advanced.test.js:164; initiative ->
-// rules-playerStats-initiative.test.js; immunities/resistances -> rules.getPlayerStats.test.js:290;
-// carryingCapacity DEFECT pin -> rules-carryingCapacity.test.js (moved out of rules-core).
+// @maintained-by-ai 2026-12-24
+// Lane owner: rules.getPlayerStats speed passthrough end-to-end (applyElfisLineageSpeed
+// + applySpeedIncreasePassives wiring inside getPlayerStats — the e2e lanes cited by
+// speedUtils.cla118-elfish-lineage and speedUtils.cla201-race-speed-fold) and the
+// computeSenses -> senseUtils chain (Third Eye / Umbral / Truesight / Blindsight) for
+// both rulesets.
+// Owned elsewhere (cite-skip): the speed gate truth table (no_heavy_armor /
+// no_armor_no_shield legs, corrected Shield row) -> speedUtils.cla201-race-speed-fold
+// .test.js; the 2024 no-buff senses passthrough -> rules.getPlayerStats.test.js 2024
+// golden census; canMoveThroughCreatureSpace -> rules-playerStats-advanced.test.js;
+// initiative -> rules-playerStats-initiative.test.js; immunities/resistances ->
+// rules.getPlayerStats.test.js; carryingCapacity DEFECT pin ->
+// rules-carryingCapacity.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../ui/dataLoader.js', () => ({
@@ -62,12 +68,6 @@ vi.mock('../../character/proficiencyUtils2024.js', () => ({
   getProficiencyChoiceCount: vi.fn(() => 0),
   getProficiencies: vi.fn(() => [5, []]),
 }));
-
-vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
-  getStore: vi.fn(() => new Map()),
-  useSyncedState: vi.fn(() => [null, vi.fn()]),
-  listeners: new Map(),
-getRuntimeValue: vi.fn(() => undefined) }));
 
 vi.mock('../../combat/automation/automationService.js', () => ({
   collectAutomationFromFeatures: vi.fn(() => ({ passives: [], actions: [], specialActions: [] })),
@@ -155,10 +155,10 @@ const makePlayerSummary = (overrides = {}) => ({
   ...overrides,
 });
 
-// useRuntimeState is NOT mocked by this file (the vi.mock path above resolves to a
-// nonexistent module), so senseUtils/rules-helpers call the real getRuntimeValue.
-// Third Eye tests spy it; the spy persists past vi.clearAllMocks, so setupDefaults
-// restores it — without this, buffs leak into every later test in the file.
+// useRuntimeState is deliberately NOT mocked in this file: senseUtils/rules-helpers
+// call the REAL getRuntimeValue. Third Eye tests spy it; the spy persists past
+// vi.clearAllMocks, so setupDefaults restores it — without this, buffs leak into
+// every later test in the file.
 let runtimeSpy = null;
 function restoreRuntimeSpy() {
   if (runtimeSpy) { runtimeSpy.mockRestore(); runtimeSpy = null; }
@@ -214,23 +214,21 @@ const setup2024Defaults = (overrides = {}) => {
   elfishLineageHandler.elfishLineageSpeedBonus.mockReturnValue(0);
 };
 
-const getPlayerStats = (playerSummary) =>
-  rules.getPlayerStats({ allClasses: [], allEquipment: [], allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
+const getPlayerStats = (playerSummary, allEquipment = []) =>
+  rules.getPlayerStats({ allClasses: [], allEquipment, allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
 
 describe('rules.getPlayerStats - speed bonuses', () => {
   beforeEach(() => { vi.clearAllMocks(); setupDefaults(); });
 
   it('should add 5 ft speed for Wood Elf lineage', async () => {
     setupDefaults({ lineage: 'Wood Elf' });
-    const playerSummary = makePlayerSummary({ speed: 30 });
-    const result = await rules.getPlayerStats({ allClasses: [], allEquipment: [], allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
+    const result = await getPlayerStats(makePlayerSummary({ speed: 30 }));
     expect(result.speed).toBe(35);
   });
 
   it('should add speed_bonus when condition allows', async () => {
     setupDefaults({ automation: { passives: [{ type: 'passive_buff', effect: 'speed_bonus', bonusExpression: '15', condition: 'no_heavy_armor' }], actions: [], specialActions: [] } });
-    const playerSummary = makePlayerSummary({ speed: 30 });
-    const result = await rules.getPlayerStats({ allClasses: [], allEquipment: [], allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
+    const result = await getPlayerStats(makePlayerSummary({ speed: 30 }));
     expect(result.speed).toBe(45);
   });
 
@@ -239,45 +237,26 @@ describe('rules.getPlayerStats - speed bonuses', () => {
   // assignment left the catalog empty for 5e and both Fast Movement armor gates
   // vacuously false). The catalog rides the production lane — App.jsx/CharSheet.jsx
   // pass the loaded equipment.json as allEquipment — NOT a summary-injected
-  // equipment field (the pre-fix fixture shape).
-  it('assigns the equipment catalog for 5e so the Fast Movement gates resolve against it', async () => {
-    const allEquipment = [{ name: 'Plate Armor', equipment_category: 'Armor', armor_category: 'Heavy' }];
-    const result = await rules.getPlayerStats({ allClasses: [], allEquipment, allMagicItems: [], allRaces: [], allSpells: [], playerSummary: makePlayerSummary() });
-    expect(result.equipment).toEqual(allEquipment);
-  });
-
-  it('should not apply speed_bonus when wearing heavy armor with no_heavy_armor condition', async () => {
+  // equipment field (the pre-fix fixture shape). Enforcement (the ruling): the
+  // heavy-armor row rides allEquipment; the gate resolves it and denies the +10.
+  // Under the former 2024-only assignment the 5e catalog arrived empty through
+  // this lane, the gate was vacuously false, and this pin would have returned 40.
+  // Disk-faithful row (equipment.json :3395-3412) — armor_class is REQUIRED
+  // because allEquipment also feeds getArmorClass in the same lane (the pre-fix
+  // fixture kept allEquipment empty to dodge that read). The gate truth table
+  // itself (no_heavy_armor / no_armor_no_shield legs, corrected Shield row) is
+  // owned by speedUtils.cla201-race-speed-fold.test.js at the unit level.
+  it('assigns the equipment catalog for 5e and the no_heavy_armor gate denies the bonus', async () => {
     setupDefaults({ automation: { passives: [{ type: 'passive_buff', effect: 'speed_bonus', bonusExpression: '10', condition: 'no_heavy_armor' }], actions: [], specialActions: [] } });
-    const playerSummary = makePlayerSummary({
-      speed: 30,
-      inventory: { equipped: ['Plate Armor'], magicItems: [] },
-    });
-    // Enforcement (the ruling): the heavy-armor row rides allEquipment; the gate
-    // resolves it and denies the +10. Under the former 2024-only assignment the
-    // 5e catalog arrived empty through this lane, the gate was vacuously false,
-    // and this pin would have returned 40. Disk-faithful row (equipment.json
-    // :3395-3412) — armor_class is REQUIRED because allEquipment also feeds
-    // getArmorClass in the same lane (the pre-fix fixture kept allEquipment
-    // empty to dodge that read).
     const allEquipment = [{
       name: 'Plate Armor', equipment_category: 'Armor', armor_category: 'Heavy',
       armor_class: { base: 18, dex_bonus: false, max_bonus: null },
     }];
-    const result = await rules.getPlayerStats({ allClasses: [], allEquipment, allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
-    expect(result.speed).toBe(30);
-  });
-
-  it('should not apply speed_bonus for a 5e shield-only character with no_armor_no_shield condition', async () => {
-    setupDefaults({ automation: { passives: [{ type: 'passive_buff', effect: 'speed_bonus', bonusExpression: '10', condition: 'no_armor_no_shield' }], actions: [], specialActions: [] } });
-    const playerSummary = makePlayerSummary({
-      speed: 30,
-      inventory: { equipped: ['Shield'], magicItems: [] },
-    });
-    // Disk-faithful corrected shield row (owner ruling 2026-12-18 — a shield is
-    // not armor: equipment_category 'Shield', not 'Armor'). The gate denies via
-    // the shield leg; the armor leg resolves false on the corrected row.
-    const allEquipment = [{ name: 'Shield', equipment_category: 'Shield', armor_category: 'Shield' }];
-    const result = await rules.getPlayerStats({ allClasses: [], allEquipment, allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
+    const result = await getPlayerStats(
+      makePlayerSummary({ speed: 30, inventory: { equipped: ['Plate Armor'], magicItems: [] } }),
+      allEquipment,
+    );
+    expect(result.equipment).toEqual(allEquipment);
     expect(result.speed).toBe(30);
   });
 });
@@ -318,12 +297,12 @@ describe('rules.getPlayerStats - 5e senses', () => {
 describe('rules.getPlayerStats - 2024 senses', () => {
   beforeEach(() => { vi.clearAllMocks(); setup2024Defaults(); });
 
-  it('passes 2024 race senses through unchanged with no buffs or passives', async () => {
-    setup2024Defaults({ senses: [{ name: 'Darkvision', value: '60 ft.' }] });
-    const result = await getPlayerStats(makePlayerSummary({ rules: '2024' }));
-    expect(result.senses).toEqual([{ name: 'Darkvision', value: '60 ft.' }]);
-  });
+  // The no-buff/no-passive 2024 passthrough is pinned by the rules.getPlayerStats
+  // .test.js 2024 golden census (toStrictEqual senses bytes) — not duplicated here.
 
+  // senseUtils.applyUmbralSightDarkvision is 2024-only (class.major.name ===
+  // 'Stalker'): the +60 fold onto existing Darkvision, then the Truesight default
+  // and parsed Blindsight passives append in computeSenses order.
   it('stacks Umbral Sight (+60), default Truesight and parsed Blindsight for a Gloom Stalker', async () => {
     setup2024Defaults({
       class: { name: 'Ranger', major: { name: 'Stalker' } },
@@ -338,6 +317,22 @@ describe('rules.getPlayerStats - 2024 senses', () => {
     ]);
   });
 
+  // The grant-when-absent branch of applyUmbralSightDarkvision: a Gloom Stalker
+  // whose race carries no Darkvision still receives the 60 ft grant (the fold
+  // branch above is the other half). No other file covers this: senseUtils.test.js
+  // cite-skips darkvision folding to this lane.
+  it('grants 60 ft darkvision to a Gloom Stalker whose race has none', async () => {
+    setup2024Defaults({
+      class: { name: 'Ranger', major: { name: 'Stalker' } },
+      senses: [],
+    });
+    const result = await getPlayerStats(makePlayerSummary({ rules: '2024' }));
+    expect(result.senses).toEqual([{ name: 'Darkvision', value: '60 ft.' }]);
+  });
+
+  // Pins the applyThirdEyeDarkvision call in the 2024 computeSenses branch
+  // specifically — the 5e it.each above covers the 5e branch; nothing else
+  // would catch its removal from the 2024 branch.
   it('applies Third Eye darkvision in 2024 mode', async () => {
     setup2024Defaults({ senses: [{ name: 'Darkvision', value: '60 ft.' }] });
     mockRuntimeBuffs([{ name: 'The Third Eye', effect: 'darkvision_120' }]);

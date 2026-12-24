@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-24
 // Corona of Light (sunlight_aura) picker-route pins — bug-corona-aura-inert-in-
 // aoe-picker-route: the SaveAttackAoeModal adjudication seams (computeNpcSave +
 // resolvePcTarget prompt builder) resolved saves WITHOUT ever consulting the
@@ -181,28 +181,24 @@ describe('SaveAttackAoeModal - Corona of Light picker route', () => {
     });
   });
 
-  it('NPC face: victim at 65 ft (beyond the authored 60 ft) rolls single die, mode:"normal"', async () => {
+  // Both negative legs share one observable outcome (single die, mode:"normal"):
+  // geometry beyond the authored 60 ft, and a damage type outside the aura's
+  // enemiesDisadvantageSaves list — the aura must NOT fire in either case.
+  it.each([
+    ['victim at 65 ft (beyond the authored 60 ft)', { victim: 'Goblin OutRange', damageType: 'Fire' }],
+    ['non-Fire/Radiant damage type', { victim: 'Goblin InRange', damageType: 'Cold' }],
+  ])('NPC face: aura does not apply — %s: single die, mode:"normal"', async (_label, { victim, damageType }) => {
     randomDraws = [0.95, 0.05];
-    render(<SaveAttackAoeModal {...baseProps} />);
-    await pick('Goblin OutRange');
+    render(<SaveAttackAoeModal {...baseProps} damageType={damageType} />);
+    await pick(victim);
 
-    const logs = saveDamageLogs('Goblin OutRange');
+    const logs = saveDamageLogs(victim);
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({
       saveResult: 'success',
       mode: 'normal',
       saveRoll: 20,
     });
-  });
-
-  it('NPC face: non-Fire/Radiant damage type ignores the aura (mode:"normal", single die)', async () => {
-    randomDraws = [0.95, 0.05];
-    render(<SaveAttackAoeModal {...baseProps} damageType="Cold" />);
-    await pick('Goblin InRange');
-
-    const logs = saveDamageLogs('Goblin InRange');
-    expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({ mode: 'normal', saveResult: 'success', saveRoll: 20 });
   });
 
   it('PC face: prompt payload carries disadvantage:true at 60 ft and false at 65 ft (CLA-063 machine truth)', async () => {

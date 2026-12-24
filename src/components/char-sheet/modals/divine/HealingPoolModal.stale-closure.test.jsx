@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-13
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HealingPoolModal from './HealingPoolModal.jsx';
@@ -20,13 +20,26 @@ import HealingPoolModal from './HealingPoolModal.jsx';
 // Deferred to owners: HealingPoolModal.dice.test.jsx (dice display/gating/
 // deduction/happy-path commit), HealingPoolModal.healing.test.jsx (amount-lane
 // happy plumbing), HealingPoolModal.overheal.test.jsx (over-cap allocation).
+//
+// This pass (2026-12-24):
+// - NaN-GATE it.each faces cut 4→2 per lane: 'abc' (NaN via string coercion)
+//   and Infinity are complete equivalence-class representatives — {} and the
+//   literal NaN ride the IDENTICAL Number() coercion branch as 'abc' (same
+//   guard, same writes, no extra mutant coverage), while Infinity is the only
+//   face that kills a Number.isNaN mutant (it sails through an isNaN guard).
+// - Phantom mock keys (addStorageChangeListener / getTargetFromAttacker —
+//   nothing in the loaded render graph imports them; dice-lane 2026-12-20
+//   purge precedent) and the 2-of-15 CONDITIONS mirror mock (the real catalog
+//   loads fine — dice lane precedent) are retired.
+// - The amount-lane stale-closure test gains exact ledger-payload and
+//   pool-deduction pins (the pool spends the CLAMPED amount, never the
+//   requested one) and the refusal test pins the lane's user-visible refusal.
 
 // ── Mocked modules ──
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
-  addStorageChangeListener: vi.fn(() => () => {}),
   useRuntimeValue: vi.fn(() => null), // display-echo subscription seam (return value unused by the heal modals)
 }));
 
@@ -39,7 +52,6 @@ vi.mock('../../../../services/ui/logService.js', () => ({
 }));
 
 vi.mock('../../../../services/rules/combat/damageUtils.js', () => ({
-  getTargetFromAttacker: vi.fn(() => null),
   getCombatContext: vi.fn(() => Promise.resolve(null)),
 }));
 
@@ -49,13 +61,6 @@ vi.mock('../../../../services/rules/combat/applyHealing.js', () => ({
 
 vi.mock('../../../../services/ui/utils.js', () => ({
   default: { getName: vi.fn((n) => n?.toLowerCase().trim()) },
-}));
-
-vi.mock('../../../../services/combat/conditions/conditionUtils.js', () => ({
-  CONDITIONS: [
-    { key: 'blinded', label: 'Blinded' },
-    { key: 'poisoned', label: 'Poisoned' },
-  ],
 }));
 
 // ── Re-import mocked modules ──
@@ -180,7 +185,6 @@ describe('HealingPoolModal - commit-time fresh HP read (stale-closure integrity)
     useRuntimeState.setRuntimeValue.mockReset();
     useTrackedResource.mockReset();
     damageUtils.getCombatContext.mockReset();
-    damageUtils.getTargetFromAttacker.mockReset();
     logService.addEntry.mockReset();
     randomSpy?.mockRestore();
     randomSpy = null;
@@ -239,8 +243,7 @@ describe('HealingPoolModal - commit-time fresh HP read (stale-closure integrity)
 
   it('amount lane (no-creature branch): raised between render and Apply Heal, the write never lands below the target current HP', async () => {
     damageUtils.getCombatContext.mockResolvedValue(null); // no combat → else branch
-    const onClose = vi.fn();
-    await renderModal({ isDicePool: false, name: 'Lay On Hands', onClose }, { current: 10, max: 10 });
+    await renderModal({ isDicePool: false, name: 'Lay On Hands' }, { current: 10, max: 10 });
 
     const input = document.querySelector('input[type="number"]');
     fireEvent.change(input, { target: { value: '5' } });
@@ -253,7 +256,19 @@ describe('HealingPoolModal - commit-time fresh HP read (stale-closure integrity)
 
     expect(hpWrites()).toEqual([['CelestialWarlock', 'currentHitPoints', 143, CAMPAIGN]]);
     expect(store.CelestialWarlock.currentHitPoints).toBe(143);
-    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    // The pool spends only the 3 that restore — never the requested 5 — and the
+    // ledger states the same clamped amount.
+    expect(poolUpdate.mock.calls).toEqual([[7]]);
+    expect(logService.addEntry.mock.calls).toEqual([
+      [CAMPAIGN, {
+        type: 'healing_pool',
+        sourceName: 'CelestialWarlock',
+        featureName: 'Lay On Hands',
+        targetName: 'CelestialWarlock',
+        amount: 3,
+        poolAfter: 7,
+      }],
+    ]);
   });
 
   // ── NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) ──
@@ -265,10 +280,13 @@ describe('HealingPoolModal - commit-time fresh HP read (stale-closure integrity)
   // the `amount <= 0` capacity gate is an ordering comparison NaN passes).
 
   it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
-    ['an infinite number', Infinity],
+    // Equivalence-class representatives (2026-12-24 face cut): 'abc' coerces
+    // to NaN through the stored-truth selector — {} and the literal NaN ride
+    // the IDENTICAL Number() branch (same guard, same writes, no extra mutant
+    // coverage) — while Infinity is the only face that kills a Number.isNaN
+    // mutant (it sails through an isNaN guard into the write).
+    ['a non-numeric string (NaN via coercion)', 'abc'],
+    ['an infinite number (kills a Number.isNaN mutant)', Infinity],
   ])('dice lane: refuses loudly with zero writes and refunds the dice when currentHitPoints is corrupted mid-rest (%s)', async (_label, corrupt) => {
     freezeRolls(6, [6, 4]);
     await renderModal({}, { current: 21, max: 21 });
@@ -302,10 +320,9 @@ describe('HealingPoolModal - commit-time fresh HP read (stale-closure integrity)
   });
 
   it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
-    ['an infinite number', Infinity],
+    // Same equivalence-class face cut as the dice lane above.
+    ['a non-numeric string (NaN via coercion)', 'abc'],
+    ['an infinite number (kills a Number.isNaN mutant)', Infinity],
   ])('amount lane (no-creature branch): refuses loudly with zero writes when currentHitPoints is corrupted mid-rest (%s)', async (_label, corrupt) => {
     damageUtils.getCombatContext.mockResolvedValue(null); // no combat → else branch
     await renderModal({ isDicePool: false, name: 'Lay On Hands' }, { current: 10, max: 10 });
@@ -324,8 +341,10 @@ describe('HealingPoolModal - commit-time fresh HP read (stale-closure integrity)
         '[HealingPoolModal] Refusing heal — stored currentHitPoints bucket is not a finite number:',
         'CelestialWarlock', Number(corrupt),
       );
-      // Zero writes: no HP write, no pool spend, no log row (the lane's own
-      // refusal copy surfaces via setHealRefusal; the corrupt bucket is untouched).
+      // The lane's own user-visible refusal shape surfaces (setHealRefusal).
+      expect(screen.getByText(/heal refused, no pool spent/)).toBeInTheDocument();
+      // Zero writes: no HP write, no pool spend, no log row (the corrupt bucket
+      // is untouched).
       expect(hpWrites()).toEqual([]);
       expect(store.CelestialWarlock.currentHitPoints).toBe(corrupt);
       expect(poolUpdate).not.toHaveBeenCalled();

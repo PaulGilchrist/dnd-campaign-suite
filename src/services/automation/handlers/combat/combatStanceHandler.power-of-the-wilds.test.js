@@ -1,17 +1,21 @@
-// @maintained-by-ai 2026-11-03
+// @maintained-by-ai 2026-12-24
 // bug-power-of-the-wilds-row-inert-no-producer regression — lane: lv14 POWER OF THE
-// WILDS (Falcon/Lion/Ram) producer flow through the same combat_stance handler as
-// its lv3 Rage-of-the-Wilds twin. Pre-fix the row's {modalName:'combatStance'}
-// result was dropped by the Special Actions grid (silent zero delta — see
-// CharSpecialActions.modals.test.jsx emit pin) AND, had it reached activation,
-// Power of the Wilds would have consumed a rage use and logged NOTHING because
-// every Wild Heart lane gate keyed on action.name === 'Rage of the Wilds'.
-// Owns: chooser-modal routing, re-open (not strip) on re-click while active, the
-// Rage prerequisite refusal (action-named copy), zero ragePoints deduction, the
-// Falcon armor gate, and the 'Selected X wild form' log with action-named
-// automationType. Consumer byte-pins: lionAuraUtils matches optionName==='Lion'
-// (+range), contextBuilder-sync Ram gate reads optionName==='Ram', and
-// charSummaryCalc's generic fly reads !!flySpeed with a non-NON_GENERIC effect.
+// WILDS (Falcon/Lion/Ram) through the same combat_stance handler as its lv3
+// Rage-of-the-Wilds twin. Pre-fix every Wild Heart gate keyed on
+// action.name === 'Rage of the Wilds', so PotW fell through to the rage-point
+// spend lane and logged nothing (the grid-side zero-delta emit is pinned in
+// CharSpecialActions.modals.test.jsx). Shared lanes are NOT re-pinned here:
+// the generic chooser-modal shape lives in combatStanceHandler.test.js and the
+// lv3 twin's lane in combatStanceHandler.applyStanceOption.test.js. This file
+// owns only what is PotW-specific: the wild-heart gate applied to the lv14
+// name (re-open, not strip, on re-click while active), the Rage prerequisite
+// refusal with action-named copy AND the `power_of_the_wilds_refused` log row
+// (the only pin of that row anywhere), zero ragePoints deduction on activation,
+// the Lion stamp byte-matching the lionAuraUtils matcher (+ range) with its
+// 'Selected X wild form' log, and the Falcon noArmor gate on both faces
+// (charSummaryCalc's generic fly reads !!flySpeed). The Ram optionName
+// pass-through is the same buildBaseStanceBuff field the Lion stamp pins;
+// contextBuilder-sync.buffs.test.js pins the Ram gate's consumer read.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyStanceOption } from './combatStanceHandler.js';
@@ -81,24 +85,12 @@ beforeEach(() => {
     vi.clearAllMocks();
 });
 
-describe('Power of the Wilds — chooser modal routing', () => {
-    it('handle() returns the combatStance chooser modal for Falcon/Lion/Ram', async () => {
-        setupRuntimeMocks({ 'TestBarbarian:activeBuffs:TestCampaign': [] });
-
-        const result = await handle(makePowerOfWildsAction(), makePlayerStats(), campaignName);
-
-        expect(result).toEqual({
-            type: 'modal',
-            modalName: 'combatStance',
-            payload: {
-                action: expect.objectContaining({ name: 'Power of the Wilds' }),
-                playerStats: expect.objectContaining({ name: 'TestBarbarian' }),
-                campaignName,
-            },
-        });
-    });
-
-    it('re-click while the buff is active re-opens the chooser instead of silently stripping', async () => {
+describe('Power of the Wilds — wild-heart gate', () => {
+    it('re-click while the option buff is active re-opens the chooser instead of silently stripping', async () => {
+        // The pre-fix bug class: the wild-heart gate keyed on the lv3 name, so
+        // an ACTIVE PotW buff fell into the strip branch on re-click. Only this
+        // active-state path discriminates the gate — the inactive chooser modal
+        // is shape-identical to the generic options branch.
         setupRuntimeMocks({
             'TestBarbarian:activeBuffs:TestCampaign': [
                 { name: 'Rage', effect: 'stance' },
@@ -110,26 +102,18 @@ describe('Power of the Wilds — chooser modal routing', () => {
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('combatStance');
-        // the active Lion buff was NOT stripped
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
-            'TestBarbarian', 'activeBuffs', expect.not.arrayContaining([
-                expect.objectContaining({ optionName: 'Lion' }),
-            ]), campaignName,
-        );
+        // Routing only — the active Lion buff is untouched, zero writes.
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
-});
 
-describe('Power of the Wilds — activation gates', () => {
-    it('refuses when Rage is not active with the action-named copy', async () => {
+    it('refuses without an active Rage: action-named popup copy + power_of_the_wilds_refused row, zero writes', async () => {
         setupRuntimeMocks({ 'TestBarbarian:activeBuffs:TestCampaign': [] });
 
         const result = await applyStanceOption(makePowerOfWildsAction(), makePlayerStats(), campaignName, 'Lion');
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toBe('Power of the Wilds requires Rage to be active.');
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
-            'TestBarbarian', 'activeBuffs', expect.anything(), campaignName,
-        );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         // W13=A (unlogged-refusal fix 2026-12-15): the prerequisite refusal
         // leaves its row — 'not_raging', fleet precedent
         // reactionDebuffHandler branchesOfTheTree. Zero spend.
@@ -144,8 +128,10 @@ describe('Power of the Wilds — activation gates', () => {
             description: 'Power of the Wilds refused: Rage is not active. Nothing spent.',
         }));
     });
+});
 
-    it('stamps the Lion buff byte-matching the lionAuraUtils matcher, deducting no rage use', async () => {
+describe('Power of the Wilds — activation', () => {
+    it('Lion: stamps the buff byte-matching the lionAuraUtils matcher, deducts no rage use, logs the selection', async () => {
         setupRuntimeMocks(rageActiveMocks);
 
         const result = await applyStanceOption(makePowerOfWildsAction(), makePlayerStats(), campaignName, 'Lion');
@@ -165,30 +151,29 @@ describe('Power of the Wilds — activation gates', () => {
             ]),
             campaignName,
         );
+        // The lv14 row must NOT consume a rage use (the pre-fix bug: the
+        // name-keyed gate let PotW fall through to the rage-point spend lane).
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             'TestBarbarian', 'ragePoints', expect.any(Number), campaignName,
         );
+        // Selection log with the ACTION-named automationType (pre-fix: logged
+        // nothing at all). Option-agnostic code — one instance pins the row.
+        const { addEntry } = await import('../../../ui/logService.js');
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'Power of the Wilds',
+            creatureName: 'TestBarbarian',
+            description: 'Selected Lion wild form',
+        }));
     });
 
-    it('stamps the Ram optionName read by the contextBuilder-sync Ram gate / Ram prone rider', async () => {
+    it.each([
+        { when: 'unarmored', stats: {}, expectedFlySpeed: 'speed' },
+        { when: 'wearing armor', stats: { armorClassFormula: 'Armor (Plate) + Dex' }, expectedFlySpeed: null },
+    ])('Falcon $when grants flySpeed $expectedFlySpeed (noArmor gate, charSummaryCalc generic-fly read)', async ({ stats, expectedFlySpeed }) => {
         setupRuntimeMocks(rageActiveMocks);
 
-        await applyStanceOption(makePowerOfWildsAction(), makePlayerStats(), campaignName, 'Ram');
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'TestBarbarian',
-            'activeBuffs',
-            expect.arrayContaining([
-                expect.objectContaining({ name: 'Power of the Wilds', optionName: 'Ram' }),
-            ]),
-            campaignName,
-        );
-    });
-
-    it('Falcon gains the generic fly-speed buff when unarmored (charSummaryCalc generic-fly read)', async () => {
-        setupRuntimeMocks(rageActiveMocks);
-
-        await applyStanceOption(makePowerOfWildsAction(), makePlayerStats(), campaignName, 'Falcon');
+        await applyStanceOption(makePowerOfWildsAction(), makePlayerStats(stats), campaignName, 'Falcon');
 
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
             'TestBarbarian',
@@ -197,52 +182,10 @@ describe('Power of the Wilds — activation gates', () => {
                 expect.objectContaining({
                     name: 'Power of the Wilds',
                     optionName: 'Falcon',
-                    noArmor: true,
-                    flySpeed: 'speed',
+                    flySpeed: expectedFlySpeed,
                 }),
             ]),
             campaignName,
         );
-    });
-
-    it('Falcon keeps NO flySpeed while wearing armor (noArmor gate)', async () => {
-        setupRuntimeMocks(rageActiveMocks);
-
-        await applyStanceOption(
-            makePowerOfWildsAction(),
-            makePlayerStats({ armorClassFormula: 'Armor (Plate) + Dex' }),
-            campaignName,
-            'Falcon',
-        );
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'TestBarbarian',
-            'activeBuffs',
-            expect.arrayContaining([
-                expect.objectContaining({ optionName: 'Falcon', flySpeed: null }),
-            ]),
-            campaignName,
-        );
-    });
-});
-
-describe('Power of the Wilds — campaign log', () => {
-    it('logs every Falcon/Lion/Ram selection like the lv3 twin (Selected X wild form)', async () => {
-        const { addEntry } = await import('../../../ui/logService.js');
-        setupRuntimeMocks(rageActiveMocks);
-
-        const action = makePowerOfWildsAction();
-        for (const optionName of ['Falcon', 'Lion', 'Ram']) {
-            await applyStanceOption(action, makePlayerStats(), campaignName, optionName);
-        }
-
-        for (const optionName of ['Falcon', 'Lion', 'Ram']) {
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'automation',
-                automationType: 'Power of the Wilds',
-                creatureName: 'TestBarbarian',
-                description: `Selected ${optionName} wild form`,
-            }));
-        }
     });
 });

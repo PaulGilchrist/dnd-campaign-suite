@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // CLA-229 (fix d4d6b8cfe) orchestrator lane: rules.getPlayerStats collects
 // automation (collectAutomationFromFeatures / buildAttackInfo) BEFORE
-// rules.getAbilities assigns ability `.bonus` (rules.js:549), so
+// rules.getAbilities assigns ability `.bonus` (rules.js:574), so
 // uses_expression pools baked usesMax at the min-1 floor (1 despite WIS +3).
-// The reresolveAutomationUsesMax pass at rules.js:551 re-resolves them from
+// The reresolveAutomationUsesMax pass at rules.js:593 re-resolves them from
 // the FINAL abilities. THIS file owns only the ordering/integration proof —
 // the unit behavior of reresolveAutomationUsesMax itself is owned by
 // automationExpressions.test.js 'reresolveAutomationUsesMax (CLA-229)' and
@@ -17,7 +17,8 @@
 //                                                     SESSION 20; the guard/evaluator behavior this file pins is
 //                                                     unchanged by the migration)
 //   public/data/feats.json         uses_expression "1d6"                 (Martial Adept superiority pool)
-// Cited by spellCastHandler.resourceCost.test.js:26 — keep the usesMax=3 pin.
+// The freeze-shape note below ("exactly the shape buildAttackInfo froze") is
+// cited by spellPreparationService.uncovered.isFreeCastAuthorized.test.js.
 import { describe, it, expect, vi } from 'vitest'
 import rules from './rules.js'
 
@@ -96,7 +97,7 @@ function collectBakedAutomation() {
 }
 
 // automationService mock exports MUST cover every loaded importer:
-// rules.js:21-28 (7 names), rules-initiative.js:1 (evaluateAutoExpression),
+// rules.js:21-29 (7 names), rules-initiative.js:1 (evaluateAutoExpression),
 // rules-fightingStyles.js:4 (buildAttackInfo). Fresh rows per call so
 // reresolve's in-place mutation cannot leak across tests (a shared object
 // would make a removed reresolve still pass on the second run).
@@ -270,8 +271,8 @@ describe('rules.getPlayerStats — uses_expression pools re-resolve after final 
   it('2024: full automation.specialActions set byte-exact after re-resolve (cannot-regress vs collect-time bake)', async () => {
     const result = await rules.getPlayerStats(args(feyRanger2024))
 
-    // Ordering proof: tokens resolve from the :549 output only. Pre-fix
-    // (no reresolve, or reresolve before :549, or abilities still []) the
+    // Ordering proof: tokens resolve from the :574 output only. Pre-fix
+    // (no reresolve, or reresolve before :574, or abilities still []) the
     // WIS row keeps usesMax 1 — the exact pre-fix byte — and this fails.
     expect(result.abilities.find(a => a.name === 'Wisdom').bonus).toBe(3)
     expect(result.automation.specialActions).toStrictEqual([

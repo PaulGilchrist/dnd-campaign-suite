@@ -1,16 +1,26 @@
-// @maintained-by-ai 2026-10-24
-// attackWeaponUtils BODY lane (fix#362, ledger :1253 rec #1234): byte-pins for
-// the pure helpers previously covered only transitively through the
-// attackCalc builders — parseDamageDice (:34-39), pickHighestDamageWeapon
-// (:67-81, strict > keeps FIRST on ties), buildFallbackUnarmedAttacks
-// (:108-125, sign split + TWF twin + Blessed Warrior +2). fixpass#961
-// (hygiene batch 6) added the FOURTH canonical face: applyMartialArtsDie —
-// the byte-identical 5e/2024 twins converged here (direct pins below; the
-// lane-level swap behavior stays pinned through getAttacks in
-// attackCalc-5e-martial-arts.test.js + attackCalc2024.cla225-martial-arts-
-// gate.test.js, whose caller-side guards F15/F17 and F14 are untouched).
+// @maintained-by-ai 2026-12-24
+// attackWeaponUtils BODY lane — direct unit pins for the pure helpers whose
+// UNIQUE contracts the attackCalc lane tests cannot reach:
+// - parseDamageDice: average arithmetic + junk/missing shapes (no lane test
+//   feeds a non-dice or null value through pickHighestDamageWeapon).
+// - pickHighestDamageWeapon: magic-prefix resolution, unresolvable-name
+//   skip, strict-> tie rule (keeps FIRST), null return.
+// - applyMartialArtsDie: the formula's leading dice run swapped IN PLACE
+//   byte-exact (the lane pins only toContain), the multi-die leading run
+//   replaced WHOLE (disk has no multi-die monk weapon — lane-unreachable),
+//   the skip guards (unarmed / non-Monk / no dice run / missing properties)
+//   and the case-insensitive 'monk' match (must agree with the gate's
+//   weaponHasMonk, which also lowercases). Capital-'Monk' swapping itself
+//   is pinned lane-wide by attackCalc-5e-martial-arts.test.js +
+//   attackCalc2024.cla225-martial-arts-gate.test.js — not duplicated here.
+// buildFallbackUnarmedAttacks is NOT pinned here: its whole surface (sign
+// split, Blessed Warrior +2, TWF twin, formula bytes) is byte-pinned
+// through BOTH rulesets' real caller lanes — attackCalc-5e-fallback-guard
+// .test.js + attackCalc.test.js (5e) and attackCalc2024-edge-cases /
+// -class-features.test.js (2024) — the strongest location (test-maintain
+// 2026-12-24 duplicate removal).
 import { describe, it, expect } from 'vitest';
-import { parseDamageDice, pickHighestDamageWeapon, buildFallbackUnarmedAttacks, applyMartialArtsDie } from './attackWeaponUtils.js';
+import { parseDamageDice, pickHighestDamageWeapon, applyMartialArtsDie } from './attackWeaponUtils.js';
 
 const EQUIPMENT = [
     { name: 'Dagger', damage: { damage_dice: '1d4' } },
@@ -20,12 +30,10 @@ const EQUIPMENT = [
 
 describe('parseDamageDice', () => {
     it.each([
-        ['1d8', 4.5],
-        ['2d6', 7],
-        ['1d12', 6.5],
-        ['2d6 + 3', 7],
-        ['bludgeoning', 0],
-        [null, 0],
+        ['1d8', 4.5],        // single die, fractional average
+        ['2d6 + 3', 7],      // multi-die; unanchored match, trailing modifier ignored
+        ['bludgeoning', 0],  // non-dice string → no-match guard
+        [null, 0],           // String() coercion survives a missing value
     ])('%s -> %s', (input, avg) => expect(parseDamageDice(input)).toBe(avg));
 });
 
@@ -41,69 +49,44 @@ describe('pickHighestDamageWeapon', () => {
     });
 });
 
-describe('buildFallbackUnarmedAttacks', () => {
-    it('positive STR: signed damage string, prof-inclusive hit bonus, single Action attack', () => {
-        const attacks = buildFallbackUnarmedAttacks(2, 3, false, false);
-        expect(attacks).toHaveLength(1);
-        expect(attacks[0]).toMatchObject({
-            name: 'Unarmed Strike', damage: '1d4+2', damageType: 'Bludgeoning',
-            hitBonus: 5, range: 5, weaponType: 'unarmed', type: 'Action',
-        });
-        expect(attacks[0].hitBonusFormula).toBe('To Hit Bonus Formula = Strength Bonus (2) + Proficiency (3)');
-    });
-
-    it('negative STR sign split, Blessed Warrior +2 in the bonus, TWF pushes the Bonus-Action twin', () => {
-        const attacks = buildFallbackUnarmedAttacks(-1, 2, true, true);
-        expect(attacks.map(a => a.type)).toEqual(['Action', 'Bonus Action']);
-        expect(attacks[0].damage).toBe('1d4-1');
-        expect(attacks[0].hitBonus).toBe(3);
-        expect(attacks[0].hitBonusFormula).toContain('+ Blessed Warrior (2)');
-        expect(attacks[1].damage).toBe(attacks[0].damage);
-    });
-});
-
 describe('applyMartialArtsDie', () => {
-    it('swaps the leading dice run of a Monk-property row in damage AND formula', () => {
-        const attacks = [{
-            weaponType: 'melee', properties: ['Monk', 'Finesse', 'Light'],
-            damage: '1d6+3', damageFormula: 'Damage Formula = Longsword (1d6) + Dexterity Bonus (3)',
-        }];
-        applyMartialArtsDie(attacks, '1d8');
-        expect(attacks[0].damage).toBe('1d8+3');
-        expect(attacks[0].damageFormula).toBe('Damage Formula = Longsword (1d8) + Dexterity Bonus (3)');
+    it.each([
+        {
+            label: 'single-die run with a tail',
+            diceStr: '1d8',
+            damage: '1d6+3',
+            damageFormula: 'Damage Formula = Longsword (1d6) + Dexterity Bonus (3)',
+            expectedDamage: '1d8+3',
+            expectedFormula: 'Damage Formula = Longsword (1d8) + Dexterity Bonus (3)',
+        },
+        {
+            label: 'multi-die leading run replaced WHOLE (2d6, +4 tail kept)',
+            diceStr: '1d10',
+            damage: '2d6+4',
+            damageFormula: 'Damage Formula = Quarterstaff (2d6) + Strength Bonus (4)',
+            expectedDamage: '1d10+4',
+            expectedFormula: 'Damage Formula = Quarterstaff (1d10) + Strength Bonus (4)',
+        },
+    ])('swaps the leading dice run in damage AND formula — $label', ({ diceStr, damage, damageFormula, expectedDamage, expectedFormula }) => {
+        const attacks = [{ weaponType: 'melee', properties: ['Monk'], damage, damageFormula }];
+        applyMartialArtsDie(attacks, diceStr);
+        expect(attacks[0].damage).toBe(expectedDamage);
+        expect(attacks[0].damageFormula).toBe(expectedFormula);
     });
 
-    it('replaces a multi-die leading run whole (2d6 -> diceStr, +4 tail kept)', () => {
-        const attacks = [{
-            weaponType: 'melee', properties: ['Monk'],
-            damage: '2d6+4', damageFormula: 'Damage Formula = Quarterstaff (2d6) + Strength Bonus (4)',
-        }];
-        applyMartialArtsDie(attacks, '1d10');
-        expect(attacks[0].damage).toBe('1d10+4');
-        expect(attacks[0].damageFormula).toBe('Damage Formula = Quarterstaff (1d10) + Strength Bonus (4)');
-    });
-
-    it('skips unarmed rows, non-Monk rows, rows without a leading dice run, and rows with no properties', () => {
+    it('touches ONLY rows with a leading dice run and the Monk property (case-insensitive)', () => {
         const attacks = [
-            { weaponType: 'unarmed', properties: ['Monk'], damage: '1d4+2', damageFormula: 'Unarmed (1d4)' },
-            { weaponType: 'melee', properties: ['Finesse', 'Light'], damage: '1d8+3', damageFormula: 'Dagger (1d8)' },
-            { weaponType: 'melee', properties: ['Monk'], damage: 'bludgeoning', damageFormula: 'no dice here' },
-            { weaponType: 'melee', properties: undefined, damage: '1d6', damageFormula: 'x (1d6)' },
-            { weaponType: 'melee', damage: '1d6+3', damageFormula: 'y (1d6)' },
-        ];
-        applyMartialArtsDie(attacks, '1d8');
-        expect(attacks.map(a => a.damage)).toEqual(['1d4+2', '1d8+3', 'bludgeoning', '1d6', '1d6+3']);
-    });
-
-    it('matches the Monk property case-insensitively and swaps only the monk rows of a mixed board', () => {
-        const attacks = [
-            { weaponType: 'melee', properties: ['monk'], damage: '1d6', damageFormula: 'a (1d6)' },
-            { weaponType: 'melee', properties: ['Monk'], damage: '1d6+2', damageFormula: 'b (1d6) + 2' },
+            // — must stay untouched —
+            { weaponType: 'unarmed', properties: ['Monk'], damage: '1d4+2', damageFormula: 'Unarmed (1d4)' },          // unarmed rows already carry the MA die
+            { weaponType: 'melee', properties: ['Finesse', 'Light'], damage: '1d8+3', damageFormula: 'Dagger (1d8)' }, // no Monk property
+            { weaponType: 'melee', properties: ['Monk'], damage: 'bludgeoning', damageFormula: 'no dice here' },       // no leading dice run
+            { weaponType: 'melee', properties: undefined, damage: '1d6', damageFormula: 'x (1d6)' },                   // properties guard (|| [])
+            { weaponType: 'melee', damage: '1d6+3', damageFormula: 'y (1d6)' },                                        // no properties key at all
+            // — the one eligible row: lowercase 'monk' still matches —
+            { weaponType: 'melee', properties: ['monk'], damage: '1d6+2', damageFormula: 'a (1d6) + 2' },
         ];
         applyMartialArtsDie(attacks, '1d10');
-        expect(attacks[0].damage).toBe('1d10');
-        expect(attacks[0].damageFormula).toBe('a (1d10)');
-        expect(attacks[1].damage).toBe('1d10+2');
-        expect(attacks[1].damageFormula).toBe('b (1d10) + 2');
+        expect(attacks.map(a => a.damage)).toEqual(['1d4+2', '1d8+3', 'bludgeoning', '1d6', '1d6+3', '1d10+2']);
+        expect(attacks[5].damageFormula).toBe('a (1d10) + 2');
     });
 });
