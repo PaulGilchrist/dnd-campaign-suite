@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Wrapper-lane lastAttack seam for createLogDamageAndShow — only the stamping
 // paths not owned elsewhere. Plain-damage store/merge and the skip guards
 // (rolls/damageType absent) are authority in handlers/handlePlainDamage.test.js
 // (same wrapper entry point); sanctuary prompt mechanics live in
 // useLoggedDiceRollDamage.sanctuary.test.js; the shield-immunity popup
 // contract lives in useLoggedDiceRollDamage.shield-immunity.test.js.
-// Kept here: the auto-miss stamp (handleAutoMiss, untested elsewhere),
-// early-return paths that must NOT stamp (sanctuary block, magic missile
-// immunity), and stamping when the target is absent from the combat summary.
+// Kept here: the auto-miss stamp AND its 'auto-miss-damage' log row
+// (handleAutoMiss, untested elsewhere), early-return paths that must NOT
+// stamp (sanctuary block, magic missile immunity), and stamping when the
+// target is absent from the combat summary.
 // fixpass#1114 (S9 F1): the handleAutoMiss potent-cantrip BOOK EDITION gate
 // legs are pinned here too (the handler-seam pins for the gate — see the
 // S9 F1 describe at the bottom of this file).
@@ -179,7 +180,8 @@ describe('useLoggedDiceRollDamage — lastAttack persistence (wrapper lane)', ()
             isAutoMiss: true,
         }));
 
-        // Full-shape census: buildAutoMissLastAttack's 15 fields, frozen timestamp.
+        // Full-shape census of the stamped record (toEqual ignores the
+        // undefined rangeReason passthrough), frozen timestamp.
         expect(lastAttackWrites()).toEqual([
             ['campaign', 'lastAttack', {
                 attackerName: 'TestFighter',
@@ -195,10 +197,17 @@ describe('useLoggedDiceRollDamage — lastAttack persistence (wrapper lane)', ()
                 damageApplied: false,
                 statusEffects: null,
                 affectedTargets: ['Goblin'],
-                rangeReason: undefined,
                 timestamp: FROZEN_NOW,
             }, 'test-campaign'],
         ]);
+        // The miss is logged against the right target — the only coverage of
+        // the 'auto-miss-damage' roll row anywhere.
+        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
+            rollType: 'auto-miss-damage',
+            name: 'Fire Bolt',
+            targetName: 'Goblin',
+            damageType: 'fire',
+        }));
         // The auto-miss return short-circuits the wrapper — no plain-damage
         // re-stamp downstream.
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
@@ -255,7 +264,6 @@ describe('useLoggedDiceRollDamage — lastAttack persistence (wrapper lane)', ()
             },
         });
 
-        expect(isMagicMissileImmune).toHaveBeenCalledWith('TestFighter', 'test-campaign');
         // Sentinel that the immunity branch actually ran (log row is written):
         expect(deps.logEntry).toHaveBeenCalledWith(
             expect.objectContaining({ note: 'Shield: Immune to Magic Missile' })

@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Flow-wiring lane for SIMPLE_SPELL_SPECS (useSimpleSpellHandlers.js): one shared
 // table drives BOTH legs of the createConfirmHandler/createSkipHandler contract in
 // ONE test per spec —
 //   gate → pending armed → confirm dispatches the spec's apply/trigger fn exactly
-//   once, logs one spell entry, clears pending; then re-arm → skip clears WITHOUT
-//   dispatch and WITHOUT any write (2026-11-15 pay-state gate — the armed pending
-//   is unpaid; see useConfirmableFlow.skip-paid-gate.test.js for the paid-lane
-//   refund pair). Both legs ride the uniform factory loop (no spec in SPELL_ROWS
-//   customizes skipTargets), so they share one test; confirm breadth still catches
-//   per-spec mis-wiring (wrong fn thunk, wrong key, stray deferCastLog).
+//   once, logs one spell entry, stamps the ONE campaign lastSpellCast cast-event
+//   record (B4-6b proceed-only face, cached-board round) with zero other store
+//   writes, clears pending; then re-arm → skip clears WITHOUT dispatch, WITHOUT
+//   any log, and WITHOUT any store write (2026-11-15 pay-state gate — the armed
+//   pending is unpaid; see useConfirmableFlow.skip-paid-gate.test.js for the
+//   paid-lane refund pair). Both legs ride the uniform factory loop (no spec in
+//   SPELL_ROWS customizes skipTargets), so they share one test; confirm breadth
+//   still catches per-spec mis-wiring (wrong fn thunk, wrong key, stray
+//   deferCastLog) AND per-runner stamp omissions — stampConfirmLaneSpellCast is
+//   duplicated at every runner body, so the table IS the cast-event census.
 // Owned elsewhere — do not duplicate here:
 //   - no-pending misfire guards:        useSpellMetamagicFlow.handler-guards.test.js
 //   - complex/gate-lane skip clears:    useSpellMetamagicFlow.skip.test.js
@@ -16,6 +20,10 @@
 //   - Web confirm payload/clear:        useSpellMetamagicFlow.webStamp.test.js (SP-126)
 //   - SP-100 Revivify confirm success/refusal cast-row bytes:
 //                                       useSpellMetamagicFlow.revivifyRefusal.test.js
+//   - SP-005 refusal SEAM law (exact refusal copy, audit row, pending stays
+//     armed):                           useAreaEffectHandlers.unpaid-confirm.test.js
+//                                       (the simple lane keeps its own witness
+//     below — the lane-wiring face only)
 //   - exposed return-value surface:     useSpellMetamagicFlow.handler-guards.test.js
 //                                       + spellGates.host-audit.test.js
 //                                       (returnValue.test.js retired)
@@ -26,6 +34,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
 import { addEntry } from '../../services/ui/logService.js';
+import { setRuntimeValue } from '../runtime/useRuntimeState.js';
 import {
   applyBaneEffect, applyBlessEffect, applyHaste, applyInvisibility,
   applyGreaterInvisibility, applyFeignDeath, applyLongstriderEffect,
@@ -236,10 +245,13 @@ describe('useSpellMetamagicFlow — simple handlers', () => {
   // leg consumed, so re-arm between legs (uniform factory loop — no row here
   // customizes skipTargets, so one pass per spec suffices).
   for (const tc of SPELL_ROWS) {
-    it(`${tc.spell}: confirm dispatches once + logs + clears; skip clears unpaid with zero writes`, async () => {
+    it(`${tc.spell}: confirm dispatches once + logs + stamps + clears; skip clears unpaid with zero writes`, async () => {
       const { result } = renderFlow();
 
-      // ── Confirm leg: dispatch exactly once, one spell row, pending cleared.
+      // ── Confirm leg: dispatch exactly once, one spell row, ONE cast-event
+      // stamp (B4-6b proceed-only face — the cached-board round; the Mage
+      // Slayer cast gate reads this record), zero other store writes, pending
+      // cleared.
       await armPending(result, tc);
       await act(async () => {
         await result.current[`handle${tc.key}Confirm`](tc.arg || TARGETS);
@@ -252,12 +264,21 @@ describe('useSpellMetamagicFlow — simple handlers', () => {
         spellName: tc.spell,
         targets: expect.any(Array),
       }));
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', {
+        casterName: 'TestSorcerer',
+        spellName: tc.spell,
+        round: 3,
+        timestamp: expect.any(Number),
+      }, CAMPAIGN);
       expect(result.current[`pending${tc.key}`]).toBeNull();
 
       // ── Skip leg: re-arm, then dismiss. 2026-11-15 pay-state gate
       // (bug-revivify-chooser-skip-rollback-inflates-unspent-slot): the gate
       // armed UNPAID (createConfirmHandler pays at CONFIRM), so skip dismisses
-      // with NO phantom cast row and NO refund.
+      // with NO phantom cast row, NO refund, and NO store write — the unpaid
+      // return sits before the proceed-only stamp, so a dismissal stamps
+      // nothing (the cast-event census law, per spec).
       vi.clearAllMocks();
       await armPending(result, tc);
       await act(async () => {
@@ -267,6 +288,7 @@ describe('useSpellMetamagicFlow — simple handlers', () => {
       expect(tc.fn).not.toHaveBeenCalled();
       expect(addEntry).not.toHaveBeenCalled();
       expect(result.current[`pending${tc.key}`]).toBeNull();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
     });
   }
 
@@ -297,17 +319,13 @@ describe('useSpellMetamagicFlow — simple handlers', () => {
       // Bypass call site performs zero direct store writes — the ONLY write is
       // the B4-6b cast-event stamp (a campaign-level cast record, not
       // spell-effect state; the census's zero-state law governs the effect
-      // lanes, and the stamp is the lane's #789 face, pinned below).
-      const { setRuntimeValue } = await import('../runtime/useRuntimeState.js');
+      // lanes). The stamp's exact shape is pinned per spec in the SPELL_ROWS
+      // table above (the Slow row), so the census only requires the ONE
+      // legitimate proceeding-face write and nothing else.
       const castEventWrites = setRuntimeValue.mock.calls.filter((c) => c[1] === 'lastSpellCast');
       const effectWrites = setRuntimeValue.mock.calls.filter((c) => c[1] !== 'lastSpellCast');
       expect(effectWrites).toEqual([]);
-      expect(castEventWrites).toEqual([[
-        'campaign',
-        'lastSpellCast',
-        { casterName: 'TestSorcerer', spellName: 'Slow', round: 3, timestamp: expect.any(Number) },
-        CAMPAIGN,
-      ]]);
+      expect(castEventWrites).toHaveLength(1);
     });
   });
 
@@ -317,33 +335,18 @@ describe('useSpellMetamagicFlow — simple handlers', () => {
   // stampConfirmLaneSpellCast — B4-6's blessHandler template mirrored at the
   // runner layer) — the cast-event gate (reactionDamageHandler.js
   // gateNearbySpellCast, the Mage Slayer face) now sees every gated spell
-  // family cast. Pins: the confirm face stamps the cached-board round; the
-  // SP-005 unpaid refusal stamps NOTHING (a blocked cast is not a cast); Skip
-  // stamps NOTHING; the onExecute hand-off lanes stamp NOTHING at the runner
-  // (the pipeline's central seam owns their stamp — no double-stamp, and no
-  // phantom record when executeSpellCast's block checks refuse mid-execution).
+  // family cast. The PROCEEDING face (confirm stamps the cached-board round,
+  // zero other writes) and the SKIP face (an unpaid dismissal stamps nothing)
+  // are pinned PER SPEC in the SPELL_ROWS table above — the stamp call is
+  // duplicated at every runner body, so the table is the census. What remains
+  // here are the two negative faces the table cannot express: the SP-005
+  // unpaid refusal (a blocked cast is not a cast — the runner never runs) and
+  // the onExecute hand-off lanes (the pipeline's central seam owns their
+  // stamp — no double-stamp, and no phantom record when executeSpellCast's
+  // block checks refuse mid-execution).
   describe('B4-6b cast-event stamp — gated confirm lane', () => {
     beforeEach(() => {
       vi.clearAllMocks();
-    });
-
-    it('confirm stamps the campaign lastSpellCast record with the cached-board round', async () => {
-      const { result } = renderFlow();
-      await armPending(result, { spell: 'Bless', level: 1, key: 'Bless' });
-      await act(async () => {
-        await result.current.handleBlessConfirm(TARGETS);
-      });
-
-      const { setRuntimeValue } = await import('../runtime/useRuntimeState.js');
-      // The stamp is the ONLY store write on this lane (the mocked apply fn
-      // writes none) — and it carries the SYNC cached-board round (3).
-      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', {
-        casterName: 'TestSorcerer',
-        spellName: 'Bless',
-        round: 3,
-        timestamp: expect.any(Number),
-      }, CAMPAIGN);
     });
 
     it('SP-005 unpaid refusal stamps NOTHING — the refused cast never reached the runner', async () => {
@@ -358,18 +361,8 @@ describe('useSpellMetamagicFlow — simple handlers', () => {
       });
 
       expect(refusal).toContain('refused');
-      const { setRuntimeValue } = await import('../runtime/useRuntimeState.js');
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('skip stamps NOTHING — a dismissal is not a cast', async () => {
-      const { result } = renderFlow();
-      await armPending(result, { spell: 'Bless', level: 1, key: 'Bless' });
-      await act(async () => {
-        result.current.handleBlessSkip();
-      });
-
-      const { setRuntimeValue } = await import('../runtime/useRuntimeState.js');
+      // The refusal returns BEFORE the runner: no dispatch, no stamp.
+      expect(applyBlessEffect).not.toHaveBeenCalled();
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
@@ -384,7 +377,6 @@ describe('useSpellMetamagicFlow — simple handlers', () => {
       // stamps at the central seam in production) — and the runner itself
       // wrote NOTHING to the store: no twin record, no phantom face.
       expect(onExecute).toHaveBeenCalledTimes(1);
-      const { setRuntimeValue } = await import('../runtime/useRuntimeState.js');
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
   });

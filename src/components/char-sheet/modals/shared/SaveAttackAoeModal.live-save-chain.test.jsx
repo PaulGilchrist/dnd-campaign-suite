@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-24
+// @maintained-by-ai 2026-12-24
 // SaveAttackAoeModal picker-lane LIVE save chain (bug-aoe-live-save-stamped-reload-lapse).
 // A fully-live, same-page AoE save resolution used to write a contradictory
 // log cluster: SavePromptModal's Done seam ran resolveConsumerlessSavePrompt,
@@ -10,16 +10,20 @@
 // carried the TARGET's save equation (`1d20+<bonus>` save total) as a
 // `save-damage` row attributed to the CASTER — "Caster rolls <spell> damage:
 // 21 (1d20+8)" — a phantom damage roll duplicating the honest one below it.
-// Locks:
-//  • while the modal's save-result listener is mounted, resolveConsumerlessSavePrompt
-//    (what the Done seam calls BEFORE dispatching) is byte-inert: ZERO rows, no
-//    save_lapsed pair, no stash restore;
+// Locks (the picker lane's OWN registration site — the service seam is pinned
+// in savePrompt.consumerless-resolution.test.js and the overlay-lane hook in
+// AreaEffectSaveFlow.live-consumer-registration.test.jsx, so nothing here
+// re-pins them):
+//  • the suppression is registration-scoped, in ONE ride: while the modal's
+//    save-result listener is mounted, resolveConsumerlessSavePrompt (what the
+//    Done seam calls BEFORE dispatching) is byte-inert — ZERO rows, no
+//    save_lapsed pair, no stash restore; after unmount (chain genuinely
+//    detached — reload/close face) the honest lapse pair still writes (no
+//    silent void). The window is exactly the listener's lifetime, never a
+//    removal of the rescue lane;
 //  • the prompt's save audit row is rollType 'save', attributed to the TARGET
 //    (attackerName names the caster) and NEVER prints the d20 save equation as
-//    spell damage; the only save-damage row carries the damage formula/total;
-//  • after unmount (chain genuinely detached — reload/close face) the honest
-//    lapse pair still writes (no silent void), proving the suppression is
-//    registration-scoped, not a removal of the rescue lane.
+//    spell damage; the only save-damage row carries the damage formula/total.
 //
 // Rig mirrors SaveAttackAoeModal.damage-resolution.test.jsx (picker route,
 // real CreatureSelectionModal, honest half-on-save semantics).
@@ -135,21 +139,35 @@ function dispatchSaveResult(promptId, detail) {
 
 const logRows = () => logService.addEntry.mock.calls.map(c => c[1]).filter(Boolean);
 
-// The prompt as it sits armed on the campaign books at Done-time (SavePromptModal
-// resolves with the arrival row's fields).
+// The prompt as it sits armed on the campaign books at Done-time — the
+// picker lane's sendSavePrompt payload verbatim (sourceName is the CASTER's
+// name; this lane's rows carry NO attackerName), as SavePromptModal resolves
+// it from the arrival key.
 function armedPrompt(promptId) {
   return {
     promptId,
     targetName: 'Player One',
-    attackerName: 'Cleric1',
     saveType: 'DEX',
     saveDc: 15,
+    sourceName: 'Cleric1',
+    rawDamage: 12,
     dcSuccess: 'half',
-    sourceName: 'Fireball',
+    disadvantage: false,
+    saveConditions: [],
   };
 }
 
-const FAILED_DETAIL = { promptId: 'unused', success: false, roll: 3, total: 7, saveBonus: 4 };
+// SavePromptModal's Done-seam detail for a FAILED save (the promptId and
+// targetName ride alongside).
+const FAILED_DETAIL = { success: false, roll: 3, total: 7, saveBonus: 4 };
+
+function resolveDoneSeam(promptId) {
+  resolveConsumerlessSavePrompt('test-campaign', armedPrompt(promptId), {
+    ...FAILED_DETAIL,
+    promptId,
+    targetName: 'Player One',
+  });
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -172,23 +190,39 @@ beforeEach(() => {
 afterEach(() => randomSpy.mockRestore());
 
 describe('SaveAttackAoeModal — live same-page AoE save resolution', () => {
-  it('suppresses resolveConsumerlessSavePrompt while the modal listener owns the queue: zero save_lapsed rows', async () => {
-    render(<SaveAttackAoeModal {...makeProps({ characters: [{ name: 'Player One' }] })} />);
+  it('suppression is registration-scoped: the Done seam is byte-inert while the picker listener is mounted, and the honest lapse pair still writes after unmount', async () => {
+    const { unmount } = render(<SaveAttackAoeModal {...makeProps({ characters: [{ name: 'Player One' }] })} />);
     await armPcPrompt();
 
     expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
     const { promptId } = savePromptService.sendSavePrompt.mock.calls[0][1];
 
+    // Act 1 — the picker listener owns the queue. This is what SavePromptModal's
+    // Done seam runs BEFORE dispatching save-result; on a same-page live chain
+    // it must write NOTHING (the false "resolved after a page reload" pair).
     logService.addEntry.mockClear();
-    // This is what SavePromptModal's Done seam runs BEFORE dispatching
-    // save-result — on a same-page live chain it must write NOTHING.
-    resolveConsumerlessSavePrompt('test-campaign', armedPrompt(promptId), { ...FAILED_DETAIL, promptId });
+    resolveDoneSeam(promptId);
+    await act(async () => {});
+
+    const inertRows = logRows();
+    expect(inertRows.filter(e => e.automationType === 'save_lapsed')).toHaveLength(0);
+    expect(inertRows.some(e => e.type === 'save_result')).toBe(false);
+    expect(logService.addEntry).not.toHaveBeenCalled();
+
+    // Act 2 — the consumer leaves with the page/view: the registration is
+    // stripped while the prompt stays a listener-family row on the books, so
+    // the replayed prompt resolves through the honest lapse pair — the
+    // suppression window is the listener's lifetime, never a silent void.
+    unmount();
+    logService.addEntry.mockClear();
+    resolveDoneSeam(promptId);
     await act(async () => {});
 
     const rows = logRows();
-    expect(rows.filter(e => e.automationType === 'save_lapsed')).toHaveLength(0);
-    expect(rows.some(e => e.type === 'save_result')).toBe(false);
-    expect(logService.addEntry).not.toHaveBeenCalled();
+    expect(rows.some(e => e.type === 'save_result')).toBe(true);
+    const lapseRows = rows.filter(e => e.automationType === 'save_lapsed');
+    expect(lapseRows).toHaveLength(1);
+    expect(lapseRows[0].description).toContain('was resolved after a page reload');
   });
 
   it('attributes the prompt save to the target as a rollType:save row and never prints the save equation as caster damage', async () => {
@@ -201,9 +235,11 @@ describe('SaveAttackAoeModal — live same-page AoE save resolution', () => {
     await waitFor(() => expect(applyDamage.applyDamageToTarget).toHaveBeenCalled());
 
     const rows = logRows();
-    // The save equation rides an honest save row owned by the TARGET.
-    const saveRow = rows.find(e => e.rollType === 'save' && e.targetName === 'Player One');
-    expect(saveRow).toMatchObject({
+    // The save equation rides an honest save row owned by the TARGET — exactly
+    // one, no duplicate save rows.
+    const saveRows = rows.filter(e => e.rollType === 'save' && e.targetName === 'Player One');
+    expect(saveRows).toHaveLength(1);
+    expect(saveRows[0]).toMatchObject({
       type: 'roll',
       characterName: 'Player One',
       attackerName: 'Cleric1',
@@ -229,23 +265,5 @@ describe('SaveAttackAoeModal — live same-page AoE save resolution', () => {
       finalDamage: 12,
       damageType: 'Fire',
     });
-  });
-
-  it('keeps the honest lapse pair for a detached chain (unmount = reload face, no silent void)', async () => {
-    const { unmount } = render(<SaveAttackAoeModal {...makeProps({ characters: [{ name: 'Player One' }] })} />);
-    await armPcPrompt();
-    const { promptId } = savePromptService.sendSavePrompt.mock.calls[0][1];
-
-    unmount(); // consumer leaves with the page/view — the replayed prompt now has NO live chain
-
-    logService.addEntry.mockClear();
-    resolveConsumerlessSavePrompt('test-campaign', armedPrompt(promptId), { ...FAILED_DETAIL, promptId });
-    await act(async () => {});
-
-    const rows = logRows();
-    expect(rows.some(e => e.type === 'save_result')).toBe(true);
-    const lapseRows = rows.filter(e => e.automationType === 'save_lapsed');
-    expect(lapseRows).toHaveLength(1);
-    expect(lapseRows[0].description).toContain('was resolved after a page reload');
   });
 });

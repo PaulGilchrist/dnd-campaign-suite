@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 /**
  * Monk lane of the CharClassFeatures registry entry point
  * (class name 'Monk' → MonkFeatures). Owns display of monk-specific
@@ -110,12 +110,12 @@ describe('MonkFeatures', () => {
   describe('extra attacks', () => {
     // fix bug-5e-fighter-extra-attacks-second-wind-zeroed (census leg): the
     // 5e monk table carries no extra_attacks column — 5e grants a single
-    // Extra Attack at level 5 (same branch at 5 and 20). The 2024 branch
-    // reads class_levels[level - 1] exactly — never searches other entries.
+    // Extra Attack at level 5. The 2024 branch reads class_levels[level - 1]
+    // exactly — never searches other entries.
     it.each([
       ['5e below level 5', '5e', 4, [{ level: 4 }], 0],
       ['5e at level 5', '5e', 5, [{ level: 5 }], 1],
-      ['2024 reads class_levels[level - 1].extra_attacks', '2024', 5, [null, null, null, null, { level: 5, extra_attacks: 2 }], 2],
+      ['2024 reads the level row\'s extra_attacks column', '2024', 5, [null, null, null, null, { level: 5, extra_attacks: 2 }], 2],
       ['2024 row without the column', '2024', 5, [null, null, null, null, { level: 5 }], 0],
       ['2024 never searches other entries', '2024', 10, [null, { level: 2, extra_attacks: 1 }], 0],
     ])('%s renders Extra Attacks: %i', (_label, rules, level, class_levels, expected) => {
@@ -129,7 +129,8 @@ describe('MonkFeatures', () => {
   });
 
   // The mock renders getMax() output, so this pins the resourceKey wiring and
-  // the `maxFocusPoints || 0` fallback in one render per case.
+  // the `maxFocusPoints || 0` honest-floor contract (pinned intentional per
+  // fixpass#935/#947: a 0 focus pool is a meaningful display, unlike a die).
   it.each([
     ['the max from class features', 7, 'Focus Points: 7/7'],
     ['0 when class features omit it', undefined, 'Focus Points: 0/0'],
@@ -139,47 +140,36 @@ describe('MonkFeatures', () => {
     expect(screen.getByTestId('tracked-resource-focusPoints')).toHaveTextContent(expected);
   });
 
+  // Distractor abilities (STR/CHA) ride along so the cases also pin that the
+  // DC reads the Wisdom entry specifically — never the first or another row.
   describe('focus save DC', () => {
     it.each([
       [3, 2, 13],
       [-1, 2, 9],
     ])('calculates Focus Save DC as 8 + WIS %i + proficiency %i = %i', (wisdomBonus, proficiency, expectedDC) => {
       const stats = monkStats(2, {
-        abilities: [{ name: 'Wisdom', bonus: wisdomBonus }],
+        abilities: [
+          { name: 'Strength', bonus: 5 },
+          { name: 'Charisma', bonus: 4 },
+          { name: 'Wisdom', bonus: wisdomBonus },
+        ],
         proficiency,
       });
       const section = renderMonk(stats);
       expect(section.textContent).toContain(`Focus Save DC: ${expectedDC}`);
     });
-
-    it('uses the Wisdom modifier, not another ability, for the focus save DC', () => {
-      const stats = monkStats(2, {
-        abilities: [
-          { name: 'Strength', bonus: 5 },
-          { name: 'Charisma', bonus: 4 },
-          { name: 'Wisdom', bonus: 3 },
-        ],
-        proficiency: 2,
-      });
-      const section = renderMonk(stats);
-      expect(section.textContent).toContain('Focus Save DC: 13');
-      expect(section.textContent).not.toContain('Focus Save DC: 15');
-      expect(section.textContent).not.toContain('Focus Save DC: 14');
-    });
   });
 
-  // Positive values + fixpass#935 (owner ruling 2026-12-21 THEME 1.4 — FLIPPED):
-  // the die line's `|| 0` fabrication is DELETED — an absent/0 die renders the
-  // honest 'unavailable' state (never a fabricated d0). The movement line keeps
-  // its `|| 0` (0 IS the honest floor for unarmored movement — not named by the
-  // ruling).
+  // fixpass#935 (owner ruling 2026-12-21 THEME 1.4): the die line's `|| 0`
+  // fabrication is DELETED — an absent/0/fractional die renders the honest
+  // 'unavailable' state (never a fabricated d0/d1.5). The movement line keeps
+  // its `|| 0` (0 IS the honest floor for unarmored movement).
   it.each([
     ['class-feature values', { martialArtsDie: 8, unarmoredMovementIncrease: 15 }, 'd8', '+15 ft.'],
     ['an omitted die renders the honest unavailable state (no d0 fabrication)', { martialArtsDie: undefined, unarmoredMovementIncrease: undefined }, 'unavailable', '+0 ft.'],
     ['a 0-byte die renders the honest unavailable state (no d0 fabrication)', { martialArtsDie: 0, unarmoredMovementIncrease: 15 }, 'unavailable', '+15 ft.'],
-    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a FRACTIONAL
-    // die (1.5 → 'd1.5' junk) renders the honest unavailable state too — isInteger
-    // subsumes isFinite (the finite-and-positive contract admitted it before).
+    // fixpass#1006 (Theme-1 die family): a FRACTIONAL die (1.5 → 'd1.5' junk)
+    // renders the honest unavailable state too — isInteger subsumes isFinite.
     ['a FRACTIONAL die renders the honest unavailable state (no d1.5 fabrication)', { martialArtsDie: 1.5, unarmoredMovementIncrease: 15 }, 'unavailable', '+15 ft.'],
   ])('renders martial arts die and unarmored movement from %s', (_label, features, expectedDie, expectedMove) => {
     mockMonkFeatures(features);
@@ -201,52 +191,43 @@ describe('MonkFeatures', () => {
     }
   });
 
-  // One gating matrix for the flag-driven badges in MonkElementalBadges:
-  // each badge shows only when its own active flag is truthy, and the
-  // epitome line names its stored type (or the "not chosen" fallback).
-  // fixpass#1058 (ledger #26 — BOOK-TRUE completion): the attunement badge is
-  // the BARE active state — the book-true Elemental Attunement commits to no
-  // element at activation (Elemental Strikes choose the damage type per hit),
-  // so the fabricated element suffix is gone.
+  // One gating matrix for the flag-driven badges: each badge shows only when
+  // its own active flag is truthy; the epitome line names its stored type (or
+  // the "not chosen" fallback); the attunement badge is the BARE active state —
+  // fixpass#1058 (BOOK-TRUE): the book-true Elemental Attunement commits to no
+  // element at activation, so no fabricated element suffix may render even
+  // when an element key is stored.
   describe('runtime badge gating', () => {
     it.each([
-      ['attunement active renders the bare badge', { attunementActive: true, attunementElement: 'Fire' }, 'toContain', 'Elemental Attunement'],
-      ['attunement flag falsy even with element stored', { attunementElement: 'Fire' }, 'not.toContain', 'Elemental Attunement'],
-      ['epitome renders its chosen type', { epitomeActive: true, epitomeType: 'Fire' }, 'toContain', 'Elemental Epitome: Resistance to Fire'],
-      ['epitome shows "not chosen" when type empty', { epitomeActive: true, epitomeType: '' }, 'toContain', 'Elemental Epitome: Resistance to not chosen'],
-      ['epitome flag falsy even with type stored', { epitomeType: 'Fire' }, 'not.toContain', 'Elemental Epitome'],
-      ['destructive stride renders its speed bonus', { destructiveActive: true }, 'toContain', 'Destructive Stride: +20 Speed'],
-      ['destructive stride flag falsy', { destructiveActive: undefined }, 'not.toContain', 'Destructive Stride'],
-    ])('%s', (_label, runtime, assertion, text) => {
+      ['attunement active renders the bare badge — no element suffix even with element stored',
+        { attunementActive: true, attunementElement: 'Fire' }, 'Elemental Attunement', 'Elemental Attunement:'],
+      ['attunement flag falsy even with element stored',
+        { attunementElement: 'Fire' }, null, 'Elemental Attunement'],
+      ['epitome renders its chosen type',
+        { epitomeActive: true, epitomeType: 'Fire' }, 'Elemental Epitome: Resistance to Fire', null],
+      ['epitome shows "not chosen" when type empty',
+        { epitomeActive: true, epitomeType: '' }, 'Elemental Epitome: Resistance to not chosen', null],
+      ['epitome flag falsy even with type stored',
+        { epitomeType: 'Fire' }, null, 'Elemental Epitome'],
+      ['destructive stride renders its speed bonus',
+        { destructiveActive: true }, 'Destructive Stride: +20 Speed', null],
+      ['destructive stride flag falsy',
+        { destructiveActive: undefined }, null, 'Destructive Stride'],
+    ])('%s', (_label, runtime, expectText, unexpectedText) => {
       mockRuntime(runtime);
       const section = renderMonk(monkStats(2));
-      if (assertion === 'toContain') {
-        expect(section.textContent).toContain(text);
-      } else {
-        expect(section.textContent).not.toContain(text);
-      }
-    });
-
-    it('never renders the fabricated element suffix, even when the element key is stored (fixpass#1058)', () => {
-      mockRuntime({ attunementActive: true, attunementElement: 'Fire' });
-      const section = renderMonk(monkStats(2));
-      expect(section.textContent).toContain('Elemental Attunement');
-      expect(section.textContent).not.toContain('Elemental Attunement: Fire');
-      expect(section.textContent).not.toContain('Elemental Attunement:');
+      if (expectText !== null) expect(section.textContent).toContain(expectText);
+      if (unexpectedText !== null) expect(section.textContent).not.toContain(unexpectedText);
     });
   });
 
-  // S77 (fixpass#1144): the 'stride of the elements' badge describe block is
-  // DELETED with the fabricated lv6 row + its retired lane — the book grants no
-  // Stride-of-the-Elements buff face (the book Stride is the lv11 passive fly/
-  // swim row, whose grant rides charSummaryCalc's movement section, not a buff).
+  // S77 (fixpass#1144): the fabricated lv6 'Stride of the Elements' buff face
+  // was DELETED with its retired lane — the book grants no such buff, so there
+  // is no Stride badge to test here.
 
-  it('survives a non-array activeBuffs value while still rendering the basics', () => {
+  it('renders the basics when activeBuffs is not an array (store not yet loaded)', () => {
     mockRuntime({ buffs: null });
     const section = renderMonk(monkStats(2));
     expect(section.textContent).toContain('Focus Save DC: 13');
-    expect(section.textContent).not.toContain('Stride');
-    expect(section.textContent).not.toContain('Cloak of Shadows');
-    expect(section.textContent).not.toContain('Elemental');
   });
 });

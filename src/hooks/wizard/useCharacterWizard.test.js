@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Hook-lane contract for useCharacterWizard: wizard open/close flags, the
 // create/edit service wiring (client-side name-normalization mirror, rename
 // filename derivation via characterFileName, roster refresh and by-original-name
@@ -145,20 +145,44 @@ describe('useCharacterWizard', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('create failure arms the Save Failed dialog with the error message VERBATIM (no hook-side prefix)', async () => {
+  it.each([
+    {
+      lane: 'create',
+      arm: () => campaignService.createCharacter.mockRejectedValueOnce(
+        new Error('Failed to create character: Conflict'),
+      ),
+      open: null,
+      save: (result) => result.current.handleWizardComplete({ name: 'TestChar' }),
+      log: 'Error creating character:',
+      message: 'Failed to create character: Conflict',
+    },
+    {
+      lane: 'edit',
+      arm: () => campaignService.updateCharacter.mockRejectedValueOnce(
+        new Error('Failed to update character: Not Found'),
+      ),
+      open: (result) => result.current.handleEditCharacter({ name: 'TestChar' }),
+      save: (result) => result.current.handleEditWizardComplete({ name: 'TestChar' }),
+      log: 'Error updating character:',
+      message: 'Failed to update character: Not Found',
+    },
+  ])('%s lane save failure arms the Save Failed dialog with the service message VERBATIM — the prefix appears exactly once', async ({ arm, open, save, log, message }) => {
     const { result } = renderWizard();
-    // The SERVICE owns the single "Failed to create character: " prefix; the
-    // hook must surface it exactly once (the old doubled-prefix bug-face).
-    campaignService.createCharacter.mockRejectedValueOnce(
-      new Error('Failed to create character: Conflict'),
-    );
+    // The SERVICE owns the single "Failed to … character: " prefix; the hook
+    // must surface it exactly once (the old doubled-prefix bug-face).
+    arm();
+    if (open) {
+      act(() => {
+        open(result);
+      });
+    }
 
     await act(async () => {
-      await result.current.handleWizardComplete({ name: 'TestChar' });
+      await save(result);
     });
 
-    expect(console.error).toHaveBeenCalledWith('Error creating character:', expect.any(Error));
-    expectErrorDialog(result, 'Failed to create character: Conflict');
+    expect(console.error).toHaveBeenCalledWith(log, expect.any(Error));
+    expectErrorDialog(result, message);
   });
 
   it('rename edit: normalizes the name, derives both filenames from it, replaces the roster entry by the ORIGINAL name, sets the saved character active', async () => {
@@ -234,23 +258,6 @@ describe('useCharacterWizard', () => {
 
     expect(stampElfishLineageRuntime).not.toHaveBeenCalled();
     expect(stampFiendishLegacyRuntime).not.toHaveBeenCalled();
-  });
-
-  it('edit failure arms the Save Failed dialog with the service message VERBATIM — the prefix appears exactly once', async () => {
-    const { result } = renderWizard();
-    campaignService.updateCharacter.mockRejectedValueOnce(
-      new Error('Failed to update character: Not Found'),
-    );
-
-    act(() => {
-      result.current.handleEditCharacter({ name: 'TestChar' });
-    });
-    await act(async () => {
-      await result.current.handleEditWizardComplete({ name: 'TestChar' });
-    });
-
-    expect(console.error).toHaveBeenCalledWith('Error updating character:', expect.any(Error));
-    expectErrorDialog(result, 'Failed to update character: Not Found');
   });
 
   // ── B1 — 2024 Tiefling Fiendish-Legacy ability choice (wizard stamp lane) ──

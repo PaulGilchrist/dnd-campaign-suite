@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // CLA-144: Flurry of Healing and Harm — both numeric halves were dead:
 // (1) Hand of Healing rolled the unparseable literal '1d12 + WIS modifier + 7'
 // (unresolved WIS token + double append) → heal 0; (2) Hand of Harm automation
@@ -10,7 +10,9 @@
 // - THIS file owns: heal-formula resolution (incl. no-row fallback), Hand of
 //   Harm automation lookup (all three homes: specialActions / reactions /
 //   built automation.reactions, pinned via one it.each), scaling/alsoInflicts
-//   on save outcome, the awaited applyDamageToTarget read (finalDamage≠raw
+//   on save outcome (the fixpass#417 derive-once two-leg contract —
+//   registered token → registry label vs unregistered token → raw — pinned
+//   via one it.each), the awaited applyDamageToTarget read (finalDamage≠raw
 //   divergence pinned inside the save-success test), the hasFlurryHealingHarm
 //   feature gate, the Owner Q13 (2026-12-19) healer-frame fix (heal-target
 //   max resolution: PC bucket leg / monster row leg / unresolvable refusal —
@@ -225,8 +227,12 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
   // "spaced default is safe" premise was FALSE — the parser is
   // whitespace-insensitive. The gates below roll through the REAL
   // parseExpression (vi.importActual), so a collision shape deterministically
-  // rolls null here exactly as it would in production.
-  it('negative-WIS monk, shipped spaced default: the fold consumes the "+" — a rollable formula reaches rollExpression and the heal is non-zero', async () => {
+  // rolls null here exactly as it would in production. Both authored shapes
+  // ride the ONE fold regex (\s*\+\s*WIS modifier) — pinned as one it.each.
+  it.each([
+    { label: 'shipped spaced default', healExpression: 'martial_arts_die + WIS modifier', rawFold: '1d12 + -1' },
+    { label: 'no-space authored shape', healExpression: 'martial_arts_die+WIS modifier', rawFold: '1d12+-1' },
+  ])('negative-WIS monk, $label: the fold consumes the "+" — a rollable formula reaches rollExpression and the heal is non-zero', async ({ healExpression, rawFold }) => {
     const { parseExpression } = await vi.importActual('../../../dice/diceRoller.js');
     rollExpression.mockImplementation(f => {
       const parsed = parseExpression(f);
@@ -236,13 +242,16 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
 
     await applyFlurryOfBlows({
       action: flurryAction,
-      playerStats: makeMercyMonk({ abilities: [{ name: 'Wisdom', bonus: -1 }, { name: 'Constitution', bonus: 2 }] }),
+      playerStats: makeMercyMonk({
+        abilities: [{ name: 'Wisdom', bonus: -1 }, { name: 'Constitution', bonus: 2 }],
+        bonusActions: [{ name: 'Hand of Healing', automation: { ...handOfHealingAuto, healExpression } }],
+      }),
       campaignName,
       _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1, healingTarget: 'AasimarTest',
     });
 
-    // The raw fold '1d12 + -1' must NEVER reach the roll seam...
-    expect(rollExpression).not.toHaveBeenCalledWith('1d12 + -1');
+    // The raw fold must NEVER reach the roll seam...
+    expect(rollExpression).not.toHaveBeenCalledWith(rawFold);
     // ...the sign-aware fold delivers '1d12-1' — rollable (modifier -1).
     expect(rollExpression).toHaveBeenCalledWith('1d12-1');
     // The heal lands: die face 8 + modifier -1 = 7, non-zero.
@@ -253,46 +262,6 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     // The null-face console.error never fires.
     expect(errSpy).not.toHaveBeenCalled();
     errSpy.mockRestore();
-  });
-
-  it('negative-WIS monk, no-space authored healExpression: "1d12+-1" never reaches rollExpression — the heal is the correct non-zero value', async () => {
-    const { parseExpression } = await vi.importActual('../../../dice/diceRoller.js');
-    rollExpression.mockImplementation(f => {
-      const parsed = parseExpression(f);
-      return parsed ? { total: 8 + parsed.modifier, rolls: [8], modifier: parsed.modifier } : null;
-    });
-
-    await applyFlurryOfBlows({
-      action: flurryAction,
-      playerStats: makeMercyMonk({
-        abilities: [{ name: 'Wisdom', bonus: -1 }, { name: 'Constitution', bonus: 2 }],
-        bonusActions: [{ name: 'Hand of Healing', automation: { ...handOfHealingAuto, healExpression: 'martial_arts_die+WIS modifier' } }],
-      }),
-      campaignName,
-      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1, healingTarget: 'AasimarTest',
-    });
-
-    expect(rollExpression).not.toHaveBeenCalledWith('1d12+-1');
-    expect(rollExpression).toHaveBeenCalledWith('1d12-1');
-    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 7, campaignName, 40);
-  });
-
-  // Audit hygiene (2026-11-14 MM, healingRoll.js:88 sign-stamp law): a HoH
-  // flurry rider clamped to 0 at the target's cap logs its honest delta-0 row
-  // but must NEVER stamp isHealing:true. The use still burns.
-  it('stamps isHealing:false on the hp_change row when the rider heal clamps to 0', async () => {
-    rollExpression.mockImplementation(f => (/^\d+d\d+ [+-] \d+$/.test(f) ? { total: 15, rolls: [8], modifier: 7 } : null));
-    applyHealingDirectly.mockReturnValue({ newHp: 40, actualHeal: 0 }); // target already at the 40 bucket cap
-
-    await applyFlurryOfBlows({
-      action: flurryAction, playerStats: makeMercyMonk(), campaignName,
-      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1, healingTarget: 'AasimarTest',
-    });
-
-    const healHp = addEntry.mock.calls.find(c => c[1].type === 'hp_change' && String(c[1].note).includes('Hand of Healing'));
-    expect(healHp[1].delta).toBe(0);
-    expect(healHp[1].isHealing).toBe(false);
-    expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'flurryHealingHarmUses', 6, campaignName);
   });
 
   // Absorbed from main bonusAttacksHandler.test.js integration block: the
@@ -334,8 +303,11 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
   // Warrior of Mercy): Hand of Healing restores the TOUCHED CREATURE's Hit
   // Points — the ceiling is the target's own max, never the healer's frame
   // (the old `|| playerStats` tail fabricated it). Bandit 1 sits at full
-  // (80/80), so the heal clamps to 0 against its own row max.
-  it('heals a monster target against the combatSummary row max — never the healer frame', async () => {
+  // (80/80), so the heal clamps to 0 against its own row max — this test also
+  // carries the absorbed stamp-law pin (2026-11-14 MM, healingRoll.js:88):
+  // a clamped rider logs its honest delta-0 row, NEVER stamps isHealing:true,
+  // and the use still burns.
+  it('heals a monster target against the combatSummary row max — clamped at the cap: honest delta-0/isHealing:false row, use still consumed', async () => {
     rollExpression.mockImplementation(f => (/^\d+d\d+ [+-] \d+$/.test(f) ? { total: 15, rolls: [8], modifier: 7 } : null));
     applyHealingDirectly.mockReturnValue({ newHp: 80, actualHeal: 0 });
 
@@ -352,6 +324,9 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     expect(healHp[1].maxHp).toBe(80);
     expect(healHp[1].delta).toBe(0);
     expect(healHp[1].isHealing).toBe(false);
+    // The clamped heal still consumes the use — the ONLY runtime write.
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'flurryHealingHarmUses', 6, campaignName);
   });
 
   // Owner Q13 (2026-12-19) healer-frame fix — unresolvable face: a heal
@@ -390,9 +365,12 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
   // roll, no writes, the use NOT consumed), never a silent fabricated 1d4 heal
   // laundered through `healResult?.total || 0`.
   it.each([
+    // One row per guard clause (undefined / !isInteger / <= 0). The former
+    // 'abc' row rode the SAME !isInteger clause as the fractional row
+    // (Number('abc') is NaN — refused identically) and was dropped as
+    // redundant (2026-12-24 trim).
     ['the die is absent', { level: 20 }],
     ['the die is 0', { level: 20, martial_arts_die: 0 }],
-    ['the die is a non-numeric string', { level: 20, martial_arts_die: 'abc' }],
     // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
     // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
     // isFinite (the finite-and-positive contract admitted it before).
@@ -631,12 +609,30 @@ describe('CLA-144 Hand of Harm — save arms from every automation home', () => 
     errSpy.mockRestore();
   });
 
-  it('applies lv17+ scaled 3d6 Necrotic + disadvantage te on failed save', async () => {
+  // fixpass#417 derive-once contract pin — BOTH legs in one it.each: the
+  // condition row DERIVES from the same token the te row commits (one
+  // `inflicted` const feeding both consumers). A REGISTERED token logs its
+  // REGISTRY LABEL ('disadvantage_next_attack' → 'Disadv On Next Attack Roll',
+  // targetEffectDefinitions.js) — never the old hardcoded prose
+  // 'Disadvantage on next attack roll', never the raw token. An UNREGISTERED
+  // token logs its RAW value — the data truth (getEffectDefinition returns
+  // undefined for unknown keys). Mirrors #416's two-leg contract in
+  // reactionDamageHandler.test.js (the 'frightened' fixture token). The
+  // registered row also carries the full failed-save damage-lane pins
+  // (scaled 3d6, awaited apply, roll/hp rows, te commit).
+  it.each([
+    { label: 'a REGISTERED token derives the registry label', token: 'disadvantage_next_attack', expectedCondition: 'Disadv On Next Attack Roll' },
+    { label: 'an UNREGISTERED token derives its raw value', token: 'frightened', expectedCondition: 'frightened' },
+  ])('failed save: $label — harm applies, the te commits, the condition row logs honestly', async ({ token, expectedCondition }) => {
     strikeAndHarmRolls();
     applyDamageToTarget.mockResolvedValue({ finalDamage: 14, newHp: 66 });
 
     await applyFlurryOfBlows({
-      action: flurryAction, playerStats: makeMercyMonk(), campaignName,
+      action: flurryAction,
+      playerStats: makeMercyMonk({
+        reactions: [{ name: 'Hand of Harm', automation: { ...handOfHarmAuto, alsoInflicts: token } }],
+      }),
+      campaignName,
       _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1,
     });
 
@@ -657,64 +653,22 @@ describe('CLA-144 Hand of Harm — save arms from every automation home', () => 
     const harmHp = addEntry.mock.calls.find(c => c[1].type === 'hp_change' && String(c[1].note).includes('Hand of Harm'));
     expect(harmHp[1].delta).toBe(-14);
     expect(harmHp[1].currentHp).toBe(66);
-    // The ONLY runtime write is the registry-known disadvantage te, appended.
+    // The ONLY runtime write is the te row, carrying the same token.
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue.mock.calls[0]).toEqual([
       'campaign', 'targetEffects',
-      [expect.objectContaining({ target: 'Bandit 1', source: 'Heightened Flurry of Blows', option: 'disadvantage_next_attack', effect: 'disadvantage_next_attack', duration: 'until_used' })],
+      [expect.objectContaining({ target: 'Bandit 1', source: 'Heightened Flurry of Blows', option: token, effect: token, duration: 'until_used' })],
       campaignName,
     ]);
-    // fixpass#417 derive-once contract pin (REGISTERED leg): the condition row
-    // carries the REGISTRY LABEL ('disadvantage_next_attack' → 'Disadv On Next
-    // Attack Roll', targetEffectDefinitions.js) — never the old hardcoded prose
-    // 'Disadvantage on next attack roll', never the raw token. Full-row toEqual
-    // per this file's refusal-pin idiom above. The UNREGISTERED-token leg (raw
-    // token = the data truth) is pinned by the next test.
+    // Full-row toEqual per this file's pin idiom: the condition row carries
+    // the derived face — registry label for a registered token, the raw token
+    // for an unregistered one.
     const condLog = addEntry.mock.calls.find(c => c[1].type === 'condition' && c[1].action === 'applied');
     expect(condLog[1]).toEqual({
       type: 'condition',
       characterName: 'Bandit 1',
       action: 'applied',
-      condition: 'Disadv On Next Attack Roll',
-      reason: "Disciplined_Monk's Hand of Harm (Heightened Flurry of Blows, failed Constitution save)",
-      timestamp: expect.any(Number),
-    });
-  });
-
-  // fixpass#417 derive-once contract pin (UNREGISTERED leg): an alsoInflicts
-  // token ABSENT from the registry logs its RAW value — the data truth
-  // (getEffectDefinition returns undefined for unknown keys). Mirrors #416's
-  // two-leg contract in reactionDamageHandler.test.js (the 'frightened'
-  // fixture token). The te row and the condition row carry the SAME raw token —
-  // one `inflicted` const feeding both consumers.
-  it('logs the raw token for an unregistered alsoInflicts token on save failure', async () => {
-    strikeAndHarmRolls();
-    applyDamageToTarget.mockResolvedValue({ finalDamage: 14, newHp: 66 });
-
-    await applyFlurryOfBlows({
-      action: flurryAction,
-      playerStats: makeMercyMonk({
-        reactions: [{ name: 'Hand of Harm', automation: { ...handOfHarmAuto, alsoInflicts: 'frightened' } }],
-      }),
-      campaignName,
-      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1,
-    });
-
-    dispatchSaveResult('p1', false);
-    await vi.waitFor(() => expect(removeListenerSpy).toHaveBeenCalledWith('save-result', expect.any(Function)));
-
-    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue.mock.calls[0]).toEqual([
-      'campaign', 'targetEffects',
-      [expect.objectContaining({ target: 'Bandit 1', option: 'frightened', effect: 'frightened', duration: 'until_used' })],
-      campaignName,
-    ]);
-    const condLog = addEntry.mock.calls.find(c => c[1].type === 'condition' && c[1].action === 'applied');
-    expect(condLog[1]).toEqual({
-      type: 'condition',
-      characterName: 'Bandit 1',
-      action: 'applied',
-      condition: 'frightened',
+      condition: expectedCondition,
       reason: "Disciplined_Monk's Hand of Harm (Heightened Flurry of Blows, failed Constitution save)",
       timestamp: expect.any(Number),
     });

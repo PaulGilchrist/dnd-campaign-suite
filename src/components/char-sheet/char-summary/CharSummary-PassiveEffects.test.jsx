@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 //
 // Coverage ownership (CharSummary family delegation): automation/passive movement
 // effects of computeCharSummaryContext — the ONLY owner in the family of all four
@@ -38,6 +38,12 @@
 //   - Speed assertions scope to the Speed-row span (speedSpan helper, family convention)
 //     and pin the FULL span text; guard branches previously let broken code pass silently
 //     (the malformed-expression case exposed a real NaN defect, fixed in charSummaryCalc.js).
+//
+// Consolidation pass (2026-12-24, 11 it-blocks / 18 runs → 8 it-blocks / 18 runs):
+// the three remaining hand-written positive/negative pairs (no_heavy_armor
+// grant+suppress, no_armor_no_shield grant+suppress, EA active/inactive) folded
+// into one it.each per behavior — the family convention the other describes
+// already follow. Every run, branch and assertion is unchanged.
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -119,26 +125,22 @@ const speedSpan = () => screen.getByText(/^\d+ ft\./);
 // speed_bonus passive — no_heavy_armor condition
 // ---------------------------------------------------------------------------
 describe('speed_bonus passive — no_heavy_armor condition', () => {
-    it('adds the bonus when equipped armor is not heavy', () => {
+    it.each([
         // Default fixture wears Scale Mail (Medium) — the mid-point between
         // unarmored and heavy, so a leaked "anything armored blocks it" bug fails here.
-        renderSummary(stats([speedBonusPassive('no_heavy_armor')]));
-        expect(speedSpan()).toHaveTextContent(/^35 ft\.$/);
-    });
-
-    it.each([
-        ['heavy armor is in the equipment list', {
+        ['equipped armor is Medium (Scale Mail), the bonus applies', {}, /^35 ft\.$/],
+        ['heavy armor is in the equipment list, the bonus is suppressed', {
             inventory: { equipped: ['Plate'] },
             equipment: [{ name: 'Plate', armor_category: 'Heavy' }],
-        }],
+        }, /^25 ft\.$/],
         // Fallback branch: no equipment list at all — only the AC formula string names it.
-        ['heavy armor is only named in armorClassFormula', {
+        ['heavy armor is only named in armorClassFormula, the bonus is suppressed', {
             equipment: undefined,
             armorClassFormula: '16 + 2 (Heavy)',
-        }],
-    ])('suppresses the bonus when %s', (_label, overrides) => {
+        }, /^25 ft\.$/],
+    ])('%s', (_label, overrides, expected) => {
         renderSummary(stats([speedBonusPassive('no_heavy_armor')], overrides));
-        expect(speedSpan()).toHaveTextContent(/^25 ft\.$/);
+        expect(speedSpan()).toHaveTextContent(expected);
     });
 });
 
@@ -146,19 +148,20 @@ describe('speed_bonus passive — no_heavy_armor condition', () => {
 // speed_bonus passive — no_armor_no_shield condition
 // ---------------------------------------------------------------------------
 describe('speed_bonus passive — no_armor_no_shield condition', () => {
-    it('adds its parsed bonusExpression when nothing protective is equipped', () => {
-        renderSummary(stats([speedBonusPassive('no_armor_no_shield', '15')], unarmored));
-        expect(speedSpan()).toHaveTextContent(/^40 ft\.$/);
-    });
-
-    it('suppresses the bonus when a shield alone is equipped', () => {
+    it.each([
+        // Explicit '15' pins that the parsed bonusExpression is used, not a
+        // hardcoded 10 (the missing-expression default +10 parse is delegated
+        // to the test-mocks fixture-contract suite — see header).
+        ['nothing protective equipped, the parsed bonus applies', unarmored, /^40 ft\.$/],
         // Shield-only pins the baseName==='Shield' detection arm here; the
         // armor-only arm is pinned by CharSummary-Movement's armored negatives.
-        renderSummary(stats([speedBonusPassive('no_armor_no_shield')], {
+        ['a shield alone is equipped, the bonus is suppressed', {
             inventory: { equipped: ['Shield'] },
             equipment: [{ name: 'Shield', type: 'Shield' }],
-        }));
-        expect(speedSpan()).toHaveTextContent(/^25 ft\.$/);
+        }, /^25 ft\.$/],
+    ])('%s', (_label, overrides, expected) => {
+        renderSummary(stats([speedBonusPassive('no_armor_no_shield', '15')], overrides));
+        expect(speedSpan()).toHaveTextContent(expected);
     });
 });
 
@@ -228,15 +231,14 @@ describe('acrobatic_movement passive', () => {
 // book grant was dead on every sheet. Migrated with the lane fix (no-legacy —
 // the dead-lane reading is gone, not kept as a compat branch).
 describe('elemental_attunement_movement passive', () => {
-    it('EA active + the passive in automation.passives grants swim and fly mirroring walk', () => {
-        vi.mocked(getRuntimeValue).mockImplementation((_name, key) => (key === 'elementalAttunementActive' ? true : null));
+    it.each([
+        ['EA active — swim and fly mirror walk speed', true, /^25 ft\., swim 25 ft\., fly 25 ft\.\s*$/],
+        ['EA inactive — the book\'s "while active" condition grants nothing', false, /^25 ft\.$/],
+    ])('%s', (_label, active, expected) => {
+        vi.mocked(getRuntimeValue).mockImplementation(
+            (_name, key) => (key === 'elementalAttunementActive' ? active : null));
         renderSummary(stats([{ type: 'passive_buff', effect: 'elemental_attunement_movement' }]));
-        expect(speedSpan()).toHaveTextContent(/^25 ft\., swim 25 ft\., fly 25 ft\.\s*$/);
-    });
-
-    it('EA inactive grants nothing even with the passive — the book\'s "while active" condition', () => {
-        renderSummary(stats([{ type: 'passive_buff', effect: 'elemental_attunement_movement' }]));
-        expect(speedSpan()).toHaveTextContent(/^25 ft\.$/);
+        expect(speedSpan()).toHaveTextContent(expected);
     });
 });
 

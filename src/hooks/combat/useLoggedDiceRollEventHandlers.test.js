@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Base event-handlers lane for useLoggedDiceRollEventHandlers.setupEventListeners:
 // listener registration/install-guard lifecycle, generic save-result event dispatch
 // (pending-prompt resolution, resilient-sphere short-circuit, evasion/damage plumbing,
@@ -51,7 +51,7 @@ import { registerPendingPopupSetter, getPendingPopupSetter } from '../../service
 import { registerPendingSavePrompt, getPendingSavePrompt } from '../../services/combat/auras/pendingSaveRegistry.js';
 import { addExpiration } from '../../services/rules/effects/expirations.js';
 import { getCombatSummary } from '../../services/encounters/combatData.js';
-import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
 import { computeDamageAfterEvasion, applyDamageToTarget } from '../../services/rules/combat/applyDamage.js';
 import { playerIsImmuneToCondition } from '../../services/combat/automation/automationService.js';
 import { isResilientSphereActive } from '../../services/combat/automation/automationPassives.js';
@@ -173,21 +173,11 @@ describe('save-result event', () => {
         expect(deps.logEntry).not.toHaveBeenCalled();
     });
 
-    it('prunes a createSaveListener id from pendingSaveListenerPrompts without processing damage', async () => {
-        // createSaveListener registers into the runtime store only — never the pendingSaveRegistry.
-        const pid = 'listener-p1';
-        getRuntimeValue.mockImplementation((name, prop) => {
-            if (name === 'campaign' && prop === 'pendingSaveListenerPrompts') return [pid];
-            if (name === 'campaign' && prop === 'pendingSavePrompts') return { [pid]: { promptId: pid, campaignName: CAMPAIGN } };
-            return null;
-        });
-        await fire({ promptId: pid, targetName: 'Goblin' });
-        // Pruning the LAST listener id drains the bucket to eviction (backlog
-        // 2026-11-03 CJ) — the key is DELETEd, never persisted as [].
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'pendingSaveListenerPrompts', CAMPAIGN);
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'pendingSaveListenerPrompts', [], CAMPAIGN);
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-    });
+    // Listener-bucket prune/evict (createSaveListener ids, GM-ownership guard,
+    // drain-to-evict DELETE) is owned END-TO-END by the
+    // .drain-gm-ownership sibling. The "no damage for a listener id" face is
+    // the early return pinned above: a listener id is absent from the
+    // pendingSaveRegistry, so that early return IS the whole contract.
 
     it('soulstitch protection forces zero damage and an auto-success log', async () => {
         hasSoulstitchProtection.mockReturnValue(true);
@@ -282,7 +272,9 @@ describe('save-result event', () => {
     });
 
     // --- evasion (CLA-211 chooser-gated; pure math owned by computeDamageAfterEvasion lane) ---
-    it("target's own matching evasion flags evasionActive and logs its own ledger row", async () => {
+    it('own evasion folds only while the target is not incapacitated, and logs its own ledger row', async () => {
+        // Face 1: a matching own evasion effect folds the fail (half) and logs
+        // the target's own 'Evasion' ledger row.
         deps.charactersRef.current = [{ name: 'Goblin', computedStats: { evasionEffects: [{ saveType: 'DEX' }] } }];
         createSavePrompt('p6');
         await fire({ promptId: 'p6' });
@@ -290,39 +282,40 @@ describe('save-result event', () => {
         expect(findLogEntry(e => e.rollType === 'evasion')).toEqual(expect.objectContaining({
             name: 'Evasion', characterName: 'Goblin', targetName: 'Goblin', saveResult: 'failure', dcSuccess: 'half', timestamp: FROZEN_NOW, id: 'test-guid-1234',
         }));
-    });
 
-    it('incapacitated target cannot use its own evasion and logs no evasion row', async () => {
+        // Face 2: the same evasion shape on an INCAPACITATED target — no fold,
+        // no evasion row for that target (the face-1 Goblin row stays).
         getRuntimeValue.mockImplementation((name, prop) =>
             (name === 'Ally' && prop === 'activeConditions') ? ['incapacitated'] : null);
         deps.charactersRef.current = [{ name: 'Ally', computedStats: { evasionEffects: [{ saveType: 'DEX' }] } }];
         createSavePrompt('p7', { targetName: 'Ally' });
         await fire({ promptId: 'p7', targetName: 'Ally' });
-        expect(computeDamageAfterEvasion).toHaveBeenCalledWith(15, false, 'half', false);
-        expect(findLogEntry(e => e.rollType === 'evasion')).toBeUndefined();
+        expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(15, false, 'half', false);
+        expect(findLogEntry(e => e.rollType === 'evasion' && e.targetName === 'Ally')).toBeUndefined();
     });
 
-    it('CLA-211: shareable-holder presence alone does NOT fold without the GM chooser stamp', async () => {
-        deps.charactersRef.current = [
+    it('CLA-211: shared evasion folds ONLY on the GM chooser stamp — shareable-holder presence alone does not', async () => {
+        const holders = [
             { name: 'Bard', computedStats: { evasionEffects: [{ saveType: 'DEX', shareable: true, shareRange: 5 }] } },
             { name: 'Ally', computedStats: {} },
         ];
+        // Face 1: a shareable holder is present but the GM never ticked the
+        // target — no fold, no ledger row (the pre-CLA-211 bug folded EVERY
+        // non-holder making the same half-damage save).
+        deps.charactersRef.current = holders;
         createSavePrompt('p8', { targetName: 'Ally' });
         await fire({ promptId: 'p8', targetName: 'Ally' });
-        expect(computeDamageAfterEvasion).toHaveBeenCalledWith(15, false, 'half', false);
+        expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(15, false, 'half', false);
         expect(findLogEntry(e => e.rollType === 'evasion')).toBeUndefined();
-    });
 
-    it('CLA-211: GM-stamped leadingEvasionSelections folds shared evasion for the ticked target', async () => {
+        // Face 2: the GM's leadingEvasionSelections stamp for THIS prompt folds
+        // the shared evasion for the ticked target under the 'Leading Evasion'
+        // ledger name.
         getRuntimeValue.mockImplementation((name, prop) =>
             (name === 'campaign' && prop === 'leadingEvasionSelections') ? { 'p9': ['Ally'] } : null);
-        deps.charactersRef.current = [
-            { name: 'Bard', computedStats: { evasionEffects: [{ saveType: 'DEX', shareable: true, shareRange: 5 }] } },
-            { name: 'Ally', computedStats: {} },
-        ];
         createSavePrompt('p9', { targetName: 'Ally' });
         await fire({ promptId: 'p9', targetName: 'Ally' });
-        expect(computeDamageAfterEvasion).toHaveBeenCalledWith(15, false, 'half', true);
+        expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(15, false, 'half', true);
         expect(findLogEntry(e => e.rollType === 'evasion')).toEqual(expect.objectContaining({ name: 'Leading Evasion', characterName: 'Ally' }));
     });
 

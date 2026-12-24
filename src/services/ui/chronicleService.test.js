@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-25
+// @maintained-by-ai 2026-12-24
 // Chronicle compose model (backlog Item 2): the deliberate include/exclude
 // entry-type set, session grouping, forward-time ordering, the unsessioned
 // bucket, session section dating, and the Markdown export built from the SAME
@@ -20,9 +20,12 @@ const narrative = (o = {}) => ({
   id: 'n1', type: 'narrative', characterName: 'GM', timestamp: T(1),
   description: 'The gate groans open.', session: null, ...o,
 });
+// recapSession (the SUBJECT) is deliberately DIFFERENT from the session stamp
+// (the WHEN) so tests pin the documented law: the recap title keys off
+// recapSession, never the session bucket.
 const recap = (o = {}) => ({
   id: 'rc1', type: 'session_recap', characterName: 'GM', timestamp: T(1),
-  description: '## The siege ends\nThe party **prevails**.', recapSession: 'Session 1', session: 'Session 1', ...o,
+  description: '## The siege ends\nThe party **prevails**.', recapSession: 'The Siege of Doran', session: 'Session 1', ...o,
 });
 const played = (o = {}) => ({
   id: 'sp1', type: 'session-played', timestamp: T(1),
@@ -53,9 +56,12 @@ describe('chronicleBeatFor — the include list', () => {
     expect(beat.markdown).toBe('Rain lashes the **road**.');
   });
 
-  it('session_recap rows become prose beats titled by recapSession (the SUBJECT)', () => {
+  it('session_recap rows become prose beats titled by recapSession (the SUBJECT, not the session stamp)', () => {
     const beat = chronicleBeatFor(recap());
-    expect(beat).toMatchObject({ kind: 'prose', isRecap: true, recapSession: 'Session 1' });
+    expect(beat).toMatchObject({ kind: 'prose', isRecap: true });
+    // factory stamps session: 'Session 1' — reading the bucket instead of the
+    // subject would surface 'Session 1' here and fail.
+    expect(beat.recapSession).toBe('The Siege of Doran');
   });
 
   it('session-played rows become milestone beats read through the lane-local text field', () => {
@@ -165,40 +171,29 @@ describe('composeChronicle — grouping and ordering', () => {
     expect(sections[0].startTimestamp).toBe(T(1, 1));
   });
 
-  it('orders beats FORWARD in time inside a section even when the input is scrambled', () => {
-    const { sections } = composeChronicle([
-      loot({ id: 'l', timestamp: T(1, 3) }),
-      narrative({ id: 'n', timestamp: T(1, 1), description: 'first' }),
-      rest({ id: 'r', timestamp: T(1, 2) }),
-    ]);
-    expect(sections[0].beats.map(b => b.id)).toEqual(['n', 'r', 'l']);
-  });
+  // (forward-time ordering INSIDE a section is pinned by Chronicle.test.jsx —
+  // same fixture, rendered order — not duplicated here.)
 
-  it('unsessioned rows collect in a trailing Campaign-span section (name null)', () => {
+  it('unsessioned stamps (null, undefined, whitespace-only) collect in a trailing name:null section', () => {
     const { sections } = composeChronicle([
       narrative({ id: 'u', timestamp: T(9), session: null }),
       narrative({ id: 's', timestamp: T(1), session: 'Session 1' }),
       narrative({ id: 'u2', timestamp: T(10), session: undefined }),
+      narrative({ id: 'u3', timestamp: T(11), session: '   ' }),
     ]);
     expect(sections.map(s => s.name)).toEqual(['Session 1', null]);
-    expect(sections[1].beats.map(b => b.id)).toEqual(['u', 'u2']);
+    expect(sections[1].beats.map(b => b.id)).toEqual(['u', 'u2', 'u3']);
   });
 
-  it('whitespace-only session stamps count as unsessioned', () => {
-    const { sections } = composeChronicle([narrative({ session: '   ' })]);
-    expect(sections).toHaveLength(1);
-    expect(sections[0].name).toBeNull();
-  });
+  // (empty-log composition is pinned end-to-end by the empty-export test
+  // below; noise→null by the exhaustive exclude list above.)
 
-  it('an empty log (or a log of pure noise) composes no sections', () => {
-    expect(composeChronicle([])).toEqual({ sections: [], beatCount: 0 });
-    expect(composeChronicle([{ type: 'roll', message: 'nat 20', timestamp: T(1) }]).beatCount).toBe(0);
-  });
-
-  it('formatChronicleDate renders the section date with year, month and day', () => {
+  it('formatChronicleDate renders the section date with month, day and year', () => {
     const out = formatChronicleDate(T(25));
     expect(out).toContain('2026');
     expect(out).toContain('25');
+    // month + day + year as three tokens, whatever the locale's order/punctuation
+    expect(out.trim().split(/[\s,]+/)).toHaveLength(3);
   });
 });
 
@@ -226,8 +221,9 @@ describe('chronicleToMarkdown — export from the same composed model', () => {
     expect(md).toContain('- **Loot Awarded** — 1,200 XP per character\n  - Bag of Holding');
     expect(md).toContain('- **Long Rest** — The party rests at camp | HP restored');
     expect(md).toContain('- **Session Played** — Session “Session 1” marked as played — the dragon fled');
-    // recap gets its titled section
-    expect(md).toContain('### Session Recap — Session 1');
+    // recap gets its titled section — keyed by the SUBJECT (recapSession),
+    // while the section header carries the session bucket + date
+    expect(md).toContain('### Session Recap — The Siege of Doran');
     expect(md).toContain('The party **prevails**.');
     // travel beat under Campaign-span
     expect(md).toContain('- **Arrived at** (3, -7) · Hills · Clear');

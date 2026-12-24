@@ -1,15 +1,23 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Handler-only lane for zealousPresenceHandler.js (producer seam): handle() gating
 // (already-active refusal, uses/rage resource management, 60-ft range-gated chooser
 // modal) and confirmZealousPresence() (activation marker, toggleBuff producer shape,
 // expiration registration, campaign-log entry, confirmation popup). Consumer seam
 // (per-target buff attribution through the real buffToggle lookup) lives in
 // handlePlayerSaveDamage.zealousPresence.test.js — not duplicated here.
-// NOTE (W13=A, unlogged-refusal fix 2026-12-15): the exhausted refusal legs now
-// each log one campaign-log row via logFeatureRefusal (uses-exhausted vs
-// uses+rage-pool-both-empty compound token) — censuses pinned below. The
-// already-active popup remains unlogged (outside that fix's scope), still
-// pinned by the zero-write census in the first test.
+// Refusal rows (W13=A): each exhausted leg logs exactly one campaign-log row via
+// logFeatureRefusal (uses-exhausted vs uses+rage-pool-both-empty compound token) —
+// censuses pinned below. The already-active popup remains unlogged, pinned by the
+// zero-write census in the first test.
+// 2026-12-24 trim pass: corrupt-bucket guard tables reduced to the two
+// discriminating coercions per guard (NaN-producing input + Infinity); the finite
+// numeric-string rage face folded into the resource flow table; the unset-uses
+// baseline is pinned by the flow table's usesMax row (a guard mis-refusing the
+// absent face returns a popup, failing the modal assertion); the FT-046 zero-target
+// regression is pinned by the zero-write census + the already-active gate test
+// (no stamp ⇒ no latch), with the tracked-resource spend face folded into that
+// census; the exhausted-table 'on_long_rest' row removed (identical code path to
+// the no-recharge row; the disk row authors long_rest_or_expend_rage).
 // Duration policy: the handler forwards authored combat-scoped duration strings
 // verbatim to toggleBuff (no minutes×10 clock); expiration carries no rounds field
 // and is keyed to the barbarian's next turn via expireOnCreatureName.
@@ -189,6 +197,14 @@ describe('zealousPresenceHandler.handle', () => {
             stats: { _trackedResources: { ragePoints: { current: 2 } } },
             expectedSpend: [playerName, 'ragePoints', 1, campaignName],
         },
+        {
+            // The finiteness gate checks finiteness, not typeof — '3' coerces
+            // finite and must ride the historical path (no over-refusal).
+            label: 'finite numeric-string ragePoints passes the finiteness gate (no over-refusal)',
+            automation: { uses: 1, recharge: 'long_rest_or_expend_rage' },
+            runtime: { zealousPresenceUses: 0, ragePoints: '3' },
+            expectedSpend: [playerName, 'ragePoints', 2, campaignName],
+        },
     ])('$label: opens the chooser modal with zero writes (W10(a)) and spends exactly once at confirm', async ({ automation, runtime, stats, expectedSpend }) => {
         mockRuntime(runtime);
         const action = makeAction(automation);
@@ -214,8 +230,10 @@ describe('zealousPresenceHandler.handle', () => {
     // uses+rage-pool-empty leg (illusorySelfHandler no_uses_remaining_no_slots
     // token precedent). Popups and zero-write censuses unchanged.
 
+    // Two branches of expendRageOrRefuse, one row each: a recharge value that
+    // is NOT the rage token (the no-recharge face is pinned confirm-side by the
+    // picker-dwell refusal test) and the rage-payment leg with an empty pool.
     it.each([
-        { label: 'no recharge config', automation: { uses: 1 }, runtime: { zealousPresenceUses: 0 }, refusalLog: USES_EXHAUSTED_LOG },
         { label: 'recharge on_long_rest', automation: { uses: 1, recharge: 'on_long_rest' }, runtime: { zealousPresenceUses: 0 }, refusalLog: USES_EXHAUSTED_LOG },
         {
             label: 'expend_rage recharge with zero rage (runtime and tracked)',
@@ -249,11 +267,12 @@ describe('zealousPresenceHandler.handle', () => {
     // runtime store. Validate-first: invalid bucket → loud console.error naming
     // the defect, the used-up popup, ZERO writes, no refusal-log row (a corrupt
     // store is NOT a uses-exhausted W13=A row). Finite faces (numeric strings
-    // included) are untouched — this checks finiteness, not typeof.
+    // included) are untouched — this checks finiteness, not typeof; the finite-
+    // string face is pinned in the flow table above. Two faces discriminate the
+    // guard: a NaN-producing input and a non-finite number ({} / NaN literals
+    // coerce exactly like 'abc' through Number()).
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when stored ragePoints is %s — NaN would sail past `<= 0` and be spent', async (_label, rage) => {
         mockRuntime({ zealousPresenceUses: 0, ragePoints: rage });
@@ -286,10 +305,10 @@ describe('zealousPresenceHandler.handle', () => {
     // not provably finite): only a PRESENT non-finite stored bucket is refused,
     // BEFORE the payment-leg fall-through. Defect-naming popup, ZERO writes, no
     // refusal-log row (a corrupt store is NOT a uses-exhausted W13=A row).
+    // Two faces discriminate the guard: a NaN-producing input and a non-finite
+    // number ({} / NaN literals coerce exactly like 'abc' through Number()).
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when stored zealousPresenceUses is %s — the mis-charge leg (rage payment) never fires', async (_label, uses) => {
         // Healthy rage pool + expend_rage recharge: pre-fix the corrupt uses
@@ -342,49 +361,6 @@ describe('zealousPresenceHandler.handle', () => {
             expect(toggleBuff).not.toHaveBeenCalled();
             expect(addExpiration).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
-        } finally {
-            consoleErrorSpy.mockRestore();
-        }
-    });
-
-    it('an unset uses key keeps the rules-true maxUses baseline — the guard never refuses the absent face (unset pin)', async () => {
-        // Genuinely ABSENT key (undefined — mockRuntime resolves missing keys to
-        // undefined): the two-operand guard stands down and the data-authored
-        // maxUses baseline flows exactly as before (the handle-describe flow
-        // table pins the spend side of this baseline).
-        mockRuntime({});
-        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            const action = makeAction({ usesMax: 2 });
-            const result = await handle(action, makePlayerStats(), campaignName, null);
-
-            expect(result.type).toBe('modal');
-            expect(consoleErrorSpy).not.toHaveBeenCalled();
-        } finally {
-            consoleErrorSpy.mockRestore();
-        }
-    });
-
-    it('finite coercion faces are untouched: a numeric-string ragePoints bucket passes the gate silently at open and spends exactly 1 at confirm', async () => {
-        // The new guard checks FINITENESS, not typeof — '3' coerces finite and
-        // must ride the historical path exactly (no over-refusal). W10(a):
-        // the open leg is zero-write; the spend lands at confirm.
-        mockRuntime({ zealousPresenceUses: 0, ragePoints: '3' });
-        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            const action = makeAction({ uses: 1, recharge: 'long_rest_or_expend_rage' });
-            const result = await handle(action, makePlayerStats(), campaignName, null);
-
-            expect(result.type).toBe('modal');
-            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(consoleErrorSpy).not.toHaveBeenCalled();
-
-            await confirmZealousPresence(action, makePlayerStats(), campaignName, ['Enemy1']);
-
-            expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
-                [playerName, 'ragePoints', 2, campaignName],
-                [playerName, 'zealousPresenceActive', true, campaignName],
-            ]);
         } finally {
             consoleErrorSpy.mockRestore();
         }
@@ -573,17 +549,24 @@ describe('zealousPresenceHandler.confirmZealousPresence', () => {
 
     // FT-046 slice-then-gate (owner ruling 2026-12-17; siblings
     // confirmEncouragingSong / confirmPsychicWhispers): the activation flag
-    // stamp AND the per-target grants gate on a NON-EMPTY slice. Pre-fix a
-    // zero-target confirm stamped zealousPresenceActive with its
-    // clear-expiration trapped inside the per-target loop — the flag stuck
-    // TRUE forever and the handle() already-active gate blocked every future
-    // use (the worst variant of the family). The honest event record (log row
-    // + popup) stays unconditional.
+    // stamp AND the per-target grants AND the resource spend gate on a
+    // NON-EMPTY slice. Pre-fix a zero-target confirm stamped
+    // zealousPresenceActive with its clear-expiration trapped inside the
+    // per-target loop — the flag stuck TRUE forever and the handle()
+    // already-active gate blocked every future use (the worst variant of the
+    // family). The honest event record (log row + popup) stays unconditional.
+    // The zero-write census here IS the regression pin: no stamp is possible
+    // (setRuntimeValue is the only write path), and the already-active gate
+    // behavior with a set flag is pinned by the first handle() test — so an
+    // empty confirm can never brick future uses.
     it.each([
         ['empty array', []],
         ['undefined', undefined],
-    ])('a commit with %s selected targets stamps no flag and grants nothing — zero-write census', async (_label, selected) => {
-        const result = await confirmZealousPresence(makeAction(), makePlayerStats(), campaignName, selected);
+    ])('a commit with %s selected targets spends NOTHING, stamps no flag and grants nothing — zero-write census', async (_label, selected) => {
+        // Tracked resource present: the spend leg sits INSIDE the non-empty
+        // slice gate, so an empty selection burns no use either.
+        mockRuntime({ zealousPresenceUses: 1 });
+        const result = await confirmZealousPresence(makeAction({ uses: 1 }), makePlayerStats(), campaignName, selected);
 
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(toggleBuff).not.toHaveBeenCalled();
@@ -594,27 +577,6 @@ describe('zealousPresenceHandler.confirmZealousPresence', () => {
         expect(result.payload.description).toBe(
             'Zealous Presence activated! Granting Advantage on attack rolls and saving throws to 0 target(s) (none).',
         );
-    });
-
-    it('FT-046 regression: a zero-target confirm never latches the flag — a following handle() is NOT blocked by the already-active gate', async () => {
-        // Stateful store end-to-end: pre-fix the zero-target confirm left
-        // zealousPresenceActive STUCK TRUE (clear-expiration trapped in the
-        // per-target loop), bricking every future use.
-        const store = {};
-        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => store[key]);
-        useRuntimeState.setRuntimeValue.mockImplementation(async (_name, key, value) => { store[key] = value; });
-        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Enemy1' }] });
-        isWithinRange.mockImplementation(async () => true);
-        try {
-            await confirmZealousPresence(makeAction(), makePlayerStats(), campaignName, []);
-            expect(store.zealousPresenceActive).toBeUndefined();
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-            expect(result.type).toBe('modal');
-        } finally {
-            useRuntimeState.getRuntimeValue.mockImplementation(() => undefined);
-            useRuntimeState.setRuntimeValue.mockResolvedValue(undefined);
-        }
     });
 
     // ── W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit) ──
@@ -640,19 +602,6 @@ describe('zealousPresenceHandler.confirmZealousPresence', () => {
             abilityName: 'Zealous Presence',
             ...USES_EXHAUSTED_LOG,
         }));
-    });
-
-    it('FT-046: a zero-target confirm with a TRACKED resource spends NOTHING (empty selection never burns the use)', async () => {
-        mockRuntime({ zealousPresenceUses: 1 });
-
-        const result = await confirmZealousPresence(makeAction({ uses: 1 }), makePlayerStats(), campaignName, []);
-
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(toggleBuff).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(result.payload.description).toBe(
-            'Zealous Presence activated! Granting Advantage on attack rolls and saving throws to 0 target(s) (none).',
-        );
     });
 
     it.each([

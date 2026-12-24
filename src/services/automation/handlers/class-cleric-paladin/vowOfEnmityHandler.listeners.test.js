@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Deterministic: mocks the runtime-state, combat-context, and log seams at
 // module boundaries; vi.resetModules per test gives each test a fresh module
 // instance (fresh listener registry + fresh spy attachments). Listener
@@ -240,6 +240,8 @@ describe('vowOfEnmityHandler fallbacks', () => {
         const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
         expect(result.type).toBe('popup');
+        // "Still succeeds" means the activation writes landed, not just the popup.
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Paladin1', 'vowOfEnmityTarget', 'Goblin', campaignName);
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(consoleSpy).toHaveBeenCalledTimes(1);
         expect(consoleSpy).toHaveBeenCalledWith(
@@ -265,19 +267,6 @@ describe('vowOfEnmityHandler setupVowTransferListener', () => {
         return state;
     }
 
-    it('activation subscribes exactly one combat-summary-updated window listener', async () => {
-        // Subscribe contract: one activation adds exactly one listener.
-        // The re-cast test below pins replacement (no stacking).
-        setupRuntime({ channelDivinityCharges: 2, activeBuffs: [] });
-        mockCombat({ creatures: [{ name: 'Goblin', currentHp: 5 }] }, { name: 'Goblin' });
-        const addSpy = vi.spyOn(window, 'addEventListener');
-
-        await handle(makeAction(), makePlayerStats(), campaignName);
-
-        expect(addSpy).toHaveBeenCalledTimes(1);
-        expect(addSpy).toHaveBeenCalledWith('combat-summary-updated', expect.any(Function));
-    });
-
     it('re-cast replaces the prior listener instead of stacking: one live listener, one clear write-set', async () => {
         // Fixed lifecycle (bug run2#1793): pre-fix every activation stacked
         // another permanent listener, so one dispatch re-ran the whole clear
@@ -295,7 +284,9 @@ describe('vowOfEnmityHandler setupVowTransferListener', () => {
         const removeSpy = vi.spyOn(window, 'removeEventListener');
 
         await handle(makeAction(), makePlayerStats(), campaignName);
+        // Subscribe contract: one activation adds exactly one listener.
         expect(addSpy).toHaveBeenCalledTimes(1);
+        expect(addSpy).toHaveBeenCalledWith('combat-summary-updated', expect.any(Function));
         expect(removeSpy).not.toHaveBeenCalled();
 
         // Second activation transfers the vow to Orc: the Goblin listener
@@ -450,17 +441,13 @@ describe('vowOfEnmityHandler setupVowTransferListener', () => {
         ]);
     });
 
-    it('does nothing when combat context is null', async () => {
+    it('no-ops (zero writes) while the vow must not clear: null combat context, target absent, or target alive', async () => {
+        // The three guard arms of checkVowTarget: !cs, creature not found,
+        // currentHp > 0. Each dispatch must leave the store untouched.
         await registerVow();
 
         mockCombat(null);
         await dispatchSummaryUpdate();
-
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('does nothing while target is alive or absent from combat', async () => {
-        await registerVow();
 
         mockCombat({ creatures: [{ name: 'Orc', currentHp: 10 }] });
         await dispatchSummaryUpdate();

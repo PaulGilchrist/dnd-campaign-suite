@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // autoRerollHandler — applyMissTurnedHitDamage damage-payload lane (numeric-bonus seam).
 //
 // Seam map for the autoRerollHandler.test.js quint:
@@ -10,9 +10,11 @@
 //   autoRerollHandler.damagePaths.test.js (this file) — applyMissTurnedHitDamage payload
 //                                             content and rerollAttackLeg damage gating:
 //                                             exact applyDamage args, full damage log entry,
-//                                             await/catch arms, skip-guards (formula-missing
-//                                             rides the attackRoll lane), total-0, null-AC,
-//                                             still-miss-with-formula, effectiveAc fallback,
+//                                             await/catch arms, total-0 bail, the
+//                                             parameterized damage-gate refusal faces
+//                                             (still-miss and null-AC WITH a live formula —
+//                                             the formula-missing bailout rides the
+//                                             attackRoll lane), effectiveAc fallback,
 //                                             ally attribution + logName precedence +
 //                                             the #1147 typeless honest-absence face
 //                                             (bare [undefined] apply, [] record
@@ -206,20 +208,11 @@ describe('autoRerollHandler - own attack miss→hit damage payload (numeric-bonu
         resolveApply({ finalDamage: 7 });
         const result = await pending;
         expect(result.type).toBe('popup');
+        // The log's finalDamage is the RESOLVED read (7), not the rolled total
+        // (10) — the result-read law (fix#116). Full entry composition is owned
+        // by the contract test above; this face pins the resolved value only.
         expect(damageLogEntries()).toEqual([
-            {
-                type: 'roll',
-                characterName: 'TestHero',
-                rollType: 'damage',
-                name: 'Test Auto Reroll',
-                formula: '2d8',
-                rolls: [8, 2],
-                total: 10,
-                modifier: 0,
-                damageType: 'piercing',
-                targetName: 'Orc',
-                finalDamage: 7,
-            },
+            expect.objectContaining({ rollType: 'damage', targetName: 'Orc', finalDamage: 7 }),
         ]);
     });
 
@@ -256,69 +249,54 @@ describe('autoRerollHandler - own attack miss→hit damage payload (numeric-bonu
         expect(damageLogEntries()).toHaveLength(0);
     });
 
-    it('does not roll damage when null AC falls back to the recorded miss verdict', async () => {
+    // The rerollAttackLeg damage gate (miss→hit requires modifiedHit === true)
+    // sits BEFORE any dice. Both refusal faces of its AC ternary — a computed
+    // still-miss and the null-AC fallback to attackEvent.hit — must refuse with
+    // a LIVE formula present (the formula-missing bailout and the popup verdict
+    // strings are owned by the attackRoll lane; this face owns the gate alone).
+    it.each([
+        {
+            label: 'the boosted total is still a miss',
+            bonus: 2,
+            lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 2, bonus: 5, targetAc: 20, hit: false, damageFormula: '1d12', damageType: 'slashing', targetName: 'Ogre' },
+        },
+        {
+            label: 'null AC falls back to the recorded miss verdict',
+            bonus: 10,
+            lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, hit: false, damageFormula: '2d6', damageType: 'slashing', targetName: 'Goblin' },
+        },
+    ])('damage gate refuses when $label even with a live formula', async ({ bonus, lastAttack }) => {
         mockLiveDamage(8);
-        // No targetAc and no effectiveAc: rerollAttackLeg falls back to
-        // attackEvent.hit (false) — the live formula must never touch dice.
-        mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, hit: false, damageFormula: '2d6', damageType: 'slashing', targetName: 'Goblin' });
+        mockLastAttack(lastAttack);
 
-        const action = makeAction({ automation: { type: 'auto_reroll', bonus: 10 } });
+        const action = makeAction({ automation: { type: 'auto_reroll', bonus } });
         const result = await handle(action, makePlayerStats(), 'test-campaign', 'map');
 
-        expect(result.payload.description).toContain('N/A');
+        expect(result.type).toBe('popup');
         expect(rollExpression).not.toHaveBeenCalled();
         expect(getCombatContext).not.toHaveBeenCalled();
         expect(applyDamageToTarget).not.toHaveBeenCalled();
         expect(damageLogEntries()).toHaveLength(0);
     });
 
-    it('never rolls damage dice on a still-miss even when a live formula is present', async () => {
-        mockLiveDamage(8);
-        mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 2, bonus: 5, targetAc: 20, hit: false, damageFormula: '1d12', damageType: 'slashing', targetName: 'Ogre' });
-
-        const action = makeAction({ automation: { type: 'auto_reroll', bonus: 2 } });
-        const result = await handle(action, makePlayerStats(), 'test-campaign', 'map');
-
-        expect(result.type).toBe('popup');
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-        expect(damageLogEntries()).toHaveLength(0);
-    });
-
     it('converts a miss to a hit via effectiveAc when targetAc is absent', async () => {
-        const stats = makePlayerStats();
-        const ctx = mockLiveDamage(8);
+        mockLiveDamage(8);
         // targetAc null, effectiveAc 11 within reach of the boosted total:
         // the effectiveAc ?? targetAc fallback in rerollAttackLeg is what
         // makes this apply damage (storeCampaignLastAttack emits effectiveAc).
         mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 1, effectiveAc: 11, hit: false, damageFormula: '1d8', damageType: 'force', targetName: 'Shade' });
 
         const action = makeAction({ automation: { type: 'auto_reroll', bonus: 5 } });
-        const result = await handle(action, stats, 'test-campaign', 'map');
+        const result = await handle(action, makePlayerStats(), 'test-campaign', 'map');
 
+        // This face owns the effectiveAc GATE (damage flows at all); the exact
+        // applyDamage contract and full log composition are owned by the
+        // contract test above.
         expect(result.type).toBe('popup');
         expect(rollExpression).toHaveBeenCalledWith('1d8');
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-        expect(applyDamageToTarget).toHaveBeenCalledWith(ctx, 'Shade', 8, ['force'], {
-            campaignName: 'test-campaign',
-            characters: [stats],
-            ignoreResistance: false,
-            attackerName: 'TestHero',
-        });
         expect(damageLogEntries()).toEqual([
-            {
-                type: 'roll',
-                characterName: 'TestHero',
-                rollType: 'damage',
-                name: 'Test Auto Reroll',
-                formula: '1d8',
-                rolls: [6, 2],
-                total: 8,
-                modifier: 0,
-                damageType: 'force',
-                targetName: 'Shade',
-                finalDamage: 8,
-            },
+            expect.objectContaining({ rollType: 'damage', targetName: 'Shade', finalDamage: 8 }),
         ]);
     });
 });

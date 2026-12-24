@@ -1,20 +1,18 @@
-// @maintained-by-ai 2026-11-24
-// Condition-lane Results-face payload (improve-condition-aoe-results-face,
-// 2026-11-24): the sheet-cast Stinking Cloud chain used to close SILENTLY after
-// the last save prompt — handle()'s summary popup was dropped by the chooser
-// runner and no `.abjure-result` Results face ever mounted (the damage lane's
-// Burning Hands always landed one). handle() now resolves with an
-// `{ type: 'aoe_condition_results' }` payload carrying ONE record per selected
-// target in the ResultsSummaryModal's row shape:
-//   · adjudicated saves → { targetName, success, roll, total, saveBonus,
-//     conditionApplied } straight from the save-prompt detail (the SAME numbers
-//     the save_result log rows carry — the face's saveEquationText copy must be
-//     reconcilable against the ledger);
-//   · cast-time immunity skips (6b045026a gate) → an honest { immune: true }
-//     record with NO fabricated roll (the creature is never prompted).
-// The summary `description` string stays byte-identical to the pre-face law
-// (buildStinkingCloudSummary) — only the envelope type changed. Early refusals
-// (no combat / no targets) stay plain automation_info notices.
+// @maintained-by-ai 2026-12-24
+// Results-face RECORD contract (improve-condition-aoe-results-face, 2026-11-24):
+// this file pins ONLY the `aoe_condition_results` records —
+//   · adjudicated saves → one equation-ready record per target carrying the
+//     save-prompt detail's exact roll/total/saveBonus (the SAME numbers the
+//     save_result log rows carry — the face's saveEquationText copy must be
+//     reconcilable against the ledger), in roster order;
+//   · cast-time immunity skips (6b045026a gate) → an honest
+//     { immune: true, roll: null } record with NO fabricated roll (the
+//     creature is never prompted).
+// Owned elsewhere: the full popup envelope, description law, refusal faces and
+// the zero-default records (save detail without roll data) —
+// stinkingCloudHandler.test.js; the immunity GATE behavior (no prompt, no
+// writes, immune log row) — stinkingCloudHandler.cast-immunity.test.js; the
+// turn-start sweep / turn-end shed — stinkingCloudHandler.areaSave.test.js.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -65,10 +63,9 @@ const playerStats = { name: 'TestWizard', level: 10 };
 
 const action = {
   name: 'Stinking Cloud',
-  // Class A #1089: the disk-authored duration rides the spell leg (the
-  // production lanes thread it — the service envelope onto automation, the
-  // sheet-chooser lane as the spell leg); a row without one refuses at the
-  // handler's validate-first guard (pinned in stinkingCloudHandler.test.js).
+  // Class A #1089: the disk-authored duration rides the spell leg (both
+  // production lanes thread it); a row without one refuses at the handler's
+  // validate-first guard (pinned in stinkingCloudHandler.test.js).
   spell: { duration: 'Concentration, up to 1 minute' },
   automation: { type: 'stinking_cloud', saveDc: 15, saveType: 'CON' },
   metaCtx: {},
@@ -78,7 +75,7 @@ const twoTargetCombat = {
   creatures: [{ name: 'EnemyGoblin' }, { name: 'EnemyOrc' }],
 };
 
-describe('stinkingCloudHandler — aoe_condition_results payload', () => {
+describe('stinkingCloudHandler — aoe_condition_results record contract', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     buildSaveDc.mockReturnValue(15);
@@ -86,7 +83,7 @@ describe('stinkingCloudHandler — aoe_condition_results payload', () => {
     getRuntimeValue.mockReturnValue([]);
   });
 
-  it('carries one equation-ready record per adjudicated target (saved + failed)', async () => {
+  it('carries one equation-ready record per adjudicated target, in roster order (saved + failed)', async () => {
     getCombatContext.mockResolvedValue(twoTargetCombat);
     let call = 0;
     createSaveListener.mockImplementation(() => {
@@ -101,6 +98,8 @@ describe('stinkingCloudHandler — aoe_condition_results payload', () => {
     expect(result.payload.type).toBe('aoe_condition_results');
     expect(result.payload.conditionLabel).toBe('Poisoned');
     expect(result.payload.saveDc).toBe(15);
+    // Non-zero, asymmetric numbers (incl. a negative saveBonus) — a dropped or
+    // fabricated field in buildSaveResultRecord fails this exact-array pin.
     expect(result.payload.results).toEqual([
       { targetName: 'EnemyGoblin', success: true, roll: 12, total: 15, saveBonus: 3, conditionApplied: false },
       { targetName: 'EnemyOrc', success: false, roll: 4, total: 3, saveBonus: -1, conditionApplied: true },
@@ -109,22 +108,7 @@ describe('stinkingCloudHandler — aoe_condition_results payload', () => {
     expect(result.payload.description).toContain('Stinking Cloud affects 1 creature(s).');
   });
 
-  it('reports honest zero-number fields when the save detail omits roll data', async () => {
-    getCombatContext.mockResolvedValue(twoTargetCombat);
-    createSaveListener.mockReturnValue({
-      promptId: 'p',
-      promise: Promise.resolve({ success: true }),
-    });
-
-    const result = await handle(action, playerStats, campaignName, null);
-
-    expect(result.payload.results).toEqual([
-      { targetName: 'EnemyGoblin', success: true, roll: 0, total: 0, saveBonus: 0, conditionApplied: false },
-      { targetName: 'EnemyOrc', success: true, roll: 0, total: 0, saveBonus: 0, conditionApplied: false },
-    ]);
-  });
-
-  it('records cast-time immune skips without a fabricated roll and never prompts them', async () => {
+  it('records an immune skip as { immune: true, roll: null } — no fabricated roll — and never prompts it', async () => {
     getCombatContext.mockResolvedValue({
       creatures: [
         { name: 'EnemyGoblin', weaknessesAndResistivities: { immunities: ['poison'] } },
@@ -138,19 +122,11 @@ describe('stinkingCloudHandler — aoe_condition_results payload', () => {
 
     const result = await handle(action, playerStats, campaignName, null);
 
+    // The immune creature is skipped outright; only the non-immune target saves.
     expect(createSaveListener).toHaveBeenCalledTimes(1);
     expect(result.payload.results).toEqual([
       { targetName: 'EnemyGoblin', success: true, immune: true, roll: null, total: 0, saveBonus: 0, conditionApplied: false },
       { targetName: 'EnemyOrc', success: false, roll: 2, total: 2, saveBonus: 0, conditionApplied: true },
     ]);
-  });
-
-  it('early refusals stay plain automation_info notices (no empty results face)', async () => {
-    getCombatContext.mockResolvedValue(null);
-
-    const result = await handle(action, playerStats, campaignName, null);
-
-    expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.description).toContain('No creatures in combat');
   });
 });

@@ -1,10 +1,15 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // MA-0115: Adult Green Dragon Noxious Miasma failed-save AC-penalty clause
 // — "the target takes a −2 penalty to AC until the end of its next turn".
-// The single-target save seam arms context.acPenaltyClause (MA-0073 shape);
-// a failed save grants the registry ac_penalty te (value 2, sourced from the
-// dragon, until_end_of_next_turn + rounds:2 expiry clock) and logs the named
-// clause. Successful saves grant nothing; clauseless rows are byte-inert.
+// The single-target save seam (saveProcessing.processSaveRoll) arms
+// context.acPenaltyClause; a failed save with a clause grants the registry
+// ac_penalty te (value riding the clause, until_end_of_next_turn + rounds:2
+// expiry clock) and logs the named clause. No grant without BOTH a failed
+// save and a clause; a valueless (corrupt) clause refuses loudly, zero writes.
+// Sibling lanes (not duplicated here): parse truth-table →
+// MonsterCardHelpers.ac-penalty.test.js; picker arming →
+// MonsterCardModal.ac-penalty.test.jsx; AOE-modal grant (separate
+// grantAcPenaltyClause impl) → SaveAttackAoeModal.ac-penalty.test.jsx.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
@@ -111,8 +116,13 @@ beforeEach(() => {
 });
 
 describe('MA-0115 Noxious Miasma failed-save ac_penalty te', () => {
-    it('failed save: ac_penalty te value 2 on target sourced from dragon, until_end_of_next_turn, rounds:2 clock + granted log', async () => {
-        await resolveSave({ ...miasmaContext }, false, 8);
+    // Rows: the disk-fixture value 2 AND a synthetic value 3 — the second row
+    // proves the clause value RIDES to the te and the log (not a hardcoded −2).
+    it.each([
+        ['disk-fixture −2', 2],
+        ['clause −3 rides through (not hardcoded)', 3],
+    ])('failed save with clause: ac_penalty te value %i sourced from dragon, until_end_of_next_turn, rounds:2 clock + granted log (%s)', async (_label, value) => {
+        await resolveSave({ ...miasmaContext, acPenaltyClause: { effect: 'ac_penalty', value } }, false, 8);
 
         const tes = runtimeStore['campaign.targetEffects'] || [];
         expect(tes).toHaveLength(1);
@@ -121,7 +131,7 @@ describe('MA-0115 Noxious Miasma failed-save ac_penalty te', () => {
             effect: 'ac_penalty',
             source: DRAGON,
             duration: 'until_end_of_next_turn',
-            value: 2,
+            value,
             actionName: 'Noxious Miasma',
         });
 
@@ -138,34 +148,20 @@ describe('MA-0115 Noxious Miasma failed-save ac_penalty te', () => {
         expect(grant).toBeTruthy();
         expect(grant.characterName).toBe(TARGET);
         expect(grant.sourceName).toBe(DRAGON);
-        expect(grant.description).toMatch(/\u22122 penalty to AC until the end of/i);
+        expect(grant.description).toMatch(new RegExp(`\\u2212${value} penalty to AC until the end of`));
     });
 
-    it('successful save: no te, no expiry, no grant log (clause is Failure-only)', async () => {
-        await resolveSave({ ...miasmaContext }, true, 20);
+    // The grant requires BOTH a failed save AND an armed clause — each row
+    // removes one half: clauseless failed row, successful row with clause armed.
+    it.each([
+        ['clauseless row on a failed save', { ...miasmaContext, actionName: 'Claw', acPenaltyClause: null }, false],
+        ['successful save with the clause armed', { ...miasmaContext }, true],
+    ])('grants nothing: %s (byte-inert)', async (_label, context, success) => {
+        await resolveSave(context, success, success ? 20 : 3);
 
         expect((runtimeStore['campaign.targetEffects'] || []).length).toBe(0);
         expect(addExpiration).not.toHaveBeenCalled();
         expect(addEntryLogs.some(e => e.automationType === 'ac_penalty_granted')).toBe(false);
-    });
-
-    it('the clause value rides to the te and the log (not a hardcoded constant)', async () => {
-        await resolveSave({ ...miasmaContext, acPenaltyClause: { effect: 'ac_penalty', value: 3 } }, false, 4);
-
-        const tes = runtimeStore['campaign.targetEffects'] || [];
-        expect(tes).toHaveLength(1);
-        expect(tes[0]).toMatchObject({ effect: 'ac_penalty', value: 3 });
-
-        const grant = addEntryLogs.find(e => e.automationType === 'ac_penalty_granted');
-        expect(grant.description).toMatch(/\u22123 penalty to AC/);
-    });
-
-    it('rows without the clause are byte-inert: no te even on a failed save', async () => {
-        const claw = { ...miasmaContext, actionName: 'Claw', acPenaltyClause: null };
-        await resolveSave(claw, false, 3);
-
-        expect((runtimeStore['campaign.targetEffects'] || []).length).toBe(0);
-        expect(addExpiration).not.toHaveBeenCalled();
     });
 
     // fixpass#1247 (B5-13 S207 batch 1 — the write-side sibling of the #1241

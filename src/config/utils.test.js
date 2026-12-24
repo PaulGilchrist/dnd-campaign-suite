@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Unit tests for the character-creation validation utils (src/config/utils.js).
 //
 // Seam policy:
@@ -11,8 +11,6 @@
 // - Duplicate-name gating is covered by utils.duplicate-name.test.js, the step-8
 //   feat cap by utils.feat-cap.test.js, and the step-10 skill cap by
 //   utils.skill-cap.test.js — deliberately NOT re-tested here.
-// - validateAbility() is NOT tested: it is a dead export (zero importers outside
-//   this file). Reported for source removal; re-add tests if it gains a consumer.
 //
 // User-facing error messages are pinned as literals (never imported or derived), so
 // accidental rewording breaks these tests on purpose.
@@ -295,21 +293,24 @@ describe('character-creation/utils', () => {
     });
 
     it('step 9 (FT-001) delegates to validateAbilityTotals under an index-keyed error', async () => {
-      // Wisdom 18 + 2 feat + 1 background = 21 at index 4, cap 20 below level 20.
+      // The routing pin: step 9 must reach the ability validator (exercised
+      // directly below) with the formData level/rules — a clean ability at
+      // index 0 and an over-cap one at index 1 (Wisdom 18 + 2 feat +
+      // 1 background = 21, cap 20 below level 20).
       const abilities = [
-        ability({ name: 'Strength', baseScore: 8 }),
-        ability({ name: 'Dexterity', baseScore: 14 }),
-        ability({ name: 'Constitution', baseScore: 14 }),
-        ability({ name: 'Intelligence', baseScore: 8, backgroundIncrease: 1 }),
+        ability({ name: 'Strength', baseScore: 12 }),
         ability({ name: 'Wisdom', baseScore: 18, featIncrease: 2, backgroundIncrease: 1 }),
-        ability({ name: 'Charisma', baseScore: 16, backgroundIncrease: 1 }),
       ];
       await expect(utils.validateStep(9, { level: 8, rules: '2024', abilities }, stepContext({ ruleset: '2024' })))
-        .resolves.toEqual({ ability_4_totalScore: 'Wisdom total 21 exceeds the maximum of 20' });
+        .resolves.toEqual({ ability_1_totalScore: 'Wisdom total 21 exceeds the maximum of 20' });
     });
 
-    it('accepts unrecognized step numbers (nothing to validate)', async () => {
-      for (const step of [undefined, 0, 8, 99]) {
+    it('accepts step numbers with no validator (nothing to validate)', async () => {
+      // Only steps 1-10 have validators. Step 8/10 gate via the cap services
+      // and are covered in utils.feat-cap.test.js / utils.skill-cap.test.js —
+      // they must NOT appear here, or this file would execute the real,
+      // unmocked featValidation/skillValidation services.
+      for (const step of [undefined, 0, 11, 99]) {
         await expect(utils.validateStep(step, {}, stepContext())).resolves.toEqual({});
       }
     });

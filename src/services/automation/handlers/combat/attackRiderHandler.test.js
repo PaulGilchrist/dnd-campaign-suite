@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // attackRiderHandler core lane: handle() routing (choice-modal full payload,
 // single-option auto-apply with oncePerTurn latch burn via the Cunning-Strike
 // alias usedKey + the commit-face logRiderUse row — the skip/modal/ready faces
@@ -7,9 +7,10 @@
 // damage_hit validation branches, applyRiderOption ordered write census (CLA-376
 // entry clears → pendingRiderChoice clear → option stash → te append), requires
 // refusal at the handler seam, effect-dispatch (sudden_strike stamp, mass_fear
-// delegation-passthrough, no-target notice, multi-choice summary own-composition
-// + single-only stash rule), VT/Stalker's secondary stamping incl. DG holder
-// exclusion, Envenom Weapons save-fail damage, and the Slasher Hamstring lane
+// delegation-passthrough ahead of the #34(i) gate, no-target notice,
+// multi-choice summary own-composition + single-only stash rule),
+// VT/Stalker's secondary stamping incl. DG holder exclusion, Envenom Weapons
+// save-fail damage (authored-expression census), and the Slasher Hamstring lane
 // (exact no-save te row, ordered exact log census, FT-082 expiration vs
 // save-based suppression, non-alias usedKey). Owned elsewhere: Shield Bash
 // prerequisites by attackRiderHandler.shield-bash.test.js; Shield Bash save flow
@@ -376,24 +377,32 @@ describe('attackRiderHandler', () => {
             consoleError.mockRestore();
         });
 
-        it('should dispatch mass_fear to resolveMassFear and pass its result through', async () => {
+        // S8/#1100: the mass_fear delegation forwards the threaded roster and
+        // passes resolveMassFear's result through untouched (no direct
+        // targetEffects write). It sits AHEAD of the #34(i) handler gate — the
+        // oracle is never consulted here; the per-target frightened gate lives
+        // in the massFearHandler lane (massFearHandler.saveResults.test.js).
+        it('mass_fear delegates to resolveMassFear ahead of the immunity gate — roster threads through, result passes through', async () => {
             mockTargetEffects();
-            const option = makeAction().automation.options.find(o => o.name === 'Mass Fear');
+            vi.mocked(isConditionImmune2024).mockResolvedValue(true);
+            const roster = [{ name: 'Goblin', rules: '2024', immunities: ['prone'] }];
+            const option = { name: 'Mass Fear', effect: 'mass_fear', saveType: 'WIS', saveAbility: 'WIS', condition: 'frightened' };
             const stats = makePlayerStats();
-            const result = await applyRiderOption(makeAction(), stats, 'campaign', 'Goblin', ['Mass Fear']);
+            const action = makeAction({
+                automation: { type: 'attack_rider', options: [option] },
+            });
+            const result = await applyRiderOption(action, stats, 'campaign', 'Goblin', ['Mass Fear'], roster);
 
-            // S8/#1100: the delegation forwards `characters` (undefined on this
-            // no-6th-arg call — the oracle's pinned roster-miss degrade keeps
-            // the gate inert; the threaded-roster forward is pinned in the
-            // #34(i) describe below).
             expect(resolveMassFear).toHaveBeenCalledWith({
                 campaignName: 'campaign',
                 casterName: 'TestHero',
                 primaryTargetName: 'Goblin',
                 option,
                 playerStats: stats,
-                characters: undefined,
+                characters: roster,
             });
+            // The delegation short-circuits before the HANDLER-level gate.
+            expect(isConditionImmune2024).not.toHaveBeenCalled();
             expect(result).toBe(await vi.mocked(resolveMassFear).mock.results[0].value);
             // mass_fear never takes the default targetEffects write lane.
             expect(teWrites()).toHaveLength(0);
@@ -510,27 +519,10 @@ describe('attackRiderHandler', () => {
         });
 
         // DG 2026-11-06: RAW "another creature within 5 feet of the target"
-        // excludes the holder — the candidate producer must never offer the
-        // attacker themself (EvasiveFighter was live-listed as a radio).
-        it('DG 2026-11-06: VT secondary scan excludes the holder but keeps other nearby creatures', async () => {
-            mockTargetEffects();
-            vi.mocked(isWithinRange).mockResolvedValue(true);
-            vi.mocked(getCombatContext).mockResolvedValue({
-                creatures: [
-                    { name: 'TestHero', size: 'Medium' },
-                    { name: 'Goblin', size: 'Medium' },
-                    { name: 'Skeleton', size: 'Medium' },
-                ],
-            });
-            const stats = makePlayerStats(VT_PASSIVE);
-            await applyRiderOption(makeAction(), stats, 'campaign', 'Goblin', ['Trip']);
-
-            const stamped = setRuntimeValue.mock.calls
-                .filter(c => c[1] === 'versatileTricksterSecondaryTargets').at(-1)[2];
-            expect(stamped).toEqual([{ name: 'Skeleton', size: 'Medium' }]);
-        });
-
-        it('DG 2026-11-06: holder exclusion is VT-only — Stalker\'s Flurry scan still includes the holder', async () => {
+        // excludes the holder — the VT candidate producer must never offer the
+        // attacker themself (EvasiveFighter was live-listed as a radio), but
+        // Stalker's Flurry keeps them. Both faces in one census.
+        it('DG 2026-11-06: holder exclusion is VT-only — VT scan drops the holder, SF scan keeps it', async () => {
             mockTargetEffects();
             vi.mocked(isWithinRange).mockResolvedValue(true);
             vi.mocked(getCombatContext).mockResolvedValue({
@@ -551,14 +543,21 @@ describe('attackRiderHandler', () => {
             expect(sfStamped.map(c => c.name)).toEqual(['TestHero', 'Skeleton']);
         });
 
-        it('should apply Envenom Weapons damage when CON poison save fails and passive exists', async () => {
-            vi.mocked(rollExpression).mockReturnValue({ total: 8 });
+        // fixpass#1247/#1251 (S207/S221): the envenom leg applies the AUTHORED
+        // expression/type (the validated locals — never the retired hardcoded
+        // "2d6 Poison" copy, never a `|| 7`-laundered roll). Parameterized over
+        // the live producer's bytes (2d6/Poison, 2024/classes.json:10017-10018)
+        // and a divergent authored face (1d8/Cold) that falsifies any
+        // hardcoded-copy regression. The corrupt-passive / failed-roll refusal
+        // faces are pinned below (B5-13, fixpass#1247).
+        it.each([
+            { damageExpression: '2d6', damageType: 'Poison', total: 8 },
+            { damageExpression: '1d8', damageType: 'Cold', total: 6 },
+        ])('applies Envenom Weapons on a failed CON poison save — roll, damage and log row read the authored $damageExpression/$damageType', async ({ damageExpression, damageType, total }) => {
+            mockTargetEffects();
+            vi.mocked(rollExpression).mockReturnValue({ total });
             vi.mocked(getCombatContext).mockResolvedValue({
                 creatures: [{ name: 'Goblin' }],
-            });
-            getRuntimeValue.mockImplementation((_key, prop, _camp) => {
-                if (prop === 'targetEffects') return [];
-                return null;
             });
 
             const action = makeAction({
@@ -571,26 +570,25 @@ describe('attackRiderHandler', () => {
                 toolProficiencies: ["Poisoner's Kit"],
                 automation: {
                     passives: [
-                        { type: 'damage_bonus', trigger: 'cunning_strike_poison_save_fail', name: 'Envenom Weapons', automation: { damageExpression: '2d6', damageType: 'Poison' } },
+                        { type: 'damage_bonus', trigger: 'cunning_strike_poison_save_fail', name: 'Envenom Weapons', automation: { damageExpression, damageType } },
                     ],
                 },
             });
             await applyRiderOption(action, stats, 'campaign', 'Goblin', ['Poison']);
 
-            expect(rollExpression).toHaveBeenCalledWith('2d6');
+            expect(rollExpression).toHaveBeenCalledWith(damageExpression);
             expect(applyDamageToTarget).toHaveBeenCalledWith(
                 { creatures: [{ name: 'Goblin' }] },
                 'Goblin',
-                8,
-                ['Poison'],
+                total,
+                [damageType],
                 { campaignName: 'campaign', characters: [], ignoreResistance: true, attackerName: 'TestHero' },
             );
-            // Exact own-row pin (save-outcome row copy is owned by log-honesty).
             expect(addEntry).toHaveBeenCalledWith('campaign', {
                 type: 'ability_use',
                 characterName: 'TestHero',
                 abilityName: 'Envenom Weapons',
-                description: '2d6 Poison damage (8) applied to Goblin on failed Cunning Strike poison save',
+                description: `${damageExpression} ${damageType} damage (${total}) applied to Goblin on failed Cunning Strike poison save`,
             });
         });
 
@@ -661,54 +659,6 @@ describe('attackRiderHandler', () => {
                 null,
             );
             consoleError.mockRestore();
-        });
-
-        // fixpass#1251 (S221 H3 — copy honesty): the envenom log row reads the
-        // authored damageExpression/damageType (the validated locals), not the
-        // retired hardcoded "2d6 Poison" — the falsifier is a divergent
-        // authored value (the #1247 H3 census: a future data change, e.g. 1d8,
-        // would have made the hardcoded copy lie). The happy-path row above
-        // (fixture authors 2d6/Poison) stays byte-identical under the align.
-        it('Envenom Weapons log row shows the authored expression/type, not a hardcoded 2d6 Poison (fixpass#1251)', async () => {
-            vi.mocked(rollExpression).mockReturnValue({ total: 6 });
-            vi.mocked(getCombatContext).mockResolvedValue({
-                creatures: [{ name: 'Goblin' }],
-            });
-            getRuntimeValue.mockImplementation((_key, prop, _camp) => {
-                if (prop === 'targetEffects') return [];
-                return null;
-            });
-
-            const action = makeAction({
-                automation: {
-                    type: 'attack_rider',
-                    options: [{ name: 'Poison', effect: 'poisoned', saveType: 'CON', requires: "Poisoner's Kit" }],
-                },
-            });
-            const stats = makePlayerStats({
-                toolProficiencies: ["Poisoner's Kit"],
-                automation: {
-                    passives: [
-                        { type: 'damage_bonus', trigger: 'cunning_strike_poison_save_fail', name: 'Envenom Weapons', automation: { damageExpression: '1d8', damageType: 'Cold' } },
-                    ],
-                },
-            });
-            await applyRiderOption(action, stats, 'campaign', 'Goblin', ['Poison']);
-
-            expect(rollExpression).toHaveBeenCalledWith('1d8');
-            expect(applyDamageToTarget).toHaveBeenCalledWith(
-                { creatures: [{ name: 'Goblin' }] },
-                'Goblin',
-                6,
-                ['Cold'],
-                { campaignName: 'campaign', characters: [], ignoreResistance: true, attackerName: 'TestHero' },
-            );
-            expect(addEntry).toHaveBeenCalledWith('campaign', {
-                type: 'ability_use',
-                characterName: 'TestHero',
-                abilityName: 'Envenom Weapons',
-                description: '1d8 Cold damage (6) applied to Goblin on failed Cunning Strike poison save',
-            });
         });
 
     });
@@ -794,25 +744,17 @@ describe('attackRiderHandler', () => {
             ]);
         });
 
-        it('non-immune target: the oracle is consulted and the save lane proceeds byte-unchanged', async () => {
+        it.each([
+            { roster: immuneRoster, desc: 'a non-immune target on the real roster' },
+            { roster: [], desc: 'an empty roster threaded as-is (no fabricated immunity)' },
+        ])('non-immune face: the oracle is consulted and the save lane proceeds byte-unchanged — $desc', async ({ roster }) => {
             mockTargetEffects();
             vi.mocked(isConditionImmune2024).mockResolvedValue(false);
-            const result = await applyRiderOption(makeTripAction(), makePlayerStats(), 'campaign', 'Goblin', ['Trip'], immuneRoster);
+            const result = await applyRiderOption(makeTripAction(), makePlayerStats(), 'campaign', 'Goblin', ['Trip'], roster);
 
-            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, immuneRoster, 'prone');
+            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, roster, 'prone');
             // The save prompt arms and the descriptor row lands exactly as the
             // ungated lane did (save legs return null to the modal — CLA-376).
-            expect(createSaveListener).toHaveBeenCalledTimes(1);
-            expect(teWrites()).toHaveLength(1);
-            expect(result).toBeNull();
-        });
-
-        it('roster miss degrades through the oracle — an empty roster is threaded as-is and the save lane proceeds (no fabricated immunity)', async () => {
-            mockTargetEffects();
-            vi.mocked(isConditionImmune2024).mockResolvedValue(false);
-            const result = await applyRiderOption(makeTripAction(), makePlayerStats(), 'campaign', 'Goblin', ['Trip'], []);
-
-            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
             expect(createSaveListener).toHaveBeenCalledTimes(1);
             expect(teWrites()).toHaveLength(1);
             expect(result).toBeNull();
@@ -833,24 +775,6 @@ describe('attackRiderHandler', () => {
             // options — a condition immunity can never suppress a push.
             expect(isConditionImmune2024).not.toHaveBeenCalled();
             expect(result.payload.description).toBe('Goblin was pushed 15 feet away.');
-        });
-
-        it('mass_fear delegates to resolveMassFear ahead of the handler gate — the roster threads through the delegation; the per-target frightened gate lives in the massFearHandler lane (S8/#1100)', async () => {
-            mockTargetEffects();
-            vi.mocked(isConditionImmune2024).mockResolvedValue(true);
-            const option = { name: 'Mass Fear', effect: 'mass_fear', saveType: 'WIS', saveAbility: 'WIS', condition: 'frightened' };
-            const action = makeAction({
-                automation: { type: 'attack_rider', options: [option] },
-            });
-            await applyRiderOption(action, makePlayerStats(), 'campaign', 'Goblin', ['Mass Fear'], immuneRoster);
-
-            // The delegation short-circuits before the HANDLER-level gate — the
-            // oracle is never consulted here; the roster threads through the
-            // delegation into the massFearHandler lane, which now carries its
-            // OWN #34(i) per-target frightened gate (S8/#1100 — owned by
-            // massFearHandler.saveResults.test.js).
-            expect(resolveMassFear).toHaveBeenCalledWith(expect.objectContaining({ characters: immuneRoster }));
-            expect(isConditionImmune2024).not.toHaveBeenCalled();
         });
 
         it('VT picker-header honesty: the immune primary stamps the save holder success — the header takes the "attempted on … no trip" branch, never "Trip applied"', async () => {

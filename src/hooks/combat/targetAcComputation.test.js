@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Seam: computeTargetAc — the single AC math consumed by hitResolution.js and
 // useLoggedDiceRollAttack.js at the attack-roll seam: player/NPC base-AC
 // resolution, the SP-013/B5-7 Barkskin RULESET-AWARE FLOOR (5e 16 / 2024 17,
 // following the CASTER's rules field — floor semantics, NOT an additive
 // buff), and the L5-003 half-cover +2 stamp stacking ON TOP of the floor.
-// Channel stamp read/write/matching lives in coverService.test.js;
-// buff application in barkskinHandler.test.js; the GM manual-add routing
-// (#8A — createEffectAdderHandlers writes this bucket shape) in
-// createEffectAdderHandlers.test.jsx; display pinning in
-// CharSummary-BadgesAndAC.test.jsx.
+// Coverage split — do NOT re-add these faces here: channel stamp
+// read/write/matching — coverService.test.js; producer→reader stamp wire
+// (+2 sign) — coverService.half-cover-sign.test.js; stamp × furniture
+// intersection + AUTO-MISS skip + audit reconciliation —
+// targetAcComputation.cover-no-stack.test.js; buff application/casts —
+// barkskinHandler.test.js; GM manual-add routing (#8A write side —
+// createEffectAdderHandlers writes this bucket shape) —
+// createEffectAdderHandlers.test.jsx; display pinning —
+// CharSummary-BadgesAndAC.test.jsx / CharSummary-Badges.test.jsx.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { computeTargetAc } from './targetAcComputation.js';
@@ -23,8 +27,14 @@ vi.mock('../runtime/useRuntimeState.js', () => ({
 const CAMPAIGN = 'test-campaign';
 const ATTACK = { rollType: 'attack' };
 
-function barkskin(name, sourceCharacter) {
-    store[`${name}.activeBuffs`] = [{ name: 'Barkskin', effect: 'barkskin', sourceCharacter }];
+// The cast-lane buff bucket barkskinHandler writes. source is OMITTED for the
+// GM manual-add shape (#8A: no sourceCharacter, no duration — the no-fallback
+// law stamps no clock); the write-side bytes are pinned in
+// createEffectAdderHandlers.test.jsx.
+function barkskin(name, source) {
+    const buff = { name: 'Barkskin', effect: 'barkskin' };
+    if (source !== undefined) buff.sourceCharacter = source;
+    store[`${name}.activeBuffs`] = [buff];
 }
 
 describe('computeTargetAc', () => {
@@ -60,45 +70,27 @@ describe('computeTargetAc', () => {
     });
 
     describe('SP-013/B5-7 Barkskin floor', () => {
-        it('floors a 5e-cast barkskin at 16, leaves targets at or above 16 untouched', () => {
-            barkskin('DruidTarget', 'Caster5e');
-            barkskin('PaladinTarget', 'Caster5e');
-            barkskin('Goblin 1', 'Caster5e');
+        it.each([
+            ['5e-cast', 'Caster5e', { name: 'Caster5e', rules: '5e' }, 16],
+            ['2024-cast', 'Caster2024', { name: 'Caster2024', rules: '2024' }, 17],
+            // #8A GM manual-add shape / an unresolvable caster: no caster rules
+            // resolves, so the rules-absent defaults-to-5e canonical applies
+            // (rulesFactory.js:27 idiom) — never a fabricated floor.
+            ['source-less (GM #8A manual add)', undefined, null, 16],
+        ])('a %s barkskin floors the target — floor semantics, not additive', (_label, source, casterRow, floor) => {
+            barkskin('DruidTarget', source);
+            barkskin('PaladinTarget', source);
+            barkskin('Goblin 1', source);
             const characters = [
                 { name: 'DruidTarget', computedStats: { armorClass: 9 } },
                 { name: 'PaladinTarget', computedStats: { armorClass: 20 } },
-                { name: 'Caster5e', rules: '5e' },
+                ...(casterRow ? [casterRow] : []),
             ];
-            expect(computeTargetAc(ATTACK, { name: 'DruidTarget', type: 'player' }, characters, CAMPAIGN)).toBe(16);
+            expect(computeTargetAc(ATTACK, { name: 'DruidTarget', type: 'player' }, characters, CAMPAIGN)).toBe(floor);
+            // A target already at or above the floor is untouched (floor, not ceiling).
             expect(computeTargetAc(ATTACK, { name: 'PaladinTarget', type: 'player' }, characters, CAMPAIGN)).toBe(20);
-            // EB-joined (non-player) combatants floor too
-            expect(computeTargetAc(ATTACK, { name: 'Goblin 1', type: 'npc', ac: 15 }, characters, CAMPAIGN)).toBe(16);
-        });
-
-        it('floors a 2024-cast barkskin at 17, leaves targets at or above 17 untouched', () => {
-            barkskin('DruidTarget', 'Caster2024');
-            barkskin('PaladinTarget', 'Caster2024');
-            barkskin('Goblin 1', 'Caster2024');
-            const characters = [
-                { name: 'DruidTarget', computedStats: { armorClass: 9 } },
-                { name: 'PaladinTarget', computedStats: { armorClass: 20 } },
-                { name: 'Caster2024', rules: '2024' },
-            ];
-            expect(computeTargetAc(ATTACK, { name: 'DruidTarget', type: 'player' }, characters, CAMPAIGN)).toBe(17);
-            expect(computeTargetAc(ATTACK, { name: 'PaladinTarget', type: 'player' }, characters, CAMPAIGN)).toBe(20);
-            // EB-joined (non-player) combatants floor too
-            expect(computeTargetAc(ATTACK, { name: 'Goblin 1', type: 'npc', ac: 15 }, characters, CAMPAIGN)).toBe(17);
-        });
-
-        it('#8A: a GM manual-added barkskin without a source floors at the rules-absent 5e default', () => {
-            // createEffectAdderHandlers routes the manual add into this exact
-            // bucket shape (no duration — the no-fallback law stamps no clock);
-            // with no sourceCharacter no caster resolves, so the rules-absent
-            // defaults-to-5e canonical applies (16), never a fabricated floor.
-            // The write-side bytes are pinned in createEffectAdderHandlers.test.jsx.
-            store['DruidTarget.activeBuffs'] = [{ name: 'Barkskin', effect: 'barkskin' }];
-            const characters = [{ name: 'DruidTarget', computedStats: { armorClass: 9 } }];
-            expect(computeTargetAc(ATTACK, { name: 'DruidTarget', type: 'player' }, characters, CAMPAIGN)).toBe(16);
+            // EB-joined (non-player) combatants floor too.
+            expect(computeTargetAc(ATTACK, { name: 'Goblin 1', type: 'npc', ac: 15 }, characters, CAMPAIGN)).toBe(floor);
         });
 
         it('is name-keyed: an un-buffeted target is never floored', () => {
@@ -127,26 +119,18 @@ describe('computeTargetAc', () => {
             expect(ctx.coverAcBonus).toBe(2);
         });
     });
-});
 
-// B5-7: the old isBarkskinAcFloorActive boolean gate is gone — the buff lookup
-// is private (findBarkskinBuff) and its semantics are pinned here through the
-// module's only public seam (computeTargetAc).
-describe('barkskin buff matching (through the computeTargetAc seam)', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        for (const k of Object.keys(store)) delete store[k];
-    });
-
-    it('only matches the barkskin effect key — a same-named non-barkskin buff never arms the floor', () => {
-        store['A.activeBuffs'] = [{ name: 'Barkskin', effect: 'mage_armor' }];
-        const characters = [{ name: 'A', computedStats: { armorClass: 9 } }];
-        expect(computeTargetAc(ATTACK, { name: 'A', type: 'player' }, characters, CAMPAIGN)).toBe(9);
-    });
-
-    it('a malformed (non-array) buff bucket never arms the floor', () => {
-        store['A.activeBuffs'] = 'not-an-array';
-        const characters = [{ name: 'A', computedStats: { armorClass: 9 } }];
-        expect(computeTargetAc(ATTACK, { name: 'A', type: 'player' }, characters, CAMPAIGN)).toBe(9);
+    // B5-7: the old isBarkskinAcFloorActive boolean gate is gone — the buff
+    // lookup is private (findBarkskinBuff) and its rejection faces are pinned
+    // here through the module's only public seam (computeTargetAc).
+    describe('buff-bucket rejection faces', () => {
+        it.each([
+            ['a same-named non-barkskin effect key', [{ name: 'Barkskin', effect: 'mage_armor' }]],
+            ['a malformed (non-array) bucket', 'not-an-array'],
+        ])('never arms the floor: %s', (_label, bucket) => {
+            store['A.activeBuffs'] = bucket;
+            const characters = [{ name: 'A', computedStats: { armorClass: 9 } }];
+            expect(computeTargetAc(ATTACK, { name: 'A', type: 'player' }, characters, CAMPAIGN)).toBe(9);
+        });
     });
 });

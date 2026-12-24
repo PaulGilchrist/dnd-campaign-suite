@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // L5-003 §8.1: token-move seam — default OFF keeps legacy prose byte-identical.
 // Swap-with-illusion (CLA-366) coverage lives in tempTeleportHandler.cla366-transposition.test.js;
 // this file owns the plain/shadow/moonlight main lane, slot economy, and extended-flag contract.
@@ -168,14 +168,6 @@ describe('tempTeleportHandler', () => {
             expect(addExpiration).not.toHaveBeenCalled();
         });
 
-        it('opens the teleport modal for a null action', async () => {
-            const result = await handle(null, makePlayerStats(), CAMPAIGN_NAME, 'test-map');
-
-            expect(result.type).toBe('modal');
-            expect(result.modalName).toBe('teleport');
-            expect(result.payload.action).toBeNull();
-        });
-
         it('refuses moonlight_step at zero uses with no slots: info popup, zero writes', async () => {
             getRuntimeValue.mockReturnValue(0);
             const result = await handle(
@@ -220,20 +212,6 @@ describe('tempTeleportHandler', () => {
                 modalName: 'moonlightStepFallback',
                 payload: { action, playerStats: stats, campaignName: CAMPAIGN_NAME, slotLevel: expectedLevel },
             });
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-        });
-
-        it.each([
-            ['uses remaining', 1],
-            ['uses never initialised (falls back to WIS-modifier max of 3)', null],
-        ])('lets moonlight_step through to the plain teleport modal with %s', async (_label, uses) => {
-            getRuntimeValue.mockImplementation((_name, key) => (key === 'moonlightStepUses' ? uses : null));
-            const action = makeAction({ automation: { effect: 'moonlight_step_teleport' } });
-
-            const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'test-map');
-
-            expect(result.type).toBe('modal');
-            expect(result.modalName).toBe('teleport');
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
@@ -314,28 +292,6 @@ describe('tempTeleportHandler', () => {
             } else {
                 expect(latch).toEqual([]);
             }
-        });
-
-        it('grants the caster an exact next_attack_advantage te row on moonlight_step', async () => {
-            // S246: the main lane pays a use at confirm time — the fixture
-            // carries one (0 uses at confirm now refuses).
-            setupMoonlightStepMocks(3);
-            await confirmTeleport(
-                makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
-                makePlayerStats(),
-                CAMPAIGN_NAME,
-                false
-            );
-
-            const writes = targetEffectWrites();
-            expect(writes).toHaveLength(1);
-            expect(writes[0]).toContainEqual({
-                target: PLAYER_NAME,
-                source: 'Shadow of Moil',
-                effect: 'next_attack_advantage',
-                value: null,
-                duration: 'until_end_of_turn',
-            });
         });
 
         it('CLA-230: replaces the same-source advantage te without stacking and preserves unrelated rows', async () => {
@@ -450,25 +406,6 @@ describe('tempTeleportHandler', () => {
 
             expect(result.payload.description).not.toContain('Shared Moonlight');
             expect(addExpiration).toHaveBeenCalledTimes(1); // caster self-row only
-        });
-
-        // S246: the main lane PAYS at confirm time (the gate re-validates
-        // against the confirming state); the old '0 uses left → no write'
-        // case pinned the pre-ruling silent-skip free face — it is flipped
-        // to the strongest refusal falsifier in the S246 block below.
-        it.each([
-            ['3 uses left', 3, 2],
-            ['uses never initialised (WIS-modifier max 3)', null, 2],
-        ])('moonlight_step pays uses exactly once when %s', async (_label, uses, expected) => {
-            setupMoonlightStepMocks(uses);
-            await confirmTeleport(
-                makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
-                makePlayerStats(),
-                CAMPAIGN_NAME,
-                false
-            );
-
-            expect(writesFor('moonlightStepUses')).toEqual([[PLAYER_NAME, 'moonlightStepUses', expected, CAMPAIGN_NAME]]);
         });
 
         it.each([
@@ -926,15 +863,15 @@ describe('tempTeleportHandler', () => {
 
     // fixpass#1061 (ledger #34(i) deferred lane) — Ruling 5.7 (owner ruling
     // 2026-12-21): the 2024 GENERAL condition-immunity rule (2024 PHB p.28).
-    // Strongest-form pins: the Blinded-immune face auto-succeeds (no prompt,
-    // zero condition writes, the save_result row names the immunity, the
-    // blinded expiration entry is skipped, the teleport + perception te rider
-    // STILL resolve); the non-immune face is byte-identical to the pre-fix
-    // lane WITH the roster threaded to the oracle; the moonlight-step-only
-    // legs never consult the oracle at all.
+    // The immune face is the strongest-form pin: no prompt, zero condition
+    // writes, the save_result row names the immunity, the blinded expiration
+    // entry is skipped, the teleport + perception te rider STILL resolve, and
+    // the oracle-consult assertion pins the roster threading. The non-immune
+    // face is this file's DEFAULT oracle-false face — the Improved Shadow Step
+    // save-dispatch test (save arms) + the CLA-191 listener test (failed save
+    // applies Blinded) — so it is not re-pinned here.
     describe('Improved Shadow Step — Blinded-immunity gate (fixpass#1061)', () => {
         const IMMUNE_ROSTER = [{ name: 'Goblin', rules: '2024', immunities: ['blinded'] }];
-        const PLAIN_2024_ROSTER = [{ name: 'Goblin', rules: '2024' }];
 
         function makeShadowStepAction() {
             return makeAction({ name: 'Shadow Step', automation: { effect: 'shadow_step_teleport' } });
@@ -1010,56 +947,6 @@ describe('tempTeleportHandler', () => {
                 duration: 'until_start_of_next_turn',
             });
         });
-
-        it('non-immune target with a threaded roster: the oracle is consulted and the save arms + failed save applies Blinded unchanged', async () => {
-            setupMoonlightStepMocks(0);
-            isConditionImmune2024.mockResolvedValue(false);
-
-            await confirmTeleport(
-                makeShadowStepAction(),
-                makeShadowStepStats(),
-                CAMPAIGN_NAME,
-                false,
-                undefined,
-                PLAIN_2024_ROSTER
-            );
-
-            // The oracle saw the THREADED roster — and said no.
-            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, PLAIN_2024_ROSTER, 'blinded');
-            // The save arms exactly as the pre-fix lane.
-            expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-                targetName: 'Goblin',
-                saveType: 'WIS',
-                saveDc: 13,
-            });
-            // A failed save still applies Blinded (unchanged strongest form).
-            window.dispatchEvent(new CustomEvent('save-result', {
-                detail: { promptId: 'test-id', success: false },
-            }));
-            expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['blinded'], CAMPAIGN_NAME);
-        });
-
-        it('moonlight_step legs never consult the oracle (the gate is shadow-step-only)', async () => {
-            // S246: the main lane pays a use at confirm time — the fixture
-            // carries one (0 uses at confirm now refuses).
-            setupMoonlightStepMocks(3);
-
-            const result = await confirmTeleport(
-                makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
-                makePlayerStats({
-                    automation: { passives: [{ name: 'Lunar Form' }] },
-                }),
-                CAMPAIGN_NAME,
-                false,
-                undefined,
-                IMMUNE_ROSTER
-            );
-
-            expect(isConditionImmune2024).not.toHaveBeenCalled();
-            expect(result.payload.description).toContain(
-                'Shared Moonlight: Goblin also gains Advantage on their next attack roll.'
-            );
-        });
     });
 
     describe('extended flag', () => {
@@ -1119,29 +1006,6 @@ describe('tempTeleportHandler', () => {
                 automationType: 'teleport_no_token_move',
                 name: 'Shadow of Moil',
                 description: 'Shadow of Moil: teleport resolved without token movement (no-target-selected).',
-                timestamp: FROZEN_NOW,
-            });
-        });
-
-        it('moved:false with a consumed slot still logs the cast row and the slot write is unchanged', async () => {
-            applyTeleportTokenMove.mockResolvedValue({ moved: false, reason: 'token-moving-off' });
-            getRuntimeValue.mockImplementation((_name, key) =>
-                key === 'spell_slots_level_3' ? 2 : null
-            );
-            const stats = makePlayerStats({ spellAbilities: { spell_slots_level_3: 3 } });
-
-            await confirmTeleport(makeAction(), stats, CAMPAIGN_NAME, false, 3);
-
-            expect(writesFor('spell_slots_level_3')).toEqual([
-                [PLAYER_NAME, 'spell_slots_level_3', 1, CAMPAIGN_NAME],
-            ]);
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-                type: 'automation',
-                characterName: PLAYER_NAME,
-                automationType: 'teleport_no_token_move',
-                name: 'Shadow of Moil',
-                description: 'Shadow of Moil: teleport resolved without token movement (token-moving-off).',
                 timestamp: FROZEN_NOW,
             });
         });

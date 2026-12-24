@@ -1,19 +1,24 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Generic MA-0010 hit-clause lane owner (family map in
 // handlePlainDamage.ma1732-wyvern-sting-poisoned-grant.test.js): grant
 // payload + provenance meta + reason bytes, clause-absent/unresolved-hit
-// zero-write, already-active dedupe, Large-or-smaller size ladder (incl.
-// Huge refusal and 'Medium or Small' pass), PFEG ward split, and the
-// buildHitConditionClause null negatives deferred here by
+// zero-write, already-active merge/dedupe, Large-or-smaller size ladder
+// (incl. Huge refusal, 'Medium or Small' range parse, and the size-absent
+// lenient branch), the PFEG-ward vs generic condition-immunity suppression
+// trace matrix (SP-094/F-5.7-C), and the buildHitConditionClause null
+// negatives deferred here by
 // handlePlainDamage.ma1489-life-drain.test.js (the parseHitHpMaxReduce
 // truth tables live in MonsterCardHelpers.ma1645-nightbringer-bite-drain
 // .test.js). Per-row monsters.json bytes are pinned ONCE by the catalogue
 // test below; lane execution is shape-identical across rows, so the
 // end-to-end run covers each clause shape (cond+DC, cond-only, te-only,
 // combined) with one representative row — the te-only row is the
-// aberrant-spirit-slaad Claw, whose data row healingBlock.test.js's header
-// delegates to this file. te→attack-mode consumer folds are NOT repeated
-// here: conditionEffectsCompute.test.js (registry census) and
+// aberrant-spirit-slaad Claw, the producer-side no_healing pin
+// healingBlock.test.js's header delegates here (the gate's reader truth
+// table lives in healingBlock.test.js itself; the hand-crafted consumer
+// fixture this file used to hold was removed 2026-12-24 as redundant).
+// te→attack-mode consumer folds are NOT repeated here:
+// conditionEffectsCompute.test.js (registry census) and
 // conditionEffects.test.js (combineAttackModes matrix) own those bytes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -408,24 +413,27 @@ describe('hit-clause miss flows (generic)', () => {
         expect(conditionLogs(logEntry)).toHaveLength(0);
     });
 
-    it('does not duplicate conditions already active on the target', async () => {
-        getRuntimeValue.mockImplementation((name, prop) => (prop === 'activeConditions' ? ['prone'] : null));
+    it('merges into existing active conditions without duplicating an already-active one', async () => {
+        // Prone already stands: the clause's prone must not duplicate it, and
+        // the unrelated grappled must survive the merge (order preserved).
+        getRuntimeValue.mockImplementation((name, prop) => (prop === 'activeConditions' ? ['grappled', 'prone'] : null));
         const action = findAction('arch-hag', 'Spectral Claw');
         await resolveHit(action, 'Arch-hag 1');
 
-        const condCall = runtimeWrite('activeConditions');
-        expect(condCall[2].filter(c => String(c).toLowerCase() === 'prone')).toHaveLength(1);
+        expect(runtimeWrite('activeConditions')[2]).toEqual(['grappled', 'prone']);
     });
 });
 
 describe('hit-clause size gate (MA-0553/MA-1459 ladder)', () => {
     // Medium/Small passes are exercised by every other lane test (default
-    // victim is Medium); this ladder pins the boundary + range-size parse.
+    // victim is Medium); this ladder pins the Large boundary, the range-size
+    // parse ('Medium or Small' — the MA-0553 regression), the refusal side,
+    // and the documented size-absent leniency (unknown sizes stay lenient).
     it.each([
         ['Large', true],
         ['Medium or Small', true],
+        [undefined, true],
         ['Huge', false],
-        ['Gargantuan', false],
     ])('%s victim passes gate: %s', async (size, grants) => {
         loadCombatSummary.mockResolvedValue({
             creatures: [{ name: TARGET, type: 'npc', size, ac: 12, currentHp: 999, maxHp: 999 }],
@@ -442,86 +450,16 @@ describe('hit-clause size gate (MA-0553/MA-1459 ladder)', () => {
     });
 });
 
-describe('no_healing heal-block consumer (MA-0016/MA-0556 shape)', () => {
-    it('the granted te shape is the shape isHealingBlocked reads', async () => {
-        getRuntimeValue.mockImplementation((char, key) => {
-            if (char === 'campaign' && key === 'targetEffects') {
-                return [{ target: TARGET, effect: 'no_healing', source: 'Death Cultist 1', duration: 'until_start_of_next_turn' }];
-            }
-            return null;
-        });
-        const { getHealingBlockEffect, isHealingBlocked } = await import('../../../services/rules/combat/healingBlock.js');
-        expect(getHealingBlockEffect(TARGET, 'test-campaign')).toMatchObject({ effect: 'no_healing', source: 'Death Cultist 1' });
-        expect(isHealingBlocked(TARGET, 'test-campaign', 5)).toMatchObject({ effect: 'no_healing' });
-    });
-});
-
-// SP-094: PFEG ward immunity — a Charmed/Frightened on-hit rider from a
-// warded creature type is suppressed with a refusal log; other hits inert-safe.
-describe('SP-094 hit-clause PFEG ward immunity', () => {
-    const CHARMFING_HIT_ACTION = { name: 'Touch', attack_bonus: 7, damage_dice_primary: '1d8 + 4', damage_type_primary: 'Psychic', hit_conditions: ['charmed'] };
-
-    beforeEach(() => {
-        applyDamageToTarget.mockReturnValue({ finalDamage: 12, newHp: 47, damageReduced: false });
-        loadCombatSummary.mockResolvedValue({
-            creatures: [
-                { name: 'War_Cleric', type: 'player', size: 'Medium', ac: 12, currentHp: 59, maxHp: 59 },
-                { name: 'Succubus 1', type: 'npc', monsterType: 'Fiend', size: 'Medium' },
-            ],
-        });
-        playerIsImmuneToCondition.mockImplementation(({ conditionKey, playerStats }) => (
-            playerStats?.name === 'War_Cleric' && (conditionKey === 'charmed' || conditionKey === 'frightened')
-        ));
-        getRuntimeValue.mockImplementation((name, prop) => {
-            if (prop === 'activeConditions') return [];
-            if (prop === 'activeBuffs') return [{ effect: 'protection_from_evil_and_good' }];
-            if (prop === 'protectionFromEvilAndGoodWardedTypes') return ['Aberration', 'Celestial', 'Elemental', 'Fey', 'Fiend', 'Undead'];
-            return null;
-        });
-    });
-
-    async function succubusTouch() {
-        const fn = createLogDamageAndShow({ ...deps, characterName: 'Succubus 1' });
-        await fn({ name: 'Touch', formula: '1d8 + 4', total: 12, rolls: [8], modifier: 4, context: {
-            targetName: 'War_Cleric', damageType: 'Psychic', attackerName: 'Succubus 1',
-            hitClause: buildHitConditionClause(CHARMFING_HIT_ACTION),
-        } });
-    }
-
-    it('warded charmed-on-hit is blocked: no condition write, refusal logged', async () => {
-        await succubusTouch();
-
-        const condCall = setRuntimeValue.mock.calls.find(c => c[0] === 'War_Cleric' && c[1] === 'activeConditions');
-        expect(condCall).toBeUndefined();
-        const blocked = deps.logEntry.mock.calls.map(c => c[0]).find(e => e.type === 'automation blocked');
-        expect(blocked).toBeTruthy();
-        expect(blocked).toMatchObject({ characterName: 'War_Cleric', sourceName: 'Succubus 1', abilityName: 'Touch' });
-        expect(blocked.description).toMatch(/Fiend/);
-        // F-5.7-C coexistence (#1003): the ward refusal stays the ward's alone —
-        // zero generic suppression rows for the same suppression (never a double trace).
-        expect(deps.logEntry.mock.calls.map(c => c[0]).filter(e => e.automationType === 'condition_immunity')).toHaveLength(0);
-    });
-
-    it('non-warded charmed-on-hit lands', async () => {
-        playerIsImmuneToCondition.mockReturnValue(false);
-        await succubusTouch();
-
-        const condCall = setRuntimeValue.mock.calls.find(c => c[0] === 'War_Cleric' && c[1] === 'activeConditions');
-        expect(condCall).toBeTruthy();
-        expect(condCall[2]).toEqual(['charmed']);
-        // F-5.7-C falsifier (#1003): no immunity → zero suppression rows (byte-inert).
-        expect(deps.logEntry.mock.calls.map(c => c[0]).some(e => e.automationType === 'condition_immunity')).toBe(false);
-    });
-});
-
-// F-5.7-C family (Class D log honesty — the hit-clause twin of #996's landed
-// saveProcessing suppression row, #1003): a NON-ward playerIsImmuneToCondition
-// basis (static race / feature automation / active buff — indistinguishable at
-// the boolean verdict without duplicating its formula) must leave the fleet
-// suppression row instead of a silent skip. The PFEG ward keeps its refusal
-// ALONE (the coexistence pin extends the SP-094 face above); this describe owns
-// the non-ward trace face.
-describe('F-5.7-C hit-clause condition-immunity suppression trace (non-ward basis)', () => {
+// SP-094 + F-5.7-C family (Class D log honesty — the hit-clause twin of
+// #996's landed saveProcessing suppression row): a Charmed/Frightened-on-hit
+// rider is split by the victim's condition immunities, and every suppression
+// leaves exactly one honest trace. The PFEG ward basis keeps its refusal ALONE
+// (#1003 coexistence — zero generic suppression rows for the same
+// suppression, never a double trace); a NON-ward basis (static race / feature
+// automation / active buff — indistinguishable at the boolean verdict without
+// duplicating its formula) leaves the fleet's generic suppression row instead
+// of a silent skip; no immunity is byte-inert.
+describe('hit-clause condition immunity: ward refusal vs generic suppression trace', () => {
     const CHARM_HIT_ACTION = { name: 'Touch', attack_bonus: 7, damage_dice_primary: '1d8 + 4', damage_type_primary: 'Psychic', hit_conditions: ['charmed'] };
 
     beforeEach(() => {
@@ -532,8 +470,6 @@ describe('F-5.7-C hit-clause condition-immunity suppression trace (non-ward basi
                 { name: 'Succubus 1', type: 'npc', monsterType: 'Fiend', size: 'Medium' },
             ],
         });
-        // No PFEG anywhere — the ward row can never fire on this fixture, so any
-        // trace row must be the generic suppression row.
         getRuntimeValue.mockImplementation((name, prop) => (prop === 'activeConditions' ? [] : null));
     });
 
@@ -545,12 +481,40 @@ describe('F-5.7-C hit-clause condition-immunity suppression trace (non-ward basi
         } });
     }
 
-    it('non-ward immunity: exactly one generic suppression row — no ward refusal, no condition write', async () => {
+    function logRows() {
+        return deps.logEntry.mock.calls.map(c => c[0]);
+    }
+
+    it('PFEG-warded charmed-on-hit is blocked: the ward refusal alone — no generic suppression row, no condition write', async () => {
+        playerIsImmuneToCondition.mockReturnValue(true);
+        getRuntimeValue.mockImplementation((name, prop) => {
+            if (prop === 'activeConditions') return [];
+            if (prop === 'activeBuffs') return [{ effect: 'protection_from_evil_and_good' }];
+            if (prop === 'protectionFromEvilAndGoodWardedTypes') return ['Aberration', 'Celestial', 'Elemental', 'Fey', 'Fiend', 'Undead'];
+            return null;
+        });
+        await succubusTouch();
+
+        expect(runtimeWrite('activeConditions')).toBeUndefined();
+        expect(runtimeWrite('activeConditionMeta')).toBeUndefined();
+        const rows = logRows();
+        const blocked = rows.filter(e => e.type === 'automation blocked');
+        expect(blocked).toHaveLength(1);
+        expect(blocked[0]).toMatchObject({ characterName: 'War_Cleric', sourceName: 'Succubus 1', abilityName: 'Touch' });
+        expect(blocked[0].description).toMatch(/Fiend/);
+        // F-5.7-C coexistence (#1003): the ward refusal stays the ward's alone —
+        // zero generic suppression rows for the same suppression (never a double trace).
+        expect(rows.some(e => e.automationType === 'condition_immunity')).toBe(false);
+    });
+
+    it('non-ward immunity basis: exactly one generic suppression row — no ward refusal, no condition write', async () => {
+        // No PFEG anywhere — the ward row can never fire on this fixture, so any
+        // trace row must be the generic suppression row.
         playerIsImmuneToCondition.mockReturnValue(true);
         await succubusTouch();
 
         expect(runtimeWrite('activeConditions')).toBeUndefined();
-        const rows = deps.logEntry.mock.calls.map(c => c[0]);
+        const rows = logRows();
         expect(rows.some(e => e.type === 'automation blocked')).toBe(false);
         const suppression = rows.filter(e => e.automationType === 'condition_immunity');
         expect(suppression).toHaveLength(1);
@@ -563,12 +527,12 @@ describe('F-5.7-C hit-clause condition-immunity suppression trace (non-ward basi
         expect(suppression[0].description).toBe('War_Cleric is immune to Charmed — condition not applied.');
     });
 
-    it('no immunity: byte-inert — condition lands, zero suppression rows', async () => {
+    it('no immunity: byte-inert — condition lands, zero suppression/refusal rows', async () => {
         playerIsImmuneToCondition.mockReturnValue(false);
         await succubusTouch();
 
         expect(runtimeWrite('activeConditions')?.[2]).toEqual(['charmed']);
-        const rows = deps.logEntry.mock.calls.map(c => c[0]);
+        const rows = logRows();
         expect(rows.some(e => e.automationType === 'condition_immunity')).toBe(false);
         expect(rows.some(e => e.type === 'automation blocked')).toBe(false);
     });

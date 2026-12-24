@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // SP-094: Protection from Evil and Good charm immunity must be enforced on the
@@ -9,7 +9,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // saveProcessing.failed-save-conditions.test.js; the PFEG immunity FORMULA is owned
 // by services/combat/automation/automationImmunities.test.js; aura split logic is
 // owned by the auraConditionImmunity tests — this file keeps only the processSaveRoll
-// ward seam: per-condition suppression, refusal-gate branches, and grant passthrough.
+// ward seam: per-condition ward suppression and the refusal-ATTRIBUTION gate (the
+// `automation blocked` ward row fires only when the ward's own warded-types list
+// covers the attacker; every other immunity basis gets the fleet's generic
+// suppression row). The grant-passthrough negative (non-immune condition lands)
+// and the generic suppression-row face are owned by
+// saveProcessing.condition-immunity-suppression.test.js.
 
 const runtimeStore = {};
 const entries = [];
@@ -130,14 +135,6 @@ describe('SP-094 PFEG charm immunity on monster save-chip lane', () => {
         // Real logWardedConditionImmunity formats the condition, resolved attacker
         // type (monsterType → resolveCreatureType) and ward attribution verbatim.
         expect(blocked.description).toContain("can't be Charmed by Succubus 1 (Fiend) — Protection from Evil and Good");
-    });
-
-    it('humanoid attacker: charm is not warded, condition still lands', async () => {
-        seedWard();
-        await resolveFailedSave('Bandit 1');
-
-        expect(runtimeStore['War_Cleric.activeConditions']).toEqual(['charmed']);
-        expect(entries.some(e => e.type === 'automation blocked')).toBe(false);
     });
 
     // Multi-condition row: immunity/ward is PER-CONDITION (mirroring the aura split),

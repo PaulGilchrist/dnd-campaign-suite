@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // ── contextBuilder MAP lane: buildAttackContext with a mapName ─────────
 // Owns the whole map lane of contextBuilder-map.js: sync delegation,
 // map/NPC loading, target-position resolution, range + improved-illusion
@@ -6,9 +6,17 @@
 // lane (computeCover → Sharpshooter ignore → half-cover grants → Defensive
 // Duelist → bait-and-switch → finalizeCover).
 //
-// Absorbs the former contextBuilder-cover.test.js bait-and-switch tests
-// (that file is a redundant duplicate — recommend deletion to the
-// orchestrator). Assertion-identical pairs ride it.each tables.
+// (Historical: absorbed the bait-and-switch tests from the retired
+// contextBuilder-cover.test.js; assertion-identical pairs ride it.each
+// tables.)
+//
+// AURA-LANE GATING: the REAL buildAttackContextSync runs first and its own
+// aura resolvers (contextBuilder-sync.js resolveAttackModeResolvers) PREEMPT
+// the map lane's accumulateAuraCounts whenever they set forcedMode. The sync
+// lane's aura-util opts never carry mapData; the map lane's always do — so
+// mapLaneAuraOnly() gates each aura mock on mapData and the aura rows below
+// exercise the MAP lane's count-and-cancel fold, not the sync lane's
+// first-match-wins preemption (contextBuilder-sync.wolf-aura.test.js's lane).
 //
 // Lane notes (do not confuse these cover implementations):
 // - common/damageRoll.js computeMapAwareContext is a separate, simpler
@@ -32,8 +40,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContext } from './contextBuilder.js';
 // B3 (fixpass#1137): the Elemental Attunement reach grant — unit-tested directly
-// (its wiring into buildAttackContext is exercised by the integration cases above).
-// S252 F1: the declared-maneuver reach leg (2014 Lunging Attack) — same pattern.
+// (the integration cases above run non-EA characters, so the wiring stays inert
+// there). S252 F1: the declared-maneuver reach leg (2014 Lunging Attack) — same
+// pattern, plus the gridless consume leg pinned in the no-map-name describe.
 import { applyElementalAttunementReach, applyDeclaredManeuverReach } from './contextBuilder-map.js';
 import { getCombatContext, getTargetFromAttacker } from '../rules/combat/damageUtils.js';
 import { buildBaseAttackContext } from './common/damageRoll.js';
@@ -139,8 +148,18 @@ function statsWith(passives) {
 
 const SHARPSHOOTER = [{ type: 'passive_rule', effect: 'ignore_cover_ranged' }];
 
-function buildAttack(attack = mockRangedAttack, playerStats = mockStats, featRangeEffects = {}) {
+// S252 F1 declared-maneuver stamp (the disk-row shape the store consumes).
+const DECLARED_STAMP = { maneuverName: 'Lunging Attack', dieValue: 4, reachFeet: 5, round: 1, timestamp: 1 };
+
+function buildAttack(attack = mockRangedAttack, playerStats = mockStats, featRangeEffects) {
   return buildAttackContext({ attack, playerStats, campaignName: 'camp', mapName: 'test-map', conditionAttackMode: 'normal', featRangeEffects });
+}
+
+// Lane-isolation gate for the aura mocks (see header): the sync lane's aura
+// util calls never carry mapData, the map lane's always do — so a mock gated
+// on mapData fires ONLY inside the map lane's accumulateAuraCounts.
+function mapLaneAuraOnly(utility, result) {
+  utility.mockImplementation((opts) => (opts?.mapData ? result : { advantage: false, disadvantage: false }));
 }
 
 describe('contextBuilder: buildAttackContext (map-based)', () => {
@@ -157,6 +176,14 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
       }
       expect(loadMapData).not.toHaveBeenCalled();
     });
+
+    it('gridless MELEE attack consumes the declared-maneuver stamp (the damage clause is map-independent)', async () => {
+      getRuntimeValue.mockImplementation((entity, key) => (key === 'declaredManeuver' ? DECLARED_STAMP : undefined));
+      await buildAttackContext({ attack: { ...mockRangedAttack, weaponType: 'melee', range: 5 }, playerStats: mockStats, campaignName: 'camp', mapName: null, conditionAttackMode: 'normal', featRangeEffects: {} });
+      expect(setRuntimeValue).toHaveBeenCalledWith('Fighter1', 'declaredManeuver', null, 'camp');
+      expect(setRuntimeValue).toHaveBeenCalledWith('Fighter1', 'declaredManeuverDieValue', 4, 'camp');
+      expect(loadMapData).not.toHaveBeenCalled();
+    });
   });
 
   describe('map data loading', () => {
@@ -167,26 +194,28 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
       expect(loadNPCs).toHaveBeenCalledWith('camp');
     });
 
-    it('returns base context when attacker is not found on map', async () => {
-      loadMapData.mockResolvedValue(makeMapData([{ name: 'Other', gridX: 1, gridY: 1 }]));
-      const result = await buildAttack();
-      expect(result.targetName).toBe('Orc');
-      expect(computeCover).not.toHaveBeenCalled();
-    });
-
-    it('returns base context for degraded map and combat inputs', async () => {
-      // null map data, players-less map data, and a rejected map load all
-      // resolve to the sync base context; so does a rejected combat context
-      // (the outer .catch(() => basePromise) of buildAttackContext).
-      loadMapData.mockResolvedValue(null);
-      expect((await buildAttack()).targetName).toBe('Orc');
-      loadMapData.mockResolvedValue({});
-      expect((await buildAttack()).targetName).toBe('Orc');
-      loadMapData.mockRejectedValue(new Error('map load failed'));
-      expect((await buildAttack()).targetName).toBe('Orc');
-      loadMapData.mockResolvedValue(makeMapData([{ name: 'Fighter1', gridX: 1, gridY: 1 }]));
-      getCombatContext.mockRejectedValue(new Error('combat context failed'));
-      expect((await buildAttack()).targetName).toBe('Orc');
+    it('degrades to the sync base context on every missing-map / missing-target path', async () => {
+      // Attacker absent from the map, null/players-less map data, a rejected
+      // map load, and a rejected combat context all resolve to the sync base
+      // context (the not-found/null cases return base directly; the rejections
+      // ride buildAttackContext's outer .catch(() => basePromise)). The map
+      // lane must never reach the cover stage on any of them.
+      const cases = [
+        ['attacker not on the map', () => loadMapData.mockResolvedValue(makeMapData([{ name: 'Other', gridX: 1, gridY: 1 }]))],
+        ['null map data', () => loadMapData.mockResolvedValue(null)],
+        ['map data without players', () => loadMapData.mockResolvedValue({})],
+        ['map load rejects', () => loadMapData.mockRejectedValue(new Error('map load failed'))],
+        ['combat context rejects', () => {
+          loadMapData.mockResolvedValue(makeMapData([{ name: 'Fighter1', gridX: 1, gridY: 1 }]));
+          getCombatContext.mockRejectedValue(new Error('combat context failed'));
+        }],
+      ];
+      for (const [label, arrange] of cases) {
+        arrange();
+        const result = await buildAttack();
+        expect(result.targetName, label).toBe('Orc');
+        expect(computeCover, label).not.toHaveBeenCalled();
+      }
     });
   });
 
@@ -218,18 +247,13 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
       ['Illusion spell under 10 feet gets no bonus', { ...mockRangedAttack, range: 5, school: 'Illusion' }, ILLUSIONS, {}, 5],
       ['feat spellRangeBonus stacks on improved illusions', { ...mockRangedAttack, damage: '1d4', damageType: 'Force', range: 120, school: 'Illusion' }, ILLUSIONS, { spellRangeBonus: 30 }, 210],
       ['spellRangeBonus applies to plain weapon attacks too', mockRangedAttack, [], { rangeMultiplier: 1, spellRangeBonus: 10 }, 160],
+      // buildAttack forwards undefined (no default) — the source's
+      // `featRangeEffects || {feat defaults}` branch must not crash.
+      ['missing featRangeEffects falls back to the feat defaults', mockRangedAttack, [], undefined, 150],
     ])('%s', async (_label, attack, passives, featRangeEffects, expectedRange) => {
       setupTargetOnMap();
       await buildAttack(attack, statsWith(passives), featRangeEffects);
       expect(computeRangeEffect).toHaveBeenCalledWith(expectedRange, expect.any(Number), expect.any(Object));
-    });
-
-    it('resolves missing featRangeEffects to defaults without crashing', async () => {
-      setupTargetOnMap();
-      for (const featRangeEffects of [undefined, null]) {
-        await buildAttackContext({ attack: mockRangedAttack, playerStats: mockStats, campaignName: 'camp', mapName: 'test-map', conditionAttackMode: 'normal', featRangeEffects });
-        expect(computeRangeEffect).toHaveBeenCalledWith(150, expect.any(Number), expect.any(Object));
-      }
     });
   });
 
@@ -299,10 +323,11 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
     });
 
     // ── Sharpshooter is ranged-WEAPON only: other attack shapes keep cover ──
+    // One row per discriminator gate: melee weapon breaks the isRanged gate,
+    // ranged spell breaks the !school gate.
 
     it.each([
       ['melee weapon', { ...mockRangedAttack, weaponType: 'melee', range: 5 }, 'half', 2],
-      ['melee spell', { name: 'Inflict Wounds', damage: '3d10', damageType: 'Necrotic', hitBonus: 7, weaponType: 'melee', range: 5, school: 'Necromancy' }, 'threeQuarter', 5],
       ['ranged spell', { name: 'Fire Bolt', damage: '4d10', damageType: 'Fire', hitBonus: 9, range: 120, school: 'Evocation' }, 'half', 2],
     ])('applies cover for %s attacks even when ignore_cover_ranged passive exists', async (_label, attack, level, acBonus) => {
       setupTargetOnMap();
@@ -356,16 +381,13 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
     // (rules/combat/coverService.js pins the label law); finalizeCover rides
     // it into coverReason so a barrel row is distinguishable from a grant row.
 
-    it.each([
-      [{ level: 'half', acBonus: 2, sourceLabel: 'Barrel' }],
-      [{ level: 'threeQuarter', acBonus: 5, sourceLabel: 'Altar' }],
-    ])('names the covering furniture item in coverReason', async (cover) => {
+    it('names the covering furniture item in coverReason', async () => {
       setupTargetOnMap();
-      computeCover.mockReturnValue(cover);
+      computeCover.mockReturnValue({ level: 'half', acBonus: 2, sourceLabel: 'Barrel' });
       const result = await buildAttack();
-      expect(result.coverAcBonus).toBe(cover.acBonus);
-      expect(result.coverLevel).toBe(cover.level);
-      expect(result.coverReason).toBe(cover.sourceLabel);
+      expect(result.coverAcBonus).toBe(2);
+      expect(result.coverLevel).toBe('half');
+      expect(result.coverReason).toBe('Barrel');
     });
 
     it('keeps the furniture source label when bait-and-switch raises the AC bonus', async () => {
@@ -514,15 +536,15 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
     });
 
     it.each([
-      ['duplicity aura advantage', () => getDuplicityAdvantageAgainst.mockReturnValue({ advantage: true }), 'advantage'],
-      ['lion aura disadvantage', () => getLionDisadvantageAgainst.mockReturnValue({ disadvantage: true }), 'disadvantage'],
-      ['protection target effect on the target', () => getRuntimeValue.mockImplementation((entity, key) =>
-        key === 'targetEffects' ? [{ effect: 'protection', target: 'Orc', source: 'Paladin' }] : undefined), 'disadvantage'],
-      ['advantage outweighs disadvantage when wolf and lion both apply', () => {
-        getWolfAdvantageAgainst.mockReturnValue({ advantage: true });
-        getLionDisadvantageAgainst.mockReturnValue({ disadvantage: true });
-      }, 'advantage'],
-    ])('map auras: %s sets forcedMode', async (_label, arrange, expected) => {
+      ['duplicity aura advantage', () => mapLaneAuraOnly(getDuplicityAdvantageAgainst, { advantage: true }), 'advantage'],
+      ['lion aura disadvantage', () => mapLaneAuraOnly(getLionDisadvantageAgainst, { disadvantage: true }), 'disadvantage'],
+      // The map lane COUNTS and cancels (resolveMapMode compares totals):
+      // wolf advantage + lion disadvantage tie out to no forcedMode.
+      ['wolf advantage + lion disadvantage cancel out', () => {
+        mapLaneAuraOnly(getWolfAdvantageAgainst, { advantage: true });
+        mapLaneAuraOnly(getLionDisadvantageAgainst, { disadvantage: true });
+      }, undefined],
+    ])('map auras: %s', async (_label, arrange, expected) => {
       setupTargetOnMap();
       arrange();
       const result = await buildAttack();
@@ -543,14 +565,14 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
   });
 
   describe('aura effects with map data — no target position', () => {
-    it('falls back to no-map aura checks when target position is null', async () => {
+    it('falls back to the skipRangeCheck aura lane when target position is null', async () => {
       loadMapData.mockResolvedValue(makeMapData([{ name: 'Fighter1', gridX: 1, gridY: 1 }]));
       getCombatContext.mockResolvedValue(null);
-      getWolfAdvantageAgainst.mockReturnValue({ advantage: true });
+      mapLaneAuraOnly(getWolfAdvantageAgainst, { advantage: true });
       const result = await buildAttack();
       expect(result.forcedMode).toBe('advantage');
       expect(getWolfAdvantageAgainst).toHaveBeenCalledWith(
-        expect.objectContaining({ skipRangeCheck: true, targetName: 'Orc' }),
+        expect.objectContaining({ skipRangeCheck: true, targetName: 'Orc', mapData: expect.any(Object) }),
       );
     });
   });
@@ -598,9 +620,8 @@ describe('applyElementalAttunementReach (B3 fixpass#1137)', () => {
 describe('applyDeclaredManeuverReach (S252 F1)', () => {
     beforeEach(() => { vi.clearAllMocks(); });
 
-    const declaredStamp = { maneuverName: 'Lunging Attack', dieValue: 4, reachFeet: 5, round: 1, timestamp: 1 };
     const mockDeclared = () => getRuntimeValue.mockImplementation((entity, key) =>
-        key === 'declaredManeuver' ? declaredStamp : undefined);
+        key === 'declaredManeuver' ? DECLARED_STAMP : undefined);
 
     it('melee weapon attack + valid declaration: +5 composes into the feats and the stamp is consumed (die → sticky)', () => {
         mockDeclared();

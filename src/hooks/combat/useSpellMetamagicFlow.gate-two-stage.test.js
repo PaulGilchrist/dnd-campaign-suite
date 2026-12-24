@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Two-stage flow-orchestration seam for useSpellMetamagicFlow.
 // Owns: gateMetamagic → stage-machine entry, select→advance→confirm→clear+log,
 // armed-skip zero-write dismissal, and the flow-level stage-order asymmetry
@@ -15,6 +15,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
 import { addEntry } from '../../services/ui/logService.js';
+import { applyResistanceEffect } from '../../services/automation/index.js';
+import { incrementFreeCastResource } from '../../services/rules/spells/spellPreparationService.js';
 import { setRuntimeValue } from '../runtime/useRuntimeState.js';
 
 // ── Mocks (module-graph boilerplate shared by the lane; keep complete for
@@ -67,6 +69,10 @@ vi.mock('../../services/automation/index.js', () => ({
   applyProtectionFromEnergyHandler: vi.fn(() => Promise.resolve(null)),
   applyProtectionFromPoisonHandler: vi.fn(),
   applyResistanceEffect: vi.fn(() => Promise.resolve(null)),
+  // useTwoStageHandlers.js:6 imports the B1-3 save_bonus applier beside the
+  // damage_reduction one — the mock must carry both or the save-bonus face
+  // resolves to an undefined binding.
+  applyResistanceSaveBonusEffect: vi.fn(() => Promise.resolve(null)),
   executeHandler: vi.fn(),
   confirmGreaterRestoration: vi.fn(),
   applyHolyAuraEffect: vi.fn(),
@@ -365,8 +371,13 @@ describe('useSpellMetamagicFlow — two-stage gate flow', () => {
 
       expect(result.current[flow.stageKey]).toBeNull();
       expect(result.current[flow.pendingKey]).toBeNull();
+      // Exhaustive zero-write census per the skip lane's audited channel list
+      // (skip.test.js header): the log, the slot ledger, and the free-cast
+      // credit (rollbackSpellSlot's second channel — the one a cantrip's
+      // unpaid-as-paid regression would exploit).
       expect(addEntry).not.toHaveBeenCalled();
       expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(incrementFreeCastResource).not.toHaveBeenCalled();
     });
   }
 
@@ -402,6 +413,10 @@ describe('useSpellMetamagicFlow — two-stage gate flow', () => {
       type: 'spell',
       spellName: 'Resistance',
     }));
+    // The unguarded no-target face still applies NOTHING through the real gate
+    // arm (run2#1733: selection state at rest is [], the effect loop runs zero
+    // times — the exact-row bytes live in useTwoStageHandlers.resistance.test.js).
+    expect(applyResistanceEffect).not.toHaveBeenCalled();
   });
 
   it('Resistance 5e lane: type-select on a save_bonus pending is a misfire — zero writes, stage and pending untouched', async () => {

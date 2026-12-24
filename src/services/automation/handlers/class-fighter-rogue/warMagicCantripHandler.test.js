@@ -1,7 +1,11 @@
-// @maintained-by-ai 2026-11-26 — deterministic: all dependencies mocked at module boundaries (bare vi.fn()
+// @maintained-by-ai 2026-12-24 — deterministic: all dependencies mocked at module boundaries (bare vi.fn()
 // factories — default impls installed in beforeEach, never factory-baked),
 // full-shape result/log pins for this handler's own composition, exact-string
 // popup pins, no timers/DOM; no churn required when the app changes.
+// 2026-12-24 trim: invalid-selection faces 4→2 (falsy shares one branch),
+// die-scaling it.each 3→1 (table pinned in spellDamageUtils.test.js; lv18
+// top bucket pinned end-to-end), save-prompt DC-context test folded into the
+// parameterized save-lane it.each. No coverage lost.
 // CLA-381: War Magic cantrip half live-resolves (latch gate, chooser filter,
 // attack/save resolution, damage apply, zero slot spend). The spell lane
 // (slot payment, weapon-attack rider) is owned by the warMagicSpellHandler twin.
@@ -307,10 +311,10 @@ describe('warMagicCantripHandler', () => {
     })
 
     describe('confirmWarMagicCantrip', () => {
+        // One falsy face suffices: null/undefined/'' all take the same
+        // `!selectedSpellName` branch; the not-found face takes the other.
         it.each([
             [null, 'No cantrip selected.'],
-            [undefined, 'No cantrip selected.'],
-            ['', 'No cantrip selected.'],
             ['Unknown Cantrip', 'Cantrip "Unknown Cantrip" not found.'],
         ])('refuses selection %s with %j and writes nothing', async (selection, description) => {
             await setupConfirmMocks()
@@ -478,17 +482,16 @@ describe('warMagicCantripHandler', () => {
             expect(m.endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestFighter', mockCampaignName)
         })
 
-        it.each([
-            [1, '1d10'],
-            [5, '2d10'],
-            [11, '3d10'],
-        ])('scales the Fire Bolt die at level %i to %s', async (level, formula) => {
+        // One mid-table case pins the level→formula WIRING (the scaling table
+        // itself is pinned in spellDamageUtils.test.js); the lv18 top bucket
+        // is already pinned by the end-to-end hit test above.
+        it('scales the Fire Bolt die with character level (mid-table bucket)', async () => {
             await setupConfirmMocks()
             const m = await mods()
 
-            await confirmWarMagicCantrip(makeAction(), makePlayerStats({ level }), mockCampaignName, 'Fire Bolt')
+            await confirmWarMagicCantrip(makeAction(), makePlayerStats({ level: 5 }), mockCampaignName, 'Fire Bolt')
 
-            expect(m.rollExpression).toHaveBeenCalledWith(formula)
+            expect(m.rollExpression).toHaveBeenCalledWith('2d10')
         })
 
         it('logs a natural-1 miss and rolls or deals nothing', async () => {
@@ -609,7 +612,7 @@ describe('warMagicCantripHandler', () => {
                 expectedApplyCalls: [],
                 expectedInvisibility: 0,
             },
-        ])('runs the save lane for save cantrips: $label', async ({ promise, description, expectedRolls, expectedApplyCalls, expectedInvisibility }) => {
+        ])('arms the save prompt with full DC context and runs the save lane: $label', async ({ promise, description, expectedRolls, expectedApplyCalls, expectedInvisibility }) => {
             await setupConfirmMocks({ spells: [sacredFlame] })
             const m = await mods()
             m.createSaveListener.mockReturnValue({ promptId: 'p', promise: promise() })
@@ -624,17 +627,11 @@ describe('warMagicCantripHandler', () => {
             // identically on every outcome face (success / failed / dismissed):
             // outcome-independent, keyed on the veil's own buff row.
             expect(m.endPsychicVeil).toHaveBeenCalledWith('TestFighter', mockCampaignName, 'target forced a creature to make a saving throw')
-        })
-
-        it('arms the save prompt with full DC context and never rolls an attack for a save cantrip', async () => {
-            await setupConfirmMocks({ spells: [sacredFlame] })
-            const m = await mods()
-            m.createSaveListener.mockReturnValue({ promptId: 'p', promise: Promise.resolve({ success: true }) })
-
-            await confirmWarMagicCantrip(makeAction(), makePlayerStats({ spells: ['Sacred Flame'] }), mockCampaignName, 'Sacred Flame')
-
+            // Save-prompt wiring (consolidated from the former standalone
+            // DC-context test): exactly one prompt, full DC context — saveDc
+            // falls back to 8 + proficiency (unset here → 8) — and the
+            // save-gating proof that a save cantrip NEVER rolls an attack.
             expect(m.createSaveListener).toHaveBeenCalledTimes(1)
-            // saveDc falls back to 8 + proficiency (unset here → 8)
             expect(m.createSaveListener).toHaveBeenCalledWith(mockCampaignName, {
                 targetName: 'Wight 1',
                 attackerName: 'TestFighter',

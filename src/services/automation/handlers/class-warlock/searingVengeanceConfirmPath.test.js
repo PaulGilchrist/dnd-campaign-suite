@@ -1,17 +1,27 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // SEARING VENGEANCE CONFIRM LANE (quad file 2/4). Canonical home of:
-// - confirm-path guards: selectedTargets guard table (null/undefined/empty array),
+// - confirm-path guards: selectedTargets guard table (undefined/empty array),
 //   no-combat-at-confirm popup (Handler.test.js covers the handle() twin only),
 //   both with no-side-effect pins (no combat read, no roll, no runtime write).
+// - the no-fallback refusal census (charter Class A): corrupt stored-uses bucket,
+//   row damageType / damageExpression / dice-base / usesMax data holes, unrollable
+//   dice, canRoll-passing null roll, confirm exhaustion gate — one face per
+//   distinct guard operand (the historically-flagged corruption kept); each pins
+//   loud console.error (rules refusals excepted), the W13=A refusal row, the
+//   popup, and ZERO writes.
+// - #34(i) condition-immunity gate (no-save face): the handler's consultation of
+//   isConditionImmune2024 on the THREADED roster, per-target gating in mixed
+//   bursts, and the per-target accurate Blinded/immune summary tails
+//   (charmImmunity.test.js owns the oracle's own faces).
 // - CHA modifier resolution table ('2d8+5' canonical / '2d8-2' sign formatting /
-//   '2d8+0' missing-abilities fallback) — the quad's rollExpression pins point here.
+//   '2d8+0' missing-abilities fallback) + the roll row's row-sourced formula byte.
 // - blinded dedupe + storedConditions coercion table (skip-if-present incl.
 //   case-insensitive, append-preserving, null/non-array → ['blinded']).
 // - multi-target fanout: ONE shared roll, quad-canonical full-args applyDamageToTarget
 //   pins on each creature, the fan-out pinned as an ORDERED setRuntimeValue census
-//   (uses 1→0 → healed-target pending clear at handler :191 → per-target blinded),
-//   expiration counts, per-target roll logs, and full-string popup composition
-//   including the '(r1, r2)' rollDisplay.
+//   (use spend → healed-target pending clear → per-target blinded), expiration
+//   counts, per-target roll logs, and full-string popup composition including the
+//   '(r1, r2)' rollDisplay.
 // - log-failure resilience: every addEntry call is .catch-guarded.
 // applyHealingToTarget is MOCKED here ({actualHeal:25} stub) by design — the real
 // heal path is heal-lane canonical (searingVengeance.heal.test.js), don't absorb it.
@@ -153,8 +163,9 @@ describe('confirmSearingVengeance - confirm path', () => {
   });
 
   describe('early returns for invalid targets', () => {
+    // null and undefined hit the same `!selectedTargets` falsy arm — one face
+    // for the falsy arm + one for the length arm is full branch coverage.
     it.each([
-      { label: 'null', selectedTargets: null },
       { label: 'undefined', selectedTargets: undefined },
       { label: 'an empty array', selectedTargets: [] },
     ])('returns popup when selectedTargets is $label', async ({ selectedTargets }) => {
@@ -206,10 +217,11 @@ describe('confirmSearingVengeance - confirm path', () => {
   // console.error, the same refusal popup, ZERO writes, no refusal-log row (a
   // corrupt store is NOT a W13=A exhaustion row). Finite faces untouched.
   // (The handle() twin guard is pinned in searingVengeanceHandler.test.js.)
+  // One face per distinct Number() coercion outcome: NaN ('abc', {} and a stored
+  // NaN all coerce identically) and Infinity — the only value isFinite catches
+  // that an isNaN-style check would miss.
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses loudly with zero writes when searingVengeanceUses is %s', async (_label, corrupt) => {
     mockRuntimeValues({ searingVengeanceUses: corrupt, activeConditions: [] });
@@ -330,25 +342,10 @@ describe('confirmSearingVengeance - confirm path', () => {
       expect(result.type).toBe('popup');
     });
 
-    it('still applies Blinded in the strongest form to a non-immune target', async () => {
-      isConditionImmune2024.mockResolvedValue(false);
-      const roster = [{ name: 'Goblin' }];
-
-      await runConfirm({ characters: roster });
-
-      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, roster, 'blinded');
-      // the full condition face: write + until_end_of_current_turn expiration + log row
-      expect(goblinConditionWrites()).toEqual([
-        ['Goblin', 'activeConditions', ['blinded'], campaignName],
-      ]);
-      expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'condition',
-        characterName: 'Goblin',
-        condition: 'blinded',
-        source: 'Searing Vengeance',
-      }));
-    });
+    // The non-immune face (oracle false → full condition faces) is the DEFAULT
+    // beforeEach path — pinned by the dedupe table, the fanout census and the
+    // Handler.test.js condition-log quad pin; the consultation call shape is
+    // pinned by the immune test above. No separate pin needed.
 
     it('gates per target in a mixed burst: the immune target skips, the other is still Blinded', async () => {
       // per-target independence inside the fan-out loop — only Goblin is immune
@@ -412,7 +409,7 @@ describe('confirmSearingVengeance - confirm path', () => {
 
     const result = await runConfirm();
 
-    // full-shape pin: the ?? 0 fallbacks at handler :296-297 on a creature lookup miss
+    // full-shape pin: the ?? 0 fallbacks on a creature lookup miss
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'hp_change',
       characterName: 'TestWarlock',
@@ -438,7 +435,7 @@ describe('confirmSearingVengeance - confirm path', () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('0 Radiant damage');
-      // rolls: [] omits the parenthesised display entirely (handler :257)
+      // rolls: [] omits the parenthesised display entirely
       expect(result.payload.description).not.toContain('(');
     });
 
@@ -453,11 +450,11 @@ describe('confirmSearingVengeance - confirm path', () => {
     // data-hole sibling shape (press-facing: console.error + refusal row +
     // popup). The old "uses default damageType" pin blessed the fabrication
     // and is flipped into this guard census.
+    // Two distinct guard arms: the typeof arm (missing/null/42 all fail it
+    // identically — one face) and the trim arm ('').
     it.each([
       { label: 'missing', automation: { damageExpression: '2d8 + CHA modifier', usesMax: 1 } },
-      { label: 'null', automation: { damageExpression: '2d8 + CHA modifier', damageType: null, usesMax: 1 } },
       { label: 'an empty string', automation: { damageExpression: '2d8 + CHA modifier', damageType: '', usesMax: 1 } },
-      { label: 'a non-string', automation: { damageExpression: '2d8 + CHA modifier', damageType: 42, usesMax: 1 } },
     ])('refuses loudly with zero writes when automation.damageType is $label (never fabricated Radiant)', async ({ automation }) => {
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
@@ -542,6 +539,13 @@ describe('confirmSearingVengeance - confirm path', () => {
       });
 
       expect(diceRoller.rollExpression).toHaveBeenCalledWith(expectedExpression);
+      // the roll row's formula byte carries the ROW-AUTHORED expression
+      // unchanged (never the resolved '2d8+5' composition) — disk-row control.
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'roll',
+        targetName: 'Goblin',
+        formula: '2d8 + CHA modifier',
+      }));
     });
   });
 
@@ -558,12 +562,12 @@ describe('confirmSearingVengeance - confirm path', () => {
   // tails (every quad row authors all three faces), so nothing is flipped —
   // this census is new.
   describe('confirm row data holes (residual tail family)', () => {
+    // Two distinct guard arms: the typeof arm (missing/null/42 all fail it
+    // identically — one face) and the trim arm — the whitespace-only string is
+    // the STRONGER trim face ('' would also pass an untrimmed `=== ''` check).
     it.each([
       { label: 'missing', automation: { damageType: 'Radiant', usesMax: 1 } },
-      { label: 'null', automation: { damageExpression: null, damageType: 'Radiant', usesMax: 1 } },
-      { label: 'an empty string', automation: { damageExpression: '', damageType: 'Radiant', usesMax: 1 } },
       { label: 'a whitespace-only string', automation: { damageExpression: '   ', damageType: 'Radiant', usesMax: 1 } },
-      { label: 'a non-string', automation: { damageExpression: 42, damageType: 'Radiant', usesMax: 1 } },
     ])('refuses loudly with zero writes when automation.damageExpression is $label (never fabricated "2d8 + CHA modifier")', async ({ automation }) => {
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
@@ -603,8 +607,10 @@ describe('confirmSearingVengeance - confirm path', () => {
       }
     });
 
+    // The leading-plus face is the stronger strip face: it exercises the regex's
+    // optional-plus arm — a regression there yields ' +' as the dice base and a
+    // DIFFERENT refusal reason (dice_base_unrollable), which this pin catches.
     it.each([
-      { label: 'is only the CHA modifier', damageExpression: 'CHA modifier' },
       { label: 'is a leading-plus CHA modifier', damageExpression: ' + CHA modifier' },
     ])('refuses loudly with zero writes when the damage expression $label (never fabricated "2d8")', async ({ damageExpression }) => {
       const automation = { damageExpression, damageType: 'Radiant', usesMax: 1 };
@@ -644,11 +650,16 @@ describe('confirmSearingVengeance - confirm path', () => {
       }
     });
 
+    // Mutation-unique faces per guard arm: missing (the primary fabricate face —
+    // the retired `|| 1` tail granted a use from nothing), zero (the retired tail
+    // GRANTED a use from a zero cap), and Infinity — the ONLY value that uniquely
+    // pins the isFinite arm ('abc'/missing fail typeof-or-isFinite alike; a stored
+    // NaN is over-determined by the >= 1 arm; Infinity would ride a typeof+range
+    // -only guard into a fabricated spend).
     it.each([
       { label: 'missing', automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant' } },
       { label: 'zero (the retired tail GRANTED a use from a zero cap)', automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant', usesMax: 0 } },
-      { label: 'a non-numeric string (the retired tail rode it into the spend as NaN)', automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant', usesMax: 'abc' } },
-      { label: 'a literal NaN', automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant', usesMax: NaN } },
+      { label: 'an infinite number', automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant', usesMax: Infinity } },
     ])('refuses loudly with zero writes when automation.usesMax is $label (never fabricated a single use)', async ({ automation }) => {
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
@@ -686,33 +697,18 @@ describe('confirmSearingVengeance - confirm path', () => {
       }
     });
 
-    // Healthy byte-identity controls (the disk row's authored values flow
-    // through unchanged):
-    it('spends the row-authored uses cap when the bucket is absent — the first-use face (disk-row control)', async () => {
-      // The bucket has never been written (null — the pre-first-spend truth):
-      // the row's authored usesMax (1, "Once per Long Rest") is the only honest
-      // source. Byte-identical to the historical healthy path (`1 || 1` → 1 →
-      // spend 0); the retired tail only ever fabricated on a CORRUPT cap.
+    // Healthy cap control (the disk row's authored values flow through
+    // unchanged) — strengthened to a DISCRIMINATING cap: usesMax 3 with an
+    // absent bucket must spend to 2, proving the row's cap rides the spend
+    // (a fabricated `|| 1` default would write 0; the bucket=1 default path
+    // cannot tell the two apart).
+    it('the bucket-absent face rides the row-authored cap: usesMax 3 spends to 2 (never a fabricated single use)', async () => {
+      // The bucket has never been written (null — the pre-first-spend truth).
       mockRuntimeValues({ searingVengeanceUses: null, activeConditions: [] });
 
-      await runConfirm();
+      await runConfirm({ automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant', usesMax: 3 } });
 
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('TestWarlock', 'searingVengeanceUses', 0, campaignName);
-    });
-
-    it('the roll row formula byte carries the row-authored damage expression unchanged (disk-row control)', async () => {
-      await runConfirm({
-        playerStats: { ...DEFAULT_PLAYER_STATS, abilities: [{ name: 'Charisma', bonus: 5 }] },
-      });
-
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'roll',
-        targetName: 'Goblin',
-        formula: '2d8 + CHA modifier',
-      }));
-      // the dice base decomposes out of the row's expression, never the retired
-      // `|| '2d8'` fabrication: the roll rides the row's "2d8" + the CHA bonus.
-      expect(diceRoller.rollExpression).toHaveBeenCalledWith('2d8+5');
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('TestWarlock', 'searingVengeanceUses', 2, campaignName);
     });
   });
 
@@ -730,9 +726,11 @@ describe('confirmSearingVengeance - confirm path', () => {
   // modal-open and confirm: the shared runtime store is multi-writer) spent
   // to -1; the handle-lane exhaustion gate's twin.
   describe('confirm unrollable dice + exhaustion gates (fixpass#1111)', () => {
+    // One face pins the arm: the CHA-suffixed junk base exercises the strip
+    // pipeline AND the canRoll refusal in one input (a bare word hits the same
+    // canRoll branch with less pipeline coverage).
     it.each([
       { label: 'junk dice', damageExpression: 'banana+5 + CHA modifier' },
-      { label: 'a bare word', damageExpression: 'banana' },
     ])('refuses loudly with zero writes when the dice base is $label (never fabricated a 0-damage roll)', async ({ damageExpression }) => {
       const automation = { damageExpression, damageType: 'Radiant', usesMax: 1 };
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -820,9 +818,11 @@ describe('confirmSearingVengeance - confirm path', () => {
       }
     });
 
+    // The 0 face is the historically-flagged one (genuine exhaustion landing
+    // between modal-open and confirm); a negative bucket hits the same
+    // `<= 0` arm.
     it.each([
       ['a stored bucket of 0 (genuine exhaustion between modal-open and confirm)', 0],
-      ['a negative bucket', -2],
     ])('refuses with the W13 exhaustion row and zero writes for %s (never spent to -1)', async (_label, corrupt) => {
       mockRuntimeValues({ searingVengeanceUses: corrupt, activeConditions: [] });
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -883,8 +883,8 @@ describe('confirmSearingVengeance - confirm path', () => {
     );
 
     // ordered full-write census: use consumption → healed-target pending-condition
-    // clear (handler :191, pinned nowhere else in the quad) → per-target blinded
-    // fanout, in exactly this sequence
+    // clear (pinned nowhere else in the quad) → per-target blinded fanout, in
+    // exactly this sequence
     expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
       ['TestWarlock', 'searingVengeanceUses', 0, campaignName],
       ['Ally', 'activeConditions', [], campaignName],

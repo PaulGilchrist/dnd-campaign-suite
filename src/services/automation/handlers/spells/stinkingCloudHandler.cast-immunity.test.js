@@ -1,22 +1,31 @@
-// @maintained-by-ai 2026-11-24
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── CAST-TIME immunity gate (bug-stinking-cloud-cast-applies-poison-to-immune-creature) ─
 // handle()'s per-target gate runs the SAME chain the turn-start sweep runs
 // (stinkingCloudTargetImmune): cs-row Poison DAMAGE immunity (monster rows) OR,
 // for players, playerIsImmuneToCondition against the roster-resolved PlayerStats
-// (`characters.find(...) → computedStats || character`, the 8c314c468
-// expireStaleEffects.resolveTargetStats / sleepService.playerSleepImmunity idiom
-// threaded as handle()'s 5th argument). Pre-fix the cast lane consulted ONLY the
-// cs-row weaknessesAndResistivities — a monster-data field the minimal PC stub
-// rows never carry — so a 2024 Circle-of-the-Land Druid (Nature's Ward
+// (`characters.find(...) → computedStats || character`, threaded as handle()'s
+// 5th argument). Pre-fix the cast lane consulted ONLY the cs-row
+// weaknessesAndResistivities — a monster-data field the minimal PC stub rows
+// never carry — so a 2024 Circle-of-the-Land Druid (Nature's Ward
 // land_resistance → conditionImmunity 'poisoned') was prompted and Poisoned at
 // cast while the SAME engine's turn-start sweep skipped it.
-// Pins: immune PC → NO save prompt armed, NO activeConditions/targetEffects
-// writes, honest immune log row + popup tally; non-immune PC → prompt armed and
-// a failed save still poisons (adjacent behavior); monster cs-row Poison damage
-// immunity unchanged; an unthreaded roster NEVER fabricates immunity (the
-// creature is prompted, never silently skipped).
+//
+// THIS FILE owns the PLAYER-ROSTER cast-immunity lane only:
+//   · immune PC → NO save prompt armed, NO activeConditions/targetEffects
+//     writes, exactly ONE honest immune log row + immune tally in the results
+//     description (both roster shapes: computedStats-wrapped AND the bare-row
+//     `computedStats || character` fallback);
+//   · the no-fabrication negative — a non-immune row, an unthreaded roster, or
+//     an empty roster NEVER skips: the exact CON save prompt is still armed;
+//   · per-target gating — an immune PC is skipped while the rest of the list
+//     is still adjudicated.
+// Sibling ownership (do NOT duplicate here): monster cs-row Poison-immunity
+//   cast skip → results-payload.test.js ("records cast-time immune skips …
+//   never prompts them"); failed-save poison-leg census + exact prompt config
+//   → stinkingCloudHandler.test.js; turn-start sweep immunity (mocked
+//   registry) → areaSave.test.js.
 // Mock rationale: automationImmunities is REAL (unmocked) — a mock-fed immunity
 // gate would not catch the data-starved-gate class this bug is (CLA-119
 // doctrine); the real chain walks immunities + allFeatures land_resistance.
@@ -152,100 +161,51 @@ describe('stinkingCloudHandler cast-time immunity gate', () => {
   });
 
   describe('immune PC (the bug)', () => {
-    it('never arms a save prompt for a roster-immune player and writes no condition/te rows', async () => {
+    it.each([
+      ['a computedStats-wrapped roster row (Nature\'s Ward)', landDruidRosterRow()],
+      ['a bare roster row (the computedStats || character fallback)', { name: DRUID, immunities: ['poisoned'], allFeatures: [] }],
+    ])('skips %s with zero prompt, zero condition/te writes, and exactly one honest immune log row', async (_label, rosterRow) => {
       emptyStore();
       failedSave(); // falsifier: if the gate failed, this failure would poison the Druid
 
-      const result = await handle(makeAction(), makeCaster(), campaignName, null, [landDruidRosterRow()]);
+      const result = await handle(makeAction(), makeCaster(), campaignName, null, [rosterRow]);
 
       expect(createSaveListener).not.toHaveBeenCalled();
       noImmuneWritesForDruid();
-      expect(result.payload.description).toContain('1 creature(s) immune');
-      expect(result.payload.description).not.toContain('Poisoned');
-    });
-
-    it('logs the honest immune skip row (every automation logs when triggered)', async () => {
-      emptyStore();
-
-      await handle(makeAction(), makeCaster(), campaignName, null, [landDruidRosterRow()]);
-
-      expect(addEntry).toHaveBeenCalledWith(campaignName, {
+      // Full log census: the immune skip is the ONLY row — no condition /
+      // save_result fabrication for the skipped target.
+      expect(addEntry.mock.calls).toEqual([[campaignName, {
         type: 'ability_use',
         characterName: 'TestWizard',
         abilityName: 'Stinking Cloud',
         description: `${DRUID} is immune to Stinking Cloud (Poison immunity).`,
-      });
-      const conditionRows = addEntry.mock.calls
-        .map(([, entry]) => entry)
-        .filter(e => e.type === 'condition' || (e.type === 'save_result' && e.targetName === DRUID));
-      expect(conditionRows).toEqual([]);
-    });
-
-    it('resolves the roster row WITHOUT a computedStats wrapper (computedStats || character fallback)', async () => {
-      emptyStore();
-      failedSave();
-      const bareRow = { name: DRUID, immunities: ['poisoned'], allFeatures: [] };
-
-      await handle(makeAction(), makeCaster(), campaignName, null, [bareRow]);
-
-      expect(createSaveListener).not.toHaveBeenCalled();
-      noImmuneWritesForDruid();
+      }]]);
+      expect(result.payload.description).toContain('1 creature(s) immune');
+      expect(result.payload.description).not.toContain('Poisoned');
     });
   });
 
-  describe('adjacent behavior', () => {
-    it('a non-immune PC is still prompted and a failed save still applies Poisoned', async () => {
+  describe('non-immune side (no fabricated skips)', () => {
+    it.each([
+      ['a non-immune roster row', [notImmuneRosterRow()]],
+      ['an unthreaded roster (5th arg omitted)', undefined],
+      ['an empty roster', []],
+    ])('%s never fabricates immunity — the exact CON save prompt is still armed', async (_label, characters) => {
       emptyStore();
       failedSave();
 
-      const result = await handle(makeAction(), makeCaster(), campaignName, null, [notImmuneRosterRow()]);
+      await handle(makeAction(), makeCaster(), campaignName, null, characters);
 
-      // B7-A #30/S268: the dead heightenTarget read is gone — no disadvantage key.
+      expect(createSaveListener).toHaveBeenCalledTimes(1);
       expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: DRUID,
         saveType: 'CON',
         saveDc: 19,
         dcSuccess: 'none',
       });
-      expect(setRuntimeValue).toHaveBeenCalledWith(DRUID, 'activeConditions', ['poisoned'], campaignName);
-      expect(result.payload.description).toContain('is Poisoned');
     });
 
-    it('a monster cs row with Poison DAMAGE immunity still skips (pre-existing lane unchanged)', async () => {
-      emptyStore();
-      failedSave();
-      getCombatContext.mockResolvedValue({
-        creatures: [{ name: 'Thug 1', type: 'npc', weaknessesAndResistivities: { immunities: ['poison'] } }],
-      });
-
-      const result = await handle(
-        { ...makeAction(), metaCtx: { targets: ['Thug 1'] } },
-        makeCaster(), campaignName, null, []
-      );
-
-      expect(createSaveListener).not.toHaveBeenCalled();
-      expect(result.payload.description).toContain('immune');
-    });
-
-    it('an unthreaded roster never fabricates immunity — the player is still prompted', async () => {
-      emptyStore();
-      failedSave();
-
-      // characters undefined (lane without the 5th arg) and characters [] must
-      // both behave byte-identically: no stats ⇒ no immunity ⇒ prompt armed.
-      await handle(makeAction(), makeCaster(), campaignName, null);
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
-
-      vi.clearAllMocks();
-      buildSaveDc.mockReturnValue(19);
-      getCombatContext.mockResolvedValue(druidCombat);
-      emptyStore();
-      failedSave();
-      await handle(makeAction(), makeCaster(), campaignName, null, []);
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
-    });
-
-    it('mixed target list: immune PC skipped, the rest still save (per-target gate)', async () => {
+    it('mixed target list: immune PC skipped with zero writes, the rest still save (per-target gate)', async () => {
       emptyStore();
       failedSave();
       getCombatContext.mockResolvedValue({
@@ -263,6 +223,12 @@ describe('stinkingCloudHandler cast-time immunity gate', () => {
 
       expect(createSaveListener).toHaveBeenCalledTimes(1);
       expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'FeyRanger' }));
+      // The immune target receives NO condition write even while its
+      // non-immune co-target's save is being adjudicated.
+      const druidConditionWrites = setRuntimeValue.mock.calls.filter(
+        call => call[0] === DRUID && call[1] === 'activeConditions'
+      );
+      expect(druidConditionWrites).toEqual([]);
       expect(result.payload.description).toContain('1 creature(s) immune');
     });
   });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/rules/features/viciousMockeryService.js', () => ({
@@ -116,6 +116,7 @@ describe('handleNpcSaveDamage - advanced scenarios', () => {
         // Default world: no stored conditions/state, no aura disadvantage, no
         // circle of power, failed save, 10 damage landing (newHp 3 of 13).
         getRuntimeValue.mockReset().mockReturnValue(null);
+        setRuntimeValue.mockReset().mockImplementation(() => Promise.resolve());
         getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: false });
         getElderChampionSaveDisadvantage.mockResolvedValue({ disadvantage: false });
         isCircleOfPowerActive.mockReturnValue(false);
@@ -166,7 +167,7 @@ describe('handleNpcSaveDamage - advanced scenarios', () => {
         // CLA-063: the corona util is async — the lane must AWAIT it. A Promise is
         // truthy but carries no .disadvantage, so this pins the await fix.
         it('CLA-063: awaited corona payload forces disadvantage mode', async () => {
-            getCoronaSaveDisadvantage.mockResolvedValue({ disadvantage: true, source: 'War_Cleric' });
+            getCoronaSaveDisadvantage.mockResolvedValue({ disadvantage: true });
 
             await callHandler(createFn());
 
@@ -203,38 +204,26 @@ describe('handleNpcSaveDamage - advanced scenarios', () => {
             await callHandler(createFn(), { isAutoCrit: true });
 
             expect(deps.setPopupHtml.mock.calls[0][0].isCrit).toBe(true);
-            expect(deps.logEntry.mock.calls[0][0].isCrit).toBe(true);
+            const rollRow = deps.logEntry.mock.calls.find(c => c[0].rollType === 'save-damage')[0];
+            expect(rollRow.isCrit).toBe(true);
         });
     });
 
     describe('threshold tracking', () => {
-        it('tracks bloodied threshold when crossing halfway point', async () => {
-            applyDamageToTarget.mockResolvedValue({ finalDamage: 8, newHp: 5, damageReduced: false });
+        // The hp_change row carries the honest delta/currentHp plus the threshold
+        // stamp only when the crossing happens at this seam (writeDamageResults).
+        it.each([
+            ['crossing the bloodied halfway point', { finalDamage: 8, newHp: 5, damageReduced: false },
+                { delta: -8, currentHp: 5, isUnconscious: false, threshold: 'bloodied' }],
+            ['dropping to 0 HP', { finalDamage: 13, newHp: 0, damageReduced: false },
+                { delta: -13, currentHp: 0, isUnconscious: true }],
+        ])('stamps the hp_change row on %s', async (_label, applyResult, expectedRow) => {
+            applyDamageToTarget.mockResolvedValue(applyResult);
 
             await callHandler(createFn());
 
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'hp_change',
-                targetName: 'Goblin',
-                delta: -8,
-                currentHp: 5,
-                isUnconscious: false,
-                threshold: 'bloodied',
-            }));
-        });
-
-        it('marks isUnconscious when target drops to 0 HP', async () => {
-            applyDamageToTarget.mockResolvedValue({ finalDamage: 13, newHp: 0, damageReduced: false });
-
-            await callHandler(createFn());
-
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'hp_change',
-                targetName: 'Goblin',
-                delta: -13,
-                currentHp: 0,
-                isUnconscious: true,
-            }));
+            const hpEntry = addEntry.mock.calls.find(c => c[1]?.type === 'hp_change')?.[1];
+            expect(hpEntry).toMatchObject({ type: 'hp_change', targetName: 'Goblin', ...expectedRow });
         });
 
         it('does not track threshold when already bloodied and still bloodied', async () => {
@@ -250,61 +239,26 @@ describe('handleNpcSaveDamage - advanced scenarios', () => {
         });
     });
 
+    // Immunity verdicts and the suppression trace are owned by
+    // handleNpcSaveDamage.condition-immunity-suppression.test.js — this lane
+    // pins only the verdict-false landing face (every effect lands, in order).
     describe('status effects on failed save', () => {
-        it('applies status effects when save fails and target is not immune', async () => {
+        it('applies all status effects to the target active conditions on a failed save', async () => {
             playerIsImmuneToCondition.mockReturnValue(false);
-
-            await callHandler(createFn(), { statusEffects: ['poisoned'] });
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'Goblin',
-                'activeConditions',
-                expect.arrayContaining(['poisoned']),
-                'test-campaign'
-            );
-            // F-5.7-C falsifier (#1003, the NPC-lane twin): no immunity → zero
-            // suppression rows (byte-inert grant path).
-            expect(addEntry.mock.calls.map(c => c[1]).some(e => e.automationType === 'condition_immunity')).toBe(false);
-        });
-
-        it('applies multiple status effects via separate writes on failed save', async () => {
-            playerIsImmuneToCondition.mockReturnValue(false);
+            // Accumulating store so the lane's read-filter-append sees its own
+            // writes — the default null-returning mock would lose each prior
+            // effect and mask a dropped-effect implementation.
+            let conditions = null;
+            getRuntimeValue.mockImplementation((name, key) =>
+                name === 'Goblin' && key === 'activeConditions' ? conditions : null);
+            setRuntimeValue.mockImplementation((name, key, value) => {
+                if (name === 'Goblin' && key === 'activeConditions') conditions = value;
+                return Promise.resolve();
+            });
 
             await callHandler(createFn(), { statusEffects: ['poisoned', 'benumbed'] });
 
-            // Each status effect is applied via a separate setRuntimeValue call,
-            // each write ending with the effect it just appended.
-            const conditionWrites = setRuntimeValue.mock.calls.filter(
-                (call) => call[1] === 'activeConditions'
-            );
-            expect(conditionWrites.map(c => c[2][c[2].length - 1])).toEqual(['poisoned', 'benumbed']);
-        });
-
-        it('skips status effect when target is immune', async () => {
-            playerIsImmuneToCondition.mockReturnValue(true);
-
-            await callHandler(createFn(), { statusEffects: ['poisoned'] });
-
-            expect(setRuntimeValue).not.toHaveBeenCalledWith(
-                'Goblin',
-                'activeConditions',
-                expect.arrayContaining(['poisoned']),
-                'test-campaign'
-            );
-            // F-5.7-C flip (#1003, the NPC-lane twin of #996's landed row): the
-            // skip is NO LONGER silent — exactly one fleet suppression row lands
-            // beside the zero-write pin (the dedicated suppression-trace file
-            // owns the per-basis faces; this pin proves the row on the lane's
-            // own seam).
-            const suppression = addEntry.mock.calls.map(c => c[1]).filter(e => e.automationType === 'condition_immunity');
-            expect(suppression).toHaveLength(1);
-            expect(suppression[0]).toMatchObject({
-                type: 'automation',
-                characterName: 'Goblin',
-                sourceName: 'TestWizard',
-                abilityName: 'Fire Bolt',
-                description: 'Goblin is immune to Poisoned — condition not applied.',
-            });
+            expect(conditions).toEqual(['poisoned', 'benumbed']);
         });
 
         it('does not apply status effects when save succeeds', async () => {
@@ -313,12 +267,9 @@ describe('handleNpcSaveDamage - advanced scenarios', () => {
 
             await callHandler(createFn(), { statusEffects: ['poisoned'], dcSuccess: 'half' });
 
-            expect(setRuntimeValue).not.toHaveBeenCalledWith(
-                'Goblin',
-                'activeConditions',
-                expect.arrayContaining(['poisoned']),
-                'test-campaign'
-            );
+            expect(setRuntimeValue.mock.calls.some(
+                (call) => call[0] === 'Goblin' && call[1] === 'activeConditions'
+            )).toBe(false);
         });
     });
 
@@ -344,13 +295,22 @@ describe('handleNpcSaveDamage - advanced scenarios', () => {
             }));
         });
 
-        it('stamps attackerName as null when context omits it', async () => {
+        it('stamps attackerName as null and refuses loudly when context omits it', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
             await callHandler(createFn(), {});
 
             const lastAttack = setRuntimeValue.mock.calls.find(
                 (call) => call[1] === 'lastAttack'
             )[2];
             expect(lastAttack.attackerName).toBeNull();
+            // No-fallback law: a missing attacker is a loud contract + honest
+            // null stamp, never a silent fabricated claim.
+            expect(errSpy).toHaveBeenCalledWith(
+                '[handleNpcSaveDamage] lastAttack missing required fields:',
+                expect.objectContaining({ targetName: 'Goblin', characterName: 'TestWizard' })
+            );
+            errSpy.mockRestore();
         });
     });
 
@@ -372,15 +332,15 @@ describe('handleNpcSaveDamage - advanced scenarios', () => {
     });
 
     describe('handleOverchannelSelfDamage', () => {
-        it('calls handleOverchannelSelfDamage at end of handler', async () => {
+        it('threads the cast context, the lane log writer and the character list into handleOverchannelSelfDamage', async () => {
             await callHandler(createFn());
 
             expect(handleOverchannelSelfDamage).toHaveBeenCalledWith(
                 'TestWizard',
                 'test-campaign',
                 expect.objectContaining(defaultContext),
-                expect.any(Function),
-                expect.any(Array)
+                deps.logEntry,
+                deps.characters
             );
         });
     });

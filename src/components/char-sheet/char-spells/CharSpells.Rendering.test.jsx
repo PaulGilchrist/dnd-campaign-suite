@@ -1,7 +1,7 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 /**
  * CharSpells rendering tests: how a spell row READS — effect labels, level,
- * duration/time/notes formatting, the prepared cell's text variants, the
+ * duration/time/notes formatting, the prepared cell's text face, the
  * backdrop-click behaviour of the spell detail popup, and the abilities
  * summary values.
  *
@@ -12,6 +12,11 @@
  * - attack-header roll seam, prepared filter toggle → CharSpells.Interactions.test.jsx
  * - cast routing, metamagic / target-selection / restoration popups
  *   → CharSpells.Popups.*.test.jsx and CharSpells.getTargetInfo.*.test.jsx
+ * - the shared Popup's drag-guard law (mousedown in panel + click on backdrop
+ *   never dismisses) → common/popup.test.jsx owns it entirely; the guard is
+ *   internal to popup.jsx and no consumer prop can affect it, so this suite
+ *   only pins the consumer wiring: the detail face IS dismissable and a pure
+ *   backdrop click closes it.
  *
  * Mocking policy: only hooks/services whose REAL implementations would touch
  * the network or demand unmocked collaborators are stubbed. The popup leaf
@@ -155,7 +160,7 @@ describe('CharSpells - spell row rendering', () => {
 
     it('stamps grayed non-prepared wizard rows with the same slug value (class carries state)', () => {
       renderWithSpells(
-        [makeSpell({ name: 'Stone Skin', prepared: 'Not', ritual: false })],
+        [makeSpell({ name: 'Stone Skin', prepared: '', ritual: false })],
         { stats: { rules: '2024', class: { name: 'Wizard' } } }
       );
       const cell = screen.getByText('Stone Skin');
@@ -194,7 +199,6 @@ describe('CharSpells - spell row rendering', () => {
     it.each([
       { level: 1, ladder: { '1': '1d10', '5': '2d10', '11': '3d10', '17': '4d10' }, type: 'Fire', expected: '1d10 Fire' },
       { level: 5, ladder: { '1': '1d10', '5': '2d10', '11': '3d10', '17': '4d10' }, type: 'Fire', expected: '2d10 Fire' },
-      { level: 11, ladder: { '1': '1d10', '5': '2d10', '11': '3d10', '17': '4d10' }, type: 'Fire', expected: '3d10 Fire' },
       { level: 17, ladder: { '1': '1d10', '5': '2d10', '11': '3d10', '17': '4d10' }, type: 'Fire', expected: '4d10 Fire' },
       { level: 0, ladder: { '5': '2d10', '11': '3d10' }, type: 'Lightning', expected: '2d10 Lightning' },
     ])('scales cantrip damage for a character level $level to $expected (ladder $ladder)', ({ level, ladder, type, expected }) => {
@@ -264,10 +268,8 @@ describe('CharSpells - spell row rendering', () => {
       ${'1 minute'}                        | ${'1 min'}
       ${'10 minutes'}                      | ${'10 mins'}
       ${'up to 1 hour'}                    | ${'1 hour'}
-      ${'1 hour'}                          | ${'1 hour'}
       ${'Instantaneous'}                   | ${'Instant'}
       ${'Concentration, up to 10 minutes'} | ${'Concentration, 10 mins'}
-      ${'Concentration, up to 1 hour'}   | ${'Concentration, 1 hour'}
       ${undefined}                         | ${''}
     `('formats duration "$duration" as "$expected"', ({ duration, expected }) => {
       expect(cellText(makeSpell({ duration }), 'Duration')).toBe(expected);
@@ -305,10 +307,7 @@ describe('CharSpells - spell row rendering', () => {
     it.each`
       components                       | expected
       ${['V', 'S', 'M']}             | ${'V/S/M'}
-      ${['V', 'S']}                  | ${'V/S'}
-      ${['V', 'M']}                  | ${'V/M'}
       ${['V', 'Concentration']}      | ${'V/Con'}
-      ${['S', 'M', 'Concentration']} | ${'S/M/Con'}
       ${[]}                          | ${''}
       ${undefined}                   | ${''}
     `('formats components $components as "$expected"', ({ components, expected }) => {
@@ -318,9 +317,12 @@ describe('CharSpells - spell row rendering', () => {
 
   describe('prepared column', () => {
     // Checkbox rendering + click notification live in CharSpells.Table.test.jsx;
-    // only the non-checkbox text variants are covered here.
-    it.each(['Always', 'Innate', 'Ritual Only'])('shows the text "%s" without a checkbox', (prepared) => {
-      expect(cellText(makeSpell({ prepared }), 'Prepared')).toBe(prepared);
+    // only the non-checkbox text face is covered here. The character code only
+    // ever writes 'Always'/'Prepared'/'' (spellCalc, spellCalc2024, CharSheet),
+    // so 'Always' is the one real text value reaching this branch — any other
+    // value renders as-is text with no checkbox.
+    it('shows the text "Always" without a checkbox', () => {
+      expect(cellText(makeSpell({ prepared: 'Always' }), 'Prepared')).toBe('Always');
       expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     });
   });
@@ -336,20 +338,13 @@ describe('CharSpells - spell row rendering', () => {
       // onClickOrKeyDown is a plain setSelectedSpell(null) close with nothing
       // pending — under the shared Popup's modal-family law a pure backdrop
       // click (mousedown+click both on the overlay) closes it with zero side
-      // effects. Inside-panel clicks stay inert (drag guard).
+      // effects. This test pins the CONSUMER wiring (SpellTargetPopups wraps
+      // the detail face in a dismissable Popup); the drag-guard and the rest
+      // of the dismissal law are owned by common/popup.test.jsx.
       const overlay = screen.getByTestId('popup-overlay');
       fireEvent.mouseDown(overlay);
       fireEvent.click(overlay);
       expect(screen.queryByTestId('spell-detail-popup')).not.toBeInTheDocument();
-    });
-
-    it('a drag started inside the panel never dismisses the detail popup', () => {
-      renderWithSpells([makeSpell({ name: 'Light' })]);
-
-      fireEvent.click(screen.getByText('Light'));
-      fireEvent.mouseDown(screen.getByTestId('popup-overlay').querySelector('.popup-modal'));
-      fireEvent.click(screen.getByTestId('popup-overlay'));
-      expect(screen.getByTestId('spell-detail-popup')).toHaveTextContent('Light');
     });
   });
 

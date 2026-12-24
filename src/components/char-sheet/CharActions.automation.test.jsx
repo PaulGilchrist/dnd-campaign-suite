@@ -1,8 +1,11 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // CharActions feature-row automation lane, only what no sibling owns:
-// (1) a plain row (no automation, no details) is inert — never reaches the engine
-//     or the detail popup; (2) the spell_modifier Metamagic row renders renamed
-//     "Empowered Spell" with its description routed through the ruleset-aware service.
+// (1) a plain row (no automation, no details) is inert — not rendered clickable,
+//     never reaches the engine; (2) the spell_modifier Metamagic row renders
+//     renamed "Empowered Spell" with its description routed through the
+//     ruleset-aware service; (3) the cast seam delivers the LAZY PP127
+//     roll-flags carrier to the executor — attached-but-unfired, and firing it
+//     yields the wired buildCtx output for the cast spell.
 // Removed: positive dispatch-args test (null,[]) — click→executeHandler dispatch is
 // owned by CharActions.automationHandler.test.jsx (integration, exact-once) and the
 // mapName/characters passthrough is pinned at the hook seam with 'test-map',[] in
@@ -14,6 +17,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent, waitFor, act } from '@testing-library/react';
 import CharActions from './CharActions.jsx';
 import { executeHandler } from '../../services/automation/index.js';
+import { buildAttackContext } from '../../services/automation/contextBuilder.js';
 import { getEmpoweredSpellDescription } from '../../services/rules/spells/empoweredSpellService.js';
 import { useSpellMetamagicFlow } from '../../hooks/combat/useSpellMetamagicFlow.js';
 import { useSpellCastExecutor } from '../../hooks/combat/useSpellCastExecutor.js';
@@ -83,7 +87,9 @@ vi.mock('../../hooks/combat/DiceRollContext.js', () => ({
 
 vi.mock('../../hooks/combat/useActionPopup.js', () => ({
   showWeaponMasteryPopup: vi.fn(),
-  buildFeatureDetailHtml: vi.fn(() => '<p>Feature details</p>'),
+  // Contract-faithful stub of useActionPopup.js:4-9: details present → html,
+  // details absent → null.
+  buildFeatureDetailHtml: vi.fn((entity) => (entity?.details ? '<p>Feature details</p>' : null)),
 }));
 
 vi.mock('../../hooks/combat/useSpellUpcastFlow.js', () => ({
@@ -307,7 +313,7 @@ describe('CharActions - feature action rows', () => {
     setupFetchMock();
   });
 
-  it('clicking a plain action row (no automation, no details) stays inert — no engine dispatch, no detail popup', async () => {
+  it('clicking a plain action row (no automation, no details) stays inert — not rendered clickable, never reaches the engine', async () => {
     const stats = statsWithActions([
       { name: 'Plain Action', description: 'No automation here' },
     ]);
@@ -316,13 +322,19 @@ describe('CharActions - feature action rows', () => {
       expect(getByText('Plain Action:')).toBeInTheDocument();
     });
 
+    // The isClickable gate: a row with neither details nor automation is not
+    // presented as an affordance. (Same negative idiom as reaction rows in
+    // CharReactions.edgeCases.test.jsx; no sibling pins the feature-row gate.)
+    expect(getByText('Plain Action:')).not.toHaveClass('clickable');
+
     await clickAction(getByText, 'Plain Action');
 
-    // The positive dispatch path (args, popup/log/buff routing, exact-once) is pinned
-    // in CharActions.automationHandler.test.jsx; the hasAutomation gate's negative
-    // side for a fully plain row is pinned only here. (buildFeatureDetailHtml runs
-    // for every clicked row and returns null without details, so not reaching the
-    // engine is the whole observable behavior of a plain-row click.)
+    // The positive dispatch path (args, popup/log/buff routing, exact-once) and
+    // the details-only popup path are pinned in CharActions.automationHandler
+    // .test.jsx; the hasAutomation gate's negative side for a FULLY plain row is
+    // pinned only here — the click falls into the detail-popup else-branch,
+    // whose real buildFeatureDetailHtml returns null without details (the mock
+    // above mirrors that contract), so nothing reaches the engine.
     expect(executeHandler).not.toHaveBeenCalled();
   });
 
@@ -347,11 +359,13 @@ describe('CharActions - feature action rows', () => {
 // PP127 carrier delivery (owner ruling 2026-12-19 [2] — hub-side fold):
 // CharActions' cast seam — the useSpellMetamagicFlow onExecute handoff —
 // delivers the LAZY roll-flags carrier (metaCtx.attackRollFlags = () =>
-// buildCtx output) to the executor for EVERY gate path (damage cell,
-// spellbook modal, sorcerer confirm AND skip). The hub (noSavePath.js) folds
-// it at the roll decision point (pinned in noSavePath.test.js); this pin owns
-// the delivery wiring — the carrier is attached, NOT fired here (#820
-// latch-theft law: the provider fires only where the roll is decided).
+// buildCtx output) to the executor. The carrier is ATTACHED but not fired at
+// attach time (#820 latch-theft law: buildCtx consumes one-shot te, so the
+// provider fires only where the roll is decided — the hub noSavePath.js folds
+// it at the roll decision point, pinned in noSavePath.test.js). This pin owns
+// the delivery wiring: lazy attach, then fire → the wired buildCtx output for
+// the CAST spell. (The CharBonusActions / CharReactions / CharSpells seams
+// pin the same delivery for their own components.)
 describe('CharActions - PP127 carrier delivery', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -359,17 +373,31 @@ describe('CharActions - PP127 carrier delivery', () => {
     setupFetchMock();
   });
 
-  it('the cast seam hands the executor a metaCtx carrying the lazy roll-flags carrier', () => {
+  it('the cast seam attaches a lazy roll-flags carrier wired to the cast spell buildCtx', async () => {
+    const spell = { name: 'Scorching Ray', level: 2 };
+    buildAttackContext.mockResolvedValue({ flagsSentinel: true });
+
     render(<CharActions {...baseProps} />);
 
     const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
     const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
 
-    flowProps.onExecute({ name: 'Scorching Ray', level: 2 }, {});
+    flowProps.onExecute(spell, {});
 
     expect(castAction).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Scorching Ray' }),
       expect.objectContaining({ attackRollFlags: expect.any(Function) }),
+    );
+
+    // Lazy: attaching the carrier must NOT fire buildCtx (#820 latch-theft law).
+    expect(buildAttackContext).not.toHaveBeenCalled();
+
+    // Firing delivers the wired buildCtx output for the cast spell
+    // (conditionEffects {} → applyAttackFeatureContext passes the ctx through).
+    const { attackRollFlags } = castAction.mock.calls.at(-1)[1];
+    await expect(attackRollFlags()).resolves.toEqual({ flagsSentinel: true });
+    expect(buildAttackContext).toHaveBeenCalledWith(
+      expect.objectContaining({ attack: spell }),
     );
   });
 });

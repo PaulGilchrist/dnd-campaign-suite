@@ -1,19 +1,30 @@
-// @maintained-by-ai 2026-11-22
+// @maintained-by-ai 2026-12-24
 // Regression lock for bug-quick-create-seeded-modal-escape-dead-after-refused-
 // create: the seeded quick-create modals toggle `disabled={seeding}` on BOTH
 // footer buttons, so the clicked Create sheds focus to BODY mid-create and the
 // overlay-subtree keydown lane can never again see an Escape (dispatched at
 // BODY, it bubbles body→window, never back down through the overlay). The
-// shared hook now answers those stranded-focus keydowns from a window-level
-// listener — while firing EXACTLY once (panel-targeted Escapes stay with the
-// subtree lane), staying inert mid-create, only acting while a dialog with the
-// panel class is actually mounted (CampaignSelection calls the hook from a
-// persistent host), and unbinding on unmount.
+// shared hook answers those stranded-focus keydowns from a window-level
+// listener.
 //
-// The BODY-focus face is what the component family test
-// (CampaignSelection.create-modal-dismiss.test.jsx) could never catch: it
-// dispatches keydown FROM THE INPUT (subtree) only. Every dismiss here
-// dispatches from document.body or the panel to pin the lane split.
+// OWNED here (hook-level unit lane — the component family tests dispatch
+// keydowns FROM THE INPUT (subtree) only, e.g.
+// CampaignSelection.create-modal-dismiss.test.jsx):
+//   - lane split: a panel-targeted Escape fires exactly once (subtree lane);
+//     a stranded BODY/HTML-targeted Escape is rescued exactly once each;
+//   - the rescue honours a custom panelSelector;
+//   - the rescue stays silent on non-Escape keys and on document-targeted
+//     Escapes (AvatarModal.jsx runs its OWN document-level lane — run2#1906);
+//   - a persistent host with no dialog mounted never acts (CampaignSelection
+//     calls the hook while its modal is closed);
+//   - unmount removes the window listener.
+// PINNED ELSEWHERE — do not re-pin here: mid-create `disabled` inertness on
+// all lanes (AllySelectionModal.dismiss.test.jsx hook seam +
+// CampaignSelection.create-modal-dismiss.test.jsx live mid-create flow);
+// backdrop click + panel-started drag guard (CampaignSelection + the
+// Quests/Notes/Sessions/Factions/Settlements escape-backdrop families);
+// the consumer-side exactly-once collapse when a second document lane runs
+// (AvatarModal.test.jsx).
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
@@ -23,9 +34,9 @@ import { useModalDismiss } from './useModalDismiss.js';
 // the returned mousedown/click/keydown handlers and the panel is the
 // panelSelector root. `open=false` mirrors the persistent-host consumers
 // (CampaignSelection): hook still called, dialog not rendered.
-function DismissHost({ onCancel, disabled = false, open = true, panelSelector = '.modal-content' }) {
+function DismissHost({ onCancel, open = true, panelSelector = '.modal-content' }) {
   const { handleKeyDown, handleOverlayMouseDown, handleOverlayClick } =
-    useModalDismiss(onCancel, { disabled, panelSelector });
+    useModalDismiss(onCancel, { panelSelector });
   if (!open) return <div className="host">persistent host, dialog closed</div>;
   return (
     <div
@@ -47,34 +58,51 @@ const input = () => document.querySelector('input[placeholder="Enter campaign na
 const pressEscapeOnBody = () => fireEvent.keyDown(document.body, { key: 'Escape' });
 
 describe('useModalDismiss: Escape rescue for focus stranded outside the panel', () => {
-  it('answers an Escape dispatched at BODY (the refused-create face)', () => {
+  it('splits the lanes: a panel-targeted Escape fires exactly once; stranded BODY/HTML Escapes are each rescued exactly once', () => {
     const onCancel = vi.fn();
     render(<DismissHost onCancel={onCancel} />);
+
+    // Focus inside the panel: ONLY the subtree lane may act — a window-lane
+    // answer here would double-cancel and lose the stacked-dialog scoping.
+    fireEvent.keyDown(input(), { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    // Focus stranded on BODY (the refused-create face: the clicked disabled
+    // Create button sheds activeElement to BODY and nothing refocuses) —
+    // the window rescue answers, and only it can.
+    pressEscapeOnBody();
+    expect(onCancel).toHaveBeenCalledTimes(2);
+
+    // <html> is the other documented stranded-focus target of the rescue.
+    fireEvent.keyDown(document.documentElement, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(3);
+  });
+
+  it('the rescue lane honours a custom panelSelector', () => {
+    const onCancel = vi.fn();
+    render(<DismissHost onCancel={onCancel} panelSelector=".pi-modal" />);
+
+    // The stranded-focus rescue queries the CUSTOM panel class; a hard-coded
+    // default selector would find nothing and stay silent.
+    pressEscapeOnBody();
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays silent on non-Escape keys and on document-targeted Escapes', () => {
+    const onCancel = vi.fn();
+    render(<DismissHost onCancel={onCancel} />);
+
+    fireEvent.keyDown(document.body, { key: 'Enter' });
     expect(onCancel).not.toHaveBeenCalled();
 
-    pressEscapeOnBody();
-
-    expect(onCancel).toHaveBeenCalledTimes(1);
-  });
-
-  it('fires exactly once when focus is inside the panel (window lane defers to the subtree lane)', () => {
-    const onCancel = vi.fn();
-    render(<DismissHost onCancel={onCancel} />);
-
-    fireEvent.keyDown(input(), { key: 'Escape' });
-
-    // Both listeners see this keydown; only the subtree lane may act, or the
-    // stacked-dialog scoping of the subtree handler is lost via double-cancel.
-    expect(onCancel).toHaveBeenCalledTimes(1);
-  });
-
-  it('stays inert mid-create: disabled blocks the BODY lane too', () => {
-    const onCancel = vi.fn();
-    render(<DismissHost onCancel={onCancel} disabled />);
-
-    pressEscapeOnBody();
-    fireEvent.keyDown(input(), { key: 'Escape' });
-
+    // AvatarModal.jsx carries its OWN document-level one-shot Escape lane; a
+    // rescue that acted on target=document would fire onClose twice per press
+    // there, so this lane answers ONLY the <body>/<html> stranded-focus
+    // targets. (The exactly-once collapse for a consumer running a second
+    // lane is the CLOSE HANDLER's contract — pinned in AvatarModal.test.jsx,
+    // run2#1906.)
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(onCancel).not.toHaveBeenCalled();
   });
 
@@ -83,47 +111,6 @@ describe('useModalDismiss: Escape rescue for focus stranded outside the panel', 
     render(<DismissHost onCancel={onCancel} open={false} />);
 
     pressEscapeOnBody();
-
-    expect(onCancel).not.toHaveBeenCalled();
-  });
-
-  it('honours a custom panelSelector on both lanes', () => {
-    const onCancel = vi.fn();
-    render(<DismissHost onCancel={onCancel} panelSelector=".pi-modal" />);
-
-    // Panel-targeted: subtree lane only (one cancel); the window lane skips
-    // because the target is inside the custom-class panel.
-    fireEvent.keyDown(input(), { key: 'Escape' });
-    expect(onCancel).toHaveBeenCalledTimes(1);
-
-    // Stranded focus: the rescue lane acts under the custom class too.
-    pressEscapeOnBody();
-    expect(onCancel).toHaveBeenCalledTimes(2);
-  });
-
-  it('ignores non-Escape keys dispatched at BODY', () => {
-    const onCancel = vi.fn();
-    render(<DismissHost onCancel={onCancel} />);
-
-    fireEvent.keyDown(document.body, { key: 'Enter' });
-
-    expect(onCancel).not.toHaveBeenCalled();
-  });
-
-  it('leaves document-targeted Escapes to the host lane (rescue answers only body/html targets)', () => {
-    const onCancel = vi.fn();
-    render(<DismissHost onCancel={onCancel} />);
-
-    // AvatarModal.jsx carries its OWN document-level one-shot Escape lane; a
-    // rescue that acted on target=document would fire onClose twice per press
-    // there, so this lane stays out of targets the consumer's own listeners
-    // already own. For the body/html targets this lane DOES answer, exactly-
-    // once is the close handler's job when the consumer runs a second lane
-    // (AvatarModal's handleOnClose collapses the event-less rescue call
-    // after a close — pinned in AvatarModal.test.jsx, run2#1906). The rescue
-    // lane answers ONLY the <body>/<html>
-    // stranded-focus target.
-    fireEvent.keyDown(document, { key: 'Escape' });
 
     expect(onCancel).not.toHaveBeenCalled();
   });

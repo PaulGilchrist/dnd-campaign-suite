@@ -1,24 +1,23 @@
-// @maintained-by-ai 2026-11-23
-// Results/processing-face save-equation law (bug-aoe-condition-results-row-brace-literal-leak).
-// Both per-target row builders hand-rolled their annotation INSIDE a template
+// @maintained-by-ai 2026-12-24
+// Results-face save-equation law (bug-aoe-condition-results-row-brace-literal-leak):
+// both per-target row builders hand-rolled their annotation INSIDE a template
 // literal with `{r.saveBonus !== 0 ? ' +' + r.saveBonus : ''}` — missing `$`, so
-// `{...}` is NOT interpolation and the raw JS SOURCE TEXT rendered verbatim in
-// every save row (live-captured Entangle DC 17:
-// "Goblin BraceRig: Failed — restrained! (rolled 17{r.saveBonus !== 0 ? ' +' + r.saveBonus : ''} = 12)").
-// Both branches now print the shared self-reconciling equation
+// raw JS SOURCE TEXT rendered verbatim in every save row (live-captured Entangle
+// DC 17: "Failed — restrained! (rolled 17{r.saveBonus !== 0 ? ' +' + r.saveBonus
+// : ''} = 12)"). Both faces now print the shared self-reconciling equation
 // `rolled R + B = T vs DC D` via saveEquationText (AreaEffectSaveFlow.utils.js),
 // the established pattern SaveAttackAoeModal/ElementalAttunementModal ride since
-// bug-spell-results-face-save-total-contradicts-saved-verdict. Pinned on BOTH
-// faces at opposite-sign seams (mirror of SaveAttackAoeModal.results-face-equation):
+// bug-spell-results-face-save-total-contradicts-saved-verdict. Pinned at
+// opposite-sign seams (mirror of SaveAttackAoeModal.results-face-equation):
 //   · overlay-lane processing face (AOEConditionModal.jsx renderBody) — the
-//     leaked-source branch — via the contract-stubbed base (overlay.test.jsx
-//     harness): SAVED with a positive bonus + FAILED with a negative one.
-//   · selection-lane ResultsSummaryModal (AOEConditionModal.subcomponents.jsx) —
-//     the same hand-rolled family (string-concat twin, bare `(rolled R = T)`
-//     that could never be reconciled against the announced DC) — now byte-equal
-//     equation copy.
-// Machine truth stays untouched: the save_result log rows keep their own
-// `rolled R + B = T` description bytes; only the face copy changed.
+//     leaked-source face — SAVED with a positive bonus + FAILED with a negative
+//     one, driven through the contract-stubbed base (overlay.test.jsx harness).
+//   · selection-lane wiring: the real resolveNpcTarget records + the modal's
+//     saveDc reach ResultsSummaryModal (the face's copy laws themselves are
+//     pinned directly in AOEConditionModal.subcomponents.results-face.test.jsx —
+//     not re-pinned here), and the machine-truth invariant: the save_result log
+//     rows keep their own `rolled R + B = T` description bytes; only the face
+//     copy changed.
 
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -194,11 +193,11 @@ describe('AOEConditionModal — save faces print the reconciled equation, never 
         const rows = [...document.querySelectorAll('.abjure-results-list .abjure-result')].map(r => r.textContent);
         expect(rows).toContain(EXPECTED_SAVE_ROW);
         expect(rows).toContain(EXPECTED_FAIL_ROW);
+        // The pre-fix leak — raw template-source text — must appear nowhere on the face.
         expect(document.body.textContent).not.toContain(LEAKED_SOURCE);
-        expect(document.body.textContent).not.toContain('(rolled 17 = ');
     });
 
-    it('selection-lane ResultsSummaryModal renders the same reconciled equations on both verdicts', async () => {
+    it('selection-lane wiring: ResultsSummaryModal reconciles both verdicts at the modal DC, and the save_result log rows keep their own description bytes', async () => {
         render(<AOEConditionModal {...makeProps()} />);
         const check = name => [...document.querySelectorAll('.secondary-target-row')]
             .find(r => r.textContent.includes(name)).querySelector('input[type="checkbox"]');
@@ -209,35 +208,32 @@ describe('AOEConditionModal — save faces print the reconciled equation, never 
         });
 
         await waitFor(() => expect(document.body.textContent).toMatch(/1 target saved, 1 target failed/));
+
+        // Face wiring: the real resolveNpcTarget records + the modal's saveDc
+        // reach ResultsSummaryModal (the face's copy laws themselves are pinned
+        // in AOEConditionModal.subcomponents.results-face.test.jsx).
         const rows = [...document.querySelectorAll('.abjure-results-list .abjure-result')].map(r => r.textContent);
         expect(rows).toContain(EXPECTED_SAVE_ROW);
         expect(rows).toContain(EXPECTED_FAIL_ROW);
-        expect(document.body.textContent).not.toContain(LEAKED_SOURCE);
-        // The legacy bare equation with no DC (never reconcilable against the
-        // announced DC — the pre-fix ResultsSummaryModal face) must not return.
-        expect(document.body.textContent).not.toContain('(rolled 17 + -5 = 12)');
-        expect(document.body.textContent).not.toContain('(rolled 17 + 5 = 22)');
-    });
 
-    it('machine truth is display-only changed: save_result log rows keep their own description bytes', async () => {
-        render(<AOEConditionModal {...makeProps()} />);
-        const check = name => [...document.querySelectorAll('.secondary-target-row')]
-            .find(r => r.textContent.includes(name)).querySelector('input[type="checkbox"]');
-        fireEvent.click(check('Goblin Wretch'));
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: /Entangling Weeds/ }));
-        });
-
-        await waitFor(() => expect(document.body.textContent).toMatch(/0 targets saved, 1 target failed/));
+        // Machine truth is display-only changed: the save_result log rows keep
+        // their own `rolled R + B = T` description bytes (no "vs DC" leg) on
+        // both verdicts.
         const saveRows = addEntry.mock.calls.map(c => c[1]).filter(e => e && e.type === 'save_result');
-        expect(saveRows).toHaveLength(1);
-        expect(saveRows[0]).toMatchObject({
-            targetName: 'Goblin Wretch',
+        expect(saveRows).toHaveLength(2);
+        expect(saveRows.find(e => e.targetName === 'Goblin Wretch')).toMatchObject({
             success: false,
             roll: 17,
             saveBonus: -5,
             total: 12,
             description: 'Goblin Wretch failed CON save (DC 13, rolled 17 + -5 = 12)',
+        });
+        expect(saveRows.find(e => e.targetName === 'Orc Hero')).toMatchObject({
+            success: true,
+            roll: 17,
+            saveBonus: 5,
+            total: 22,
+            description: 'Orc Hero succeeded on CON save (DC 13, rolled 17 + 5 = 22)',
         });
     });
 });

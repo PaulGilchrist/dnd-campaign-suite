@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // CLA-064: Countercharm — trigger gate (failed save vs charmed/frightened),
 // uses:1 numeric pool + long_rest re-arm, campaignName on the remove seam,
 // machine-truth roll log rolls:[a,b] mode:"advantage".
@@ -300,37 +300,29 @@ describe('countercharmHandler.handle — trigger gate (CLA-064)', () => {
     expect(result.payload.description).toContain('turned a failure into a success');
   });
 
-  it('refuses when the roller is out of range, naming the known roller at the authored 30 ft', async () => {
+  // The gate refusal threads the known roller name (mirrors the uses_exhausted
+  // idiom, never the generic "The roller" fallback) and the PARSED authored
+  // range in both the range check and the copy — never a hardcoded 30.
+  it.each([['30 ft', 30], ['60 ft', 60]])('refuses out of range at the authored %s, naming the known roller', async (range, feet) => {
     qualifyingSave('AberrantSorcerer');
     isWithinRange.mockResolvedValue(false);
+    const action = makeAction({ range });
 
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+    const result = await handle(action, makePlayerStats(), campaignName, mapName);
 
-    expect(isWithinRange).toHaveBeenCalledWith('TestHero', 'AberrantSorcerer', 30);
-    // The gate refusal threads the known roller name (mirrors the
-    // uses_exhausted idiom), so the popup names it instead of the generic
-    // "The roller" fallback.
-    expectRefusal(result, 'out_of_range', 'AberrantSorcerer is beyond 30 feet — Countercharm refused.');
-  });
-
-  it('refuses out of range with the parsed custom range in the copy, not a hardcoded 30', async () => {
-    qualifyingSave('AberrantSorcerer');
-    isWithinRange.mockResolvedValue(false);
-
-    const result = await handle(makeAction({ range: '60 ft' }), makePlayerStats(), campaignName, mapName);
-
-    expect(isWithinRange).toHaveBeenCalledWith('TestHero', 'AberrantSorcerer', 60);
-    expectRefusal(result, 'out_of_range', 'AberrantSorcerer is beyond 60 feet — Countercharm refused.', makeAction({ range: '60 ft' }).automation);
+    expect(isWithinRange).toHaveBeenCalledWith('TestHero', 'AberrantSorcerer', feet);
+    expectRefusal(result, 'out_of_range', `AberrantSorcerer is beyond ${feet} feet — Countercharm refused.`, action.automation);
   });
 });
 
 describe('countercharmHandler.handle — reroll machine truth', () => {
-  it('logs one roll entry rolls:[original,new] mode:"advantage" total:max on fire', async () => {
+  it('on convert-success writes all three machine-truth surfaces: roll row, saveResult seam, save_result log', async () => {
     qualifyingSave('AberrantSorcerer', { d20: 8, bonus: -1, saveDc: 14 });
     mockRandomDie(17);
 
     await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
+    // Roll row: both dice, advantage mode, raw max total (§33).
     expect(rollLogs()).toEqual([{
       type: 'roll',
       rollType: 'save',
@@ -346,15 +338,7 @@ describe('countercharmHandler.handle — reroll machine truth', () => {
       success: true,
       timestamp: NOW,
     }]);
-  });
-
-  it('on convert-success writes saveResult-<Target> machine truth and logs save_result', async () => {
-    qualifyingSave('AberrantSorcerer', { d20: 8, bonus: -1, saveDc: 14 });
-    mockRandomDie(17);
-    getRuntimeValue.mockImplementation(activeConditionsStub(['charmed']));
-
-    await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
+    // §CLA-042 machine truth for the converted save.
     expect(sendSaveResult).toHaveBeenCalledWith('test-campaign', 'AberrantSorcerer', {
       success: true,
       roll: 17,
@@ -544,14 +528,14 @@ describe('CLA-064 Countercharm Long Rest re-arm', () => {
   });
 });
 
-describe('countercharmHandler.handle — popup/log surface on success', () => {
+describe('countercharmHandler.handle — success surface (ability_use log + popup)', () => {
   beforeEach(() => {
     qualifyingSave('AberrantSorcerer', { d20: 8, bonus: -1, saveDc: 14 });
     mockRandomDie(17);
   });
 
-  it('logs exactly one ability_use with full actor/ability/target/outcome surface', async () => {
-    await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+  it('logs exactly one ability_use with full actor/ability/target/outcome surface AND shows original vs reroll vs DC vs uses in the popup', async () => {
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
     expect(abilityUseLogs()).toEqual([{
       type: 'ability_use',
@@ -561,11 +545,6 @@ describe('countercharmHandler.handle — popup/log surface on success', () => {
       targetName: 'AberrantSorcerer',
       timestamp: NOW,
     }]);
-  });
-
-  it('shows original vs reroll vs DC vs uses in the popup', async () => {
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
     expect(result).toEqual({
       type: 'popup',
       payload: {

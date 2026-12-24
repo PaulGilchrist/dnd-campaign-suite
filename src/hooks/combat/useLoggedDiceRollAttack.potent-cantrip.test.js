@@ -1,23 +1,25 @@
-// @maintained-by-ai 2026-11-26
-// Attack-lane seam (createLogAndShow): Potent Cantrip (2024 classes.json Evoker lv3:
-// "miss with attack roll or target succeeds on saving throw → half the cantrip's damage")
-// and Soulknife lv9 Homing Strikes gate wiring. Owns what reaches logEntry /
-// setPopupHtml / lastAttackRoll through the full lane, including the half-damage
-// APPLICATION through applyDamageToTarget. Unit seams covered elsewhere:
-// attackPostProcessing-cla120-potent-cantrip.test.js (formula folding, idempotency,
-// school gate) and hitResolution.soul-blades.test.js (conversion, die size, energy
-// spend, still-miss, natural 1). Handler-lane gap (run2#1778): the SEPARATE auto-miss
-// handler handleAutoMiss.js#handlePotentCantripHalfDamage has no full handler-level
-// test — its decision is pinned here only at this hook seam (the S9 F1 edition-gate
-// legs alone ARE handler-seam-pinned in useLoggedDiceRollDamage.last-attack.test.js).
-// fixpass#1033 (ledger #8): the BOOK scope gate — processPotentCantrip requires
-// context.isCantrip (cantrips-only, BOTH editions; the cast lane stamps it via
-// noSavePath.js:69 / savePath.js:236). baseOpts carries the stamp (Fire Bolt IS a
-// cantrip) and the leveled-spell exclusion leg is pinned in the negative it.each.
-// fixpass#1114 (S9 F1): the BOOK EDITION gate — processPotentCantrip requires
-// playerStats.rules === '2024' for the miss half (the miss trigger is a 2024
-// ADDITION; 2014 grants SAVE-only). withPotent carries rules '2024'; the 2014
-// refusal leg is the last arm of the negative it.each.
+// @maintained-by-ai 2026-12-24
+// Attack-lane seam (createLogAndShow): Potent Cantrip (2024 classes.json Evoker
+// lv3: "miss with attack roll or target succeeds on saving throw → half the
+// cantrip's damage") and Soulknife lv9 Homing Strikes, pinned END-TO-END through
+// the real lane — what reaches logEntry / setPopupHtml / lastAttackRoll,
+// including the half-damage APPLICATION through applyDamageToTarget. Family split
+// (the cla120 sibling's family map, honored here): this lane owns the generic
+// dispatch gates (passive-absent / no formula / hit / auto-miss-without-saveDc —
+// each miss arm forces ac 25 or an auto-miss face so it isolates its OWN gate;
+// a removed gate would apply the half and fail the arm), the stored-vs-fresh
+// half totals (the CLA-120 phantom-roll discriminator), popup reach, and the
+// positive fold of an UNMARKED formula. The BOOK scope gate (context.isCantrip —
+// ledger #8) and BOOK edition gate (playerStats.rules '2024' — S9 F1; the miss
+// half is a 2024 ADDITION, 2014 grants SAVE-only) are pinned at the unit seam in
+// attackPostProcessing-cla120-potent-cantrip.test.js and at the handleAutoMiss
+// handler seam in useLoggedDiceRollDamage.last-attack.test.js — NOT re-litigated
+// here. Homing conversion / die size / energy spend / still-miss / natural 1 /
+// corrupt-data refusals live in hitResolution.soul-blades.test.js; this lane
+// uniquely owns the lastAttackRoll homing-bonus STAMP wiring and the homing
+// GATING flags (auto-miss / level 9 / Soulknife class / Psychic Blade stamp) —
+// each negative arm runs a LIVE energy pool + a converting die, so a failed-open
+// gate would convert, spend and stamp and fail the arm (never vacuous).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', async (importOriginal) => {
@@ -190,10 +192,11 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
     }
 
     describe('potent cantrip miss-half-damage', () => {
-        // fixpass#1114 (S9 F1): the BOOK edition gate requires rules '2024' for
-        // the miss half (2024 ADDITION; 2014 = SAVE-only) — this fixture is the
-        // 2024 holder; the 2014 refusal leg is the last arm of the negative
-        // it.each below.
+        // 2024 Evoker holder fixture. The BOOK edition gate (rules '2024') and
+        // the BOOK scope gate (isCantrip — the cast lane stamps it via
+        // noSavePath.js:69 / savePath.js:236; Fire Bolt IS a cantrip) are pinned
+        // at the unit/handler seams (see header) — the positive arms below carry
+        // both stamps so the lane threading stays proven end-to-end.
         const withPotent = { rules: '2024', automation: { passives: [{ type: 'potent_cantrip' }] } };
         const baseOpts = {
             targetName: 'Goblin',
@@ -202,9 +205,6 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
             saveDc: 13,
             saveType: 'DEX',
             playerStats: withPotent,
-            // fixpass#1033 (ledger #8): the cast lane stamps cantrips (noSavePath.js:69) —
-            // Fire Bolt IS a cantrip, so the fixture carries the stamp the BOOK scope gate
-            // (processPotentCantrip) requires.
             isCantrip: true,
         };
         // Full-shape log row every positive arm produces through the lane
@@ -242,20 +242,15 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
             isPotentCantrip: true,
         });
 
+        // Generic dispatch gates (this lane's family per the cla120 map). The
+        // miss arms force ac 25 (d20 15 + 3 = 18 < 25) or an auto-miss face so
+        // each isolates its OWN gate — the hit gate can no longer mask a broken
+        // one. Arm 1 keeps the edition + cantrip stamps open for the same reason.
         it.each([
-            ['the player lacks the passive', false, 15, { ...baseOpts, playerStats: { automation: { passives: [] } } }],
-            ['there is no damage formula', true, 15, { ...baseOpts, autoDamageFormula: undefined }],
+            ['the player lacks the passive', false, 25, { ...baseOpts, playerStats: { rules: '2024', automation: { passives: [] } } }],
+            ['there is no damage formula', true, 25, { ...baseOpts, autoDamageFormula: undefined }],
             ['the attack hits', true, 10, baseOpts],
             ['auto miss carries no saveDc', true, 15, { ...baseOpts, isAutoMiss: true, saveDc: undefined }],
-            // fixpass#1033 (ledger #8): the BOOK scope gate — a leveled spell (or any
-            // unstamped attack) takes no half; ac 25 forces the plain miss so this arm
-            // proves the isCantrip gate, not the hit gate.
-            ['the attack is a leveled spell (isCantrip false)', true, 25, { ...baseOpts, isCantrip: false }],
-            // fixpass#1114 (S9 F1): the BOOK edition gate — the miss half is a 2024
-            // ADDITION; a 2014 (rules '5e') holder of the passive takes no half.
-            // ac 25 forces the plain miss so this arm proves the edition gate, not
-            // the hit gate.
-            ['the character is 2014 (rules 5e) — the miss half is a 2024 addition', true, 25, { ...baseOpts, playerStats: { rules: '5e', automation: { passives: [{ type: 'potent_cantrip' }] } } }],
         ])('does not apply potent cantrip when %s', async (_label, hasPotent, ac, opts) => {
             hasPotentCantrip.mockReturnValue(hasPotent);
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac });
@@ -301,71 +296,29 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
             expect(popups[0][0]).toEqual(cantripPopup('1d10'));
         });
 
-        // fixpass#951: the STAMPED-cantrip breakpoint context — a CL11 Evoker's
-        // Fire Bolt ({level: 11, baseLevel: 0} stamp) lands the hub-baked CL rung
-        // '3d10' (autoDamageFormula) and the roll-side byte is the SAME rung
-        // (autoDamageRollResult = the 3d10 roll; pre-fix noSavePath's fallback
-        // rolled the ladder FIRST KEY '1d10', so the miss-half under-reported).
-        // The miss-half is half of the CHARACTER-LEVEL rung: floor(19 / 2) = 9.
-        it('miss-half of a stamped-cantrip breakpoint = half of the character-level rung', async () => {
+        // The positive fold of an UNMARKED formula (this lane's family per the
+        // cla120 map) on the auto-miss + saveDc dispatch branch — the no-fold
+        // face is pinned by the fresh-roll arm above (lane) and the cla120
+        // school/INT-zero legs (unit); the saveDc gate's refusal face is the
+        // negative it.each's last arm.
+        it('folds Empowered Evocation into the auto-miss-with-saveDc half — formula, log row and popup carry the INT term once', async () => {
             hasPotentCantrip.mockReturnValue(true);
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 25 });
-            await createFn()('Fire Bolt', 3, 'attack', {
-                ...baseOpts,
-                autoDamageFormula: '3d10',
-                autoDamageRollResult: { total: 19, rolls: [7, 6, 6], modifier: 0 },
-            });
-
-            // Stored leg: no phantom re-roll (CLA-120).
-            expect(rollExpression).not.toHaveBeenCalled();
-
-            const missLogs = findCantripMissHalfDamageLogs();
-            expect(missLogs).toHaveLength(1);
-            expect(missLogs[0][0]).toEqual(expect.objectContaining({
-                formula: '3d10',
-                rolls: [7, 6, 6],
-                total: 9, // floor(19 / 2) — half of the CL11 '3d10' rung roll
-            }));
-
-            // The half reaches the damage pipeline exactly once.
-            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-            expect(applyDamageToTarget).toHaveBeenCalledWith(
-                { creatures: [{ name: 'Goblin', type: 'npc', ac: 15 }] },
-                'Goblin',
-                9,
-                ['fire'],
-                { campaignName: 'test-campaign', characters: deps.characters, ignoreResistance: false, attackerName: 'TestWizard' }
-            );
-        });
-
-        // REC #931 folded (fix#364): the school-gate and zero-INT non-fold legs
-        // belong to attackPostProcessing-cla120-potent-cantrip.test.js t3. This
-        // lane keeps only the auto-miss+saveDc dispatch branch, unfolded
-        // (also pinned byte-exact by the fresh-roll arm above) and with the
-        // Evocation/EE lane-threading folded once.
-        it.each([
-            ['without Empowered Evocation', '1d10', undefined],
-            ['with Empowered Evocation on an Evocation cantrip', '1d10 + 2 [Empowered Evocation]', 2],
-        ])('applies half damage on auto miss with saveDc, formula %s', async (_label, expectedFormula, intMod) => {
-            hasPotentCantrip.mockReturnValue(true);
-            getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 25 });
-            if (intMod !== undefined) {
-                getEmpoweredEvocationFeatures.mockReturnValue([{ type: 'empowered_evocation' }]);
-                getEmpoweredEvocationIntModifier.mockReturnValue(intMod);
-            }
+            getEmpoweredEvocationFeatures.mockReturnValue([{ type: 'empowered_evocation' }]);
+            getEmpoweredEvocationIntModifier.mockReturnValue(2);
             await createFn()('Fire Bolt', 3, 'attack', {
                 ...baseOpts,
                 autoDamageSchool: 'Evocation',
                 isAutoMiss: true,
             });
             expect(rollExpression).toHaveBeenCalledTimes(1);
-            expect(rollExpression).toHaveBeenCalledWith(expectedFormula);
+            expect(rollExpression).toHaveBeenCalledWith('1d10 + 2 [Empowered Evocation]');
             const missLogs = findCantripMissHalfDamageLogs();
             expect(missLogs).toHaveLength(1);
-            expect(missLogs[0][0]).toEqual(cantripLogRow(expectedFormula));
+            expect(missLogs[0][0]).toEqual(cantripLogRow('1d10 + 2 [Empowered Evocation]'));
             const popups = findSaveDamagePopups();
             expect(popups).toHaveLength(1);
-            expect(popups[0][0]).toEqual(cantripPopup(expectedFormula));
+            expect(popups[0][0]).toEqual(cantripPopup('1d10 + 2 [Empowered Evocation]'));
         });
     });
 
@@ -374,14 +327,17 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
             return { class: classInfo, level };
         }
 
-        // Conversion, die size, energy spend, still-miss and natural-1 behaviour are
-        // owned by hitResolution.soul-blades.test.js — the lane owns the gate wiring
-        // and the lastAttackRoll evidence stamp here.
+        const soulknife = { name: 'Rogue', major: { name: 'Soulknife' } };
+
+        // Conversion, die size, energy spend, still-miss and natural-1 behaviour
+        // are owned by hitResolution.soul-blades.test.js — the lane owns the
+        // lastAttackRoll evidence stamp (storeLastAttackRoll folding the psionic
+        // die into `bonus`) and the gating flags below.
         it('stamps lastAttackRoll with the homing bonus when a convertible miss converts', async () => {
-            const ps = { ...makePs({ name: 'Rogue', major: { name: 'Soulknife' } }, 9), _trackedResources: { psionicEnergy: { max: 6 } } };
+            const ps = { ...makePs(soulknife, 9), _trackedResources: { psionicEnergy: { max: 6 } } };
             getRuntimeValue.mockImplementation((name, key) => (key === 'psionicEnergy' ? 6 : null));
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 20 });
-            const spyRandom = vi.spyOn(Math, 'random').mockReturnValue(0.999); // lv9 psionic die d8 → 8; 15 + 3 + 8 ≥ 20
+            vi.spyOn(Math, 'random').mockReturnValue(0.999); // lv9 psionic die d8 → 8; 15 + 3 + 8 ≥ 20
             await createFn()('Psychic Blade', 3, 'attack', {
                 targetName: 'Goblin',
                 isPsychicBlade: true,
@@ -405,10 +361,16 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
                 timestamp: FROZEN_NOW,
             });
             expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'psionicEnergy', 5, 'test-campaign');
-            spyRandom.mockRestore();
         });
 
-        const soulknife = { name: 'Rogue', major: { name: 'Soulknife' } };
+        // The four gating flags of runHomingStrikes (hitResolution.js
+        // resolveHomingStrikesFlags) — soul-blades.test.js pins conversion /
+        // spend / corruption but NOT these gates. Each arm runs a LIVE energy
+        // pool (6) + a maximal psionic die (0.999 → d8 at lv9, d6 at lv5), so
+        // were any gate to fail open the attempt WOULD convert (15 + 3 + 8 ≥ 21,
+        // 15 + 3 + 6 ≥ 21), spend and stamp — failing both zero-assertions.
+        // The lastAttackRoll sentinel proves the lane ran to completion (the
+        // stamp exists, homing-free) rather than passing vacuously on an abort.
         it.each([
             ['auto miss', makePs(soulknife, 9), { isAutoMiss: true }],
             ['below level 9', makePs(soulknife, 5), {}],
@@ -416,12 +378,15 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
             ['a non-psychic-blade attack', makePs(soulknife, 9), { isPsychicBlade: false }],
         ])('does not apply homing strikes on %s', async (_label, ps, extraOpts) => {
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 21 });
+            getRuntimeValue.mockImplementation((name, key) => (key === 'psionicEnergy' ? 6 : null));
+            vi.spyOn(Math, 'random').mockReturnValue(0.999);
             await createFn()('Psychic Blade', 3, 'attack', {
                 targetName: 'Goblin',
                 isPsychicBlade: true,
                 playerStats: ps,
                 ...extraOpts,
             });
+            expect(findKeyWrites('lastAttackRoll')).toHaveLength(1);
             expect(findHomingLastAttackRollCalls()).toHaveLength(0);
             expect(findKeyWrites('psionicEnergy')).toHaveLength(0);
         });

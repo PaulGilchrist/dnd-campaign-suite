@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -149,6 +149,12 @@ describe('handlePlayerSaveDamage - advantage/disadvantage calculation', () => {
         isCircleOfPowerActive.mockReturnValue(false);
     });
 
+    // One row per disadvantage OR-disjunct this handler owns. The rider
+    // (disadvantage_on_next_save) and ability-scoped (ability_save_disadvantage,
+    // MA-1352) sources are pinned in .targetEffects.test.js; the no-source
+    // default (both flags false on the prompt + pending record) by the
+    // exact-payload test in .test.js and the golden keyset in
+    // .pending-data.test.js — do not re-add rows for those here.
     it.each([
         ['corona aura', () => getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: true }), {}],
         ['elder champion aura', () => getElderChampionSaveDisadvantage.mockResolvedValue({ disadvantage: true }), {}],
@@ -194,10 +200,18 @@ describe('handlePlayerSaveDamage - advantage/disadvantage calculation', () => {
         expect(isCircleOfPowerActive).toHaveBeenCalledWith('TestWizard', 'test-campaign');
     });
 
+    // The advantage OR-disjuncts of computePlayerSaveAdvantage. The Zealous
+    // Presence buff source is pinned in .zealousPresence.test.js; circle of
+    // power (together with the simultaneous advantage+disadvantage face) in
+    // .integration.test.js — the condition-effect sources are pinned here.
+    // The mismatched-ability row pins the membership gate: a truthy but
+    // non-matching list must NOT grant advantage (haste-style producers make
+    // this a live production path, not a theoretical one).
     it.each([
-        ['circle of power', () => isCircleOfPowerActive.mockReturnValue(true)],
-        ['condition-effect saveAdvantageCount', () => mockConditionEffects({ saveAdvantageCount: 1 })],
-    ])('grants save advantage when %s is active', async (_source, enable) => {
+        ['saveAdvantageCount > 0', () => mockConditionEffects({ saveAdvantageCount: 1 }), true],
+        ['saveAdvantageAbilities includes the save ability (DEX on a DEX save)', () => mockConditionEffects({ saveAdvantageAbilities: ['DEX'] }), true],
+        ['saveAdvantageAbilities for another ability (CON on a DEX save)', () => mockConditionEffects({ saveAdvantageAbilities: ['CON'] }), false],
+    ])('resolves save advantage from condition effects — %s → advantage %s', async (_source, enable, expectedAdvantage) => {
         enable();
 
         const handler = createPlayerSaveDamageHandler(deps);
@@ -205,58 +219,32 @@ describe('handlePlayerSaveDamage - advantage/disadvantage calculation', () => {
 
         expect(sendSavePrompt).toHaveBeenCalledWith(
             'test-campaign',
-            expect.objectContaining({ advantage: true, disadvantage: false })
+            expect.objectContaining({ advantage: expectedAdvantage, disadvantage: false })
         );
     });
 
-    it('defaults to no advantage or disadvantage when no sources apply', async () => {
-        const handler = createPlayerSaveDamageHandler(deps);
-        await invokeHandler(handler);
-
-        expect(deps.pendingSaves['test-guid-1234']).toMatchObject({
-            metamagicHeighten: false,
-        });
-        expect(sendSavePrompt).toHaveBeenCalledWith(
-            'test-campaign',
-            expect.objectContaining({ disadvantage: false, advantage: false })
-        );
-    });
-
-    it('stacked aura disadvantage sources ride the save prompt (no counter can cancel them)', async () => {
+    // Owner ruling 2026-12-19 Q1 + S160 (run2#1661 — census-first
+    // 2026-12-23): the dead restoreBalance counter (which re-gated stacked
+    // sources through a >1 count, cancelling a rider + one aura counted as 1)
+    // is deleted; the OR chain is the one canonical shape — every source
+    // rides, stack or single. ALL five disadvantage sources on at once: a
+    // count-based cancellation creeping back fails this row (the single-source
+    // rows above pin each disjunct individually). The prompt lane never drains
+    // the rider te (it stays live through the prompt; the roll lane's
+    // drain-to-evict face is pinned in useLoggedDiceRollSaves.restore-balance.test.js).
+    it('every stacked disadvantage source rides the save prompt (no count, no counter can cancel)', async () => {
+        getRuntimeValue.mockImplementation((key, subKey) =>
+            key === 'campaign' && subKey === 'targetEffects'
+                ? [
+                    { target: 'TestWizard', effect: 'disadvantage_on_next_save' },
+                    { target: 'TestWizard', effect: 'ability_save_disadvantage', ability: 'DEX' },
+                ]
+                : null);
         getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: true });
         getElderChampionSaveDisadvantage.mockResolvedValue({ disadvantage: true });
 
         const handler = createPlayerSaveDamageHandler(deps);
-        await invokeHandler(handler);
-
-        // Owner ruling 2026-12-19 Q1: the dead restoreBalance counter (which
-        // re-gated stacked sources through a >1 count) is deleted; the OR chain
-        // is the one canonical shape — every source rides, stack or single.
-        expect(deps.pendingSaves['test-guid-1234']).toHaveProperty('metamagicHeighten', true);
-        expect(sendSavePrompt).toHaveBeenCalledWith(
-            'test-campaign',
-            expect.objectContaining({ disadvantage: true })
-        );
-    });
-
-    // S160 (run2#1661 — census-first 2026-12-23): the ticket's exact defect
-    // shape — rider + one aura counted as 1, cancelling the disadvantage while
-    // the rider source was still live — lived in the deleted dead counter
-    // (owner ruling 2026-12-19 Q1). The counter-free successor pins the
-    // stacked face itself: the rider te AND the aura OR into the same prompt
-    // boolean — no count, no partial cancellation; a count-based cancellation
-    // creeping back fails this row. The prompt lane never drains the te (the
-    // rider source stays live through the prompt; the roll lane's drain-to-
-    // evict face is pinned in useLoggedDiceRollSaves.restore-balance.test.js).
-    it('stacked rider + aura disadvantage sources ride the save prompt (no count, no counter can cancel)', async () => {
-        getRuntimeValue.mockImplementation((key, subKey) =>
-            key === 'campaign' && subKey === 'targetEffects'
-                ? [{ target: 'TestWizard', effect: 'disadvantage_on_next_save' }]
-                : null);
-        getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: true });
-
-        const handler = createPlayerSaveDamageHandler(deps);
-        await invokeHandler(handler);
+        await invokeHandler(handler, { ...BASE_CONTEXT, metamagicHeighten: true });
 
         expect(deps.pendingSaves['test-guid-1234']).toHaveProperty('metamagicHeighten', true);
         expect(sendSavePrompt).toHaveBeenCalledWith(

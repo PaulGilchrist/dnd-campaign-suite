@@ -914,3 +914,124 @@
 - Batch #380 was CLEAN on source defects — all 15 lanes verified their source and reported "SOURCE BUGS: none". The only cosmetic observations (not defects): the redundant-but-harmless `!targetName` short-circuit at `CharReactions.jsx:655` (run2#4070, already INFO-noted in batch #379) and the variable typo `rerolved` at `seededCampaign.js:601` (run2#4073, behavior correct).
 - Cross-file family (all comment/prose-only tidy-up candidates) mirrored to test-maintain-future-tidyup.md.
 - QUEUE-SCOPE FINDING (resolves run2#4073): the queue builder `test-maintain-delta-queue.mjs` walks root `'src'` ONLY (line 48) — `server/` test files (e.g. `server/routes/maps.whole-map-erasure-guard.test.js`) are OUT OF PROGRAM SCOPE by design and are never enqueued; the recount's "dateless 0" is consistent (all 3881 src/ files dated). The server-file recommendations are informational for manual maintenance, not queue items. No queue-builder change (scope has been src/-only for all of RUN6; widening would need an owner ruling).
+
+## TEST-MAINTAIN RUN6 — BATCH #381 SOURCE-BUG FLUSH (2026-12-24, pass run2#4086–#4100)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `map3dCensus.js:30-32` — silent fallbacks (`placedItems || []`, `fog || new Set()`, `walls ? … : new Set()`) sit beside a fallback-less `players.filter` (:41) fed from the SAME `mapData || {}` destructure (`Map3D.jsx:21`) — an ASYMMETRIC contract now pinned on both sides by the strengthened census test; per the no-fallback charter these are Class A candidates unless the owner rules them pinned-intentional. (run2#4099)
+- ⚠ `logService.js:87` — `attackAcClause` names `vs AC ${targetAc + coverAcBonus}`, but the adjudicated AC (`hitResolution.js:416` `computeEffectiveAc`) ALSO adds `_shieldAcBonus`/`_shieldOfFaithAcBonus`/`_parryAcBonus`/etc.; `useLoggedDiceRollAttack.js:622-626` sets those on the SAME context that carries `coverAcBonus` (the shield-of-faith rig at `useLoggedDiceRollAttack.shield-of-faith.test.js:281` passes `coverAcBonus: 2` alongside shield) — a covered+shielded row logs a self-contradicting sentence (text implies the roll met the stated AC; verdict used a higher AC) — same defect class as the original cover-stacking bug. LOG-ROW-HONESTY family (Class D). Pre-existing, outside the file's scope — report only. (run2#4100)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `map3dCensus.js:27` — `NOTHING_REVEALED_LINE` is exported but has ZERO external consumers (grep-verified across src); dead-EXPORT candidate (Class E); the tests assert the literal string instead (not via the export), so it is not even test-pinned through the export. Verify-trace at the 100%-sure bar then drop the `export` keyword (the constant may still be used internally). (run2#4099)
+
+### OWNER SHORT-LIST (0)
+- none this batch.
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (0 new tier items — cross-file family mirrored to test-maintain-future-tidyup.md)
+- none this batch.
+
+### INFO NOTES (no action items)
+- none this batch (all 15 lanes verified their source; the only findings are the 2 ⚠ + 1 🗑 above).
+
+### CORROBORATIONS
+- none this batch.
+
+### PROCESS NOTE (resolved — full record in test-maintain-state.md)
+- Concurrent-maintenance reconciliation (run2#4088 name-gate ↔ run2#4087 error-clears-on-change): 4088 deleted name-gate's two Enter-refusal tests citing error-clears as the pin; the orchestrator flagged the tension (4087 describes its file as pinning error CLEARING) and dispatched a 4088 follow-up. RESOLVED — NO HOLE: the blank-Enter refusal law is pinned in exactly ONE file (error-clears :69/:99 error-copy + no-dispatch assertions, held-open leg implicitly robust); no edit made, name-gate stays 3 tests. A LOAD-BEARING cross-file dependency was surfaced and mirrored to tidyup (error-clears :69/:99 must not be stripped by a future maintainer).
+
+## TEST-MAINTAIN RUN6 — BATCH #382 SOURCE-BUG FLUSH (2026-12-24, pass run2#4101–#4115)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `savePrompt.js:537,550` — the lapse/outcome copy assumes `prompt.sourceName` is the EFFECT name (createSaveListener lanes pass 'Shield Bash', 'Forcecage (ElderPaladin)'), but the AoE picker lane's prompt carries `sourceName` = the CASTER (`SaveAttackAoeModal.jsx:475`); production lapse copy for a lapsed picker prompt therefore reads "…the **Cleric1** awaiting it lapsed with the lost page" and stamps `abilityName: 'Cleric1'` — a PERSON in the awaiting-effect/ability slots. Low-severity wording defect; the lane's test asserts only the reload phrase so it pins no wrong copy. LOG-ROW-HONESTY family (Class D). (run2#4107)
+- ⚠ `CharSpells.jsx:54` — the damage+DC branch collapses EVERY non-`half` `dc_success` to `'negates'`, but disk data contains `'other'` (Feeblemind, Heat Metal, Prismatic Spray) where the display is factually WRONG: Feeblemind's text says "The target always takes the damage", yet the Effect column renders "(INT negates)". The DC-only branch (`:60`) correctly leaves unknown values bare — the two branches are INCONSISTENT. (Engine semantics: `'none'` = success → zero effect.) (run2#4113)
+
+### 📋 DATA-FIX CANDIDATE — OWNER RULING REQUIRED (1)
+- 📋 `public/data/spells.json` Ice Knife — `dc.dc_success: "1d10"` is an OBJECTIVE data error: the book text "must succeed on a Dexterity saving throw or take 2d6 cold damage" maps to `'none'` (all twin save-or-damage spells use `'none'`); `'1d10'` is the piercing ATTACK-rider die that leaked into the save field. Classified Class B (objective, book text unambiguous) BUT the Data Authority law requires an OWNER RULED before any `public/data/**` edit (which then authorizes the cold-disk migration + same-change code follow-through). Recorded; awaiting owner ruling. INTERACTS with the code findings below (CharSpells.jsx:54 collapse; 'negates' dead branch) — the dc_success field semantics are tangled across data + both display branches. (run2#4113)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `CharSpells.jsx:54,60` — both branches handle `dc_success: 'negates'`, a value that exists in NO data file (enums across spells.json / 2024/spells.json / monsters.json = half/none/other/1d10/full). Dead-branch candidate (Class E verify-trace). NOTE: the suite's `'negates'` row was KEPT as an honest pin — it exercises the else-branch label that the most common real value (`'none'`, 48 damage rows) flows through today. (run2#4113)
+
+### OWNER SHORT-LIST (additional) (0)
+- none (the Ice Knife data-fix above is the sole owner-ruling item this batch).
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (0 new tier items — cross-file family mirrored to test-maintain-future-tidyup.md)
+- none this batch.
+
+### INFO NOTES (no action items)
+- `SessionOnePager.jsx:13` — `asList`'s `Array.isArray(value)` branch is UNREACHABLE from the component's only two data lanes (loadEncounters/loadNotes resolve exclusively from server routes that always wrap — encounters.js:29, jsonEntityCrud.js:290); documented as intentional family tolerance ("Same shape-tolerance as the Sessions picker batch") — a defensive branch unreachable from current lanes but deliberately pinned as family-consistent (NOT 🗑 — it is an explicit tolerance contract). (run2#4108)
+- `CharSpells.jsx:116` — applies the Save DC +1 whenever the innate-sorcery buff is active, while the advantage at `:105` also requires `isSorcerer`; the asymmetry is only reachable with off-rules data (the "Innate Sorcery" buff is sorcerer-gated at its source) — awareness only, not a defect. (run2#4112)
+- `handlePlayerSaveDamage.js:186` — inlines the same predicate as the private `hasSaveAbilityAdvantage` helper (conditionEffects.js:1064); semantics identical, duplication only — not a defect. (run2#4114)
+
+### CORROBORATIONS
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #383 SOURCE-BUG FLUSH (2026-12-24, pass run2#4116–#4130)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (4) — all Class-A no-fallback-law candidates (auto-dispatch class under the charter; report-only here)
+- ⚠ `config/utils.js:35` — `getBaseScore`: `parseInt(ability.baseScore) || 8` silently fabricates a base score of 8 for a missing/NaN `baseScore` (fail-open default on corrupt data rather than a loud guard). NOTE: 8 happens to equal the rules' `min_base_score`, so triage whether it is a pinned contract vs a fabricating fallback. (run2#4129)
+- ⚠ `config/utils.js:84` — `validateAbilityTotals`: `formData.level || 1` fabricates level 1 when level is missing, which selects the sub-20 cap (20) instead of the level-20 cap (24) — same silent-default family, lower severity. (run2#4129)
+- ⚠ `attackRiderHandler.js:103` — `resolveShieldBashSaveDc` carries Class-A candidate tails: `abilities?.find(...)?.bonus || 0`, `playerStats.proficiency || 0`, and `auto.saveDc ||` (an authored DC of 0 reads as absent and falls through to the formula); corrupt-data-only faces (no live producer authors a missing STR row or DC 0), honestly pinned by save-flow matrix row 3. SUBAGENT FLAGGED an owner-ruling angle (charter hard gate: behavior change not derivable from an existing ruling) — BUT the Class-A charter ruling (B5-13) mandates validate-first + loud refusal for silent fallbacks, so this is triaged as a Class-A candidate WITH an owner-ruling flag (the honest pin + corrupt-only reachability are the complicating factors). (run2#4125)
+- ⚠ `attackRiderHandler.js:720` + `:925` — `option.value || 10` / `o.value || 10` fabricate "10 ft" for a valueless `speed_reduction` option (the Hamstring log row at :720; the NO_SAVE_DESCRIPTION_RULES popup copy at :925). A residual of the EXACT `|| 10` tail fixpass#1222 removed from `applyPushEffect` (`:649-651` now refuses loudly); corrupt-only reachability (sole live producer, Slasher Hamstring, authors `value: 10`); NOT pinned by any test. (run2#4126)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `contextBuilder-map.js:200-203,240-242` — `hasProtectionEffectAgainst` / the map-lane protection `mapDis++` is DEAD CODE: the sync lane's resolver (`contextBuilder-sync.js:601`) reads the identical `getRuntimeValue('campaign','targetEffects')` key with the identical predicate, runs FIRST, and whenever protection exists sets `forcedMode`, which makes the map lane's `accumulateAuraCounts` guard (`contextBuilder-map.js:48`) skip. Class-E verify-trace candidate. Live protection coverage exists at `contextBuilder-sync.target-effects.test.js:234`. (run2#4121)
+
+### OWNER SHORT-LIST (1) — hard gate, adjudication required
+- `contextBuilder-map` vs `contextBuilder-sync` aura semantics DIVERGE for the same two auras: the sync lane's aura resolvers are first-match-wins (`contextBuilder-sync.js:576-578`, wolf before lion — documented "mirroring original guard order"), so a gridless attack with BOTH auras gets advantage; the map lane's `accumulateAuraCounts` fold is count-and-cancel, so a 1–1 tie → no mode. Same two auras, different results by lane. This is a semantics/design question (which lane's precedence is canonical) — owner adjudication required, not a definitive bug. (run2#4121)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (0 new tier items — cross-file family mirrored to test-maintain-future-tidyup.md)
+- none this batch.
+
+### INFO NOTES (no action items)
+- `useWizardData.js:49` — the 2024 branch reads `cls.subclasses || cls.majors || []`, but 2024 class data ships NO `subclasses` field (AGENTS.md 2024-majors gotcha): a dead first operand / tolerance shape for a field that ruleset never has; the test fixture's `{ subclasses: ['Transmutation'], majors: ['Arcana'] }` pins this tolerance against a shape that CANNOT occur in production data. 📌/INFO — report only, not weakened (the test pins current source behavior). (run2#4120)
+- `CharClassFeatures.jsx:502/505` — the `|| 0` faces (maxFocusPoints / unarmoredMovementIncrease) are a PINNED INTENTIONAL contract per `classRules.js:208` ("The movement/focus `|| 0` faces stay (honest floors, not ruled — #935)") — Class-A-EXCLUDED; the test now documents that provenance. (run2#4127)
+- `tempTeleportHandler.js:239` — the `?? 30` default is ALREADY RECORDED in test-maintain-bugs.md:272 from run2#3703 as rule-true pending charter ruling — not new. (run2#4124)
+- `useComplexSpellHandlers.js:48-83` — cureWounds/heal factory duplicates are dead-shadowed by the `useSimpleSpellHandlers` versions; ALREADY FILED (cla086-upcast-slot.test.js cites it), not re-adjudicated. (run2#4119)
+- `charSummaryCalc.js:103` defaults a missing `speed_bonus` bonusExpression to +10 while `speedUtils.js:76` returns 0 for the same shape — two separate calculation lanes, each pinned by its own tests, and production passives always carry a `bonusExpression`, so no demonstrable divergence. (run2#4128)
+- `buildPendingSaveEntry`'s `|| 1` is a consistent, test-pinned default family (producer `handleAoeDamage.js:76`, consumer `useLoggedDiceRollEventHandlers.js:218`, sibling `handleOverchannelSelfDamage.js:8` all agree) — Class-A-EXCLUDED (pinned-intentional). (run2#4116)
+- `contextBuilder-map.test-utils.js:1` carries a legacy `// @cleaned-by-ai` marker — OUT OF PROGRAM SCOPE (a non-test utils file; the queue scanner only collects `*.test.js|jsx`). (run2#4121)
+
+### CORROBORATIONS
+- `attackRiderHandler.js` `|| N` tails — TWO lanes independently found the same family in one handler (run2#4125 `:103` `|| 0`; run2#4126 `:720`/`:925` `|| 10`); fixpass#1222 removed one instance from `applyPushEffect`, these are residuals. Flushed once above (4 ⚠ entries).
+
+## TEST-MAINTAIN RUN6 — BATCH #384 SOURCE-BUG FLUSH (2026-12-24, pass run2#4131–#4145)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (3)
+- ⚠ `zealousPresenceHandler.js` — `auto.targets || 10` and `auto.duration || 'until_start_of_next_turn'` are silent-default fallbacks pinned by tests; the disk row authors BOTH fields, so they only fire on corrupt rows. Class-A no-fallback candidate (corrupt-only reachability, test-pinned). (run2#4134)
+- ⚠ `autoRerollHandler.js:676` vs `:124` vs `:524` — AC-INPUT DIVERGENCE WITHIN ONE FILE: `rerollAttackLeg` (numeric-bonus/ally damage gate) uses `effectiveAc ?? targetAc`, but `handleAttackRoll` (popup verdict AND the damage gate its bardic/psionic direct callers ride at `:137`) uses `targetAc` only, and `handleHomingStrikes` decides die-spend on `effectiveAc ?? targetAc` (`:524`) while the damage it triggers (`:538`) gates on `targetAc`. With cover/slow/warding-bond records where `effectiveAc ≠ targetAc` (both always emitted by `storeCampaignLastAttack`), the same auto_reroll feature can apply/refuse damage differently PER LANE, and Homing Strikes can spend the die and apply (or apply and not spend) INCONSISTENTLY on one record. ALSO an owner short-list item (semantics question — see below). (run2#4136)
+- ⚠ `CharSummary.jsx:379` — the `Resistances:`/`Immunities:` header renders on `allResistances.length > 0` BEFORE the `typeof r === 'string'` filter at `:381`, so a stored value list containing only non-strings (e.g. a Boon-of-Energy array of `[null]`) renders an empty "Resistances:" header. Cosmetic, corrupt-data-only, report-only. (run2#4138)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `bonusAttacksHandler.js:412-415` — `registerHandOfHarmSave`'s `!handOfHarmAuto` refusal branch is UNREACHABLE (`isHandOfHarmStrike` at `:627` already requires a truthy `handOfHarmAuto`). The test file header documents it as intentionally retained byte-identical as the in-file template for the live PP58/W13=A refusal row shape — Class-E verify-trace candidate, removable ONLY if the owner wants the dead branch deleted. (run2#4137)
+
+### OWNER SHORT-LIST (1) — hard gate, adjudication required
+- `autoRerollHandler.js` AC PRECEDENCE semantics question: which AC is authoritative for the auto_reroll damage gates — `effectiveAc` or `targetAc`? The file is internally inconsistent (run2#4136 ⚠ above), and `reactionBonusHandler.js:217` uses the OPPOSITE precedence (`targetAc ?? effectiveAc`). A semantics/design ruling is required before any unification — not a definitive bug, report-only. (run2#4136)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (0 new tier items — cross-file family mirrored to test-maintain-future-tidyup.md)
+- none this batch.
+
+### INFO NOTES (no action items)
+- `saveProcessing.ma0875` — the inline `grantFailedSaveTempHp` seam is currently armed only by the Hunger row (whose DC chip routes to the Cube picker; the code documents "fire() rarely sees this arm", `MonsterCardModal.jsx:2382`); it remains a live generic seam for any future non-Cube THP-clause row and is now pinned end-to-end by run2#4141's lane. (run2#4141)
+
+### CORROBORATIONS
+- none this batch.

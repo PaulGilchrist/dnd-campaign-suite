@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 //
 // Coverage ownership (CharSummary family delegation): runtime-store-driven damage
 // types on the "Resistances:" row (charSummaryCalc.js computeResistances) —
@@ -30,6 +30,11 @@
 // merge test (removing any getRuntimeValue read in computeResistances fails there).
 // Runtime-vs-empty-store negatives are kept exactly once, runtime-lane only
 // (BuffResistances' allow-list negative covers the buff lane).
+//
+// 2026-12-24 pass: no structural change — the adept negative now also asserts
+// the derived key IS read, so the row omission is provably value-driven, not
+// lookup-driven. (Base-resistances contribution is pinned by the sibling
+// AuraAndInitiative lane, not here.)
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -179,6 +184,11 @@ describe('CharSummary - runtime resistance sources on the Resistances row', () =
     it('omits the Resistances row when no runtime choice exists, even with an Elemental Adept passive present', () => {
         mockRuntime({});
         renderSummary(statsWithPassives(elementalAdeptPassives));
+        // The passive IS recognized and its derived key IS read — the row is
+        // omitted because the stored value is missing, not because the lookup
+        // never happened (pins the Boolean filter in collectElementalAdeptTypes;
+        // an unfiltered [undefined] would render an empty "Resistances:" header).
+        expect(getRuntimeValue).toHaveBeenCalledWith('Thorin', '_Elemental_Adept_chosenType', mockCampaignName);
         expectNoResistancesRow();
     });
 

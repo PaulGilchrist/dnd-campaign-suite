@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Owns the authoritative modalName → modal-state key map for the cast lane:
 // exhaustive coverage of every key in MODAL_STATE_KEYS (useSpellCastExecutor.js,
-// the same map routeCastModal shares with useActionSpellMetamagic).
+// the same map routeCastModal shares with useActionSpellMetamagic), plus the
+// bare-modalName seam's edge contracts: the setModalState-less setPopupHtml
+// fallback and modalName's precedence over heal fields in the result-routing
+// chain.
 // Bare modalName derivation + the unknown-name guard live in
 // useSpellCastExecutor.modalName.test.js; automationPopup precedence lives in
 // useSpellCastExecutor.automationPopup.test.js; cachedPosRef clearing lives in
@@ -18,8 +21,9 @@ import { useSpellCastExecutor } from './useSpellCastExecutor.js';
 
 /**
  * Exhaustive mirror of MODAL_STATE_KEYS in useSpellCastExecutor.js.
- * If a key is added to (or removed from) the source map without updating
- * this table, the missing key's route goes untested — keep them in lockstep.
+ * Lockstep: a key REMOVED from the source map fails its row here (the
+ * unknown-name guard fires); a key ADDED without updating this table goes
+ * untested — keep them in sync.
  * Each entry: [modalName emitted by executeSpellCast, expected setModalState key]
  */
 const MODAL_ROUTE_MAP = [
@@ -99,21 +103,28 @@ describe('useSpellCastExecutor — modal key map routing', () => {
     },
   );
 
-  // A missing payload field still routes (pass-through, not skip-if-empty):
-  // the only shape-distinguishing case — object pass-through is already proven
-  // by every route-table row above via the same single source line.
-  it('routes an undefined payload through unchanged (no skip guard)', async () => {
-    const { setModalState } = await castWithModalNameResult(
-      { modalName: 'massHealTarget', payload: undefined },
-    );
+  // The bare-modalName branch precedes the heal branch in handleSpellCastResult's
+  // chain: a result carrying BOTH modalName and heal fields must route to the
+  // modal, never the heal popup (branch-order contract; no sibling pins this
+  // segment — automationPopup.test.js only pins automationPopup-over-everything).
+  it('routes a modalName result that also carries heal fields to the modal, not the heal popup', async () => {
+    const payload = { action: { name: 'Sleep' } };
+    const { props, setModalState } = await castWithModalNameResult({
+      modalName: 'sleep',
+      payload,
+      targetName: 'Ally 1',
+      healAmount: 12,
+    });
 
     expect(setModalState).toHaveBeenCalledTimes(1);
-    expect(setModalState).toHaveBeenCalledWith({ massHealModal: undefined });
+    expect(setModalState).toHaveBeenCalledWith({ sleepModal: payload });
+    expect(props.setPopupHtml).not.toHaveBeenCalled();
   });
 
   it('falls back to setPopupHtml when a bare modalName result arrives without setModalState', async () => {
     // fix#308: sample modalName switched 'fear' (retired) -> live 'sleep'; the
-    // fallback seam is modalName-agnostic (:43-44 setPopupHtml without key lookup).
+    // fallback seam is modalName-agnostic — setPopupHtml(result.payload) runs
+    // WITHOUT a key-map lookup, so no unknown-name error fires on this path.
     const payload = { action: { name: 'Sleep' } };
     executeSpellCast.mockResolvedValue({ modalName: 'sleep', payload });
     const props = makeProps({ setModalState: undefined });

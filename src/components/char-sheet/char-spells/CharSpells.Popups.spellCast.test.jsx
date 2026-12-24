@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 /**
  * CharSpells — spell cast popups & innate sorcery.
  *
@@ -353,21 +353,26 @@ describe('CharSpells - innate sorcery', () => {
     expect(displayedSaveDc()).toBe(expectedDc);
   });
 
-  // Only the isSorcerer && innateSorceryActive advantage branch and its two
-  // negative guards — condition-mode pass-through (including disadvantage
-  // outranking innate advantage) is covered by CharSpells.Interactions.test.jsx.
+  // Owns the isSorcerer && innateSorceryActive advantage branch, both of its
+  // negative guards, and the condition-mode precedence arm: a non-'normal'
+  // conditionAttackMode outranks innate advantage. (CharSpells.Interactions
+  // .test.jsx covers condition-mode pass-through with innate OFF; the
+  // precedence WITH innate active is not covered there, so it is pinned here.)
   it.each([
-    { className: 'Sorcerer', active: true, expectedForcedMode: 'advantage' },
-    { className: 'Wizard', active: true, expectedForcedMode: undefined },
-    { className: 'Sorcerer', active: false, expectedForcedMode: undefined },
-  ])('spell attack rolls with forcedMode=$expectedForcedMode (class=$className, innateSorcery=$active)',
-    ({ className, active, expectedForcedMode }) => {
+    { className: 'Sorcerer', active: true, conditionAttackMode: 'normal', expectedForcedMode: 'advantage' },
+    { className: 'Wizard', active: true, conditionAttackMode: 'normal', expectedForcedMode: undefined },
+    { className: 'Sorcerer', active: false, conditionAttackMode: 'normal', expectedForcedMode: undefined },
+    // Precedence: innate sorcery active AND a condition mode set — the
+    // condition mode must win; innate advantage must not override it.
+    { className: 'Sorcerer', active: true, conditionAttackMode: 'disadvantage', expectedForcedMode: 'disadvantage' },
+  ])('spell attack rolls with forcedMode=$expectedForcedMode (class=$className, innateSorcery=$active, condition=$conditionAttackMode)',
+    ({ className, active, conditionAttackMode, expectedForcedMode }) => {
       vi.mocked(isInnateSorceryActive).mockReturnValue(active);
       renderCharSpells({
         playerStats: { ...mockPlayerStats, class: { name: className } },
-        // Explicit 'normal' so the innate-sorcery branch (not the
-        // condition-mode branch) is the one under test.
-        conditionAttackMode: 'normal',
+        // 'normal' rows isolate the innate-sorcery branch; the
+        // 'disadvantage' row pins condition-mode precedence over it.
+        conditionAttackMode,
       });
 
       fireEvent.click(screen.getByText('Attack (to hit):'));

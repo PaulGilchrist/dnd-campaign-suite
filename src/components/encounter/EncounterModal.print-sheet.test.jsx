@@ -1,10 +1,22 @@
-// @maintained-by-ai 2026-11-25
-/* Item 4 — the Load list earns a labeled Print verb per saved row. Pressing
- * it opens the paper preview portal with the sheet derived from THAT SAVED
- * ROW plus the host's live bestiary/party — and it is a pure read: no load,
- * no PUT, no XP recompute dispatch (the load seam's updateEncounter recompute
- * must stay untouched and unreached). The list survives the preview (the
- * sheet is a sibling overlay), and Escape answers only the preview. */
+// @maintained-by-ai 2026-12-24
+/* Lane — the Load list's Print verb per saved row (Item 4). Pressing it opens
+ * the paper preview portal with the sheet derived from THAT SAVED ROW plus the
+ * host's live bestiary/party props — and it is a pure read: no load, no PUT,
+ * no XP recompute (the load seam's updateEncounter recompute stays unreached).
+ * The list survives the preview (the sheet is a sibling overlay), and the Load
+ * modal itself survives the sheet's Close.
+ * NOT re-pinned here (siblings own these):
+ *   Print aria-label + title census — EncounterModal.row-icon-titles;
+ *   portal shell, Escape/Close/backdrop mechanics — handouts/HandoutPreview;
+ *   sheet content derivation (roster, CR/XP columns, verdict) —
+ *     handouts/EncounterSheetHandout;
+ *   loading-disable of the OTHER row verbs — EncounterModal.loading-gate
+ *     (it delegates Print's loading-disable HERE).
+ * 2026-12-24 improve-and-trim: the "every row carries a labeled Print button"
+ * census test was removed — the exact aria-label lives in row-icon-titles, and
+ * the button's enabled state is proven by the click below (the loading-gate
+ * file pins that disabled buttons absorb clicks in this environment) while
+ * the disabled-during-loading side is pinned at the bottom of this file. */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import EncounterModal from './EncounterModal.jsx';
@@ -44,22 +56,17 @@ describe('EncounterModal — printed sheet lane', () => {
     />
   );
 
-  it('every saved row carries a labeled Print button', () => {
-    renderLoadModal();
-    const btn = screen.getByRole('button', { name: 'Print sheet for "goblin-ambush"' });
-    expect(btn).toBeEnabled();
-    expect(btn.textContent).toContain('Print');
-  });
-
   it('Print opens the paper portal with the derived roster — and dispatches NOTHING', () => {
     const onLoad = vi.fn();
     renderLoadModal({ onLoad });
+    // The click succeeding is itself the enabled-state proof (a disabled row
+    // button absorbs clicks — see EncounterModal.loading-gate).
     fireEvent.click(screen.getByRole('button', { name: 'Print sheet for "goblin-ambush"' }));
     const portal = document.body.querySelector('.handout-preview-portal');
     expect(portal).not.toBeNull();
     expect(portal.textContent).toContain('Encounter: goblin-ambush');
     expect(portal.textContent).toContain('Goblin');
-    expect(portal.textContent).toContain('1/4'); // CR derived from the bestiary row
+    expect(portal.textContent).toContain('1/4'); // CR derived from the host's bestiary prop
     expect(onLoad).not.toHaveBeenCalled();
     expect(global.fetch).not.toHaveBeenCalled();
   });

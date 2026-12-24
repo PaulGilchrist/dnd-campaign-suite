@@ -1,10 +1,13 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Lane status (backlog aoe-overlay-lane-disposition, 2026-11-05): LIVE — producer
 // live-proved as the PC sheet cast of a non-AoE damage save spell with an
 // `overlay-<id>` target armed on the caster's initiative card (CharSpells
 // SP-097 getTargetInfo fallback → savePath handleSingleTargetSave context
 // .targetName → useLoggedDiceRollDamage.js:136 'overlay-' branch). The CY code
 // census ("zero live producers / orphan lane") was disproven; do NOT delete.
+// Sole owner of the AoE overlay lane (handleAoeDamage via the wrapper); the
+// empty-zone popup face lives in useLoggedDiceRollDamage.popup-data.test.js and
+// the producer-side targetName pin in savePath-single-target.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/rules/features/viciousMockeryService.js', () => ({
@@ -163,6 +166,7 @@ import { clearSoulstitchStamp, hasSoulstitchProtection, readAoeContext } from '.
 import { getAffectedCreatures, processAoeNpcs, sendAoePlayerSaves } from '../../services/rules/combat/aoeService.js';
 import { endInvisibilityOnHostileAction } from '../../services/rules/features/invisibilityService.js';
 import { getAllyList } from '../../hooks/useAllySelection.js';
+import { handleOverchannelSelfDamage } from './handlers/handleOverchannelSelfDamage.js';
 
 const FROZEN_NOW = 1731600000000;
 
@@ -232,6 +236,11 @@ describe('AoE overlay path', () => {
         getAffectedCreatures.mockReturnValue([goblinAffected, allyAffected]);
     }
 
+    function lastAttackRecord() {
+        const write = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
+        return write[2];
+    }
+
     it('routes overlay- targets to the AoE handler, extracting the overlay id and logging the full aoe-damage row', async () => {
         await cast({ targetName: 'overlay-42', ...saveCtx });
 
@@ -265,6 +274,15 @@ describe('AoE overlay path', () => {
             gwfDisplayRolls: [3, 4, 5, 2, 3, 3],
         });
         expect(deps.setPopupHtml).toHaveBeenCalledTimes(1);
+        // The lane's tail seam completes: overchannel backlash fires with the cast
+        // context (the handler itself is owned by
+        // handlers/handleOverchannelSelfDamage.test.js — only this wiring is pinned).
+        expect(handleOverchannelSelfDamage).toHaveBeenCalledWith(
+            'TestWizard', 'test-campaign',
+            expect.objectContaining({ targetName: 'overlay-42' }),
+            deps.logEntry,
+            deps.characters
+        );
     });
 
     it.each([
@@ -310,12 +328,11 @@ describe('AoE overlay path', () => {
         }));
     });
 
-    // fixpass#671 (INTERCEPT-BLIND census site 2 pin): the raw gate read the
-    // DECOY/absent finalDamage of an INTERCEPTED row. Mutant: revert the gate to
-    // `applyResult.finalDamage > 0` and this pin reddens — the Goblin hit is an
-    // immunity floor and the ONLY dealt damage rides the intercepted row's
-    // damageDealt (Relentless-Rage shape, NO finalDamage key), so the raw gate
-    // never fires for damage the engine HAD applied.
+    // fixpass#671 (INTERCEPT-BLIND census site 2 pin): the gate must read the
+    // INTERCEPTED row's damageDealt, not its DECOY/absent finalDamage — revert
+    // resolveAppliedDamage's intercept leg to `finalDamage > 0` and this REDs
+    // (the Goblin hit is an immunity floor; the only dealt damage rides the
+    // intercepted row's damageDealt, Relentless-Rage shape, NO finalDamage key).
     it('non-save AoE ends invisibility when the only landing damage is intercepted — the decoy finalDamage never blocks the claim (#671)', async () => {
         affectedNpcAndPlayer();
         applyDamageToTarget.mockImplementation((_summary, creatureName) => (
@@ -337,11 +354,8 @@ describe('AoE overlay path', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', {
             attackerName: 'TestWizard',
             targetName: 'Fireball Zone',
-            // fixpass#1214 (S188 Counterspell producer stamping): the AOE-cast
-            // row carries the resolver's level faces — saveCtx authors no
-            // overchannelSpellLevel, so the honest null rides (the lookup leg
-            // stays the fallback). MUTANT: revert buildAoeLastAttackData's
-            // attackName/overchannelSpellLevel hunk → this exact-shape pin RED.
+            // fixpass#1214: the cast context's level faces ride (absent → honest
+            // null; authored faces pinned by the it.each below).
             attackName: 'Fireball',
             overchannelSpellLevel: null,
             rollType: 'aoe-damage',
@@ -353,13 +367,10 @@ describe('AoE overlay path', () => {
             rawDamage: 20,
             primaryDamage: 20,
             primaryDamageType: 'fire',
-            // fixpass#661 (#658 plural census, AOE-cast summary face): the
-            // plural rides beside the singular — the per-creature applyDamage
-            // stamps this summary OVERWRITES already carried damageTypes, and
-            // the strict readers (Thought Shield :1050 / Energy Redirection
-            // :1251 / damageReductionHandler matchesTrigger) read ONLY the
-            // plural. MUTANT: revert buildAoeLastAttackData's damageTypes hunk
-            // → this exact-shape pin RED.
+            // fixpass#661: the plural rides beside the singular — this stamp
+            // OVERWRITES the per-creature damageTypes the applyDamage stamps, and
+            // the strict readers (Thought Shield / Energy Redirection /
+            // damageReductionHandler matchesTrigger) read ONLY the plural.
             damageTypes: ['fire'],
             actualDamage: 20,
             damageApplied: true,
@@ -369,56 +380,36 @@ describe('AoE overlay path', () => {
         }, 'test-campaign');
     });
 
-    // fixpass#1214 (S188 — the Counterspell producer-lane falsifier, AOE face;
-    // the save-lane twin is handleNpcSaveDamage.test.js). The overlay-cast row
-    // now carries the level faces the Counterspell resolver reads (MonsterCardModal
-    // resolveGatedSpellLevel: overchannelSpellLevel > isCantrip > attackName
-    // lookup) — pre-fix it stamped NEITHER, so a Counterspell press on a PC
-    // overlay cast refused level_corrupt on a level the producer knew (#1211's
-    // follow-on 1). The resolver's resolution of these exact faces is pinned by
-    // the #1211 controls (MonsterCardModal.s186-level-tails.test.jsx: stamped
-    // overchannelSpellLevel passes through; attackName lookup resolves the
-    // spells.json level) and the ≤3 auto / ≥4 check boundary by #1207's pins.
-    // MUTANT: revert buildAoeLastAttackData's stamp hunk → both pins RED.
-    it('leveled AOE cast stamps the spell name + slot level — the Counterspell resolver faces (#1214)', async () => {
-        await cast({ ...saveCtx, overchannelSpellLevel: 3 });
+    // fixpass#1214 (S188 Counterspell producer stamping, AOE face — the
+    // save-lane twin is handleNpcSaveDamage.test.js) + the #495 honest-null law
+    // on the level face: the authored slot level rides ??-verbatim into
+    // lastAttack. The 3 row kills "field never stamped"; the cantrip-0 row kills
+    // a `|| null` collapse (the resolver must see 0, not fall past the stamped
+    // face to the attackName lookup).
+    it.each([3, 0])('authored slot level %i rides into the lastAttack record verbatim (#1214)', async (level) => {
+        await cast({ ...saveCtx, overchannelSpellLevel: level });
 
-        const lastAttackWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
-        expect(lastAttackWrite[2].attackName).toBe('Fireball');
-        expect(lastAttackWrite[2].overchannelSpellLevel).toBe(3);
+        expect(lastAttackRecord().overchannelSpellLevel).toBe(level);
     });
 
-    it('a cantrip AOE cast level 0 rides into the record — never collapses to null (#1214, the #495 honest-null law on the level face)', async () => {
-        // MUTANT: a `|| null` tail on overchannelSpellLevel collapses the
-        // authored 0 → the resolver falls past the stamped face → redden.
-        await cast({ ...saveCtx, overchannelSpellLevel: 0 });
-
-        const lastAttackWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
-        expect(lastAttackWrite[2].overchannelSpellLevel).toBe(0);
-    });
-
+    // fixpass#661 (#658 plural census, untyped face): filter(Boolean) must drop a
+    // missing type to [] — reverting to `[damageType]` lands [null], which the
+    // strict readers would match against.
     it('untyped AOE cast stamps an honest damageTypes [] — never [null] (#661)', async () => {
-        // MUTANT NOTE: reverting buildAoeLastAttackData's damageTypes hunk
-        // reddens this pin (undefined vs []) — the untyped overlay cast must
-        // land the same honest-empty plural the #658 save lanes pin, never a
-        // [null] array the strict readers would match against.
         await cast({ damageType: null });
 
-        const lastAttackWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
-        expect(lastAttackWrite[2].damageTypes).toEqual([]);
-        expect(lastAttackWrite[2].damageType).toBeNull();
+        expect(lastAttackRecord().damageTypes).toEqual([]);
+        expect(lastAttackRecord().damageType).toBeNull();
     });
 
-    it('an authored saveDc: 0 rides into the lastAttack record — never collapses to null (#495 — fixpass#647)', async () => {
-        // MUTANT NOTE: reverting buildAoeLastAttackData's face to `saveDc || null`
-        // reddens this pin (null) — the aoe-damage log row already stamps saveDc
-        // raw, so the record must not erase an authored 0 (the != null readers —
-        // MonsterCardHelpers / monsterSpellReflection / reactionBonusHandler —
-        // rely on 0 staying distinguishable from the honest absence).
+    // fixpass#647 (#495 honest-null contract): `saveDc || null` would erase an
+    // authored 0 — the != null readers (MonsterCardHelpers /
+    // monsterSpellReflection / reactionBonusHandler) rely on 0 staying
+    // distinguishable from the honest absence.
+    it('an authored saveDc: 0 rides into the lastAttack record — never collapses to null (#495)', async () => {
         await cast({ ...saveCtx, saveDc: 0 });
 
-        const lastAttackWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
-        expect(lastAttackWrite[2].saveDc).toBe(0);
+        expect(lastAttackRecord().saveDc).toBe(0);
     });
 
     it('context attackerName overrides the caster across the save-NPC handoff and lastAttack', async () => {
@@ -547,50 +538,10 @@ describe('AoE overlay path', () => {
         expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('(Careful Spell)'));
     });
 
-    // ── S277 census pins (charge-and-drop PROVEN — warn face) ──────────────
-    // The cast flow pays Heightened Spell at metamagic-confirm (spendSorceryPoints
-    // + logMetamagicUse — BEFORE the target is resolved), and the CLA-219-folded
-    // metamagicHeighten rides buildSingleTargetSaveContext into this lane, which
-    // has NO heighten consumer. MUTANT: delete the heightenInapplicable
-    // console.error → pin 1 RED; revert the popup hunk → pin 1 RED (no
-    // player-visible copy); fire the warning unconditionally → the control pin RED.
-    it('S277 — paid Heightened Spell riding into the overlay-armed lane warns loudly + player-visibly; the cast itself proceeds', async () => {
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-        await cast({ ...saveCtx, metamagicHeighten: true });
-
-        // Loud dev-side record naming the paid-and-dropped face.
-        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Heightened Spell'));
-        // Player-visible honest copy in the popup — ONE popup call, the note
-        // concatenated beside the summary (global .warning token).
-        expect(deps.setPopupHtml).toHaveBeenCalledTimes(1);
-        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Heightened Spell is not applied'));
-        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('class="warning"'));
-        // The cast is NOT refused: the aoe-damage row + NPC save pipeline land.
-        expect(deps.logEntry).toHaveBeenCalledTimes(1);
-        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({ rollType: 'aoe-damage' }));
-        expect(processAoeNpcs).toHaveBeenCalledTimes(1);
-
-        errorSpy.mockRestore();
-    });
-
-    it('S277 control — without the heighten flag the lane stays silent (no warn console.error, no popup copy)', async () => {
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-        await cast(saveCtx);
-
-        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('Heightened Spell'));
-        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.not.stringContaining('Heightened Spell is not applied'));
-
-        errorSpy.mockRestore();
-    });
-
-    // ── S287 pins (Decision 1ii additive signal + warning adjudication) ──────
-    // The chokepoint stamps metaCtx.magicalAmbush beside the byte-identical
-    // CLA-219 fold; it rides buildSingleTargetSaveContext into this lane and
-    // must reach BOTH save handoffs. MUTANT: un-thread magicalAmbush from the
-    // processSaveNpcs / queuePlayerSavePrompts handoffs -> pin 1 RED.
-    it('S287 — the magicalAmbush cast-seam signal rides into the NPC save handoff and the player prompt queue (2014 hidden shape)', async () => {
+    // S287 (owner ruling 2026-12-23) threading: the magicalAmbush cast-seam
+    // signal must reach BOTH save handoffs. MUTANT: un-thread magicalAmbush from
+    // the processSaveNpcs / queuePlayerSavePrompts handoffs → RED.
+    it('the magicalAmbush cast-seam signal rides into the NPC save handoff and the player prompt queue (2014 hidden shape)', async () => {
         affectedNpcAndPlayer();
         const hiddenSignal = { mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Goblin'] };
 
@@ -600,26 +551,36 @@ describe('AoE overlay path', () => {
         expect(sendAoePlayerSaves).toHaveBeenCalledWith(expect.objectContaining({ magicalAmbush: hiddenSignal }));
     });
 
-    it('S287 — an ARMED ambush explains the heighten flag: the paid-Heighten warning is suppressed (ambush-only spent nothing; hidden/invisible + paid is mechanically redundant — Ambush disadvantages every creature in the area)', async () => {
+    // S277 (charge-and-drop PROVEN, warn face) + S287 (owner ruling 2026-12-23:
+    // an ARMED Magical Ambush EXPLAINS the heighten flag — ambush-only spent
+    // nothing, and hidden/invisible + paid is mechanically redundant). The gate
+    // is `metamagicHeighten && magicalAmbush?.armed !== true`; these four rows
+    // are its full truth table. MUTANT: warn unconditionally → rows 2/3 RED;
+    // never warn → rows 1/4 RED; drop the ARMED discrimination → row 3 RED.
+    it.each([
+        ['a paid heighten with no ambush signal warns loudly + player-visibly', { metamagicHeighten: true }, true],
+        ['control — no heighten flag, the lane stays silent', {}, false],
+        ['an ARMED ambush explains the flag — the warning is suppressed', { metamagicHeighten: true, magicalAmbush: { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] } }, false],
+        ['a NOT-armed signal still warns — a genuinely-lost paid Heighten', { metamagicHeighten: true, magicalAmbush: { mode: 'invisible', armed: false, hiddenFromAll: false, hiddenFrom: [] } }, true],
+    ])('S277/S287 heighten-warning gate: %s', async (_label, contextOverrides, expectWarn) => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        await cast({ ...saveCtx, metamagicHeighten: true, magicalAmbush: { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] } });
+        await cast({ ...saveCtx, ...contextOverrides });
 
-        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('Heightened Spell'));
-        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.not.stringContaining('Heightened Spell is not applied'));
-        // The cast still proceeds — the suppression changes the NOTE, never the lane.
+        if (expectWarn) {
+            // Loud dev-side record + ONE player-visible popup call carrying the
+            // honest note beside the summary (global .warning token).
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Heightened Spell'));
+            expect(deps.setPopupHtml).toHaveBeenCalledTimes(1);
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Heightened Spell is not applied'));
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('class="warning"'));
+        } else {
+            expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('Heightened Spell'));
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.not.stringContaining('Heightened Spell is not applied'));
+        }
+        // The warning changes the NOTE, never the lane: the cast always proceeds.
         expect(deps.logEntry).toHaveBeenCalledTimes(1);
-
-        errorSpy.mockRestore();
-    });
-
-    it('S287 control — the flag with a NOT-armed signal still warns (a genuinely-lost paid Heighten — the S277 face survives; the gate discriminates on ARMED, not on signal presence)', async () => {
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-        await cast({ ...saveCtx, metamagicHeighten: true, magicalAmbush: { mode: 'invisible', armed: false, hiddenFromAll: false, hiddenFrom: [] } });
-
-        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Heightened Spell'));
-        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Heightened Spell is not applied'));
+        expect(processAoeNpcs).toHaveBeenCalledTimes(1);
 
         errorSpy.mockRestore();
     });

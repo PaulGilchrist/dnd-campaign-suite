@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // attackRiderHandler.handleShieldBash save-flow lane: save-prompt shape, the DC
 // resolution matrix (numeric passthrough / 'ability' delegate / formula default),
 // FT-082 ordered setRuntimeValue census (stash before the save; restore+clear on
 // the success seam only), full-shape ordered addEntry census (prompt row then
 // outcome row, FROZEN timestamp), the expanded Push+Prone chooser payload (nowhere
-// else pinned), oncePerTurn skip passthrough. Prerequisite refusals (shield /
+// else pinned), oncePerTurn skip passthrough + the derived latch-key contract.
+// Prerequisite refusals (shield /
 // lastAttack) are owned by attackRiderHandler.shield-bash.test.js; handle()
 // routing + effect dispatch by attackRiderHandler.test.js; the Charger size gate
 // by attackRiderHandler.charger-size-gate.test.js; restoreBaseAttackAfterBash
@@ -301,10 +302,20 @@ describe('attackRiderHandler - Shield Bash save flow', () => {
         };
         setupShieldBashMocks(SAVE_FAIL);
         vi.mocked(checkOncePerTurnWithSkip).mockResolvedValue(skipStub);
+        const stats = shieldStats();
 
-        const result = await handle(makeShieldBashAction(), shieldStats(), CAMPAIGN, 'map');
+        const result = await handle(makeShieldBashAction(), stats, CAMPAIGN, 'map');
 
         expect(result).toBe(skipStub);
+        // Latch-key derivation contract: the handler space-slugs action.name into
+        // `_Shield_Bash_usedRound` / `_Shield_Bash_skippedRound` — the same keys
+        // Lane 1 hardcodes (shieldBash.js:114-115) and the board-clear eviction
+        // lists name (restRules-constants.js). A drifted slug would silently
+        // break the latch (rider re-offerable or permanently skipped).
+        expect(checkOncePerTurnWithSkip).toHaveBeenCalledWith(
+            'Shield Bash', '_Shield_Bash_usedRound', '_Shield_Bash_skippedRound', stats, CAMPAIGN,
+        );
+        // Skip short-circuits the entire save flow.
         expect(createSaveListener).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
