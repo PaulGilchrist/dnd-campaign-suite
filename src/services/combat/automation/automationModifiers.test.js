@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // ── automationModifiers.test.js — collectSaveModifiers modifier-row lane ──
 // Unit home for MODIFIER APPLICATION SEMANTICS of collectSaveModifiers
 // (automationModifiers.js): roster normalization, SAVE_MODIFIER_BUILDERS
@@ -14,26 +14,26 @@
 //
 // CLA-295 restore_balance is NOT tested here — it is covered more strongly
 // (object, array, null, undefined) by conditions/restoreBalance.test.js.
-// CLA-374 use_magic_device regression stays here as an unknown-type falsifier.
+// CLA-374 use_magic_device regression stays below as an unknown-type falsifier.
 //
 // Family map: d20 selection #938 · damage owners #940-#942 · popup piercer/
 // savage modifier popups #942 · save envelope saveDc math #958 · coercion
 // falsifiers on real operator sites only #959 · falsy survivors distinct #842.
 //
-// Old → new map (old file: 45 loose its → 4 its + 30-case exact table):
-//   null/empty ×2 + 'skips null features' ×1 + 'only extracts type' ×1
-//     + restore_balance ×2 + passive_rule misses ×2 + passive_immunity-absent
-//     ×1 → one unbuildable-roster guard (1) · restore_balance legs REMOVED,
-//     owned by conditions/restoreBalance.test.js ·
-//   per-type default+custom its ×33 → one exact-bytes it.each per builder
-//     type, default+custom passed as a 2-entry automation array (flattening
-//     covered twice, no extra cases) ·
-//   combat_stance ×4 → one mixed-list filter test pinning the \w{3}
-//     regex guard, case-insensitive 'saves', and authored order ·
-//   multiple-features ×4 → one composition test (order, flattening, skip) ·
-//   NEW: 15 previously-uncovered builders (elder_champion … illusory_reality,
-//     census-over-exists #781), abilities-beats-saveType precedence falsifier
-//     at conditional_advantage/conditional_save_bonus, save→saving_throw alias.
+// 2026-12-24 audit pass: builder census re-verified 29/29 against
+// SAVE_MODIFIER_BUILDERS; combat_stance folded into the exact-bytes table so
+// the census lives in ONE place (29 cases) + 3 standalone its (unbuildable
+// guard, Disciplined-Survivor name branch, multi-feature composition).
+// saveAbilities legs jointly covered: abilities-beats-saveType
+// (conditional_advantage/conditional_save_bonus customs), saveType-only
+// (conditional_disadvantage 'save' alias case), neither→[] (defaults).
+// GAP REPORTED-ONLY, NOT PINNED (#979 family): a null entry INSIDE an
+// automation array throws here (automationModifiers.js:254 reads auto.type
+// unguarded) while the sibling collectors on the same allFeatures list
+// tolerate sparse arrays (automationService.modifiers.test.js #979; executor
+// tolerance automation/index.js:721 `if (!a) return false`). Pinning the
+// throw would cement the bug — fix needs an owner ruling; do not add a
+// crash pin here.
 import { describe, it, expect } from 'vitest'
 import { collectSaveModifiers } from './automationModifiers.js'
 
@@ -55,9 +55,10 @@ describe('collectSaveModifiers', () => {
     ])).toEqual([])
   })
 
-  // One exact-byte case per SAVE_MODIFIER_BUILDERS type (#781 census).
-  // Each automation array exercises the builder twice: bare (defaults/||/!!
-  // legs) then fully-custom (pass-through legs), in authored order.
+  // One exact-byte case per SAVE_MODIFIER_BUILDERS type — the full 29-builder
+  // census (#781). Builders that read auto.* run twice where feasible: bare
+  // (defaults/||/!! legs) then fully-custom (pass-through legs), in authored
+  // order, as a 2-entry automation array.
   it.each([
     ['conditional_advantage — abilities||saveType||[] precedence, skills||[] default',
       [
@@ -67,6 +68,13 @@ describe('collectSaveModifiers', () => {
       [
         { source: NAME, target: 'saving_throw', condition: 'frightened', effect: 'advantage', abilities: [], skills: [] },
         { source: NAME, target: 'saving_throw', condition: 'invisible', effect: 'advantage', abilities: ['WIS'], skills: ['perception'] },
+      ]],
+    ['combat_stance — keeps only "<ABC> saves" entries (3-letter guard, case-insensitive), authored order',
+      { type: 'combat_stance', advantages: ['CON saves', 'STR checks', 'melee attacks', 'ST saves', 'WIS saves', 'cha saves'] },
+      [
+        { source: NAME, target: 'saving_throw', condition: 'stance_active', effect: 'advantage', abilities: ['CON'] },
+        { source: NAME, target: 'saving_throw', condition: 'stance_active', effect: 'advantage', abilities: ['WIS'] },
+        { source: NAME, target: 'saving_throw', condition: 'stance_active', effect: 'advantage', abilities: ['CHA'] },
       ]],
     ['conditional_disadvantage — default attack_roll target, save→saving_throw alias, abilities',
       [
@@ -210,21 +218,6 @@ describe('collectSaveModifiers', () => {
       [{ source: NAME, target: 'saving_throw', condition: 'concentration_breaker', effect: 'disadvantage', abilities: ['CON'] }]],
   ])('%s', (_label, automation, expected) => {
     expect(collectSaveModifiers([{ name: NAME, automation }])).toEqual(expected)
-  })
-
-  it('combat_stance keeps only "<ABC> saves" entries, in authored order', () => {
-    const result = collectSaveModifiers([{
-      name: NAME,
-      automation: {
-        type: 'combat_stance',
-        advantages: ['CON saves', 'STR checks', 'melee attacks', 'ST saves', 'WIS saves', 'cha saves'],
-      },
-    }])
-    expect(result).toEqual([
-      { source: NAME, target: 'saving_throw', condition: 'stance_active', effect: 'advantage', abilities: ['CON'] },
-      { source: NAME, target: 'saving_throw', condition: 'stance_active', effect: 'advantage', abilities: ['WIS'] },
-      { source: NAME, target: 'saving_throw', condition: 'stance_active', effect: 'advantage', abilities: ['CHA'] },
-    ])
   })
 
   it('auto_reroll on a feature named Disciplined Survivor derives its condition from the name', () => {

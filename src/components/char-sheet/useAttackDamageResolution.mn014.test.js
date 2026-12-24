@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MN-014 lane — Precision Attack MISS die math (handlePrecisionAttackMiss +
 // precisionMissDieValue). Owns: consumed-die preference (executor dieValue, never a
 // phantom re-roll — PP103 adjudicated the retired fallback chain to the PP102
@@ -6,16 +6,18 @@
 // re-roll), the dice-missing loud refusal (#33b — no fabricated 0/0), the tri-state
 // null-AC no-verdict face (fixpass#25 Cat-1 twin: no AC → no verdict, outcome preserved),
 // the effectiveAc-authoritative AC source (PP103 — the die never beats the
-// circumstance AC), the >= AC equality boundary, the MODE-SELECTED base die
-// (#763 follow-on 2, owner ruling 2026-12-19 Q3 — the advantage face, not
-// rolls[0]), spend-log flush ordered BEFORE the
+// circumstance AC), the >= AC equality boundary, the Lucky-rerolled single-die face
+// (#827 B6-7 — the rerolled die IS the selected face under a stale mode stamp,
+// never a fabricated min(...,0)), spend-log flush ordered BEFORE the
 // recalculated ability_use entry, and the attack-roll-not-damage invariant (no
 // attackRiderDieValue runtime write).
 // Lane ownership (do not duplicate here): dispatch popup/resume/stash-hit semantics →
 // useAttackDamageResolution.maneuvers.test.js; executeAttackRiderManeuver save-DC arg
 // forwarding + size-gate refusal → .mn015SaveDc.test.js; ally picker → .maneuveringAlly.test.js;
-// popup-inline miss-maneuver seam (resolveMissManeuverStandalone) → .missManeuver.test.js.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// popup-inline miss-maneuver seam (resolveMissManeuverStandalone) AND the two-die
+// MODE-SELECTED base die (#763 follow-on 2 — the advantage face, not rolls[0]) →
+// .missManeuver.test.js.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useAttackDamageResolution from './useAttackDamageResolution.js';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -143,6 +145,12 @@ describe('MN-014 — Precision miss die math', () => {
         getActiveBuffs.mockReturnValue([]);
     });
 
+    // Spy hygiene: console.error spies armed inside refusal tests must be restored
+    // even when an assertion fails mid-test (inline mockRestore would be skipped).
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it('consumes the executor die without re-rolling and lands the exact popup, full ledger, and miss result', async () => {
         // Poison the roller: any phantom re-roll would shift totals even without the call assertion.
         rollExpression.mockReturnValue({ total: 99, rolls: [99], modifier: 0 });
@@ -238,7 +246,6 @@ describe('MN-014 — Precision miss die math', () => {
         expect(stashCtx.hit).toBe(false);
         expect(resume).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        errorSpy.mockRestore();
     });
 
     // fixpass#25 Cat-1 twin (null-AC coerces-to-miss): the pre-fix lane fabricated
@@ -315,7 +322,6 @@ describe('MN-014 — Precision miss die math', () => {
         expect(stashCtx.hit).toBe(false);
         expect(resume).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        errorSpy.mockRestore();
     });
 
     it('counts newTotal exactly equal to AC as a hit and carries the recalculated popup into the stash', async () => {
@@ -355,32 +361,6 @@ describe('MN-014 — Precision miss die math', () => {
         expect(result.hit).toBe(false);
         expect(result.description).toBe('Precision Attack: Added 2 to the attack roll (12 + 3 + 2 = 17). The attack still misses.');
         expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ hit: false, total: 17, superiorityDieAdded: 2 }));
-    });
-
-    // #763 follow-on (2, owner ruling 2026-12-19 Q3): the MODE-SELECTED base
-    // die — the producer stamps BOTH raw dice under advantage/disadvantage
-    // (buildPopupData — rolls: [r1, r2]) and rolls[0] can be the discarded
-    // one. The conversion reads the same face the popup displays and recomputes
-    // (DiceRollResult.computed.js computeFinalRoll), so the ledger arithmetic
-    // "(d20 + bonus + N)" can never diverge from the popup's own verdict.
-    it('reads the MODE-SELECTED d20 — the advantage miss converts on the higher die, not rolls[0]', async () => {
-        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 5, logEntries: [] });
-        // rolls[0] = 5 would fabricate 5 + 3 + 5 = 13 and keep a legitimate
-        // converted hit a miss; the mode-selected face is 17 → 17 + 3 + 5 = 25 = AC.
-        const missPopup = { rolls: [5, 17], bonus: 3, forcedMode: 'advantage', targetAc: 25, isCrit: false, hit: false };
-        const { api, setPopupHtml } = UseAttackDamageResolution({ popupHtml: missPopup });
-
-        const result = await api.handleAttackRiderManeuverUse(PRECISION, ATTACK, missPopup, CURRENT);
-
-        expect(result).toEqual({
-            formula: '1d8+3', total: 8, rolls: [5, 3],
-            isMissResult: true, hit: true,
-            description: 'Precision Attack: Added 5 to the attack roll (17 + 3 + 5 = 25). The attack now hits!',
-        });
-        expect(setPopupHtml).toHaveBeenCalledWith({
-            ...missPopup, hit: true, total: 25, isNatural20: false,
-            superiorityDieAdded: 5, originalTotal: 20, originalD20: 17,
-        });
     });
 
     // #827 template law (B6-7): the Lucky-reroll single stamp IS the selected

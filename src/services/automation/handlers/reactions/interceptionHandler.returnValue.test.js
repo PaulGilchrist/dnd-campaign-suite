@@ -1,26 +1,29 @@
-// @maintained-by-ai 2026-10-16
-// interceptionHandler sextet — lane: RETURN VALUE ENVELOPE (the pass-through contract
+// @maintained-by-ai 2026-12-24
+// interceptionHandler — lane: RETURN VALUE ENVELOPE (the pass-through contract
 // callers consume from the automation router: registry `interception: handleInterception`).
 //
-// Six-lane seam map (each lane owns what it pins; do not duplicate across lanes):
-//  - .consumption.test.js:           isReactionSpent gate, stampInterceptionRound mark,
-//                                      latch release, no-side-effect guards, rounds:1 addExpiration.
+// Seam map (each lane owns what it pins; do not duplicate across lanes):
+//  - .consumption.test.js:           isReactionSpent gate legs, corrupt-latch NaN gate,
+//                                      latch release/re-stamp, no-side-effect guards.
 //  - .damage.test.js:                computeInterceptionReduction + resolveInterceptionDamageBonus,
 //                                      applyHealingToTarget amounts and skip paths.
-//  - .description.test.js:           baseDescription + attackDetails popup text templates,
-//                                      combatSummary-null refusal copy (suspect flip).
-//  - .logging.test.js:             addEntry ability_use entries (shape, names, amounts).
-//  - .returnValue.test.js (THIS):  envelope key set on EVERY return path (success + all
+//  - .description.test.js:           baseDescription + attackDetails popup text templates
+//                                      (delegates the payload.name envelope wiring — incl. the
+//                                      'Feature' fallback — to THIS lane).
+//  - .logging.test.js:               addEntry ability_use entries (shape, names, amounts).
+//  - .returnValue.test.js (THIS):    envelope key set on EVERY return path (success + all
 //                                      early returns), payload.type constant, payload.name =
 //                                      the resolved featureName (action.name || 'Feature' —
-//                                      the file's copy idiom; no face ever sees undefined),
-//                                      automation passed through by reference.
-//                                      Shape only — description/log content owned elsewhere.
-//  - .test.js (main):              early-return gate behavior (no attack, shield/weapon,
-//                                      range checks).
+//                                      no face ever sees undefined), the `resolved` marker on
+//                                      the success face only (ledger #21 Design I), automation
+//                                      passed through by reference. Shape only — gate behavior
+//                                      and description/log content owned elsewhere.
+//  - .test.js (main):                early-return gate behavior (no attack/rollType,
+//                                      shield/weapon, range, combat-summary, self-exclusion).
+//  - .targetEffects.test.js:         the #10 removal absence census (zero te writes).
 //
-// Deterministic: every handler import mocked (incl. expirations barrel), pure return
-// -shape pins, no timer or wall-clock coupling — no churn expected.
+// Deterministic: every handler import mocked, pure return-shape pins, no timer or
+// wall-clock coupling — no churn expected.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/targetResolver.js', () => ({
@@ -54,10 +57,6 @@ vi.mock('../../common/damageRollback.js', () => ({
 
 vi.mock('../../../dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
-}));
-
-vi.mock('../../../rules/effects/expirations.js', () => ({
-    addExpiration: vi.fn(),
 }));
 
 // ── Imports ─────────────────────────────────────────────────────
@@ -115,12 +114,12 @@ function makeAction(overrides = {}) {
 // (resolution) face carries the `resolved` marker; refusal faces do not —
 // "refusals do NOT charge" is the default, so an unmarked envelope is the
 // refusal leg and the marked one the resolution leg.
-function expectEnvelope(result, action, resolved = false) {
+function expectEnvelope(result, action, resolved = false, expectedName = action.name) {
     expect(result.type).toBe('popup');
     expect(Object.keys(result).sort()).toEqual(resolved ? ['payload', 'resolved', 'type'] : ['payload', 'type']);
     expect(Object.keys(result.payload).sort()).toEqual(['automation', 'description', 'name', 'type']);
     expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.name).toBe(action.name);
+    expect(result.payload.name).toBe(expectedName);
     expect(typeof result.payload.description).toBe('string');
     expect(result.payload.automation).toBe(action.automation);
     if (resolved) expect(result.resolved).toBe(true);
@@ -184,11 +183,7 @@ describe('interceptionHandler return value envelope', () => {
         const act = makeAction({ name: undefined });
         const success = await handle(act, makePlayerStats(), campaignName, mapName);
 
-        expect(success.type).toBe('popup');
-        expect(success.payload.type).toBe('automation_info');
-        expect(success.payload.name).toBe('Feature');
-        expect(typeof success.payload.description).toBe('string');
-        expect(success.payload.automation).toBe(act.automation);
+        expectEnvelope(success, act, true, 'Feature');
 
         // The makePopup refusal face (the already-used gate — the refusal that
         // routes through makePopup rather than an inline popup literal).
@@ -201,11 +196,7 @@ describe('interceptionHandler return value envelope', () => {
         const refusalAct = makeAction({ name: undefined });
         const refusal = await handle(refusalAct, makePlayerStats(), campaignName, mapName);
 
-        expect(refusal.type).toBe('popup');
-        expect(refusal.payload.type).toBe('automation_info');
-        expect(refusal.payload.name).toBe('Feature');
-        expect(typeof refusal.payload.description).toBe('string');
-        expect(refusal.payload.automation).toBe(refusalAct.automation);
+        expectEnvelope(refusal, refusalAct, false, 'Feature');
     });
 
     // One row per early-return path in handle(). Each pins only the envelope +
@@ -237,7 +228,13 @@ describe('interceptionHandler return value envelope', () => {
         {
             label: 'combat summary unavailable',
             divert: () => damageUtils.getCombatContext.mockResolvedValue(null),
-            probe: () => expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled(),
+            probe: () => {
+                // Reached THIS gate, and the press fell through to nothing (the
+                // latch read + stamp never ran).
+                expect(damageUtils.getCombatContext).toHaveBeenCalledWith(campaignName);
+                expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalled();
+                expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            },
         },
         {
             label: 'reaction already spent this round',
@@ -247,7 +244,11 @@ describe('interceptionHandler return value envelope', () => {
                 }
                 return null;
             }),
-            probe: () => expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled(),
+            probe: () => {
+                // The latch READ ran (this gate), the stamp never did.
+                expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, 'interceptionUsedRound');
+                expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            },
         },
         {
             // fixpass#20 twin: the RAW "target other than you" self-exclusion —
@@ -275,7 +276,10 @@ describe('interceptionHandler return value envelope', () => {
                 damageTypes: ['slashing'],
             }),
             probe: () => {
+                // Past the combat-summary AND latch gates (both reads ran), the
+                // self-exclusion refusal, nothing written.
                 expect(damageUtils.getCombatContext).toHaveBeenCalledWith(campaignName);
+                expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, 'interceptionUsedRound');
                 expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
             },
         },

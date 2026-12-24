@@ -1,23 +1,23 @@
-// @maintained-by-ai 2026-10-16: 2026-10-15 — deterministic full-mock lane over the stable
-// FT-103 gate/latch/economy contracts; no churn expected as the app moves.
-// FT-103: Polearm Master Reactive Strike reaction lane — clickable GM-armed
-// reach-entry adjudication: equipped-polearm gate (playerStats.inventory.equipped,
-// never campaign-global lastAttack identity), target = armed entering creature
-// (never lastAttack.attackerName), once-per-round reaction latch
-// _Reactive_Strike_usedRound from a FRESH getCombatContext, spend + refusal logs.
+// @maintained-by-ai 2026-12-24
+// FT-103: Reactive Strike (2024 Polearm Master) reaction lane — trigger
+// creature_enters_reach_while_holding_polearm, dispatched in handle() before
+// the generic paths. Deterministic full-mock lane over the stable
+// gate/latch/economy contracts. Pinned here: equipped-polearm gate
+// (playerStats.inventory.equipped via isPolearmWeapon — never the
+// campaign-global lastAttack identity), target = the armed entering creature
+// (never lastAttack.attackerName), once-per-round latch
+// _Reactive_Strike_usedRound read from a FRESH getCombatContext round, the
+// corrupt-latch fail-closed guard, spend + refusal log rows, and gate order
+// (round latch before the weapon gate).
 //
-// REACTIVE STRIKE owns creature_enters_reach_while_holding_polearm (own gate
-// gateReactiveStrike + own latch key). Trio map on reactionDamageHandler.js
-// (test-trim audit 2026-10-15): handOfHarm.test.js owns the holder-hit save
-// trigger (distinct trigger/gate/latch — zero overlap verified); the MAIN
-// reactionDamageHandler.test.js owns the generic save/no-save paths, energy
-// redirection, Thought Shield and CLA-297 Retaliation. The holding-refusal
-// full-pin home stays HERE — the main lane's former
-// 'returns popup when isPolearmWeapon returns false' duplicate has since
-// been removed, so no merge/trim candidate remains. The component
-// row/dispatch seam lives in
-// CharReactions.reactiveStrike.test.jsx with executeHandler mocked — no
-// handler-internals overlap.
+// Scope map (verified no overlap): handOfHarm.test.js owns the holder-hit
+// save trigger; the MAIN reactionDamageHandler.test.js owns the generic
+// save/no-save paths, Energy Redirection, Thought Shield, Retaliation, Mage
+// Slayer, Guardian, and the FT-103 finder-fallback dispatch legs (magic-
+// weapon suffix strip, no-own-row fallback); polearmMaster2014Reach.test.js
+// owns the 2014 wielding lane (distinct trigger token, latch key, finder,
+// refusal token); CharReactions.reactiveStrike.test.jsx owns the component
+// delegation seam with executeHandler mocked.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './reactionDamageHandler.js';
 
@@ -137,7 +137,8 @@ beforeEach(() => {
     isWithinRange.mockResolvedValue(true);
     csRound(1);
     armedTarget();
-    findLastAttack.mockResolvedValue({ attackEvent: { attackName: 'Scimitar', damageName: 'Scimitar' }, attackerName: 'Bandit 1' });
+    // No findLastAttack default on purpose: this lane NEVER consults lastAttack
+    // (pinned in the armed-target and holding-refusal tests below).
 });
 
 describe('FT-103 Reactive Strike lane', () => {
@@ -219,16 +220,17 @@ describe('FT-103 Reactive Strike lane', () => {
     });
 
     // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
-    // precedent, dispatch 2026-12-16): a corrupt stored LATCH_KEY coerces to NaN,
-    // `NaN === currentRound` is FALSE and the round latch FAILS OPEN (same-round
-    // re-use — a DECISION leak, not a NaN write). The guard FAILS CLOSED: loud
-    // console.error, defect-naming popup, ZERO writes, NO reactive_strike_refused
-    // row (a corrupt store is NOT an already-used row). The finite spent-face pin
-    // above stays byte-identical.
+    // precedent, dispatch 2026-12-16): a corrupt stored LATCH_KEY coerces to a
+    // non-finite number, `nonFinite === currentRound` is FALSE and the round
+    // latch FAILS OPEN (same-round re-use — a DECISION leak, not a NaN write).
+    // The guard FAILS CLOSED: loud console.error, defect-naming popup, ZERO
+    // writes, NO reactive_strike_refused row (a corrupt store is NOT an
+    // already-used row). Two representative faces of the one Number.isFinite
+    // guard: the NaN-coercion face and the Infinity face (a literal NaN or an
+    // object coerce through the same NaN path as the string — no distinct
+    // branch).
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
         runtimeStore[`EvasiveFighter.${LATCH_KEY}`] = stored;
@@ -275,34 +277,25 @@ describe('FT-103 Reactive Strike lane', () => {
         }));
     });
 
-    it('refuses without an armed target, nothing spent', async () => {
-        resolveTarget.mockResolvedValue(null);
+    // Target-identity refusals (the shared reactiveStrikeTargetRefusal helper):
+    // missing / self / downed armed target. Every face: defect copy, a
+    // reactive_strike_refused row, ZERO spend.
+    it.each([
+        ['no armed target', () => resolveTarget.mockResolvedValue(null), 'requires a target'],
+        ['a self-armed target', () => armedTarget('EvasiveFighter'), 'cannot attack yourself'],
+        ['a downed entering creature', () => csRound(1, [{ name: 'Bandit 1', currentHp: 0 }]), 'already defeated'],
+    ])('refuses %s — popup + refusal log, nothing spent', async (_label, arm, expectedCopy) => {
+        arm();
 
         const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('requires a target');
+        expect(result.payload.description).toContain(expectedCopy);
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
             automationType: 'reactive_strike_refused',
         }));
-    });
-
-    it('refuses a self-armed target', async () => {
-        armedTarget('EvasiveFighter');
-
-        const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('cannot attack yourself');
-    });
-
-    it('refuses a downed entering creature', async () => {
-        csRound(1, [{ name: 'Bandit 1', currentHp: 0 }]);
-
-        const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('already defeated');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it('refuses when the entering creature is out of range', async () => {

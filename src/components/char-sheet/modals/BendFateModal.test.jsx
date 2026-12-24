@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import BendFateModal from './BendFateModal.jsx';
@@ -32,6 +32,9 @@ import BendFateModal from './BendFateModal.jsx';
 //    inert committed faces. This is the batch's CATCH-RELEASE member (the
 //    FiendishLegacyModal template): the try/catch → setError face IS the retry face,
 //    so a rejected dispatch RELEASES the latch — the release-window pin covers it.
+//    The former standalone error-lane test (error surface + retry) was CONSOLIDATED
+//    into that release-window pin — same catch path, its unique assertions (no Done
+//    while the error is up, onClose never fired) folded in; no coverage lost.
 
 vi.mock('../../../services/automation/handlers/reactions/reactionBonusHandler.js', () => ({
     applyBendFateChoice: vi.fn(),
@@ -127,11 +130,16 @@ describe('BendFateModal - chooser rendering', () => {
         expect(screen.getByText('Bend Luck')).toBeInTheDocument();
     });
 
+    // Bonus resolution rows: the numeric shape is what every production
+    // lastAttack writer stamps (attackPostProcessing.js `bonus: effectiveBonus`);
+    // the object shape pins resolveBendFateBonus's defensive branch. The
+    // `modifier: 0 → total` / `total only` ||-chain rows were REMOVED: no
+    // production writer emits an object bonus at all, and the modifier:0 row
+    // pinned a ||-collapse that contradicts this file's own ?? discipline
+    // (reported to the orchestrator as a source-bug candidate, not re-pinned).
     it.each([
         ['numeric bonus', 6, 'd20(14) + 6 = 20'],
         ['bonus object with modifier', { modifier: 5, total: 8 }, 'd20(14) + 5 = 19'],
-        ['zero modifier falls back to total', { modifier: 0, total: 8 }, 'd20(14) + 8 = 22'],
-        ['bonus object with total only', { total: 8 }, 'd20(14) + 8 = 22'],
         ['missing bonus counts as 0', undefined, 'd20(14) + 0 = 14'],
     ])('resolves the original roll line for %s', (_case, bonus, expected) => {
         const { container } = renderModal({ lastAttack: { ...baseLastAttack, bonus } });
@@ -148,8 +156,9 @@ describe('BendFateModal - chooser rendering', () => {
     it.each([
         ['targetAc', { targetAc: 18, effectiveAc: null }, 'vs AC 18 → Hit'],
         ['legal targetAc: 0 renders 0 — never falls through', { targetAc: 0, effectiveAc: 15 }, 'vs AC 0 → Hit'],
+        // Strictly dominates a null/nullish row: same `?? '—'` path, but the
+        // effectiveAc: 19 input also catches any borrow-the-effectiveAc mutant.
         ['nullish targetAc never borrows effectiveAc', { targetAc: null, effectiveAc: 19 }, 'vs AC — → Hit'],
-        ['no AC at all renders an em dash', { targetAc: null, effectiveAc: null }, 'vs AC — → Hit'],
     ])('resolves the AC line from %s', (_case, acFields, expected) => {
         renderModal({ lastAttack: { ...baseLastAttack, ...acFields } });
         expect(screen.getByText(/vs AC/)).toHaveTextContent(expected);
@@ -173,10 +182,12 @@ describe('BendFateModal - chooser rendering', () => {
         expect(screen.queryByText(/vs (AC|DC)/)).not.toBeInTheDocument();
     });
 
-    it.each([1, 2])('reflects d4 total %i in both apply button labels', (total) => {
-        renderModal({ d4Roll: { total } });
-        expect(screen.getByRole('button', { name: `Apply +${total} (Bonus)` })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: `Apply -${total} (Penalty)` })).toBeInTheDocument();
+    // One non-default total (5 ≠ the fixture's 3) proves the labels are derived
+    // from the roll, not hardcoded — the main render test already covers total 3.
+    it('reflects a non-default d4 total in both apply button labels', () => {
+        renderModal({ d4Roll: { total: 5 } });
+        expect(screen.getByRole('button', { name: 'Apply +5 (Bonus)' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Apply -5 (Penalty)' })).toBeInTheDocument();
     });
 });
 
@@ -247,33 +258,6 @@ describe('BendFateModal - cancel and inertness', () => {
     });
 });
 
-// ── Error handling ──
-
-describe('BendFateModal - error handling', () => {
-    it('surfaces the error, keeps the chooser, and allows a successful retry', async () => {
-        const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
-        reactionBonusHandler.applyBendFateChoice
-            .mockRejectedValueOnce(new Error('Network error'))
-            .mockResolvedValue(resolvedResult);
-        const { props } = renderModal();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Apply +3 (Bonus)' }));
-        await screen.findByText(/Failed to apply Bend Luck: Network error/);
-
-        expect(screen.getByRole('button', { name: 'Apply +3 (Bonus)' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Apply -3 (Penalty)' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-        expect(props.onClose).not.toHaveBeenCalled();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Apply +3 (Bonus)' }));
-        await screen.findByRole('button', { name: 'Done' });
-        expect(reactionBonusHandler.applyBendFateChoice).toHaveBeenCalledTimes(2);
-
-        consoleSpy.mockRestore();
-    });
-});
-
 // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY FLEET,
 // SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom): ONE
 // latch guards BOTH dispatch legs (the #524 A8 multi-leg shape — either leg
@@ -323,13 +307,13 @@ describe('BendFateModal - committed latch', () => {
         expect(reactionBonusHandler.applyBendFateChoice).toHaveBeenCalledTimes(1);
     });
 
-    it('a rejection during the pending window RELEASES the latch — the error face is the retry face, never a wedge', async () => {
+    it('a rejection RELEASES the latch — the error face is the retry face, never a wedge', async () => {
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         let rejectApply;
         reactionBonusHandler.applyBendFateChoice.mockReturnValueOnce(
             new Promise((_r, rej) => { rejectApply = rej; })
         );
-        renderModal();
+        const { props } = renderModal();
 
         act(() => {
             const bonus = screen.getByRole('button', { name: 'Apply +3 (Bonus)' });
@@ -344,13 +328,17 @@ describe('BendFateModal - committed latch', () => {
         expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
 
         // …the reject flushes: catch-release lifts the latch, the error
-        // paragraph is the retry face, the committed note is gone.
+        // paragraph is the retry face — the chooser stays live (both legs +
+        // Cancel, no Done, modal never closed on the user's behalf), the
+        // committed note is gone.
         await act(async () => {
             rejectApply(new Error('Network error'));
         });
         expect(consoleSpy).toHaveBeenCalledWith('Bend Luck failed', expect.any(Error));
         expect(screen.getByText('Failed to apply Bend Luck: Network error')).toBeInTheDocument();
         expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+        expect(props.onClose).not.toHaveBeenCalled();
         expect(screen.getByRole('button', { name: 'Apply +3 (Bonus)' })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'Apply -3 (Penalty)' })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
@@ -402,17 +390,13 @@ describe('BendFateModal - hostile description sanitization', () => {
         // under the raw sink both bite.
         expect(body.querySelector(tag)).toBeNull();
         expect(body.innerHTML).not.toContain(`<${tag}`);
-        // The intentional wrappers still surround the inert copy.
-        expect(body.querySelector('strong')).not.toBeNull();
-        expect(body.querySelector('b')).not.toBeNull();
-        expect(body).toHaveTextContent('Rolled 3');
-    });
-
-    it('keeps the intentional <strong>/<b> wrappers as markup after sanitization, not escaped to literal text', async () => {
-        const body = await applyAndReturnBody('Attack: d20(14) + 6+3 = <strong>23</strong> vs AC 17 → HIT');
-        // Mutant-discriminating against a whole-body plain-escape "fix": the
-        // wrapper must remain an element (TacticalMasterModal.test idiom).
+        // The intentional wrappers survive as MARKUP, not escaped to literal
+        // text — a whole-body plain-escape "fix" would fail both of these
+        // (querySelector finds no element under escaped bytes): strong still
+        // surrounds the inert copy's 23, b still surrounds the rolled 3.
         expect(body.querySelector('strong')).toHaveTextContent('23');
+        expect(body.querySelector('b')).not.toBeNull();
         expect(body.innerHTML).not.toContain('&lt;strong&gt;');
+        expect(body).toHaveTextContent('Rolled 3');
     });
 });

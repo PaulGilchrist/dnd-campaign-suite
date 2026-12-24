@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 //
 // ── #1813 tacticalShift lane — healingHandler.js triggerTacticalShift ─────
 // SUBJECT: the CLA-353 rider in healingHandler.js — maybeTriggerTacticalShift /
@@ -237,13 +237,17 @@ describe('CLA-353 Tactical Shift fires on Second Wind activation', () => {
     };
     runtimeMap({ bouncyCastleUses: 5, currentHitPoints: 89, targetEffects: [] });
 
-    await handle(action, makeFighterStats([TACTICAL_SHIFT_PASSIVE]), campaignName, null);
+    const result = await handle(action, makeFighterStats([TACTICAL_SHIFT_PASSIVE]), campaignName, null);
 
+    // Non-vacuity: the heal itself PROCEEDS (use spent, actualHeal > 0) — the
+    // rider must stay silent only because usesKey ≠ 'secondWindUses'.
+    expect(healingRoll.applyHealingDirectly).toHaveBeenCalled();
     const teCalls = runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'targetEffects');
     expect(teCalls).toHaveLength(0);
     expect(expirations.addExpiration).not.toHaveBeenCalled();
     const tsLogs = logService.addEntry.mock.calls.filter(c => c[1]?.abilityName === 'Tactical Shift');
     expect(tsLogs).toHaveLength(0);
+    expect(result.payload.description).not.toContain('Tactical Shift');
   });
 
   it('preserves existing campaign targetEffects when appending the Tactical Shift te', async () => {

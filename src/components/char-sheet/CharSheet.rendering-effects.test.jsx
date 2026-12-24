@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // CharSheet RENDER lane — sheet-side buff additive + feature-flag stamps.
 // computeConditionEffects (service) is mocked to a NEUTRAL base here so every
 // asserted value is stamped by the sheet itself (CharSheet.conditionEffects.js
@@ -288,97 +288,62 @@ describe('CharSheet post-compute buff and feature-flag stamps', () => {
     }
   });
 
-  // Warding Bond save-expression stamp (#450 family — the char-sheet save-
-  // expression face of the same gate family #450 fixed in SavePromptModal):
-  // computeWardingBondBonuses takes the MAX single-bond saveBonus (owner
-  // ruling 2026-12-18, gated addendum 11, verbatim: "They do not sum or take
-  // first. The highest AC is used from any single warding bond." — concurrent
-  // bonds do not stack), negatives included (a dialled/GM-stamped bond can be
-  // negative), and the roll readers fold ANY truthy saveBonus — so the sheet
-  // must render the negative MAX into saveBonusExpression (truthy gate), never
-  // hide it behind a >0 gate.
-  // TAGGED-TOKEN GRAMMAR (owner ruling 2026-12-18 SESSION 25 Wave 6): the
-  // append carries the TRUE source on the token ({ source: 'Warding Bond',
-  // expression: '<n>' }) so CharAbilities chips name the bond instead of
-  // labelling every saveBonusExpression token [Warding Bond]. Token format
-  // untouched — the VALUE selection is the MAX ruling above. Zero stays hidden
-  // — matching the roll readers' truthy fold.
-  it.each([
-    {
-      label: 'a negative saveBonus is rendered honestly into a tagged token',
-      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', saveBonus: -3 }],
-      expected: [{ source: 'Warding Bond', expression: '-3' }],
-    },
-    {
-      label: 'two negative bonds — the HIGHEST single governs (MAX, not sum: owner ruling 2026-12-18)',
-      buffs: [
-        { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', saveBonus: -1 },
-        { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'ElderPaladin', saveBonus: -2 },
-      ],
-      expected: [{ source: 'Warding Bond', expression: '-1' }],
-    },
-    {
-      label: 'a positive saveBonus appends a tagged token',
-      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', saveBonus: 1 }],
-      expected: [{ source: 'Warding Bond', expression: '1' }],
-    },
-    {
-      label: 'a bond without saveBonus stamps nothing (zero stays hidden — the roll readers fold only truthy values)',
-      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric' }],
-      expected: undefined,
-    },
-  ])('warding bond save expression — $label', async ({ buffs, expected }) => {
-    mockStore.set('Test Character:activeBuffs', buffs);
-    const { computeConditionEffects } = await import('../../services/combat/conditions/conditionEffects.js');
-    computeConditionEffects.mockReturnValue({});
-
-    const effects = await renderSheet();
-
-    expect(effects.saveBonusExpression).toEqual(expected);
-  });
-
-  // Warding Bond AC stamp — the AC face of the SAME #477 family (the save-face
-  // block above is the shape precedent): computeWardingBondBonuses takes the
-  // MAX single-bond acBonus (owner ruling 2026-12-18, gated addendum 11: "The
-  // highest AC is used from any single warding bond." — concurrent bonds do not
-  // stack), negatives included, and the roll side folds ANY truthy acBonus
+  // Warding Bond — BOTH faces of the #477/#450 family in one table: the AC
+  // face (wardingBondAcBonus) and the save face (saveBonusExpression) share
+  // one buff array, one MAX ruling and one truthy gate, so a single case pins
+  // both. computeWardingBondBonuses takes the MAX single-bond acBonus/saveBonus
+  // (owner ruling 2026-12-18, gated addendum 11, verbatim: "They do not sum or
+  // take first. The highest AC is used from any single warding bond." —
+  // concurrent bonds do not stack), negatives included (a dialled/GM-stamped
+  // bond can be negative), and the roll readers fold ANY truthy bonus
   // (getWardingBondAcBonus takes the same MAX; hitResolution + DiceRollResult
-  // fold `|| 0` into the effective AC) — so the sheet must stamp the negative
-  // MAX into conditionEffects.wardingBondAcBonus (truthy gate), never hide it
-  // behind a >0 gate, or the sheet AC and the roll effective AC disagree. Zero
-  // stays hidden — matching the roll readers' truthy fold.
+  // fold `|| 0` into the effective AC) — so the sheet must render the negative
+  // MAX too, never hide it behind a >0 gate, or the sheet AC and the roll
+  // effective AC disagree. Zero stays hidden — matching the roll readers'
+  // truthy fold.
+  // TAGGED-TOKEN GRAMMAR (owner ruling 2026-12-18 SESSION 25 Wave 6): the
+  // save append carries the TRUE source on the token ({ source: 'Warding
+  // Bond', expression: '<n>' }) so CharAbilities chips name the bond instead
+  // of labelling every saveBonusExpression token [Warding Bond]. PER-TOKEN
+  // SCOPE (owner ruling #48/#909): the append carries NO abilities field —
+  // unscoped = ALL saves; do NOT add an abilities list here.
   it.each([
     {
-      label: 'a negative acBonus is stamped honestly onto conditionEffects',
-      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', acBonus: -2 }],
-      expected: -2,
+      label: 'negative bonuses stamp honestly into both faces',
+      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', acBonus: -2, saveBonus: -3 }],
+      expectedAc: -2,
+      expectedSave: [{ source: 'Warding Bond', expression: '-3' }],
     },
     {
-      label: 'two negative bonds — the HIGHEST single governs (MAX, not sum: owner ruling 2026-12-18)',
+      label: 'two negative bonds — the HIGHEST single governs each face (MAX, not sum: owner ruling 2026-12-18)',
       buffs: [
-        { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', acBonus: -1 },
-        { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'ElderPaladin', acBonus: -1 },
+        { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', acBonus: -1, saveBonus: -1 },
+        { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'ElderPaladin', acBonus: -2, saveBonus: -2 },
       ],
-      expected: -1,
+      expectedAc: -1,
+      expectedSave: [{ source: 'Warding Bond', expression: '-1' }],
     },
     {
-      label: 'a positive acBonus keeps stamping',
-      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', acBonus: 1 }],
-      expected: 1,
+      label: 'positive bonuses keep stamping',
+      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', acBonus: 1, saveBonus: 1 }],
+      expectedAc: 1,
+      expectedSave: [{ source: 'Warding Bond', expression: '1' }],
     },
     {
-      label: 'a bond without acBonus stamps nothing (zero stays hidden — the roll readers fold only truthy values)',
+      label: 'a bond without bonuses stamps nothing (zero/absent stays hidden — the roll readers fold only truthy values)',
       buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric' }],
-      expected: undefined,
+      expectedAc: undefined,
+      expectedSave: undefined,
     },
-  ])('warding bond AC stamp — $label', async ({ buffs, expected }) => {
+  ])('warding bond — $label', async ({ buffs, expectedAc, expectedSave }) => {
     mockStore.set('Test Character:activeBuffs', buffs);
     const { computeConditionEffects } = await import('../../services/combat/conditions/conditionEffects.js');
     computeConditionEffects.mockReturnValue({});
 
     const effects = await renderSheet();
 
-    expect(effects.wardingBondAcBonus).toBe(expected);
+    expect(effects.wardingBondAcBonus).toBe(expectedAc);
+    expect(effects.saveBonusExpression).toEqual(expectedSave);
   });
 
   // CharSheet.jsx lucky flags: luckyAdvantageActive adds a save advantage and
@@ -399,8 +364,12 @@ describe('CharSheet post-compute buff and feature-flag stamps', () => {
 
     expect(effects.saveAdvantageCount).toBe(expectedSaveAdvantageCount);
     expect(effects.luckyDisadvantage).toBe(expectedLuckyDisadvantage);
-    expect(screen.getByTestId('attack-mode')).toHaveTextContent(expectedMode);
-    expect(screen.getByTestId('spells-attack-mode')).toHaveTextContent(expectedMode);
+    // EXACT match, never toHaveTextContent: 'disadvantage' CONTAINS
+    // 'advantage' — a substring pin would pass even if the lucky-advantage
+    // override were deleted (sibling B4-10 idiom,
+    // CharSheet.conditionEffects.test.jsx).
+    expect(screen.getByTestId('attack-mode').textContent).toBe(expectedMode);
+    expect(screen.getByTestId('spells-attack-mode').textContent).toBe(expectedMode);
     // The override happens after the net mode is computed — raw counts, not
     // the lucky flag, must be what reaches getNetAttackMode.
     expect(getNetAttackMode).toHaveBeenCalledWith(0, 1);
@@ -423,23 +392,21 @@ describe('CharSheet post-compute buff and feature-flag stamps', () => {
 
   // isRaging is derived from a damageBonusExpression buff (computeConditionFlags)
   // and plumbed to CharAbilities — any buff without one must not read as rage.
-  it('passes isRaging to CharAbilities only when a damageBonusExpression buff is active', async () => {
+  it.each([
+    { label: 'a damageBonusExpression buff reads as rage', buffs: [{ damageBonusExpression: '2d6' }], expected: 'true' },
+    { label: 'a plain buff does not read as rage', buffs: [{ effect: 'shield' }], expected: 'false' },
+  ])('isRaging — $label', async ({ buffs, expected }) => {
     const { computeConditionEffects } = await import('../../services/combat/conditions/conditionEffects.js');
     computeConditionEffects.mockReturnValue({});
+    mockStore.set('Test Character:activeBuffs', buffs);
 
-    mockStore.set('Test Character:activeBuffs', [{ damageBonusExpression: '2d6' }]);
-    const first = render(<CharSheet {...createDefaultProps()} />);
-    await waitFor(() => {
-      expect(screen.getByTestId('char-sheet')).toBeInTheDocument();
-    });
-    expect(screen.getByTestId('is-raging')).toHaveTextContent('true');
-    first.unmount();
-
-    mockStore.set('Test Character:activeBuffs', [{ effect: 'shield' }]);
     render(<CharSheet {...createDefaultProps()} />);
     await waitFor(() => {
       expect(screen.getByTestId('char-sheet')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('is-raging')).toHaveTextContent('false');
+
+    // EXACT match: the mock stringifies the prop, and 'false' vs 'true' are
+    // the two distinct pins this lane owns.
+    expect(screen.getByTestId('is-raging').textContent).toBe(expected);
   });
 });

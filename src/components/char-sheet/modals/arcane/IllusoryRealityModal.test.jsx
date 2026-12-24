@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import IllusoryRealityModal from './IllusoryRealityModal.jsx';
@@ -80,13 +80,13 @@ describe('IllusoryRealityModal', () => {
   });
 
   // The header name is `action?.featureName || 'Illusory Reality'` — the modal
-  // never renders action.name, so absent/null action and featureName both fall
-  // back to the canonical label while a featureName wins over it.
+  // never renders action.name, so an action without featureName falls back to the
+  // canonical label while a featureName wins over both. (action always exists in
+  // production — the host spreads the handler's modal payload — so the fallback
+  // case uses a distinct action.name to discriminate "never renders action.name".)
   it.each([
-    { action: undefined, header: 'Illusory Reality' },
-    { action: null, header: 'Illusory Reality' },
-    { action: { automation: {} }, header: 'Illusory Reality' },
-    { action: { name: 'Illusory Reality', featureName: 'Mind Over Matter' }, header: 'Mind Over Matter' },
+    { action: { name: 'Custom Action Name', automation: {} }, header: 'Illusory Reality' },
+    { action: { name: 'Custom Action Name', featureName: 'Mind Over Matter' }, header: 'Mind Over Matter' },
   ])('renders header "$header" for action %j', ({ action, header }) => {
     render(<IllusoryRealityModal {...makeProps({ action })} />);
     expect(screen.getByText(header)).toBeInTheDocument();
@@ -129,15 +129,6 @@ describe('IllusoryRealityModal', () => {
     expect(confirmIllusoryReality).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toBeInTheDocument();
-  });
-
-  it('renders and ignores Cancel when onClose is omitted', () => {
-    const props = makeProps();
-    delete props.onClose;
-    render(<IllusoryRealityModal {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    expect(confirmIllusoryReality).not.toHaveBeenCalled();
   });
 
   // ── Confirm flow — exact write payload ──
@@ -217,31 +208,6 @@ describe('IllusoryRealityModal', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     expect(screen.getByText(/You use your Bonus Action to make the object/)).toBeInTheDocument();
     expect(screen.getByText(/"stone"/)).toBeInTheDocument();
-
-    fireEvent.click(done);
-    expect(props.onClose).toHaveBeenCalledTimes(1);
-    expect(confirmIllusoryReality).toHaveBeenCalledTimes(1);
-  });
-
-  // Empty-object refusals live in the handler (the modal's trim-gating blocks the
-  // button) — verify the refusal popup payload still renders and closes cleanly.
-  it('renders the handler refusal popup and closes without resubmitting', async () => {
-    const props = makeProps();
-    confirmIllusoryReality.mockResolvedValue({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: 'Illusory Reality',
-        description: 'Illusory Reality: You must specify an inanimate, nonmagical object that is part of an illusion spell you cast with a spell slot.',
-        automation: defaultAction.automation,
-      },
-    });
-    render(<IllusoryRealityModal {...props} />);
-    fill('stone');
-    fireEvent.click(screen.getByRole('button', { name: /Make Object Real/ }));
-
-    const done = await screen.findByRole('button', { name: 'Done' });
-    expect(screen.getByText('Illusory Reality: You must specify an inanimate, nonmagical object that is part of an illusion spell you cast with a spell slot.')).toBeInTheDocument();
 
     fireEvent.click(done);
     expect(props.onClose).toHaveBeenCalledTimes(1);

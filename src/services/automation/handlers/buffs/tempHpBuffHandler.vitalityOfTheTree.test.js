@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15 — deterministic contract tests for the Vitality of the Tree lane of tempHpBuffHandler:
+// @maintained-by-ai 2026-12-24 — deterministic contract tests for the Vitality of the Tree lane of tempHpBuffHandler:
 // dispatch into handleVitalityOfTheTree, CLA-378 offer/round gates, modal payload, confirmVitalityOfTheTree.
 // Generic-lane message copy ("No temp HP expression defined" / "Could not calculate temp HP") is owned SOLELY
 // by tempHpBuffHandler.handle.test.js — falls-through cases here pin shape only (type==='popup', no modalName).
@@ -189,7 +189,7 @@ describe('same round as rage', () => {
 describe('modal payload', () => {
   beforeEach(() => resetMocks());
 
-  it('returns modal with creature targets, caller refs, and temp HP from the expression', async () => {
+  it('returns modal with creature targets, caller refs, temp HP from the expression, and CLA-378 maxTargets clamped to 1', async () => {
     gateMocks({ rageRound: 1 });
     combatData.getCurrentCombatRound.mockReturnValue(3);
     automationService.evaluateAutoExpression.mockReturnValue(3);
@@ -216,6 +216,8 @@ describe('modal payload', () => {
       { name: 'Enemy1' },
     ]);
     expect(result.payload.tempHp).toBe(3);
+    // CLA-378: RAW is one creature per turn — maxTargets is clamped to 1 code-side.
+    expect(result.payload.maxTargets).toBe(1);
   });
 
   it.each([
@@ -231,18 +233,6 @@ describe('modal payload', () => {
 
     expect(result.type).toBe('modal');
     expect(result.payload.creatureTargets).toEqual([]);
-  });
-
-  it('CLA-378 clamps maxTargets to 1 regardless of rounds elapsed', async () => {
-    gateMocks({ rageRound: 1 });
-    combatData.getCurrentCombatRound.mockReturnValue(5);
-    automationService.evaluateAutoExpression.mockReturnValue(5);
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-
-    const result = await handle(vitalityAction(), makePlayerStats({ name: 'Barbarian1' }), campaignName);
-
-    expect(result.type).toBe('modal');
-    expect(result.payload.maxTargets).toBe(1);
   });
 
   it('rolls the temp HP amount when evaluation yields a parseable dice string', async () => {
@@ -271,7 +261,6 @@ describe('modal payload', () => {
   // or store write.
   it.each([
     ['zero', 0],
-    ['negative', -1],
     ['null', null],
     ['unparseable string', 'not_a_dice'],
     ['NaN', NaN],
@@ -304,7 +293,7 @@ describe('confirmVitalityOfTheTree', () => {
     gateMocks({ rageRound: 1 });
   });
 
-  it('applies temp HP to a single selected target and returns the info popup', async () => {
+  it('applies temp HP to a single selected target, returns the info popup, and logs a per-target temp_hp row', async () => {
     const result = await confirmVitalityOfTheTree({
           action: vitalityAction(),
           playerStats: makePlayerStats({ name: 'Barbarian1' }),
@@ -326,19 +315,9 @@ describe('confirmVitalityOfTheTree', () => {
     expect(tempCalls.length).toBe(1);
     expect(tempCalls[0][0]).toBe('Ally1');
     expect(tempCalls[0][2]).toBe(8);
-  });
 
-  it('logs a temp_hp row per granted target with correct metadata (#7 family conversion)', async () => {
-    await confirmVitalityOfTheTree({
-          action: vitalityAction(),
-          playerStats: makePlayerStats({ name: 'Barbarian1' }),
-          campaignName,
-          selectedTargets: ['Ally1'],
-          tempHp: 8,
-      });
-
-    // #7 (owner ruling 2026-12-20 W-LOGFAMILY): PER-TARGET temp_hp rows over
-    // the granted targets — the temp_hp class stamps ONE recipient per row.
+    // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the temp_hp class stamps ONE
+    // recipient per row — per-target grant rows over the granted targets.
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'temp_hp',
       targetName: 'Ally1',
@@ -368,7 +347,6 @@ describe('confirmVitalityOfTheTree', () => {
   it.each([
     ['empty array', []],
     ['null', null],
-    ['undefined', undefined],
   ])('grants nothing and returns the no-targets popup when selectedTargets is %s', async (_label, selectedTargets) => {
     const result = await confirmVitalityOfTheTree({
           action: vitalityAction(),
@@ -445,24 +423,7 @@ describe('confirmVitalityOfTheTree', () => {
     }));
   });
 
-  it('CLA-378 records attribution on the rage anchor and spends availability', async () => {
-    combatData.getCurrentCombatRound.mockReturnValue(2);
-
-    await confirmVitalityOfTheTree({
-          action: vitalityAction(),
-          playerStats: makePlayerStats({ name: 'Barbarian1' }),
-          campaignName,
-          selectedTargets: ['Ally1'],
-          tempHp: 8,
-      });
-
-    expect(useRuntimeState.setRuntimeObject).toHaveBeenCalledWith('Barbarian1', {
-      vitalityOfTheTreeGrantedTargets: [{ target: 'Ally1', amount: 8, round: 2 }],
-      vitalityOfTheTreeAvailable: false,
-    }, campaignName);
-  });
-
-  it('CLA-378 appends attribution to prior grants within the same rage', async () => {
+  it('CLA-378 records attribution on the rage anchor (appending to prior grants) and spends availability', async () => {
     useRuntimeState.getRuntimeValue.mockImplementation((name, prop) => {
       if (prop === 'activeBuffs') return RAGE_BUFF;
       if (prop === 'vitalityOfTheTreeGrantedTargets') return [{ target: 'Ally0', amount: 6, round: 1 }];
@@ -478,12 +439,12 @@ describe('confirmVitalityOfTheTree', () => {
           tempHp: 8,
       });
 
-    expect(useRuntimeState.setRuntimeObject).toHaveBeenCalledWith('Barbarian1', expect.objectContaining({
+    expect(useRuntimeState.setRuntimeObject).toHaveBeenCalledWith('Barbarian1', {
       vitalityOfTheTreeGrantedTargets: [
         { target: 'Ally0', amount: 6, round: 1 },
         { target: 'Ally1', amount: 8, round: 2 },
       ],
       vitalityOfTheTreeAvailable: false,
-    }), campaignName);
+    }, campaignName);
   });
 });

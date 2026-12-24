@@ -1,7 +1,9 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // CharSpecialActions automation-click lane:
 // - brew_poison delegated click (useBrewPoison guards + success mutation) — unique to this file;
 //   clicking brew_poison must short-circuit via AUTOMATION_CLICK_DELEGATES, never executeHandler.
+//   The gold gate is pinned BOTH sides: corrupt stored gold refuses (NaN/+Infinity table),
+//   numeric-string gold converts and brews (finiteness, not typeof).
 // - Direct executeHandler popup-result rendering incl. fallback name (CharSpecialActions.jsx
 //   buildAutomationPopupHtml seam) — pinned here per modals.test.jsx handoff comment.
 // - executeHandler MODAL results (teleport etc.) are owned by modals.test.jsx modalTests
@@ -130,16 +132,18 @@ describe('CharSpecialActions - handleAutomationClick branches', () => {
       },
     );
 
-    // NaN-GATE family PART 2(5) (fixpass⚠#371 census — CharSpecialActions.jsx:276
-    // coercion feeds the gold write): `NaN < 50` is FALSE — pre-fix the
-    // insufficiency gate PASSED and the write stamped NaN − 50 = NaN into the
-    // gold bucket (+Infinity likewise: Infinity < 50 is false). The landed
-    // validate-first guard refuses: NO popup (the insufficient-gold copy would
-    // misattribute the defect), no log, ZERO writes, corrupt face stays.
-    // Finiteness, not typeof.
+    // NaN-GATE family PART 2(5) (fixpass⚠#371 census — CharSpecialActions.jsx
+    // gateBrewPoisonGold): `NaN < 50` is FALSE — pre-fix the insufficiency gate
+    // PASSED and the write stamped NaN − 50 = NaN into the gold bucket
+    // (+Infinity likewise: Infinity < 50 is false). The landed validate-first
+    // guard refuses: NO popup (the insufficient-gold copy would misattribute the
+    // defect), no log, ZERO writes, corrupt face stays. The table pins the two
+    // fail-open faces (NaN-family and +Infinity — non-numeric strings and objects
+    // coerce to NaN identically, so one NaN case covers that conversion).
+    // Finiteness, not typeof: the acceptance case below pins the untouched side
+    // (a numeric-string gold face converts and brews) against an over-strict
+    // typeof regression.
     it.each([
-      ['a non-numeric string', 'abc'],
-      ['an object', {}],
       ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('corrupt gold (%s) refuses the brew — zero writes, no popup, no log', async (_label, corrupt) => {
@@ -160,6 +164,21 @@ describe('CharSpecialActions - handleAutomationClick branches', () => {
       } finally {
         guard.mockRestore();
       }
+    });
+
+    it('accepts a numeric-string gold face — converts and brews (finiteness, not typeof)', async () => {
+      mockRuntimeStore.poisonDoses = 0;
+      mockRuntimeStore.gold = '100';
+
+      renderAndClick(brewPoisonStats({ equipped: [], backpack: KIT_BACKPACK }), 'Brew Poison');
+
+      await waitFor(() => {
+        expect(capturedPopup).toContain('Brewed 2 poison doses');
+      });
+      // Stored string converts (Number('100') = 100) and spends normally: 100 − 50.
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'gold', 50, 'test-campaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'poisonDoses', 2, 'test-campaign');
+      expect(executeHandler).not.toHaveBeenCalled();
     });
   });
 

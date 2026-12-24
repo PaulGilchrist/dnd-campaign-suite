@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // handleAttackRiderManeuverSkip guard matrix — this file owns ONLY the skip lane's
 // gates: prompt close + exactly when the paused pipeline may resume (step gate,
 // stash-exists gate, and the `stash.ctx.hit !== false` key-absent semantics).
 // Lane ownership (do not duplicate here):
 // - skip hit/miss dispatch with byte-exact resume args → useAttackDamageResolution.maneuvers.test.js
+//   (2026-12-24 trim: the explicit hit:true/false rows here were removed as duplicates
+//   of maneuvers.test.js's skip block — the resume/no-resume paths stay pinned there,
+//   and by the gate rows below. The no-strand assertions survive here on every row.)
 // - applyPauseState stash shapes byte-exact → useAttackDamageResolution.pausedStates.test.js
 //
 // Mocking: the hook's eight static imports are stubbed only to stop the real
@@ -103,19 +106,9 @@ function refPausedAt({ step = 'attackRiderManeuvers', stashCtx = { hit: true }, 
 describe('useAttackDamageResolution — handleAttackRiderManeuverSkip gates', () => {
     it.each([
         {
-            branch: 'hit resumes the stashed pipeline so base damage lands',
-            setup: () => refPausedAt({ stashCtx: { hit: true } }),
-            shouldResume: true,
-        },
-        {
             branch: 'ctx.hit key absent still resumes (guard is `!== false`, honest key-absent pin)',
             setup: () => refPausedAt({ stashCtx: {} }),
             shouldResume: true,
-        },
-        {
-            branch: 'miss never resumes (no damage to land)',
-            setup: () => refPausedAt({ stashCtx: { hit: false } }),
-            shouldResume: false,
         },
         {
             branch: 'a cunningStrike pause is untouched (skip is maneuver-prompt-only, even though resumeAttackPipeline would allow it)',

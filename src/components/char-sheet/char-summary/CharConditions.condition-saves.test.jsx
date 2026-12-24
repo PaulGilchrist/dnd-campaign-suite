@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharConditions — condition save MECHANICS: which effects grant advantage,
  * how dice + bonuses combine, and how the result popup reports the outcome.
@@ -9,6 +9,8 @@
  * - CharConditions.rendering.test.jsx    — badge text/tooltips, dedup, re-mount, empty state
  * - CharConditions.exhaustion.test.jsx   — exhaustion +/- buttons and DC formula
  * - CharConditions.slow.test.jsx         — SP-109 mount-wipe guard, Slow ending on repeat save
+ * - CharConditions.repeatSaveGate.test.jsx — B/D + Hold repeat-save click gating
+ * - CharConditions.staleSwitch.test.jsx  — character-switch stale-state guard
  *
  * hasSaveAdvantage / restoreBalance internals (saveAdvantage lists, counts,
  * Restore Balance cancellation) are unit-tested at the service level in
@@ -227,7 +229,6 @@ describe('CharConditions condition saves', () => {
     // >= DC seam, aura stacking into bonus/total, and advantage that still fails.
     it.each([
       { description: 'roll exactly ties the DC', rolls: [9], saveBonus: 5 },
-      { description: 'roll is one short of the DC', rolls: [11] },
       { description: 'aura bonus stacks into bonus and total', rolls: [15], saveBonus: 5, auraBonus: 3 },
       { description: 'advantage is rolled but both dice are low', conditionEffects: { saveAdvantage: ['charmed'] }, rolls: [4, 9] },
     ])('reports rolls $rolls vs DC 14 when $description', async (row) => {

@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharAbilities — conditionEffects DISPLAY lane (isolated modifier paths).
  * Verifies how auto-fail saves, save advantage suffixes, exhaustion, pass without
- * a trace, jack of all trades, and rage change the rendered bonus/save/skill columns.
+ * a trace, jack of all trades (rounded-DOWN half at odd PB), and rage (STR
+ * recompute with exhaustion applied exactly once) change the rendered columns.
  * Covered by sibling lanes (do NOT re-add here):
  * - missingCoverage: JoAT / passWithoutTrace / rage stacked WITH exhaustion, tooltip
  *   sources, bardic inspiration stamping, rage-off control on primal skills.
@@ -132,32 +133,33 @@ describe('CharAbilities condition effects display', () => {
     expect(screen.getByText('Acrobatics (+2)')).toBeInTheDocument();
   });
 
-  it('adds jack-of-all-trades half-proficiency to non-proficient skills only', () => {
+  it('adds jack-of-all-trades ROUNDED-DOWN half-proficiency to non-proficient skills only', () => {
     renderAbilities({
       stats: {
-        level: 10,
         automation: { primalKnowledge: [], passives: [{ type: 'jack_of_all_trades' }] },
       },
     });
-    // Level 10 → proficiency 4, half = 2. Proficient skills (Athletics, Arcana) untouched.
+    // Level 5 → proficiency 3, half = floor(3/2) = 1 — an odd PB pins the round-DOWN
+    // (round/ceil would give 2). Proficient skills (Athletics, Arcana) untouched.
     expect(screen.getByText('Athletics (+8)')).toBeInTheDocument();
     expect(screen.getByText('Arcana (+2)')).toBeInTheDocument();
-    expect(screen.getByText('Acrobatics (+4)')).toBeInTheDocument();
+    expect(screen.getByText('Acrobatics (+3)')).toBeInTheDocument();
   });
 
-  it('recomputes primal knowledge skills from STR while raging — proficient and expert included, non-primal untouched', () => {
+  it('recomputes primal knowledge skills from STR while raging — proficiency and expertise kept, exhaustion applied once, non-primal untouched', () => {
     renderAbilities({
       stats: {
         automation: { primalKnowledge: ['Acrobatics', 'Athletics'], passives: [] },
         expertise: ['Athletics'],
       },
       isRaging: true,
+      exhaustionPenalty: 1,
     });
-    // Acrobatics: STR bonus (4) replaces its DEX-based 2 (unproficient).
-    expect(screen.getByText('Acrobatics (+4)')).toBeInTheDocument();
-    // Athletics: STR bonus (4) + proficiency (3) + expertise (3) = 10, keeping the Expert suffix.
-    expect(screen.getByText('Athletics (Expert) (+10)')).toBeInTheDocument();
-    // Stealth is not primal knowledge: keeps its DEX-based 2.
-    expect(screen.getByText('Stealth (+2)')).toBeInTheDocument();
+    // Acrobatics: STR bonus (4) − exhaustion (1) = 3 replaces its DEX-based 2 (unproficient).
+    expect(screen.getByText('Acrobatics (+3)')).toBeInTheDocument();
+    // Athletics: STR (4) + proficiency (3) + expertise (3) − exhaustion (1) = 9, Expert suffix kept.
+    expect(screen.getByText('Athletics (Expert) (+9)')).toBeInTheDocument();
+    // Stealth is not primal knowledge: DEX-based 2 − exhaustion (1) = 1.
+    expect(screen.getByText('Stealth (+1)')).toBeInTheDocument();
   });
 });

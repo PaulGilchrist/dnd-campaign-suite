@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyGreaterRestoration } from './greaterRestorationHandler.js';
@@ -118,12 +118,9 @@ describe('greaterRestorationHandler.applyGreaterRestoration', () => {
   });
 
   describe('early return paths', () => {
-    it('should return null when result is null or undefined', async () => {
+    it('should return null when result or targetName is missing', async () => {
       expect(await applyGreaterRestoration(makeAction(), makePlayerStats(), campaignName, null, null)).toBeNull();
       expect(await applyGreaterRestoration(makeAction(), makePlayerStats(), campaignName, null, undefined)).toBeNull();
-    });
-
-    it('should return null when result has no or empty targetName', async () => {
       expect(await applyGreaterRestoration(makeAction(), makePlayerStats(), campaignName, null, { selections: [] })).toBeNull();
       expect(await applyGreaterRestoration(makeAction(), makePlayerStats(), campaignName, null, { targetName: '', selections: [] })).toBeNull();
     });
@@ -150,7 +147,7 @@ describe('greaterRestorationHandler.applyGreaterRestoration', () => {
   });
 
   describe('condition removal', () => {
-    it('should remove a matching condition from activeConditions', async () => {
+    it('should remove a matching condition from activeConditions and log ability_use + spell_effect entries', async () => {
       getRuntimeValue.mockImplementation((target, prop) => {
         if (prop === 'activeConditions') return ['Paralyzed', 'Frightened'];
         return null;
@@ -166,6 +163,25 @@ describe('greaterRestorationHandler.applyGreaterRestoration', () => {
 
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['Frightened'], campaignName);
       expect(result.payload.description).toContain('Paralyzed condition');
+
+      expect(addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'ability_use',
+          characterName: 'TestCaster',
+          abilityName: 'Greater Restoration',
+          targetName: 'Goblin',
+        }),
+      );
+
+      expect(addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'spell_effect',
+          spellName: 'Greater Restoration',
+          targetName: 'Goblin',
+        }),
+      );
     });
 
     it('should handle case-insensitive condition matching', async () => {
@@ -187,9 +203,13 @@ describe('greaterRestorationHandler.applyGreaterRestoration', () => {
   });
 
   describe('curse removal', () => {
-    it('should remove cursed buffs and log each removal', async () => {
+    it('should remove both type:"cursed" and cursed-flag buffs, keep plain buffs, and log each removal', async () => {
       getRuntimeValue.mockImplementation((target, prop) => {
-        if (prop === 'activeBuffs') return [{ type: 'cursed', name: 'Cursed Sword' }, { type: 'buff', name: 'Shield' }];
+        if (prop === 'activeBuffs') return [
+          { type: 'cursed', name: 'Cursed Sword' },
+          { cursed: true, name: 'Hex' },
+          { type: 'buff', name: 'Shield' },
+        ];
         return null;
       });
 
@@ -206,34 +226,20 @@ describe('greaterRestorationHandler.applyGreaterRestoration', () => {
         campaignName,
         expect.objectContaining({ type: 'buff', action: 'removed', buffName: 'Cursed Sword', reason: 'Greater Restoration' }),
       );
-      expect(result.payload.description).toContain('Curse');
-    });
-
-    it('should remove buffs with cursed flag set to true', async () => {
-      getRuntimeValue.mockImplementation((target, prop) => {
-        if (prop === 'activeBuffs') return [{ cursed: true, name: 'Hex' }];
-        return null;
-      });
-
-      const result = await applyGreaterRestoration(
-        makeAction(),
-        makePlayerStats(),
+      expect(addEntry).toHaveBeenCalledWith(
         campaignName,
-        null,
-        { targetName: 'Goblin', selections: [{ type: 'curse' }] },
+        expect.objectContaining({ type: 'buff', action: 'removed', buffName: 'Hex', reason: 'Greater Restoration' }),
       );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeBuffs', [], campaignName);
       expect(result.payload.description).toContain('Curse');
     });
   });
 
   describe('ability reduction restoration', () => {
-    it('should restore all reduced ability scores and name them in the description', async () => {
+    it('should restore reduced abilities, skip abilities already at original, and name them in the description', async () => {
       getRuntimeValue.mockImplementation((target, prop) => {
-        if (prop === 'abilityReductions') return { strength: { original: 18, current: 10 }, dexterity: { original: 16, current: 8 } };
+        if (prop === 'abilityReductions') return { strength: { original: 18, current: 10 }, dexterity: { original: 16, current: 16 } };
         if (prop === 'strength') return 10;
-        if (prop === 'dexterity') return 8;
+        if (prop === 'dexterity') return 16;
         return null;
       });
 
@@ -245,41 +251,27 @@ describe('greaterRestorationHandler.applyGreaterRestoration', () => {
         { targetName: 'Goblin', selections: [{ type: 'ability_reduction' }] },
       );
 
+      // strength was reduced (current 10 !== original 18) → both keys restored.
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'strength_original', 18, campaignName);
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'strength', 18, campaignName);
+      // dexterity already equals original → only the _original key is (re)written.
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'dexterity_original', 16, campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'dexterity', 16, campaignName);
+      expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'dexterity', 16, campaignName);
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'abilityReductions', {}, campaignName);
       expect(result.payload.description).toContain('strength, dexterity');
-    });
-
-    it('should skip restoring an ability that already equals original', async () => {
-      getRuntimeValue.mockImplementation((target, prop) => {
-        if (prop === 'abilityReductions') return { strength: { original: 18, current: 10 } };
-        if (prop === 'strength') return 18;
-        return null;
-      });
-
-      const result = await applyGreaterRestoration(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin', selections: [{ type: 'ability_reduction' }] },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'strength_original', 18, campaignName);
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'strength', 18, campaignName);
-      expect(result.payload.description).toContain('Ability score reduction');
     });
   });
 
   describe('hp max reduction restoration', () => {
-    it('should restore hp max and adjust current hp', async () => {
+    it.each([
+      { label: 'raises current hp by the reduction', currentHitPoints: 15, expectedCurrent: 20 },
+      { label: 'clamps current hp to the new max', currentHitPoints: 19, expectedCurrent: 24 },
+      { label: 'defaults current hp to base hp when missing', currentHitPoints: null, expectedCurrent: 25 },
+    ])('should restore hp max and adjust current hp: $label', async ({ currentHitPoints, expectedCurrent }) => {
       getRuntimeValue.mockImplementation((target, prop) => {
         if (prop === 'hpMaxReduction') return 5;
         if (prop === 'hitPoints') return 20;
-        if (prop === 'currentHitPoints') return 15;
+        if (prop === 'currentHitPoints') return currentHitPoints;
         return null;
       });
 
@@ -292,84 +284,9 @@ describe('greaterRestorationHandler.applyGreaterRestoration', () => {
       );
 
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'hitPoints', 25, campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'currentHitPoints', 20, campaignName);
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'currentHitPoints', expectedCurrent, campaignName);
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'hpMaxReduction', 0, campaignName);
       expect(result.payload.description).toContain('Hit Point maximum reduction');
-    });
-
-    it('should clamp current hp to new hp max when it would exceed', async () => {
-      getRuntimeValue.mockImplementation((target, prop) => {
-        if (prop === 'hpMaxReduction') return 5;
-        if (prop === 'hitPoints') return 20;
-        if (prop === 'currentHitPoints') return 19;
-        return null;
-      });
-
-      await applyGreaterRestoration(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin', selections: [{ type: 'hp_max_reduction' }] },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'hitPoints', 25, campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'currentHitPoints', 24, campaignName);
-    });
-
-    it('should default current hp to base hp when missing', async () => {
-      getRuntimeValue.mockImplementation((target, prop) => {
-        if (prop === 'hpMaxReduction') return 5;
-        if (prop === 'hitPoints') return 20;
-        return null;
-      });
-
-      await applyGreaterRestoration(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin', selections: [{ type: 'hp_max_reduction' }] },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'hitPoints', 25, campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'currentHitPoints', 25, campaignName);
-    });
-  });
-
-  describe('logging', () => {
-    it('should log ability_use and spell_effect entries when effects are removed', async () => {
-      getRuntimeValue.mockImplementation((target, prop) => {
-        if (prop === 'activeConditions') return ['Paralyzed'];
-        return null;
-      });
-
-      await applyGreaterRestoration(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin', selections: [{ type: 'condition', condition: 'Paralyzed' }] },
-      );
-
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          characterName: 'TestCaster',
-          abilityName: 'Greater Restoration',
-          targetName: 'Goblin',
-        }),
-      );
-
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'spell_effect',
-          spellName: 'Greater Restoration',
-          targetName: 'Goblin',
-        }),
-      );
     });
   });
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-24
 // MA-1463: Shield Guardian "Protection" (reactions[0]) — gated defender reaction on
 // automation{type:"reaction", trigger:"attacked_by_hit", effect:"guardian_protection",
 // acBonus:5} + usage:"At Will"/uses:999 authored on disk. Press: round-latch gate
@@ -20,7 +20,7 @@
 //   getTargetFromAttacker seam generics .. monsterRedirectAttack.test.js (MA-0882/MA-0891 cited, not re-driven)
 //   generic gated-chip arm/dispatch ...... MonsterCardHelpers.gated-reaction.test.js — this file pins ONLY the guardian row
 //   reaction-bucket economy .............. CANON turnState #1070; trigger predicate #1018; gated-reaction generics #1091
-//   AC fold + consume seams .............. useLoggedDiceRollUtils.core.test.js:153 folds getGuardianProtectionAcBonus; consumed by consumeGuardianProtectionAcBonus (attackPostProcessing.js:256, MA-1170 lane cited, not re-litigated)
+//   AC fold + consume seams .............. useLoggedDiceRollUtils.core.test.js:153 folds getGuardianProtectionAcBonus; consumed by consumeGuardianProtectionAcBonus (attackPostProcessing.js:311) — CONSUMER LANE-LESS as of the 2026-12-24 audit (no test file drives it; natural home: attackPostProcessing.ma1170-shield-consume.test.js, report-only)
 //   te registry golden #1012 ............. NO te on this lane — activeBuffs channel (MA-1170), not targetEffects
 //
 // Burst twin split (monsterBurstOfIngenuity.test.js MA-1510, #1091 self-target
@@ -29,7 +29,16 @@
 // creature"). There spends MONSTER_REACTION_USES every press (2/Day); here At Will
 // NEVER writes uses. The divergent self-legality legs live in their own files.
 //
-// Old -> new (this trim pass):
+// 2026-12-24 audit pass (re-maintain): every block re-verified KEEP — no
+// redundancy against siblings (gated-reaction.test.js owns the GENERIC arm, not
+// the guardian row; useLoggedDiceRollUtils.core.test.js owns the AC fold; the
+// encounters siblings only cite guardianProtectionGate as family census).
+// STRENGTHENED: identity matrix gains the missing-attacker-name clause row (the
+// `!attackerName` leg of the 'attacker' refusal was unpinned). Stale consume
+// seam line cite corrected (:256 -> :311) + lane-less consumer recorded.
+// No removals — every it-block pins a distinct production branch.
+//
+// Old -> new (2026-10-20 trim pass):
 // - disk pin / registry arm: kept verbatim (+ negative predicate row, + unarmed-chip resolver guard leg).
 // - identity probe + spell-origin its: CONSOLIDATED → one it.each RAW token matrix.
 // - wearer-gate unit its: REMOVED → owner: refusal it.each rows 2-4 (route-through #1080) + redirect seam generics.
@@ -183,6 +192,7 @@ describe('MA-1463 identity gate (RAW token matrix, gated against the WEARER)', (
     { name: 'committed actualDamage is too late (no Done-undo)', attack: pendingHit({ actualDamage: 7 }), expected: 'resolved' },
     { name: 'already-resolved stamp refuses a double react', attack: pendingHit({ guardianProtectionResolved: true }), expected: 'reacted' },
     { name: 'wearer attacking itself has no identifiable defender case', attack: pendingHit({ attackerName: WEARER }), expected: 'attacker' },
+    { name: 'missing attacker name has no identifiable defender case', attack: pendingHit({ attackerName: null }), expected: 'attacker' },
   ])('$name → $expected', ({ attack, expected }) => {
     expect(guardianProtectionIdentityRefusal(attack, WEARER)).toBe(expected);
   });

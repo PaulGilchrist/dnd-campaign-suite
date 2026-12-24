@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24 — caller-liveness lane kept (index.webDispatch marker delegates to it); added roster-forwarding pin
 // SP-126: the live Web confirmer must stamp the REACHABLE automation type
 // 'web_area_save' (the pre-fix 'web' stamp fell through executeHandler to
 // null — slot + concentration paid, no saves, no Restrained, no logs).
+// 2026-12-24: also pins the 5-arg roster forward — webAreaSaveHandler.js:213-231
+// consumes the characters roster for its cast-time condition-immunity gate, so a
+// dropped 5th arg would silently re-apply Web to immune targets.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
@@ -101,14 +104,18 @@ function makeSpell(overrides = {}) {
   };
 }
 
+// Non-empty so the roster-forwarding assertion discriminates: an empty array
+// would also match a broken forward that passes a fresh [].
+const ROSTER = [{ name: 'Ally 1' }];
+
 describe('useSpellMetamagicFlow — Web confirm stamp (SP-126)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('handleWebConfirm dispatches automation type web_area_save with the real save DC', async () => {
+  it('handleWebConfirm dispatches automation type web_area_save with the real save DC and forwards the roster', async () => {
     const { result } = renderHook(() =>
-      useSpellMetamagicFlow({ playerStats: playerStats, campaignName: 'test-campaign', onExecute: vi.fn(), setSecondaryTargetModal: null, characters: [], setPopupHtml: vi.fn() })
+      useSpellMetamagicFlow({ playerStats: playerStats, campaignName: 'test-campaign', onExecute: vi.fn(), setSecondaryTargetModal: null, characters: ROSTER, setPopupHtml: vi.fn() })
     );
 
     act(() => {
@@ -125,12 +132,16 @@ describe('useSpellMetamagicFlow — Web confirm stamp (SP-126)', () => {
     expect(result.current.pendingWeb).toBeFalsy();
 
     expect(executeHandler).toHaveBeenCalledTimes(1);
-    const [action, , campaignName] = executeHandler.mock.calls[0];
+    const [action, , campaignName, , roster] = executeHandler.mock.calls[0];
     expect(action.automation.type).toBe('web_area_save');
     // DC derived via computeSaveDc's spellAbilities.saveDc fallback, not hardcoded.
     expect(action.automation.saveDc).toBe(playerStats.spellAbilities.saveDc);
     expect(action.automation.saveType).toBe('DEX');
     expect(action.metaCtx.targets).toEqual(['Zombie 1', 'Thug 1']);
     expect(campaignName).toBe('test-campaign');
+    // areaExecute forwards the App roster as the 5th arg — the handler's
+    // cast-time immunity gate (webCastTargetIsImmune) resolves player stats
+    // from it; a dropped forward silently ignores immunity.
+    expect(roster).toEqual(ROSTER);
   });
 });

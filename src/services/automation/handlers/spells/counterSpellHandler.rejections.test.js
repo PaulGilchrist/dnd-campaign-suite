@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── QUAD seam map — counterSpellHandler.js ─────────────────────────────
@@ -9,13 +9,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // THIS FILE (#1894) — REJECTION / ERROR lane:
 //   • every addEntry rejection is swallowed via .catch(console.error) and
 //     the flow continues (trigger log, failed-save success:false branch,
-//     successful-save branch)
-//   • service failures (getCombatContext / findLastAttack rejects,
-//     createSaveListener throw) REJECT handle by contract — only addEntry
-//     is swallowed — and never arm the save-result listener
+//     successful-save branch) — one it.each over both save outcomes
+//   • service failures (getCombatContext / findLastAttack reject,
+//     createSaveListener throws) REJECT handle by contract — only addEntry
+//     is swallowed — and never arm the save-result listener — one it.each
 //   • rollbackSpellEffects rejection propagates out of handleSaveResult and
 //     leaves the listener armed (pinned current contract; logged to #1896)
-//   • getRuntimeValue null/undefined/negative slot-refund guards
+//   • getRuntimeValue null/undefined/negative slot-count guards + the legal
+//     0 boundary (guard is not vacuous) — one it.each
 //   Save-result exact shapes, rollback args, broadcast payload and promptId
 //   guard stay canonical in #1893 (handleResults). Spell Breaker refund
 //   content lives in #1895. No game timers — captured-listener awaits only.
@@ -84,14 +85,11 @@ function makeSpellBreakerStats() {
 function makeAction(automation = {}) {
   return {
     name: 'Counterspell',
-    // B5-13 fixpass#1254: the refund lane (resolveCastSlotLevel) now REQUIRES
-    // an authored cast level — the pre-fix fixtures rode the retired `|| 3`
-    // launder (no spell key). Migrated to the LIVE shape: handleGenericAutomation
-    // (triggerSpells.js:516-521) stamps `action.spell = spell` (the disk row),
-    // and the Counterspell row authors level 3 in both rulesets. The refund-
-    // guard describe below keys the refund to this authored level 3 (SLOT_KEY
-    // 'spell_slots_level_3') — the guard's behavior for the slot-count face is
-    // unchanged; only the fixture's level face moved from laundered to authored.
+    // B5-13 fixpass#1254: the refund lane (resolveCastSlotLevel) REQUIRES an
+    // authored cast level — the fixture rides the LIVE producer shape
+    // (handleGenericAutomation stamps `action.spell = spell`; the Counterspell
+    // row authors level 3 in both rulesets). The refund-guard it.each keys the
+    // refund to this authored level 3 (SLOT_KEY 'spell_slots_level_3').
     spell: { name: 'Counterspell', level: 3 },
     automation: {
       type: 'counterspell',
@@ -125,8 +123,7 @@ function makeLastAttack(overrides = {}) {
       targetName: 'TestCaster',
       // fixpass#401: spell-origin stamp fields (the production MA-0245
       // spell-attack shape) — the handler's spellOriginLastAttack probe
-      // admits spell-origin events only, so the fire-path rows below must
-      // carry them to reach the gates this lane owns.
+      // admits spell-origin events only.
       rollType: 'attack',
       damageSchool: 'Evocation',
       damageFormula: '3d6',
@@ -199,31 +196,12 @@ describe('counterSpellHandler.rejections', () => {
   });
 
   describe('addEntry rejection paths (swallowed + logged)', () => {
-    it('swallows the initial ability_use rejection, logs it, and still arms the save listener', async () => {
-      const err = new Error('db error');
-      addEntry.mockRejectedValueOnce(err); // first call = trigger log
-
-      const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
-        await armListener(makeAction(), makePlayerStats());
-
-      // Log attempted once, rejection caught at its own call site
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith('[counterSpell] Error:', err);
-
-      // Flow continued past the failed log — CON save prompt is armed
-      const saveResultCalls = addEventListenerSpy.mock.calls.filter(
-        call => call[0] === 'save-result'
-      );
-      expect(saveResultCalls).toHaveLength(1);
-
-      // Unresolved by contract — de-arm so it can't fire into the next test
-      expect(removeEventListenerSpy).not.toHaveBeenCalledWith('save-result', savedCallback);
-      window.removeEventListener('save-result', savedCallback);
-      addEventListenerSpy.mockRestore();
-      removeEventListenerSpy.mockRestore();
-    });
-
+    // Every addEntry site rejects (trigger log + save_result log): handle()
+    // still arms/finishes the branch, both rejections are console.error'd at
+    // their own call sites, and the one-shot listener cleanup still runs.
+    // (The trigger-site swallow is covered by these rows: if the trigger
+    // rejection escaped its .catch, armListener's awaited handle() would
+    // reject and the row would fail before the save branch.)
     it.each([
       ['failed save (counterspell succeeds)', false],
       ['successful save (counterspell fails)', true],
@@ -256,73 +234,72 @@ describe('counterSpellHandler.rejections', () => {
   });
 
   describe('service failures (rejections propagate by contract)', () => {
-    it('rejects when getCombatContext rejects — nothing logged, no listener armed', async () => {
-      getCombatContext.mockRejectedValueOnce(new Error('context unavailable'));
-      const addEventListenerSpy = vi.spyOn(window, 'addEventListener');
-
-      // Dispatcher (index.js l.745) is the catcher — handler must not swallow
-      await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
-        .rejects.toThrow('context unavailable');
-
-      expect(findLastAttack).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(addEventListenerSpy.mock.calls.filter(call => call[0] === 'save-result')).toHaveLength(0);
-      addEventListenerSpy.mockRestore();
-    });
-
-    it('rejects when findLastAttack rejects — nothing logged, no listener armed', async () => {
-      findLastAttack.mockRejectedValueOnce(new Error('log read failed'));
-      const addEventListenerSpy = vi.spyOn(window, 'addEventListener');
-
-      await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
-        .rejects.toThrow('log read failed');
-
-      expect(findLastAttack).toHaveBeenCalledWith(campaignName);
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(addEventListenerSpy.mock.calls.filter(call => call[0] === 'save-result')).toHaveLength(0);
-      addEventListenerSpy.mockRestore();
-    });
-
-    it('rejects when createSaveListener throws — save prompt precedes every log', async () => {
-      createSaveListener.mockImplementationOnce(() => {
-        throw new Error('prompt failed');
-      });
+    // Only addEntry is swallowed — a failing service REJECTS handle so the
+    // dispatcher (index.js l.745) catches it. In every row: nothing is
+    // logged and no save-result listener is armed.
+    it.each([
+      {
+        label: 'getCombatContext rejects',
+        stub: () => getCombatContext.mockRejectedValueOnce(new Error('context unavailable')),
+        message: 'context unavailable',
+        findLastAttackCalls: 0,
+      },
+      {
+        label: 'findLastAttack rejects',
+        stub: () => findLastAttack.mockRejectedValueOnce(new Error('log read failed')),
+        message: 'log read failed',
+        findLastAttackCalls: 1,
+      },
+      {
+        label: 'createSaveListener throws synchronously — save prompt precedes every log',
+        stub: () => createSaveListener.mockImplementationOnce(() => {
+          throw new Error('prompt failed');
+        }),
+        message: 'prompt failed',
+        findLastAttackCalls: 1,
+      },
+    ])('rejects when $label', async ({ stub, message, findLastAttackCalls }) => {
+      stub();
       const addEventListenerSpy = vi.spyOn(window, 'addEventListener');
 
       await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
-        .rejects.toThrow('prompt failed');
+        .rejects.toThrow(message);
 
       expect(addEntry).not.toHaveBeenCalled();
+      expect(findLastAttack).toHaveBeenCalledTimes(findLastAttackCalls);
+      if (findLastAttackCalls === 1) {
+        expect(findLastAttack).toHaveBeenCalledWith(campaignName);
+      }
       expect(addEventListenerSpy.mock.calls.filter(call => call[0] === 'save-result')).toHaveLength(0);
       addEventListenerSpy.mockRestore();
-    });
-
-    it('propagates a rollbackSpellEffects rejection and leaves the listener armed (current contract)', async () => {
-      rollbackSpellEffects.mockRejectedValueOnce(new Error('rollback failed'));
-
-      const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
-        await armListener(makeAction(), makePlayerStats());
-
-      // Rollback runs BEFORE the failed-save logs — its rejection aborts
-      // the branch (pinned current behavior; flagged for #1896 review)
-      await expect(savedCallback({
-        detail: { promptId: PROMPT_ID, success: false },
-      })).rejects.toThrow('rollback failed');
-
-      // Aborted before the save_result log; only the trigger log exists
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(addEntry.mock.calls.filter(call => call[1]?.type === 'save_result')).toHaveLength(0);
-
-      // Abort skips the one-shot cleanup — listener stays armed
-      expect(removeEventListenerSpy).not.toHaveBeenCalledWith('save-result', savedCallback);
-
-      window.removeEventListener('save-result', savedCallback); // de-arm for hygiene
-      addEventListenerSpy.mockRestore();
-      removeEventListenerSpy.mockRestore();
     });
   });
 
-  describe('spell slot refund guards (getRuntimeValue)', () => {
+  it('propagates a rollbackSpellEffects rejection and leaves the listener armed (current contract)', async () => {
+    rollbackSpellEffects.mockRejectedValueOnce(new Error('rollback failed'));
+
+    const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
+      await armListener(makeAction(), makePlayerStats());
+
+    // Rollback runs BEFORE the failed-save logs — its rejection aborts
+    // the branch (pinned current behavior; flagged for #1896 review)
+    await expect(savedCallback({
+      detail: { promptId: PROMPT_ID, success: false },
+    })).rejects.toThrow('rollback failed');
+
+    // Aborted before the save_result log; only the trigger log exists
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry.mock.calls.filter(call => call[1]?.type === 'save_result')).toHaveLength(0);
+
+    // Abort skips the one-shot cleanup — listener stays armed
+    expect(removeEventListenerSpy).not.toHaveBeenCalledWith('save-result', savedCallback);
+
+    window.removeEventListener('save-result', savedCallback); // de-arm for hygiene
+    addEventListenerSpy.mockRestore();
+    removeEventListenerSpy.mockRestore();
+  });
+
+  describe('spell slot refund guards (getRuntimeValue stored count)', () => {
     // Keyed implementation: the slot read gets the hostile value, the
     // reaction-latch read stays clean so the guard under test is isolated.
     function stubSlotRead(value) {
@@ -331,11 +308,15 @@ describe('counterSpellHandler.rejections', () => {
       );
     }
 
+    // The guard (`currentSlots != null && currentSlots >= 0`) must never let
+    // a bad reading reach the ledger, and must still refund at the legal 0
+    // boundary — the pin is not vacuous.
     it.each([
-      ['null', null],
-      ['undefined', undefined],
-      ['a negative number', -1],
-    ])('does not write %s + 1 to the slot ledger when the stored count is %s', async (_label, badValue) => {
+      ['null', null, null],
+      ['undefined', undefined, null],
+      ['a negative number', -1, null],
+      ['the legal 0 boundary', 0, 1],
+    ])('slot refund guard on a stored count of %s', async (_label, badValue, expectedWrite) => {
       stubSlotRead(badValue);
 
       const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
@@ -345,26 +326,15 @@ describe('counterSpellHandler.rejections', () => {
 
       // Guard actually consulted the exact slot key
       expect(getRuntimeValue).toHaveBeenCalledWith('TestCaster', SLOT_KEY);
-      // Bad reading must never reach the ledger
-      expect(saveSlotCalls()).toHaveLength(0);
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('TestCaster', SLOT_KEY, expect.any(Number), campaignName);
+      if (expectedWrite == null) {
+        // Bad reading must never reach the ledger
+        expect(saveSlotCalls()).toHaveLength(0);
+      } else {
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', SLOT_KEY, expectedWrite, campaignName);
+      }
 
       // Success branch completed — one-shot listener disarmed itself
       expect(removeEventListenerSpy).toHaveBeenCalledWith('save-result', savedCallback);
-
-      addEventListenerSpy.mockRestore();
-      removeEventListenerSpy.mockRestore();
-    });
-
-    it('writes the refund when the stored count sits on the guard boundary (0) — guard pin is not vacuous', async () => {
-      stubSlotRead(0); // 0 is legal: `currentSlots != null && currentSlots >= 0`
-
-      const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
-        await armListener(makeAction(), makeSpellBreakerStats());
-
-      await savedCallback({ detail: { promptId: PROMPT_ID, success: true } });
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', SLOT_KEY, 1, campaignName);
 
       addEventListenerSpy.mockRestore();
       removeEventListenerSpy.mockRestore();

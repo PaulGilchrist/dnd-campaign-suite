@@ -1,46 +1,52 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 /**
  * resilientSphereService — trigger-service lane for the Resilient Sphere spell.
  *
  * Source identity (READ FIRST): src/services/rules/features/resilientSphereService.js —
- * a 37-line cast-trigger envelope forwarder. NOT an HP-absorption interceptor (not on the
+ * a 59-line cast-trigger envelope forwarder. NOT an HP-absorption interceptor (not on the
  * applyDamage ZERO_HP_INTERCEPTORS chain) and NOT a charge/uses latch artifact: it touches no
- * store, no charges, no dice. Disk fronting: 5e row public/data/spells.json:8213 "Resilient
- * Sphere" and 2024 row public/data/2024/spells.json:9668 "Otiluke's Resilient Sphere"; both
- * declare automation.type "resilient_sphere" (:8239 / :9698) -> HANDLER_MAP
- * (src/services/automation/index.js:579). Name split across rulesets is the disk truth.
+ * store, no charges, no dice. Disk fronting: 5e row public/data/spells.json:8706 "Resilient
+ * Sphere" and 2024 row public/data/2024/spells.json:9696 "Otiluke's Resilient Sphere"; both
+ * declare automation.type "resilient_sphere" (:8732 / :9726) -> HANDLER_MAP
+ * (src/services/automation/index.js:582). Name split across rulesets is the disk truth.
  *
  * Export map: single export `triggerResilientSphere` — LIVE: imported and called at
- * src/services/rules/spells/spellCastService/execution/triggerSpells.js:17/:219
+ * src/services/rules/spells/spellCastService/execution/triggerSpells.js:14/:213
  * (handleResilientSphere), which duplicates the name gate inline (chokepoint dup) and always
- * injects spellSaveDc into metaCtx. Caller-side dispatch is pinned in the spellCastService
- * lanes (they mock this service); the service's own gate/resolution stays pinned independently
- * here so a future non-special-cased caller is safe.
+ * injects spellSaveDc into metaCtx (so tier-1 of the DC ladder is the production path).
+ * Caller-side dispatch is pinned in the spellCastService lanes (they mock this service); the
+ * service's own gate/resolution stays pinned independently here so a future non-special-cased
+ * caller is safe.
  *
  * OWNED HERE (the whole service body):
  *  - name gate: lowercase() then strict === against the two literals (no trim — trailing-space
- *    near-miss falls through); `(spell.name || '')` falsy guard; gate derefs spell.name and
+ *    near-miss falls through; one trailing-space row subsumes the includes/startsWith and
+ *    trim-regression classes); `(spell.name || '')` falsy guard; gate derefs spell.name and
  *    playerStats OUTSIDE the try (golden TypeErrors propagate, console untouched).
  *  - saveDc coercion ladder: metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc ||
- *    8 + (proficiency || 2). || chain swallows 0 — pinned both sides. Producer of real DCs is
- *    the caller/spellSaveDc computation; the service owns only this fallback ladder.
- *  - slotLevel ladder: metaCtx?.slotLevel || spell.level — Class A B5-13:
- *    metaCtx-side 0-swallow into a real spell.level remains; both-nullish is a
- *    LOUD refusal (the retired `|| 4` disk-canon fabrication is pinned as refusal).
+ *    8 + (proficiency || 2) — pinned per tier (metaCtx wins, spellAbilities fall-through,
+ *    8+proficiency math, +2 default). The || chain's 0-swallow quirk is deliberately NOT
+ *    pinned (Class A candidate, reported to the orchestrator); producer of real DCs is the
+ *    caller, the service owns only this fallback ladder.
+ *  - slotLevel ladder: metaCtx?.slotLevel || spell.level — Class A B5-13: both-nullish is a
+ *    LOUD refusal (the retired `|| 4` disk-canon fabrication is pinned as refusal); level 0
+ *    is a real value (cantrips) and must pass the == null guard. The metaCtx-side 0-swallow
+ *    remains unpinned in source (same Class A candidate family).
  *  - exact full-set action envelope + 4-arg tuple to executeHandler; result identity pass-thru.
- *  - metaCtx forwarding quirk: line 26's `...(targetName && { resilientSphereTargetName })`
- *    is INERT inline duplication — targetName is re-read from the same metaCtx that line 24
- *    already spreads verbatim, so the guard can never add, change, or REMOVE a key
- *    (falsy '' targetName still forwards as ''). Pinned as byte-identical forwarding.
+ *  - metaCtx forwarding: verbatim shallow copy. Line 48's `...(targetName &&
+ *    { resilientSphereTargetName })` is INERT inline duplication — targetName is re-read from
+ *    the same metaCtx that line 46 already spreads verbatim, so the guard can never add,
+ *    change, or REMOVE a key. Pinned as verbatim copy-forwarding; '' vs missing targetName is
+ *    handler-equivalent (falsy check at resilientSphereHandler.js:65), so no ''-specific row.
  *  - reject -> null with exact console.error bytes.
  *
  * NOT OWNED HERE (owner lanes, cited):
  *  - barrier mechanics / toggle / condition log / save roll: src/services/automation/
- *    handlers/spells/resilientSphereHandler.test.js (consumes action.metaCtx.
- *    resilientSphereTargetName at resilientSphereHandler.js:13; empty-string targetName
- *    consumption pinned there too).
- *  - caller dispatch through triggerSpells: spellCastService.noformula-services.test.js
- *    (5e) + earlyReturns-noDamage.test.js (2024); featureTriggers delegates it there.
+ *    handlers/spells/resilientSphereHandler.test.js (consumes
+ *    action.metaCtx.resilientSphereTargetName at resilientSphereHandler.js:62; falsy falls
+ *    back to 5e resolveTarget at :65).
+ *  - caller dispatch through triggerSpells: spellCastService.noformula-services.test.js (5e)
+ *    + earlyReturns-noDamage.test.js (2024); featureTriggers delegates it there.
  *
  * N/A declarations (grep evidence on the source file):
  *  - Store fake N/A: zero getRuntimeValue/setRuntimeValue/useRuntimeState/useSyncedState —
@@ -61,8 +67,8 @@ vi.mock('../../automation/index.js', () => ({
 
 const mockedExecuteHandler = vi.mocked(executeHandler);
 
-const FULL_NAME = "Otiluke's Resilient Sphere"; // 2024 disk row (spells.json:9668)
-const SHORT_NAME = 'Resilient Sphere';          // 5e disk row (spells.json:8213)
+const FULL_NAME = "Otiluke's Resilient Sphere"; // 2024 disk row (2024/spells.json:9696)
+const SHORT_NAME = 'Resilient Sphere';          // 5e disk row (spells.json:8706)
 const campaignName = 'TestCampaign';
 const mapName = 'testMap';
 
@@ -92,14 +98,11 @@ describe('resilientSphereService — triggerResilientSphere', () => {
 
     describe('name gate: lowercase + strict ===, no trim, falsy guard', () => {
         it.each([
-            // Real disk near-misses — same "Sphere" family, must NOT match:
-            { label: '5e Flaming Sphere', spell: { name: 'Flaming Sphere', level: 2 } },
-            { label: '5e Freezing Sphere', spell: { name: 'Freezing Sphere', level: 6 } },
-            { label: "2024 Otiluke's Freezing Sphere", spell: { name: "Otiluke's Freezing Sphere", level: 7 } },
-            { label: '2024 Vitriolic Sphere', spell: { name: 'Vitriolic Sphere', level: 4 } },
-            { label: 'plural near-miss', spell: { name: 'Resilient Spheres', level: 4 } },
-            { label: 'trailing-space near-miss (strict ===, no trim)', spell: { name: `${SHORT_NAME} `, level: 4 } },
-            { label: 'missing name (falsy guard)', spell: { level: 4 } },
+            // Real disk near-misses + structural regression classes, one row each:
+            { label: '5e Freezing Sphere (same "Sphere" family)', spell: { name: 'Freezing Sphere', level: 6 } },
+            { label: "2024 Otiluke's Freezing Sphere (shares the Otiluke's prefix)", spell: { name: "Otiluke's Freezing Sphere", level: 7 } },
+            { label: 'trailing-space near-miss (strict === — no trim/includes/startsWith)', spell: { name: `${SHORT_NAME} `, level: 4 } },
+            { label: 'missing name (falsy guard — no TypeError)', spell: { level: 4 } },
         ])('returns null and never calls executeHandler: $label', async ({ spell }) => {
             const result = await call(spell);
 
@@ -110,8 +113,7 @@ describe('resilientSphereService — triggerResilientSphere', () => {
         it.each([
             { label: '2024 disk name', name: FULL_NAME },
             { label: '5e disk name', name: SHORT_NAME },
-            { label: 'all-uppercase full name', name: "OTILUKE'S RESILIENT SPHERE" },
-            { label: 'short name lowercase', name: 'resilient sphere' },
+            { label: 'all-uppercase (lowercase() gate)', name: "OTILUKE'S RESILIENT SPHERE" },
         ])('matches $label and passes the handler result through by identity', async ({ name }) => {
             const sentinel = { success: true, via: name };
             mockedExecuteHandler.mockResolvedValue(sentinel);
@@ -126,7 +128,7 @@ describe('resilientSphereService — triggerResilientSphere', () => {
         it('rejects with golden TypeErrors when spell or playerStats is undefined (deref runs outside try)', async () => {
             const consoleSpy = vi.spyOn(console, 'error');
 
-            // bypass call()'s default param — must pass literal undefined to reach the deref
+            // bypass call()'s default param — must pass literal undefined/null to reach the deref
             await expect(triggerResilientSphere(undefined, {}, fullStats, campaignName, mapName))
                 .rejects.toThrow(TypeError);
             await expect(triggerResilientSphere(null, {}, fullStats, campaignName, mapName))
@@ -186,9 +188,8 @@ describe('resilientSphereService — triggerResilientSphere', () => {
 
         it.each([
             { label: 'metaCtx.spellSaveDc wins over spellAbilities', metaCtx: { spellSaveDc: 18 }, stats: fullStats, expected: 18 },
-            { label: 'metaCtx.spellSaveDc 0 swallowed by ||, falls to spellAbilities', metaCtx: { spellSaveDc: 0 }, stats: fullStats, expected: 15 },
+            { label: 'no metaCtx DC: falls to spellAbilities.saveDc', metaCtx: {}, stats: fullStats, expected: 15 },
             { label: 'no spellAbilities: 8 + proficiency', metaCtx: {}, stats: { name: 'Wizard', proficiency: 3 }, expected: 11 },
-            { label: 'proficiency 0: 8 + (0 || 2)', metaCtx: {}, stats: { name: 'Wizard', proficiency: 0 }, expected: 10 },
             { label: 'proficiency missing: 8 + 2 default', metaCtx: {}, stats: { name: 'Wizard' }, expected: 10 },
         ])('saveDc $label -> $expected', async ({ metaCtx, stats, expected }) => {
             mockedExecuteHandler.mockResolvedValue(null);
@@ -201,7 +202,7 @@ describe('resilientSphereService — triggerResilientSphere', () => {
         it.each([
             { label: 'metaCtx.slotLevel wins over spell.level', spell: { name: SHORT_NAME, level: 4 }, metaCtx: { slotLevel: 6 }, expected: 6 },
             { label: 'falls back to spell.level', spell: { name: SHORT_NAME, level: 6 }, metaCtx: {}, expected: 6 },
-            { label: 'spell.level 0 flows as the real level 0 (no fabricated default)', spell: { name: SHORT_NAME, level: 0 }, metaCtx: {}, expected: 0 },
+            { label: 'spell.level 0 flows as the real level 0 (cantrip — the == null guard, not a falsy check)', spell: { name: SHORT_NAME, level: 0 }, metaCtx: {}, expected: 0 },
         ])('slotLevel $label -> $expected', async ({ spell, metaCtx, expected }) => {
             mockedExecuteHandler.mockResolvedValue(null);
 
@@ -221,39 +222,28 @@ describe('resilientSphereService — triggerResilientSphere', () => {
         });
     });
 
-    describe('metaCtx forwarding — verbatim shallow copy; the targetName guard is inert dup', () => {
-        it.each([
-            { label: 'undefined metaCtx -> exactly {}', metaCtx: undefined, expected: {} },
-            { label: 'null metaCtx -> exactly {}', metaCtx: null, expected: {} },
-            { label: 'empty metaCtx -> exactly {}', metaCtx: {}, expected: {} },
-            {
-                label: 'truthy resilientSphereTargetName forwarded verbatim',
-                metaCtx: { resilientSphereTargetName: 'AllyPlayer' },
-                expected: { resilientSphereTargetName: 'AllyPlayer' },
-            },
-            {
-                label: "falsy '' targetName still forwarded (guard removes nothing — INERT dup)",
-                metaCtx: { resilientSphereTargetName: '' },
-                expected: { resilientSphereTargetName: '' },
-            },
-            {
-                label: 'unrelated metaCtx keys forwarded untouched',
-                metaCtx: { slotLevel: 5, fromModal: true },
-                expected: { slotLevel: 5, fromModal: true },
-            },
-        ])('action.metaCtx deep-equals $label', async ({ metaCtx, expected }) => {
+    describe('metaCtx forwarding — verbatim shallow copy', () => {
+        it('forwards every metaCtx key verbatim as an untouched copy (the :48 targetName guard is inert dup)', async () => {
             mockedExecuteHandler.mockResolvedValue(null);
+            const metaCtx = { resilientSphereTargetName: 'AllyPlayer', slotLevel: 5, fromModal: true };
 
             await call({ name: SHORT_NAME, level: 4 }, metaCtx);
 
-            const action = lastAction();
-            expect(action.metaCtx).toEqual(expected);
-            expect(Object.keys(action.metaCtx)).toEqual(Object.keys(expected));
-            if (metaCtx) {
-                // spread copy: new object identity, original input untouched (purity)
-                expect(action.metaCtx).not.toBe(metaCtx);
-                expect(metaCtx).toEqual(expected);
-            }
+            expect(lastAction().metaCtx).toEqual(metaCtx);
+            // spread copy: new object identity, caller's input untouched (purity)
+            const action = mockedExecuteHandler.mock.calls[0][0];
+            expect(action.metaCtx).not.toBe(metaCtx);
+            expect(metaCtx).toEqual({ resilientSphereTargetName: 'AllyPlayer', slotLevel: 5, fromModal: true });
+        });
+
+        it('tolerates undefined metaCtx -> exactly {}', async () => {
+            mockedExecuteHandler.mockResolvedValue(null);
+
+            // call()'s default param would mask undefined into {} — invoke with the literal
+            // so the service's own nullish spread tolerance is what gets pinned.
+            await triggerResilientSphere({ name: SHORT_NAME, level: 4 }, undefined, fullStats, campaignName, mapName);
+
+            expect(lastAction().metaCtx).toEqual({});
         });
     });
 

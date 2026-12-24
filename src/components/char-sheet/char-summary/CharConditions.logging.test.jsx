@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharConditions — CAMPAIGN LOG payloads (every automation must log).
  *
@@ -7,15 +7,18 @@
  *   channels agreeing, and bonusDetail formatting for Aura of Protection
  *   (including the omitted-detail case for a zero aura, pinned by the
  *   exact-object assertion in the first test)
- * - Persistence of a successful escape (condition cleared in the runtime
- *   store) and preservation of everything on a failed save (save-meta
- *   cleanup is component-local state, observed via badge removal)
- * - The condition-save popup payload produced alongside the log entries
+ * - Persistence of a successful escape (condition list cleared in the runtime
+ *   store, badge removed) and preservation of everything on a failed save
+ *   (the save-meta cleanup beside the store write is component-local state
+ *   with no observable surface)
+ * - Aura bonusDetail propagating to the player-facing popup (the rest of the
+ *   condition-save popup payload shape is owned by condition-saves.test.jsx)
  *
  * Covered by sibling suites (intentionally NOT re-tested here):
  * - CharConditions.condition-saves.test.jsx — advantage triggers (including
  *   Powerful Build dice mechanics: two distinguishable dice, keep the higher),
- *   dice/bonus math, popup totals, unsavable badges, per-condition save scoping
+ *   dice/bonus math, popup payload shape, unsavable badges, per-condition
+ *   save scoping
  * - CharConditions.rendering.test.jsx       — badge text/tooltips, dedup,
  *   empty state, re-mount
  * - CharConditions.exhaustion.test.jsx      — exhaustion +/- buttons, the
@@ -177,7 +180,7 @@ describe('CharConditions logging', () => {
 
   describe('condition-save logging', () => {
     // Full happy-path contract: one roll entry, one condition-save entry,
-    // both channels agreeing, popup shown, caller notified, state persisted.
+    // both channels agreeing, caller notified, state persisted.
     it('logs a successful Charmed save to both channels and persists the escape', async () => {
       seedCondition('charmed', { dc: 14, ability: 'wis' });
       const onConditionsChange = vi.fn();
@@ -223,20 +226,11 @@ describe('CharConditions logging', () => {
       expect(rollEntries()).toHaveLength(1);
       expect(logConditionSave).toHaveBeenCalledTimes(1);
 
-      // Popup shown alongside the log entries.
-      expect(lastPopup()).toEqual(expect.objectContaining({
-        rollType: 'condition-save',
-        name: 'Wisdom (DC 14)',
-        rolls: [15],
-        total: 17,
-        dc: 14,
-        success: true,
-      }));
-
       expect(onConditionsChange).toHaveBeenCalledTimes(1);
 
       // Escape persisted: the condition list is cleared in the runtime store
-      // (save-meta cleanup is local state, verified by the badge removal).
+      // and the badge is gone (the save-meta cleanup beside the store write is
+      // component-local state with no observable surface).
       expect(runtimeValues['activeConditions']).toEqual([]);
       expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, 'activeConditions', [], CAMPAIGN);
       await vi.waitFor(() =>

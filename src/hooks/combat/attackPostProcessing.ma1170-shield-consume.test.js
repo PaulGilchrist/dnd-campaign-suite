@@ -1,20 +1,19 @@
-// @maintained-by-ai 2026-10-19: 2026-10-19
+// @maintained-by-ai 2026-12-24
 // MA-1170 ticket lane (consumeShieldAcBonus, attackPostProcessing.js): the monster
 // reaction Shield stamp (effect 'shield', oneShot:true) is consumed by the ONE
 // resolved attack it defends — hit OR miss both consume (MA-0341 parry lineage).
 // PC Shield-spell buffs (shieldHandler, no oneShot flag) must NEVER be stripped
 // here; they expire on their own turn-start clock. Falsified by a hit-only gate
-// (miss leg fails), by dropping the oneShot guard (PC-shield leg strips), or by
-// rewriting the consume log bytes.
+// (miss leg fails), by dropping the oneShot guard (PC-shield leg strips), by
+// rewriting the consume log bytes, by dropping the no-armed-shield early return
+// (empty-list leg writes), or by dropping the null-buffs normalization (null leg
+// throws).
 // Family map: generic attack dispatch gates are owned by the seam
 // useLoggedDiceRollAttack.potent-cantrip.test.js; CLA-230 oneShot advantage,
 // MN-017 riposte and CLA-120 potent cantrip run their own lanes
 // (attackPostProcessing.nextAttackAdvantage/.riposte/-cla120-potent-cantrip) —
 // never re-litigated here. MA-0341 parry and MA-1463 guardian_protection consume
 // branches are cited to the source comments, not re-covered in this lane.
-// Old→new: t1 miss-strip+haste-kept+regex-log → armed it.each miss leg (exact
-// write+log bytes); t2 hit-strip → armed it.each hit leg (haste kept, byte-distinguish);
-// t3 PC-shelf-never + t4 no-shield → unarmed it.each (4 falsifiable store states).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
@@ -106,6 +105,10 @@ function shieldWrites() {
     return setRuntimeValue.mock.calls.filter(c => c[0] === ARCANIST && c[1] === 'activeBuffs');
 }
 
+function targetWrites() {
+    return setRuntimeValue.mock.calls.filter(c => c[0] === ARCANIST);
+}
+
 function shieldConsumeLogs() {
     return addEntry.mock.calls.filter(c => c[1] && c[1].automationType === 'shield_consumed');
 }
@@ -149,7 +152,8 @@ describe('MA-1170 consumeShieldAcBonus via processAttackAfterResult', () => {
 
         await resolveAttack({ hit: true, effectiveD20: 16 });
 
-        expect(shieldWrites()).toHaveLength(0);
+        // The defended target's ENTIRE bucket is untouched — not just activeBuffs.
+        expect(targetWrites()).toHaveLength(0);
         expect(shieldConsumeLogs()).toHaveLength(0);
     });
 });

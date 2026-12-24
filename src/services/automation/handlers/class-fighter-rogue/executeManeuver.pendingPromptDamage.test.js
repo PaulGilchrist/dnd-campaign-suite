@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-10-15: 2026-12-22
+// @maintained-by-ai 2026-12-24
 // MN-012 lane — executeManeuver.js applyDamageBonusRider landing path with
 // lastAttack SET (the ONLY place in this cluster that arms lastAttack through
-// executeManeuver): hit-landing exact-call pin, the miss guard, the no-target
-// guard, the actionType guard (bonus-action maneuver must never land damage
-// immediately even with a landed lastAttack), the damageType validate-first
-// refusal chain (lastAttack → maneuver.automation?.damageType — the #1150[a]/
-// #1164 disk read shape, fixpass#1165/S101; unresolvable = loud refusal,
-// NEVER 'force' — S42/#1119), the automation.damageType read-shape pin
-// (#1164 authored-fixture lesson), and the finalDamage=0 text suppression.
+// executeManeuver): hit-landing exact-call pin, the miss guard, the landed-
+// guard it.each (bonus-action future-hit storage | no-target — both faces of
+// the `actionType === 'attack_rider' && targetName` first-line guard), the
+// damageType validate-first refusal chain (lastAttack →
+// maneuver.automation?.damageType — the #1150[a]/#1164 disk read shape,
+// fixpass#1165/S101; unresolvable = loud refusal, NEVER 'force' — S42/
+// #1119), the automation.damageType read-shape pin (#1164 authored-fixture
+// lesson), and the finalDamage=0 text suppression.
 // NOT duplicated here: chooser/stash canon (executeManeuver.mn018), the
 // utils-copy hit/miss (combatSuperiorityUtils.sweeping), RUNNER_STEPS texts
 // (combatSuperiorityHandlerManeuver-attack — its lane never SETS lastAttack),
@@ -147,26 +148,21 @@ describe('executeManeuver — MN-012 pending-prompt rider die lands in damage', 
         expect(applyDamageToTarget).not.toHaveBeenCalled();
     });
 
-    it('does NOT apply die damage immediately for bonus-action maneuvers (future-hit storage)', async () => {
-        const result = await executeManeuver(
-            { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Lunging Attack'
-        );
-
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-        expect(result.payload.description).toContain('Added 4 to the damage roll');
-    });
-
-    it('does NOT apply die damage when no target resolves (attack_rider with landed lastAttack)', async () => {
-        resolveTarget.mockResolvedValueOnce(null);
+    // Both faces of the same first-line guard (actionType === 'attack_rider'
+    // && targetName, executeManeuver.js:436): a bonus-action maneuver stores
+    // its die for a FUTURE hit (never lands it now), and an unresolvable
+    // target has nobody to land on. One parameterized pin covers both.
+    it.each([
+        { label: 'bonus-action maneuvers (future-hit storage)', maneuver: 'Lunging Attack', noTarget: false },
+        { label: 'no target resolves (attack_rider with landed lastAttack)', maneuver: 'Menacing Attack', noTarget: true },
+    ])('does NOT apply die damage for $label', async ({ maneuver, noTarget }) => {
+        if (noTarget) resolveTarget.mockResolvedValueOnce(null);
 
         const result = await executeManeuver(
             { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
             makePlayerStats(),
             'test-campaign',
-            'Menacing Attack'
+            maneuver
         );
 
         expect(applyDamageToTarget).not.toHaveBeenCalled();
@@ -298,7 +294,7 @@ describe('executeManeuver — MN-012 pending-prompt rider die lands in damage', 
     // contract speaks loudly and the rider claims NO damage sentence.
     it('makes no damage claim on an engine refusal — loud null contract, no sentence', async () => {
         applyDamageToTarget.mockResolvedValueOnce(null);
-        const consoleSpy = vi.spyOn(console, 'error');
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const result = await executeManeuver(
             { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
@@ -307,7 +303,9 @@ describe('executeManeuver — MN-012 pending-prompt rider die lands in damage', 
             'Menacing Attack'
         );
 
-        expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        // The engine WAS called and refused; the rider claims nothing.
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+        expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('[resolveAppliedDamage] applyResult is null'));
         expect(result.payload.description).not.toContain('takes');
         expect(result.logEntries[0].description).not.toContain('takes');
 

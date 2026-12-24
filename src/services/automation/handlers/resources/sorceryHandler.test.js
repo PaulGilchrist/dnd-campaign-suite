@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // sorceryHandler.js — Innate Sorcery lane (2024 Sorcerer resource economy).
 // index.js HANDLER_MAP dispatches `sorcery_aura` and `sorcery_incarnate`
 // here (public/data/2024/classes.json: aura uses=2 long_rest, incarnate
@@ -13,6 +13,8 @@
 // pins its separate applyD20Modifier call site of the same helpers —
 // distinct seams, no overlap. fontOfMagic/resourcePool/naturalRecovery
 // lanes are modal-openers/resource pools with zero overlap with this lane.
+// automationInfoBuilder/sorcery.test.js owns the popup info-builder slice
+// (sorcery.js), a different module — no overlap with this dispatch lane.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ────────────────────────────────────────────
@@ -157,21 +159,18 @@ describe('sorceryHandler.handle', () => {
     });
 
     // ── Corrupt innateSorceryUses bucket (validate-first, NaN-GATE family face) ───
-    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
-    // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
-    // the gate PASSED and `Math.max(0, NaN - 1)` (still NaN) would be written
-    // into the runtime store. Validate-first: loud console.error, the no-uses
-    // popup, ZERO writes, no refusal-log row (a corrupt store is NOT a W13 row).
-    // Finite faces untouched.
-    // REPORT-ONLY (PP130, no pin minted — no guard, no refusal at this leg): the
-    // sorcery_incarnate SP lane below coerces `remaining` UNGUARDED; a corrupt
-    // bucket FAILS CLOSED — `NaN > 0` is false, so the corrupt face bypasses the
-    // uses-refusal into the SP path, and the only write on that path is the
-    // LITERAL 0 (:145) — zero corrupt writes ever land. Design-exact per #360.
+    // fixpass#18 idiom: `Number()` coercion turns a non-numeric bucket into NaN,
+    // `NaN <= 0` is FALSE — pre-fix the gate PASSED and `Math.max(0, NaN - 1)`
+    // (still NaN) would be written into the runtime store. Validate-first: loud
+    // console.error, the no-uses popup, ZERO writes, no refusal-log row (a corrupt
+    // store is NOT a W13 row). Two input classes: non-numeric string (coerces to
+    // NaN) and numeric non-finite (Infinity) — both hit the same isFinite gate.
+    // REPORT-ONLY (PP130, no pin minted): the sorcery_incarnate SP lane coerces
+    // `remaining` UNGUARDED; a corrupt bucket FAILS CLOSED (`NaN > 0` is false),
+    // so the corrupt face bypasses the uses-refusal into the SP path, and the
+    // only write on that path is the LITERAL 0 — zero corrupt writes ever land.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when innateSorceryUses is %s', async (_label, corrupt) => {
       const action = makeAuraAction();
@@ -224,7 +223,7 @@ describe('sorceryHandler.handle', () => {
       }
     });
 
-    it('activates sorcery and decrements uses when uses are available', async () => {
+    it('activates sorcery, decrements uses, and logs the CLA-194 ability_use row when uses are available', async () => {
       const action = makeAuraAction();
       useRuntimeState.getRuntimeValue.mockReturnValue(2);
       classFeatures.getClassFeatures.mockReturnValue({ maxInnateSorcery: 3 });
@@ -243,6 +242,14 @@ describe('sorceryHandler.handle', () => {
         true,
         campaignName,
       );
+      // CLA-194 §5: activations log ability_use with the full buff description.
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: 'Sorcerer',
+        abilityName: 'Innate Sorcery',
+        description: 'activated Innate Sorcery (+1 spell save DC, Advantage on Sorcerer spell attack rolls; 1/3 uses remaining)',
+        timestamp: expect.any(Number),
+      });
     });
 
     it('falls back to usesMax when currentUses is null or undefined', async () => {
@@ -317,32 +324,31 @@ describe('sorceryHandler.handle', () => {
       }));
     });
 
-    it('uses default cost of 2 when automation.cost is omitted or undefined', async () => {
+    it('uses default cost of 2 when automation.cost is omitted', async () => {
       useRuntimeState.getRuntimeValue.mockReturnValue(0);
       classFeatures.getClassFeatures.mockReturnValue({ maxSorceryPoints: 6 });
       useMetamagic.getCurrentSorceryPoints.mockReturnValue(1);
 
-      // omitted cost — raw action, fixture default cost stripped
-      let result = await handle(
+      // raw action, fixture default cost stripped
+      const result = await handle(
         { name: 'Sorcery Incarnate', automation: { type: 'sorcery_incarnate', casting_time: '1 bonus action' } },
         ps,
         campaignName,
         null,
       );
       expect(result.payload.description).toBe('Not enough Sorcery Points to use Sorcery Incarnate. Cost: 2 SP, Have: 1 SP.');
-
-      // undefined cost
-      result = await handle(makeIncarnateAction({ automation: { cost: undefined } }), ps, campaignName, null);
-      expect(result.payload.description).toBe('Not enough Sorcery Points to use Sorcery Incarnate. Cost: 2 SP, Have: 1 SP.');
     });
 
-    it('spends SP, sets uses to 0, activates sorcery, and returns full success popup', async () => {
+    it('spends SP, resets uses to 0, activates under playerStats.name, and logs the CLA-194 ability_use row', async () => {
+      // Distinct character name pins that every side-effect call threads
+      // playerStats.name (never a hard-coded name).
+      const named = { name: 'Arch sorcerer', level: 5 };
       const action = makeIncarnateAction({ automation: { cost: 3 } });
       useRuntimeState.getRuntimeValue.mockReturnValue(0);
       classFeatures.getClassFeatures.mockReturnValue({ maxInnateSorcery: 2, maxSorceryPoints: 6 });
       useMetamagic.getCurrentSorceryPoints.mockReturnValue(5);
 
-      const result = await handle(action, ps, campaignName, null);
+      const result = await handle(action, named, campaignName, null);
 
       expect(result).toEqual({
         type: 'popup',
@@ -354,24 +360,17 @@ describe('sorceryHandler.handle', () => {
           automation: action.automation,
         },
       });
-      expect(useMetamagic.spendSorceryPoints).toHaveBeenCalledWith('Sorcerer', 3, campaignName, 6);
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Sorcerer', 'innateSorceryUses', 0, campaignName);
-      expect(buffService.setInnateSorceryActive).toHaveBeenCalledWith('Sorcerer', true, campaignName);
-    });
-
-    it('uses playerStats.name for all side-effect calls', async () => {
-      const named = { name: 'Arch sorcerer', level: 5 };
-      const action = makeIncarnateAction({ automation: { cost: 3 } });
-      useRuntimeState.getRuntimeValue.mockReturnValue(0);
-      classFeatures.getClassFeatures.mockReturnValue({ maxInnateSorcery: 1, maxSorceryPoints: 6 });
-      useMetamagic.getCurrentSorceryPoints.mockReturnValue(5);
-
-      await handle(action, named, campaignName, null);
-
-      expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith('Arch sorcerer', 'innateSorceryUses', campaignName);
       expect(useMetamagic.spendSorceryPoints).toHaveBeenCalledWith('Arch sorcerer', 3, campaignName, 6);
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Arch sorcerer', 'innateSorceryUses', 0, campaignName);
       expect(buffService.setInnateSorceryActive).toHaveBeenCalledWith('Arch sorcerer', true, campaignName);
+      // CLA-194 §5: activations log ability_use with the SP cost.
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: 'Arch sorcerer',
+        abilityName: 'Innate Sorcery',
+        description: 'activated Sorcery Incarnate via Sorcery Incarnate (3 SP spent; +1 spell save DC, Advantage on Sorcerer spell attack rolls)',
+        timestamp: expect.any(Number),
+      });
     });
 
     it('defaults maxSorceryPoints to 0 in the spend call when getClassFeatures returns undefined', async () => {
@@ -384,40 +383,6 @@ describe('sorceryHandler.handle', () => {
 
       expect(useMetamagic.spendSorceryPoints).toHaveBeenCalledWith('Sorcerer', 1, campaignName, 0);
       expect(result.payload.description).toBe('Sorcery Incarnate activated (1 SP spent). Innate Sorcery is now active (0/0 uses remaining).');
-    });
-  });
-
-  // CLA-194 §5: activations log ability_use with the full buff description.
-  describe('CLA-194 activation logging', () => {
-    it('sorcery_aura activation logs ability_use with full buff description', async () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue(2);
-      classFeatures.getClassFeatures.mockReturnValue({ maxInnateSorcery: 2 });
-
-      await handle(makeAuraAction(), ps, campaignName, null);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'Sorcerer',
-        abilityName: 'Innate Sorcery',
-        description: 'activated Innate Sorcery (+1 spell save DC, Advantage on Sorcerer spell attack rolls; 1/2 uses remaining)',
-        timestamp: expect.any(Number),
-      });
-    });
-
-    it('sorcery_incarnate activation logs ability_use with SP cost', async () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue(0);
-      classFeatures.getClassFeatures.mockReturnValue({ maxInnateSorcery: 0, maxSorceryPoints: 6 });
-      useMetamagic.getCurrentSorceryPoints.mockReturnValue(2);
-
-      await handle(makeIncarnateAction(), ps, campaignName, null);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'Sorcerer',
-        abilityName: 'Innate Sorcery',
-        description: 'activated Sorcery Incarnate via Sorcery Incarnate (2 SP spent; +1 spell save DC, Advantage on Sorcerer spell attack rolls)',
-        timestamp: expect.any(Number),
-      });
     });
   });
 

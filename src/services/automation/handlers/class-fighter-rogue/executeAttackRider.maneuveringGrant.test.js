@@ -1,16 +1,18 @@
-// @maintained-by-ai 2026-10-15: 2026-12-16
+// @maintained-by-ai 2026-12-24
 // MN-011 lane — applyManeuveringAllyGrant() direct contracts ONLY (the sole
 // direct coverage of this function; every other suite mocks it at the caller):
-// exact-key runtime flag writes on the ally (maneuveringStepGranted /
+// the exact-key runtime flag writes on the ally (maneuveringStepGranted /
 // maneuveringStepNoOA / maneuveringStepNoOASource — the server-first contract
 // consumed by ConditionEffectBadges and clearExpirationEffects'
 // maneuvering_step_granted handler), the caster-keyed expiration registration,
-// the ability_use grant log entry + half-speed math, the carried custom
-// maneuver name (fixpass#327 — stock 4-arg pins pass via the fallback), the
-// missing-ally speed fallback, and the log-rejection resilience guard.
-// Deliberately NOT duplicated here: the executeAttackRiderManeuver ally_movement
-// rider text (combatSuperiorityAttackRider), the size gate (mn015), save-DC
-// math (mn020), and caller wiring (useAttackDamageResolution.maneuveringAlly).
+// the half-speed math (floor on odd speeds) + the ability_use grant log for
+// BOTH the stock fallback name and a carried custom maneuver name
+// (fixpass#327), the missing-ally speed fallback, and the log-rejection
+// resilience guard. Deliberately NOT duplicated here: the
+// executeAttackRiderManeuver ally_movement rider text
+// (combatSuperiorityAttackRider), the size gate (mn015), save-DC math (mn020),
+// caller wiring (useAttackDamageResolution.maneuveringAlly), flag consumption
+// (CharReactions.opportunityAttack) and flag clearing (clearExpirationEffects).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { applyManeuveringAllyGrant } from './executeAttackRider.js';
 import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -18,6 +20,9 @@ import { addExpiration } from '../../../../services/rules/effects/expirations.js
 import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatContext } from '../../../../services/rules/combat/damageUtils.js';
 
+// Only the modules applyManeuveringAllyGrant() itself touches are mocked —
+// the rest of executeAttackRider.js's import graph loads real (as it does in
+// the sibling suites), so a stray new dependency cannot hide behind a stub.
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(async () => {}),
@@ -41,70 +46,49 @@ vi.mock('../../../../services/rules/combat/damageUtils.js', () => ({
     })),
 }));
 
-vi.mock('../../../../services/automation/common/targetResolver.js', () => ({
-    resolveTarget: vi.fn().mockResolvedValue(null),
-}));
-
-vi.mock('../../../../services/automation/common/savePrompt.js', () => ({
-    buildSaveDc: vi.fn(() => 10),
-    createSaveListener: vi.fn(() => ({ promise: Promise.resolve({ success: false }) })),
-}));
-
-vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
-    applyDamageToTarget: vi.fn(() => ({ finalDamage: 0 })),
-}));
-
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
-    rollExpression: vi.fn(() => ({ total: 4 })),
-}));
-
 describe('applyManeuveringAllyGrant (MN-011)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('writes no-OA grant flags and source on the chosen ally', async () => {
+    it('writes exactly the three no-OA grant flags and source on the chosen ally', async () => {
         await applyManeuveringAllyGrant('HeroesFeastBard', 'GoliathFireGiant', 'Animated Rug of Smothering 1', 'test-campaign');
 
+        expect(setRuntimeValue).toHaveBeenCalledTimes(3);
         expect(setRuntimeValue).toHaveBeenCalledWith('HeroesFeastBard', 'maneuveringStepGranted', true, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('HeroesFeastBard', 'maneuveringStepNoOA', true, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('HeroesFeastBard', 'maneuveringStepNoOASource', 'Animated Rug of Smothering 1', 'test-campaign');
     });
 
-    it('registers a maneuvering_step_granted expiration keyed to the caster', async () => {
+    it('registers exactly one maneuvering_step_granted expiration keyed to the caster', async () => {
         await applyManeuveringAllyGrant('HeroesFeastBard', 'GoliathFireGiant', 'Animated Rug of Smothering 1', 'test-campaign');
 
+        expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'GoliathFireGiant', targetName: 'HeroesFeastBard', effects: [{ type: 'maneuvering_step_granted' }], campaignName: 'test-campaign', rounds: undefined, expireOnCreatureName: 'GoliathFireGiant' });
     });
 
-    it('logs a named ability_use grant entry with half-speed and protection source', async () => {
-        const grant = await applyManeuveringAllyGrant('HeroesFeastBard', 'GoliathFireGiant', 'Animated Rug of Smothering 1', 'test-campaign');
+    // fixpass#327 (PP96 deferral): the caller carries the maneuver's own name
+    // (result.payload.name = maneuver.name). The stock row passes via the
+    // 'Maneuvering Attack' fallback; the custom row proves a carried name
+    // reaches BOTH the abilityName field and the description. The custom row
+    // also pins the floor half-speed math on an odd ally speed (25 ft → 12,
+    // never rounded up to 13).
+    it.each([
+        { carried: undefined, name: 'Maneuvering Attack', speed: 30, half: 15 },
+        { carried: 'Custom Maneuvering', name: 'Custom Maneuvering', speed: 25, half: 12 },
+    ])('returns the $name grant ($speed ft ally speed → $half ft) and logs ability_use', async ({ carried, name, speed, half }) => {
+        getCombatContext.mockResolvedValueOnce({ creatures: [{ name: 'HeroesFeastBard', type: 'player', speed }] });
 
-        expect(grant.halfSpeed).toBe(15);
-        expect(grant.description).toContain('HeroesFeastBard can move up to half their Speed (15 ft)');
+        const grant = await applyManeuveringAllyGrant('HeroesFeastBard', 'GoliathFireGiant', 'Animated Rug of Smothering 1', 'test-campaign', carried);
+
+        expect(grant.halfSpeed).toBe(half);
+        expect(grant.description).toContain(`${name}: HeroesFeastBard can move up to half their Speed (${half} ft)`);
         expect(grant.description).toContain('without provoking Opportunity Attacks from Animated Rug of Smothering 1');
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             type: 'ability_use',
             characterName: 'GoliathFireGiant',
-            abilityName: 'Maneuvering Attack',
-            description: expect.stringContaining('Maneuvering Attack: HeroesFeastBard can move up to half their Speed'),
-        }));
-    });
-
-    // fixpass#327 (PP96 deferral): the caller carries the maneuver's own name
-    // (result.payload.name = maneuver.name). The stock 4-arg pins above pass
-    // via the 'Maneuvering Attack' fallback — this row proves a CUSTOM name
-    // reaches BOTH the abilityName field and the description, per the pin law.
-    it('logs the carried custom maneuver name in the grant log', async () => {
-        const grant = await applyManeuveringAllyGrant('HeroesFeastBard', 'GoliathFireGiant', 'Animated Rug of Smothering 1', 'test-campaign', 'Custom Maneuvering');
-
-        expect(grant.halfSpeed).toBe(15);
-        expect(grant.description).toContain('Custom Maneuvering: HeroesFeastBard can move up to half their Speed (15 ft)');
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            type: 'ability_use',
-            characterName: 'GoliathFireGiant',
-            abilityName: 'Custom Maneuvering',
-            description: expect.stringContaining('Custom Maneuvering: HeroesFeastBard can move up to half their Speed'),
+            abilityName: name,
+            description: expect.stringContaining(`${name}: HeroesFeastBard can move up to half their Speed`),
         }));
     });
 

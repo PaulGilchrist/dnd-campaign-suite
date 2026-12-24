@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyRemoveCurse } from './removeCurseHandler.js';
@@ -20,6 +20,9 @@ vi.mock('../../../ui/logService.js', () => ({
 }));
 
 const campaignName = 'TestCampaign';
+
+const REFUSAL_CONSOLE_MSG =
+  '[removeCurseHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):';
 
 function makePlayerStats(overrides = {}) {
   return {
@@ -47,6 +50,8 @@ function makeCombatContext(creatures) {
     creatures: creatures || [
       { name: 'Goblin', type: 'monster', currentHp: 5, maxHp: 7 },
       { name: 'Orc', type: 'monster', currentHp: 15, maxHp: 22 },
+      // The caster also appears as a creature row — the picker must list the
+      // caster ONCE, as the isSelf target, never as a duplicate creature target.
       { name: 'TestCaster', gridX: 5, gridY: 10 },
     ],
     players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
@@ -54,243 +59,105 @@ function makeCombatContext(creatures) {
   };
 }
 
+// Runtime-store stub keyed by "Name.property"; anything not stubbed reads as [].
+function mockRuntime(values = {}) {
+  getRuntimeValue.mockImplementation((name, prop) => values[`${name}.${prop}`] ?? []);
+}
+
 describe('removeCurseHandler.handle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  describe('combat context validation', () => {
-    it('should return automation_info popup when combat context is absent', async () => {
-      getCombatContext.mockResolvedValue(null);
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+  it('should return automation_info popup when combat context is absent', async () => {
+    getCombatContext.mockResolvedValue(null);
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.name).toBe('Remove Curse');
-      expect(result.payload.description).toContain('No combat context found');
-    });
+    expect(result.type).toBe('popup');
+    expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.name).toBe('Remove Curse');
+    expect(result.payload.description).toContain('No combat context found');
   });
 
-  describe('target listing', () => {
-    it('should include all creatures except caster in targets', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
+  it('should list self first, then every other creature exactly once, with hasCurse false when nothing is cursed', async () => {
+    getCombatContext.mockResolvedValue(makeCombatContext());
+    mockRuntime();
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.targets).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ name: 'Goblin' }),
-          expect.objectContaining({ name: 'Orc' }),
-        ]),
-      );
+    // Exact-array match: the caster creature row is filtered (no duplicate
+    // non-self entry), self carries isSelf, and an empty runtime store flags
+    // nobody as cursed (negative control).
+    expect(result.payload.targets).toEqual([
+      expect.objectContaining({ name: 'TestCaster', isSelf: true, hasCurse: false }),
+      expect.objectContaining({ name: 'Goblin', hasCurse: false }),
+      expect.objectContaining({ name: 'Orc', hasCurse: false }),
+    ]);
+  });
+
+  it('should flag hasCurse per target from every curse source: cursed buffs (both shapes), attunement, cursed condition', async () => {
+    getCombatContext.mockResolvedValue(makeCombatContext());
+    mockRuntime({
+      // Both authored curse shapes on one target — the length-2 cursedBuffs
+      // assertion discriminates: a filter matching only ONE shape would fail.
+      'Goblin.activeBuffs': [{ type: 'cursed', name: 'Hex' }, { cursed: true, name: 'Ill Omen' }],
+      'Orc.attunement': [{ name: 'Cursed Ring' }],
+      'TestCaster.activeConditions': ['cursed'],
     });
 
-    it('should include self as a target with isSelf flag', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+    const targets = result.payload.targets;
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+    const goblin = targets.find(t => t.name === 'Goblin');
+    expect(goblin.hasCurse).toBe(true);
+    expect(goblin.cursedBuffs).toHaveLength(2);
 
-      const selfTarget = result.payload.targets.find(t => t.isSelf);
-      expect(selfTarget).toBeDefined();
-      expect(selfTarget.name).toBe('TestCaster');
+    const orc = targets.find(t => t.name === 'Orc');
+    expect(orc.hasCurse).toBe(true);
+    expect(orc.attunement).toEqual([{ name: 'Cursed Ring' }]);
+
+    const self = targets.find(t => t.isSelf);
+    expect(self.hasCurse).toBe(true);
+  });
+
+  it('should pass the authored range and automation block through to the picker payload', async () => {
+    getCombatContext.mockResolvedValue(makeCombatContext());
+    mockRuntime();
+
+    const result = await handle(makeAction({ range: '30 ft', custom: true }), makePlayerStats(), campaignName, null);
+
+    expect(result.payload.range).toBe('30 ft');
+    expect(result.payload.automation.custom).toBe(true);
+  });
+
+  it.each([
+    ['the automation block carries no range', { name: 'Remove Curse', automation: { type: 'remove_curse' } }, { type: 'remove_curse' }],
+    ['the action carries no automation block at all', { name: 'Remove Curse' }, undefined],
+  ])('should REFUSE with zero writes when %s (Class A #1110 — the retired Touch default is DELETED)', async (_label, action, loggedAutomation) => {
+    getCombatContext.mockResolvedValue(makeCombatContext());
+    mockRuntime();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // The corrupt face: refusal popup + loud console.error + refusal log row,
+    // ZERO writes — the row is the sole author (owner lineage #1092 S16; a
+    // book-true default is still a fabrication).
+    const result = await handle(action, makePlayerStats(), campaignName, null);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Remove Curse',
+        description: "Remove Curse refused: the automation block's range could not be resolved. Nothing spent.",
+      },
     });
-
-    it('should exclude caster from non-self creature targets', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation(() => []);
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const casterTargets = result.payload.targets.filter(t => t.name === 'TestCaster' && !t.isSelf);
-      expect(casterTargets).toHaveLength(0);
-    });
-
-    it('should report hasCurse for creatures with cursed buffs', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs' && name === 'Goblin') return [{ type: 'cursed', name: 'Cursed Amulet' }];
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const goblinTarget = result.payload.targets.find(t => t.name === 'Goblin');
-      expect(goblinTarget.hasCurse).toBe(true);
-      expect(goblinTarget.cursedBuffs).toHaveLength(1);
-    });
-
-    it('should report hasCurse for creatures with cursed flag on buff', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs' && name === 'Goblin') return [{ cursed: true, name: 'Hex' }];
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const goblinTarget = result.payload.targets.find(t => t.name === 'Goblin');
-      expect(goblinTarget.hasCurse).toBe(true);
-    });
-
-    it('should report hasCurse for creatures with attuned cursed items', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'attunement' && name === 'Orc') return [{ name: 'Cursed Ring' }];
-        if (prop === 'activeBuffs') return [];
-        return [];
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const orcTarget = result.payload.targets.find(t => t.name === 'Orc');
-      expect(orcTarget.hasCurse).toBe(true);
-      expect(orcTarget.attunement).toHaveLength(1);
-    });
-
-    it('should report hasCurse when caster has cursed buffs', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs' && name === 'TestCaster') return [{ type: 'cursed', name: 'Cursed Shield' }];
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const selfTarget = result.payload.targets.find(t => t.isSelf);
-      expect(selfTarget.hasCurse).toBe(true);
-    });
-
-    it('should report hasCurse for creatures with cursed condition in activeConditions', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeConditions' && name === 'Goblin') return ['cursed'];
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const goblinTarget = result.payload.targets.find(t => t.name === 'Goblin');
-      expect(goblinTarget.hasCurse).toBe(true);
-    });
-
-    it('should report hasCurse for self with cursed condition in activeConditions', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeConditions' && name === 'TestCaster') return ['cursed'];
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const selfTarget = result.payload.targets.find(t => t.isSelf);
-      expect(selfTarget.hasCurse).toBe(true);
-    });
-
-    it('should pass range from automation config', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation(() => []);
-
-      const result = await handle(makeAction({ range: '30 ft' }), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.range).toBe('30 ft');
-    });
-
-    it('should REFUSE with zero writes when the automation block carries no range (Class A #1110 — the retired Touch default is DELETED)', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation(() => []);
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      // The corrupt face: a block without a range refuses loudly (popup +
-      // refusal row + console.error) — the row is the sole author (owner
-      // lineage #1092 S16; a book-true default is still a fabrication).
-      const result = await handle({ name: 'Remove Curse', automation: { type: 'remove_curse' } }, makePlayerStats(), campaignName, null);
-
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Remove Curse',
-          description: "Remove Curse refused: the automation block's range could not be resolved. Nothing spent.",
-        },
-      });
-      expect(errSpy).toHaveBeenCalledWith(
-        '[removeCurseHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):',
-        { type: 'remove_curse' },
-      );
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        automationType: 'remove_curse_refused',
-        reason: 'range_missing',
-      }));
-      errSpy.mockRestore();
-    });
-
-    it('should pass automation object in payload', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation(() => []);
-
-      const result = await handle(makeAction({ custom: true }), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.automation.custom).toBe(true);
-    });
-
-    it('should REFUSE with zero writes when the action carries no automation object (Class A #1110 — the retired Touch default is DELETED)', async () => {
-      getCombatContext.mockResolvedValue(makeCombatContext());
-      getRuntimeValue.mockImplementation(() => []);
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      // The corrupt face: no automation block at all → auto {} → no range →
-      // refusal (the picker never opens; zero writes).
-      const result = await handle({ name: 'Remove Curse' }, makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toContain('range could not be resolved');
-      expect(errSpy).toHaveBeenCalledWith(
-        '[removeCurseHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):',
-        undefined,
-      );
-      errSpy.mockRestore();
-    });
-
-    it('should return only self target when no other creatures exist', async () => {
-      getCombatContext.mockResolvedValue({
-        creatures: [],
-        players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
-        placedItems: [],
-      });
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs' && name === 'TestCaster') return [];
-        if (prop === 'attunement' && name === 'TestCaster') return [];
-        return [];
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.targets).toHaveLength(1);
-      expect(result.payload.targets[0].isSelf).toBe(true);
-      expect(result.payload.targets[0].name).toBe('TestCaster');
-    });
+    expect(errSpy).toHaveBeenCalledWith(REFUSAL_CONSOLE_MSG, loggedAutomation);
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      automationType: 'remove_curse_refused',
+      reason: 'range_missing',
+    }));
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    errSpy.mockRestore();
   });
 });
 
@@ -299,426 +166,117 @@ describe('removeCurseHandler.applyRemoveCurse', () => {
     vi.clearAllMocks();
   });
 
-  describe('early return paths', () => {
-    it('should return null when result is null or undefined', async () => {
-      expect(await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, null)).toBeNull();
-      expect(await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, undefined)).toBeNull();
-    });
-
-    it('should return null when result has no targetName or empty targetName', async () => {
-      expect(await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, { selections: [] })).toBeNull();
-      expect(await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, { targetName: '', selections: [] })).toBeNull();
-    });
+  it('should return null when the result or its targetName is missing', async () => {
+    expect(await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, null)).toBeNull();
+    expect(await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, undefined)).toBeNull();
+    expect(await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, { selections: [] })).toBeNull();
+    expect(await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, { targetName: '', selections: [] })).toBeNull();
   });
 
-  describe('cursed buff removal', () => {
-    it('should remove cursed buffs and preserve non-cursed buffs', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [{ type: 'cursed', name: 'Cursed Sword' }, { type: 'buff', name: 'Shield' }];
-        return [];
-      });
-
-      const result = await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeBuffs', [{ type: 'buff', name: 'Shield' }], campaignName);
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({ type: 'buff', action: 'removed', buffName: 'Cursed Sword' }),
-      );
-      expect(result.payload.description).toContain('Curse');
+  it('should remove cursed buffs of BOTH authored shapes, preserve non-cursed buffs, and write nothing else', async () => {
+    mockRuntime({
+      'Goblin.activeBuffs': [
+        { type: 'cursed', name: 'Cursed Sword' },
+        { cursed: true, name: 'Hex' },
+        { type: 'buff', name: 'Shield' },
+      ],
     });
 
-    it('should remove multiple cursed buffs', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [
-          { type: 'cursed', name: 'Cursed Sword' },
-          { cursed: true, name: 'Hex' },
-          { type: 'buff', name: 'Shield' },
-        ];
-        return [];
-      });
+    const result = await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, { targetName: 'Goblin' });
 
-      const result = await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeBuffs', [{ type: 'buff', name: 'Shield' }], campaignName);
-      expect(addEntry).toHaveBeenCalledTimes(4);
-      expect(result.payload.description).toContain('2 cursed effect');
-    });
-
-    it('should remove buffs with cursed flag set to true', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [{ cursed: true, name: 'Hex' }];
-        return [];
-      });
-
-      const result = await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeBuffs', [], campaignName);
-      expect(result.payload.description).toContain('Curse');
-    });
-
-    it('should not call setRuntimeValue when no cursed buffs exist', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [{ type: 'buff', name: 'Shield' }];
-        return [];
-      });
-
-      await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeBuffs', expect.anything(), campaignName);
-    });
+    // The preserved list proves the `cursed`-flag shape was stripped too —
+    // a filter matching only type === 'cursed' would leave 'Hex' behind.
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeBuffs', [{ type: 'buff', name: 'Shield' }], campaignName);
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeConditions', expect.anything(), campaignName);
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'attunement', expect.anything(), campaignName);
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'buff', action: 'removed', characterName: 'Goblin', buffName: 'Cursed Sword',
+    }));
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'buff', action: 'removed', characterName: 'Goblin', buffName: 'Hex',
+    }));
+    // 2 buff rows + ability_use + spell_effect — no stray rows.
+    expect(addEntry).toHaveBeenCalledTimes(4);
+    expect(result.payload.description).toContain('2 cursed effect');
   });
 
-  describe('attunement removal', () => {
-    it('should break all attunement and log the count', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [{ name: 'Cursed Ring' }];
-        return [];
-      });
-
-      const result = await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'attunement', [], campaignName);
-      expect(result.payload.description).toContain('Attunement broken');
+  it('should break all attunement, report the count, and write nothing else', async () => {
+    mockRuntime({
+      'Goblin.attunement': [{ name: 'Cursed Ring' }, { name: 'Cursed Amulet' }],
     });
 
-    it('should break multiple attunements', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [{ name: 'Cursed Ring' }, { name: 'Cursed Amulet' }];
-        return [];
-      });
+    const result = await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, { targetName: 'Goblin' });
 
-      const result = await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'attunement', [], campaignName);
-      expect(result.payload.description).toContain('2 attuned item');
-    });
-
-    it('should not call setRuntimeValue for attunement when none exist', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'attunement', expect.anything(), campaignName);
-    });
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'attunement', [], campaignName);
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeBuffs', expect.anything(), campaignName);
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeConditions', expect.anything(), campaignName);
+    expect(result.payload.description).toContain('Attunement broken');
+    expect(result.payload.description).toContain('2 attuned item');
   });
 
-  describe('cursed condition removal', () => {
-    it('should remove cursed condition from activeConditions', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeConditions') return ['cursed'];
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      const result = await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', [], campaignName);
-      expect(result.payload.description).toContain('Cursed condition');
+  it('should remove the cursed condition and only its metadata key, leaving other conditions intact', async () => {
+    mockRuntime({
+      'Goblin.activeConditions': ['cursed', 'blinded'],
+      'Goblin.activeConditionMeta': { cursed: { dc: 15, ability: 'con' }, blinded: { dc: 10 } },
     });
 
-    it('should remove cursed condition metadata from activeConditionMeta', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeConditions') return ['cursed'];
-        if (prop === 'activeConditionMeta') return { cursed: { dc: 15, ability: 'con' } };
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
+    const result = await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, { targetName: 'Goblin' });
 
-      await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditionMeta', {}, campaignName);
-    });
-
-    it('should log condition removed entry when cursed condition is found', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeConditions') return ['cursed'];
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'condition',
-          action: 'removed',
-          characterName: 'Goblin',
-          condition: 'Cursed',
-          reason: 'Remove Curse',
-        }),
-      );
-    });
-
-    it('should not call setRuntimeValue for conditions when no cursed condition exists', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeConditions') return ['blinded'];
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeConditions', expect.anything(), campaignName);
-    });
-
-    it('should remove both cursed condition and cursed buffs together', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeConditions') return ['cursed'];
-        if (prop === 'activeBuffs') return [{ type: 'cursed', name: 'Cursed Sword' }];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      const result = await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', [], campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeBuffs', [], campaignName);
-      expect(result.payload.description).toContain('Cursed condition');
-      expect(result.payload.description).toContain('Curse');
-    });
+    // Surgical: only 'cursed' is filtered from the condition list and only
+    // the cursed meta key is deleted — 'blinded' survives both.
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['blinded'], campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditionMeta', { blinded: { dc: 10 } }, campaignName);
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeBuffs', expect.anything(), campaignName);
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'attunement', expect.anything(), campaignName);
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'condition', action: 'removed', characterName: 'Goblin', condition: 'Cursed', reason: 'Remove Curse',
+    }));
+    expect(result.payload.description).toContain('Cursed condition');
   });
 
-  describe('combined curse and attunement removal', () => {
-    it('should remove both cursed buffs and break attunement', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [{ type: 'cursed', name: 'Cursed Sword' }];
-        if (prop === 'attunement') return [{ name: 'Cursed Ring' }];
-        return [];
-      });
-
-      const result = await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeBuffs', [], campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'attunement', [], campaignName);
-      expect(result.payload.description).toContain('Curse');
-      expect(result.payload.description).toContain('Attunement broken');
+  it('should strip every curse source in one cast and log the ability_use + spell_effect rows', async () => {
+    mockRuntime({
+      'Goblin.activeConditions': ['cursed'],
+      'Goblin.activeBuffs': [{ type: 'cursed', name: 'Cursed Amulet' }],
+      'Goblin.attunement': [{ name: 'Cursed Ring' }],
     });
+
+    const result = await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, { targetName: 'Goblin' });
+
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeBuffs', [], campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', [], campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'attunement', [], campaignName);
+    expect(result.payload.description).toContain('Curse (removed 1 cursed effect(s))');
+    expect(result.payload.description).toContain('Cursed condition');
+    expect(result.payload.description).toContain('Attunement broken');
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'ability_use', characterName: 'TestCaster', abilityName: 'Remove Curse', targetName: 'Goblin',
+    }));
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'spell_effect', spellName: 'Remove Curse', targetName: 'Goblin',
+      effects: expect.arrayContaining([
+        expect.stringContaining('Curse'),
+        expect.stringContaining('Cursed condition'),
+        expect.stringContaining('Attunement'),
+      ]),
+    }));
+    // 1 buff row + 1 condition row + ability_use + spell_effect.
+    expect(addEntry).toHaveBeenCalledTimes(4);
   });
 
-  describe('no curses found', () => {
-    it('should return info popup when no curses or attunement exist', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      const result = await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toContain('No curses or attunement found');
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
+  it('should report no curses found and write nothing when only non-cursed buffs exist', async () => {
+    mockRuntime({
+      'Goblin.activeBuffs': [{ type: 'buff', name: 'Shield' }],
     });
 
-    it('should return info popup when only non-cursed buffs exist', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [{ type: 'buff', name: 'Shield' }];
-        if (prop === 'attunement') return [];
-        return [];
-      });
+    const result = await applyRemoveCurse(makeAction(), makePlayerStats(), campaignName, null, { targetName: 'Goblin' });
 
-      const result = await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(result.payload.description).toContain('No curses or attunement found');
-    });
-  });
-
-  describe('logging', () => {
-    it('should log ability_use entry when cursed buffs are removed', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [{ type: 'cursed', name: 'Cursed Amulet' }];
-        return [];
-      });
-
-      await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          characterName: 'TestCaster',
-          abilityName: 'Remove Curse',
-          targetName: 'Goblin',
-        }),
-      );
-    });
-
-    it('should log spell_effect entry when effects are removed', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [{ type: 'cursed', name: 'Cursed Amulet' }];
-        return [];
-      });
-
-      await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'spell_effect',
-          spellName: 'Remove Curse',
-          targetName: 'Goblin',
-        }),
-      );
-    });
-
-    it('should log spell_effect with removed items in effects array', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [{ type: 'cursed', name: 'Cursed Amulet' }];
-        if (prop === 'attunement') return [{ name: 'Cursed Ring' }];
-        return [];
-      });
-
-      await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          effects: expect.arrayContaining([
-            expect.stringContaining('Curse'),
-            expect.stringContaining('Attunement'),
-          ]),
-        }),
-      );
-    });
-
-    it('should not log when no curses or attunement are found', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'activeBuffs') return [];
-        if (prop === 'attunement') return [];
-        return [];
-      });
-
-      await applyRemoveCurse(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        null,
-        { targetName: 'Goblin' },
-      );
-
-      expect(addEntry).not.toHaveBeenCalled();
-    });
+    expect(result.type).toBe('popup');
+    expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.description).toContain('No curses or attunement found');
+    // Catches ANY unconditional write (e.g. a condition/attunement strip that
+    // fires even when nothing cursed was found).
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
   });
 });

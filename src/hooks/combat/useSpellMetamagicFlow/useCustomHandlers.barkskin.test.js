@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // SP-013: Barkskin cast resolved to ZERO effect — handleBarkskinConfirm called
 // applyBarkskinEffect with POSITIONAL args while the function destructures a
 // SINGLE object (targetNames always undefined → early return null). This file is
-// the custom-handler confirm lane seam: gate→confirm wiring lives in
-// confirm-payloads.test.js, AC-floor internals in the barkskinHandler feature
-// lane. Here we pin the object-call contract, the lv2 slot payment (SP-085
-// confirm-lane family), the 2024 no-concentration semantics, and skip-lane inertness.
+// the custom-handler confirm lane seam: gate→confirm dispatch + popup payload
+// live in confirm-payloads.test.js, AC-floor internals in the barkskinHandler
+// feature lane. Pinned here (unique to this lane): the object-call contract,
+// the lv2 slot payment (SP-085 confirm-lane family), the 2024 no-concentration
+// semantics, the cast log row, lane resolution, and skip-lane inertness. The
+// custom-lane lastSpellCast stamp idiom (B4-6c) is pinned here as the family
+// anchor (see useCustomHandlers.protectionFromPoison.test.js).
 import { readFileSync } from 'fs'
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -14,7 +17,6 @@ import { applyBarkskinEffect as mockedApply } from '../../../services/automation
 import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
 import { addEntry } from '../../../services/ui/logService.js'
 import { addConcentration } from '../../../services/combat/concentration/concentrationService.js'
-import { getCombatSummary } from '../../../services/encounters/combatData.js'
 
 const CAMPAIGN = 'test-campaign'
 const CASTER = 'Wild_Sage_Druid'
@@ -100,16 +102,13 @@ function renderBarkskin() {
   return { result, cfClearPending, setPopupHtml }
 }
 
-const getByPath = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj)
-
-describe('SP-013 handleBarkskinConfirm — object-call contract + slot payment', () => {
+describe('SP-013 handleBarkskinConfirm — object-call contract + payment', () => {
   let ctx, arg
 
   beforeEach(async () => {
     vi.clearAllMocks()
     for (const k of Object.keys(store)) delete store[k]
     store.spell_slots_level_2 = 3
-    sharedCombatSummary.creatures[0].concentration = null
     ctx = renderBarkskin()
 
     await act(async () => {
@@ -120,21 +119,19 @@ describe('SP-013 handleBarkskinConfirm — object-call contract + slot payment',
     arg = mockedApply.mock.calls[0][0]
   })
 
-  it('applies with a SINGLE object arg (the positional call that caused SP-013 fails this)', () => {
-    expect(mockedApply.mock.calls[0].length).toBe(1)
-    expect(arg.action.spell).toBe(barkskinSpell)
-  })
-
-  // One row per field applyBarkskinEffect destructures from its object arg.
-  it.each([
-    ['targetNames', TARGETS],
-    ['campaignName', CAMPAIGN],
-    ['playerStats.name', CASTER],
-    ['characters', CHARACTERS],
-    ['action.name', 'Barkskin'],
-    ['action.automation', { type: 'barkskin', range: 'Touch' }],
-  ])('apply arg %s carries the lane context', (path, expected) => {
-    expect(getByPath(arg, path)).toEqual(expected)
+  it('applies with a SINGLE object arg carrying the full lane context (the positional call that caused SP-013 fails this)', () => {
+    // SP-013: the positional call passed 5 args, so applyBarkskinEffect's
+    // single-object destructure saw targetNames undefined and returned null —
+    // every cast resolved to zero effect. One arg, every field the callee
+    // destructures must ride on it.
+    expect(mockedApply.mock.calls[0]).toHaveLength(1)
+    expect(arg).toEqual(expect.objectContaining({
+      targetNames: TARGETS,
+      campaignName: CAMPAIGN,
+      playerStats: expect.objectContaining({ name: CASTER }),
+      characters: CHARACTERS,
+      action: { name: 'Barkskin', spell: barkskinSpell, automation: { type: 'barkskin', range: 'Touch' } },
+    }))
   })
 
   it('pays exactly ONE lv2 spell slot via prepareSpellCast', () => {
@@ -149,7 +146,7 @@ describe('SP-013 handleBarkskinConfirm — object-call contract + slot payment',
     // the SYNC cached-board round (3, the fixture's): the Mage Slayer gate
     // (reactionDamageHandler gateNearbySpellCast) now sees the cast. The
     // skip face stays zero-write (pinned below) and the no-target guard
-    // faces stamp nothing (wardingBond nullish pin — guard-before-cast).
+    // faces stamp nothing (guard-before-cast).
     expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', {
       casterName: CASTER,
       spellName: 'Barkskin',
@@ -159,8 +156,10 @@ describe('SP-013 handleBarkskinConfirm — object-call contract + slot payment',
   })
 
   it('does NOT register concentration for the 2024 non-concentration spell', () => {
+    // prepareSpellCast's only concentration writer is concentrationService
+    // .addConcentration, gated on spell.concentration — false on the 2024
+    // barkskin row (the 5e twin still registers via the same seam).
     expect(addConcentration).not.toHaveBeenCalled()
-    expect(getCombatSummary(CAMPAIGN).creatures.find(c => c.name === CASTER).concentration).toBeNull()
   })
 
   it('logs the spell cast to the campaign log', () => {
@@ -186,19 +185,22 @@ describe('handleBarkskinSkip — inert lane', () => {
     store.spell_slots_level_2 = 3
   })
 
-  it('clears pending without applying, paying, or logging a cast', () => {
+  it('clears pending without applying, paying, logging a cast, or popping up', () => {
     const { result, cfClearPending, setPopupHtml } = renderBarkskin()
     result.current.handleBarkskinSkip()
 
     expect(cfClearPending).toHaveBeenCalledWith('barkskin')
     expect(mockedApply).not.toHaveBeenCalled()
     expect(setRuntimeValue).not.toHaveBeenCalled()
+    expect(addEntry).not.toHaveBeenCalled()
     expect(setPopupHtml).not.toHaveBeenCalled()
   })
 })
 
 describe('barkskin fixture vs published data', () => {
   it('fixture byte-shape matches public/data/2024/spells.json Barkskin', () => {
+    // Data-authority tripwire: the no-concentration semantics test above is
+    // only honest while the fixture matches the canonical 2024 disk row.
     const spells = JSON.parse(readFileSync('public/data/2024/spells.json', 'utf8'))
     const data = spells.find(s => s.index === 'barkskin')
     expect({

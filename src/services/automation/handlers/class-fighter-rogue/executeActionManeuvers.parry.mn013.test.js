@@ -1,5 +1,5 @@
+// @maintained-by-ai 2026-12-24
 // MN-013: Parry reaction economy latch + server-fresh heal read-modify-write
-// @maintained-by-ai 2026-10-15
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { executeReactionManeuver } from './executeActionManeuvers.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -114,8 +114,7 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
 
         expect(result.type).toBe('popup');
         // d12 rolled 4 + DEX 4 (the row authors modifierAbility ["STR","DEX"];
-        // best listed wins — S227 row-driven resolution, the retired hardcoded
-        // max computed the same 4 for THIS row) = 8 reduction.
+        // best listed wins — S227 row-driven resolution) = 8 reduction.
         expect(result.payload.description).toContain('Damage reduced by 8 (4 + 4 from STR/DEX modifier).');
         expect(result.payload.description).toContain('HP restored: 89 → 97.');
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 5, 'test-campaign');
@@ -125,60 +124,50 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
         expect(result.logEntries).toHaveLength(1);
         expect(result.logEntries[0].type).toBe('ability_use');
         expect(result.logEntries[0].description).toContain('Used Parry as a reaction.');
+        // Ledger #21 Design I — a committed use charges the reaction.
+        expect(result.resolved).toBe(true);
     });
 
     // ── S227 (#1261) — the ability source is the ROW's modifierAbility ──────
-    // The falsifier: a row whose authored source is DEX-only (the 2014 PHB
-    // face — "your Dexterity modifier") resolves DEX on a STR-heavy character.
-    // The retired hardcoded max(STR,DEX) would have paid STR +5 here — a rules
-    // violation shipped as code. The 2024 twin pin below keeps the "your
-    // choice" modeling: a ["STR","DEX"] row still pays the BEST listed
-    // modifier (byte-identical to the old max for the 2024 row).
-
+    // Falsifier pair on a STR-heavy character (STR +5 / DEX +1): the DEX-only
+    // row (the 2014 PHB face — "your Dexterity modifier") must resolve DEX —
+    // the retired hardcoded max(STR,DEX) would have paid STR +5 here, a rules
+    // violation shipped as code; the ["STR","DEX"] row (the 2024 "your
+    // choice" face) must pay the BEST listed modifier — not first, not last,
+    // not worst.
     const makeStrHeavyStats = () => ({
         ...makePlayerStats(),
         abilities: [{ name: 'Strength', bonus: 5 }, { name: 'Dexterity', bonus: 1 }],
     });
 
-    it('falsifier: a DEX-only row (2014 face) resolves DEX — never the hardcoded max — on a STR-heavy character', async () => {
+    it.each([
+        { label: 'a DEX-only row (2014 face) resolves DEX — never the hardcoded max', modifierAbility: ['DEX'], reduction: 'Damage reduced by 5 (4 + 1 from DEX modifier).', healedHp: 94 },
+        { label: 'a ["STR","DEX"] row (2024 face) resolves the BEST listed modifier', modifierAbility: ['STR', 'DEX'], reduction: 'Damage reduced by 9 (4 + 5 from STR/DEX modifier).', healedHp: 98 },
+    ])('row-driven ability source: $label', async ({ modifierAbility, reduction, healedHp }) => {
         const loader = await import('../../../ui/dataLoader.js');
         loader.loadManeuvers.mockResolvedValueOnce([
-            { name: 'Parry', description: '2014 face.', actionType: 'reaction', trigger: 'melee_damage_taken', effect: 'damage_reduction', dieExpression: 'superiority_die', modifierAbility: ['DEX'] },
+            { name: 'Parry', description: 'row.', actionType: 'reaction', trigger: 'melee_damage_taken', effect: 'damage_reduction', dieExpression: 'superiority_die', modifierAbility },
         ]);
 
         const result = await executeReactionManeuver({ name: 'Parry' }, makeStrHeavyStats(), 'test-campaign', 'Parry');
 
-        // d12 rolled 4 + DEX 1 (NOT STR +5 — the max the old hardcode paid).
-        expect(result.payload.description).toContain('Damage reduced by 5 (4 + 1 from DEX modifier).');
-        expect(result.payload.description).not.toContain('STR/DEX');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'currentHitPoints', 94, 'test-campaign');
-    });
-
-    it('2024 twin control: a ["STR","DEX"] row resolves the BEST listed modifier (your-choice modeling, byte-identical to the retired max)', async () => {
-        const loader = await import('../../../ui/dataLoader.js');
-        loader.loadManeuvers.mockResolvedValueOnce([
-            { name: 'Parry', description: '2024 face.', actionType: 'reaction', trigger: 'melee_damage_taken', effect: 'damage_reduction', dieExpression: 'superiority_die', modifierAbility: ['STR', 'DEX'] },
-        ]);
-
-        const result = await executeReactionManeuver({ name: 'Parry' }, makeStrHeavyStats(), 'test-campaign', 'Parry');
-
-        // d12 rolled 4 + STR 5 (best of the authored list).
-        expect(result.payload.description).toContain('Damage reduced by 9 (4 + 5 from STR/DEX modifier).');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'currentHitPoints', 98, 'test-campaign');
+        // d12 rolled 4; the row's authored source decides the modifier (and the
+        // healed HP — 94 here vs 98 the retired max-hardcode would have paid).
+        expect(result.payload.description).toContain(reduction);
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'currentHitPoints', healedHp, 'test-campaign');
     });
 
     // Corrupt-row refusals (B5-13 / charter Class A): a row that authors no
     // valid modifierAbility is refused BEFORE any store read, roll, spend, or
     // stamp — loud console.error, defect-naming popup, ZERO writes, NO
-    // logEntries (the corrupt-latch guard's convention: a corrupt row is NOT
-    // a usage-refusal row). The retired hardcode silently paid max(STR,DEX)
-    // for ANY row that reached the branch — the fabrication is gone.
+    // logEntries (a corrupt row is NOT a usage-refusal row). One case per
+    // resolveManeuverModifierAbility guard branch: non-array (incl. absent),
+    // empty, non-string entry, unknown code.
     it.each([
         ['no modifierAbility at all', undefined],
         ['an empty array', []],
-        ['a non-array face', 'DEX'],
-        ['a non-ability code', ['FOO']],
         ['a non-string entry', [42]],
+        ['a non-ability code', ['FOO']],
     ])('corrupt row (%s): refuses loudly with zero writes, no roll, and no refusal row', async (_label, modifierAbility) => {
         const loader = await import('../../../ui/dataLoader.js');
         loader.loadManeuvers.mockResolvedValueOnce([
@@ -208,11 +197,10 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
     // for NaN (NaN !== NaN) — Math.min with a NaN argument RETURNS NaN into
     // currentHitPoints. applyManeuverDamageReduction's guard skips the heal
     // loudly: the parry's other clauses (die, latch, parryResolved) are
-    // unaffected, ZERO HP writes. Finiteness, not typeof.
+    // unaffected, ZERO HP writes. Finiteness, not typeof: one non-numeric
+    // coercion case ('abc' → NaN) and one numeric non-finite case (Infinity).
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('skips the heal with zero HP writes when the server-fresh currentHitPoints is %s', async (_label, hp) => {
         stubServerHp({ currentHitPoints: hp, hitPoints: 112 });
@@ -222,6 +210,8 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
 
             expect(result.payload.description).toContain('Damage reduced by 8 (4 + 4 from STR/DEX modifier).');
             expect(result.payload.description).not.toContain('HP restored');
+            // The heal skip is the ONLY affected clause — the die was still paid.
+            expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 5, 'test-campaign');
             expect(setRuntimeValue.mock.calls.filter(([, key]) => key === 'currentHitPoints')).toEqual([]);
             expect(consoleErrorSpy).toHaveBeenCalledWith(
                 '[executeActionManeuvers] Skipping damage-reduction heal — stored hitPoints/currentHitPoints are not finite numbers:',
@@ -245,18 +235,17 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
     });
 
     // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
-    // precedent, dispatch 2026-12-16): a corrupt stored _Parry_usedRound coerces
-    // to NaN, `NaN === currentRound` is FALSE and the round latch FAILS OPEN
-    // (same-round re-use — a DECISION leak, not a NaN write). The guard FAILS
-    // CLOSED: loud console.error, defect-naming popup in the lane's popup shape
-    // but WITHOUT logEntries (a corrupt store is NOT an already_used_this_round
-    // row), ZERO writes, no roll. The finite spent-face pin above stays
-    // byte-identical.
+    // precedent, dispatch 2026-12-16): a corrupt stored _Parry_usedRound
+    // resolves to a non-finite round, `non-finite === currentRound` is FALSE
+    // and the round latch FAILS OPEN (same-round re-use — a DECISION leak, not
+    // a NaN write). The guard FAILS CLOSED: loud console.error, defect-naming
+    // popup WITHOUT logEntries (a corrupt store is NOT an
+    // already_used_this_round row), ZERO writes, no roll. Two shapes: a
+    // non-record face (no .round) and a record carrying a non-finite round —
+    // the "finiteness, not typeof" pin (a typeof guard would miss Infinity).
     it.each([
-        ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
-        ['an infinite number', Infinity],
+        ['a non-record face', 'abc'],
+        ['a record with a non-finite round', { round: Infinity }],
     ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
         mockKeys({ _Parry_usedRound: stored });
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -277,62 +266,27 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
         }
     });
 
-    it('refuses with no pending hit (no lastAttack): parry_refused (no_qualifying_hit), zero spend', async () => {
-        findLastAttack.mockResolvedValue({ attackEvent: null, attackerName: null, targetName: null, totalDamage: 0 });
-
-        const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
-
-        expect(result.payload.description).toContain('No pending hit is damaging you');
-        expect(result.logEntries[0]).toMatchObject({ type: 'automation', automationType: 'parry_refused', reason: 'no_qualifying_hit' });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
+    // ── Trigger-validity family — ONE refusal face for every non-qualifying
+    // lastAttack (parryTriggerRefusal's compound predicate: an attack record —
+    // #803 rollType 'attack', fail-closed on a missing rollType — targeting
+    // the holder, hit, damage applied). Each case isolates ONE disjunct with
+    // the OTHER fields at qualifying values, so a dropped check fails exactly
+    // one case.
     it.each([
-        { label: 'save record', rollType: 'save' },
-        { label: 'spell-save record', rollType: 'spell-save' },
-        { label: 'record with no rollType (fail-closed)', rollType: undefined },
-    ])('refuses a $label at the #803 rollType gate — even with qualifying hit/damage fields', async ({ rollType }) => {
-        // The hit/damageApplied/target fields are set to the QUALIFYING values so
-        // this record would have fired Parry before the gate — proving the rollType
-        // discriminator (not the hit check) is what now refuses a non-attack stamp.
-        findLastAttack.mockResolvedValue({
-            attackEvent: { rollType, attackerName: 'Wight 1', targetName: 'EvasiveFighter', hit: true, damageApplied: true, weaponType: 'melee', d20: 16, bonus: 4, total: 20, primaryDamage: 8 },
-            attackerName: 'Wight 1',
-            targetName: 'EvasiveFighter',
-            totalDamage: 8,
-        });
+        ['no attack record at all', { attackEvent: null, attackerName: null, targetName: null, totalDamage: 0 }],
+        ['a save stamp (#803 rollType gate)', { ...hitTrigger, attackEvent: { ...hitTrigger.attackEvent, rollType: 'save' } }],
+        ['a missing rollType (fail-closed)', { ...hitTrigger, attackEvent: { ...hitTrigger.attackEvent, rollType: undefined } }],
+        ['the holder was not the target', { ...hitTrigger, attackEvent: { ...hitTrigger.attackEvent, targetName: 'HexWarlock' }, targetName: 'HexWarlock' }],
+        ['an attack that missed', { ...hitTrigger, attackEvent: { ...hitTrigger.attackEvent, hit: false, damageApplied: false } }],
+        ['damage not yet applied', { ...hitTrigger, attackEvent: { ...hitTrigger.attackEvent, damageApplied: false } }],
+    ])('refuses a %s lastAttack — parry_refused (no_qualifying_hit), no roll, zero writes', async (_label, lastAttack) => {
+        findLastAttack.mockResolvedValue(lastAttack);
 
         const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
 
         expect(result.payload.description).toContain('No pending hit is damaging you');
         expect(result.logEntries[0]).toMatchObject({ type: 'automation', automationType: 'parry_refused', reason: 'no_qualifying_hit' });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('refuses when holder was not the target of the last attack', async () => {
-        findLastAttack.mockResolvedValue({ ...hitTrigger, attackEvent: { ...hitTrigger.attackEvent, targetName: 'HexWarlock' }, targetName: 'HexWarlock' });
-
-        const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
-
-        expect(result.logEntries[0]).toMatchObject({ automationType: 'parry_refused', reason: 'no_qualifying_hit' });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('refuses a lastAttack that missed (hit !== true)', async () => {
-        findLastAttack.mockResolvedValue({ ...hitTrigger, attackEvent: { ...hitTrigger.attackEvent, hit: false, damageApplied: false } });
-
-        const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
-
-        expect(result.logEntries[0]).toMatchObject({ automationType: 'parry_refused', reason: 'no_qualifying_hit' });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('refuses while damage is not yet applied (damageApplied !== true)', async () => {
-        findLastAttack.mockResolvedValue({ ...hitTrigger, attackEvent: { ...hitTrigger.attackEvent, damageApplied: false } });
-
-        const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
-
-        expect(result.logEntries[0]).toMatchObject({ automationType: 'parry_refused', reason: 'no_qualifying_hit' });
+        expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
@@ -364,15 +318,14 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
         // Full-shape string contract lives in combatSuperiorityUtils.test.js
         // (buildNoDiceRemainingPopup canonical pin) — here pin the consumer
         // wiring only: correct popup for the correct maneuver, dice gate
-        // fires BEFORE trigger consultation, zero spend.
+        // fires BEFORE trigger consultation, zero spend. S258: the pool-0
+        // press gate carries the fleet exhaustion row — automationType follows
+        // the maneuver name (parry_refused); token REUSED from the
+        // confirm-spend twin (no_dice_remaining).
         expect(result.payload.name).toBe('Parry');
         expect(result.payload.description).toContain('No Superiority Dice remaining');
         expect(findLastAttack).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        // S258 (Class C final sweep): the pool-0 press gate carries the fleet
-        // exhaustion row — automationType follows the maneuver name
-        // (parry_refused); token REUSED from executeActionManeuvers.js's
-        // confirm-spend twin (no_dice_remaining); nothing spent.
         expect(addEntry).toHaveBeenCalledWith('test-campaign', {
             type: 'automation',
             automationType: 'parry_refused',
@@ -399,12 +352,14 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
     it('heal falls back to the local store with a logged error when the server read fails', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down'); }));
+        try {
+            const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
 
-        const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
-
-        expect(result.payload.description).toContain('HP restored: 89 → 97.');
-        expect(errSpy).toHaveBeenCalledWith('[MN-013 Parry] server-fresh HP read failed:', expect.any(Error));
-        errSpy.mockRestore();
+            expect(result.payload.description).toContain('HP restored: 89 → 97.');
+            expect(errSpy).toHaveBeenCalledWith('[MN-013 Parry] server-fresh HP read failed:', expect.any(Error));
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 
     it('unknown reaction effect spends nothing', async () => {
@@ -416,6 +371,7 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
         const result = await executeReactionManeuver({ name: 'Mystery' }, makePlayerStats(), 'test-campaign', 'Mystery');
 
         expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('no reaction executor');
         expect(result.logEntries[0]).toMatchObject({ automationType: 'parry_refused', reason: 'no_executor' });
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });

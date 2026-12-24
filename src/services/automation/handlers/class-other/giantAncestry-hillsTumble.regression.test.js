@@ -1,16 +1,12 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15 — deterministic defect lock; runtime/log/
-// expirations/damageUtils are mocked and only the pure findLastAttack parser +
-// attackerRollGate + registerTargetEffect run unmocked, so no churn is needed
-// unless the CLA-169/CLA-141 contracts themselves move.
+// @maintained-by-ai 2026-12-24
+// CLA-169 regression lock: Hill's Tumble – Goliath (Hill Giant).
 //
-// Regression test for CLA-169: Hill's Tumble – Goliath (Hill Giant).
+// The REAL findLastAttack parser + attackerRollGate + registerTargetEffect run
+// unmocked (runtime/log/expirations/damageUtils are mocked) and the tests seed
+// the flat `campaign.lastAttack` record shape processAttackAfterResult writes,
+// so parser/record-shape drift fails HERE.
 //
-// Attempt-2 report claimed the feature never offered/fired after a melee hit.
-// Live E2E (test-campaign, ElderPaladin lvl 20, Longsword +11 vs Bandit 1):
-// the Actions-panel "Hill's Tumble:" b.clickable DOES render and dispatch
-// (uses 6→5, te stamped, popup shown) once race.subrace is the canonical
-// "Hill Giant" — the never-offers symptom was subrace rig drift (§CLA-141).
-// What was genuinely broken (fires-on-miss family + duration axis):
+// Original defects (locked by the two tests below):
 //   - handler had NO hit/damage gate (spent a use and stamped te on a MISS,
 //     no hills_tumble_refused log) — now shares attackerRollGate (CLA-141),
 //   - te carried NO duration and the clock was attacker-anchored
@@ -18,16 +14,19 @@
 //     now duration until_end_of_next_turn + ONE target-anchored rounds:2
 //     clock (MA-0038/MA-0073 verified shape),
 //   - getRuntimeValue('campaign','targetEffects') read without campaignName.
-// These tests lock the fixed contract, mirroring the firesBurn lane.
-// Seam vs. giantAncestry-hillsTumble.test.js (main lane): the main lane MOCKS
-// findLastAttack, so it cannot catch parser/record-shape drift — this file is
-// the defect lock keeping the real parser + hit/damage gate (miss, no-damage,
-// zero-spend). The main lane pins the hillsTumbleUses key end-to-end via its
-// exact-key setRuntimeValue spend assertions, so no standalone getRuntimeUsesKey
-// pin lives here (firesBurn.regression family pattern).
+//
+// Seams (firesBurn.regression family pattern — no lane re-pins another's):
+//   - the main lane giantAncestry-hillsTumble.test.js MOCKS findLastAttack and
+//     owns the steady-state exact-key spend pin, exact popup copy, the
+//     attacker-mismatch wiring refusal and the no-uses popup;
+//   - the hills_tumble info-builder envelope + routeAutomation routing are
+//     pinned by automationInfoBuilder/elemental-handlers.test.js (disk-row
+//     driven) and automationCollector.types.test.js — not re-routed here;
+//   - the null-uses → proficiency-max fallback (long-rest re-arm) is pinned
+//     through the shared resolveAncestryUses by
+//     giantAncestry-cloudsJaunt.test.js USES_ROWS; the hillsTumbleUses key
+//     wiring is pinned by the success test's spend assertion below.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => null),
@@ -51,8 +50,6 @@ import { handleHillsTumbleDirect } from './giantAncestryHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { elementalHandlers } from '../../../combat/automation/automationInfoBuilder/elemental-handlers.js';
-import { routeAutomation } from '../../../combat/automation/automationRouter.js';
 
 const PLAYER = 'GoliathHillGiant';
 const TARGET = 'Bandit 1';
@@ -106,18 +103,7 @@ beforeEach(() => {
     vi.clearAllMocks();
 });
 
-describe('CLA-169 Hill\'s Tumble regression (verified Fire\'s Burn lane)', () => {
-    it('chip lane is reachable: builds info and routes hills_tumble (1 action) into actions', () => {
-        const feature = makeDirectAction();
-        const info = elementalHandlers.hills_tumble(feature, makePlayerStats());
-        expect(info).toMatchObject({ type: 'hills_tumble', trigger: 'melee_hit', effect: 'disadvantage_next_attack', casting_time: '1 action' });
-
-        const result = { actions: [], bonusActions: [], reactions: [], passives: [], specialActions: [] };
-        routeAutomation(info, feature.automation, result);
-        expect(result.actions).toHaveLength(1);
-        expect(result.passives).toHaveLength(0);
-    });
-
+describe('CLA-169 Hill\'s Tumble regression (real findLastAttack parser)', () => {
     it('HIT + damage: decrements uses, stamps te with until_end_of_next_turn, arms ONE rounds:2 target-anchored clock, logs', async () => {
         seedRuntime({ uses: 6, lastAttack: hitAttack() });
 
@@ -144,6 +130,9 @@ describe('CLA-169 Hill\'s Tumble regression (verified Fire\'s Burn lane)', () =>
             rounds: 2,
             effects: [{ type: 'remove_target_effect', effectKey: 'disadvantage_next_attack', source: PLAYER, target: TARGET }],
         });
+        // Exactly two rows — ability_use + condition (registerTargetEffect and
+        // the bucket write add no log fan of their own).
+        expect(addEntry).toHaveBeenCalledTimes(2);
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
             type: 'ability_use',
             characterName: PLAYER,
@@ -156,62 +145,43 @@ describe('CLA-169 Hill\'s Tumble regression (verified Fire\'s Burn lane)', () =>
         }));
     });
 
-    it('MISS refuses with zero spend and logs hills_tumble_refused (fires-on-miss family)', async () => {
-        seedRuntime({ uses: 6, lastAttack: hitAttack({ hit: false, primaryDamage: 0, actualDamage: 0, targetAc: 22 }) });
+    // Gate refusals through the REAL parser. The hit/damage gates are owned by
+    // this lane (the main lane MOCKS findLastAttack and defers them here). One
+    // assertion-identical table — only the record, reason token, and popup copy
+    // differ per row (firesBurn.regression idiom). attackerRollGate composes
+    // the logged row as "<name> refused — <token>: <text>" (giantAncestryUtils
+    // attackerHitRefusal); the zero-spend/zero-clock guards are the CLA-169
+    // fires-on-miss defect lock.
+    it.each([
+        [
+            'a MISS attack',
+            hitAttack({ hit: false, primaryDamage: 0, actualDamage: 0, targetAc: 22 }),
+            'attack_missed',
+            `Your last attack missed ${TARGET}. Hill's Tumble triggers only when you hit a target with an attack roll and deal damage to it.`,
+        ],
+        [
+            'a hit that dealt no damage',
+            hitAttack({ primaryDamage: 0, actualDamage: 0 }),
+            'no_damage_dealt',
+            `Hill's Tumble requires your attack to deal damage. No damage was dealt to ${TARGET}.`,
+        ],
+    ])('refuses %s with zero spend, zero clock, and logs hills_tumble_refused', async (_label, lastAttack, reasonToken, refusalText) => {
+        seedRuntime({ uses: 6, lastAttack });
 
         const result = await handleHillsTumbleDirect(makeDirectAction(), makePlayerStats(), CAMPAIGN);
 
+        expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('missed');
+        expect(result.payload.description).toBe(refusalText);
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
             type: 'automation',
             characterName: PLAYER,
             automationType: 'hills_tumble_refused',
             name: "Hill's Tumble",
+            description: `Hill's Tumble refused — ${reasonToken}: ${refusalText}`,
         }));
-    });
-
-    it('hit that dealt no damage refuses with zero spend and logs hills_tumble_refused', async () => {
-        seedRuntime({ uses: 6, lastAttack: hitAttack({ primaryDamage: 0, actualDamage: 0 }) });
-
-        const result = await handleHillsTumbleDirect(makeDirectAction(), makePlayerStats(), CAMPAIGN);
-
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('deal damage');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            automationType: 'hills_tumble_refused',
-        }));
-    });
-
-    it('0 uses exhaustion refusal: popup only, zero spend, no gate pass', async () => {
-        seedRuntime({ uses: 0, lastAttack: hitAttack() });
-
-        const result = await handleHillsTumbleDirect(makeDirectAction(), makePlayerStats(), CAMPAIGN);
-
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('no uses remaining');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-    });
-
-    it('LR re-arm semantics: null uses key falls back to proficiency max', async () => {
-        // restRules-longRest nulls hillsTumbleUses; the handler must treat
-        // null as full PB charges and spend one.
-        seedRuntime({ uses: null, lastAttack: hitAttack() });
-
-        const result = await handleHillsTumbleDirect(makeDirectAction(), makePlayerStats(), CAMPAIGN);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.automationType).toBe('hills_tumble');
-        expect(setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'hillsTumbleUses', 5, CAMPAIGN);
-    });
-
-    it('long rest lane re-arms hillsTumbleUses (restRules key intact)', () => {
-        const src = readFileSync(resolve('src/services/rules/effects/restRules-longRest.js'), 'utf8');
-        expect(src).toMatch(/\['hillsTumbleUses', null\]/);
     });
 });

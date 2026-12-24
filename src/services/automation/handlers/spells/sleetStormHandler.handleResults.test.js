@@ -1,52 +1,33 @@
-// @maintained-by-ai 2026-10-17
-// @maintained-by-ai 2026-12-23 — S297 [#1347 S249 follow-on 1]: the cast-lane
-//   outcome prose is now RULESET-CONDITIONAL (owner ruling 2026-12-23). This
-//   file's fixtures carry NO rules byte, so every migrated pin below now pins
-//   the ABSENT-rules ⇒ 5e-default idiom (rulesFactory.js:27) with the 2014
-//   book-true PRONE-ONLY faces (the SRD's DEX failure = "it falls prone"; the
-//   turn-start CON leg owns the loss). The 2024 fold's full-outcome faces are
-//   pinned in the new S297 test at the bottom of the summary describe.
-// ── sleetStorm QUARTET seam map (shared subject: sleetStormHandler.js) ──
-// lane (this) — #1962 .handleResults — outcome-reporting of handle()'s body
-//   (L25-158): storeSpellLastAttack, per-target ability_use entries, the
-//   handle()-body SUCCESS block (addTargetResult-success + save_result
-//   success), addEntry rejection on the save-success path, summary-popup
-//   prose (full-string own-composition pins), mixed multi-target tallies.
-// Canonical assignments carried from the #1961 handoff (REMOVED there as
-//   cross-lane, load-bearing — pinned here against handle(), verified live):
-//   • 'posts save_result entry with success=true'
-//   • 'calls addTargetResult with success'
-//   • 'handles addEntry rejection in successful save path'
-//   storeSpellLastAttack positive pin is canonical HERE (corrects areaSave
-//   header L33 claim of #1961 — recorded at .handle.test.js L18-22).
-// Siblings (quartet split, verified by CONTENT 2026-10-16):
-//   #1961 .handle      — cast-time application internals: applySleetStorm-
-//     ProneTarget (activeConditionMeta, breakConcentration, targetEffects,
-//     condition/concentration_lost + ITS failure save_result), tracking-key
-//     write, duration→rounds parsing, addExpiration shapes,
-//     registerSpellConcentration, success-path no-application guard
-//   .areaSave          — processSleetStormAreaSave recurring-save internals incl
-//     ITS OWN failure-path reporting; the IDENTICAL save_result/addTargetResult
-//     success strings there are pinned against processSleetStormAreaSave —
-//     this lane never absorbs that foreign lane.
-//   #1963 .test (main) — handle() early returns, target selection, save-prompt
-//     shape (dead heightenTarget byte inert — B7-A #30/S268), isProneImmune + its ability_use
-//     immunity-entry rejection
-// Liveness (grep-verified 2026-10-16): LIVE — automation/index.js:585 dispatches
-//   'sleet_storm' → handle(). (index.js:558 routes 'sleet_storm_area_save' to
-//   handle() too, NOT to processSleetStormAreaSave — flagged upstream in the
-//   areaSave header; not this lane to fix.)
-// Full-string pin basis: resolveSelectedSpellTargets (areaSpellUtils.js:19-22)
+// @maintained-by-ai 2026-12-24
+// ── sleetStormHandler.handleResults seam (shared subject: sleetStormHandler.js) ──
+// Lane: handle()'s outcome reporting — storeSpellLastAttack (canonical
+//   positive pin for the quartet; siblings pin only its negative case),
+//   per-target ability_use entries (listener promptId forwarding), the
+//   handle()-body SUCCESS block (addTargetResult + save_result success —
+//   canonical home #1962, handed off from #1961), addEntry rejection
+//   resilience, summary-popup prose (full-string own-composition pins),
+//   mixed multi-target tallies, and the S297 ruleset-conditional outcome
+//   prose (owner ruling 2026-12-23).
+// Siblings (quartet split): .handle.test.js (#1961 — cast-time application
+//   internals: applySleetStormProneTarget census, tracking write, duration
+//   parsing, concentration registration), .test.js (#1963 — early returns,
+//   target selection, save-prompt shape, isProneImmune), .areaSave.test.js
+//   (processSleetStormAreaSave — the IDENTICAL save_result/addTargetResult
+//   success strings there are pinned against that foreign lane, never
+//   absorbed here), .cast-immunity.test.js (cast-time immunity gate).
+// Ruleset idiom: fixtures carry NO rules byte, so every pin here pins the
+//   ABSENT-rules ⇒ 5e-default (rulesFactory.js:27 idiom) with the 2014
+//   book-true PRONE-ONLY faces (the SRD's DEX failure = "it falls prone";
+//   the turn-start CON leg owns the loss). The 2024 fold faces have their
+//   own test below.
+// PROSE FLAG (pinned as-is, contract preservation): the summary hardcodes
+//   'Sleet Storm' (sleetStormHandler.js:263-265) even when action.name
+//   differs — the popup name field forwards action.name.
+// Full-string pin basis: resolveSelectedSpellTargets (areaSpellUtils.js)
 //   PRESERVES cs.creatures order, so an unselected cast targets
 //   [Goblin, Orc, TestWizard] — including the caster itself (RAW quirk,
 //   pinned honestly, not sanitized).
-// PROSE FLAG (pinned as-is, contract preservation): the summary hardcodes
-//   'Sleet Storm' in the prose (sleetStormHandler.js:227-229) even when
-//   action.name differs — 'uses the action name' pins name-field and the
-//   hardcoded description together.
-// Turn-based: zero timers — every captured save promise resolves immediately;
-//   no setTimeout/setInterval in this lane.
-// ──────────────────────────────────────────────────────────────────────────────
+// Turn-based: zero timers — every captured save promise resolves immediately.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -218,8 +199,13 @@ describe('sleetStormHandler.handle', () => {
   });
 
   describe('ability_use log entries', () => {
-    it('posts ability_use entry for each target', async () => {
-      setupCast(failSaveListener());
+    it('posts one entry per target with the listener promptId forwarded', async () => {
+      // Distinctive promptId (≠ the helper's) — the full-shape pin below
+      // proves the entry forwards the LISTENER's value, not a hardcoded one.
+      setupCast({
+        promptId: 'sleet-fwd-check',
+        promise: Promise.resolve({ success: false, roll: 5, total: 5 }),
+      });
 
       // No metaCtx → resolveSelectedSpellTargets hits ALL creatures in
       // context order, caster included (header quirk note).
@@ -233,28 +219,14 @@ describe('sleetStormHandler.handle', () => {
         'TestWizard casts Sleet Storm! Orc must make a DEX save (DC 15) or become Prone.',
         'TestWizard casts Sleet Storm! TestWizard must make a DEX save (DC 15) or become Prone.',
       ]);
-      // Exact full entry shape (abilityName = action.name, promptId forwarded).
+      // Exact full entry shape (abilityName = action.name).
       expect(entries[0][1]).toEqual({
         type: 'ability_use',
         characterName: casterName,
         abilityName: 'Sleet Storm',
         description: 'TestWizard casts Sleet Storm! Goblin must make a DEX save (DC 15) or become Prone.',
-        promptId: 'sleet-prompt',
+        promptId: 'sleet-fwd-check',
       });
-    });
-
-    it('includes promptId in ability_use entry', async () => {
-      setupCast();
-      savePrompt.createSaveListener.mockReturnValue({
-        promptId: 'sleet-test-prompt',
-        promise: Promise.resolve({ success: false, roll: 5, total: 5 }),
-      });
-
-      await castOn(['Goblin']);
-
-      const abilityEntry = abilityEntries()[0];
-      expect(abilityEntry[1].promptId).toBe('sleet-test-prompt');
-      expect(abilityEntries().length).toBe(1);
     });
   });
 
@@ -275,11 +247,12 @@ describe('sleetStormHandler.handle', () => {
       });
     });
 
-    it('reports saved creature count in the summary', async () => {
+    it('reports mixed results: tally, roll-free normalization, per-target rows in order', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
       combatData.getCombatSummary.mockReturnValue({});
-      // Per-target queue by call order: Goblin saves, Orc + caster fail.
+      // Per-target queue by call order: Goblin saves (roll-free), Orc +
+      // caster fail.
       let callCount = 0;
       savePrompt.createSaveListener.mockImplementation(() => {
         callCount++;
@@ -294,8 +267,10 @@ describe('sleetStormHandler.handle', () => {
       expect(result.payload.description).toBe(
         'Sleet Storm affects 2 creature(s). Orc is Prone. TestWizard is Prone. 1 creature(s) saved. Affected creatures are Prone.',
       );
-      // Roll-free save outcomes normalize via ?? 0 (sleetStormHandler.js:124-125).
-      expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName, {
+      // One addTargetResult per target; the roll-free success normalizes
+      // via ?? 0 (sleetStormHandler.js:241-242).
+      expect(damageRollback.addTargetResult).toHaveBeenCalledTimes(3);
+      expect(damageRollback.addTargetResult).toHaveBeenNthCalledWith(1, campaignName, {
         targetName: 'Goblin',
         saveResult: 'success',
         roll: 0,
@@ -303,19 +278,11 @@ describe('sleetStormHandler.handle', () => {
         conditions: [],
         appliedDamage: 0,
       });
+      // One save_result row per target, in target order.
+      expect(saveResultEntries().map((c) => c[1].success)).toEqual([true, false, false]);
     });
 
-    it('reports no creatures affected when all save', async () => {
-      setupCast(successSaveListener());
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
-      expect(result.payload.description).toBe(
-        'No creatures affected by Sleet Storm. 3 creature(s) saved.',
-      );
-    });
-
-    it('uses the action name in the popup payload', async () => {
+    it('all-save: no-affect summary; name field forwards action.name while the prose keeps its hardcoded "Sleet Storm"', async () => {
       setupCast(successSaveListener());
 
       const result = await handle(
@@ -325,19 +292,19 @@ describe('sleetStormHandler.handle', () => {
         mapName,
       );
 
-      // name field is action.name; the summary PROSE keeps its hardcoded
-      // 'Sleet Storm' (:227-229 — prose flag in header, contract pin).
+      // name field is action.name (forwarded); the summary PROSE keeps its
+      // hardcoded 'Sleet Storm' (:263-265 — prose flag in header, contract pin).
       expect(result.payload.name).toBe('Custom Sleet Storm');
       expect(result.payload.description).toBe(
         'No creatures affected by Sleet Storm. 3 creature(s) saved.',
       );
     });
 
-    // S297 [#1347 S249 follow-on 1]: the 2024 fold's faces — the 2024 text
-    // ("must succeed on a Dexterity saving throw or have the Prone condition
-    // and lose Concentration") states the loss on BOTH the prompt and the
-    // summary; the cast lane's break block rides the same discriminant
-    // (pinned in .handle.test.js).
+    // S297: the 2024 fold's faces — the 2024 text ("must succeed on a
+    // Dexterity saving throw or have the Prone condition and lose
+    // Concentration") states the loss on BOTH the prompt and the summary;
+    // the cast-lane break block rides the same discriminant (pinned in
+    // .handle.test.js).
     it('2024 ruleset: the prompt + summary faces state the folded book outcome', async () => {
       setupCast(failSaveListener());
 
@@ -358,9 +325,10 @@ describe('sleetStormHandler.handle', () => {
 
       await castOn(['Goblin']);
 
-      // handle()-body success block (L121-128); the area-save lane's
-      // identical shape is pinned in .areaSave against
-      // processSleetStormAreaSave — never merged here.
+      // handle()-body success block; the area-save lane's identical shape is
+      // pinned in .areaSave against processSleetStormAreaSave — never merged
+      // here. Roll/total pass through verbatim (the ?? 0 normalization is
+      // pinned by the mixed-results test above).
       expect(damageRollback.addTargetResult).toHaveBeenCalledTimes(1);
       expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
@@ -393,8 +361,8 @@ describe('sleetStormHandler.handle', () => {
 
     it('handles addEntry rejection in successful save path', async () => {
       setupCast(successSaveListener());
-      // Once-queue by call site: #1 ability_use resolves, #2 save_result
-      // success entry (L129-138) rejects.
+      // Once-queue by call site: #1 ability_use resolves, #2 the
+      // save_result success entry rejects.
       logService.addEntry
         .mockResolvedValueOnce({})
         .mockRejectedValueOnce(new Error('save_result log error'));
@@ -411,27 +379,6 @@ describe('sleetStormHandler.handle', () => {
       // rejected log — reporting continues, popup still returned.
       expect(damageRollback.addTargetResult).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
-    });
-  });
-
-  describe('multiple targets mixed results', () => {
-    it('processes all targets with mixed save results', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      combatData.getCombatSummary.mockReturnValue({});
-      // Per-target queue: Goblin fails, Orc saves.
-      savePrompt.createSaveListener
-        .mockReturnValueOnce(failSaveListener())
-        .mockReturnValueOnce(successSaveListener());
-
-      const result = await castOn(['Goblin', 'Orc']);
-
-      expect(result.payload.description).toBe(
-        'Sleet Storm affects 1 creature(s). Goblin is Prone. 1 creature(s) saved. Affected creatures are Prone.',
-      );
-      // One failure + one success record, both reported.
-      expect(damageRollback.addTargetResult).toHaveBeenCalledTimes(2);
-      expect(saveResultEntries().map((c) => c[1].success)).toEqual([false, true]);
     });
   });
 });

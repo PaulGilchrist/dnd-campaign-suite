@@ -1,17 +1,20 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 /**
  * Base lane — classifyBucket generic decision-order rules, authoritative single
  * taxonomy (L5-002 §7.2). Synthetic fixtures only; zero mocks (classifier is
  * pure); golden buckets hand-derived from the documented order, never
- * recomputed from the implementation (#815); exact bytes (#829).
+ * recomputed from the implementation (#815).
  *
  * Twin split (#983):
- *   - this lane    = generic rules: every branch once, precedence edges,
- *                    honest default (#945). Gate consumption lives in
- *                    canTakeAction.test.js / turnState.test.js — never
- *                    re-driven here (gates take a resolved bucket string).
+ *   - this lane    = generic rules: every table row once, precedence edges,
+ *                    honest default (#945), the chargeable partition (#800).
+ *                    Gate consumption lives in canTakeAction.test.js /
+ *                    turnState.test.js — never re-driven here (gates take a
+ *                    resolved bucket string).
  *   - audit lane (./classifyBucket.2024-audit.test.js) owns dialects on disk:
- *                    real-file / dual-dataset censuses, real passive family,
+ *                    real-file / dual-dataset censuses (every canonical
+ *                    casting-time spelling '1 bonus action' / '1 reaction' /
+ *                    '1 action' / 'Bonus Action' …), the real passive family,
  *                    compound REACTION shapes, the non-lane 'special' gap, and
  *                    the focus_points guard. Underscore row dialects
  *                    ('bonus_action') are real-data faces → audit lane.
@@ -21,16 +24,28 @@
  *   1. row lane    — typeKey from subject.type || automation.type → ROW_BUCKET (10 tokens)
  *   2. action lane — automation.action → ACTION_BUCKET (5 tokens)
  *   3. casting lane— normalizeCastingTime(casting_time | castTime) → CASTING_BUCKET
- *                    (3) + bare-form normalizer + leading-form regex (bonus leg here)
+ *                    (3) + leading-form regex (bonus leg here; reaction leg → audit lane)
  *   4. default     — unmatched / non-object → chargeable 'action' (#945)
- *   plus accepted subject shapes and the isChargeableBucket / BUCKETS partition
+ *   plus accepted subject shapes + the isChargeableBucket / BUCKETS partition
  *   (#800) + the turnState FREE_BUCKETS mirror contract (#409).
  *
- * Old→new map: 'row type' → row-lane table (+free-interaction, +passive
- * family); 'action field' → action-lane table (+passive, +free);
- * 'casting_time' → casting-lane table (+exact-table keys, +'1 action' default
- * leg); 'row beats casting_time' → precedence chain (+two new edges);
- * 'defaults', 'multi-attack', 'isChargeableBucket' → kept.
+ * Trim rationale (2026-12-24) — do NOT re-add these here:
+ *   - casting '1 bonus action' / '1 reaction' / '1 action' / bare 'bonus action':
+ *     the leading-form regex resolves the same inputs to the same buckets
+ *     without the table keys (indistinguishable at the bucket level), the
+ *     byte-exact real-row census lives in the audit lane, and the normalizer
+ *     itself is pinned exhaustively in castingTimeUtils.test.js. Kept here:
+ *     'passive' (the one CASTING_BUCKET key with no regex fallback — the only
+ *     falsifiable table row) and the compound bonus leading form (not on disk).
+ *   - default-block 'undefined' / 'nope' / '1 minute': same guard branch as
+ *     null; unknown-duration dialects are audit-lane censuses.
+ *   - multi-attack fixture: the classifier never reads `attacks` (it is the
+ *     default branch); the unknown-action-token fall-through is pinned by the
+ *     audit lane's focus_points test ('cast_spell').
+ *   - dedicated 'none' / 'legendary' free-token tests: membership is pinned
+ *     transitively by the mirror contract below + turnState.test.js's exact
+ *     byte pin of the referent set; isChargeableBucket is a membership
+ *     negation, so no coverage is lost.
  */
 import { describe, it, expect } from 'vitest';
 import { classifyBucket, isChargeableBucket, FREE_BUCKETS, BUCKETS } from './classifyBucket.js';
@@ -68,15 +83,14 @@ describe('classifyBucket action lane (automation.action → ACTION_BUCKET)', () 
     });
 });
 
-describe('classifyBucket casting lane (normalizer → CASTING_BUCKET → leading form)', () => {
+describe('classifyBucket casting lane (the CASTING_BUCKET/regex inputs this lane owns)', () => {
+    // Only the inputs the leading-form regex does NOT subsume are pinned here
+    // (see trim rationale in the file header); every other casting-time
+    // dialect is a real-row census in the audit lane.
     it.each([
-        ['1 bonus action', 'bonusAction'],   // CASTING_BUCKET exact key
-        ['1 reaction', 'reaction'],          // CASTING_BUCKET exact key
-        ['passive', 'passive'],              // CASTING_BUCKET exact key
-        ['bonus action', 'bonusAction'],     // bare form via normalizer → '1 bonus action'
-        ['1 action', 'action'],              // no CASTING_BUCKET key: arrives via safe default leg
-        ['1 bonus action (ritual)', 'bonusAction'], // compound leading form (reaction compound leg → audit lane)
-    ])('casting_time %s → %s', (casting_time, bucket) => {
+        ['passive', 'passive', 'the one CASTING_BUCKET key with no regex fallback'],
+        ['1 bonus action (ritual)', 'bonusAction', 'compound leading bonus form (reaction compounds → audit lane)'],
+    ])('casting_time %s → %s (%s)', (casting_time, bucket, _why) => {
         expect(classifyBucket({ casting_time })).toBe(bucket);
     });
 });
@@ -102,21 +116,15 @@ describe('classifyBucket precedence chain (#842: one falsifiable leg per edge)',
 });
 
 describe('classifyBucket honest default (#945)', () => {
-    // All signals absent, or unknown tokens → the documented chargeable 'action'.
+    // The two inputs that falsify the two default exits: the non-object guard
+    // and the full three-lane fall-through. Unknown-token dialects are
+    // audit-lane censuses.
     it.each([
         ['null', null],
-        ['undefined', undefined],
-        ['a string', 'nope'],
         ['named row, no signals', { name: 'Mystery' }],
-        ['unknown casting_time', { casting_time: '1 minute' }],
     ])('%s → action (safe chargeable direction)', (_label, subject) => {
         expect(classifyBucket(subject)).toBe('action');
     });
-});
-
-it('multi-attack is still one action (charges the slot, not attack count)', () => {
-    // Extra Attack style: one action row, many attacks attached.
-    expect(classifyBucket({ type: 'Action', automation: { action: 'attack', attacks: 3 } })).toBe('action');
 });
 
 describe('isChargeableBucket / FREE_BUCKETS partition', () => {
@@ -137,22 +145,14 @@ describe('isChargeableBucket / FREE_BUCKETS partition', () => {
         expect(isChargeableBucket(bucket)).toBe(chargeable);
     });
 
-    it("'none' is free, an unknown bucket charges (safe direction)", () => {
-        expect(FREE_BUCKETS).toContain('none');
-        expect(isChargeableBucket('none')).toBe(false);
+    it('an unknown token charges (safe direction — only known-free tokens are exempt)', () => {
         expect(isChargeableBucket('not-a-bucket')).toBe(true);
     });
 
-    it("'legendary' is free — the turnState mirror realignment (fixpass#409)", () => {
-        // turnState.test.js's delegation map already carries 'legendary' as a
-        // no-charge bucket; the gate's charge branch must agree (run2#1815).
-        expect(FREE_BUCKETS).toContain('legendary');
-        expect(isChargeableBucket('legendary')).toBe(false);
-    });
-
     it("mirror contract: the two never-charge vocabularies are the SAME set (fixpass#409)", () => {
-        // classifyBucket.js:18 claims to mirror turnState's FREE_BUCKETS —
-        // exact set equality, either side's drift fails this pin.
+        // classifyBucket.js's FREE_BUCKETS claims to mirror turnState's set —
+        // exact set equality, either side's drift fails this pin. The
+        // referent set's exact bytes are pinned in turnState.test.js.
         expect([...FREE_BUCKETS].sort()).toEqual([...TURN_FREE_BUCKETS].sort());
     });
 });

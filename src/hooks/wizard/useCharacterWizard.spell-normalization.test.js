@@ -1,13 +1,17 @@
+// @maintained-by-ai 2026-12-23
 // PP23 / held item #25 integration pins (owner ruling SESSION 10,
-// 2026-12-15) at the WIZARD ingest seams: handleWizardComplete (create) and
-// handleEditWizardComplete (edit — the lane the level-up handoff rides via
-// LevelUpCelebration's "Open wizard"). The creation wizard is ALREADY a
-// picker (WizardStepSpells stores the clicked canonical spell.name), so the
-// create-lane pin doubles as the shared-no-op law: canonical names pass
-// through BYTE-IDENTICAL. The edit-lane pins add the forward-looking repair:
-// drift an earlier upload stored leaves on disk canonicalizes on the next
-// wizard re-save. Harness mirrors useCharacterWizard.test.js; this focused
-// file owns ONLY the boundary normalization leg.
+// 2026-12-15) at the WIZARD ingest seams ONLY: handleWizardComplete (create)
+// and handleEditWizardComplete (edit — the lane the level-up handoff rides via
+// LevelUpCelebration's "Open wizard"). The pins prove the hook ROUTES every
+// persisted payload through normalizeCharacterSpellList and stores its RESULT:
+// drift repairs, unknown/canonical names ride byte-identical, the master list
+// follows the character's rules, and a spell-less save never invents a spells
+// key. Do NOT re-add here: the normalizer's fold matrix / shape classes /
+// no-op law are pinned at the strongest level in
+// services/character/spellNameNormalization.test.js, and the UPLOAD seam in
+// hooks/management/useCharacterManagement.spell-normalization.test.js.
+// Harness mirrors useCharacterWizard.test.js; this focused file owns ONLY the
+// boundary-normalization wiring leg.
 import { renderHook, act } from '@testing-library/react';
 
 vi.mock('../../services/campaign/campaignService.js', () => ({
@@ -73,7 +77,7 @@ function stubCreateRosterRefresh(character) {
 }
 
 describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', () => {
-  it('create lane: drifted spell names normalize against the character ruleset list before the service call', async () => {
+  it('create lane: the full boundary matrix in one save — drift repairs, canonical picker names and unknown names ride byte-identical (the shared-no-op law), against the character ruleset list', async () => {
     const { result } = renderWizard();
     stubCreateRosterRefresh({ name: 'Test Char', id: 'char-1' });
 
@@ -81,7 +85,7 @@ describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', 
       await result.current.handleWizardComplete({
         name: 'Test Char',
         rules: '5e',
-        spells: ['fireball', '  mage   hand  ', 'FIRE BOLT', 'Boom Dagger'],
+        spells: ['fireball', '  mage   hand  ', 'FIRE BOLT', 'Mage Hand', 'Boom Dagger'],
       });
     });
 
@@ -89,25 +93,14 @@ describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', 
     expect(campaignService.createCharacter).toHaveBeenCalledWith('TestCampaign', {
       name: 'Test Char',
       rules: '5e',
-      spells: ['Fireball', 'Mage Hand', 'Fire Bolt', 'Boom Dagger'],
+      // case + space drift → canonical; the already-canonical 'Mage Hand'
+      // (what the picker always stores) and the homebrew 'Boom Dagger' pass
+      // through untouched — normalization never invents or mangles a name.
+      spells: ['Fireball', 'Mage Hand', 'Fire Bolt', 'Mage Hand', 'Boom Dagger'],
     });
   });
 
-  it('create lane: canonical picker names pass through BYTE-IDENTICAL — the wizard is already safe (shared-no-op law)', async () => {
-    const { result } = renderWizard();
-    stubCreateRosterRefresh({ name: 'Test Char', id: 'char-1' });
-    const canonical = ['Fireball', 'Mage Hand'];
-
-    await act(async () => {
-      await result.current.handleWizardComplete({ name: 'Test Char', rules: '5e', spells: canonical });
-    });
-
-    const payload = campaignService.createCharacter.mock.calls[0][1];
-    expect(payload.spells).toEqual(canonical);
-    canonical.forEach((name, i) => expect(payload.spells[i]).toBe(name));
-  });
-
-  it('create lane: the master list follows the character ruleset (2024)', async () => {
+  it('create lane: the master list follows the character ruleset forwarded through the payload (2024-only name)', async () => {
     const { result } = renderWizard();
     stubCreateRosterRefresh({ name: 'Test Char', id: 'char-1' });
 
@@ -119,6 +112,8 @@ describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', 
       });
     });
 
+    // If the hook dropped `rules` from the payload the loader would fall back
+    // to 5e and 'aura of vitality' would pass through unnormalized.
     expect(loadSpells).toHaveBeenCalledWith('2024');
     expect(campaignService.createCharacter).toHaveBeenCalledWith('TestCampaign', {
       name: 'Test Char',
@@ -127,7 +122,7 @@ describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', 
     });
   });
 
-  it('edit lane: drift an earlier upload stored repairs on the wizard re-save (the level-up handoff rides this lane)', async () => {
+  it('edit lane: drift an earlier upload stored repairs on the wizard re-save (the level-up handoff rides this lane), unknown names byte-identical', async () => {
     const { result } = renderWizard();
 
     act(() => {
@@ -138,12 +133,13 @@ describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', 
         name: 'Old Timer',
         rules: '5e',
         level: 1,
-        spells: ['fireball', 'mage   hand'],
+        spells: ['fireball', 'mage   hand', 'Boom Dagger'],
       });
     });
 
     expect(loadSpells).toHaveBeenCalledWith('5e');
-    // Equal levels → no level-change toll; the PUT body carries canonical names.
+    // Equal levels → no level-change toll; the PUT body carries canonical
+    // names, the homebrew name untouched, and the loaded updatedAt echo.
     expect(campaignService.updateCharacter).toHaveBeenCalledWith(
       'TestCampaign',
       'Old_Timer.json',
@@ -151,27 +147,11 @@ describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', 
         name: 'Old Timer',
         rules: '5e',
         level: 1,
-        spells: ['Fireball', 'Mage Hand'],
+        spells: ['Fireball', 'Mage Hand', 'Boom Dagger'],
         updatedAt: 42,
       },
       'Old_Timer.json',
     );
-  });
-
-  it('edit lane: canonical names pass through BYTE-IDENTICAL (picker law on the edit lane too)', async () => {
-    const { result } = renderWizard();
-    const canonical = ['Fireball', 'Mage Hand'];
-
-    act(() => {
-      result.current.handleEditCharacter({ name: 'Old Timer', rules: '5e', updatedAt: 42 });
-    });
-    await act(async () => {
-      await result.current.handleEditWizardComplete({ name: 'Old Timer', rules: '5e', spells: canonical });
-    });
-
-    const payload = campaignService.updateCharacter.mock.calls[0][2];
-    expect(payload.spells).toEqual(canonical);
-    canonical.forEach((name, i) => expect(payload.spells[i]).toBe(name));
   });
 
   it('a spell-less wizard save passes through with ZERO loader calls (no spells key invented)', async () => {

@@ -1,26 +1,25 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import AttackRiderManeuverPrompt from './AttackRiderManeuverPrompt.jsx';
 
-// AttackRiderManeuverPrompt — component-only unit tests (presentational chooser).
+// AttackRiderManeuverPrompt — component-only unit tests (presentational chooser + result screens).
 //
-// Caller seam deferred elsewhere (deliberately NOT covered here):
-// - onUse/onSkip handler contract (handleAttackRiderManeuverUse / handleAttackRiderManeuverSkip,
-//   pipeline resume, MN-015 size-gate, precision-miss reroll): useAttackDamageResolution.*.test.js
-// - CharActionModals mounting of this prompt: CharActionModals.secondary-targets.test.jsx
-//   (this component is mocked there, so its behavior lives solely in this file).
-// - Superiority-die lane inside the dice popup: DiceRollResult.interactive.test.jsx and
-//   DiceRollResult.superiorityDie.test.jsx (separate UI, not this modal).
-// - MN-018 Sweeping Attack secondary-target chooser — the external chooser whose
-//   `chooserOpened` result this prompt defers to: CharActionModals.inline-modals.test.jsx.
+// Adjacent coverage lives elsewhere — do NOT duplicate it here:
+// - onUse/onSkip handler lane (handleAttackRiderManeuverUse/Skip, pipeline resume,
+//   MN-015 size-gate, precision-miss reroll): useAttackDamageResolution.*.test.js
+// - CharActionModals mounting of this prompt (component is mocked there):
+//   CharActionModals.secondary-targets.test.jsx
+// - MN-018 Sweeping Attack external chooser that `chooserOpened` defers to:
+//   CharActionModals.inline-modals.test.jsx
 //
-// FLAG (not fixed here): the component uses inline styles on the maneuver list
-// (sp-body div/label/input/span, lines ~86-109). Should move to co-located CSS.
+// FLAG (source defect, reported not fixed here): the maneuver list uses inline
+// styles (AttackRiderManeuverPrompt.jsx lines ~103-126) — violates the project's
+// no-inline-styles rule; should move to a co-located CSS file.
 //
-// Conventions: makeProps returns fresh vi.fn callbacks per call (no cross-test bleed);
-// no module mocks are required (the component imports only React), so no mockReset needed;
-// findBy idiom for async result screens; role-scoped queries throughout.
+// Conventions: fresh vi.fn callbacks per makeProps call (no cross-test bleed);
+// no module mocks (the component imports only React + one hook); findBy idiom
+// for async result screens; role-scoped queries throughout.
 
 const baseManeuvers = [
     { name: 'Disarming Attack', damageBonus: true, saveType: 'STR', effect: 'disarm' },
@@ -59,9 +58,9 @@ function getManeuverRadio(name) {
     return screen.getByRole('radio', { name: new RegExp(name) });
 }
 
-// ── Prompt chrome, descriptors, and gating ──
+// ── Chooser: chrome, descriptors, mode gating ──
 
-describe('AttackRiderManeuverPrompt - prompt rendering and gating', () => {
+describe('AttackRiderManeuverPrompt - chooser rendering and gating', () => {
     it('renders header, instruction, all maneuver radios, and gates Use Maneuver behind a selection', () => {
         renderPrompt();
         expect(screen.getByText(/Battle Master — Attack Rider Maneuver/)).toBeInTheDocument();
@@ -73,29 +72,21 @@ describe('AttackRiderManeuverPrompt - prompt rendering and gating', () => {
         expect(screen.getByRole('button', { name: 'Skip' })).toBeEnabled();
     });
 
-    it('renders each maneuver with its exact descriptor fragments', () => {
-        renderPrompt();
-        const labelOf = (name) => getManeuverRadio(name).closest('label');
-        expect(labelOf('Disarming Attack').textContent).toContain('adds superiority die to damage');
-        expect(labelOf('Disarming Attack').textContent).toContain('STR save');
-        expect(labelOf('Goading Attack').textContent).toContain('WIS save');
-        expect(labelOf('Trip Attack').textContent).toContain('STR save');
-        // Distracting Strike has saveType: null — no save fragment.
-        expect(labelOf('Distracting Strike').textContent).not.toContain('save');
-    });
-
+    // One case per descriptor branch, each asserting its fragment(s) present AND
+    // the other branches' fragments absent (cross-branch leakage is the mutation
+    // class here). The no-flags case pins the bare label via exact text.
     it.each([
-        ['attack_roll_bonus effect', { name: 'Menacing Attack', effect: 'attack_roll_bonus' }, 'adds superiority die to attack roll'],
-        ['damageBonus only', { name: 'Pushing Attack', damageBonus: true }, 'adds superiority die to damage'],
-        ['no bonus flags or save', { name: 'Evasive Footwork' }, null],
-    ])('renders descriptor for %s', (_case, maneuver, expectedText) => {
+        ['damage bonus + save type', { name: 'Disarming Attack', damageBonus: true, saveType: 'STR' }, ['adds superiority die to damage', 'STR save']],
+        ['attack-roll bonus only', { name: 'Menacing Attack', effect: 'attack_roll_bonus' }, ['adds superiority die to attack roll']],
+        ['no descriptor flags', { name: 'Evasive Footwork' }, []],
+    ])('renders the %s with exactly its descriptor fragment(s)', (_case, maneuver, fragments) => {
         renderPrompt({ maneuvers: [maneuver] });
         const label = getManeuverRadio(maneuver.name).closest('label');
-        if (expectedText) {
-            expect(label.textContent).toContain(expectedText);
-        } else {
-            expect(label.textContent).toBe(maneuver.name);
-        }
+        fragments.forEach((fragment) => expect(label.textContent).toContain(fragment));
+        if (!maneuver.damageBonus) expect(label.textContent).not.toContain('adds superiority die to damage');
+        if (!maneuver.saveType) expect(label.textContent).not.toContain(' save');
+        if (maneuver.effect !== 'attack_roll_bonus') expect(label.textContent).not.toContain('attack roll');
+        if (fragments.length === 0) expect(label.textContent).toBe(maneuver.name);
     });
 
     it('switches header and instruction to Precision Attack mode when isMiss', () => {
@@ -123,18 +114,15 @@ describe('AttackRiderManeuverPrompt - selection and onUse contract', () => {
         expect(screen.getByRole('button', { name: /Use Maneuver/ })).toBeEnabled();
     });
 
-    it.each([
-        [0],
-        [baseManeuvers.length - 1],
-    ])('calls onUse once with the exact maneuver, attack, and popupHtml objects (index %i)', (index) => {
+    it('calls onUse once with the selected maneuver, attack, and popupHtml objects by identity', () => {
         const onUse = vi.fn().mockResolvedValue({});
         renderPrompt({ onUse });
-        fireEvent.click(getManeuverRadio(baseManeuvers[index].name));
+        fireEvent.click(getManeuverRadio('Goading Attack'));
         fireEvent.click(screen.getByRole('button', { name: /Use Maneuver/ }));
 
         expect(onUse).toHaveBeenCalledTimes(1);
         const [maneuverArg, attackArg, popupArg] = onUse.mock.calls[0];
-        expect(maneuverArg).toBe(baseManeuvers[index]);
+        expect(maneuverArg).toBe(baseManeuvers[2]); // Goading Attack — the exact object, not a copy
         expect(attackArg).toBe(baseAttack);
         expect(popupArg).toBe(basePopupHtml);
     });
@@ -157,36 +145,24 @@ describe('AttackRiderManeuverPrompt - selection and onUse contract', () => {
 // ── Result screens ──
 
 describe('AttackRiderManeuverPrompt - result screens', () => {
-    const appliedCases = [
-        [
-            // Producer-shape plain copy — executeAttackRider.js builds plain
-            // prose. The fixture previously echoed the sink's HTML-parsing
-            // behavior with `<strong>` markup; MIGRATED per the injection-audit
-            // wave rule (pins asserting injected-HTML behavior migrate, never
-            // delete) at Wave C #22 — the escaped-render arms below carry the
-            // discriminating coverage.
-            'payload screen',
-            { payload: { name: 'Rider Result', description: 'Rider applied.' } },
-            'Rider Result',
-            'Rider applied.',
-        ],
-        [
-            'payload screen with fallback header when payload.name is missing',
-            { payload: { description: 'Nameless body.' } },
-            'Maneuver',
-            'Nameless body.',
-        ],
-        [
-            'generic applied screen when result carries no payload',
-            {},
-            'Maneuver Applied',
-            'Maneuver applied. Proceed with damage.',
-        ],
+    // Every result face: renders its copy, replaces the chooser, and Done dismisses
+    // via onSkip exactly once. Producer-shape plain copy — executeAttackRider.js
+    // builds plain prose (fixtures previously echoed an HTML-parsing sink; migrated
+    // per the injection-audit wave rule — the escaped-render tests below carry the
+    // discriminating coverage). The isMissResult case pins the Precision header
+    // from a HIT-mode prompt: result faces are driven solely by the result shape,
+    // never by the isMiss prop (every case here renders the hit-mode chooser).
+    const resultCases = [
+        ['payload screen', { payload: { name: 'Rider Result', description: 'Rider applied.' } }, 'Rider Result', 'Rider applied.'],
+        ['payload screen with fallback header when payload.name is missing', { payload: { description: 'Nameless body.' } }, 'Maneuver', 'Nameless body.'],
+        ['generic applied screen when result carries no payload', {}, 'Maneuver Applied', 'Maneuver applied. Proceed with damage.'],
+        ['isMissResult screen — Precision header from a hit-mode prompt', { isMissResult: true, description: 'Turned into a hit!' }, 'Precision Attack', 'Turned into a hit!'],
     ];
 
-    it.each(appliedCases)('renders the %s, replacing the chooser', async (_case, res, headerText, bodyText) => {
+    it.each(resultCases)('renders the %s, replaces the chooser, and Done calls onSkip once', async (_case, res, headerText, bodyText) => {
         const onUse = vi.fn().mockResolvedValue(res);
-        renderPrompt({ onUse });
+        const onSkip = vi.fn();
+        renderPrompt({ onUse, onSkip });
         fireEvent.click(getManeuverRadio('Disarming Attack'));
         fireEvent.click(screen.getByRole('button', { name: /Use Maneuver/ }));
 
@@ -195,21 +171,9 @@ describe('AttackRiderManeuverPrompt - result screens', () => {
         expect(screen.getByText(bodyText)).toBeInTheDocument();
         expect(screen.queryByRole('radio')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument();
-    });
 
-    it('renders the isMissResult screen with a Precision Attack header even when the prompt was not in miss mode', async () => {
-        const onUse = vi.fn().mockResolvedValue({
-            isMissResult: true,
-            description: 'Turned into a hit!',
-        });
-        renderPrompt({ isMiss: false, onUse });
-        fireEvent.click(getManeuverRadio('Trip Attack'));
-        fireEvent.click(screen.getByRole('button', { name: /Use Maneuver/ }));
-
-        await screen.findByRole('button', { name: 'Done' });
-        expect(screen.getByText(/Precision Attack/)).toBeInTheDocument();
-        expect(screen.getByText('Turned into a hit!')).toBeInTheDocument();
-        expect(screen.queryByText(/Attack Rider Maneuver/)).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+        expect(onSkip).toHaveBeenCalledTimes(1);
     });
 
     // Escaped-render regressions (injection-audit Wave C #21/#22, 2026-12-15):
@@ -218,10 +182,8 @@ describe('AttackRiderManeuverPrompt - result screens', () => {
     // render LITERALLY, never as injected elements — #22's producer lane
     // interpolates GM-authored targetName/allyName (executeAttackRider.js);
     // #21's dieDesc is numeric-only (handlePrecisionAttackMiss), pinned
-    // shape-uniform so the sink cannot return on either face.
-    // Mutant-discriminating against a sink regression: the raw literal copy
-    // fails getByText (text split across injected elements) and the element
-    // census bites independently.
+    // shape-uniform so the sink cannot return on either face. They are separate
+    // render branches, so both sinks stay pinned.
     it.each([
         [
             'payload face (#22)',
@@ -245,36 +207,6 @@ describe('AttackRiderManeuverPrompt - result screens', () => {
         expect(screen.getByText(literal)).toBeInTheDocument();
         expect(body.innerHTML).toContain('&lt;');
         expect(body.querySelector('b, i, img, script')).toBeNull();
-    });
-
-    it.each([
-        ['payload screen', { payload: { name: 'Rider Result', description: 'Applied.' } }],
-        ['generic applied screen', {}],
-        ['isMissResult screen', { isMissResult: true, description: 'Turned into a hit.' }],
-    ])('calls onSkip exactly once when Done is clicked on the %s', async (_case, res) => {
-        const onUse = vi.fn().mockResolvedValue(res);
-        const onSkip = vi.fn();
-        renderPrompt({ isMiss: !!res.isMissResult, onUse, onSkip });
-        fireEvent.click(getManeuverRadio('Disarming Attack'));
-        fireEvent.click(screen.getByRole('button', { name: /Use Maneuver/ }));
-
-        fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
-        expect(onSkip).toHaveBeenCalledTimes(1);
-    });
-
-    it('stays inert to overlay and inner-modal clicks in the result state', async () => {
-        const onUse = vi.fn().mockResolvedValue({});
-        const onSkip = vi.fn();
-        renderPrompt({ onUse, onSkip });
-        fireEvent.click(getManeuverRadio('Disarming Attack'));
-        fireEvent.click(screen.getByRole('button', { name: /Use Maneuver/ }));
-
-        await screen.findByRole('button', { name: 'Done' });
-        fireEvent.click(document.querySelector('.sp-overlay'));
-        fireEvent.click(document.querySelector('.sp-modal'));
-
-        expect(onSkip).not.toHaveBeenCalled();
-        expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     });
 
     it.each([

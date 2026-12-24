@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ArcaneVigorModal from './ArcaneVigorModal.jsx';
@@ -110,12 +110,12 @@ describe('ArcaneVigorModal', () => {
     expect(screen.getByText(/2 of 3 remaining/)).toBeInTheDocument();
   });
 
-  it('accumulates dice across rolls and applies a negative modifier to the projection', () => {
-    withStoredHitDice(3);
+  // Negative-modifier arithmetic only; cross-roll accumulation is pinned by
+  // the SP-007 cap test below (two rolls → total 8).
+  it('applies a negative ability modifier to the healing projection', () => {
     renderModal({ spellcastingAbilityModifier: -1 });
     fireEvent.click(rollButton());
-    fireEvent.click(rollButton());
-    expect(screen.getByText(/Roll Total: 8 \+ -1 = 7 HP/)).toBeInTheDocument();
+    expect(screen.getByText(/Roll Total: 4 \+ -1 = 3 HP/)).toBeInTheDocument();
   });
 
   it('stops rolling once the last available hit die is used', () => {
@@ -136,11 +136,12 @@ describe('ArcaneVigorModal', () => {
   // validate-first guard refuses loudly and fails the availability leg CLOSED
   // (0 — the roll gate returns, the button disables, the apply leg's zero-die
   // guard holds): the write is unreachable, the corrupt face STAYS. ZERO
-  // writes. Finiteness, not typeof.
+  // writes. Finiteness, not typeof. Two faces pin that law: 'abc' coerces to
+  // NaN (the typeof-is-a-number trap) and Infinity is numeric-typed non-finite
+  // (the !isNaN trap); {} / literal NaN ride the identical Number.isFinite
+  // branch and would add no distinct coverage.
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('corrupt hit-dice pool (%s) disables rolling — zero writes, loud refusal', (_label, corrupt) => {
     withStoredHitDice(corrupt);

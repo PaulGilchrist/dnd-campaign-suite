@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-0163 regression: Ancient Black Dragon Frightful Presence (legendary_actions[2])
 // previously authored only name/description — the header uses:3 gate (MA-0161) made
 // the "Expend Legendary" chip live, but the row still spent a use into the
@@ -8,16 +8,28 @@
 // success_immunity + repeat_save. save_type follows the SPELL's dc_type (spells.json
 // Fear dc_type WIS → Wisdom), matching Adult Black/Dracolich precedents; save_dc =
 // authored Spellcasting save_dc 21.
-// Lane canon: service arming + turn-end repeat-save + 24h immunity grant on this
-// exact WIS DC 21 row → frightfulPresenceService.test.js (trackFrightfulPresence
-// arm-lane describe + applyFrightfulPresenceTurnEnd describes; row shape +
-// description wording included); immunity-gate truth table →
-// MonsterCardHelpers.gaze-immunity.test.js:41-50; chip render + gated spend +
-// cooldown + spend log → MonsterCardModal.legendary-uses.test.jsx:1467,1513-1530;
-// usage formatting → MonsterCardHelpers.usage.test.js. This file keeps ONLY the
-// two seams pinned nowhere else: the disk row's full-service shape (dc_success
-// none, zero damage, exact repeat_save/success_immunity objects, byte-key mirror
-// to Adult White FP) and the modal click → save-context forwarding of
+// Lane canon (cited by name/key — line cites drift under maintenance):
+// base numeric pins (save_dc 21 / Wisdom / cooldown clause) →
+// monsterLegendaryUses.test.js numeric/advisory pin table
+// ("ancient-black-dragon / Frightful Presence" row); generic legendary economy
+// (exhaustion refusal, boundary latch, cooldown-stamp mechanic, spend-log
+// bytes) → MonsterCardModal.legendary-uses.test.jsx +
+// monsterLegendaryUses.test.js, and legendary-uses.test.jsx explicitly
+// delegates THIS row's gated press here ("byte-locked (with their gated
+// presses) by MonsterCardModal.adult-white-fp.test.jsx and
+// MonsterCardModal.ancient-black-fp.test.jsx") — so the row-specific press
+// spend + once-per-turn stamp are pinned by the modal test below; service
+// arming + turn-end repeat-save + 24h immunity grant →
+// frightfulPresenceService.test.js (its header cites this file for the
+// disk-row shape); disk → arm end-to-end on the Dracolich twin row →
+// hooks/combat/saveProcessing.frightful-presence.test.js; success_immunity
+// parsing + no-fallback guard + row-click gate truth table →
+// MonsterCardHelpers.gaze-immunity.test.js; usage formatting →
+// MonsterCardHelpers.usage.test.js. This file keeps ONLY the seams pinned
+// nowhere else: the disk row's full-service shape (dc_success none, zero
+// damage, exact repeat_save/success_immunity objects, byte-key mirror to
+// Adult White FP) and the modal click → gated press (1 use spent +
+// once-per-turn cooldown stamp) + save-context forwarding of
 // repeatSave/successImmunity.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -119,7 +131,7 @@ describe('MA-0163 MonsterCardModal FP save roll context', () => {
     runtime.store['Ancient Black Dragon 1.monsterLegendaryUses'] = { max: 3, used: 0 };
   });
 
-  it('legendary FP click opens WISDOM save at DC 21 with frightened conditions, dcSuccess none, repeatSave + successImmunity forwarded', async () => {
+  it('legendary FP gated press spends 1 + stamps the once-per-turn cooldown, then opens WISDOM save at DC 21 with frightened conditions, dcSuccess none, repeatSave + successImmunity forwarded', async () => {
     const m = makeMonster({ ...ABD, name: 'Ancient Black Dragon' });
     render(<MonsterCardModal {...makeProps(m, { creatureName: 'Ancient Black Dragon 1', creatures: CREATURES })} />);
     const chip = fpSaveChip();
@@ -139,5 +151,11 @@ describe('MA-0163 MonsterCardModal FP save roll context', () => {
       repeatSave: { condition: 'frightened', save_type: 'Wisdom', duration_minutes: 1 },
       successImmunity: { effect: 'frightful_presence_immunity', duration: '24_hours', duration_minutes: 1440 },
     });
+    // Row-specific gated press (delegated here by legendary-uses.test.jsx):
+    // exactly 1 use spent + the row's "can't take this action again until the
+    // start of its next turn" clause stamped as the once-per-turn cooldown —
+    // the enforcement face the later-boundary refusal lane keys on.
+    await waitFor(() => expect(runtime.store['Ancient Black Dragon 1.monsterLegendaryUses']).toEqual({ max: 3, used: 1 }));
+    expect(runtime.store['Ancient Black Dragon 1.monsterLegendaryActionCooldowns']).toMatchObject({ frightful_presence: { round: 1, usedBefore: 0 } });
   });
 });

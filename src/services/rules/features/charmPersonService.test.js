@@ -1,14 +1,15 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // CLA-219 + producer lane (Charm-Person twin of charmMonsterService.test.js #1343): this is the
 // ONLY lane exercising the REAL charmPersonService — every hook consumer
 // (useSpellMetamagicFlow.* — 13 lanes, all verified vi.mock'ing the service) and the downstream
 // handler lanes (charmPersonHandler.test.js:21, charmSpellUtils.aura-immunity.test.js:22 — both
 // hand-write configs and call handleCharmSpell directly, bypassing this service) never reach it.
-// Twin boundary: resolveCharmSaveDc / getTargetHealthAdvantage / isTargetHumanoid are LOCAL
-// copies in charmPersonService.js (grep: no shared charm helper util exists; charmSpellUtils is
-// handler-layer only), so the DC chain, advantage truth table (incl downed-0) and the CLA-219
-// !! metamagicHeighten coercion (charmPersonService.js:113,142) are charmPerson-produced bytes
-// pinned HERE; charmMonster #1343 pins its own twin copies in its own file, no overlap.
+// Twin boundary: resolveCharmSaveDc / resolveCharmTarget / getTargetHealthAdvantage /
+// isTargetHumanoid are LOCAL copies in charmPersonService.js (grep: no shared charm helper util
+// exists; charmSpellUtils is handler-layer only), so the DC chain, target resolution (attacker
+// initiative target + metaCtx.targetName precedence), advantage truth table (incl downed-0) and
+// the CLA-219 !! metamagicHeighten coercion (charmPersonService.js:113,142) are charmPerson-
+// produced bytes pinned HERE; charmMonster #1343 pins its own twin copies in its own file, no overlap.
 // Disk spells.json (read 2026-10-20): 'Charm Person' level 1, Enchantment, WIS save
 // (dc_success none), humanoid target only, duration 1 hour (combat-scoped — this service stores
 // no timer, per no-timers policy). Near-miss rows 'Charm Monster' (level 4) and 'Dominate
@@ -35,7 +36,6 @@ vi.mock('../../ui/logService.js', () => ({
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
-    setRuntimeValue: vi.fn(),
 }));
 
 import { executeHandler } from '../../automation/index.js';
@@ -103,7 +103,7 @@ describe('charmPersonService.triggerCharmPerson (producer lane)', () => {
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    it('single target: exact rebuilt envelope, upcast slotLevel, CLA-219 transport, arg and return identity', async () => {
+    it('single target: exact rebuilt envelope, slotLevel transport (upcast beats disk level), CLA-219 transport, arg and return identity', async () => {
         const characters = [{ name: 'Bard' }];
 
         const result = await triggerCharmPerson(
@@ -126,6 +126,10 @@ describe('charmPersonService.triggerCharmPerson (producer lane)', () => {
         expect(campaign).toBe(CAMPAIGN);
         expect(map).toBe('dungeon-map');
         expect(result).toBe(HANDLED);
+
+        // no metaCtx.slotLevel → the disk row's level 1 rides the transport (|| spell.level tail)
+        await triggerCharmPerson(spell, { targetName: 'Goblin' }, caster, CAMPAIGN, null);
+        expect(executeHandler.mock.calls[1][0].spellSlotLevel).toBe(1);
     });
 
     it('DC chain is produced here: metaCtx.spellSaveDc beats card saveDc beats 8+proficiency beats 8+2; no-flag metaCtx coerces metamagicHeighten false', async () => {
@@ -207,6 +211,22 @@ describe('charmPersonService.triggerCharmPerson (producer lane)', () => {
         expect(warnSpy).toHaveBeenCalledWith('[charmPersonService] Monster data unavailable, defaulting to Humanoid:', err);
     });
 
+    it('target resolution: metaCtx.targetName wins (attacker never consulted); without it the attacker\'s initiative target is used', async () => {
+        const cs = { creatures: [casterAsCreature(), npc('Goblin', 5), npc('Orc', 10)] };
+        getCombatContext.mockResolvedValue(cs);
+        getTargetFromAttacker.mockReturnValue({ name: 'Orc' });
+
+        // modal-selected target short-circuits resolveCharmTarget — the attacker lane is never touched
+        await triggerCharmPerson(spell, { targetName: 'Goblin' }, caster, CAMPAIGN, null);
+        expect(getTargetFromAttacker).not.toHaveBeenCalled();
+        expect(executeHandler.mock.calls[0][0].automation.targetName).toBe('Goblin');
+
+        // no metaCtx.targetName → the attacker's initiative target becomes the charm target
+        await triggerCharmPerson(spell, {}, caster, CAMPAIGN, null);
+        expect(getTargetFromAttacker).toHaveBeenCalledWith(cs, 'Bard');
+        expect(executeHandler.mock.calls[1][0].automation.targetName).toBe('Orc');
+    });
+
     it('no-target refusal: exact console.error and automation_info popup; empty initiative refuses without consulting getTargetFromAttacker', async () => {
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
         getTargetFromAttacker.mockReturnValue(null);
@@ -218,10 +238,9 @@ describe('charmPersonService.triggerCharmPerson (producer lane)', () => {
         expect(executeHandler).not.toHaveBeenCalled();
         expect(getTargetFromAttacker).toHaveBeenCalledTimes(1);
 
-        // undefined metaCtx and empty initiative both refuse without ever consulting the attacker target
+        // undefined metaCtx + empty initiative refuses without ever consulting the attacker target
         getCombatContext.mockResolvedValue({ creatures: [] });
         expect(await triggerCharmPerson(spell, undefined, caster, CAMPAIGN, null)).toEqual(infoPopup('No target selected for Charm Person.'));
-        expect(await triggerCharmPerson(spell, {}, caster, CAMPAIGN, null)).toEqual(infoPopup('No target selected for Charm Person.'));
         expect(getTargetFromAttacker).toHaveBeenCalledTimes(1);
     });
 
@@ -266,8 +285,13 @@ describe('charmPersonService.triggerCharmPerson (producer lane)', () => {
 
         const [action] = executeHandler.mock.calls[0];
         expect(result).toBe(HANDLED);
-        expect(action.metaCtx.charmPersonTargets).toEqual(['Goblin']); // Wolf filtered out before dispatch
-        expect(action.metaCtx.charmPersonAdvantages).toEqual({ Goblin: true });
+        // Wolf filtered out before dispatch; multi-path characters/metamagicHeighten defaults included
+        expect(action.metaCtx).toEqual({
+            charmPersonTargets: ['Goblin'],
+            charmPersonAdvantages: { Goblin: true },
+            characters: [],
+            metamagicHeighten: false,
+        });
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
             characterName: 'Bard',

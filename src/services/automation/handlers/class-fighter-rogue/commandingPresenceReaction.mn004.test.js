@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // MN-004: Commanding Presence reaction executor rule deviations — the die was
 // spent twice (once on the check, again here), disadvantage went down a phantom
 // `activeConditions 'disadvantage'` channel no consumer folded into attacks,
@@ -20,14 +20,9 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(async () => {}),
 }));
 
-const MANEUVER = {
-    name: 'Commanding Presence',
-    actionType: 'skill_check',
-    reactionSaveType: 'WIS',
-    reactionEffect: 'disadvantage_next_attack',
-    reactionDuration: 'until_end_of_next_turn',
-    description: 'Maneuver description.',
-};
+// The executor consumes ONLY maneuver.name from the findManeuver result — the
+// reaction fields ride the automation row (AUTO below), never the maneuver row.
+const MANEUVER = { name: 'Commanding Presence' };
 
 vi.mock('./combatSuperiorityUtils.js', () => ({
     findManeuver: vi.fn(async () => MANEUVER),
@@ -163,7 +158,10 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
         const result = await executeCommandingPresenceReaction(ACTION, STATS, CAMPAIGN, 'Commanding Presence');
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('commandingPresenceReaction');
-        expect(result.payload.targets.map(t => t.name)).toEqual(['Bandit']);
+        // Only Bandit survives the picker filter (self + out-of-range FarGoblin
+        // excluded); the row carries its HP for the chooser (fixpass#542 ladder).
+        expect(result.payload.targets).toHaveLength(1);
+        expect(result.payload.targets[0]).toMatchObject({ name: 'Bandit', currentHp: 11, maxHp: 11 });
         expect(result.payload.featureDescription).toContain('DC 17');
         expect(result.payload.featureDescription).toContain('WIS');
     });
@@ -191,7 +189,7 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
         expect(createSaveListener).not.toHaveBeenCalled();
     });
 
-    it('confirm offers a forced WIS save at DC 17 and stamps the round latch before the save resolves', async () => {
+    it('confirm offers a forced WIS save at DC 17, stamps the round latch before the save resolves, and logs the use', async () => {
         const promise = executeCommandingPresenceReaction(
             { automation: { ...AUTO, targetName: 'Bandit' } }, STATS, CAMPAIGN, 'Commanding Presence');
         await armed();
@@ -199,6 +197,10 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
         expect(store[`${PLAYER}.${LATCH_KEY}`]).toEqual({ round: 1, activeCreature: PLAYER });
         resolveSave({ success: true, promptId: 'p1' });
         await promise;
+        const use = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use');
+        expect(use).toBeDefined();
+        expect(use.description).toContain('DC 17');
+        expect(use.description).toContain('WIS');
     });
 
     it('failed save grants te disadvantage_next_attack + one expiration clock', async () => {
@@ -335,14 +337,6 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
         expect(refusal.reason).toBe('declined');
     });
 
-    it('logs the reaction use with the resolved DC on fire', async () => {
-        await confirm(false);
-        const use = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use');
-        expect(use).toBeDefined();
-        expect(use.description).toContain('DC 17');
-        expect(use.description).toContain('WIS');
-    });
-
     // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
     // precedent, dispatch 2026-12-16; the 9TH site filed by fixpass⚠#369):
     // this lane read the latch with NO Number() coercion at all, so a corrupt
@@ -351,10 +345,11 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
     // CLOSED: loud console.error, defect-naming popup in this lane's popup
     // shape, ZERO writes, NO commanding_presence_refused row (a corrupt store
     // is NOT an already_used_this_round row). The finite spent-face pin above
-    // stays byte-identical.
+    // stays byte-identical. Three corrupt shapes, each defeating a different
+    // plausible wrong guard: 'abc' (a bucket with no .round) beats typeof-based
+    // guards, NaN beats typeof-number guards, Infinity beats Number.isNaN guards.
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
         ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {

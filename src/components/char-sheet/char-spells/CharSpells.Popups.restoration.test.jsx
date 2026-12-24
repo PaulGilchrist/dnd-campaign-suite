@@ -1,16 +1,18 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharSpells — Restoration spell popups (Greater Restoration / Lesser Restoration).
  *
  * Covers the two-step restoration flow CharSpells wires through TargetSpellPopups:
  * target picker → live detection of removable effects/conditions from the runtime
- * store and combat summary (dedup, case-insensitive merge, ruleset filtering) →
- * confirm payload shapes, stage skips, and no-effects paths.
+ * store and combat summary (dedup, case-insensitive merge, restoration-scope
+ * filtering) → confirm payload shapes.
  *
- * SecondaryTargetModal is stubbed with a faithful minimal contract (radio row
- * selects, confirm button dispatches `onTargetSelected(selected)`, Skip closes)
- * so tests exercise real user behavior via accessible roles without reaching
- * into modal internals (map distance badges, styling). Other CharSpells
+ * The stage wiring BOTH spells share (target step, skip-at-selection, no-effects
+ * dismissal) is exercised once per spell through SHARED_STAGE_FLOWS below; the
+ * detection/payload tests are spell-specific. SecondaryTargetModal is stubbed with
+ * a faithful minimal contract (radio row selects, confirm button dispatches
+ * `onTargetSelected(selected)`, Skip closes) so tests exercise real user behavior
+ * via accessible roles without reaching into modal internals. Other CharSpells
  * behaviors are covered by the sibling CharSpells.*.test.jsx files; handler
  * internals are covered by the useSpellMetamagicFlow.* hook tests.
  */
@@ -202,6 +204,36 @@ function clickSkip() {
   fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
 }
 
+// Per-spell wiring of the three stages BOTH restoration spells share. Handlers
+// are read lazily (closures over the per-test `flow` stub). `cast` seeds two
+// in-range creatures so the target step can prove the list + disabled-until-pick.
+const SHARED_STAGE_FLOWS = [
+  {
+    title: 'Greater Restoration',
+    range: '60 feet',
+    cast: () => castGreaterRestoration(['Orc', 'Goblin']),
+    targetConfirm: 'Cast Greater Restoration',
+    targetSkip: () => flow.handleGreaterRestorationSkip,
+    confirm: () => flow.handleGreaterRestorationConfirm,
+    selectionRadio: 'Charmed condition',
+    selectionConfirm: 'Remove Effect',
+    noEffectsText: /No removable effects found on Orc/i,
+    dismiss: () => flow.handleGreaterRestorationNoEffects,
+  },
+  {
+    title: 'Lesser Restoration',
+    range: '30 feet',
+    cast: () => castLesserRestoration(['Orc', 'Goblin']),
+    targetConfirm: 'Cast Lesser Restoration',
+    targetSkip: () => flow.handleLesserRestorationSkip,
+    confirm: () => flow.handleLesserRestorationConfirm,
+    selectionRadio: 'Blinded condition',
+    selectionConfirm: 'Remove Condition',
+    noEffectsText: /No removable conditions found on Orc/i,
+    dismiss: () => flow.handleLesserRestorationSkip,
+  },
+];
+
 describe('CharSpells - Restoration Spells', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -213,22 +245,57 @@ describe('CharSpells - Restoration Spells', () => {
     vi.mocked(getCombatSummary).mockResolvedValue({ creatures: [] });
   });
 
-  describe('Greater Restoration', () => {
-    it('lists creatures in range with confirm disabled until one is picked, and Skip cancels the cast', () => {
-      castGreaterRestoration(['Orc', 'Goblin']);
-      renderCharSpells();
+  for (const spell of SHARED_STAGE_FLOWS) {
+    describe(`${spell.title} — shared stage wiring`, () => {
+      it('lists creatures in range on the target step, keeps confirm disabled until one is picked, and Skip cancels the cast', () => {
+        spell.cast();
+        renderCharSpells();
 
-      expect(screen.getByRole('dialog', { name: 'Greater Restoration' })).toHaveTextContent(/within 60 feet/i);
-      expect(screen.getByRole('radio', { name: 'Orc' })).toBeInTheDocument();
-      expect(screen.getByRole('radio', { name: 'Goblin' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Cast Greater Restoration' })).toBeDisabled();
+        expect(screen.getByRole('dialog', { name: spell.title })).toHaveTextContent(new RegExp(`within ${spell.range}`, 'i'));
+        expect(screen.getByRole('radio', { name: 'Orc' })).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: 'Goblin' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: spell.targetConfirm })).toBeDisabled();
 
-      clickSkip();
+        clickSkip();
 
-      expect(flow.handleGreaterRestorationSkip).toHaveBeenCalledTimes(1);
-      expect(flow.handleGreaterRestorationConfirm).not.toHaveBeenCalled();
+        expect(spell.targetSkip()).toHaveBeenCalledTimes(1);
+        expect(spell.confirm()).not.toHaveBeenCalled();
+      });
+
+      it('returns to the target step when skipped at the selection step, without casting', async () => {
+        spell.cast();
+        // Charmed feeds Greater's restoration set, Blinded feeds Lesser's — one
+        // seed gives each spell a non-empty selection step to skip out of.
+        targetRuntimeState({ activeConditions: ['Charmed', 'Blinded'] });
+        renderCharSpells();
+
+        choose('Orc', spell.targetConfirm);
+        await screen.findByRole('radio', { name: spell.selectionRadio });
+        clickSkip();
+
+        expect(screen.getByRole('radio', { name: 'Orc' })).toBeInTheDocument();
+        expect(screen.queryByRole('radio', { name: spell.selectionRadio })).not.toBeInTheDocument();
+        expect(spell.confirm()).not.toHaveBeenCalled();
+        expect(spell.targetSkip()).not.toHaveBeenCalled();
+      });
+
+      it('reports no removable effects and routes dismissal to the spell dismissal handler', async () => {
+        spell.cast();
+        renderCharSpells();
+
+        choose('Orc', spell.targetConfirm);
+
+        await screen.findByText(spell.noEffectsText);
+        expect(screen.queryByRole('button', { name: spell.selectionConfirm })).not.toBeInTheDocument();
+
+        clickSkip();
+
+        expect(spell.dismiss()).toHaveBeenCalledTimes(1);
+      });
     });
+  }
 
+  describe('Greater Restoration — effect detection and confirm payloads', () => {
     it('detects every removable effect once, merging runtime store and combat summary case-insensitively', async () => {
       castGreaterRestoration();
       targetRuntimeState({
@@ -244,7 +311,7 @@ describe('CharSpells - Restoration Spells', () => {
       choose('Orc', 'Cast Greater Restoration');
 
       // The effect stage names the target it detected effects for.
-      await expect(screen.findByText(/Choose one effect to remove from Orc/i)).resolves.toBeInTheDocument();
+      await screen.findByText(/Choose one effect to remove from Orc/i);
       expect(screen.getByRole('radio', { name: 'Charmed condition' })).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: 'Petrified condition' })).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: 'Exhaustion level (current: 2)' })).toBeInTheDocument();
@@ -282,53 +349,9 @@ describe('CharSpells - Restoration Spells', () => {
         selections: [{ type: 'exhaustion' }],
       });
     });
-
-    it('returns to the target step when skipped at the effect step, without casting', async () => {
-      castGreaterRestoration();
-      targetRuntimeState({ activeConditions: ['Charmed'] });
-      renderCharSpells();
-
-      choose('Orc', 'Cast Greater Restoration');
-      await screen.findByRole('radio', { name: 'Charmed condition' });
-      clickSkip();
-
-      expect(screen.getByRole('radio', { name: 'Orc' })).toBeInTheDocument();
-      expect(screen.queryByRole('radio', { name: 'Charmed condition' })).not.toBeInTheDocument();
-      expect(flow.handleGreaterRestorationConfirm).not.toHaveBeenCalled();
-      expect(flow.handleGreaterRestorationSkip).not.toHaveBeenCalled();
-    });
-
-    it('reports no removable effects and routes dismissal to the no-effects handler', async () => {
-      castGreaterRestoration();
-      renderCharSpells();
-
-      choose('Orc', 'Cast Greater Restoration');
-
-      await expect(screen.findByText(/No removable effects found on Orc/i)).resolves.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Remove Effect' })).not.toBeInTheDocument();
-
-      clickSkip();
-
-      expect(flow.handleGreaterRestorationNoEffects).toHaveBeenCalledTimes(1);
-    });
   });
 
-  describe('Lesser Restoration', () => {
-    it('lists creatures in range with confirm disabled until one is picked, and Skip cancels the cast', () => {
-      castLesserRestoration(['Orc', 'Goblin']);
-      renderCharSpells();
-
-      expect(screen.getByRole('dialog', { name: 'Lesser Restoration' })).toHaveTextContent(/within 30 feet/i);
-      expect(screen.getByRole('radio', { name: 'Orc' })).toBeInTheDocument();
-      expect(screen.getByRole('radio', { name: 'Goblin' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Cast Lesser Restoration' })).toBeDisabled();
-
-      clickSkip();
-
-      expect(flow.handleLesserRestorationSkip).toHaveBeenCalledTimes(1);
-      expect(flow.handleLesserRestorationConfirm).not.toHaveBeenCalled();
-    });
-
+  describe('Lesser Restoration — condition detection and confirm', () => {
     it('offers only the four removable conditions, deduplicated, and confirms the chosen one', async () => {
       castLesserRestoration();
       targetRuntimeState({ activeConditions: ['Blinded', 'DEAFENED', 'Paralyzed', 'Charmed', 'Petrified'] });
@@ -337,7 +360,7 @@ describe('CharSpells - Restoration Spells', () => {
 
       choose('Orc', 'Cast Lesser Restoration');
 
-      await expect(screen.findByText(/Choose one condition to remove from Orc/i)).resolves.toBeInTheDocument();
+      await screen.findByText(/Choose one condition to remove from Orc/i);
       expect(screen.getAllByRole('radio', { name: 'Blinded condition' })).toHaveLength(1);
       expect(screen.getAllByRole('radio', { name: 'Deafened condition' })).toHaveLength(1);
       expect(screen.getByRole('radio', { name: 'Paralyzed condition' })).toBeInTheDocument();
@@ -349,34 +372,6 @@ describe('CharSpells - Restoration Spells', () => {
       choose('Blinded condition', 'Remove Condition');
 
       expect(flow.handleLesserRestorationConfirm).toHaveBeenCalledWith({ targetName: 'Orc', condition: 'blinded' });
-    });
-
-    it('returns to the target step when skipped at the condition step, without casting', async () => {
-      castLesserRestoration();
-      targetRuntimeState({ activeConditions: ['Blinded'] });
-      renderCharSpells();
-
-      choose('Orc', 'Cast Lesser Restoration');
-      await screen.findByRole('radio', { name: 'Blinded condition' });
-      clickSkip();
-
-      expect(screen.getByRole('radio', { name: 'Orc' })).toBeInTheDocument();
-      expect(screen.queryByRole('radio', { name: 'Blinded condition' })).not.toBeInTheDocument();
-      expect(flow.handleLesserRestorationConfirm).not.toHaveBeenCalled();
-    });
-
-    it('reports no removable conditions and routes dismissal to the skip handler', async () => {
-      castLesserRestoration();
-      renderCharSpells();
-
-      choose('Orc', 'Cast Lesser Restoration');
-
-      await expect(screen.findByText(/No removable conditions found on Orc/i)).resolves.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Remove Condition' })).not.toBeInTheDocument();
-
-      clickSkip();
-
-      expect(flow.handleLesserRestorationSkip).toHaveBeenCalledTimes(1);
     });
 
     it('still offers runtime conditions when the combat summary lookup fails', async () => {

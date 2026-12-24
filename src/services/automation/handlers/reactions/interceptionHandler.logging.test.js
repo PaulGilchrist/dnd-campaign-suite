@@ -1,32 +1,27 @@
-// @maintained-by-ai 2026-10-16
-// interceptionHandler sextet — lane: LOGGING (interceptionHandler.js, the one
-// addEntry ability_use call on the success path — #10 removed the second).
+// @maintained-by-ai 2026-12-24
+// interceptionHandler — lane: LOGGING (the one addEntry ability_use call on the
+// success path; every refusal lane's '<feature>_refused' row is pinned in its own
+// gate file — main/consumption — and the #10 removal absence census lives in
+// .targetEffects.test.js. Do not duplicate those here.)
 //
-// Six-lane seam map (each lane owns what it pins; do not duplicate across lanes):
-//  - consumption:     isReactionSpent gate, stampInterceptionRound mark, latch release,
-//                    no-side-effect guards, rounds:1 addExpiration (only expiration pin).
-//  - .damage.test.js:         computeInterceptionReduction + bonus resolution,
-//                              applyHealingToTarget amounts and skip paths, numeric popup pins.
-//  - .description.test.js:  baseDescription + attackDetails popup text templates (full-line
-//                              rendering incl. the heal note there — log vs popup split).
-//  - .logging.test.js (THIS file): addEntry ability_use entries — strict full-object table
-//                              for the ONE success log row including in-log amounts
-//                              ('reduce damage by 11', 'healed 8 HP'), custom feature
-//                              name in the row, and addEntry rejection handling (this
-//                              file's own popup is only checked as "did not throw",
-//                              envelope belongs to returnValue). #10 (owner ruling
-//                              2026-12-20 — W-REACTION): the second 'Disadvantage
-//                              imposed…' duration row was REMOVED with the te grant —
-//                              the exactly-one-row census below pins the removal.
-//  - .returnValue.test.js:    popup envelope shape and automation pass-through every path.
-//  - .test.js (main):         early-return gates — no recent attack, shield/weapon, range.
+// This file pins:
+//  1. the success ability_use row — strict full-object table incl. in-log amounts
+//     ('reduce damage by 11', 'healed 8 HP'), for the default AND a custom feature
+//     name (the name interpolates into abilityName + description; a hardcoded name
+//     would fail the custom case). times(1) + the exact description string together
+//     subsume the old "no second Disadvantage row" check (#10 owner ruling
+//     2026-12-20 — W-REACTION: the row claims only damage reduction + heal).
+//  2. addEntry rejection absorption — the fire-and-forget .catch guard must
+//     swallow the failure (handler still returns the committed-use popup) AND
+//     report it loudly (console.error, no-fallback law). The popup envelope
+//     shape is .returnValue.test.js's lane; only "did not throw" is checked here.
 //
 // Fixture amounts (derived once, pinned once): roll 8 + proficiency 3 = reduction 11;
 // original damage 8 → reduced 0, healed min(11, 8) = 8. Distinct inputs keep 'reduce by'
 // and 'healed' amounts distinguishable in the strings.
 //
-// Deterministic: runtime/logService/dice/healing/range/rollback/expirations mocked
-// (expirations mocked for isolation only — no pins here), pure handler — no churn expected.
+// Deterministic: runtime/logService/dice/healing/range/rollback mocked, pure handler —
+// no churn expected.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/targetResolver.js', () => ({
@@ -104,9 +99,9 @@ function makePlayerStats(overrides = {}) {
     };
 }
 
-function makeAction(overrides = {}) {
+function makeAction(name = 'Interception') {
     return {
-        name: 'Interception',
+        name,
         automation: {
             type: 'interception',
             trigger: 'ally_within_5ft_attacked',
@@ -117,9 +112,7 @@ function makeAction(overrides = {}) {
             requiresShield: true,
             casting_time: '1 reaction',
             hasAutomation: true,
-            ...overrides.automation,
         },
-        ...overrides,
     };
 }
 
@@ -141,16 +134,15 @@ function lastAttack() {
     };
 }
 
-function mainLogEntry(featureName = 'Interception') {
+function mainLogEntry(featureName) {
     return {
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
         // #10 (owner ruling 2026-12-20 — W-REACTION): "impose Disadvantage and"
         // is gone with the te grant — the row claims only what the lane does
-        // (damage reduction + heal). The second 'Disadvantage imposed…' row was
-        // REMOVED with the grant (the log-row honesty family: no row may claim
-        // an effect the handler no longer applies).
+        // (damage reduction + heal). The exact-string pin below doubles as the
+        // no-Disadvantage-claim census: a row claiming a removed effect fails it.
         description: `${playerName} used ${featureName} (Reaction) to reduce damage by ${REDUCTION} on ${attackerName}'s attack against ${defenderName}. ${defenderName} healed ${HEAL} HP.`,
         targetName: defenderName,
         timestamp: expect.any(Number),
@@ -186,46 +178,36 @@ describe('interceptionHandler logging', () => {
         diceRoller.rollExpression.mockReturnValue({ total: ROLL_TOTAL, rolls: [ROLL_TOTAL], modifier: 0 });
     });
 
-    describe('logging', () => {
-        it('logs the main ability_use entry with exact shape and in-log amounts — exactly ONE row (#10 removed the second)', async () => {
-            await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+    it.each([
+        { label: 'default feature name', name: 'Interception' },
+        { label: 'custom feature name', name: 'CustomIntercept' },
+    ])('logs exactly ONE ability_use row with exact shape and in-log amounts ($label)', async ({ name }) => {
+        await handle(makeAction(name), makePlayerStats(), campaignName, mapName);
 
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
-            expect(logService.addEntry).toHaveBeenNthCalledWith(
-                1,
-                campaignName,
-                mainLogEntry()
-            );
-        });
+        // Exactly one row: the #10 removal left no second 'Disadvantage imposed…'
+        // line, and the exact description string pins what the single row claims.
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, mainLogEntry(name));
+    });
 
-        it('logs no Disadvantage row — the #10 removal left no second line', async () => {
-            await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+    it('absorbs an addEntry rejection — the committed use still returns its popup and the failure is reported loudly', async () => {
+        const logError = new Error('Log service unavailable');
+        logService.addEntry.mockRejectedValueOnce(logError);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
-            const onlyRow = logService.addEntry.mock.calls[0][1];
-            expect(onlyRow.description).not.toContain('Disadvantage');
-        });
-
-        it('uses the custom feature name in the log line', async () => {
-            await handle(makeAction({ name: 'CustomIntercept' }), makePlayerStats(), campaignName, mapName);
-
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
-            expect(logService.addEntry).toHaveBeenNthCalledWith(
-                1,
-                campaignName,
-                mainLogEntry('CustomIntercept')
-            );
-        });
-
-        it('completes without throwing when logService.addEntry rejects', async () => {
-            const logError = new Error('Log service unavailable');
-            logService.addEntry.mockRejectedValueOnce(logError);
-
+        try {
             const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
-            // The single log row was attempted; the .catch guard absorbed the rejection.
+            // The single log row was attempted; the .catch guard absorbed the
+            // rejection (handler still resolves with the committed-use popup)
+            // and surfaced it via console.error — a silent swallow regresses
+            // the no-fallback law undetected. Copy text is not pinned, only
+            // that the failure object itself is reported.
             expect(logService.addEntry).toHaveBeenCalledTimes(1);
             expect(result.type).toBe('popup');
-        });
+            expect(errSpy).toHaveBeenCalledWith(expect.any(String), logError);
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 });

@@ -1,24 +1,27 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // Spell-effect badge lane for ConditionEffectBadges: the te-driven spell
 // badges this file owns (taunting_step, compelled_duel, sanctuary, silenced,
 // bane_penalty, ray_of_enfeeble_debuff, ray_of_enfeeble_half_damage
 // (fixpass#1279 S251 F6 — the 2014 face), resistance_damage_reduction,
 // bless_bonus, beacon_of_hope, otos_irresistible_dance) render their exact
 // label + tooltip bytes in one golden coexistence render with an exact count
-// (#744), the bane self/other polarity flip, displayLabel passthrough, and
-// the find+guard suppression. Buff-driven faces (haste/barkskin) are proven
-// to flow through the component-internal applyActiveBuffs mapping (compute
-// guards stay falsy). The Otto's tooltip carries the #952 edition-aware cast
-// (caster rules via the characters roster — the barkskin C9 idiom).
-// Owned elsewhere, not repeated here: control-spell faces, click→escape-save
-// callback shape, and the generic wrong-target exclusion — control-spells
-// #823; first-wins dedupe / mixed-kind order — common #822; generic ×
-// removal dispatch and Taunted/haste/barkskin removal payloads —
-// target-effect-removal / effect-removal #825; isLocalhost remove-gating —
-// auras #820; per-ability save faces — save-ability #829; empty state —
-// base test.jsx. Dead storage.js mock deleted here (carried REC #823 — the
-// component never imports storage.js); mocks trimmed to the two functions
-// the component imports (#828 pattern).
+// (#744), the bane self/other polarity flip, displayLabel passthrough, the
+// find+guard suppression, the Enfeeblement repeat-save raw dispatch (BOTH
+// faces — the unmarked baseline the repeatSaveGate lane delegates here), and
+// the Otto's edition-aware tooltip + escape-payload lanes (#952). Buff-driven
+// faces (haste/barkskin) are proven to flow through the component-internal
+// applyActiveBuffs mapping (compute guards stay falsy); the barkskin tooltip
+// carries the edition-aware caster floor (B5-7/#952). Owned elsewhere, not
+// repeated here: control-spell faces, click→escape-save callback shape, and
+// the generic wrong-target exclusion — control-spells #823; first-wins
+// dedupe / mixed-kind order — common #822; generic × removal dispatch and
+// Taunted/haste/barkskin removal payloads — target-effect-removal /
+// effect-removal #825; the gated repeat-save legs (markers/latch/refusal) —
+// repeatSaveGate; registry-fallback generic badges — generic-registry-badge;
+// isLocalhost remove-gating — auras #820; per-ability save faces —
+// save-ability #829; empty state — base test.jsx. Dead storage.js mock
+// deleted here (carried REC #823 — the component never imports storage.js);
+// mocks trimmed to the two functions the component imports (#828 pattern).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
@@ -136,8 +139,10 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
         expect(screen.getByTitle('Silenced by Bard — Deafened, cannot cast spells with Verbal components')).toBeInTheDocument();
     });
 
-    // find+guard suppression is pinned once here via bane; enfeeble/resistance/
-    // bless/beacon share the identical guard shape (jsx:346-379).
+    // find+guard suppression is pinned once here via bane; enfeeble/
+    // resistance/bless/beacon share the identical find+guard spec shape in
+    // BADGE_SPECS. generic-registry-badge delegates this face here (its
+    // header: "stronger: two keys, zero badges").
     it('suppresses guarded spell badges when the compute guard is falsy despite the targetEffect', () => {
         renderBadges({
             targetEffects: [
@@ -170,31 +175,27 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
         expect(screen.getByTitle('My Bane from Cleric: -1d4 on attack rolls and saving throws')).toBeInTheDocument();
     });
 
-    it('rolls the CON repeat save with the te dc when the Enfeeblement badge is clicked', () => {
+    // The unmarked raw-dispatch baseline the repeatSaveGate lane delegates
+    // here (its header: "An UNMARKED save keeps its raw dispatch byte-identical
+    // — the spell-effects test owns that face"). Both Enfeeblement faces
+    // dispatch the CON repeat save with the te's own dc (#1279 F2: the book's
+    // end-of-turn CON save ends the spell on success — shared semantics, the
+    // new te key in the payload). The 2024 face rides its compute guard; the
+    // 2014 face is find-only (flag-less fold — no guard arms it), so the cases
+    // arm guards accordingly. Exact-payload pins, the #829 lesson.
+    it.each([
+        { effect: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', guards: { rayOfEnfeebleDamageReduction: true } },
+        { effect: 'ray_of_enfeeble_half_damage', label: 'Enfeeblement (Half Damage)', guards: {} },
+    ])('clicking the $label badge dispatches the CON repeat save with the te dc', ({ effect, label, guards }) => {
         const onRollConditionSave = vi.fn();
         renderBadges({
-            targetEffects: [{ target: CREATURE_NAME, effect: 'ray_of_enfeeble_debuff', source: 'Wizard', dc: 17 }],
-            guards: { rayOfEnfeebleDamageReduction: true },
+            targetEffects: [{ target: CREATURE_NAME, effect, source: 'Wizard', dc: 17 }],
+            guards,
             onRollConditionSave,
         });
-        fireEvent.click(screen.getByText('Enfeeblement'));
+        fireEvent.click(screen.getByText(label));
         expect(onRollConditionSave).toHaveBeenCalledTimes(1);
-        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', dc: 17, ability: 'con' });
-    });
-
-    // fixpass#1279 (S251 F6): the 2014 face's repeat-save dispatch — the SAME
-    // shape as the 2024 pin above (the book's end-of-turn CON save ends the
-    // spell on success — shared semantics, #1279 F2), the new te key in the
-    // payload. Find-only spec: no compute guard arms it (the te is flag-less).
-    it('rolls the CON repeat save with the te dc when the Enfeeblement (Half Damage) badge is clicked', () => {
-        const onRollConditionSave = vi.fn();
-        renderBadges({
-            targetEffects: [{ target: CREATURE_NAME, effect: 'ray_of_enfeeble_half_damage', source: 'Wizard', dc: 17 }],
-            onRollConditionSave,
-        });
-        fireEvent.click(screen.getByText('Enfeeblement (Half Damage)'));
-        expect(onRollConditionSave).toHaveBeenCalledTimes(1);
-        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'ray_of_enfeeble_half_damage', label: 'Enfeeblement (Half Damage)', dc: 17, ability: 'con' });
+        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: effect, label, dc: 17, ability: 'con' });
     });
 
     // Buff-driven faces: guards stay falsy so the badges can only arrive via
@@ -227,16 +228,23 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
 
     // #952 (owner ruling 4.2, 2026-12-21): the Otto's badge tooltip is
     // EDITION-AWARE on the CASTER's rules (te.source → the characters roster —
-    // the barkskin C9 idiom above; is2024 canonical reader). The 5e face
-    // grants NO Charmed (ottosDanceHandler fix#37 book verify 2026-12-20);
-    // the 2024 face grants Charmed after the initial WIS save. Exact tooltip
-    // bytes per edition, matching the barkskin pair's fixture shape.
-    it('the Otto\'s badge tooltip claims no Charmed for a 5e caster', () => {
+    // the barkskin C9 idiom above; is2024 canonical reader). Both 5e-path
+    // cases share the one is2024-falsy branch: a rostered 5e caster and a
+    // roster-miss caster (rules-absent defaults 5e). The 5e face grants NO
+    // Charmed (ottosDanceHandler fix#37 book verify 2026-12-20); exact tooltip
+    // bytes per the #829 lesson. The 2024 face (grants Charmed after the
+    // initial WIS save — PHB'24 p.303) is the dedicated test below.
+    it.each([
+        // Rostered 5e caster.
+        { source: 'Caster5e', characters: [{ name: 'Caster5e', rules: '5e' }], face: 'a rostered 5e caster' },
+        // Roster miss — rules-absent defaults 5e (the is2024 reader's contract).
+        { source: 'Mystery', face: 'a caster absent from the roster (rules-absent defaults 5e)' },
+    ])("the Otto's badge tooltip claims no Charmed for $face", ({ source, characters }) => {
         renderBadges({
-            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source: 'Caster5e', dc: 15 }],
-            characters: [{ name: 'Caster5e', rules: '5e' }],
+            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source, dc: 15 }],
+            characters,
         });
-        expect(screen.getByTitle("Otto's Irresistible Dance from Caster5e: Speed 0, Disadvantage on Dexterity saving throws and attack rolls. Click to reroll the WIS save (DC 15); a success ends the spell.")).toBeInTheDocument();
+        expect(screen.getByTitle(`Otto's Irresistible Dance from ${source}: Speed 0, Disadvantage on Dexterity saving throws and attack rolls. Click to reroll the WIS save (DC 15); a success ends the spell.`)).toBeInTheDocument();
         // Strongest form: no Charmed claim ANYWHERE in the rendered lane.
         expect(screen.queryByTitle(/Charmed/)).not.toBeInTheDocument();
     });
@@ -249,47 +257,30 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
         expect(screen.getByTitle("Otto's Irresistible Dance from Caster2024: Charmed, Speed 0, Disadvantage on Dexterity saving throws and attack rolls. Click to reroll the WIS save (DC 15); a success ends the spell.")).toBeInTheDocument();
     });
 
-    it('the Otto\'s badge tooltip keeps the 5e copy when the caster is not on the roster (rules-absent defaults 5e)', () => {
-        renderBadges({
-            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source: 'Mystery', dc: 15 }],
-        });
-        expect(screen.getByTitle("Otto's Irresistible Dance from Mystery: Speed 0, Disadvantage on Dexterity saving throws and attack rolls. Click to reroll the WIS save (DC 15); a success ends the spell.")).toBeInTheDocument();
-        expect(screen.queryByTitle(/Charmed/)).not.toBeInTheDocument();
-    });
-
     // #952 scope addition (owner ruling 4.1, 2026-12-21): the escape PAYLOAD
     // derives from the te's own conditions stamp — the ONE source the escape
     // text, the condition-removed rows (createRollConditionSaveHandler
-    // teStampedConditions) and this onClick all read. The 5e face stamps
-    // ['speed_zero'] ⇒ the save dispatches against Speed 0 (never a false
-    // Charmed claim); the 2024 face stamps ['charmed','speed_zero'] ⇒ Charmed
-    // (byte-identical to the pre-4.1 payload). Exact-bytes pins, the #829
-    // lesson, mirroring the Enfeeblement click pin above.
-    it('the Otto\'s badge escape payload dispatches Speed 0 — never Charmed — for a 5e-stamped te', () => {
+    // teStampedConditions) and this onClick all read. The FIRST stamped
+    // condition is the dispatch key: the 5e face stamps ['speed_zero'] ⇒ the
+    // save dispatches against Speed 0 (never a false Charmed claim); the 2024
+    // face stamps ['charmed','speed_zero'] ⇒ Charmed (byte-identical to the
+    // pre-4.1 payload). The rendered-lane no-Charmed negatives live in the
+    // tooltip cases above; the exact-payload pin below is the stronger form
+    // for the dispatch lane. Exact-bytes pins, the #829 lesson, mirroring the
+    // Enfeeblement click pin above.
+    it.each([
+        { source: 'Caster5e', rules: '5e', conditions: ['speed_zero'], save: { key: 'speed_zero', label: 'Speed 0', dc: 15, ability: 'wis' } },
+        { source: 'Caster2024', rules: '2024', conditions: ['charmed', 'speed_zero'], save: { key: 'charmed', label: 'Charmed', dc: 15, ability: 'wis' } },
+    ])('the Otto\'s badge escape payload dispatches the first stamped condition for a $rules-stamped te', ({ source, rules, conditions, save }) => {
         const onRollConditionSave = vi.fn();
         renderBadges({
-            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source: 'Caster5e', dc: 15, conditions: ['speed_zero'] }],
-            characters: [{ name: 'Caster5e', rules: '5e' }],
+            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source, dc: 15, conditions }],
+            characters: [{ name: source, rules }],
             onRollConditionSave,
         });
         fireEvent.click(screen.getByText("Otto's Irresistible Dance"));
         expect(onRollConditionSave).toHaveBeenCalledTimes(1);
-        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'speed_zero', label: 'Speed 0', dc: 15, ability: 'wis' });
-        // Strongest form: no Charmed claim ANYWHERE in the rendered lane.
-        expect(screen.queryByText(/Charmed/)).not.toBeInTheDocument();
-        expect(screen.queryByTitle(/Charmed/)).not.toBeInTheDocument();
-    });
-
-    it('the Otto\'s badge escape payload keeps the truthful Charmed dispatch for a 2024-stamped te', () => {
-        const onRollConditionSave = vi.fn();
-        renderBadges({
-            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source: 'Caster2024', dc: 15, conditions: ['charmed', 'speed_zero'] }],
-            characters: [{ name: 'Caster2024', rules: '2024' }],
-            onRollConditionSave,
-        });
-        fireEvent.click(screen.getByText("Otto's Irresistible Dance"));
-        expect(onRollConditionSave).toHaveBeenCalledTimes(1);
-        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'charmed', label: 'Charmed', dc: 15, ability: 'wis' });
+        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, save);
     });
 
     it('the Otto\'s badge offers no escape click when the te carries no conditions stamp (honest refusal — tooltip + GM × still live)', () => {

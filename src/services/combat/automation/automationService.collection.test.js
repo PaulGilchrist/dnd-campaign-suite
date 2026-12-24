@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // CITATION-OWNER (#957/#960): automationService.collection.test.js owns service-level catalog
 // categorization — which features the facade collects, what filters them out, and which bucket
 // each survivor lands in. Row-bytes belong to the builder lanes; exhaustive type→bucket dispatch
@@ -19,38 +19,12 @@
 // directly, so this facade leg would go dark without it).
 //
 // attack_rider predicate routing (trigger/chooseOne/maxEffects → passives) REMOVED here:
-// strict-subset duplicate of automationCollector.types.test.js:252-265, per that file's
-// ATTACK_RIDER_OWNER-SPLIT-VERDICT (#2089) which rec'd this exact cut for this turn.
+// strict-subset duplicate of automationCollector.types.test.js's attack_rider describe,
+// per that file's ATTACK_RIDER_OWNER-SPLIT-VERDICT (#2089).
 // great_weapon_fighting / fortified_health / countercharm / font_of_inspiration kept as
 // CATALOG-BUCKET faces only (type+name fingerprint); their row bytes are cited-owned
 // by automationInfoBuilder/damage.test.js, passive.test.js, core-handlers.test.js and
 // diverse.test.js respectively — do not re-pin bytes here.
-//
-// Old → new line map (old file had 27 tests, now 5):
-//   old:17  null/undefined/empty buckets        → new "returns nine empty buckets"
-//   old:39  no-automation/null skip             → new "filter legs"
-//   old:50  empty automation array skip         → new "filter legs"
-//   old:66  save_attack/attack_rider/bonus_attacks/resource_pool → actions → golden
-//   old:78  healing/buff_ally action split       → golden
-//   old:91  warding_bond/font_of_magic actions   → golden (warding_bond name fingerprint)
-//   old:98  extra_action bonus_action skip       → golden (row ACTUALLY lands in actions,
-//                                                    not skipped — old title was dishonest)
-//   old:113 damage_reduction/auto_reroll/reaction_debuff → golden
-//   old:124 countercharm reaction                 → golden (bytes: infoBuilder/core-handlers)
-//   old:150 passive_rule/evasion/resistance       → golden
-//   old:161 fortified_health passive              → golden
-//   old:169 font_of_inspiration passive           → golden (now pins dual-bucket too)
-//   old:187 combat_stance special                 → golden
-//   old:196 attack_rider predicate routing        → REMOVED (types.test.js:252-265 superset)
-//   old:222 primalKnowledge skills extract        → golden (exact skills array)
-//   old:229 primalKnowledge empty legs            → golden (empty-skills feature)
-//   old:246 great_weapon_fighting catalog face    → golden (bytes: infoBuilder/damage.test.js)
-//   old:264 mixed categorization                  → golden
-//   old:280 array automation per-item             → golden (array feature in roster;
-//                                                    CLA-061 Contact Patron stays in types.test.js)
-//   old:292 unknown type skip                     → filter legs (full envelope)
-//   old:307/315/324 process empty/null buckets    → "returns the empty envelope"
-//   old:333/341/353/362 process push/dedupe      → "pushes new rows… deduped by name"
 import { describe, it, expect } from 'vitest'
 
 import {
@@ -78,8 +52,12 @@ const EMPTY_CATALOG = catalog(Object.fromEntries(BUCKETS.map(b => [b, []])))
 // ── collectAutomationFromFeatures (service facade) ─────────────────────────
 
 describe('collectAutomationFromFeatures – input contract', () => {
-    it('returns nine empty buckets for null, undefined, and empty feature arrays', () => {
-        expect(catalog(collectAutomationFromFeatures(null, playerStats))).toEqual(EMPTY_CATALOG)
+    it('returns exactly nine empty buckets for null, undefined, and empty feature arrays', () => {
+        // Pin the envelope's key set directly: catalog() only fingerprints the nine known
+        // buckets, so a collector-added tenth bucket would slip past a catalog-only assert.
+        const nullResult = collectAutomationFromFeatures(null, playerStats)
+        expect(Object.keys(nullResult).sort()).toEqual([...BUCKETS].sort())
+        expect(catalog(nullResult)).toEqual(EMPTY_CATALOG)
         expect(catalog(collectAutomationFromFeatures(undefined, playerStats))).toEqual(EMPTY_CATALOG)
         expect(catalog(collectAutomationFromFeatures([], playerStats))).toEqual(EMPTY_CATALOG)
     })
@@ -143,7 +121,8 @@ describe('collectAutomationFromFeatures – mixed roster catalog envelope', () =
                 { type: 'buff_ally', name: 'Group Blessing' },
                 // extra_action lands in actions even with action:'bonus_action' — the builder
                 // does not carry action through, so routeCtPassiveBonusOrAction takes the default.
-                // (The retired old:98 test only checked bonusActions empty and mis-titled this "skipped".)
+                // (An earlier test mis-titled this leg "skipped" after only checking bonusActions
+                // was empty — the row ACTUALLY lands in actions.)
                 { type: 'extra_action', name: 'Extra Action' },
                 { type: 'resource_pool', name: 'Ki Pool' },
                 { type: 'font_of_magic', name: 'Font of Magic' },

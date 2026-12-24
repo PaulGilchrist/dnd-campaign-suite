@@ -1,23 +1,22 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
-// damageTypeModifierHandler — deterministic contract pins for the
-// damage_type_modifier (Empowered Strikes, 2024) automation lane.
+// @maintained-by-ai 2026-12-24
+// damageTypeModifierHandler — contract pins for the damage_type_modifier
+// (Empowered Strikes, 2024) automation lane.
 //
-// Liveness (verified 2026-10-15):
-// - handle: LIVE — registered as HANDLER_MAP.damage_type_modifier
-//   (automation/index.js) and dispatched via executeHandler from the
-//   CharActions / CharSpecialActions / useCharActionsAutomation rows.
-//   NOTE: its modal branch (modalName 'damageTypeModifier') has no entry in
-//   modalMap / MODAL_DISPATCH / CHOICE_MODAL_EVENTS, so every dispatcher
-//   silently drops it (CLA-384 pattern). Pinned here as the handler's own
-//   contract; the dropped-chooser wiring is reported, not fixed in tests.
-// - applyDamageTypeChoice: NO production caller — the live apply lane is the
-//   inline useModalHandlers.handleDamageTypeModifierChoice (covered by
-//   useModalHandlers-damage.test.js). This export is nonetheless the SOLE
+// Wiring facts (re-verified 2026-12-24):
+// - handle is LIVE: registered as HANDLER_MAP.damage_type_modifier
+//   (automation/index.js:418); the row data comes from
+//   public/data/2024/classes.json. Its { modalName: 'damageTypeModifier' }
+//   result has NO dispatch entry (MODAL_DISPATCH / CHOICE_MODAL_EVENTS /
+//   modalMap), so the modal branch is dropped by every dispatcher
+//   (CLA-384 pattern) — the live chooser is the pipeline's
+//   _damageTypeModifier pause lane, covered by
+//   useModalHandlers-damage.test.js and
+//   attackRollDamageSteps-featureDamage.test.js. The dropped-chooser
+//   wiring is reported, not fixed here.
+// - applyDamageTypeChoice has NO production caller, but it is the sole
 //   writer of the `empoweredStrikesDamageType` runtime key that
-//   attackRollPostDamage.applyDamageTypeModifiers reads, so the exact runtime
-//   bridge stays pinned; popup/log string plumbing of this dormant export is
-//   kept to one verbatim pin each, and its duplicate addEntry-reject guard
-//   (same .catch idiom as handle) was removed.
+//   attackRollPostDamage.js:91 reads, so the bridge contract (both keys,
+//   { round, activeCreature } latch shape) stays pinned here.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -70,8 +69,8 @@ describe('damageTypeModifierHandler', () => {
     combatData.setCombatSummaryCache(null, campaignName);
   });
 
-  describe('handle (live executeHandler lane)', () => {
-    it('returns modal with action, playerStats, and campaignName when options are present', async () => {
+  describe('handle (live HANDLER_MAP lane)', () => {
+    it('logs ability_use and resolves to the chooser modal even when the log write rejects', async () => {
       const action = makeAction({
         options: [
           { name: 'Thunder', damageType: 'Thunder' },
@@ -79,9 +78,19 @@ describe('damageTypeModifierHandler', () => {
         ],
       });
       const ps = makePlayerStats();
+      logService.addEntry.mockRejectedValueOnce(new Error('network'));
 
       const result = await handle(action, ps, campaignName, null);
 
+      // Fire-and-forget log lane: a broken log service must never break the click.
+      expect(logService.addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'ability_use',
+          characterName: 'TestFighter',
+          abilityName: 'Empowered Strikes',
+        }),
+      );
       expect(result).toEqual({
         type: 'modal',
         modalName: 'damageTypeModifier',
@@ -93,119 +102,75 @@ describe('damageTypeModifierHandler', () => {
       });
     });
 
-    it('returns info popup when options array is empty or undefined', async () => {
-      const ps = makePlayerStats();
-
-      // empty array
-      let action = makeAction({ options: [] });
-      let result = await handle(action, ps, campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-
-      // undefined options
-      action = makeAction({ options: undefined });
-      result = await handle(action, ps, campaignName, null);
+    it.each([
+      ['an empty options array', []],
+      ['missing options', {}],
+    ])('falls back to the automation_info popup for %s', async (_label, automation) => {
+      const result = await handle(makeAction(automation), makePlayerStats(), campaignName, null);
 
       expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-    });
-
-    it('logs ability_use on invocation regardless of options', async () => {
-      const action = makeAction({ options: [{ name: 'Thunder', damageType: 'Thunder' }] });
-      const ps = makePlayerStats();
-
-      await handle(action, ps, campaignName, null);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          characterName: 'TestFighter',
-          abilityName: 'Empowered Strikes',
-          description: expect.stringContaining('Empowered Strikes'),
-        }),
-      );
-    });
-
-    it('does not throw when addEntry rejects', async () => {
-      const action = makeAction({ options: [] });
-      const ps = makePlayerStats();
-      logService.addEntry.mockRejectedValueOnce(new Error('network'));
-
-      await expect(handle(action, ps, campaignName, null)).resolves.toBeDefined();
+      // The popup renderer shows payload.name + payload.description only.
+      expect(result.payload).toMatchObject({
+        type: 'automation_info',
+        name: 'Empowered Strikes',
+        automationType: 'damage_type_modifier',
+      });
+      expect(result.payload.description).toContain('Empowered Strikes');
     });
   });
 
   describe('applyDamageTypeChoice (dormant export — sole writer of the empoweredStrikesDamageType bridge key)', () => {
-    it('returns null and makes no side effects when chosen option is not found', async () => {
+    it('returns null with zero side effects when the chosen name matches no option', async () => {
       const action = makeAction({
         options: [
           { name: 'Thunder', damageType: 'Thunder' },
           { name: 'Lightning', damageType: 'Lightning' },
         ],
       });
-      const ps = makePlayerStats();
 
-      const result = await applyDamageTypeChoice(action, ps, campaignName, 'Fire');
+      const result = await applyDamageTypeChoice(action, makePlayerStats(), campaignName, 'Fire');
 
       expect(result).toBeNull();
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('writes the pipeline bridge keys verbatim — empoweredStrikesDamageType plus _Empowered_Strikes_usedRound from the round cache, defaulting to 1', async () => {
+    it.each([
+      ['the combat summary cache', { round: 5 }, { round: 5, activeCreature: 'RogueNine' }],
+      ['no combat summary (defaults to round 1)', null, { round: 1, activeCreature: 'RogueNine' }],
+    ])('writes the bridge keys verbatim and logs the choice when reading %s', async (_label, cache, usedRound) => {
       const action = makeAction({ options: [{ name: 'Thunder', damageType: 'Thunder' }] });
       const ps = makePlayerStats({ name: 'RogueNine' });
       const otherCampaign = 'OtherCampaign';
+      combatData.setCombatSummaryCache(cache, otherCampaign);
 
-      combatData.setCombatSummaryCache({ round: 5 }, otherCampaign);
+      const result = await applyDamageTypeChoice(action, ps, otherCampaign, 'Thunder');
 
-      await applyDamageTypeChoice(action, ps, otherCampaign, 'Thunder');
-
-      // attackRollPostDamage reads exactly these keys — pin them verbatim.
-      // W11(a) single-shape: the round latch rides the canonical { round, activeCreature } record.
+      // attackRollPostDamage.js:91 reads exactly these keys — pin them verbatim.
+      // W11(a) single-shape: the round latch rides the canonical
+      // { round, activeCreature } record.
       expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
         ['RogueNine', 'empoweredStrikesDamageType', 'Thunder', otherCampaign],
-        ['RogueNine', '_Empowered_Strikes_usedRound', { round: 5, activeCreature: 'RogueNine' }, otherCampaign],
+        ['RogueNine', '_Empowered_Strikes_usedRound', usedRound, otherCampaign],
       ]);
-
-      vi.clearAllMocks();
-      combatData.setCombatSummaryCache(null, otherCampaign);
-
-      await applyDamageTypeChoice(action, ps, otherCampaign, 'Thunder');
-
-      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
-        ['RogueNine', 'empoweredStrikesDamageType', 'Thunder', otherCampaign],
-        ['RogueNine', '_Empowered_Strikes_usedRound', { round: 1, activeCreature: 'RogueNine' }, otherCampaign],
-      ]);
-    });
-
-    it('returns the automation_info popup verbatim and logs the chosen damage type', async () => {
-      const action = makeAction({ options: [{ name: 'Lightning', damageType: 'Lightning' }] });
-      const ps = makePlayerStats();
-
-      const result = await applyDamageTypeChoice(action, ps, campaignName, 'Lightning');
-
-      expect(result).toEqual({
+      expect(logService.addEntry).toHaveBeenCalledWith(
+        otherCampaign,
+        expect.objectContaining({
+          type: 'ability_use',
+          characterName: 'RogueNine',
+          abilityName: 'Empowered Strikes',
+          description: 'Empowered Strikes — damage type set to Thunder',
+        }),
+      );
+      expect(result).toMatchObject({
         type: 'popup',
         payload: {
           type: 'automation_info',
           name: 'Empowered Strikes',
           automationType: 'damage_type_modifier',
-          description: 'Damage type set to Lightning for your next Unarmed Strike.',
-          automation: { type: 'damage_type_modifier', options: [{ name: 'Lightning', damageType: 'Lightning' }] },
         },
       });
-      expect(logService.addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          characterName: 'TestFighter',
-          abilityName: 'Empowered Strikes',
-          description: 'Empowered Strikes — damage type set to Lightning',
-        }),
-      );
+      expect(result.payload.description).toContain('Thunder');
     });
   });
 });

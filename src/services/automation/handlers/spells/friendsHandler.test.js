@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle } from './friendsHandler.js';
@@ -71,7 +71,7 @@ describe('friendsHandler.handle', () => {
     });
 
     describe('save succeeds', () => {
-        it('returns exact success popup pinning full description (Unknown target)', async () => {
+        it('returns the no-effect popup, logs ability_use + save_result, and clears active Friends tracking', async () => {
             resolveSave({ success: true });
 
             const result = await handle(makeAction(), defaultPlayerStats, campaignName, null);
@@ -84,13 +84,6 @@ describe('friendsHandler.handle', () => {
                     description: 'Unknown succeeded on the Wisdom save. Friends has no effect.',
                 },
             });
-        });
-
-        it('logs ability_use then save_result with full composed strings', async () => {
-            resolveSave({ success: true });
-
-            await handle(makeAction(), defaultPlayerStats, campaignName, null);
-
             expect(addEntry).toHaveBeenCalledTimes(2);
             expect(addEntry).toHaveBeenNthCalledWith(
                 1,
@@ -115,9 +108,11 @@ describe('friendsHandler.handle', () => {
                     success: true,
                 }),
             );
+            // Spell had no effect — the active-Friends tracking key is cleared.
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', activeKey, null, campaignName);
         });
 
-        it('stores spell attack and records zero-damage success target result', async () => {
+        it('records the rollback ledger: storeSpellLastAttack shape + zero-filled success target result', async () => {
             resolveSave({ success: true });
 
             await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null);
@@ -140,34 +135,19 @@ describe('friendsHandler.handle', () => {
                 appliedDamage: 0,
             });
         });
-
-        it('clears active Friends tracking after a successful save', async () => {
-            resolveSave({ success: true });
-
-            await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', activeKey, null, campaignName);
-        });
-
-        it('survives rejected log entries on the success path', async () => {
-            resolveSave({ success: true });
-            addEntry.mockRejectedValueOnce(new Error('log error'));
-            addEntry.mockRejectedValueOnce(new Error('save result log error'));
-
-            const result = await handle(makeAction(), defaultPlayerStats, campaignName, null);
-
-            expect(result.type).toBe('popup');
-            expect(addEntry).toHaveBeenCalledTimes(2);
-        });
     });
 
     describe('save fails', () => {
-        it('writes charmed once preserving other conditions and tracks active target without clearing', async () => {
+        it('non-immune target is consulted (Ruling 5.7) then Charmed: dedup + preserve other conditions, tracking set, ledger carries the roll', async () => {
             resolveSave({ success: false, roll: 3, total: 6 });
             getRuntimeValue.mockReturnValue(['charmed', 'frightened']);
 
-            await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null);
+            await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null, [{ name: 'Goblin' }]);
 
+            // Ruling 5.7 falsifier folded in: the oracle is consulted with the
+            // resolved target + transported roster + the imposed condition, and
+            // resolving FALSE must take the normal save (never auto-success).
+            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }], 'charmed');
             const conditionWrites = setRuntimeValue.mock.calls.filter((c) => c[1] === 'activeConditions');
             expect(conditionWrites).toEqual([['Goblin', 'activeConditions', ['frightened', 'charmed'], campaignName]]);
             const activeWrites = setRuntimeValue.mock.calls.filter((c) => c[1] === activeKey);
@@ -182,46 +162,15 @@ describe('friendsHandler.handle', () => {
             });
         });
 
-        it('defaults to empty conditions when getRuntimeValue is undefined', async () => {
+        it('bare failure (no roll data, no existing conditions): charmed-only write, zero-filled ledger, exact expiration + condition log', async () => {
             resolveSave({ success: false });
             getRuntimeValue.mockReturnValue(undefined);
 
             await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null);
 
+            // Missing conditions default to empty — charmed is the ONLY condition.
             expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
-        });
-
-        it('applies exact-shape expiration and posts full condition log entry', async () => {
-            resolveSave({ success: false });
-
-            await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null);
-
-            expect(addExpiration).toHaveBeenCalledWith({
-                attackerName: 'Bard1',
-                targetName: 'Goblin',
-                effects: [{ type: 'condition', condition: 'charmed' }],
-                campaignName,
-                rounds: 2,
-            });
-            expect(addEntry).toHaveBeenCalledWith(
-                campaignName,
-                expect.objectContaining({
-                    type: 'condition',
-                    action: 'applied',
-                    characterName: 'Goblin',
-                    condition: 'Charmed',
-                    reason: 'Friends cantrip',
-                    note: 'Goblin is Charmed by Bard1 (Concentration, up to 1 minute). The spell ends if concentration is lost, on initiative roll, short rest, or long rest.',
-                }),
-            );
-        });
-
-        it('records zero-roll failure target result', async () => {
-            resolveSave({ success: false });
-
-            await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null);
-
-            expect(addTargetResult).toHaveBeenCalledTimes(1);
+            // No roll occurred → ledger zero-fills roll/total.
             expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
                 targetName: 'Goblin',
                 saveResult: 'failure',
@@ -230,11 +179,28 @@ describe('friendsHandler.handle', () => {
                 conditions: ['charmed'],
                 appliedDamage: 0,
             });
+            // 2-round minimum backstop expiration (concentration handles the rest).
+            expect(addExpiration).toHaveBeenCalledWith({
+                attackerName: 'Bard1',
+                targetName: 'Goblin',
+                effects: [{ type: 'condition', condition: 'charmed' }],
+                campaignName,
+                rounds: 2,
+            });
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'condition',
+                action: 'applied',
+                characterName: 'Goblin',
+                condition: 'Charmed',
+                reason: 'Friends cantrip',
+                note: 'Goblin is Charmed by Bard1 (Concentration, up to 1 minute). The spell ends if concentration is lost, on initiative roll, short rest, or long rest.',
+            }));
         });
 
-        it('returns exact failure popup with full description and echoed automation', async () => {
+        it('returns the exact failure popup with full description and echoed automation', async () => {
             const auto = { type: 'friends', targetName: 'Goblin', saveDc: 13 };
             resolveSave({ success: false });
+            getRuntimeValue.mockReturnValue([]);
 
             const result = await handle(makeAction({ targetName: 'Goblin', saveDc: 13 }), defaultPlayerStats, campaignName, null);
 
@@ -250,50 +216,46 @@ describe('friendsHandler.handle', () => {
             });
         });
 
-        it('survives a rejected condition log entry on the failure path', async () => {
+        it('survives rejected log entries — Charmed still applied, popup intact', async () => {
             resolveSave({ success: false });
-            addEntry.mockResolvedValueOnce(undefined);
+            getRuntimeValue.mockReturnValue([]);
+            addEntry.mockRejectedValueOnce(new Error('ability_use log error'));
             addEntry.mockRejectedValueOnce(new Error('condition log error'));
 
             const result = await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null);
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Charmed');
+            expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
         });
     });
 
     describe('save listener wiring', () => {
-        it('creates the save listener with the exact prompt options', async () => {
-            resolveSave({ success: true });
-
-            await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null);
-
-            expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-                targetName: 'Goblin',
-                attackerName: 'Bard1',
-                saveType: 'WIS',
-                saveDc: 10,
-                dcSuccess: 'none',
-                disadvantage: false,
-                condition: 'charmed',
-            });
-        });
-
-        it('passes saveDc through buildSaveDc into the listener and rollback store', async () => {
+        it('delegates the DC to buildSaveDc; exact prompt options + rollback store carry it', async () => {
             resolveSave({ success: true });
 
             await handle(makeAction({ targetName: 'Goblin', saveDc: 13 }), defaultPlayerStats, campaignName, null);
 
+            // The DC authority is buildSaveDc — never a hardcoded value.
             expect(buildSaveDc).toHaveBeenCalledWith(
                 { type: 'friends', targetName: 'Goblin', saveDc: 13 },
                 defaultPlayerStats,
             );
-            expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ saveDc: 13 }));
+            expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+                targetName: 'Goblin',
+                attackerName: 'Bard1',
+                saveType: 'WIS',
+                saveDc: 13,
+                dcSuccess: 'none',
+                disadvantage: false,
+                condition: 'charmed',
+            });
             expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, expect.objectContaining({ saveDc: 13 }));
         });
 
-        it('applies disadvantage only when metamagicHeighten is set', async () => {
+        it('Heightened Spell (metamagicHeighten) arms disadvantage on the target save', async () => {
             resolveSave({ success: false });
+            getRuntimeValue.mockReturnValue([]);
 
             await handle(
                 { name: 'Friends', automation: { type: 'friends', targetName: 'Goblin' }, metaCtx: { metamagicHeighten: true } },
@@ -338,8 +300,9 @@ describe('friendsHandler.handle', () => {
             );
         });
 
-        it('defaults missing automation to empty object, DC 10, Unknown target, still applying charmed', async () => {
+        it('missing automation defaults to {}, DC 10, Unknown target — still applies Charmed', async () => {
             resolveSave({ success: false });
+            getRuntimeValue.mockReturnValue([]);
 
             const result = await handle({ name: 'Friends' }, defaultPlayerStats, campaignName, null);
 
@@ -348,22 +311,18 @@ describe('friendsHandler.handle', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.targetName).toBe('Unknown');
             expect(setRuntimeValue).toHaveBeenCalledWith('Unknown', 'activeConditions', ['charmed'], campaignName);
-            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ targetName: 'Unknown', rounds: 2 }));
-            expect(addEntry).toHaveBeenCalledTimes(2);
         });
     });
 
     // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
-    // immunity gate (2024 PHB p.28). Friends has NO per-spell immunity clause in
+    // immunity rule (2024 PHB p.28). Friends has NO per-spell immunity clause in
     // either edition, so the 2024 gate STANDS ALONE. The oracle is the single
-    // source (charmImmunity.js); these pins own the handler's CONSULTATION of it.
+    // source (charmImmunity.js); this pin owns the handler's CONSULTATION of it.
+    // The false-face (non-immune → normal save) is pinned in the 'save fails'
+    // group above, which asserts the oracle consultation on the normal lane.
     describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
-        beforeEach(() => {
-            isConditionImmune2024.mockResolvedValue(false);
-        });
-
-        it('a 2024 Charmed-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, immune popup, ZERO condition writes, tracking key never set', async () => {
-            isConditionImmune2024.mockResolvedValue(true);
+        it('a Charmed-immune target AUTOMATICALLY SUCCEEDS — no prompt, null-roll ledger, immune popup, ZERO writes', async () => {
+            isConditionImmune2024.mockResolvedValueOnce(true);
 
             const result = await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null, [{ name: 'Goblin' }]);
 
@@ -401,18 +360,6 @@ describe('friendsHandler.handle', () => {
                     description: 'Goblin is immune to the Charmed condition — Friends has no effect.',
                 },
             });
-        });
-
-        it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed on fail)', async () => {
-            resolveSave({ success: false });
-            isConditionImmune2024.mockResolvedValue(false);
-            getRuntimeValue.mockReturnValue([]);
-
-            await handle(makeAction({ targetName: 'Goblin' }), defaultPlayerStats, campaignName, null, []);
-
-            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'charmed');
-            expect(createSaveListener).toHaveBeenCalled();
-            expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
         });
     });
 });

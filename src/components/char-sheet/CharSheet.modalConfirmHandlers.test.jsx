@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // ---------------------------------------------------------------------------
 // CharSheet modal CANCEL/SKIP lane (render + close-without-dispatch).
 // Each shape-change / Shield of Faith popup must render its modal with the
 // popup's config (title, maxCR, targets, exclusions) and cancelling must
 // close the popup WITHOUT dispatching to any transform service.
+// Shield of Faith additionally pins renderPopup's SUPPRESSION of its type —
+// the chooser is rendered from CharSheet's own state, so a suppression
+// regression would double-render the AttackResultPopup fallback beside it.
 // The confirm → service dispatch lane lives in CharSheet.actionHandlers.test.jsx —
 // do not duplicate dispatch assertions here.
 // ---------------------------------------------------------------------------
@@ -216,6 +219,12 @@ vi.mock('./modals/ObjectTransformModal.jsx', () => ({
   default: vi.fn(() => <div data-testid="object-transform-modal">modal</div>),
 }));
 
+// Inert unless the Shield-of-Faith suppression branch regresses — the mock's
+// testid then proves renderPopup stopped staying silent for that popup type.
+vi.mock('../common/AttackResultPopup.jsx', () => ({
+  default: vi.fn(() => <div data-testid="attack-result-popup" />),
+}));
+
 // ---------------------------------------------------------------------------
 // Mocks — hooks
 // ---------------------------------------------------------------------------
@@ -346,7 +355,9 @@ describe('shape-change modals: cancel closes the popup without dispatching', () 
       popupHtml: { type: 'true_polymorph_object', campaignName: CAMPAIGN },
       testId: 'object-transform-modal',
       modalPath: './modals/ObjectTransformModal.jsx',
-      expectedProps: {},
+      // ObjectTransformModal is a bare handler carrier — its whole prop
+      // contract is the two wired callbacks (no config props to forward).
+      expectedProps: { onConfirm: expect.any(Function), onCancel: expect.any(Function) },
       service: applyObjectTransform,
     },
   ])('$label: renders its modal, cancel clears the popup and skips the transform', async ({
@@ -383,6 +394,10 @@ describe('Shield of Faith target selection modal', () => {
 
     const modalProps = await lastModalProps('./modals/shared/SecondaryTargetModal.jsx');
     expect(screen.getByTestId('secondary-target-modal')).toBeInTheDocument();
+    // POPUP_TYPES_HANDLED_OUTSIDE suppression (CharSheet.modals.jsx): renderPopup
+    // must stay silent for this type — CharSheet.jsx renders the chooser itself,
+    // so a regression here renders the AttackResultPopup fallback beside it.
+    expect(screen.queryByTestId('attack-result-popup')).not.toBeInTheDocument();
     expect(modalProps.title).toBe('Shield of Faith');
     expect(modalProps.confirmLabel).toBe('Cast');
     expect(modalProps.targets).toEqual([

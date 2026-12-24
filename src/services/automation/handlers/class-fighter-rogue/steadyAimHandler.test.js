@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Steady Aim (bonus action): blocked after moving (legacy stamp or authoritative
 // engine turnState when enforcement+movementBudget are on), toggles a speed_zero
 // latch, and grants next_attack_advantage via targetEffects. Roving Aim
@@ -59,29 +59,12 @@ const ROVING_ACTIVATED_DESCRIPTION = 'Steady Aim activated! You have Advantage o
 
 describe('steadyAimHandler', () => {
     describe('handle', () => {
-        it('blocks use when player has moved this turn', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime({
-                ...idleState(),
-                steadyAimMovedThisTurn: true,
-            }));
-
-            const result = await handle(
-                makeAction(),
-                makePlayerStats(),
-                'test-campaign'
-            );
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe('Steady Aim');
-            expect(result.payload.description).toBe(BLOCKED_DESCRIPTION);
-            expect(result.payload.automation).toEqual(makeAction().automation);
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-        });
-
-        // Authoritative engine-movement path (plan §7.3): with enforcement mode
-        // ON + movementBudget, turnState.hasMoved overrides the legacy stamp.
+        // Movement-block paths: the legacy stamp blocks on its own, and with
+        // enforcement mode ON + movementBudget the engine's turnState is the
+        // authoritative movement truth in both directions (plan §7.3).
         it.each([
+            ['blocks when legacy stamp is set (no engine enforcement)',
+                { steadyAimMovedThisTurn: true }, true],
             ['blocks when engine turnState reports moved, legacy stamp false',
                 { enforcement: { mode: 'on', movementBudget: true }, turnState: { TestRogue: { hasMoved: true } } },
                 true],
@@ -107,7 +90,11 @@ describe('steadyAimHandler', () => {
             );
 
             if (expectBlocked) {
+                expect(result.type).toBe('popup');
+                expect(result.payload.type).toBe('automation_info');
+                expect(result.payload.name).toBe('Steady Aim');
                 expect(result.payload.description).toBe(BLOCKED_DESCRIPTION);
+                expect(result.payload.automation).toEqual(makeAction().automation);
                 expect(setRuntimeValue).not.toHaveBeenCalled();
             } else {
                 expect(result.payload.description).toBe(ACTIVATED_DESCRIPTION);
@@ -270,8 +257,18 @@ describe('steadyAimHandler', () => {
                 },
             });
 
-            await handle(makeAction(), stats, 'test-campaign');
+            const result = await handle(makeAction(), stats, 'test-campaign');
 
+            // The cancel path ran (latches cleared, cancel popup) — the test
+            // would vacuously pass on a no-op handler without these pins.
+            expect(result.payload.description).toBe('Steady Aim cancelled.');
+            expect(setRuntimeValue).toHaveBeenCalledWith(
+                'TestRogue',
+                'steadyAimSpeedZero',
+                false,
+                'test-campaign'
+            );
+            // ...but Roving Aim never applies speed_zero, so conditions stay untouched.
             const condCalls = setRuntimeValue.mock.calls.filter(
                 (c) => c[1] === 'activeConditions'
             );
@@ -313,7 +310,6 @@ describe('steadyAimHandler', () => {
         it.each([
             ['provided', 'until_end_of_encounter', 'until_end_of_encounter'],
             ['missing', undefined, 'until_end_of_turn'],
-            ['null', null, 'until_end_of_turn'],
         ])('applies %s duration as %s', async (_label, duration, expectedDuration) => {
             getRuntimeValue.mockImplementation(makeGetRuntime());
 

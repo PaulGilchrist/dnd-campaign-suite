@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-24
 // MA-1014 origin lane: resolveUtilitySpellCastRow — adjudication behind the
 // Ice Devil "Ice Wall" spell chip (spell_save_dc-only zone/utility row,
 // Recharge 6). Pressing the chip: recharge spends at resolve via the REAL
@@ -21,8 +21,11 @@
 //     te registry golden #1012, conditionEffects CANON #1000
 //
 // old→new map:
-//   old 'spends recharge at resolve...'      → it.each available face 'never used'
-//   old 'recovered row re-spends...'         → it.each available face 'recovered'
+//   old 'spends recharge at resolve...'      → available-press test 'never used'
+//   old 'recovered row re-spends...'         → REMOVED (2026-12-24 trim): the
+//     gate recovered→available face is CANON in monsterRecharge.test.js's
+//     truth table (:101) and the resolver path is identical to the never-used
+//     face — a redundant re-drive of an owned behavior
 //   old 'refuses with the shared popup...'   → double-press cycle (latch #949)
 //   old 'non-utility action...'              → kept, strengthened with the
 //     zero-store-reads guard pin (#1035); the sibling ma1016 copy of this
@@ -58,8 +61,8 @@ const SPELL = { name: 'Wall of Ice', level: 6, concentration: true, duration: 'U
 
 const SPENT_ENTRY = { 'Ice Wall': { recharged: false, threshold: 6 } };
 
-function makeDeps(initialRecharge = null) {
-  const store = { [`${MONSTER}.monsterRecharge`]: initialRecharge };
+function makeDeps() {
+  const store = { [`${MONSTER}.monsterRecharge`]: null };
   return {
     store,
     deps: {
@@ -82,13 +85,14 @@ function press(deps, setPopupHtml = vi.fn()) {
 const stampWrites = (deps) => deps.setRuntimeValue.mock.calls.filter(c => c[1] === 'lastSpellCast');
 
 describe('MA-1014 Ice Wall chip — available press spends at resolve', () => {
-  // Gate-available faces (monsterRecharge.js:63): no entry, or a recovered
-  // recharged:true entry — the chip re-spends with a fresh charge.
-  it.each([
-    ['never used', null],
-    ['recovered (recharged:true)', { 'Ice Wall': { recharged: true, threshold: 6 } }],
-  ])('%s: one merged recharge write + spend log + advisory cast, no popup', async (_face, initialRecharge) => {
-    const { store, deps } = makeDeps(initialRecharge);
+  // Gate-available face (monsterRecharge.js:63): no stored entry — the chip
+  // spends at resolve with a fresh charge. The recovered (recharged:true)
+  // face is NOT re-driven here: the gate truth table is CANON in
+  // monsterRecharge.test.js (:101 'recharged entry' → available) and the
+  // resolver's execution path is identical to the never-used face; the
+  // spent-face store read-back is pinned by the double-press cycle below.
+  it('never used: one merged recharge write + spend log + advisory cast, no popup', async () => {
+    const { store, deps } = makeDeps();
     const setPopupHtml = vi.fn();
     const res = await press(deps, setPopupHtml);
 
@@ -140,7 +144,7 @@ describe('#1087 concentration note — honest absence when the row lacks a durat
   // byte-intact; the strongest form pins the FULL description plus both
   // banned-claim guards.
   it('concentration:true + duration absent → note omitted, zero fabricated duration, rest of the advisory unchanged', async () => {
-    const { deps } = makeDeps(null);
+    const { deps } = makeDeps();
     const setPopupHtml = vi.fn();
     const res = await resolveUtilitySpellCastRow({
       action: ICE_WALL_ROW, spellName: 'Wall of Ice',
@@ -167,7 +171,7 @@ describe('#1087 concentration note — honest absence when the row lacks a durat
 
 describe('MA-1014 Ice Wall chip — spent press refuses, latch holds', () => {
   it('double press: first cast spends, the latch refuses the re-press with popup + ice_wall_refused log, zero extra write, zero cast record', async () => {
-    const { store, deps } = makeDeps(null);
+    const { store, deps } = makeDeps();
     const setPopupHtml = vi.fn();
 
     const first = await press(deps, setPopupHtml);
@@ -201,7 +205,7 @@ describe('MA-1014 Ice Wall chip — spent press refuses, latch holds', () => {
 
 describe('MA-1014 utility guard — non-utility rows never arm this route', () => {
   it('row with neither spell_save_dc nor spellcasting_ability resolves nothing, zero store reads/writes, zero log', async () => {
-    const { deps } = makeDeps(null);
+    const { deps } = makeDeps();
     const res = await resolveUtilitySpellCastRow({
       action: { name: 'Ice Spear', attack_bonus: 10 }, spellName: 'X',
       monsterName: MONSTER, campaignName: CAMPAIGN, setPopupHtml: vi.fn(), deps,
@@ -216,7 +220,7 @@ describe('MA-1014 utility guard — non-utility rows never arm this route', () =
 describe('B4-5 cast-event stamp — round source (the #789 cached-board face)', () => {
   it('the stamp round comes from the SYNC cached board (round 3) — never the async fetcher', async () => {
     getCombatSummary.mockReturnValueOnce({ round: 3, creatures: [] });
-    const { deps } = makeDeps(null);
+    const { deps } = makeDeps();
     const res = await press(deps, vi.fn());
 
     expect(res).toEqual({ resolved: true, rechargeKey: 'Ice Wall' });

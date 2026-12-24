@@ -1,4 +1,14 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-23
+// Scope note (2026-12-23 audit): the player-target death-save/currentHitPoints
+// tests this file was created for were REMOVED with a dead-code report — that
+// branch (writeDamageResults' `target.type === 'player'` leg) is unreachable in
+// production (the sole dispatcher, useLoggedDiceRollDamage.js:144, routes only
+// type:'npc' targets here) and the engine's live player path (applyDamage.js
+// logDamageApplication) owns those writes; the dispatcher-seam death-save
+// behavior is authoritatively pinned by useLoggedDiceRollDamage.death-saves.test.js
+// and applyDamage.test.js. What remains pins this handler's reachable contract:
+// apply-option threading, the secondary-damage math, and the save→damage wiring.
+// Fixtures use NPC targets — the only shape the dispatcher can deliver.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/rules/features/viciousMockeryService.js', () => ({
@@ -82,13 +92,13 @@ import { hasPotentCantrip } from '../loggedDiceRollUtils.js';
 import { applyDamageToTarget, rollSaveForCreature } from '../../../services/rules/combat/applyDamage.js';
 import { createNpcSaveDamageHandler } from './handleNpcSaveDamage.js';
 
-describe('handleNpcSaveDamage - player targets', () => {
+describe('handleNpcSaveDamage - apply-option threading and save math', () => {
     const deps = {
         characterName: 'TestWizard',
         campaignName: 'test-campaign',
         characters: [
             { name: 'TestWizard' },
-            { name: 'PlayerTarget', computedStats: { evasionEffects: [] } },
+            { name: 'Goblin', computedStats: { evasionEffects: [] } },
         ],
         setPopupHtml: vi.fn(),
         logEntry: vi.fn(),
@@ -96,15 +106,15 @@ describe('handleNpcSaveDamage - player targets', () => {
 
     const defaultSaveResult = { roll: 12, total: 14, bonus: 2, success: false, rawRolls: [12] };
     const defaultContext = {
-        targetName: 'PlayerTarget',
+        targetName: 'Goblin',
         saveDc: 12,
         saveType: 'dex',
         dcSuccess: 'none',
         damageType: 'fire',
-        attackerName: 'Goblin',
+        attackerName: 'TestWizard',
     };
     const defaultCombatSummary = {
-        creatures: [{ name: 'PlayerTarget', type: 'player', currentHp: 10, maxHp: 10 }],
+        creatures: [{ name: 'Goblin', type: 'npc', currentHp: 10, maxHp: 10 }],
     };
     const secondaryCtx = {
         autoDamageSecondaryFormula: '1d6',
@@ -132,7 +142,7 @@ describe('handleNpcSaveDamage - player targets', () => {
         hasPotentCantrip.mockReturnValue(false);
     });
 
-    function run(contextOverride = {}, combatSummary = defaultCombatSummary) {
+    function run(contextOverride = {}) {
         return createNpcSaveDamageHandler(deps)({
             name: 'Fire Bolt',
             formula: '1d10',
@@ -141,146 +151,81 @@ describe('handleNpcSaveDamage - player targets', () => {
             modifier: 0,
             context: { ...defaultContext, ...contextOverride },
             adjustedTotal: 10,
-            combatSummary,
+            combatSummary: defaultCombatSummary,
         });
     }
 
     const setCallsFor = (prop) => setRuntimeValue.mock.calls.filter((call) => call[1] === prop);
 
-    describe('death saves on dropping to 0 HP', () => {
-        it('initializes death saves and death failures when player drops to 0 HP', async () => {
-            applyDamageToTarget.mockResolvedValue({ finalDamage: 10, newHp: 0, damageReduced: false });
+    it('does not initialize death saves when an NPC target drops to 0 HP', async () => {
+        applyDamageToTarget.mockResolvedValue({ finalDamage: 10, newHp: 0, damageReduced: false });
 
-            await run();
+        await run();
 
-            expect(setCallsFor('deathSaves')).toEqual([
-                ['PlayerTarget', 'deathSaves', [false, false, false], 'test-campaign'],
-            ]);
-            expect(setCallsFor('deathFailures')).toEqual([
-                ['PlayerTarget', 'deathFailures', [false, false, false], 'test-campaign'],
-            ]);
-        });
-
-        it('does not set death saves when the player survives the damage', async () => {
-            applyDamageToTarget.mockResolvedValue({ finalDamage: 5, newHp: 5, damageReduced: false });
-
-            await run();
-
-            expect(setCallsFor('deathSaves')).toHaveLength(0);
-            expect(setCallsFor('deathFailures')).toHaveLength(0);
-        });
-
-        it('does not set death saves for non-player targets', async () => {
-            applyDamageToTarget.mockResolvedValue({ finalDamage: 10, newHp: 0, damageReduced: false });
-
-            await run(
-                { targetName: 'Goblin' },
-                { creatures: [{ name: 'Goblin', type: 'npc', currentHp: 10, maxHp: 10 }] },
-            );
-
-            expect(setCallsFor('deathSaves')).toHaveLength(0);
-            expect(setCallsFor('deathFailures')).toHaveLength(0);
-        });
+        expect(setCallsFor('deathSaves')).toHaveLength(0);
+        expect(setCallsFor('deathFailures')).toHaveLength(0);
     });
 
-    describe('currentHitPoints updates', () => {
-        it('writes the apply result HP for player targets, damage or zero damage', async () => {
-            for (const { success, finalDamage, newHp } of [
-                { success: false, finalDamage: 7, newHp: 3 },
-                { success: true, finalDamage: 0, newHp: 10 },
-            ]) {
-                applyDamageToTarget.mockClear();
-                rollSaveForCreature.mockReturnValue({ ...defaultSaveResult, success });
-                applyDamageToTarget.mockResolvedValue({ finalDamage, newHp, damageReduced: false });
+    it('threads the player feat flag into every applyDamageToTarget call, with and without secondary damage', async () => {
+        for (const hasFeat of [true, false]) {
+            hasIgnoreResistance.mockReturnValue(hasFeat);
 
-                await run();
+            // No secondary: the primary is the only apply call.
+            applyDamageToTarget.mockClear();
+            await run({ playerStats: { name: 'TestWizard' } });
+            expect(applyDamageToTarget.mock.calls[0][4].ignoreResistance).toBe(hasFeat);
 
-                expect(setRuntimeValue).toHaveBeenCalledWith(
-                    'PlayerTarget', 'currentHitPoints', newHp, 'test-campaign',
-                );
-            }
-        });
+            // With secondary damage: the secondary applies first, then the primary.
+            applyDamageToTarget.mockClear();
+            applyDamageToTarget.mockResolvedValueOnce({ finalDamage: 4, newHp: 9, damageReduced: false });
+            await run({ ...secondaryCtx, playerStats: { name: 'TestWizard' } });
+            expect(applyDamageToTarget.mock.calls[0][4].ignoreResistance).toBe(hasFeat);
+            expect(applyDamageToTarget.mock.calls[1][4].ignoreResistance).toBe(hasFeat);
+        }
     });
 
-    describe('ignoreResistance', () => {
-        it('threads the player feat flag into primary damage options', async () => {
-            for (const hasFeat of [true, false]) {
-                applyDamageToTarget.mockClear();
-                hasIgnoreResistance.mockReturnValue(hasFeat);
+    it('halves secondary cantrip damage only when the secondary save succeeds', async () => {
+        hasPotentCantrip.mockReturnValue(true);
 
-                await run({ playerStats: { name: 'TestWizard' } });
+        for (const secondarySuccess of [true, false]) {
+            applyDamageToTarget.mockClear();
+            rollSaveForCreature
+                .mockReturnValueOnce(defaultSaveResult)
+                .mockReturnValueOnce({ roll: 15, total: 17, bonus: 2, success: secondarySuccess, rawRolls: [15] });
+            rollExpression.mockReturnValueOnce({ total: 8, rolls: [5, 3], modifier: 0 });
 
-                expect(applyDamageToTarget.mock.calls[0][4].ignoreResistance).toBe(hasFeat);
-            }
-        });
+            await run(potentCantripCtx);
 
-        it('threads the player feat flag into secondary and primary damage options', async () => {
-            for (const hasFeat of [true, false]) {
-                applyDamageToTarget.mockClear();
-                applyDamageToTarget.mockResolvedValueOnce({ finalDamage: 4, newHp: 9, damageReduced: false });
-                hasIgnoreResistance.mockReturnValue(hasFeat);
-
-                await run({ ...secondaryCtx, playerStats: { name: 'TestWizard' } });
-
-                // First call is secondary damage, second is primary.
-                expect(applyDamageToTarget.mock.calls[0][4].ignoreResistance).toBe(hasFeat);
-                expect(applyDamageToTarget.mock.calls[1][4].ignoreResistance).toBe(hasFeat);
-            }
-        });
+            // Secondary apply is the first call: floor(8/2) = 4 on success, full 8 on failure,
+            // and it always skips concentration tracking.
+            const secondaryCall = applyDamageToTarget.mock.calls[0];
+            expect(secondaryCall[2]).toBe(secondarySuccess ? 4 : 8);
+            expect(secondaryCall[4]).toEqual(expect.objectContaining({ skipConcentration: true }));
+        }
     });
 
-    describe('potent cantrip', () => {
-        it('halves secondary cantrip damage only when the secondary save succeeds', async () => {
-            hasPotentCantrip.mockReturnValue(true);
+    it('carries the combined primary+secondary total as concentrationTotalDamage only when secondary damage exists', async () => {
+        // With secondary: the combined total = primary 10 + secondary applied 5.
+        applyDamageToTarget.mockResolvedValueOnce({ finalDamage: 5, newHp: 8, damageReduced: false });
+        await run(secondaryCtx);
+        expect(applyDamageToTarget.mock.calls[1][4]).toEqual(
+            expect.objectContaining({ concentrationTotalDamage: 15 }),
+        );
 
-            for (const secondarySuccess of [true, false]) {
-                applyDamageToTarget.mockClear();
-                rollSaveForCreature
-                    .mockReturnValueOnce(defaultSaveResult)
-                    .mockReturnValueOnce({ roll: 15, total: 17, bonus: 2, success: secondarySuccess, rawRolls: [15] });
-                rollExpression.mockReturnValueOnce({ total: 8, rolls: [5, 3], modifier: 0 });
-
-                await run(potentCantripCtx);
-
-                // Secondary apply is the first call: floor(8/2) = 4 on success, full 8 on failure,
-                // and it always skips concentration tracking.
-                const secondaryCall = applyDamageToTarget.mock.calls[0];
-                expect(secondaryCall[2]).toBe(secondarySuccess ? 4 : 8);
-                expect(secondaryCall[4]).toEqual(expect.objectContaining({ skipConcentration: true }));
-            }
-        });
+        // Without secondary: the key is absent entirely.
+        applyDamageToTarget.mockClear();
+        await run();
+        expect(applyDamageToTarget.mock.calls[0][4].concentrationTotalDamage).toBeUndefined();
     });
 
-    describe('concentrationTotalDamage with secondary', () => {
-        it('passes combined total damage to primary apply when secondary damage exists', async () => {
-            applyDamageToTarget.mockResolvedValueOnce({ finalDamage: 5, newHp: 8, damageReduced: false });
+    it('applies the full roll on a failed dcSuccess=half save and zero on a success — no halving without an evasion effect', async () => {
+        for (const [success, expectedDamage] of [[false, 10], [true, 0]]) {
+            applyDamageToTarget.mockClear();
+            rollSaveForCreature.mockReturnValue({ ...defaultSaveResult, success });
 
-            await run(secondaryCtx);
+            await run({ dcSuccess: 'half' });
 
-            // Second call is primary damage — concentration total = primary 10 + secondary 5.
-            expect(applyDamageToTarget.mock.calls[1][4]).toEqual(expect.objectContaining({ concentrationTotalDamage: 15 }));
-        });
-
-        it('does not pass concentrationTotalDamage when there is no secondary damage', async () => {
-            await run();
-
-            expect(applyDamageToTarget.mock.calls[0][4].concentrationTotalDamage).toBeUndefined();
-        });
-    });
-
-    describe('dcSuccess=half with player targets', () => {
-        it('applies full damage on a failed save and zero on a success without evasion', async () => {
-            for (const [success, expectedDamage] of [[false, 10], [true, 0]]) {
-                applyDamageToTarget.mockClear();
-                rollSaveForCreature.mockReturnValue({ ...defaultSaveResult, success });
-
-                await run({ dcSuccess: 'half' });
-
-                expect(applyDamageToTarget).toHaveBeenCalledWith(
-                    expect.anything(), 'PlayerTarget', expectedDamage, expect.any(Array),
-                    { campaignName: 'test-campaign', characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestWizard', suppressHpLog: true },
-                );
-            }
-        });
+            expect(applyDamageToTarget.mock.calls[0][2]).toBe(expectedDamage);
+        }
     });
 });

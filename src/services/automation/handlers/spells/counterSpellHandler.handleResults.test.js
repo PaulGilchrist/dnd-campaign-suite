@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── QUAD seam map — counterSpellHandler.js ─────────────────────────────
@@ -8,20 +8,26 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // maintained. CAST-1 reaction, CON save vs the attacker.
 //
 // THIS FILE (#1893) — SAVE-RESULT lane: handleSaveResult() only.
-//   • failed-save rollback: rollbackSpellEffects args (incl. affectedTargets
-//     passthrough), exact save_result shape, exact ability_use rollback log
-//   • success counterspell negation log
-//   • promptId guard (stale/foreign prompts ignored, listener stays armed)
-//   • 'counterspell-save-result' broadcast payload
-//   Canonical for 'should log save_result and rollback on failed save' —
-//   strict superset of deleted counter_debug.test.js (exact save_result
-//   shape + rollbackSpellEffects args + ability_use log). Do not weaken.
-// #1894 counterSpellHandler.rejections.test.js — addEntry rejection paths
-//   (mockRejectedValueOnce) + getRuntimeValue null/undefined/negative guards.
+//   • failed-save rollback: the FULL lastAttack.attackEvent + combat context
+//     reach rollbackSpellEffects verbatim (deep-equal pin), exact save_result
+//     shape, exact ability_use rollback log
+//   • success counterspell negation log (nothing rolled back)
+//   • 'counterspell-save-result' broadcast payload (failed + succeeded faces)
+//   • promptId guard (stale/foreign prompts: zero side effects, listener
+//     stays armed)
+//   Canonical for the failed-save rollback pin — strict superset of deleted
+//   counter_debug.test.js (exact save_result shape + rollbackSpellEffects
+//   args + ability_use log). Do not weaken.
+// #1894 counterSpellHandler.rejections.test.js — addEntry rejection paths +
+//   getRuntimeValue null/undefined/negative slot-refund guards. Also pins
+//   one-shot listener disarming on both branches, the empty-logDescription ⇒
+//   no-ability_use-row face (its beforeEach default + exact addEntry call
+//   counts), and rollback-rejection propagation.
 // #1895 counterSpellHandler.spellBreaker.test.js — Spell Breaker (War
 //   Magic) slot refunds + CLA-322 reaction-spent round latch.
-// #1896 counterSpellHandler.test.js — handle() validation, spell detection,
-//   CON save prompt creation, popup returns.
+// #1896 counterSpellHandler.test.js — handle() validation, spell detection
+//   (incl. the 'unknown spell' fallback), CON save prompt creation, popup
+//   returns, range gate.
 //
 // HANDOFF to #1895 (Spell Breaker content removed from this lane; its
 // exact-named tests already supersede each one):
@@ -159,10 +165,18 @@ async function triggerAndCapture(action, playerStats) {
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('counterSpellHandler.handleSaveResult', () => {
+  // Hoisted fixtures: the failed-save test pins the EXACT objects the
+  // handler forwards to the rollback seam, so they must be referenceable
+  // outside beforeEach.
+  let combatContext;
+  let lastAttack;
+
   beforeEach(() => {
     vi.clearAllMocks();
-    getCombatContext.mockResolvedValue(makeCombatContext());
-    findLastAttack.mockResolvedValue(makeLastAttack());
+    combatContext = makeCombatContext();
+    lastAttack = makeLastAttack();
+    getCombatContext.mockResolvedValue(combatContext);
+    findLastAttack.mockResolvedValue(lastAttack);
     buildSaveDc.mockReturnValue(15);
     createSaveListener.mockReturnValue({ promptId: 'save-test-prompt' });
     rollbackSpellEffects.mockResolvedValue({
@@ -175,7 +189,7 @@ describe('counterSpellHandler.handleSaveResult', () => {
   });
 
   describe('save result handling', () => {
-    it('should log save_result and rollback on failed save', async () => {
+    it('failed save — rolls the spell back and logs the exact save_result + rollback summary', async () => {
       rollbackSpellEffects.mockResolvedValue({
         targetsHealed: 1,
         conditionsRemoved: [{ targetName: 'TestCaster', condition: 'burning' }],
@@ -197,17 +211,14 @@ describe('counterSpellHandler.handleSaveResult', () => {
         detail: { promptId: 'save-test-prompt', success: false },
       });
 
+      // The FULL spell event + combat context reach the rollback seam
+      // verbatim (deep equality) — no field dropped, nothing invented.
       expect(rollbackSpellEffects).toHaveBeenCalledTimes(1);
       expect(rollbackSpellEffects).toHaveBeenCalledWith(
-        expect.objectContaining({
-          attackerName: 'Goblin',
-          targetName: 'TestCaster',
-          damageFormula: '3d6',
-          damageName: 'Fire Bolt',
-        }),
+        lastAttack.attackEvent,
         campaignName,
         'Counterspell',
-        expect.objectContaining({ creatures: expect.any(Array) }),
+        combatContext,
       );
 
       // Initial trigger log is ability_use; failed-save result is save_result
@@ -252,7 +263,7 @@ describe('counterSpellHandler.handleSaveResult', () => {
       addEventListenerSpy.mockRestore();
     });
 
-    it('should log save_result on successful save', async () => {
+    it('successful save — logs the negation save_result and rolls nothing back', async () => {
       const { savedCallback, addEventListenerSpy } = await triggerAndCapture(
         makeAction(), makePlayerStats()
       );
@@ -295,7 +306,10 @@ describe('counterSpellHandler.handleSaveResult', () => {
   });
 
   describe('AoE spell handling', () => {
-    it('should use affectedTargets from lastAttack for rollback', async () => {
+    // The multi-target affectedTargets list must reach the rollback intact —
+    // that is what heals EVERY caught target, not just the first. The
+    // logDescription pass-through itself is pinned by the failed-save test.
+    it('AoE cast — passes the full affectedTargets list through to the rollback', async () => {
       findLastAttack.mockResolvedValue(makeLastAttack({
         attackEvent: {
           // fixpass#401: a save-scope AoE cast stamps rollType 'spell-save'
@@ -310,13 +324,6 @@ describe('counterSpellHandler.handleSaveResult', () => {
           statusEffects: ['burning'],
         },
       }));
-      rollbackSpellEffects.mockResolvedValue({
-        targetsHealed: 2,
-        conditionsRemoved: [],
-        effectsRemoved: 0,
-        damageHealed: 18,
-        logDescription: "Goblin's spell 'Fireball' was countered — 18 HP healed, no conditions to remove, no target effects to clear on TestCaster, Orc.",
-      });
 
       const { savedCallback, addEventListenerSpy } = await triggerAndCapture(
         makeAction(), makePlayerStats()
@@ -326,7 +333,6 @@ describe('counterSpellHandler.handleSaveResult', () => {
         detail: { promptId: 'save-test-prompt', success: false },
       });
 
-      // Handler passes the full attackEvent through — affectedTargets intact
       expect(rollbackSpellEffects).toHaveBeenCalledWith(
         expect.objectContaining({
           affectedTargets: ['TestCaster', 'Orc'],
@@ -334,34 +340,32 @@ describe('counterSpellHandler.handleSaveResult', () => {
         }),
         campaignName,
         'Counterspell',
-        expect.objectContaining({ creatures: expect.any(Array) }),
+        combatContext,
       );
-
-      // Rollback log mirrors the AoE logDescription verbatim
-      expect(addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'TestCaster',
-        abilityName: 'Counterspell',
-        description: "Goblin's spell 'Fireball' was countered — 18 HP healed, no conditions to remove, no target effects to clear on TestCaster, Orc.",
-      });
 
       addEventListenerSpy.mockRestore();
     });
   });
 
   describe('handleSaveResult early return', () => {
-    it('should ignore events with mismatched promptId', async () => {
+    it('stale promptId — zero side effects (no rollback, no logs, no broadcast) and the listener stays armed', async () => {
       const { savedCallback, addEventListenerSpy } = await triggerAndCapture(
         makeAction(), makePlayerStats()
       );
+
+      let broadcastDetail = null;
+      const broadcastListener = (e) => { broadcastDetail = e.detail; };
+      window.addEventListener('counterspell-save-result', broadcastListener);
 
       await savedCallback({
         detail: { promptId: 'wrong-prompt', success: false },
       });
 
-      // Guard rejects foreign prompts — no rollback, no result logs
+      // Guard rejects foreign prompts — no rollback, no result logs, and no
+      // phantom broadcast for riders
       expect(rollbackSpellEffects).not.toHaveBeenCalled();
       expect(addEntry.mock.calls.filter(call => call[1]?.type === 'save_result')).toHaveLength(0);
+      expect(broadcastDetail).toBeNull();
 
       // Positive control: listener stays armed — the correct prompt still resolves
       await savedCallback({
@@ -370,6 +374,7 @@ describe('counterSpellHandler.handleSaveResult', () => {
 
       expect(rollbackSpellEffects).toHaveBeenCalledTimes(1);
 
+      window.removeEventListener('counterspell-save-result', broadcastListener);
       addEventListenerSpy.mockRestore();
     });
   });

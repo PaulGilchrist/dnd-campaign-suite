@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * SpellDetailPopup — consumed-material row and MOD resolution in the upcast selector.
  *
@@ -66,7 +66,6 @@ const createRevivify = () =>
     name: 'Revivify',
     level: 3,
     description: 'You touch a living creature that has died.',
-    damage: undefined,
   });
 
 /** Build the popup's upcast rows from the spell's own damage ladder (single source). */
@@ -133,11 +132,13 @@ describe('SpellDetailPopup', () => {
   });
 
   describe('Upcast formula MOD resolution', () => {
+    // Non-negative substitution only — the negative sign-fold has its own
+    // disk-shape test below (an unspaced '1d8+MOD' negative would take the
+    // SAME regex branch and emit the same '1d8 - 1', so it adds nothing here).
     it.each([
       { label: 'positive modifier', modifier: 3, expected: { 1: '1d8+3', 2: '2d8+3' } },
       { label: 'zero modifier', modifier: 0, expected: { 1: '1d8+0', 2: '2d8+0' } },
-      { label: 'negative modifier', modifier: -1, expected: { 1: '1d8 - 1', 2: '2d8 - 1' } },
-    ])('replaces MOD with the $label in every upcast row', ({ modifier, expected }) => {
+    ])('substitutes the $label into every upcast row', ({ modifier, expected }) => {
       renderUpcast({ '1': '1d8+MOD', '2': '2d8+MOD' }, { spellAbilities: { modifier } });
 
       expectResolvedRows(expected);

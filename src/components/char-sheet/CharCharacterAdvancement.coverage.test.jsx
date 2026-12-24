@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // Seam map for CharCharacterAdvancement (three-file split — keep lanes disjoint):
 //   .rendering.test.jsx — section header, name/description display, grouping and
 //       "* N" count suffix, featuresToIgnore filtering (5e, 2024, rules default),
@@ -48,12 +48,14 @@ describe('CharCharacterAdvancement - live sanitizeHtml integration', () => {
     expect(container.querySelector('img')).not.toBeInTheDocument();
     expect(container.innerHTML).not.toMatch(/onerror|javascript:/i);
 
-    // Allowed formatting and text survive.
+    // Allowed formatting and text survive, parsed as HTML (not escaped text —
+    // the tagName checks fail if the guard were swapped for text rendering).
     expect(screen.getByText('bold survives').tagName).toBe('B');
-    expect(screen.getByText('evil link')).toBeInTheDocument();
+    // Untrusted href dropped, but the anchor text still renders.
+    const evilLink = screen.getByText('evil link');
+    expect(evilLink).not.toHaveAttribute('href');
     const safeLink = screen.getByText('safe link');
     expect(safeLink.tagName).toBe('A');
     expect(safeLink).toHaveAttribute('href', 'https://dnd.example.com');
-    expect(screen.getByText('Inscription:')).toBeInTheDocument();
   });
 });

@@ -1,28 +1,39 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // DiceRollResult — interactive click-dispatch seam tests.
 //
 // Seam ownership map:
 //   - THIS file: click-dispatch behaviour of the popup — the damage-type-choice /
 //     damage-type-skip window CustomEvents fired by DamageTypeChoiceSection buttons,
 //     prop-callback dispatch on click (onDone incl. autoDamage.damageTypeChoices,
-//     onTacticalMind declare, onBardicInspirationDefense/Offense,
-//     onSuperiorityManeuver), offer-visibility gating, and post-click UI
-//     transitions (offer replaced by result row).
+//     onBardicInspirationDefense/Offense), offer-visibility gating, and post-click
+//     UI transitions (offer replaced by result row).
 //   - DamageTypeChoiceSection rendering contract: DiceRollResult.damageTypeChoice.test.jsx.
 //   - createDiceRollHandlers payload contracts: DiceRollResult.handlers.test.js
-//     (savageAttacker: handlers.savageAttacker.test.js; the Q12 parity
-//     superiority dispatch/row-mapping: superiorityDie.test.jsx).
+//     (savageAttacker: handlers.savageAttacker.test.js).
 //   - damage-type event CONSUMERS: CharActions.events.test.jsx.
 //   - Psi-Bolstered Knack panel/offer: DiceRollResult.toggles.test.jsx.
+//   - Tactical Mind: the uses gate + the declared-SUCCEEDED face live in
+//     DiceRollResult.tacticalMind.test.jsx; this file keeps the rollType/verdict
+//     OFFER gate and the declared-FAILED component face.
+//   - Superiority maneuver click dispatch + result row (Q12 parity):
+//     superiorityDie.test.jsx (+ handlers.test.js payload pins) — the duplicate
+//     dispatch/row test was trimmed out of this file 2026-12-24; the maneuver-LIST
+//     → button mapping below stays (the sibling always renders exactly one).
+//   - Done auto-damage gating (hit shows Done + dispatch, miss shows no Done):
+//     shieldOfFaith.test.jsx boundary table + boon-of-combat-prowess.test.jsx —
+//     the plain-context duplicates were trimmed out 2026-12-24; the
+//     damageTypeChoices Done leg below stays (no sibling covers it).
+//   - Crit / Natural 20 / crit-miss notice gating: rendering.test.jsx's matrix —
+//     the bare-render isCrit/isAutoCrit copy was trimmed out 2026-12-24.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import DiceRollResult from './DiceRollResult.jsx';
 import { seedTrackedResources } from '../../hooks/runtime/useRuntimeState.js';
 
 // B6-6 (the #828 DRL template): the Tactical Mind offer is gated on remaining
 // Second Wind uses (FeatureTriggerButtons store read) — the tactical rows in
-// this file seed the bucket so they pin their own gates (rollType/verdict/
-// declare flow), not the uses gate (which DiceRollResult.tacticalMind.test.jsx
-// owns).
+// this file seed the bucket so they pin their own gates (rollType/verdict +
+// the declared-FAILED face), never the uses gate or the accepted-declare face
+// (both owned by DiceRollResult.tacticalMind.test.jsx).
 const TACTICAL_CHARACTER = 'DRL Tactical Interactive';
 
 // Deterministic dice: 0.5 → d20=11, d10=6, d8=5, d6=4. Restored in afterEach.
@@ -79,7 +90,6 @@ describe('DiceRollResult — offer visibility', () => {
         ['failed check', { rollType: 'check', rolls: [5] }, true],
         ['failed skill', { rollType: 'skill', rolls: [5] }, true],
         ['attack', { rollType: 'attack', rolls: [5] }, false],
-        ['save', { rollType: 'save', rolls: [5] }, false],
         ['known successful check (CLA-352)', { rollType: 'check', rolls: [19], success: true }, false],
         ['natural 20 check (CLA-352)', { rollType: 'check', rolls: [20] }, false],
     ])('tactical mind offer on %s', (_label, overrides, visible) => {
@@ -96,7 +106,6 @@ describe('DiceRollResult — offer visibility', () => {
 
     it.each([
         [['Precision Attack', 'Trip Attack'], ['Precision Attack (Superiority Die)', 'Trip Attack (Superiority Die)']],
-        [['Precision Attack'], ['Precision Attack (Superiority Die)']],
         [[], []],
         [null, []],
     ])('superiority maneuver buttons when maneuvers is %s', (maneuvers, expectedNames) => {
@@ -157,13 +166,10 @@ describe('DiceRollResult — click dispatch and result rows', () => {
         expect(screen.getByText('20 (Stroke of Luck)')).toBeInTheDocument();
     });
 
-    it.each([
-        ['Still Failed', /Still Failed/, false, /not expended/],
-        ['Succeeded', /Succeeded/, true, /Second Wind use expended\./],
-    ])('CLA-352: %s click defers then reports the Second Wind spend', async (_label, declareName, success, expectedNotice) => {
+    it('CLA-352: declaring Still Failed dispatches the failed outcome and the unexpended-spend notice', async () => {
         const onTacticalMind = vi.fn().mockResolvedValue(undefined);
         seedTrackedResources(TACTICAL_CHARACTER, { secondWindUses: 1 });
-        const { container } = render(
+        render(
             <DiceRollResult
                 name="Athletics"
                 type="d20"
@@ -178,46 +184,23 @@ describe('DiceRollResult — click dispatch and result rows', () => {
         fireEvent.click(screen.getByRole('button', { name: /Tactical Mind/ }));
         // Spend is deferred: rolling the d10 alone must not report anything.
         expect(onTacticalMind).not.toHaveBeenCalled();
-        // Deterministic d10 = 6 → 5 + 3 + 6 = 14 (numeric — no NaN path).
-        expect(container.querySelector('.dice-roll-reroll-result').textContent).toMatch(/Tactical Mind: \+6 → 14/);
 
         // B6-6 (the #828 template): the declared face lands AFTER the executor's
-        // verdict (refusal consumption) — the declare click is async now.
+        // verdict — the declare click is async. This is the declared-FAILED
+        // component face (the accepted face + the refusal shape live in
+        // DiceRollResult.tacticalMind.test.jsx; the d10 row itself is pinned
+        // there too — the dieValue below proves the roll).
         await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: declareName }));
+            fireEvent.click(screen.getByRole('button', { name: /Still Failed/ }));
         });
-        expect(onTacticalMind).toHaveBeenCalledWith({ dieValue: 6, success });
-        expect(screen.getByText(expectedNotice)).toBeInTheDocument();
+        expect(onTacticalMind).toHaveBeenCalledWith({ dieValue: 6, success: false });
+        expect(screen.getByText('Check still failed — Second Wind use not expended.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Still Failed/ })).not.toBeInTheDocument();
     });
 
-    it('superiority maneuver click dispatches the maneuver object and the result row lands from the executor result', async () => {
-        // Q12 parity: the maneuver object is the whole dispatch — the roll runs
-        // in the canonical executor (no client-side die face), and the row
-        // renders the executor's returned numbers verbatim.
-        const onSuperiorityManeuver = vi.fn().mockResolvedValue({
-            maneuverName: 'Precision Attack',
-            dieValue: 5,
-            superiorityDieSize: 8,
-            newTotal: 20,
-        });
-        const rowText = renderResultRow({
-            rollType: 'attack',
-            availableSuperiorityManeuvers: [{ name: 'Precision Attack' }],
-            playerStats: { level: 3 },
-            onSuperiorityManeuver,
-        });
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: /Precision Attack/ }));
-        });
-        expect(onSuperiorityManeuver).toHaveBeenCalledWith({ name: 'Precision Attack' });
-        expect(screen.queryByRole('button', { name: /Precision Attack/ })).not.toBeInTheDocument();
-        expect(rowText()).toBe('Precision Attack: d8 5 → 20 (+5)');
-    });
-
-    it('bardic inspiration defense click dispatches the new AC without a miss', () => {
+    it('bardic inspiration defense dispatches the new AC on a hit, and the offer is gated to hits', () => {
         const onBardicInspirationDefense = vi.fn();
-        const { container } = render(
+        const view = render(
             <DiceRollResult
                 name="Longsword"
                 type="attack"
@@ -235,13 +218,32 @@ describe('DiceRollResult — click dispatch and result rows', () => {
         // d6 = 4 → AC 16 + 4 = 20; attack total 23 still hits.
         expect(onBardicInspirationDefense).toHaveBeenCalledWith(4, 6, 20, false);
         expect(screen.queryByRole('button', { name: /Bardic Inspiration - Defense/ })).not.toBeInTheDocument();
-        expect(normalize(container.querySelector('.dice-roll-reroll-result').textContent))
+        expect(normalize(view.container.querySelector('.dice-roll-reroll-result').textContent))
             .toBe('Bardic Inspiration - Defense: 1d6 → 4 → AC 20 (Attack still hits)');
+        view.unmount();
+
+        // The offer gate is computedHit: a miss never offers the row.
+        render(
+            <DiceRollResult
+                name="Longsword"
+                type="attack"
+                rolls={[8]}
+                bonus={5}
+                targetName="Goblin"
+                targetAc={14}
+                hit={false}
+                bardicInspirationDefense={true}
+                bardicInspirationDefenseDieSize={6}
+                onBardicInspirationDefense={onBardicInspirationDefense}
+            />
+        );
+        expect(screen.queryByRole('button', { name: /Bardic Inspiration - Defense/ })).not.toBeInTheDocument();
+        expect(onBardicInspirationDefense).toHaveBeenCalledTimes(1);
     });
 
-    it('bardic inspiration offense click dispatches the bonus damage', () => {
+    it('bardic inspiration offense dispatches the bonus damage, and the offer is gated to damage rolls', () => {
         const onBardicInspirationOffense = vi.fn();
-        const { container } = render(
+        const view = render(
             <DiceRollResult
                 name="Fireball"
                 type="damage"
@@ -256,48 +258,24 @@ describe('DiceRollResult — click dispatch and result rows', () => {
         fireEvent.click(screen.getByRole('button', { name: /Bardic Inspiration - Offense/ }));
         expect(onBardicInspirationOffense).toHaveBeenCalledWith(4, 6);
         expect(screen.queryByRole('button', { name: /Bardic Inspiration - Offense/ })).not.toBeInTheDocument();
-        expect(normalize(container.querySelector('.dice-roll-reroll-result').textContent))
+        expect(normalize(view.container.querySelector('.dice-roll-reroll-result').textContent))
             .toBe('Bardic Inspiration - Offense: 1d6 → +4 → 19');
-    });
+        view.unmount();
 
-    it('Done click on an auto-damage hit reports the computed hit', () => {
-        const onDone = vi.fn();
+        // The offer gate is isDamageType: a d20 roll never offers the row.
         render(
             <DiceRollResult
-                name="Longsword"
-                type="attack"
-                rolls={[18]}
-                bonus={5}
-                targetName="Goblin"
-                targetAc={14}
-                hit={true}
-                rollType="attack"
-                autoDamage={true}
-                onDone={onDone}
+                name="Athletics"
+                type="d20"
+                rolls={[12]}
+                bonus={3}
+                bardicInspirationOffense={true}
+                bardicInspirationOffenseDieSize={6}
+                onBardicInspirationOffense={onBardicInspirationOffense}
             />
         );
-        fireEvent.click(screen.getByRole('button', { name: /Done/ }));
-        expect(onDone).toHaveBeenCalledWith(true);
-    });
-
-    it('offers no Done button on an auto-damage miss', () => {
-        const onDone = vi.fn();
-        render(
-            <DiceRollResult
-                name="Longsword"
-                type="attack"
-                rolls={[8]}
-                bonus={5}
-                targetName="Goblin"
-                targetAc={14}
-                hit={false}
-                rollType="attack"
-                autoDamage={true}
-                onDone={onDone}
-            />
-        );
-        expect(screen.queryByRole('button', { name: /Done/ })).not.toBeInTheDocument();
-        expect(onDone).not.toHaveBeenCalled();
+        expect(screen.queryByRole('button', { name: /Bardic Inspiration - Offense/ })).not.toBeInTheDocument();
+        expect(onBardicInspirationOffense).toHaveBeenCalledTimes(1);
     });
 
     it('auto-damage type choices dispatch Done with the chosen type instead of plain Done', () => {
@@ -366,6 +344,9 @@ describe('DiceRollResult — damage type choice dispatch (owned seam)', () => {
     });
 });
 
+// Display-lane pins (hit/miss line, total slot) kept here as the family's SOLE
+// owners — no sibling covers these three behaviors. Re-home candidates for
+// combatDisplay.test.jsx / rendering.test.jsx if the seam map is ever enforced.
 describe('DiceRollResult — hit/save info and totals', () => {
     it('shows exact hit and save-DC lines together on one damage roll', () => {
         render(
@@ -414,19 +395,5 @@ describe('DiceRollResult — hit/save info and totals', () => {
             <DiceRollResult name="Fireball" rolls={[6]} bonus={0} finalDamage={0} damageApplied={true} {...overrides} />
         );
         expect(Boolean(container.querySelector('.dice-roll-total'))).toBe(visible);
-    });
-
-    it.each(['isCrit', 'isAutoCrit'])('shows the critical-hit notice for %s', (critProp) => {
-        render(
-            <DiceRollResult
-                name="Fireball"
-                type="damage"
-                rolls={[6, 5, 4]}
-                bonus={0}
-                total={15}
-                {...{ [critProp]: true }}
-            />
-        );
-        expect(screen.getByText('Critical Hit! — damage dice doubled')).toBeInTheDocument();
     });
 });

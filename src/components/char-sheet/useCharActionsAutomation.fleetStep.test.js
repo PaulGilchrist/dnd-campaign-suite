@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // CLA-405 feature-row automation lane: the Fleet Step seam in handleAutomationAction is
 // ONLY lane-unique behavior — (1) a resolved Bonus Action row (casting_time
 // "1 bonus action" OR action:'bonus_action') calls grantFleetStep with byte-exact
@@ -161,25 +161,18 @@ describe('CLA-405 Fleet Step grant — feature-row automation lane', () => {
         expect(runtimeSet).toHaveBeenCalledWith('Disciplined_Monk', FLEET_STEP_GRANT_KEY, { round: 3, activeCreature: 'Disciplined_Monk' }, campaignName);
     });
 
-    it('does NOT arm for a non-Bonus Action row — dispatched first, then absence', async () => {
-        const { hooks } = createHarness();
-        await useCharActionsAutomation(hooks).handleAutomationAction(secondWindRow);
-
-        // Positive leg: the 1-action row fully resolved past the dispatch seam,
-        // so it genuinely reached the bonus-action guard and was skipped there.
-        expect(hooks.executeHandler).toHaveBeenCalledTimes(1);
-        expect(hooks.setPopupHtml).toHaveBeenCalledWith(EXECUTE_RESULT.payload);
-        expect(grantFleetStep).not.toHaveBeenCalled();
-        expect(runtimeSet).not.toHaveBeenCalled();
-    });
-
     // B2 (fixpass#1133) — the CLA-405 book-wrong arming is DEAD: the pre-reroute
     // EA row carried action:'bonus_action' + casting_time:'1 bonus action' and
     // armed Fleet Step on every EA use; the re-route deleted both economy fields
-    // (start-of-turn activation), so the field-driven gate below can never match.
-    it('does NOT arm for the post-reroute Elemental Attunement row (CLA-405 — EA is a start-of-turn activation, NOT a Bonus Action)', async () => {
+    // (start-of-turn activation), so the field-driven gate can never match. The
+    // two cases below pin the guard's two mutation classes: field PRESENT with a
+    // non-BA value (Second Wind) vs both fields ABSENT (post-reroute EA shape).
+    it.each([
+        { row: secondWindRow, branch: "casting_time '1 action' — field present, wrong value" },
+        { row: elementalAttunementRow, branch: 'post-reroute Elemental Attunement shape — start-of-turn activation, no BA fields (CLA-405)' },
+    ])('does NOT arm for a resolved non-Bonus Action row — $branch', async ({ row }) => {
         const { hooks } = createHarness();
-        await useCharActionsAutomation(hooks).handleAutomationAction(elementalAttunementRow);
+        await useCharActionsAutomation(hooks).handleAutomationAction(row);
 
         // Positive leg: the row fully resolved past the dispatch seam, so it
         // genuinely reached the bonus-action guard and was skipped there.
@@ -206,7 +199,9 @@ describe('CLA-405 Fleet Step grant — feature-row automation lane', () => {
         const { hooks } = createHarness({ executeResult: null });
         await useCharActionsAutomation(hooks).handleAutomationAction(patientDefenseRow);
 
-        // Positive leg: the row reached the !result guard — nothing dispatched.
+        // Positive leg: the handler ran and returned null, so the row reached
+        // the !result guard — the absent popup/dispatch side effects AND the
+        // absent grant are real gating, not a skipped lane.
         expect(hooks.executeHandler).toHaveBeenCalledTimes(1);
         expect(hooks.setPopupHtml).not.toHaveBeenCalled();
         expect(grantFleetStep).not.toHaveBeenCalled();

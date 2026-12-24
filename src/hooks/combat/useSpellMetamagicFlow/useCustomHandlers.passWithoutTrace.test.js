@@ -1,12 +1,15 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // SP-085: Pass Without Trace confirm previously bypassed prepareSpellCast — no slot
 // spent, no concentration tracked. This file is the PWT custom-handler confirm lane:
 // it pins the FIVE-POSITIONAL-arg contract of applyPassWithoutTraceEffect (the
 // opposite of barkskin's single-object contract — converting it breaks the service),
 // the lv2 slot payment, concentration registration on the caster's save DC, the
-// cast log, and lane resolution. Service internals (+10 bonus build, dedupe/
-// rollback) live in passWithoutTraceService.test.js; skip-lane inertness lives in
-// useSpellMetamagicFlow.skip.test.js.
+// cast log, and lane resolution. Covered elsewhere — do NOT re-pin here:
+// service internals (+10 bonus build, dedupe/rollback) → passWithoutTraceService.test.js;
+// skip-lane inertness → useSpellMetamagicFlow.skip.test.js (PWT row); no-pending
+// misfire → useSpellMetamagicFlow.handler-guards.test.js; the custom-lane
+// lastSpellCast stamp idiom (B4-6c) → useCustomHandlers.barkskin.test.js (family
+// anchor); the corrupt-pending spellLevel belt → useCustomHandlers.stoneSkin.test.js.
 import { readFileSync } from 'fs'
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -117,8 +120,6 @@ function renderPWT() {
   return { result, cfClearPending, setPopupHtml, playerStats }
 }
 
-const getByPath = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj)
-
 describe('SP-085 handlePassWithoutTraceConfirm — positional apply + slot payment', () => {
   let ctx, arg
 
@@ -137,22 +138,19 @@ describe('SP-085 handlePassWithoutTraceConfirm — positional apply + slot payme
     arg = mockedApply.mock.calls[0]
   })
 
-  it('applies with FIVE positional args, spell passed by reference (converting to barkskin\'s single-object contract fails this)', () => {
-    expect(arg.length).toBe(5)
+  it('calls applyPassWithoutTraceEffect with FIVE positional args carrying the lane context, spell by reference', () => {
+    // One positional slot per applyPassWithoutTraceEffect(spell, playerStats,
+    // campaignName, mapName, targetNames). Converting to barkskin's single-object
+    // contract fails this — the service destructures positionally and would read
+    // targetNames as undefined (SP-013's barkskin defect, mirrored). The spell
+    // rides by reference (bare disk forward): the service reads level/casting_time
+    // off the row itself, and the fixture tripwire below pins the row to disk.
+    expect(arg).toHaveLength(5)
     expect(arg[0]).toBe(pwtSpell)
-  })
-
-  // One row per positional slot of applyPassWithoutTraceEffect(spell, playerStats, campaignName, mapName, targetNames).
-  it.each([
-    ['0.name', 'Pass Without Trace'],
-    ['0.level', 2],
-    ['0.concentration', true],
-    ['1.name', CASTER],
-    ['2', CAMPAIGN],
-    ['3', null],
-    ['4', TARGETS],
-  ])('apply arg %s carries the lane context', (path, expected) => {
-    expect(getByPath(arg, path)).toEqual(expected)
+    expect(arg[1]).toEqual(expect.objectContaining({ name: CASTER }))
+    expect(arg[2]).toBe(CAMPAIGN)
+    expect(arg[3]).toBeNull()
+    expect(arg[4]).toEqual(TARGETS)
   })
 
   it('pays exactly ONE lv2 spell slot via prepareSpellCast', () => {
@@ -173,6 +171,7 @@ describe('SP-085 handlePassWithoutTraceConfirm — positional apply + slot payme
       characterName: CASTER,
       spellName: 'Pass Without Trace',
       spellLevel: 2,
+      targetName: CASTER,
       targets: TARGETS,
     }))
   })
@@ -246,6 +245,8 @@ describe('PP18 handlePassWithoutTraceConfirm — Share Spells success popup surf
 
 describe('PWT fixture vs published data', () => {
   it('fixture byte-shape matches public/data/spells.json Pass Without Trace', () => {
+    // Data-authority tripwire: the slot-payment and concentration tests above
+    // are only honest while the fixture matches the canonical 5e disk row.
     const spells = JSON.parse(readFileSync('public/data/spells.json', 'utf8'))
     const data = spells.find(s => s.index === 'pass-without-trace' || s.name === 'Pass Without Trace')
     expect({

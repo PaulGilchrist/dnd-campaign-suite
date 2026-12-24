@@ -1,10 +1,20 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
+// CharBonusActions cast-lane host contract: spell-detail-popup → Hex ability
+// chooser lifecycle (a Hex cast opens the chooser, Cancel dismisses without
+// casting, an ability pick gates the cast with { hexAbility }), upcast-levels
+// wiring into the detail popup, and the PP127 carrier delivery + payload on
+// the bonus lane's useSpellMetamagicFlow onExecute seam. Pending-popup
+// display/routing lives in CharBonusActions.spellCasting.test.jsx; row click
+// lanes in CharBonusActions.interactive.test.jsx; the CharActions twin of the
+// PP127 delivery pin lives in CharActions.automation.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharBonusActions from './CharBonusActions.jsx';
 
 // Full shape of the mocked useSpellMetamagicFlow return — every key the
 // component destructures from the hook. Tests override only what they assert.
+// resetAllMocks in beforeEach restores these default implementations, so
+// per-test mockReturnValue overrides never leak.
 const { flowShape } = vi.hoisted(() => ({
   flowShape: () => ({
     pendingMetamagic: null,
@@ -159,7 +169,7 @@ vi.mock('./modals/HexAbilityModal.jsx', () => ({
           </div>
         </div>
         <div className="sp-actions">
-          <button className="sp-dismiss-btn" onClick={props.onCancel}>
+          <button className="sp-dismiss-btn" data-testid="hex-cancel-btn" onClick={props.onCancel}>
             <i className="fa-solid fa-times"></i> Cancel
           </button>
         </div>
@@ -184,6 +194,19 @@ vi.mock('../../services/rules/core/spellDamageUtils.js', async (importOriginal) 
   resolveSpellDamageAtLevel: vi.fn(() => null),
   isAutoHitSpell: vi.fn(() => false),
   resolveHealExpression: vi.fn(() => ''),
+}));
+
+// Carrier payload deps for the PP127 pin below: the bonus lane's
+// buildBonusSpellRollFlags chains buildAttackContext → applyAttackFeatureContext,
+// and nothing else in this component's graph imports either, so the stubs are
+// inert for every other test in this file (the carrier is lazy — only the PP127
+// test fires it).
+vi.mock('../../services/automation/contextBuilder.js', () => ({
+  buildAttackContext: vi.fn(() => Promise.resolve({ built: true })),
+}));
+
+vi.mock('./CharActions.attackFeatureContext.js', () => ({
+  applyAttackFeatureContext: vi.fn((ctx, effects) => ({ ...ctx, foldedEffects: effects })),
 }));
 
 vi.mock('../../services/ui/spellSectionUtils.js', () => ({
@@ -215,6 +238,8 @@ vi.mock('../../services/ui/formatUtils.js', () => ({
 import { useSpellMetamagicFlow } from '../../hooks/combat/useSpellMetamagicFlow.js';
 import { useSpellCastExecutor } from '../../hooks/combat/useSpellCastExecutor.js';
 import { useSpellUpcastFlow } from '../../hooks/combat/useSpellUpcastFlow.js';
+import { buildAttackContext } from '../../services/automation/contextBuilder.js';
+import { applyAttackFeatureContext } from './CharActions.attackFeatureContext.js';
 
 const basePlayerStats = {
   name: 'TestCharacter',
@@ -234,72 +259,65 @@ function mockFlow(overrides = {}) {
   vi.mocked(useSpellMetamagicFlow).mockReturnValue({ ...flowShape(), ...overrides });
 }
 
-async function openSpellDetail(spellName) {
-  render(<CharBonusActions playerStats={createStats({ spellAbilities: { spells: [{ name: spellName, level: 1, range: '60 ft.', casting_time: '1 bonus action', prepared: 'Prepared' }] } })} />);
-  fireEvent.click(screen.getByText(spellName));
+// Shared spell fixtures — the exact object references the lane must thread
+// through (row → detail popup → cast seam), asserted by identity below.
+const hexSpell = { name: 'Hex', level: 1, range: '90 ft.', casting_time: '1 bonus action', prepared: 'Prepared' };
+const shockingGrasp = { name: 'Shocking Grasp', level: 0, range: 'Touch', casting_time: '1 bonus action', prepared: 'Prepared' };
+
+async function openSpellDetail(spell) {
+  render(<CharBonusActions playerStats={createStats({ spellAbilities: { spells: [spell] } })} />);
+  fireEvent.click(screen.getByText(spell.name));
   await waitFor(() => {
     expect(screen.getByTestId('spell-detail-popup')).toBeInTheDocument();
   });
 }
 
-async function castUntilHexModal() {
-  await openSpellDetail('Hex');
+async function castUntilHexModal(spell) {
+  await openSpellDetail(spell);
   fireEvent.click(screen.getByTestId('cast-btn'));
   await waitFor(() => {
     expect(screen.getByTestId('hex-ability-modal')).toBeInTheDocument();
   });
 }
 
+beforeEach(() => {
+  vi.resetAllMocks();
+  localStorage.clear();
+});
+
 describe('CharBonusActions - Spell Cast Flow', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    localStorage.clear();
-  });
-
-  it('opens the Hex ability chooser modal when casting Hex from the spell detail popup', async () => {
-    await openSpellDetail('Hex');
-    expect(screen.getByTestId('spell-name')).toHaveTextContent('Hex');
-    fireEvent.click(screen.getByTestId('cast-btn'));
-    await waitFor(() => {
-      expect(screen.getByTestId('hex-ability-modal')).toBeInTheDocument();
-    });
-  });
-
-  it('closing the chooser without choosing an ability dismisses the modal without casting', async () => {
+  it('casting Hex opens the ability chooser; Cancel dismisses it without casting', async () => {
     const gateMetamagic = vi.fn();
     mockFlow({ gateMetamagic });
-    await castUntilHexModal();
-    fireEvent.click(screen.getByText('Cancel'));
+    // The chooser appearing at all is the Hex intercept in handleBonusSpellCast:
+    // a cast that fell through to the direct gate path would never mount it.
+    await castUntilHexModal(hexSpell);
+    fireEvent.click(screen.getByTestId('hex-cancel-btn'));
     await waitFor(() => {
       expect(screen.queryByTestId('hex-ability-modal')).not.toBeInTheDocument();
     });
     expect(gateMetamagic).not.toHaveBeenCalled();
   });
 
-  it('choosing an ability dismisses the chooser and gates the Hex cast with the chosen ability', async () => {
+  it('choosing an ability closes the chooser and gates the Hex cast with the chosen ability', async () => {
     const gateMetamagic = vi.fn();
     mockFlow({ gateMetamagic });
-    await castUntilHexModal();
+    await castUntilHexModal(hexSpell);
     fireEvent.click(screen.getByText(/Dexterity \(DEX\)/));
+    // Exact args: the clicked spell reference and the literal chooser payload —
+    // kills clones, wrong-ability hardcoding, and extra-field drift.
     await waitFor(() => {
-      expect(gateMetamagic).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Hex' }),
-        expect.objectContaining({ hexAbility: 'DEX' }),
-      );
+      expect(gateMetamagic).toHaveBeenCalledWith(hexSpell, { hexAbility: 'DEX' });
     });
     expect(screen.queryByTestId('hex-ability-modal')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('spell-detail-popup')).not.toBeInTheDocument();
   });
 
   it('feeds the selected spell into buildUpcastLevels and surfaces the built levels in the detail popup', async () => {
     const buildUpcastLevels = vi.fn(() => [1, 2, 3]);
     vi.mocked(useSpellUpcastFlow).mockReturnValue({ buildUpcastLevels });
-    render(<CharBonusActions playerStats={createStats({ spellAbilities: { spells: [{ name: 'Shocking Grasp', level: 0, range: 'Touch', casting_time: '1 bonus action', prepared: 'Prepared' }] } })} />);
-    fireEvent.click(screen.getByText('Shocking Grasp'));
-    await waitFor(() => {
-      expect(buildUpcastLevels).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Shocking Grasp' })
-      );
-    });
+    await openSpellDetail(shockingGrasp);
+    expect(buildUpcastLevels).toHaveBeenCalledWith(shockingGrasp);
     expect(screen.getByTestId('upcast-levels')).toHaveTextContent('[1,2,3]');
   });
 });
@@ -310,24 +328,37 @@ describe('CharBonusActions - Spell Cast Flow', () => {
 // executor for EVERY bonus-spell gate path (damage cell, spellbook modal,
 // Hex chooser). The hub (noSavePath.js) folds it at the roll decision point
 // (pinned in noSavePath.test.js); this pin owns the delivery wiring — the
-// carrier is attached, NOT fired here (#820 latch-theft law).
+// carrier is attached, NOT fired by the component (#820 latch-theft law) —
+// plus the payload the carrier produces WHEN the hub fires it: the cast
+// spell's roll context, built in the canonical bonus-lane shape
+// (featRangeEffects stays null — the documented un-wired face), with the
+// character's condition effects folded onto it.
 describe('CharBonusActions - PP127 carrier delivery', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    localStorage.clear();
-  });
-
-  it('the cast seam hands the executor a metaCtx carrying the lazy roll-flags carrier', () => {
-    render(<CharBonusActions playerStats={createStats({ spellAbilities: { spells: [{ name: 'Shocking Grasp', level: 0, range: 'Touch', casting_time: '1 bonus action', prepared: 'Prepared' }] } })} />);
+  it('the cast seam hands the executor a metaCtx carrying the lazy roll-flags carrier, which builds the cast spell context when fired', async () => {
+    const playerStats = createStats({ spellAbilities: { spells: [shockingGrasp] } });
+    const conditionEffects = { autoRerollForAttack: true, autoRerollCondition: 'roll_equals_1' };
+    render(<CharBonusActions playerStats={playerStats} conditionEffects={conditionEffects} />);
 
     const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
     const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
 
-    flowProps.onExecute({ name: 'Shocking Grasp', level: 0 }, {});
+    const spell = { name: 'Shocking Grasp', level: 0 };
+    flowProps.onExecute(spell, {});
 
+    // Delivery: the carrier is attached to metaCtx, NOT fired here.
     expect(castAction).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Shocking Grasp' }),
+      spell,
       expect.objectContaining({ attackRollFlags: expect.any(Function) }),
     );
+
+    // Payload: firing the carrier (as the hub does at the roll decision
+    // point) builds the roll context for THE CAST SPELL in the canonical
+    // bonus-lane shape and folds the character's condition effects onto it.
+    const flags = await castAction.mock.calls.at(-1)[1].attackRollFlags();
+    expect(buildAttackContext).toHaveBeenCalledWith(
+      expect.objectContaining({ attack: spell, playerStats, featRangeEffects: null }),
+    );
+    expect(applyAttackFeatureContext).toHaveBeenCalledWith({ built: true }, conditionEffects);
+    expect(flags).toEqual({ built: true, foldedEffects: conditionEffects });
   });
 });

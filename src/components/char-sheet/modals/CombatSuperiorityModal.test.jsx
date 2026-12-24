@@ -1,34 +1,45 @@
-// @maintained-by-ai 2026-10-17
-// CombatSuperiorityModal — BASE lane. Owns selection-mode headers/instructions, the
-// initial render contract (exact group headings + role-scoped checkbox set), header
-// variants per the shared ownership map, and the selection/use happy-path tuples.
+// @maintained-by-ai 2026-12-24
+// CombatSuperiorityModal — BASE lane. Owns the selection-mode initial-render
+// contract (Select header + unknown-seed instruction + counter + fresh-unchecked
+// full set + disabled confirm), the known-seed instruction/Clear-reveal, the
+// canonical toggle/cap/re-open cycle, Clear-re-emits-empty on a fresh instance,
+// Cancel→onClose in the Select view, and the committed-latch family
+// (fixpass#511) on both dispatch legs.
 //
 // Ownership map (siblings own the rest — do NOT re-test here):
-// .runtime.test.jsx ... superiority-dice resolution (getRuntimeValue / _trackedResources
-//                       fallback / anonymous short-circuit), no-dice notice + its Close,
-//                       selectionMode never gated by dice, live-store rerender semantics.
+// .runtime.test.jsx ... dice gating (runtime value / _trackedResources fallback /
+//                       anonymous short-circuit / live-store rerender), no-dice
+//                       notice + its Close, selectionMode never gated by dice,
+//                       USE_PROMPT copy ('Choose a maneuver to use:').
 // .triggers.test.jsx .. trigger predicates & prompt filtering, availableManeuvers
 //                       override, prompt headers WITH attackContext / skillContext,
-//                       lastAttack fallback, onReopenSelection invoke / no-confirm /
-//                       fallback-to-onConfirm / reject, use-reject half, MN-014
-//                       labels/hints, descriptions present (both modes).
-// .edge-cases ......... payload null/undefined, overlay containment, maxOptions 0/1 and
-//                       over-cap seed dance, exact group ORDER, description omission,
-//                       duplicates, known ∩ all intersection, applied-result swap (truthy
-//                       resolve), seed same-reference identity.
-// .mn003UseMode ....... use-mode reachability, Grant Attack single-use tuple,
-//                       null-resolve half.
+//                       lastAttack fallback, onReopenSelection legs, use-reject
+//                       half, MN-014 labels/hints, descriptions present.
+// .edge-cases ......... payload null/undefined, overlay containment, maxOptions
+//                       0/1 + over-cap seed dance, exact group headings/ORDER,
+//                       description omission, duplicates, knownManeuvers seeding +
+//                       untouched-seed confirm tuple (array identity), known ∩ all
+//                       intersection, applied-result swap + markup escape.
+// .mn003UseMode ....... use-mode reachability (header, exact radio set, no
+//                       checkboxes, Grant Attack group), Use disabled-at-zero →
+//                       enabled → onConfirm(null, name) tuple, null-resolve half.
 //
-// Trimmed from this file (ownership now noted above):
-//  - prompt-mode filtering happy path (old getRuntimeValue-spy describe) → triggers
-//    owns trigger filtering and the Use-header-with-context; migrated this lane off
-//    vi.spyOn + restoreAllMocks to the hoisted-mock + mockReset().mockReturnValue()
-//    idiom per the runtime-lane recommendation (dice value semantics stay theirs).
-//  - "no maneuvers selected" use-mode empty state (message / Close / no Use button) →
-//    edge-cases pins the full sentence + button set; runtime covers no-dice gating.
-//  - standalone Clear-button visibility show/hide pair → folded into the two selection
-//    rendering cases below (unknown seed hides it, known seed shows it).
-//  - use-mode radio count assertion → replaced by exact role-scoped name set.
+// Trimmed in the 2026-12-24 audit (coverage verified present in siblings):
+//  - exact group-headings array test → edge-cases owns the ACTION_TYPE_ORDER
+//    headings array; checkbox presence is asserted by the full-set loop below.
+//  - primary-action gate it.each (Confirm/Use disabled-at-zero, click-never-fires,
+//    lifts-on-pick) → Confirm-disabled rides the initial-render contract below;
+//    the Use-side disabled→enabled→tuple path is mn003's single-use test;
+//    clicking a disabled button never dispatching is browser-guaranteed.
+//  - "confirm submits the selection tuple" → edge-cases pins the untouched-seed
+//    tuple (+ identity); the latch selection-leg below pins the toggled tuple.
+//  - use-mode describe (header/prompt/exact radios, radio exclusivity,
+//    onConfirm(null, name) + flush survival) → mn003 (reachability + tuple +
+//    null-resolve), runtime (USE_PROMPT), edge-cases (known ∩ all), and the latch
+//    use-leg below (undefined-resolve survival). Radio exclusivity is native
+//    input[name=radio] semantics, not app behavior.
+//  - maxOptions 5 it.each instance → same code path as maxOptions 3; edge-cases'
+//    maxOptions 1 case pins the counter/instruction parameterization.
 //
 // Conventions: fresh vi.fn per renderModal call; hoisted module mock with afterEach
 // mockReset().mockReturnValue() (never spies on the real module, impls never leak);
@@ -75,8 +86,6 @@ const NAMES_IN_DOM_ORDER = [
 
 // Copies of the component's exact rendering sentences.
 const SELECT_HEADER = 'Combat Superiority — Select Maneuvers';
-const USE_HEADER = 'Combat Superiority — Choose Maneuver';
-const USE_PROMPT = 'Choose a maneuver to use:';
 const UNKNOWN_SUFFIX = '. You learn 3 at level 3, and gain more at levels 7, 10, and 15.';
 
 function makeProps(payloadOverrides = {}, propsOverrides = {}) {
@@ -95,14 +104,11 @@ function renderModal(payloadOverrides = {}, propsOverrides = {}) {
 // ── Selection mode: initial render contract ──
 
 describe('CombatSuperiorityModal - selection mode initial render', () => {
-  it.each([
-    ['maxOptions 3 (default)', 3],
-    ['maxOptions 5', 5],
-  ])('renders the Select header, unknown-maneuver instruction, and counter at %s', (_label, maxOptions) => {
-    renderModal({ selectionMode: true, maxOptions });
+  it('renders the Select header, unknown-maneuver instruction, and counter; the fresh seed leaves the full set unchecked, enabled, and confirm disabled', () => {
+    renderModal({ selectionMode: true });
     expect(screen.getByText(SELECT_HEADER)).toBeInTheDocument();
-    expect(screen.getByText(`Choose up to ${maxOptions} maneuvers${UNKNOWN_SUFFIX}`)).toBeInTheDocument();
-    expect(screen.getByText(`0/${maxOptions} selected`)).toBeInTheDocument();
+    expect(screen.getByText(`Choose up to 3 maneuvers${UNKNOWN_SUFFIX}`)).toBeInTheDocument();
+    expect(screen.getByText('0/3 selected')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear Selection' })).not.toBeInTheDocument();
     // Fresh unknown seed: nothing checked, nothing blocked, confirm disabled.
     NAMES_IN_DOM_ORDER.forEach(name => {
@@ -114,47 +120,11 @@ describe('CombatSuperiorityModal - selection mode initial render', () => {
     expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
   });
 
-  it('groups maneuvers under exact action-type headings covering the full set', () => {
-    renderModal({ selectionMode: true });
-    expect(screen.getAllByRole('heading', { level: 4 }).map(h => h.textContent)).toEqual([
-      'Attack Riders (on hit)',
-      'Bonus Actions',
-      'Reactions',
-      'Skill Checks',
-      'Movement',
-      'Grant Attack',
-    ]);
-    NAMES_IN_DOM_ORDER.forEach(name => {
-      expect(screen.getByRole('checkbox', { name })).toBeInTheDocument();
-    });
-  });
-
   it('shows the known-count instruction sentence and reveals the Clear button once maneuvers are known', () => {
     renderModal({ selectionMode: true, knownManeuvers: ['Ki-Fueled Attack', 'Pushing Attack'] });
     expect(screen.getByText(/Your known maneuvers: 2\. You can know up to 3\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeInTheDocument();
     expect(screen.getByText('2/3 selected')).toBeInTheDocument();
-  });
-});
-
-// ── Primary action gate (both modes) ──
-
-describe('CombatSuperiorityModal - primary action with no selection', () => {
-  it.each([
-    ['Confirm Selection', { selectionMode: true }, 'checkbox', 'Trip Attack'],
-    ['Use Maneuver', { selectionMode: false, knownManeuvers: ['Ki-Fueled Attack'] }, 'radio', 'Ki-Fueled Attack'],
-  ])('%s is disabled at zero selection, never invokes onConfirm, and lifts once one is picked', (_label, modePayload, role, pickName) => {
-    const onConfirm = vi.fn();
-    renderModal(modePayload, { onConfirm });
-    const action = screen.getByRole('button', { name: _label });
-    expect(action).toBeDisabled();
-
-    fireEvent.click(action);
-    expect(onConfirm).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole(role, { name: new RegExp(pickName) }));
-    expect(screen.getByRole('button', { name: _label })).toBeEnabled();
-    expect(onConfirm).not.toHaveBeenCalled();
   });
 });
 
@@ -188,18 +158,6 @@ describe('CombatSuperiorityModal - selection behavior and invokers', () => {
     expect(screen.getByRole('checkbox', { name: 'Evasive Footwork' })).toBeEnabled();
   });
 
-  it('confirm submits the selection tuple in click order', () => {
-    const onConfirm = vi.fn();
-    renderModal({ selectionMode: true, knownManeuvers: ['Ki-Fueled Attack'] }, { onConfirm });
-    const evasive = screen.getByRole('checkbox', { name: 'Evasive Footwork' });
-    expect(evasive).not.toBeChecked(); // known seed pre-checks only Ki-Fueled Attack
-
-    fireEvent.click(evasive);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onConfirm).toHaveBeenCalledWith(['Ki-Fueled Attack', 'Evasive Footwork'], null);
-  });
-
   // Flipped by the fixpass#511 committed latch: the old pin pressed Confirm
   // then Clear on ONE instance and expected two dispatches — the unlatched
   // shape. Clear re-emits empty on a FRESH instance; on a committed instance
@@ -212,57 +170,11 @@ describe('CombatSuperiorityModal - selection behavior and invokers', () => {
     expect(onConfirm).toHaveBeenCalledWith([], null);
   });
 
-  it('Cancel is the only dismissal control in the Select view and fires onClose exactly once', () => {
+  it('Cancel fires onClose exactly once in the Select view', () => {
     const onClose = vi.fn();
     renderModal({ selectionMode: true, knownManeuvers: ['Ki-Fueled Attack'] }, { onClose });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ── Use mode ──
-
-describe('CombatSuperiorityModal - use mode', () => {
-  it('renders the use header, prompt sentence, and exactly the known maneuver radios', () => {
-    renderModal({ selectionMode: false, knownManeuvers: ['Ki-Fueled Attack', 'Pushing Attack'] });
-    expect(screen.getByText(USE_HEADER)).toBeInTheDocument();
-    expect(screen.getByText(USE_PROMPT)).toBeInTheDocument();
-    expect(screen.queryByText(SELECT_HEADER)).not.toBeInTheDocument();
-    // Exact radio set: known ∩ visible groups, name + hint in the accessible name.
-    expect(screen.getAllByRole('radio')).toHaveLength(2);
-    expect(screen.getByRole('radio', { name: /Ki-Fueled Attack/ })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Pushing Attack/ })).toBeInTheDocument();
-  });
-
-  it('radio selection is exclusive — clicking one unchecks the other', () => {
-    renderModal({ selectionMode: false, knownManeuvers: ['Ki-Fueled Attack', 'Pushing Attack'] });
-    const ki = screen.getByRole('radio', { name: /Ki-Fueled Attack/ });
-    const pushing = screen.getByRole('radio', { name: /Pushing Attack/ });
-    expect(ki).not.toBeChecked();
-    expect(pushing).not.toBeChecked();
-
-    fireEvent.click(ki);
-    expect(ki).toBeChecked();
-    expect(pushing).not.toBeChecked();
-
-    fireEvent.click(pushing);
-    expect(ki).not.toBeChecked();
-    expect(pushing).toBeChecked();
-  });
-
-  it('Use Maneuver invokes onConfirm(null, name) once and survives the resolve flush', async () => {
-    const onConfirm = vi.fn();
-    renderModal({ selectionMode: false, knownManeuvers: ['Ki-Fueled Attack'] }, { onConfirm });
-    fireEvent.click(screen.getByRole('radio', { name: /Ki-Fueled Attack/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Use Maneuver' }));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onConfirm).toHaveBeenCalledWith(null, 'Ki-Fueled Attack');
-
-    // Plain-vi.fn resolves undefined: the applied swap requires a truthy result
-    // (null-pin owned by mn003, truthy swap by edge-cases), so UseView survives
-    // the awaited seam with no Done button.
-    await screen.findByRole('radio', { name: /Ki-Fueled Attack/ });
-    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
   });
 });
 
@@ -274,7 +186,9 @@ describe('CombatSuperiorityModal - use mode', () => {
 // all dispatch legs: state drives the views' disabled faces, the ref guards
 // same-tick re-entry. Resolved legs HOLD (the host's resolve value is not a
 // contract — undefined on every real success path); the use leg releases on
-// reject (that half is owned by .triggers.test.jsx).
+// reject (that half is owned by .triggers.test.jsx). The selection leg also
+// pins the toggled-seed confirm tuple; the use leg pins the undefined-resolve
+// survival half (mn003 owns null-resolve, edge-cases the truthy swap).
 describe('CombatSuperiorityModal - committed latch during dispatch', () => {
   // Deferred onConfirm: models the real pending window — the host's execute +
   // log writes have dispatched and the await has NOT resolved.

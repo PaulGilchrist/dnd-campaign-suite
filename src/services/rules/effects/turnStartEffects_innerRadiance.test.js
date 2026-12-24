@@ -1,49 +1,45 @@
-// @maintained-by-ai 2026-10-21 (fixpass#1108 contract flip)
+// @maintained-by-ai 2026-12-24
 // BUG CLA-198 — Inner Radiance recurring Radiant tick at the turn-start seam.
-// THIS lane owns, at applyTurnStartEffects level:
-//  1. The `inner_radiance_turn_start` consumer dispatches EXACTLY ONE
-//     applyAuraDamage call per invocation even when the creature carries
-//     multiple turnStartEffects entries (regression: applyAuraDamage sat
-//     unconditionally in the loop and ticked once per entry).
-//  2. Recurrence: the dispatch consumes no latch at this seam — it ticks
-//     again on every later invocation while the entry persists (cited BY
-//     auraDamageService.test.js and expirations_applyAuraDamage.test.js).
-//  3. Inertness: zero dispatch with foreign entries only or an empty
-//     turnStartEffects list (cited BY expirations_additional.test.js and
-//     by the #1296 fold trail).
-//  4. Caller-side options contract (fixpass#1108 — the #1106 collector
-//     passthrough's downstream face): the consumer consumes the
-//     row-DECLARED fields — damageValue is the row's damageExpression
-//     evaluated via evaluateAutoExpression (NOT hardcoded proficiency;
-//     pinned by using a proficiency distinct from the mock return), range
-//     is the row's range string parsed to feet (rangeToFeet('10_ft') → 10),
-//     damageType passes through verbatim, activeKey 'innerRadianceActive',
-//     characters passed through untouched. The honest-claim pin: a declared
-//     'Fire' aura CLAIMS Fire (the retired hardcoded 'Radiant' silently
-//     re-typed it — #1106's honest passthrough died at this consumer).
-//     The active-gate itself and damage application run INSIDE
-//     applyAuraDamage — owned by applyAuraDamage.test.js /
-//     auraDamageService.test.js / expirations_applyAuraDamage.test.js; the
-//     collector entry shape is owned by
-//     automationCollector.turnStartEffects.test.js against disk truth
-//     public/data/2024/races.json (Radiant, proficiency_bonus, 10_ft).
-//  5. Corrupt-face refusal (Class A — fixpass#1108): a row omitting any
-//     declared field — or carrying an unresolvable range / a non-numeric
-//     expression result — refuses LOUDLY (console.error) with ZERO
-//     applyAuraDamage dispatch (console-only per refusalLog.js:7-8 — a
-//     turn-seam data-hole guard is not a table event).
-// Zero-write / zero-log budget: this lane mutates no runtime store and logs
-// nothing itself (extra entries are chosen from zero-write handlers so the
-// full-set write budget stays exact; write-side bookkeeping is #1280's).
+// Consumer-side contract of the `inner_radiance_turn_start` handler in
+// turnStartEffects.js. Ownership map: orchestration/routing →
+// applyTurnStartEffects.test.js; the active-gate + damage application inside
+// applyAuraDamage → auraDamageService.test.js /
+// expirations_applyAuraDamage.test.js; the collector's disk-row shape
+// (public/data/2024/races.json Inner Radiance: Radiant / proficiency_bonus /
+// 10_ft) and its own validate-first guards →
+// automationCollector.turnStartEffects.test.js. This lane:
+//  1. Dispatch discipline: EXACTLY ONE applyAuraDamage per invocation even
+//     when foreign turnStartEffects entries ride along (regression: the call
+//     sat unconditionally in the loop and ticked once per entry), and the
+//     seam consumes NO latch — it ticks again at every later invocation
+//     while the entry persists.
+//  2. Row-DECLARED options (fixpass#1108 — the #1106 collector passthrough's
+//     downstream face): damageValue is the row's damageExpression evaluated
+//     via evaluateAutoExpression (pinned with proficiency 3 vs the evaluator
+//     mock's 5 — never hardcoded proficiency), range is the row's range
+//     string parsed via rangeToFeet, damageType passes through verbatim,
+//     activeKey is 'innerRadianceActive', characters pass through untouched.
+//     The pin row is deliberately NON-default (Fire / 20_ft /
+//     'proficiency_bonus + 2'): the retired hardcoded Radiant/proficiency/10
+//     silently re-typed a declared Fire aura, and a default-valued row could
+//     not catch that regression. The disk row's own shape is pinned
+//     collector-side; the consumer code path is value-agnostic.
+//  3. Corrupt-face refusal (Class A — fixpass#1108): a row omitting a
+//     declared field, carrying a range that does not resolve to a positive
+//     finite number of feet, or resolving to a non-positive / non-numeric
+//     expression result refuses LOUDLY (console.error naming the field) with
+//     ZERO dispatch — console-only per refusalLog.js:7-8 (a turn-seam
+//     data-hole guard is not a table event). One row per guard disjunct;
+//     same-disjunct variants are not repeated (a missing or 'self' range
+//     both resolve to null — the same non-finite face as 'sight').
+//  4. Inertness: zero dispatch when the list carries no Inner Radiance entry.
+// Zero-write / zero-log budget: this seam mutates no runtime store and logs
+// nothing itself — all of that lives inside applyAuraDamage (#1280 write-side).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => null),
     setRuntimeValue: vi.fn(() => Promise.resolve()),
-}));
-
-vi.mock('../../automation/handlers/buffs/tempHpService.js', () => ({
-    setTempHp: vi.fn(),
 }));
 
 vi.mock('../../combat/automation/automationExpressions.js', () => ({
@@ -60,10 +56,6 @@ vi.mock('../../ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock('../../automation/handlers/spells/confusionTurnStartHandler.js', () => ({
-    handleConfusionTurnStart: vi.fn(async () => null),
-}));
-
 vi.mock('./auraDamageService.js', () => ({
     applyAuraDamage: vi.fn(async () => {}),
     applyHolyNimbusDamage: vi.fn(async () => {}),
@@ -71,14 +63,6 @@ vi.mock('./auraDamageService.js', () => ({
 
 vi.mock('./toppleCleanup.js', () => ({
     cleanUpToppleConditions: vi.fn(),
-}));
-
-vi.mock('../../ui/utils.js', () => ({
-    default: { getName: (n) => String(n) },
-}));
-
-vi.mock('../../ui/storage.js', () => ({
-    default: { set: vi.fn(() => Promise.resolve()) },
 }));
 
 import { applyTurnStartEffects } from './turnStartEffects.js';
@@ -89,15 +73,15 @@ import { addEntry } from '../../ui/logService.js';
 
 const campaignName = 'test-campaign';
 
-// Collector shape per automation/turnStartEffects.js + public/data/2024/races.json.
-// The disk row DECLARES all three fields — the collector's validate-first
-// guards (fixpass#1108) refuse any row omitting one.
-const INNER_RADIANCE = {
+// The pin row is deliberately NON-default (the collector's custom-field
+// passthrough face, automationCollector.turnStartEffects.test.js) — the
+// anti-hardcode pin for the consumer.
+const PIN_ROW = {
     type: 'inner_radiance_turn_start',
     name: 'Inner Radiance',
-    damageExpression: 'proficiency_bonus',
-    damageType: 'Radiant',
-    range: '10_ft',
+    damageExpression: 'proficiency_bonus + 2',
+    damageType: 'Fire',
+    range: '20_ft',
 };
 
 describe('BUG CLA-198 — Inner Radiance tick in applyTurnStartEffects', () => {
@@ -105,74 +89,39 @@ describe('BUG CLA-198 — Inner Radiance tick in applyTurnStartEffects', () => {
         vi.clearAllMocks();
     });
 
-    it.each([
-        {
-            label: 'dispatches once even with extra turnStartEffects entries; damageValue from the row-declared expression (evaluator), NOT hardcoded proficiency',
-            invocations: 1,
+    it('ticks exactly once per invocation — foreign entries included — and recurs across invocations, consuming the row-DECLARED fields', async () => {
+        // proficiency 3 vs the evaluator mock's 5: damageValue must be the
+        // evaluator's answer to the declared expression, never hardcoded
+        // proficiency. Extras are zero-write handlers so the full-set write
+        // budget stays exact.
+        const playerStats = {
+            name: 'AasimarTest',
             proficiency: 3,
-            // proficiency 3 vs evaluateAutoExpression mock 5 pins the value as
-            // the evaluator's answer to the row's declared expression, not
-            // playerStats.proficiency (the #1108 flip of the old hardcoded
-            // proficiency pin). Extras are zero-write handlers so the full-set
-            // write budget stays exact.
-            turnStartEffects: [INNER_RADIANCE, { type: 'use_magic_device' }, { type: 'mage_hand_legerdemain' }],
-        },
-        {
-            label: 'recurrence — ticks again at every later invocation while the entry persists',
-            invocations: 3,
-            proficiency: 5,
-            turnStartEffects: [INNER_RADIANCE],
-        },
-    ])('ticks: $label', async ({ invocations, proficiency, turnStartEffects }) => {
-        const playerStats = { name: 'AasimarTest', proficiency, turnStartEffects };
+            turnStartEffects: [PIN_ROW, { type: 'use_magic_device' }, { type: 'mage_hand_legerdemain' }],
+        };
         const characters = ['AasimarTest', 'Goblin'];
 
-        for (let i = 0; i < invocations; i++) {
+        for (let i = 0; i < 3; i++) {
             await applyTurnStartEffects('AasimarTest', playerStats, campaignName, characters);
         }
 
-        expect(applyAuraDamage).toHaveBeenCalledTimes(invocations);
+        // 3 invocations × 1 Inner Radiance row = 3 ticks: not 9 (once per
+        // entry — the CLA-198 regression shape) and not 1 (a latch at this
+        // seam — the entry must tick again at every later invocation).
+        expect(applyAuraDamage).toHaveBeenCalledTimes(3);
         expect(applyAuraDamage).toHaveBeenCalledWith('AasimarTest', playerStats, campaignName, characters, {
             activeKey: 'innerRadianceActive',
             damageValue: 5, // the evaluator mock's answer to the declared expression
-            range: 10,      // rangeToFeet('10_ft') — the row's declared range
-            damageType: 'Radiant',
+            range: 20,      // rangeToFeet('20_ft') — the row's declared range
+            damageType: 'Fire',
         });
         // The evaluator is consulted with the ROW's declared expression + the
         // live playerStats — #1106's honest collector passthrough, consumed.
-        expect(evaluateAutoExpression).toHaveBeenCalledWith('proficiency_bonus', playerStats);
+        expect(evaluateAutoExpression).toHaveBeenCalledWith('proficiency_bonus + 2', playerStats);
         // This seam neither mutates the runtime store nor logs — all of that
         // happens inside applyAuraDamage (#1280 write-side, #1282 consumer).
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('honest claim — a declared Fire aura CLAIMS Fire (the retired hardcoded Radiant re-typed it)', async () => {
-        // The collector's custom-field passthrough pin
-        // (automationCollector.turnStartEffects.test.js) carries a declared
-        // 'Fire' row; downstream the consumer must honour the row's OWN
-        // type/expression/range — the old hardcoded Radiant/proficiency/10
-        // silently re-typed this aura.
-        const fireRow = {
-            type: 'inner_radiance_turn_start',
-            name: 'Inner Radiance',
-            damageExpression: 'proficiency_bonus + 2',
-            damageType: 'Fire',
-            range: '20_ft',
-        };
-        const playerStats = { name: 'AasimarTest', proficiency: 3, turnStartEffects: [fireRow] };
-        const characters = ['AasimarTest', 'Goblin'];
-
-        await applyTurnStartEffects('AasimarTest', playerStats, campaignName, characters);
-
-        expect(applyAuraDamage).toHaveBeenCalledTimes(1);
-        expect(applyAuraDamage).toHaveBeenCalledWith('AasimarTest', playerStats, campaignName, characters, {
-            activeKey: 'innerRadianceActive',
-            damageValue: 5, // evaluator mock's answer to the declared expression
-            range: 20,      // rangeToFeet('20_ft') — the row's declared range
-            damageType: 'Fire',
-        });
-        expect(evaluateAutoExpression).toHaveBeenCalledWith('proficiency_bonus + 2', playerStats);
     });
 
     describe('corrupt-face refusal (Class A — fixpass#1108): loud + ZERO dispatch', () => {
@@ -184,14 +133,23 @@ describe('BUG CLA-198 — Inner Radiance tick in applyTurnStartEffects', () => {
             consoleErrorSpy.mockRestore();
         });
 
+        const base = {
+            type: 'inner_radiance_turn_start',
+            name: 'Inner Radiance',
+            damageExpression: 'proficiency_bonus',
+            damageType: 'Radiant',
+            range: '10_ft',
+        };
+
         it.each([
-            ['no damageExpression', { type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageType: 'Radiant', range: '10_ft' }, 'damageExpression'],
-            ['no damageType', { type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageExpression: 'proficiency_bonus', range: '10_ft' }, 'damageType'],
-            ['no range', { type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageExpression: 'proficiency_bonus', damageType: 'Radiant' }, 'range'],
-            ['unparseable range (self)', { type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageExpression: 'proficiency_bonus', damageType: 'Radiant', range: 'self' }, 'range'],
-            ['non-finite range (sight)', { type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageExpression: 'proficiency_bonus', damageType: 'Radiant', range: 'sight' }, 'range'],
-            ['non-positive range (0_ft)', { type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageExpression: 'proficiency_bonus', damageType: 'Radiant', range: '0_ft' }, 'range'],
-        ])('refuses a row with %s — zero damage, one loud face', async (_label, effect, field) => {
+            { label: 'no damageExpression', effect: { type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageType: 'Radiant', range: '10_ft' }, field: 'damageExpression' },
+            { label: 'no damageType', effect: { type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageExpression: 'proficiency_bonus', range: '10_ft' }, field: 'damageType' },
+            { label: 'unresolvable range (sight)', effect: { ...base, range: 'sight' }, field: 'range' },
+            { label: 'non-positive range (0_ft)', effect: { ...base, range: '0_ft' }, field: 'range' },
+            { label: 'damageExpression resolving to dice notation', effect: { ...base, damageExpression: '1d8' }, field: 'damageExpression', resolved: '1d8' },
+            { label: 'damageExpression resolving to zero', effect: base, field: 'damageExpression', resolved: 0 },
+        ])('refuses a row with $label — zero damage, one loud face', async ({ effect, field, resolved }) => {
+            if (resolved !== undefined) evaluateAutoExpression.mockReturnValueOnce(resolved);
             const playerStats = { name: 'AasimarTest', proficiency: 3, turnStartEffects: [effect] };
 
             await applyTurnStartEffects('AasimarTest', playerStats, campaignName, []);
@@ -200,31 +158,12 @@ describe('BUG CLA-198 — Inner Radiance tick in applyTurnStartEffects', () => {
             expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
             expect(String(consoleErrorSpy.mock.calls[0][0])).toContain(field);
         });
-
-        it('refuses a row whose damageExpression does not resolve to a positive number — zero damage, loud face', async () => {
-            // Dice-notation result (evaluateAutoExpression returns the formula
-            // string for rollable dice): the consumer pays the arithmetic
-            // expression the disk row declares; an unresolvable result refuses
-            // loudly, never a fabricated value.
-            evaluateAutoExpression.mockReturnValueOnce('1d8');
-            const effect = { ...INNER_RADIANCE, damageExpression: '1d8' };
-            const playerStats = { name: 'AasimarTest', proficiency: 3, turnStartEffects: [effect] };
-
-            await applyTurnStartEffects('AasimarTest', playerStats, campaignName, []);
-
-            expect(applyAuraDamage).not.toHaveBeenCalled();
-            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-            expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('damageExpression');
-        });
     });
 
-    it.each([
-        { label: 'foreign turnStartEffects entries only', turnStartEffects: [{ type: 'steady_aim_clear', name: 'Steady Aim Clear' }] },
-        { label: 'empty turnStartEffects list', turnStartEffects: [] },
-    ])('does NOT tick with $label', async ({ turnStartEffects }) => {
+    it('does NOT tick when the list carries no Inner Radiance entry', async () => {
         await applyTurnStartEffects(
             'AasimarTest',
-            { name: 'AasimarTest', proficiency: 3, turnStartEffects },
+            { name: 'AasimarTest', proficiency: 3, turnStartEffects: [{ type: 'use_magic_device' }] },
             campaignName,
             []
         );

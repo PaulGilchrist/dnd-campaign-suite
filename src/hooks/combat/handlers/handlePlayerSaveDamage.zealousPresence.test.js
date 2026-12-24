@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-23
 // CLA-394: Zealous Presence (2024 Barbarian, buffExpression advantage_attacks_and_saves
 // stored on the target's activeBuffs by buffToggle.toggleBuff) must grant advantage on
 // the player save-prompt path: handlePlayerSaveDamage computePlayerSaveAdvantage →
-// sendSavePrompt(advantage). buffToggle.js stays unmocked
-// so the seam exercised is the real hasBuffEffect lookup. Absent-buff control lives in
-// handlePlayerSaveDamage.advantage-disadvantage.test.js; NPC auto-save lane lives in
-// handleNpcSaveDamage.zealousPresence.test.js — neither is duplicated here.
+// sendSavePrompt(advantage). buffToggle.js stays unmocked so the seam exercised is the
+// real hasBuffEffect lookup; the buff mock is campaign-gated, so the advantage:true row
+// also pins the campaignName threading through that unmocked seam (a dropped campaign
+// argument ⇒ lookup miss ⇒ advantage:false ⇒ fail). The absent-buff control lives in
+// handlePlayerSaveDamage.advantage-disadvantage.test.js; effect-vs-name matching lives
+// in handleNpcSaveDamage.zealousPresence.test.js + buffToggle.test.js; the NPC auto-save
+// lane lives in handleNpcSaveDamage.zealousPresence.test.js — none are duplicated here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -154,13 +157,21 @@ describe('handlePlayerSaveDamage — CLA-394 Zealous Presence save advantage', (
     });
 
     // Producer shape (zealousPresenceHandler → toggleBuff): name + effect +
-    // duration + sourceCharacter = the buff-bearing Barbarian.
-    function targetBuffs(buffs) {
-        getRuntimeValue.mockImplementation((name, key) => (name === 'War_Cleric' && key === 'activeBuffs' ? buffs : null));
+    // duration + sourceCharacter = the buff-bearing Barbarian. The campaign gate
+    // mirrors the real store read — hasBuffEffect must forward campaignName.
+    function targetBuffs(buffHolder, buffs) {
+        getRuntimeValue.mockImplementation((name, key, campaign) =>
+            name === buffHolder && key === 'activeBuffs' && campaign === 'test-campaign' ? buffs : null);
     }
 
-    it('sends advantage:true when the target carries the Zealous Presence buff', async () => {
-        targetBuffs([{
+    // CLA-394 live fix was per-target attribution — only chosen targets carry
+    // the buff, so the consumer must read activeBuffs of the save target only
+    // (target name + campaign), never another creature's buff list.
+    it.each([
+        ['War_Cleric', true],
+        ['OtherPlayer', false],
+    ])('per-target attribution: a Zealous Presence buff on %s yields advantage %s', async (buffHolder, expectedAdvantage) => {
+        targetBuffs(buffHolder, [{
             name: 'Zealous Presence',
             effect: 'advantage_attacks_and_saves',
             duration: 'until_start_of_next_turn',
@@ -170,27 +181,9 @@ describe('handlePlayerSaveDamage — CLA-394 Zealous Presence save advantage', (
         const handler = createPlayerSaveDamageHandler(deps);
         await invokeHandler(handler);
 
-        // Pins the campaign arg through the unmocked buffToggle.hasBuffEffect lookup.
-        expect(getRuntimeValue).toHaveBeenCalledWith('War_Cleric', 'activeBuffs', 'test-campaign');
         expect(sendSavePrompt).toHaveBeenCalledWith(
             'test-campaign',
-            expect.objectContaining({ advantage: true, targetName: 'War_Cleric' })
-        );
-    });
-
-    it('per-target gate: a buff on another creature grants this target no advantage', async () => {
-        // CLA-394 live fix was per-target attribution — only chosen targets carry
-        // the buff, so the consumer must read activeBuffs of the save target only.
-        getRuntimeValue.mockImplementation((name, key) => (name === 'OtherPlayer' && key === 'activeBuffs'
-            ? [{ name: 'Zealous Presence', effect: 'advantage_attacks_and_saves', duration: 'until_start_of_next_turn', sourceCharacter: 'DraconicDragon' }]
-            : null));
-
-        const handler = createPlayerSaveDamageHandler(deps);
-        await invokeHandler(handler);
-
-        expect(sendSavePrompt).toHaveBeenCalledWith(
-            'test-campaign',
-            expect.objectContaining({ advantage: false, targetName: 'War_Cleric' })
+            expect.objectContaining({ advantage: expectedAdvantage, targetName: 'War_Cleric' })
         );
     });
 });

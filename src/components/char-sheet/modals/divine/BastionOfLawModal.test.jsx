@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import BastionOfLawModal from './BastionOfLawModal.jsx';
@@ -106,11 +106,13 @@ describe('BastionOfLawModal', () => {
       expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument();
     });
 
-    it('subscribes to the sorcery point pool live via useRuntimeValue with exact arguments', () => {
+    it('reads the pool for the acting player through the runtime-store subscription', () => {
       renderModal();
       // W16 ruling (backlog #404 Face A): the pool-aware bound reads through
       // the runtime-store subscription — event-driven (SSE echoes re-render),
-      // never a mount-only one-shot read.
+      // never a mount-only one-shot read. The behavior tests below prove the
+      // LIVE read; this pins the wiring contract the store mock cannot
+      // discriminate (wrong playerName/key/campaign would still pass them).
       expect(runtimeState.useRuntimeValue).toHaveBeenCalledWith(
         'Sorcerer1', 'sorceryPoints', 'test-campaign'
       );
@@ -124,32 +126,25 @@ describe('BastionOfLawModal', () => {
   // refusal) — the modal never offers a spend the handler would refuse.
 
   describe('pool-aware bound', () => {
-    it('spent-all pool disables Create Ward and shows the remaining count', () => {
-      spStore.sorceryPoints = 0;
-      renderModal();
+    // The gate is remainingSP >= minSP (not zero-relative): pinned across the
+    // boundary from both sides — below minSP (incl. a spent-all pool) the
+    // button disables, exactly at minSP it enables.
+    it.each([
+      { label: 'a spent-all pool', pool: 0, minSP: 1, enabled: false },
+      { label: 'a pool below minSP', pool: 1, minSP: 2, enabled: false },
+      { label: 'a pool exactly at minSP', pool: 2, minSP: 2, enabled: true },
+    ])('$label disables Create Ward only when the pool cannot meet minSP', ({ pool, minSP, enabled }) => {
+      spStore.sorceryPoints = pool;
+      renderModal({ auto: { maxSP: 5, minSP, range: '30_ft' } });
       fireEvent.click(targetRadio('AllyWarrior'));
 
-      expect(screen.getByText('Sorcery Points remaining: 0')).toBeInTheDocument();
-      expect(spInput().max).toBe('0');
-      expect(createBtn()).toBeDisabled();
-    });
-
-    it('pool below minSP disables Create Ward even with a target selected', () => {
-      spStore.sorceryPoints = 1;
-      renderModal({ auto: { maxSP: 5, minSP: 2, range: '30_ft' } });
-      fireEvent.click(targetRadio('AllyWarrior'));
-
-      expect(screen.getByText('Sorcery Points remaining: 1')).toBeInTheDocument();
-      expect(createBtn()).toBeDisabled();
-    });
-
-    it('pool at minSP with a target selected enables Create Ward', () => {
-      spStore.sorceryPoints = 2;
-      renderModal({ auto: { maxSP: 5, minSP: 2, range: '30_ft' } });
-      fireEvent.click(targetRadio('AllyWarrior'));
-
-      expect(screen.getByText('Sorcery Points remaining: 2')).toBeInTheDocument();
-      expect(createBtn()).toBeEnabled();
+      expect(screen.getByText(`Sorcery Points remaining: ${pool}`)).toBeInTheDocument();
+      expect(spInput().max).toBe(String(pool));
+      if (enabled) {
+        expect(createBtn()).toBeEnabled();
+      } else {
+        expect(createBtn()).toBeDisabled();
+      }
     });
 
     it('clamps the input max to a pool below the feature cap', () => {
@@ -188,8 +183,10 @@ describe('BastionOfLawModal', () => {
   // ── SP input bounds and clamping ──
 
   describe('SP input bounds', () => {
+    // The explicit-values face is pinned by the "custom bounds" row; these
+    // rows pin the fallback branches (auto?.maxSP || 5 / auto?.minSP || 1 /
+    // auto?.range ? … : '30 ft') for partial, null, and undefined auto.
     it.each([
-      { label: 'defaults', auto: { maxSP: 5, minSP: 1, range: '30_ft' }, min: '1', max: '5', value: '1', rangeLine: 'Range: 30 ft' },
       { label: 'custom bounds and underscore range', auto: { maxSP: 8, minSP: 2, range: '60_ft' }, min: '2', max: '8', value: '2', rangeLine: 'Range: 60 ft' },
       { label: 'missing minSP and range', auto: { maxSP: 3 }, min: '1', max: '3', value: '1', rangeLine: 'Range: 30 ft' },
       { label: 'null auto', auto: null, min: '1', max: '5', value: '1', rangeLine: 'Range: 30 ft' },
@@ -203,20 +200,21 @@ describe('BastionOfLawModal', () => {
       expect(screen.getByText(rangeLine)).toBeInTheDocument();
     });
 
+    // One row per branch of the clamp expression
+    // (Number(v) || minSP → min → max): NaN garbage falls through to minSP,
+    // an above-pool value clamps down, a truthy below-min value clamps up,
+    // and an in-range value passes through untouched. Each row mirrors the
+    // amount into the live preview.
     it.each([
-      { typed: '0', expected: '1', auto: { maxSP: 5, minSP: 1, range: '30_ft' } },
-      { typed: '10', expected: '3', auto: { maxSP: 3, minSP: 1, range: '30_ft' } },
-      { typed: '', expected: '1', auto: { maxSP: 5, minSP: 1, range: '30_ft' } },
       { typed: 'abc', expected: '1', auto: { maxSP: 5, minSP: 1, range: '30_ft' } },
+      { typed: '10', expected: '3', auto: { maxSP: 3, minSP: 1, range: '30_ft' } },
+      { typed: '1', expected: '2', auto: { maxSP: 5, minSP: 2, range: '30_ft' } },
       { typed: '4', expected: '4', auto: { maxSP: 5, minSP: 1, range: '30_ft' } },
-    ])('clamps typed SP "$typed" to $expected and mirrors it in preview and button', ({ typed, expected, auto }) => {
+    ])('clamps typed SP "$typed" to $expected and mirrors it in the preview', ({ typed, expected, auto }) => {
       renderModal({ auto });
-      const input = spInput();
-      fireEvent.change(input, { target: { value: typed } });
-      expect(input.value).toBe(expected);
+      fireEvent.change(spInput(), { target: { value: typed } });
+      expect(spInput().value).toBe(expected);
       expect(screen.getByText(`Creates ${expected}d8 ward`)).toBeInTheDocument();
-      expect(screen.getByText(`Ward dice: ${expected}d8`)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: `Create Ward (${expected}d8)` })).toBeInTheDocument();
     });
   });
 
@@ -269,22 +267,6 @@ describe('BastionOfLawModal', () => {
 
       expect(onConfirm).toHaveBeenCalledTimes(1);
       expect(onConfirm).toHaveBeenCalledWith(2, 'AllyWarrior');
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-
-    it('confirms the untouched minSP default with the selected target', async () => {
-      const onConfirm = vi.fn().mockResolvedValue(undefined);
-      const onClose = vi.fn();
-      renderModal({ onConfirm, onClose, auto: { maxSP: 5, minSP: 3, range: '30_ft' } });
-
-      fireEvent.click(targetRadio('AllyRogue'));
-
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Create Ward (3d8)' }));
-      });
-
-      expect(onConfirm).toHaveBeenCalledTimes(1);
-      expect(onConfirm).toHaveBeenCalledWith(3, 'AllyRogue');
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 

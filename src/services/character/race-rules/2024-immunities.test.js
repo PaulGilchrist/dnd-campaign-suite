@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 /**
  * FAMILY SEAM MAP — race-rules cluster (this file opens the 2024 half).
  * Source: ./2024.js exports { getImmunities, getRace, getRacialBonus,
@@ -27,13 +27,16 @@
  * contains the word "immunity" (official 2024 phrasing is "Resistance to"),
  * so the regex fixtures below are labeled synthetic (GM/sheet-supplied text).
  * The only disk-backed immunity is Elf 'Trance' (name branch), pinned
- * verbatim. Discriminating boundary pinned: "immune" ≠ "immunity" guard.
+ * verbatim. Two discriminating boundaries pinned: "immune" ≠ "immunity"
+ * (first guard), and "immunity" WITHOUT an "immunity to <type>" pattern
+ * contributes nothing (match guard).
  *
- * CONSUMERS (liveness): rules-senses.js:21 and rulesFactory.js:105 assign
+ * CONSUMERS (liveness): rules/rules-senses.js and rules/rulesFactory.js assign
  * output to playerStats.immunities; combat consumers compare case-insensitively
- * (hooks/combat/saveProcessing.js:772, char-sheet MonsterCardBody.jsx:349),
- * so exact strings + deterministic order are the contract. getImmunities never
- * calls getRuntimeValue — no mocks needed; fully deterministic.
+ * (hooks/combat/saveProcessing.js exhaustion-immunity check,
+ * rules/combat/damageUtils.js getResistanceNotice), so exact strings +
+ * deterministic order are the contract. getImmunities never calls
+ * getRuntimeValue — no mocks needed; fully deterministic.
  */
 import { describe, it, expect } from 'vitest';
 import raceRules from './2024.js';
@@ -46,7 +49,7 @@ const ELF_TRANCE = {
 };
 
 describe('raceRules 2024 - getImmunities', () => {
-  it('returns [] when nothing grants an immunity (no race, missing fields, non-immunity text)', () => {
+  it('returns [] when no trait grants an immunity (missing fields, non-immunity or pattern-less text)', () => {
     expect(raceRules.getImmunities({})).toEqual([]);
     expect(raceRules.getImmunities({ race: null })).toEqual([]);
     expect(raceRules.getImmunities({ race: { traits: null } })).toEqual([]);
@@ -60,6 +63,10 @@ describe('raceRules 2024 - getImmunities', () => {
           { description: 'You are immune to poison damage.' }
         ]
       }
+    })).toEqual([]);
+    // keyword present but no "immunity to <type>" pattern → match guard refuses
+    expect(raceRules.getImmunities({
+      race: { traits: [{ description: 'Your resolve grants immunity.' }] }
     })).toEqual([]);
   });
 

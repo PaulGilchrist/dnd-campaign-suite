@@ -1,14 +1,22 @@
-// @maintained-by-ai 2026-10-14
-// Tests for inline choice modals rendered by CharActionModals (InlineChoiceModals.jsx):
-// - divineFuryChoice: dispatches damage type selection / skip
-// - damageTypeChoice: routes clicks to generic | enhancedUnarmed | damageTypeModifier
-//   handlers based on pendingDamage flags (the 3-way dispatch is the behavior under test)
-// - featureChoice: renders heading, dispatches selection / cancel
+// @maintained-by-ai 2026-12-23
+// Host-dispatch tests for the inline choice modals InlineChoiceModals.jsx
+// mounts directly under CharActionModals (no SecondaryTargetModal hop):
+// - divineFuryChoice: fixed Necrotic/Radiant buttons + Skip dispatch the
+//   divine-fury answer faces.
+// - damageTypeChoice: 4-way routing on pendingDamage flags — the type button
+//   and Skip dispatch to EXACTLY ONE handler family (generic |
+//   enhancedUnarmed | damageTypeModifier | elementalStrikes); routing to the
+//   wrong one silently swallows the roll.
+// - featureChoice: renders the feature name/description, dispatches selection
+//   and cancel.
+// - flurryElementalChoice: per-strike Elemental Strikes chooser keyed on its
+//   OWN modalState key (not a pipeline pause); honest strike+target copy;
+//   dispatches the Flurry answer faces.
 //
-// Modal close handlers for CombatStanceModal, RevelationInFleshModal, TeleportModal,
-// and wildMagicSurgeModal are covered in CharActionModals.modal-closes-*.test.jsx.
-// Handler implementations (state clearing, dice rolling) are covered in
-// useModalHandlers-damage.test.js — this file only verifies host dispatch.
+// Handler implementations (state clearing, dice rolling, modal close) are
+// covered in useModalHandlers-damage.test.js; the CharReactions host's own
+// data-driven choosers are covered in CharReactions.pauseSubclassHost.test.jsx.
+// This file only verifies CharActionModals host dispatch.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -41,7 +49,7 @@ describe('CharActionModals — inline choice modals', () => {
     vi.clearAllMocks();
   });
 
-  it('divineFuryChoice dispatches damage type selection and skip handlers', () => {
+  it('divineFuryChoice dispatches each damage type once and Skip without a type', () => {
     const handleDivineFuryDamageType = vi.fn();
     const handleDivineFurySkip = vi.fn();
     render(
@@ -53,18 +61,22 @@ describe('CharActionModals — inline choice modals', () => {
     );
 
     fireEvent.click(screen.getByText('Necrotic'));
-    expect(handleDivineFuryDamageType).toHaveBeenCalledWith('Necrotic');
-
     fireEvent.click(screen.getByText('Radiant'));
-    expect(handleDivineFuryDamageType).toHaveBeenCalledWith('Radiant');
+    expect(handleDivineFuryDamageType).toHaveBeenCalledTimes(2);
+    expect(handleDivineFuryDamageType).toHaveBeenNthCalledWith(1, 'Necrotic');
+    expect(handleDivineFuryDamageType).toHaveBeenNthCalledWith(2, 'Radiant');
 
     fireEvent.click(screen.getByText('Skip'));
-    expect(handleDivineFurySkip).toHaveBeenCalled();
+    expect(handleDivineFurySkip).toHaveBeenCalledTimes(1);
+    // Skip must not re-dispatch a damage type.
+    expect(handleDivineFuryDamageType).toHaveBeenCalledTimes(2);
   });
 
   // damageTypeChoice dispatches on pendingDamage flags: _attackRider → enhancedUnarmed,
-  // _damageTypeModifier → damageTypeModifier, otherwise → generic. Only the routed-to
-  // handler may fire — routing to the wrong one silently swallows the roll.
+  // _damageTypeModifier → damageTypeModifier, _elementalStrikes → elementalStrikes,
+  // otherwise → generic. Each case pins one source branch (InlineChoiceModals.jsx);
+  // only the routed-to family may fire — routing to the wrong one silently
+  // swallows the roll, and a double-dispatch would double-roll.
   const dispatchCases = [
     {
       name: 'routes to generic handlers when no pendingDamage flag is set',
@@ -106,13 +118,13 @@ describe('CharActionModals — inline choice modals', () => {
       );
 
       fireEvent.click(screen.getByText('Fire'));
-      expect(handlers[choice]).toHaveBeenCalledWith('Fire');
-
       fireEvent.click(screen.getByText('Cold'));
-      expect(handlers[choice]).toHaveBeenCalledWith('Cold');
+      expect(handlers[choice]).toHaveBeenCalledTimes(2);
+      expect(handlers[choice]).toHaveBeenNthCalledWith(1, 'Fire');
+      expect(handlers[choice]).toHaveBeenNthCalledWith(2, 'Cold');
 
       fireEvent.click(screen.getByText('Skip'));
-      expect(handlers[skip]).toHaveBeenCalled();
+      expect(handlers[skip]).toHaveBeenCalledTimes(1);
 
       for (const other of allDispatchHandlers.filter((h) => h !== choice && h !== skip)) {
         expect(handlers[other]).not.toHaveBeenCalled();
@@ -120,7 +132,7 @@ describe('CharActionModals — inline choice modals', () => {
     });
   }
 
-  it('featureChoice renders the feature name and dispatches selection and cancel', () => {
+  it('featureChoice renders the feature name and description, dispatches selection and cancel', () => {
     const handleFeatureChoiceConfirm = vi.fn();
     const handleFeatureChoiceSkip = vi.fn();
     render(
@@ -132,12 +144,17 @@ describe('CharActionModals — inline choice modals', () => {
     );
 
     expect(screen.getByText('Test Feature')).toBeInTheDocument();
+    // Description flows through sanitizeHtml → dangerouslySetInnerHTML.
+    expect(screen.getByText('Test desc')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Option B'));
+    expect(handleFeatureChoiceConfirm).toHaveBeenCalledTimes(1);
     expect(handleFeatureChoiceConfirm).toHaveBeenCalledWith('Option B');
 
     fireEvent.click(screen.getByText('Cancel'));
-    expect(handleFeatureChoiceSkip).toHaveBeenCalled();
+    expect(handleFeatureChoiceSkip).toHaveBeenCalledTimes(1);
+    // Cancel must not confirm.
+    expect(handleFeatureChoiceConfirm).toHaveBeenCalledTimes(1);
   });
 
   // S288 (fixpass — Flurry of Blows EA per-strike extension): the Flurry
@@ -161,12 +178,14 @@ describe('CharActionModals — inline choice modals', () => {
     expect(screen.getByText(/Strike 2 of 3 — Goblin/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Fire'));
-    expect(handleFlurryElementalStrikesChoice).toHaveBeenCalledWith('Fire');
-
     fireEvent.click(screen.getByText('Cold'));
-    expect(handleFlurryElementalStrikesChoice).toHaveBeenCalledWith('Cold');
+    expect(handleFlurryElementalStrikesChoice).toHaveBeenCalledTimes(2);
+    expect(handleFlurryElementalStrikesChoice).toHaveBeenNthCalledWith(1, 'Fire');
+    expect(handleFlurryElementalStrikesChoice).toHaveBeenNthCalledWith(2, 'Cold');
 
     fireEvent.click(screen.getByText('Skip'));
-    expect(handleFlurryElementalStrikesSkip).toHaveBeenCalled();
+    expect(handleFlurryElementalStrikesSkip).toHaveBeenCalledTimes(1);
+    // Skip must not re-dispatch a type.
+    expect(handleFlurryElementalStrikesChoice).toHaveBeenCalledTimes(2);
   });
 });

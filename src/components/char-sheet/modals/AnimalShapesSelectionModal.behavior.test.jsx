@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // LANE OWNERSHIP — AnimalShapesSelectionModal test trio
 // - behavior.test.jsx (THIS FILE, behavior lane): interaction lifecycle and callback
 //   contract — loading/error states, close semantics (Cancel / Close / Escape), overlay
@@ -15,8 +15,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import AnimalShapesSelectionModal from './AnimalShapesSelectionModal.jsx';
 import { loadMonsters } from '../../../services/ui/dataLoader.js';
 
-// Deterministic bestiary stub: CR sorts Eagle/Panther/Wolf (1/4) before
-// Brown Bear/Crocodile/Giant Spider (1); Ghast is Undead (filtered out).
+// Deterministic bestiary stub. The behavior lane only ever selects Crocodile,
+// Panther, and Brown Bear; the remaining beasts fill out the rendered lists.
 const mockBeasts = [
     {
         index: 'wolf',
@@ -62,15 +62,6 @@ const mockBeasts = [
         challenge_rating: '1/4',
         speed: { fly: 50 },
         actions: [{ name: 'Beak' }, { name: 'Talons' }],
-    },
-    {
-        index: 'ghast',
-        name: 'Ghast',
-        type: 'Undead',
-        size: 'Medium',
-        challenge_rating: '2',
-        speed: { walk: 40 },
-        actions: [{ name: 'Claws' }],
     },
     {
         index: 'bear',
@@ -210,24 +201,17 @@ describe('AnimalShapesSelectionModal - behavior', () => {
     });
 
     describe('Transform gating', () => {
-        it.each([
-            { label: 'no targets', targets: [], selections: [], count: '0/0' },
-            { label: 'one of two selected', targets: ['Alric', 'Berenik'], selections: [[0, 'Crocodile']], count: '1/2' },
-            {
-                label: 'two of three selected',
-                targets: ['Alric', 'Berenik', 'Cedric'],
-                selections: [[0, 'Crocodile'], [1, 'Panther']],
-                count: '2/3',
-            },
-        ])('stays disabled and inert with partial selection — $label', async ({ targets, selections, count }) => {
-            const props = makeProps({ targets });
+        // Zero-targets edge, not reachable by the transitions test below (which always
+        // has targets to select): `allSelected` guards with `targets.length > 0` because
+        // `[].every(...)` is vacuously true — without the guard, Transform (0/0) would
+        // wrongly ENABLE and dispatch an empty payload. React never delivers a click on a
+        // disabled button (getListener returns null), so the inert-click legs are the
+        // regression net for a dropped `disabled` attribute.
+        it('keeps Transform disabled and inert with zero targets', async () => {
+            const props = makeProps({ targets: [] });
             await renderLoaded(props);
 
-            for (const [sectionIndex, beastName] of selections) {
-                await selectBeast(beastName, sectionIndex);
-            }
-
-            const btn = await findByTransformButton(count);
+            const btn = transformButton('0/0');
             expect(btn).toBeDisabled();
 
             fireEvent.click(btn);
@@ -260,41 +244,33 @@ describe('AnimalShapesSelectionModal - behavior', () => {
     });
 
     describe('confirm payload contract', () => {
-        it('confirms with the exact chosen beast payload per target, reflecting a mid-flow switch', async () => {
+        // Same render → pick → confirm path; only the picks and the resulting exact
+        // payload differ. Case 1 pins that a mid-flow switch REPLACES the target's entry
+        // (no stale beast left in the payload); case 2 pins that one form can serve two
+        // targets at once. The 2/2 enabled gate is owned by the transitions test above.
+        it.each([
+            {
+                label: 'reflecting a mid-flow switch',
+                picks: [['Crocodile', 0], ['Panther', 1], ['Brown Bear', 0]],
+                expected: { Alric: brownBear, Berenik: panther },
+            },
+            {
+                label: 'allowing the same form for both targets',
+                picks: [['Crocodile', 0], ['Crocodile', 1]],
+                expected: { Alric: crocodile, Berenik: crocodile },
+            },
+        ])('confirms the exact chosen beast payload per target — $label', async ({ picks, expected }) => {
             const props = makeProps();
             await renderLoaded(props);
 
-            await selectBeast('Crocodile', 0);
-            await selectBeast('Panther', 1);
-            // Alric switches form after both targets are selected.
-            await selectBeast('Brown Bear', 0);
-
-            const btn = transformButton('2/2');
-            expect(btn).toBeEnabled();
-            fireEvent.click(btn);
-
-            expect(props.onConfirm).toHaveBeenCalledTimes(1);
-            expect(props.onConfirm).toHaveBeenCalledWith({
-                Alric: brownBear,
-                Berenik: panther,
-            });
-            expect(props.onCancel).not.toHaveBeenCalled();
-        });
-
-        it('allows both targets to pick the same form and confirms both selections', async () => {
-            const props = makeProps();
-            await renderLoaded(props);
-
-            await selectBeast('Crocodile', 0);
-            await selectBeast('Crocodile', 1);
+            for (const [beastName, sectionIndex] of picks) {
+                await selectBeast(beastName, sectionIndex);
+            }
 
             fireEvent.click(transformButton('2/2'));
 
             expect(props.onConfirm).toHaveBeenCalledTimes(1);
-            expect(props.onConfirm).toHaveBeenCalledWith({
-                Alric: crocodile,
-                Berenik: crocodile,
-            });
+            expect(props.onConfirm).toHaveBeenCalledWith(expected);
             expect(props.onCancel).not.toHaveBeenCalled();
         });
     });

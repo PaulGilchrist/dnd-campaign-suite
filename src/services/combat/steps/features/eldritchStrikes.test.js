@@ -1,42 +1,30 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 /**
- * Feature-decision lane: steps/features/eldritchStrikes.js (CLA-109 fix).
- * Owns the weapon_attack_hit attack-rider decision bytes: the rider filter
- * (true attack_rider + weapon_attack_hit only; damageExpression riders and
- * the "Stalker's Flurry" near-miss name go to sibling lanes), the derived
- * "_Eldritch_Strike_usedRound" latch key (space→underscore — falsified by a
- * second rider name), the campaign-pinned round read getCurrentCombatRound(ctx
- * .campaignName) (eldritchStrikes.js:27 is the CORRECT sibling vs the no-arg
- * defect reported in #1050), the once-per-round strict byte latch (=== round,
- * including the 0-byte near-miss) + the fixpass#849 census F7 corrupt-latch
- * NaN gate (Batch A: fail closed — rider skip, zero writes, one loud
- * console.error), the oncePerTurn:true/false armed/unarmed
- * pair (#903/#932), verbatim te stamps (#993) of registry effect
+ * Feature-decision lane: steps/features/eldritchStrikes.js — weapon_attack_hit
+ * attack-rider decisions. Byte-owns here: the rider filter (true attack_rider +
+ * weapon_attack_hit only; damageExpression riders and "Stalker's Flurry" go to
+ * sibling lanes), the derived "_<Rider_Name>_usedRound" latch key
+ * (space→underscore), the campaign-pinned round read
+ * getCurrentCombatRound(ctx.campaignName), the once-per-round strict === latch
+ * (including the round-0 near-miss), the corrupt-latch NaN fail-closed gate
+ * (rider skip, zero writes, one loud console.error), the oncePerTurn:true/
+ * false armed/unarmed pair, verbatim te stamps of registry effect
  * 'disadvantage_on_next_save' with value:null/noOpportunityAttacks:false
- * derived bytes, campaign-keyed write bytes (#1021), zero-guard-pass-throughs
- * that must not burn the latch (#1026/#1035), and exact log bytes (#app
- * logging mandate).
+ * derived bytes, campaign-keyed write bytes, guard pass-throughs that must not
+ * burn the latch, and exact log bytes.
  *
  * Family map (steps/features/): stalkersFlurry.test.js owns the excluded
  * "Stalker's Flurry" riders; damageExpression riders route through the
- * pipeline-dispatch lane (#1034 owns dispatch); epitomeEmpoweredStrikes.js
- * (queued next) owns the no-arg round-read defect — distinct lane. No
- * sibling test executes eldritchStrikes internals; dispatch mentions only
- * (colossusSlayer.test.js:21) cite this file's correct campaignName arg.
+ * pipeline-dispatch lane; useAttackDamageResolution.classFeatures.test.js owns
+ * the pipeline DISPATCH seam only — verbatim te/log bytes are owned HERE.
  *
- * Store mock is faithful to useRuntimeState.js: getRuntimeValue is (characterKey,
- * propertyName) only (campaign-agnostic in-process read; write carries the
- * campaignName byte), so te accumulation across riders in one handler call
- * behaves like production. campaignName bytes on writes are pinned via
- * recorded write tuples (test-campaign is the only campaign touched, per
- * campaign-lockdown).
- *
- * Old→new: no-rider folded into the filter test; no-context + no-target +
- * no-options guards ×2→1 pass-through test with a latch-order falsifier;
- * same-round refused + re-arm + three-round loop consolidated into one
- * honest multi-call latch test (plus a fresh-armed second-rider byte read);
- * success te folded into exact-bytes pins; added armed/unarmed oncePerTurn
- * pair and multi-rider te append bytes.
+ * Store mock is faithful to useRuntimeState.js: getRuntimeValue is
+ * (characterKey, propertyName) only (campaign-agnostic in-process read; write
+ * carries the campaignName byte), so te accumulation across riders in one
+ * handler call behaves like production. writeTargetEffectsBucket is the REAL
+ * module — it forwards to the mocked setRuntimeValue, whose write tuples are
+ * recorded verbatim for campaignName pinning (test-campaign is the only
+ * campaign touched, per campaign-lockdown).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // ── Mocks ────────────────────────────────────────────────────────
@@ -60,6 +48,8 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     runtimeWrites.push([characterKey, propertyName, value, campaignName]);
     runtimeStore[`${characterKey}:${propertyName}`] = value;
   },
+  // Real export the code under test imports (evict branch); never reached here.
+  deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -145,7 +135,7 @@ describe('eldritchStrikes', () => {
     vi.restoreAllMocks();
   });
 
-  it('condition is true only when automation actions or passives exist', () => {
+  it('condition is false only when both automation lanes are absent', () => {
     expect(eldritchStrikes.condition(makeCtx())).toBe(true);
     expect(eldritchStrikes.condition({
       campaignName: CAMPAIGN,
@@ -262,14 +252,11 @@ describe('eldritchStrikes', () => {
     expect(errSpy).not.toHaveBeenCalled();
   });
 
-  it('oncePerTurn pairs: a fresh named rider is armed by its own underscore-converted latch while a latched rider refuses', async () => {
+  it('per-rider latches are independent: a latched rider refuses while a fresh named rider fires and stamps its own underscore-converted key', async () => {
     arm({ round: 1 });
     runtimeStore['EvasiveFighter:_Eldritch_Strike_usedRound'] = { round: 1, activeCreature: 'EvasiveFighter' };
     const prevData = { prev: true };
     const fresh = { name: 'Hex Strike', effect: 'disadvantage_on_next_save' };
-
-    const result = await eldritchStrikes.handler(makeCtx({ name: "Stalker's Flurry" }), prevData);
-    expect(result).toBeNull(); // exclusion wins over the armed new rider
 
     // Armed pair in one pass: latched rider refused, fresh rider fires once.
     await eldritchStrikes.handler({

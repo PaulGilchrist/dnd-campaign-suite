@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import FlurryOfBlowsTargetPopup from './FlurryOfBlowsTargetPopup.jsx';
@@ -45,6 +45,42 @@ describe('FlurryOfBlowsTargetPopup', () => {
     expect(screen.getByRole('button', { name: 'Strike All' })).toBeDisabled();
   });
 
+  it('keeps manual edits when the auto-assign effect re-runs on a prop identity change', () => {
+    const { rerender } = render(
+      <FlurryOfBlowsTargetPopup
+        totalAttacks={3}
+        creatureTargets={['Goblin', 'Orc']}
+        currentTargetName="Orc"
+        onConfirm={vi.fn()}
+        onSkip={vi.fn()}
+      />
+    );
+
+    // Auto-assign seated all 3 on Orc; the player moves every attack to
+    // Goblin, leaving the current target at 0 (the clobber-prone shape).
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Goblin' }), { target: { value: '3' } });
+    expect(screen.getByRole('spinbutton', { name: 'Goblin' })).toHaveValue(3);
+    expect(screen.getByRole('spinbutton', { name: 'Orc (Current)' })).toHaveValue(0);
+
+    // A fresh creatureTargets array re-runs the auto-assign effect — the
+    // has-any-assigned guard must NOT clobber the manual distribution back
+    // onto the current target.
+    rerender(
+      <FlurryOfBlowsTargetPopup
+        totalAttacks={3}
+        creatureTargets={['Goblin', 'Orc']}
+        currentTargetName="Orc"
+        onConfirm={vi.fn()}
+        onSkip={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('spinbutton', { name: 'Goblin' })).toHaveValue(3);
+    expect(screen.getByRole('spinbutton', { name: 'Orc (Current)' })).toHaveValue(0);
+    expect(getSummaryText()).toBe('Assigned: 3 / 3');
+    expect(screen.getByRole('button', { name: 'Strike All' })).toBeEnabled();
+  });
+
   it('tracks manual distribution in the summary and enables Strike All once all attacks are assigned', () => {
     render(
       <FlurryOfBlowsTargetPopup
@@ -70,7 +106,7 @@ describe('FlurryOfBlowsTargetPopup', () => {
     expect(strikeAll).not.toBeDisabled();
   });
 
-  it('clamps over-allocation by reducing targets listed after the edited one', () => {
+  it('caps a manual entry at totalAttacks and claws back over-allocation from later rows', () => {
     render(
       <FlurryOfBlowsTargetPopup
         totalAttacks={2}
@@ -79,6 +115,11 @@ describe('FlurryOfBlowsTargetPopup', () => {
         onSkip={vi.fn()}
       />
     );
+
+    // An entry above totalAttacks is capped at the input itself.
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Goblin' }), { target: { value: '5' } });
+    expect(screen.getByRole('spinbutton', { name: 'Goblin' })).toHaveValue(2);
+    expect(getSummaryText()).toBe('Assigned: 2 / 2');
 
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Goblin' }), { target: { value: '1' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Orc' }), { target: { value: '1' } });

@@ -1,13 +1,23 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // SP-095: Protection from Poison confirm previously bypassed prepareSpellCast — no
 // slot spent. This file is the PFP custom-handler CONFIRM seam: it runs the REAL
 // prepareSpellCast (slot payment + spend log) and pins the FIVE-POSITIONAL-arg
-// contract of applyProtectionFromPoisonHandler (spell, playerStats, campaignName,
-// mapName, result) plus the RAW 2024 no-concentration rule.
-// Skip-lane money semantics and the guard-before-log empty-payload edges live in
-// ../useSpellMetamagicFlow.special-paths.rollback.test.js; popup payload authority
-// lives in ./confirm-payloads.test.js — not re-pinned here.
-import { readFileSync } from 'fs'
+// contract of applyProtectionFromPoisonHandler (action, playerStats, campaignName,
+// mapName, result) as ONE full-shape dispatch pin — the synthesized automation
+// must carry the disk row's AUTHORED duration ('1 hour', #1089) and range (#1092)
+// because the real handler validate-firsts both and refuses a row missing either
+// with zero writes (the retired `|| '1 hour'` / `|| 'Touch'` fabrications are
+// gone) — plus the RAW 2024 no-concentration rule and the lane lifecycle
+// (confirm clears pending; a skip AFTER the paid confirm never refunds the slot).
+// The spell fixture is DERIVED from the canonical public/data/2024/spells.json row
+// (Data Authority: disk is the single source — the fixture can never silently
+// drift, and every pin below runs against the authored bytes: lv2,
+// concentration:false, Action, Touch, 1 hour, automation.duration '1 hour').
+// Skip-lane money semantics for the UNPAID gate and the guard-before-log
+// empty-payload edges live in ../useSpellMetamagicFlow.special-paths.rollback.test.js;
+// popup payload authority lives in ./confirm-payloads.test.js; the custom-lane
+// lastSpellCast stamp idiom (B4-6c) is pinned by the barkskin sibling — none of
+// these are re-pinned here.
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useCustomHandlers } from './useCustomHandlers.js'
@@ -17,6 +27,7 @@ import { addEntry } from '../../../services/ui/logService.js'
 import { addConcentration } from '../../../services/combat/concentration/concentrationService.js'
 import { getCombatSummary } from '../../../services/encounters/combatData.js'
 import { rollbackSpellSlot } from '../useConfirmableFlow.js'
+import spells2024 from '../../../../public/data/2024/spells.json'
 
 const CAMPAIGN = 'test-campaign'
 const CASTER = 'Divine_Cleric'
@@ -72,24 +83,27 @@ vi.mock('../../../services/rules/spells/metamagicRules.js', () => ({
   hasPsionicSorcery: vi.fn(() => false),
 }))
 
-// 2024 PFP byte-shape (pinned to public/data/2024/spells.json below):
-// lv2, concentration:false, Action, Touch, 1 hour.
+// Fixture DERIVED from the canonical 2024 disk row (see header): the lane
+// consumes name/level/concentration/casting_time/range/duration/automation only.
+const diskRow = spells2024.find(s => s.index === 'protection-from-poison')
+if (!diskRow) throw new Error('PFP fixture: protection-from-poison row missing from public/data/2024/spells.json')
+
 const pfpSpell = {
-  name: 'Protection from Poison',
-  level: 2,
-  concentration: false,
-  casting_time: 'Action',
-  range: 'Touch',
-  duration: '1 hour',
-  automation: { type: 'protection_from_poison', duration: '1 hour', casting_time: '1 action', range: 'Touch' },
+  name: diskRow.name,
+  level: diskRow.level,
+  concentration: diskRow.concentration,
+  casting_time: diskRow.casting_time,
+  range: diskRow.range,
+  duration: diskRow.duration,
+  automation: diskRow.automation,
 }
 
 const pending = {
   spell: pfpSpell,
-  spellName: 'Protection from Poison',
-  spellLevel: 2,
-  castingTime: 'Action',
-  range: 'Touch',
+  spellName: diskRow.name,
+  spellLevel: diskRow.level,
+  castingTime: diskRow.casting_time,
+  range: diskRow.range,
   creatureTargets: [TARGET, CASTER],
 }
 
@@ -103,10 +117,8 @@ function renderPfp() {
   return { result, cfClearPending, setPopupHtml }
 }
 
-const getByPath = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj)
-
 describe('SP-095 handleProtectionFromPoisonConfirm — pay-at-confirm + apply seam', () => {
-  let ctx, arg
+  let ctx
 
   beforeEach(async () => {
     vi.clearAllMocks()
@@ -120,27 +132,28 @@ describe('SP-095 handleProtectionFromPoisonConfirm — pay-at-confirm + apply se
     })
 
     expect(mockedApply).toHaveBeenCalledTimes(1)
-    arg = mockedApply.mock.calls[0]
   })
 
-  it('applies with FIVE positional args, spell passed by reference inside the action wrapper (converting to barkskin\'s single-object contract fails this)', () => {
-    expect(arg.length).toBe(5)
-    expect(arg[0].spell).toBe(pfpSpell)
-  })
-
-  // One row per positional slot of applyProtectionFromPoisonHandler(action, playerStats, campaignName, mapName, result).
-  it.each([
-    ['0.name', 'Protection from Poison'],
-    ['0.automation.type', 'protection_from_poison'],
-    // Class A #1089: the disk row's authored automation duration ('1 hour',
-    // BOTH rulesets) is threaded onto the synthesized automation.
-    ['0.automation.duration', '1 hour'],
-    ['1.name', CASTER],
-    ['2', CAMPAIGN],
-    ['3', null],
-    ['4', { targetName: TARGET }],
-  ])('apply arg %s carries the lane context', (path, expected) => {
-    expect(getByPath(arg, path)).toEqual(expected)
+  // ONE full-shape pin of the FIVE-positional contract of
+  // applyProtectionFromPoisonHandler(action, playerStats, campaignName, mapName,
+  // result) — toHaveBeenCalledWith matches the exact argument list (arity
+  // included), so barkskin's single-object call shape fails this too. The
+  // hand-written expected bytes are the regression pins: the synthesized
+  // automation must thread the disk row's AUTHORED duration ('1 hour', #1089)
+  // and range (#1092) — the real handler validate-firsts both and refuses a row
+  // missing either with zero writes.
+  it('dispatches the handler with the full five-positional lane context', () => {
+    expect(mockedApply).toHaveBeenCalledWith(
+      {
+        name: 'Protection from Poison',
+        spell: pfpSpell,
+        automation: { type: 'protection_from_poison', range: 'Touch', duration: '1 hour' },
+      },
+      expect.objectContaining({ name: CASTER }),
+      CAMPAIGN,
+      null,
+      { targetName: TARGET },
+    )
   })
 
   it('pays exactly ONE lv2 spell slot via the real prepareSpellCast', () => {
@@ -171,38 +184,17 @@ describe('SP-095 handleProtectionFromPoisonConfirm — pay-at-confirm + apply se
     expect(caster.concentration).toBeNull()
   })
 
-  it('resolves the lane: clears pending', () => {
+  // Lane lifecycle: the confirm resolves the chooser, and the SP-095 money law —
+  // a skip AFTER the paid confirm never refunds the slot (the gate never spends;
+  // confirm pays). The UNPAID skip is owned by special-paths.rollback.test.js.
+  it('resolves the lane: confirm clears pending; a skip after the paid confirm never rolls the slot back', () => {
     expect(ctx.cfClearPending).toHaveBeenCalledWith('protectionFromPoison')
-  })
 
-  it('skip AFTER confirm still nets exactly one slot spent (paid slot is never rolled back)', () => {
     act(() => {
       ctx.result.current.handleProtectionFromPoisonSkip()
     })
 
     expect(store.spell_slots_level_2).toBe(2)
     expect(rollbackSpellSlot).not.toHaveBeenCalled()
-  })
-})
-
-describe('PFP fixture vs published data', () => {
-  it('fixture byte-shape matches public/data/2024/spells.json Protection from Poison', () => {
-    const spells = JSON.parse(readFileSync('public/data/2024/spells.json', 'utf8'))
-    const data = spells.find(s => s.index === 'protection-from-poison' || s.name === 'Protection from Poison')
-    expect({
-      level: pfpSpell.level,
-      concentration: pfpSpell.concentration,
-      casting_time: pfpSpell.casting_time,
-      range: pfpSpell.range,
-      duration: pfpSpell.duration,
-      automationType: pfpSpell.automation.type,
-    }).toEqual({
-      level: data.level,
-      concentration: data.concentration,
-      casting_time: data.casting_time,
-      range: data.range,
-      duration: data.duration,
-      automationType: data.automation.type,
-    })
   })
 })

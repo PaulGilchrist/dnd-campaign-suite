@@ -1,15 +1,22 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-23
 // Lane: handleActionSpellDamageClick (spell-damage cast click) in
-// useActionSpellMetamagic — the authority for the showCastPopup result
-// handler (popup vs. CLA-389 modal routing) and the cast paths reached
-// from a damage click: non-sorcerer immediate cast (known spell and
-// unknown attack), sorcerer metamagic queue population, and the queued
-// cast executed at confirm.
+// useActionSpellMetamagic. Authority for: the damage-click dispatch
+// (non-sorcerer immediate cast — known spell at its slot level vs unknown
+// attack at the no-spell shape — plus the Charter Class A validate-first
+// refusal of a corrupt level-less row), the sorcerer metamagic queue
+// population (psionic truth table), the queued cast's target threading at
+// confirm, showCastPopup's sink routing for automationPopup-wrapped results,
+// and the castNoSpellAttack envelope (no fabricated level; the S300
+// data-driven _featureMagical thread).
 //
-// Covered by sibling lanes here (NOT re-tested): AoE modal population and
-// guards (aoeClick), confirm payment/metaCtx semantics (confirm), skip
-// logging (skip), spell-attack-click dispatch and forcedMode (attackClick),
-// no-pending no-ops and dispatch basics (useActionSpellMetamagic.test.js).
+// Covered by sibling lanes here (NOT re-tested): top-level (unwrapped)
+// castResult routing, unknown-modal discard and the setModalState-less
+// fallback (modalRouting), confirm payment/metaCtx/pending-clearing and the
+// queued lane's S304 payment seam (confirm), skip logging (skip),
+// spell-attack-click dispatch, sizing, forcedMode/Lucky folds and the
+// attack lane's queued-action twin (attackClick), AoE modal population and
+// guards (aoeClick), no-pending no-ops and base API (useActionSpellMetamagic
+// .test.js), the attack lane's unpaid refusal (s293-unpaid-refusal).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useActionSpellMetamagic } from './useActionSpellMetamagic.js';
@@ -57,8 +64,7 @@ vi.mock('../../services/rules/spells/spellCastService.js', () => ({
 async function services() {
   const prepare = await import('../../services/rules/spells/spellPreparationService.js');
   const cast = await import('../../services/rules/spells/spellCastService.js');
-  const rules = await import('../../services/rules/spells/metamagicRules.js');
-  return { prepareSpellCast: prepare.prepareSpellCast, executeSpellCast: cast.executeSpellCast, rules };
+  return { prepareSpellCast: prepare.prepareSpellCast, executeSpellCast: cast.executeSpellCast };
 }
 
 // Seeds the mocked psionic detectors so each test declares its own truth table
@@ -82,14 +88,21 @@ async function clickDamage(propsOverrides = {}, attackOverrides = {}) {
 
 describe('useActionSpellMetamagic - castClick (handleActionSpellDamageClick)', () => {
   setupBeforeEach();
-  beforeEach(async () => setPsionic(false, false));
+  beforeEach(async () => {
+    await setPsionic(false, false);
+    // Deterministic default: a test that does not stage a cast result sees
+    // null — never another test's leaked mockResolvedValue (clearAllMocks
+    // keeps implementations across tests in a file).
+    const { executeSpellCast } = await services();
+    executeSpellCast.mockResolvedValue(null);
+  });
 
   // ── Non-sorcerer: immediate cast ─────────────────────────────────────────
 
-  it('casts immediately for a non-sorcerer, with a known spell or an unknown attack', async () => {
+  it('casts immediately for a non-sorcerer — a known spell at its slot level, an unknown attack at the no-spell shape', async () => {
     const { prepareSpellCast, executeSpellCast } = await services();
 
-    for (const spells of [[makeSpell()], []]) {
+    for (const [spells, expectedLevel] of [[[makeSpell()], 3], [[], 0]]) {
       prepareSpellCast.mockClear();
       executeSpellCast.mockClear();
       const { result } = await clickDamage({
@@ -98,36 +111,55 @@ describe('useActionSpellMetamagic - castClick (handleActionSpellDamageClick)', (
 
       expect(prepareSpellCast).toHaveBeenCalled();
       expect(executeSpellCast).toHaveBeenCalled();
+      // The two dispatch faces are distinguishable by sizing: the known
+      // spell casts at its slot level; the unknown attack takes the lane's
+      // no-spell shape (level 0).
+      expect(prepareSpellCast.mock.calls[0][0].level, `spells=${spells.length}`).toBe(expectedLevel);
+      expect(executeSpellCast.mock.calls[0][0].level, `spells=${spells.length}`).toBe(expectedLevel);
       // Immediate cast never queues metamagic for non-sorcerers.
       expect(result.current.pendingActionMetamagic).toBeNull();
     }
   });
 
-  // ── showCastPopup: popup vs. modal routing (CLA-389) ─────────────────────
+  // ── Charter Class A (B5-13 no-fallback law): the validate-first guards ────
+  // A corrupt row carrying NO slot level anywhere (attack.spellLevel and
+  // spell.level both null) is refused loudly BEFORE any payment or cast —
+  // zero writes, on both damage-lane faces.
 
-  it('shows an automationPopup payload of type popup via setPopupHtml', async () => {
-    const { executeSpellCast } = await services();
-    executeSpellCast.mockResolvedValue({
-      automationPopup: { type: 'popup', payload: '<div>Spell cast!</div>' },
-    });
-    const setPopupHtml = vi.fn();
+  it('a corrupt row with NO slot level anywhere refuses loudly with zero writes — both damage-lane faces', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { prepareSpellCast, executeSpellCast } = await services();
 
-    await clickDamage({
-      setPopupHtml,
-      playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
-    });
+    const corruptSpell = makeSpell({ level: undefined });
+    const faces = [
+      ['non-sorcerer immediate face (castKnownSpell)', makeNonSorcererStats({ spellAbilities: { spells: [corruptSpell] } })],
+      ['sorcerer queue face (resolveSpellDamage)', makePlayerStats({ spellAbilities: { spells: [corruptSpell] } })],
+    ];
+    for (const [label, playerStats] of faces) {
+      consoleSpy.mockClear();
+      prepareSpellCast.mockClear();
+      executeSpellCast.mockClear();
+      const { result } = await clickDamage({ playerStats }, { spellLevel: undefined });
 
-    expect(setPopupHtml).toHaveBeenCalledWith('<div>Spell cast!</div>');
+      expect(consoleSpy, label).toHaveBeenCalledWith(expect.stringContaining('slot level is missing'));
+      expect(prepareSpellCast, label).not.toHaveBeenCalled();
+      expect(executeSpellCast, label).not.toHaveBeenCalled();
+      expect(result.current.pendingActionMetamagic, label).toBeNull();
+    }
+    consoleSpy.mockRestore();
   });
 
-  it('routes a modal-type cast result into setModalState, never as a popup', async () => {
-    // wildMagicSurge is a real key in the shared MODAL_STATE_KEYS map —
-    // an unknown modalName is discarded with console.error by routeCastModal.
+  // ── showCastPopup: automationPopup-wrapped result routing (CLA-389) ───────
+
+  it.each([
+    // wildMagicSurge is a real key in the shared MODAL_STATE_KEYS map — an
+    // unknown modalName is discarded with console.error by routeCastModal.
+    ['popup', { type: 'popup', payload: '<div>Spell cast!</div>' }, 'setPopupHtml', '<div>Spell cast!</div>'],
+    ['modal', { type: 'modal', modalName: 'wildMagicSurge', payload: { featureName: 'Wild Magic Surge', mode: 'roll' } },
+      'setModalState', { wildMagicSurgeModal: { featureName: 'Wild Magic Surge', mode: 'roll' } }],
+  ])('routes an automationPopup-wrapped %s result into %s, never the other sink', async (_label, automationPopup, sink, expectedArg) => {
     const { executeSpellCast } = await services();
-    const payload = { featureName: 'Wild Magic Surge', mode: 'roll' };
-    executeSpellCast.mockResolvedValue({
-      automationPopup: { type: 'modal', modalName: 'wildMagicSurge', payload },
-    });
+    executeSpellCast.mockResolvedValue({ automationPopup });
     const setPopupHtml = vi.fn();
     const setModalState = vi.fn();
 
@@ -137,8 +169,10 @@ describe('useActionSpellMetamagic - castClick (handleActionSpellDamageClick)', (
       playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
     });
 
-    expect(setModalState).toHaveBeenCalledWith({ wildMagicSurgeModal: payload });
-    expect(setPopupHtml).not.toHaveBeenCalled();
+    const sinks = { setPopupHtml, setModalState };
+    expect(sinks[sink]).toHaveBeenCalledWith(expectedArg);
+    const other = sink === 'setPopupHtml' ? setModalState : setPopupHtml;
+    expect(other).not.toHaveBeenCalled();
   });
 
   // ── Target-info threading (buildCtx → getTargetInfo) ─────────────────────
@@ -182,127 +216,83 @@ describe('useActionSpellMetamagic - castClick (handleActionSpellDamageClick)', (
       expect(pending, `psionic=${c.psionic} sorcery=${c.sorcery}`).not.toBeNull();
       expect(pending.spellName).toBe('Fireball');
       expect(pending.spellLevel).toBe(3);
-      // #1171 (S91 F2) pin flip — was `expect(pending.castingTime).toBe('1 Action')`,
-      // satisfied ONLY by the retired `attack.castingTime || 'Action'` tail (the
-      // makeAttack fixture's castingTime is a deletion falsifier: the value exists
-      // on the attack row and provably no longer rides the pending). The field is
-      // INERT (zero consumers) — the pending shape no longer carries castingTime.
+      // #1171 (S91 F2) pin flip — the retired `attack.castingTime || 'Action'`
+      // tail was a fabrication into an INERT field (zero consumers). The
+      // makeAttack fixture's castingTime is a deletion falsifier: the value
+      // exists on the attack row and provably no longer rides the pending.
       expect(pending).not.toHaveProperty('castingTime');
       expect(pending.isPsionic).toBe(c.isPsionic);
       expect(pending.psionicCost).toBe(c.cost);
     }
   });
 
-  // ── Sorcerer: queued cast executed at confirm ─────────────────────────────
+  // ── Sorcerer: the queued cast's target threading at confirm ───────────────
+  // (showCastPopup from the queued confirm is modalRouting's; pending-clearing
+  // and payment are confirm's — this pin owns the queued action's OWN
+  // getTargetInfo closure on the damage lane.)
 
-  it('executes the queued cast on confirm with target info, shows its popup, and clears pending', async () => {
+  it('threads buildCtx targetName through the queued damage-lane cast at confirm — queue-only until then', async () => {
     const { executeSpellCast } = await services();
-    executeSpellCast.mockResolvedValue({
-      automationPopup: { type: 'popup', payload: '<div>Cast result!</div>' },
-    });
-    const setPopupHtml = vi.fn();
     const buildCtx = vi.fn(async () => ({ targetName: 'Dragon D' }));
 
     const { result } = await clickDamage({
-      setPopupHtml,
       buildCtx,
       playerStats: makePlayerStats({ spellAbilities: { spells: [makeSpell()] } }),
     });
     expect(result.current.pendingActionMetamagic).not.toBeNull();
+    expect(executeSpellCast).not.toHaveBeenCalled();
 
     await act(async () => {
       result.current.handleActionMetamagicConfirm({ totalCost: 0, options: [] });
     });
 
-    expect(executeSpellCast).toHaveBeenCalled();
+    expect(executeSpellCast).toHaveBeenCalledTimes(1);
     const ctx = executeSpellCast.mock.calls[0][2];
     expect(await ctx.getTargetInfo()).toEqual({ name: 'Dragon D' });
-    expect(setPopupHtml).toHaveBeenCalledWith('<div>Cast result!</div>');
-    expect(result.current.pendingActionMetamagic).toBeNull();
   });
 });
 
 // ── Book's category law (S243 / fixpass#1275) — castNoSpellAttack carries NO
-// spell level. A no-spellbook feature attack is NOT a spell, so the retired
+// spell level. A no-spellbook feature attack is NOT a spell: the retired
 // `attack.spellLevel || 0` tail was laundering the row's honest level-absence
-// into a fabricated cantrip level on EVERY production row (zero production
-// producers stamp attack.spellLevel — the #1218 census re-verified at current
-// bytes; the only stamper is the makeAttack fixture). These pins falsify that
-// mutant: the lane consumes NO level from the row, and the level-keyed
-// free-cast face REFUSES a non-spell (never consulted). S248 follow-on (#1275
-// chronicle face): the lane's not-a-spell marker (`_isFeatureAttack`) rides
-// BOTH pipeline envelope faces so the cast chronicle stamps the landed
-// feature-use shape (ability_use) instead of the cantrip-labeled spell row —
-// pinned below; the #1275 retirement itself stays intact. The 2024/spell
-// metamagic controls (castKnownSpell / sorcery queue /
-// castSpellAttackWithoutMetamagic) stay byte-identical — owned by the sibling
-// lanes above + attackClick.test.js.
+// into a fabricated cantrip level on EVERY production row (zero producers
+// stamp attack.spellLevel — the only stamper is the makeAttack fixture). The
+// pin below falsifies that mutant on both faces: a stray row level is never
+// consumed, and the level-keyed free-cast face REFUSES a non-spell (never
+// consulted). The not-a-spell marker (`_isFeatureAttack`) and the S300
+// data-driven magical label (`_featureMagical`) ride the same envelope and
+// are pinned in the S300 describe below.
 describe('useActionSpellMetamagic - castNoSpellAttack category law (no spell level)', () => {
   setupBeforeEach();
 
-  it('a feature attack takes NO fabricated level: a stray row spellLevel is never consumed and the level-keyed free-cast face is never consulted', async () => {
+  it('a feature attack takes NO fabricated level: a stray or absent row spellLevel is never consumed, the level-keyed free-cast face is never consulted, and BOTH pipeline faces carry the lane no-spell shape', async () => {
     const { prepareSpellCast, executeSpellCast } = await services();
     const { isFreeCastAuthorized } = await import('../../services/rules/spells/spellPreparationService.js');
-    prepareSpellCast.mockClear();
-    executeSpellCast.mockClear();
 
-    // A feature-attack row carrying a stray spellLevel (the makeAttack fixture
-    // shape). Pre-fix the `|| 0` tail passed the stray 3 through untouched.
-    const { result } = await clickDamage({
-      playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
-    }, { spellLevel: 3 });
+    // The stray spellLevel (the makeAttack fixture shape) is the deletion
+    // falsifier: pre-fix the `|| 0` tail passed the stray 3 through untouched.
+    // The absent face is the production shape (rows never stamp spellLevel).
+    for (const spellLevel of [3, undefined]) {
+      prepareSpellCast.mockClear();
+      executeSpellCast.mockClear();
 
-    // The level-keyed free-cast face REFUSES a non-spell — not consulted at all.
-    expect(isFreeCastAuthorized).not.toHaveBeenCalled();
-    // The pipeline carries the lane's own no-spell-level shape — never the row's face.
-    expect(prepareSpellCast.mock.calls[0][0].level).toBe(0);
-    expect(executeSpellCast.mock.calls[0][0].level).toBe(0);
-    expect(prepareSpellCast.mock.calls[0][2].freeCastAuthorized).toBe(false);
-    // Feature attacks never queue metamagic — the lane's eligibility is honest.
-    expect(result.current.pendingActionMetamagic).toBeNull();
-  });
+      const { result } = await clickDamage({
+        playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
+      }, { spellLevel });
 
-  it('level-free control: a production-shape feature attack (no spellLevel) still proceeds at the lane no-level shape', async () => {
-    const { prepareSpellCast, executeSpellCast } = await services();
-    const { isFreeCastAuthorized } = await import('../../services/rules/spells/spellPreparationService.js');
-    prepareSpellCast.mockClear();
-    executeSpellCast.mockClear();
-
-    // Production shape — attack rows never stamp spellLevel (zero producers).
-    const { result } = await clickDamage({
-      playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
-    }, { spellLevel: undefined });
-
-    expect(isFreeCastAuthorized).not.toHaveBeenCalled();
-    expect(prepareSpellCast).toHaveBeenCalledTimes(1);
-    expect(executeSpellCast).toHaveBeenCalledTimes(1);
-    expect(prepareSpellCast.mock.calls[0][0].level).toBe(0);
-    expect(executeSpellCast.mock.calls[0][0].level).toBe(0);
-    expect(prepareSpellCast.mock.calls[0][2].freeCastAuthorized).toBe(false);
-    expect(result.current.pendingActionMetamagic).toBeNull();
-  });
-
-  it('S248: the not-a-spell marker (_isFeatureAttack) rides BOTH pipeline faces — the chronicle can tell a feature attack from a real cantrip, and the #1275 retirement stays intact', async () => {
-    const { prepareSpellCast, executeSpellCast } = await services();
-    prepareSpellCast.mockClear();
-    executeSpellCast.mockClear();
-
-    await clickDamage({
-      playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
-    });
-
-    // One canonical shape on both faces: the marker rides the lane's
-    // no-spell-level envelope into prepare AND execute, so
-    // logGenericSpellCast stamps the landed ability_use chronicle shape
-    // (pinned at the hub in execution/attackLane-cast-row-count.test.js)
-    // instead of the cantrip-labeled `spell` row.
-    expect(prepareSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
-    expect(executeSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
-    // The #1275 retirement stays intact — the marker never launders a level.
-    expect(prepareSpellCast.mock.calls[0][0].level).toBe(0);
-    expect(executeSpellCast.mock.calls[0][0].level).toBe(0);
-    expect(prepareSpellCast.mock.calls[0][0].baseLevel).toBe(0);
-    expect(executeSpellCast.mock.calls[0][0].baseLevel).toBe(0);
+      const label = `spellLevel=${spellLevel}`;
+      // The level-keyed free-cast face REFUSES a non-spell — not consulted.
+      expect(isFreeCastAuthorized, label).not.toHaveBeenCalled();
+      // The pipeline carries the lane's own no-spell shape on BOTH faces —
+      // never a read of the row's level face.
+      expect(prepareSpellCast.mock.calls[0][0].level, label).toBe(0);
+      expect(executeSpellCast.mock.calls[0][0].level, label).toBe(0);
+      expect(prepareSpellCast.mock.calls[0][0].baseLevel, label).toBe(0);
+      expect(executeSpellCast.mock.calls[0][0].baseLevel, label).toBe(0);
+      expect(prepareSpellCast.mock.calls[0][2].freeCastAuthorized, label).toBe(false);
+      // Feature attacks never queue metamagic — the lane's eligibility is honest.
+      expect(result.current.pendingActionMetamagic, label).toBeNull();
+    }
   });
 });
 

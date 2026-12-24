@@ -1,4 +1,19 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
+/**
+ * CharAbilities — saveBonusExpression TAGGED-TOKEN lane (owner ruling
+ * 2026-12-18 SESSION 25 Wave 6): value folding (numeric tokens +
+ * wisdom_modifier resolution against the WIS bonus), the #477 chip gates
+ * (truthy numeric tokens chip their TRUE source; zero and expression tokens
+ * chip nothing), and the AUTO FAIL interaction.
+ *
+ * Owned by sibling lanes (do NOT re-add here):
+ * - saveBonusScope: per-token `abilities` scope, unscoped-bond fold into all
+ *   saves, chip lane ability-blindness, roll-side fold.
+ * - conditionEffects: AUTO FAIL display, exhaustion penalty, (Adv) suffixes.
+ * - missingCoverage: null saveBonusExpression, saveModifiers tooltip sources.
+ * - roll-chip-labels / clickHandlers: chip labels, AUTO FAIL no-roll guard,
+ *   save roll context matrix.
+ */
 import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharAbilities from './CharAbilities';
@@ -42,7 +57,7 @@ const mockAllAbilityScores = [
   { full_name: 'Charisma', description: 'CHA desc' },
 ];
 
-// Base saves: STR +6, DEX +4, CON +3, INT +0, WIS +4, CHA +2
+// Base saves: STR +6, DEX +4, CON +3, INT +0, WIS +4, CHA +2.
 function createPlayerStats(overrides = {}) {
   return {
     name: 'Test Fighter',
@@ -79,8 +94,8 @@ function getSaveTexts(container) {
   return getSaveCells(container).map((cell) => cell.textContent);
 }
 
-// Overrides the Wisdom modifier (its save stays at the base +4) so expressions
-// referencing wisdom_modifier resolve against a known value.
+// Overrides the Wisdom modifier (its save stays at the base +4) so
+// wisdom_modifier expressions resolve against a known value.
 function statsWithWisdomBonus(wisBonus) {
   return createPlayerStats({
     abilities: defaultProps.playerStats.abilities.map((a) =>
@@ -93,43 +108,19 @@ function getMocks() {
   return vi.mocked(useLoggedDiceRoll).mock.results[0].value;
 }
 
-describe('CharAbilities save bonus rendering', () => {
+describe('CharAbilities saveBonusExpression tagged-token lane', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockStore.clear();
   });
 
-  describe('save column display with saveBonusExpression (tagged tokens)', () => {
+  describe('save column value folding', () => {
     it.each([
       {
-        name: 'sums numeric tokens and applies to every ability when saveBonusAbilities is omitted',
-        tokens: [{ source: 'Test Feature', expression: '2' }, { source: 'Other Feature', expression: '3' }],
-        expected: ['+11', '+9', '+8', '+5', '+9', '+7'],
-      },
-      {
-        name: 'resolves an expression of wisdom_modifier alone',
-        tokens: [{ source: 'Test Feature', expression: 'wisdom_modifier' }],
-        wisBonus: 5,
-        expected: ['+11', '+9', '+8', '+5', '+9', '+7'],
-      },
-      {
-        name: 'sums numeric tokens with wisdom_modifier',
+        name: 'sums numeric tokens with wisdom_modifier resolved against the WIS bonus across every save',
         tokens: [{ source: 'Test Feature', expression: '2' }, { source: 'Test Feature', expression: 'wisdom_modifier' }],
-        wisBonus: 4,
-        expected: ['+12', '+10', '+9', '+6', '+10', '+8'],
-      },
-      {
-        // #909 fence-gap flip: the WIS restriction now rides on PER-TOKEN scope
-        // (each token carries abilities: ['WIS']) instead of the retired flat
-        // saveBonusAbilities union gate — same expected array, so the intent
-        // (the bonus is restricted to WIS-listed abilities) is preserved.
-        name: 'restricts the bonus to abilities listed in the token abilities scope',
-        tokens: [
-          { source: 'Test Feature', expression: '2', abilities: ['WIS'] },
-          { source: 'Test Feature', expression: 'wisdom_modifier', abilities: ['WIS'] },
-        ],
-        wisBonus: 4,
-        expected: ['+6', '+4', '+3', '+0', '+10', '+2'],
+        wisBonus: 5,
+        expected: ['+13', '+11', '+10', '+7', '+11', '+9'],
       },
       {
         name: 'lets a negative wisdom modifier reduce the bonus without clamping to zero',
@@ -144,135 +135,93 @@ describe('CharAbilities save bonus rendering', () => {
         exhaustionPenalty: 2,
         expected: ['+9', '+7', '+6', '+3', '+7', '+5'],
       },
-    ])('$name', ({ tokens, abilities, wisBonus, exhaustionPenalty = 0, expected }) => {
+    ])('$name', ({ tokens, wisBonus, exhaustionPenalty = 0, expected }) => {
       const { container } = render(
         <CharAbilities
           {...defaultProps}
-          playerStats={wisBonus === undefined ? defaultProps.playerStats : statsWithWisdomBonus(wisBonus)}
+          playerStats={statsWithWisdomBonus(wisBonus)}
           exhaustionPenalty={exhaustionPenalty}
-          conditionEffects={{ saveBonusExpression: tokens, saveBonusAbilities: abilities }}
+          conditionEffects={{ saveBonusExpression: tokens }}
         />
       );
       expect(getSaveTexts(container)).toEqual(expected);
     });
   });
 
-  describe('save tooltip with save bonus (tagged-token sources)', () => {
-    it('shows the warding bond bonus in the save tooltip, alone and combined with spell resistance', () => {
+  describe('save tooltip chip gates (#477) and true-source naming (#614 flip)', () => {
+    it('chips each numeric token under its TRUE source while a wisdom_modifier token folds into the value but chips nothing', () => {
+      // Mislabel flip (owner ruling 2026-12-18): every numeric token names its
+      // OWN source — a feature token never renders as [Warding Bond]. The
+      // expression token contributes to the value but chips nothing.
       const ce = {
-        saveBonusExpression: [{ source: 'Warding Bond', expression: '2' }, { source: 'Racial Shifting', expression: 'wisdom_modifier' }],
-        saveBonusAbilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'],
+        saveBonusExpression: [
+          { source: 'Racial Shifting', expression: 'wisdom_modifier' },
+          { source: 'Racial Shifting', expression: '2' },
+          { source: 'Warding Bond', expression: '1' },
+        ],
       };
-      const solo = render(<CharAbilities {...defaultProps} conditionEffects={ce} />);
-      // The numeric token chips its TRUE source; the wisdom_modifier token
-      // folds into the value but chips nothing (#477 gate preserved).
-      expect(getSaveCells(solo.container)[0].title).toBe('+2 [Warding Bond]');
-      solo.unmount();
+      const { container } = render(<CharAbilities {...defaultProps} conditionEffects={ce} />);
+      // Default fixture WIS bonus 2: STR 6+2+1+2=+11, WIS 4+2+1+2=+9.
+      expect(getSaveTexts(container)[0]).toBe('+11');
+      expect(getSaveTexts(container)[4]).toBe('+9');
+      expect(getSaveCells(container)[0].title).toBe('+2 [Racial Shifting], +1 [Warding Bond]');
+    });
 
+    it('joins the spell-resistance tooltip source with the bonus chip', () => {
       const stats = createPlayerStats({
         saveModifiers: [
           { target: 'saving_throw', effect: 'advantage', condition: 'against_spell', source: 'Spell Resistance' },
         ],
       });
       const { container } = render(
-        <CharAbilities {...defaultProps} playerStats={stats} conditionEffects={{ saveAdvantage: ['against_spell'], ...ce }} />
+        <CharAbilities
+          {...defaultProps}
+          playerStats={stats}
+          conditionEffects={{
+            saveAdvantage: ['against_spell'],
+            saveBonusExpression: [
+              { source: 'Warding Bond', expression: '2' },
+              { source: 'Racial Shifting', expression: 'wisdom_modifier' },
+            ],
+          }}
+        />
       );
-      const title = getSaveCells(container)[0].title;
-      expect(title).toContain('Spell Resistance');
-      expect(title).toContain('+2 [Warding Bond]');
+      expect(getSaveCells(container)[0].title).toBe('Spell Resistance, +2 [Warding Bond]');
     });
 
-    // THE MISLABEL FLIP (owner ruling 2026-12-18 SESSION 25 Wave 6): under the
-    // old flat untagged grammar every numeric token rendered [Warding Bond]
-    // regardless of source — a feature-sourced token was indistinguishable from
-    // a bond. Each token now names its OWN source.
-    it("names each token's TRUE source — a feature token never renders as [Warding Bond]", () => {
+    it('chips a negative token honestly and keeps a zero token hidden', () => {
+      // #477 family idiom: the chip lane appends ANY truthy numeric token
+      // (negatives included) so the chip agrees with the folded value; a zero
+      // token adds nothing and chips nothing.
       const ce = {
         saveBonusExpression: [
-          { source: 'Racial Shifting', expression: '2' },
-          { source: 'Warding Bond', expression: '1' },
+          { source: 'Warding Bond', expression: '-3' },
+          { source: 'Warding Bond', expression: '0' },
         ],
-        saveBonusAbilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'],
       };
       const { container } = render(<CharAbilities {...defaultProps} conditionEffects={ce} />);
-      expect(getSaveCells(container)[0].title).toBe('+2 [Racial Shifting], +1 [Warding Bond]');
-    });
-
-    it("folds a wisdom_modifier token into the value while chipping only the numeric token's source", () => {
-      const ce = {
-        saveBonusExpression: [
-          { source: 'Racial Shifting', expression: 'wisdom_modifier' },
-          { source: 'Warding Bond', expression: '1' },
-        ],
-        saveBonusAbilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'],
-      };
-      const { container } = render(<CharAbilities {...defaultProps} conditionEffects={ce} />);
-      // Default fixture WIS bonus 2 → STR 6+1+2=+9, WIS 4+1+2=+7.
-      expect(getSaveTexts(container)[0]).toBe('+9');
-      expect(getSaveTexts(container)[4]).toBe('+7');
-      expect(getSaveCells(container)[0].title).toBe('+1 [Warding Bond]');
-    });
-
-    // #477 family idiom (chip face): the warding-bond lane appends ANY truthy
-    // saveBonus (negatives included), so the chip must render it too — the old
-    // positive-only regex hid the chip while the save-column VALUE already
-    // folded the bond (roll/display disagreement). Zero stays hidden (the fold
-    // adds nothing).
-    it('shows a negative bond chip honestly — a "-3" token lands as "-3 [Warding Bond]" beside the folded value', () => {
-      const ce = { saveBonusExpression: [{ source: 'Warding Bond', expression: '-3' }], saveBonusAbilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] };
-      const { container } = render(<CharAbilities {...defaultProps} conditionEffects={ce} />);
-      // STR save 6 + (-3) — the value lane was already honest post-#477; the
-      // chip must agree with it.
+      // STR 6 + (-3) + 0; exact title proves the zero token left no chip.
       expect(getSaveTexts(container)[0]).toBe('+3');
       expect(getSaveCells(container)[0].title).toBe('-3 [Warding Bond]');
     });
-
-    it('keeps a zero token hidden — no chip for a "0" token', () => {
-      const ce = { saveBonusExpression: [{ source: 'Warding Bond', expression: '0' }], saveBonusAbilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] };
-      const { container } = render(<CharAbilities {...defaultProps} conditionEffects={ce} />);
-      expect(getSaveCells(container)[0].title).not.toContain('Warding Bond');
-    });
   });
 
-  describe('auto fail interaction with save bonus', () => {
-    it('replaces only the targeted save with AUTO FAIL while other saves keep the bonus', () => {
-      const { container } = render(
-        <CharAbilities
-          {...defaultProps}
-          conditionEffects={{ autoFailSaves: ['str'], saveBonusExpression: [{ source: 'Test Feature', expression: '2' }], saveBonusAbilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] }}
-        />
-      );
-      expect(getSaveTexts(container)).toEqual(['AUTO FAIL', '+6', '+5', '+2', '+6', '+4']);
-    });
-  });
-
-  describe('save roll with bonus', () => {
-    it('includes the save bonus in rollSavingThrow for each clicked ability', () => {
-      const { container } = render(
-        <CharAbilities
-          {...defaultProps}
-          conditionEffects={{ saveBonusExpression: [{ source: 'Test Feature', expression: '3' }], saveBonusAbilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] }}
-        />
-      );
-      const mockRoll = getMocks().rollSavingThrow;
-      fireEvent.click(getSaveCells(container)[0]);
-      expect(mockRoll).toHaveBeenCalledWith('Strength', 9, expect.any(Object));
-      fireEvent.click(getSaveCells(container)[4]);
-      expect(mockRoll).toHaveBeenCalledWith('Wisdom', 7, expect.any(Object));
-    });
-
-    it('excludes autoFailSaves abilities from rollSavingThrow even with save bonus, while others still roll', () => {
-      const { container } = render(
-        <CharAbilities
-          {...defaultProps}
-          conditionEffects={{ autoFailSaves: ['str'], saveBonusExpression: [{ source: 'Test Feature', expression: '3' }], saveBonusAbilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] }}
-        />
-      );
-      const mockRoll = getMocks().rollSavingThrow;
-      fireEvent.click(getSaveCells(container)[0]);
-      expect(mockRoll).not.toHaveBeenCalled();
-      fireEvent.click(getSaveCells(container)[1]);
-      expect(mockRoll).toHaveBeenCalledWith('Dexterity', 7, expect.any(Object));
-    });
+  it('AUTO FAIL saves flip to text and block the roll while other saves keep the bonus', () => {
+    const { container } = render(
+      <CharAbilities
+        {...defaultProps}
+        conditionEffects={{
+          autoFailSaves: ['str'],
+          saveBonusExpression: [{ source: 'Test Feature', expression: '2' }],
+        }}
+      />
+    );
+    // STR is auto-failed; every other save folds the +2.
+    expect(getSaveTexts(container)).toEqual(['AUTO FAIL', '+6', '+5', '+2', '+6', '+4']);
+    const mockRoll = getMocks().rollSavingThrow;
+    fireEvent.click(getSaveCells(container)[0]);
+    expect(mockRoll).not.toHaveBeenCalled();
+    fireEvent.click(getSaveCells(container)[1]);
+    expect(mockRoll).toHaveBeenCalledWith('Dexterity', 6, expect.any(Object));
   });
 });

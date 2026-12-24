@@ -1,15 +1,14 @@
-// @maintained-by-ai 2026-10-15: 2026-12-18
+// @maintained-by-ai 2026-12-24
 // combatSuperiorityHandlerNonManeuver.test.js — export-contract lane for the
 // non-maneuver dispatchers re-exported through the combatSuperiorityHandler
-// barrel: handleCombatSuperioritySkillCheck,
-// handleCombatSuperiorityCommandingPresenceReaction, and
-// handleCombatSuperioritySweepingAttack (guard + delegation to their dedicated
-// executors — the routed-level guard messages are pinned at a different
-// contract level by combatSuperiorityHandler.test.js; the sweeping pin owns
-// the W19(a) maneuver-name read unify, fixpass#699), plus
-// onCombatSuperioritySelected's multi-selection contract (empty-array
-// clear, valid/invalid filtering with the join-message format, falsy-ruleset
-// fallback) and its no-selection guard.
+// barrel: handleCombatSuperioritySkillCheck (delegation to its dedicated
+// executor), handleCombatSuperiorityCommandingPresenceReaction (guard +
+// CP-specific delegation), and handleCombatSuperioritySweepingAttack (the
+// routed-level guard messages are pinned at a different contract level by
+// combatSuperiorityHandler.test.js; the sweeping pin owns the W19(a)
+// maneuver-name read unify, fixpass#699), plus onCombatSuperioritySelected's
+// multi-selection contract — the three handleMultiManeuverSelection branches
+// and the ruleset threading of the validation list.
 //
 // Trim notes (2026-10-15): the dispatcher's single-use branch (singleUseManeuverName
 // execution, priority over arrays, and the known-list removal incl. isReload
@@ -18,6 +17,22 @@
 // confirm-basic lane pins that (dispatcher not called). Those five tests were
 // removed. Multiple falsy-guard variants hitting the same branch were
 // consolidated to one pin per branch per repo convention.
+//
+// Trim notes (2026-12-24): dropped the skill-check dispatcher's guard pin —
+// the sibling routing table (combatSuperiorityHandler.test.js, actionType
+// 'skill_check' row) executes the same guard function and asserts the same
+// popup. Dropped the no-selection-guard pin: unreachable from the only
+// production caller — CombatSuperiorityModal hands the dispatcher an array on
+// every leg (the (null, selectedForUse) Use leg short-circuits to
+// executeManeuver in the hook before dispatch — the same precedent as the
+// 2026-10-15 single-use trim). Consolidated the three handleMultiManeuver-
+// Selection branch pins (empty clear / filter+join / all-invalid) into ONE
+// parameterized table. Trimmed the loadManeuvers fixture to the four rows
+// this file references. Strengthened the skill-check delegation pin (the
+// popup threads the row's Wisdom (Insight) skill data and the log entry names
+// the maneuver — replacing the bare logEntries property) and the CP guard pin
+// (zero writes — owner ruling #802: a row missing maneuverName rides through
+// the builder as undefined and THIS dispatcher must refuse it before any pay).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -36,28 +51,13 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(async () => {}),
 }));
 
+// Only the four maneuver rows this file's tests reference.
 vi.mock('../../../../services/ui/dataLoader.js', () => ({
     loadManeuvers: vi.fn(async (_rules) => [
         { name: 'Trip Attack', effect: 'prone', trigger: 'weapon_attack_hit', saveType: 'STR', damageBonus: true, actionType: 'attack_rider' },
         { name: 'Pushing Attack', effect: 'push', trigger: 'weapon_attack_hit', saveType: 'STR', value: 15, damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Goading Attack', effect: 'goad', trigger: 'weapon_attack_hit', saveType: 'WIS', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Disarming Attack', effect: 'disarm', trigger: 'weapon_attack_hit', saveType: 'STR', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Menacing Attack', effect: 'frightened', trigger: 'weapon_attack_hit', saveType: 'WIS', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Distracting Strike', effect: 'distracting_strike_advantage', trigger: 'weapon_attack_hit', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Maneuvering Attack', effect: 'ally_movement', trigger: 'weapon_attack_hit', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Precision Attack', effect: 'attack_roll_bonus', trigger: 'attack_roll_miss', actionType: 'attack_rider' },
-        { name: 'Sweeping Attack', effect: 'secondary_damage', trigger: 'melee_weapon_attack_hit', damageBonus: false, actionType: 'attack_rider' },
-        { name: 'Evasive Footwork', effect: 'ac_bonus_disengage', actionType: 'bonus_action' },
-        { name: 'Feinting Attack', effect: 'advantage_and_damage', actionType: 'bonus_action' },
-        { name: 'Lunging Attack', effect: 'dash_and_damage', actionType: 'bonus_action' },
-        { name: 'Rally', effect: 'temp_hp', actionType: 'bonus_action', extraHpExpression: '1d4' },
-        { name: "Commander's Strike", effect: null, actionType: 'grant_attack' },
-        { name: 'Bait and Switch', effect: 'ac_bonus_and_swap', actionType: 'movement' },
-        { name: 'Ambush', actionType: 'skill_check', skills: ['Stealth'], initiativeBonus: true, dieExpression: 'superiority_die' },
         { name: 'Tactical Assessment', actionType: 'skill_check', skills: ['Insight'], ability: 'Wisdom', dieExpression: 'superiority_die' },
         { name: 'Commanding Presence', actionType: 'skill_check', reactionSaveType: 'WIS', reactionEffect: 'disadvantage_next_attack', reactionDuration: 'until_end_of_next_turn' },
-        { name: 'Parry', effect: 'damage_reduction', actionType: 'reaction' },
-        { name: 'Riposte', effect: 'melee_attack_reaction', actionType: 'reaction' },
     ]),
     loadWildMagicSurgeTable: vi.fn(async () => []),
 }));
@@ -66,7 +66,7 @@ vi.mock('../../../../services/encounters/combatData.js', () => ({
     getCurrentCombatRound: vi.fn(() => 1),
 }));
 
-vi.mock('../../../../services/ui/logService.js', () => ({
+vi.mock('../../../ui/logService.js', () => ({
     addEntry: vi.fn(async () => {}),
 }));
 
@@ -77,6 +77,9 @@ vi.mock('../../../rules/combat/rangeCheck.js', () => ({
     isWithinRange: vi.fn(async () => true),
 }));
 
+// The CP target chooser refuses with 'no_armed_target' on an absent/empty
+// roster — the mocked Goblin (in range per the isWithinRange default) lets
+// the CP delegation pin reach the modal.
 vi.mock('../../../../services/rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn().mockResolvedValue({
         creatures: [
@@ -134,27 +137,14 @@ describe('handleCombatSuperioritySkillCheck', () => {
         vi.clearAllMocks();
     });
 
-    // Missing automation, null automation, and empty-string maneuverName all hit
-    // the same falsy branch of `action.automation?.maneuverName` — one pin suffices
-    // (the routed-level twin of this guard is pinned in combatSuperiorityHandler.test.js).
-    it('returns popup with error when maneuverName is missing', async () => {
-        const result = await handleCombatSuperioritySkillCheck(
-            { name: 'Test' },
-            makePlayerStats(),
-            'test-campaign',
-            null
-        );
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.name).toBe('Test');
-        expect(result.payload.description).toBe('No maneuver specified.');
-    });
-
+    // The nameless-row guard is pinned at the routing level by the sibling
+    // combatSuperiorityHandler.test.js (actionType 'skill_check' row) — this
+    // pin owns the delegation half: the row's name reaches executeSkillCheck-
+    // Maneuver, whose popup threads the FULL maneuver row (ability + skills)
+    // and whose log entry names the maneuver.
     it('delegates to executeSkillCheckManeuver and returns its result when maneuverName is provided', async () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 4;
-            if (key === SELECTION_KEY) return ['Tactical Assessment'];
             return undefined;
         });
 
@@ -168,8 +158,8 @@ describe('handleCombatSuperioritySkillCheck', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe('Tactical Assessment');
-        expect(result.payload.description).toContain('Tactical Assessment');
-        expect(result).toHaveProperty('logEntries');
+        expect(result.payload.description).toContain('Wisdom (Insight)');
+        expect(result.logEntries[0].abilityName).toBe('Tactical Assessment');
     });
 });
 
@@ -182,10 +172,14 @@ describe('handleCombatSuperiorityCommandingPresenceReaction', () => {
         vi.clearAllMocks();
     });
 
-    // Same single falsy-branch pin as the skill-check dispatcher above.
-    it('returns popup with error when maneuverName is missing', async () => {
+    // Owner ruling #802 (BATCH 4 CONVERT): the info builder rides a missing
+    // maneuverName through as undefined — THIS dispatcher is the refusing
+    // half and must refuse the row BEFORE any pay (zero writes). The sibling
+    // routing table does not cover this dispatcher (its reaction row routes to
+    // the generic reaction dispatcher), so this is the only guard pin.
+    it('refuses a row without maneuverName before any pay', async () => {
         const result = await handleCombatSuperiorityCommandingPresenceReaction(
-            { name: 'Test' },
+            { name: 'Test', automation: { reactionEffect: 'disadvantage_next_attack' } },
             makePlayerStats(),
             'test-campaign',
             null
@@ -195,6 +189,7 @@ describe('handleCombatSuperiorityCommandingPresenceReaction', () => {
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe('Test');
         expect(result.payload.description).toBe('No maneuver specified.');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     // Pins that this dispatcher delegates to the CP-SPECIFIC executor
@@ -279,60 +274,47 @@ describe('onCombatSuperioritySelected', () => {
 
     // Production callers (useCombatSuperiorityModal) always pass an array with
     // singleUseManeuverName undefined; the dispatcher's single-use branch is
-    // unreachable and its consumer lane pins that — only the array + guard
-    // paths are pinned here.
+    // unreachable and its consumer lane pins that — only the array paths are
+    // pinned here.
 
-    it('clears selection and returns info popup when empty array is passed', async () => {
+    // The three observable branches of handleMultiManeuverSelection — what
+    // lands in the runtime store and what the confirmation popup says. The
+    // empty-array leg returns before loadManeuvers; the other two filter the
+    // passed names against the loaded list.
+    it.each([
+        {
+            scenario: 'empty array clears the stored selection',
+            selected: [],
+            expectedStored: [],
+            expectedMessage: 'Battle Master selection cleared.',
+        },
+        {
+            scenario: 'invalid names are dropped, valid ones stored and joined',
+            selected: ['Trip Attack', 'Nonexistent Maneuver', 'Pushing Attack'],
+            expectedStored: ['Trip Attack', 'Pushing Attack'],
+            expectedMessage: 'Maneuvers selected: Trip Attack, Pushing Attack.',
+        },
+        {
+            scenario: 'all-invalid selection stores empty and refuses',
+            selected: ['Fake Maneuver 1', 'Fake Maneuver 2'],
+            expectedStored: [],
+            expectedMessage: 'No valid maneuvers selected.',
+        },
+    ])('$scenario', async ({ selected, expectedStored, expectedMessage }) => {
         const result = await onCombatSuperioritySelected(
             makeSelectionAction(),
             makePlayerStats(),
             'test-campaign',
-            []
+            selected
         );
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toBe('Battle Master selection cleared.');
+        expect(result.payload.description).toBe(expectedMessage);
         expect(setRuntimeValue).toHaveBeenCalledWith(
             'TestFighter',
             SELECTION_KEY,
-            [],
-            'test-campaign'
-        );
-    });
-
-    it('filters invalid names, stores valid ones, and joins them in the confirmation popup', async () => {
-        const result = await onCombatSuperioritySelected(
-            makeSelectionAction(),
-            makePlayerStats(),
-            'test-campaign',
-            ['Trip Attack', 'Nonexistent Maneuver', 'Pushing Attack']
-        );
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe('Maneuvers selected: Trip Attack, Pushing Attack.');
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-            'TestFighter',
-            SELECTION_KEY,
-            ['Trip Attack', 'Pushing Attack'],
-            'test-campaign'
-        );
-    });
-
-    it('returns error popup when all selected maneuvers are invalid', async () => {
-        const result = await onCombatSuperioritySelected(
-            makeSelectionAction(),
-            makePlayerStats(),
-            'test-campaign',
-            ['Fake Maneuver 1', 'Fake Maneuver 2']
-        );
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe('No valid maneuvers selected.');
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-            'TestFighter',
-            SELECTION_KEY,
-            [],
+            expectedStored,
             'test-campaign'
         );
     });
@@ -351,19 +333,5 @@ describe('onCombatSuperioritySelected', () => {
         );
 
         expect(dataLoader.loadManeuvers).toHaveBeenCalledWith(expectedRules);
-    });
-
-    it('returns error popup when no maneuver names are provided', async () => {
-        const result = await onCombatSuperioritySelected(
-            makeSelectionAction(),
-            makePlayerStats(),
-            'test-campaign',
-            null,
-            null
-        );
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toBe('No maneuver selected.');
     });
 });

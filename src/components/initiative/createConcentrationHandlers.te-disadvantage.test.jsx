@@ -1,17 +1,20 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // Lane (per createConcentrationHandlers-2.test.jsx header): MA-0038 te-driven
 // disadvantage (concentration_disadvantage) on handleRollConcentrationSave ONLY.
-// Two distinct decision branches exist for the te at this call site (source line
-// 68-79: getActiveTargetEffect → addEntry attribution + `|| !!te` breaker):
+// Two distinct decision branches exist for the te at this call site
+// (getActiveTargetEffect → addEntry attribution + `|| !!te` breaker):
 //   1. te present on roller  → disadvantage:true, mode 'disadvantage', one exact
 //      attribution log entry (even when the save itself succeeds).
 //   2. te miss for roller    → disadvantage:false, mode 'normal', NO attribution entry.
 // Explicitly NOT here (owned elsewhere — do not re-add):
 //   - base .test.jsx: early returns, success/fail flows, static concentration_breaker
 //     incl. resolveSaveMode breaker-over-advantage precedence, the #969/6.2
-//     advantage census, full rollConcentrationSave payload shape with
+//     advantage census, the #1066 te-based Holy Aura ward census (its query and
+//     threading), and the full rollConcentrationSave payload shape with
 //     disadvantage:false/advantage:false.
 //   - -2.test.jsx: handleBreakConcentration payloads/counts/SP-114.
+//   - .restore-balance.test.jsx: the consumeArmedRestoreBalance consult seam
+//     (mocked inert here so the te face is the only variable in this lane).
 //   - targetEffectDefinitions.test.js: registry definition + getActiveTargetEffect
 //     active/expired/wrong-target resolution (mocked out here — handler consumes it).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -47,6 +50,12 @@ vi.mock('../../services/combat/conditions/targetEffectDefinitions.js', () => ({
     getActiveTargetEffect: (...args) => getActiveTargetEffect(...args),
 }));
 
+// The Restore Balance consult seam is owned by .restore-balance.test.jsx — pinned
+// inert (consume miss) here so the te face is the only variable in this lane.
+vi.mock('../../services/combat/restoreBalanceState.js', () => ({
+    consumeArmedRestoreBalance: vi.fn(async () => null),
+}));
+
 import { createConcentrationHandlers } from './createConcentrationHandlers.js';
 import { rollConcentrationSave } from '../../services/combat/concentration/concentrationService.js';
 
@@ -63,7 +72,7 @@ function setup() {
         round: 1,
         creatures: [{ name: TARGET, type: 'player', concentration: { spell: 'Haste', dc: 13 } }],
     };
-    const handlers = createConcentrationHandlers({
+    return createConcentrationHandlers({
         combatSummary,
         campaignName: 'test-campaign',
         characters: [{ name: TARGET, saveModifiers: [], computedStats: {} }],
@@ -72,7 +81,6 @@ function setup() {
         setConditionPopup: vi.fn(),
         setCombatSummary: vi.fn(),
     });
-    return { combatSummary, handlers };
 }
 
 beforeEach(() => {
@@ -83,25 +91,17 @@ beforeEach(() => {
 });
 
 describe('MA-0038 createConcentrationHandlers te disadvantage', () => {
-    it('te on roller: queried by roller name, rolls once with disadvantage:true, logs mode disadvantage + one exact attribution entry (even on a successful save)', async () => {
+    it('te on roller: queried by roller name, rolls once with disadvantage (no advantage rides), logs mode disadvantage + one exact attribution entry (even on a successful save)', async () => {
         getActiveTargetEffect.mockImplementation((_campaign, name, key) =>
             (name === TARGET && key === 'concentration_disadvantage') ? TE : null);
 
-        const { handlers } = setup();
+        const handlers = setup();
         await handlers.handleRollConcentrationSave(TARGET);
 
-        // #1066: the census now makes TWO te queries — the MA-0038 breaker te AND
-        // the ledger #17 family's te-based Holy Aura ward query (this roller carries
-        // no ward, so the second returns null and no advantage source rides).
-        expect(getActiveTargetEffect).toHaveBeenCalledTimes(2);
         expect(getActiveTargetEffect).toHaveBeenCalledWith('test-campaign', TARGET, 'concentration_disadvantage');
-        expect(getActiveTargetEffect).toHaveBeenCalledWith('test-campaign', TARGET, 'holy_aura');
-
         expect(rollConcentrationSave).toHaveBeenCalledTimes(1);
-        expect(rollConcentrationSave.mock.calls[0][0].disadvantage).toBe(true);
-        // #969/6.2: no advantage source rides a disadvantage-forced save.
-        expect(rollConcentrationSave.mock.calls[0][0].advantage).toBe(false);
-        expect(logConcentrationSave.mock.calls[0][0].mode).toBe('disadvantage');
+        expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: true, advantage: false }));
+        expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'disadvantage' }));
 
         // Exact attribution literals (#786/#825) + exact count (#744).
         expect(addEntry).toHaveBeenCalledTimes(1);
@@ -121,14 +121,13 @@ describe('MA-0038 createConcentrationHandlers te disadvantage', () => {
         getActiveTargetEffect.mockImplementation((_campaign, name) =>
             (name === 'Goblin 1' ? { ...TE, target: 'Goblin 1' } : null));
 
-        const { handlers } = setup();
+        const handlers = setup();
         await handlers.handleRollConcentrationSave(TARGET);
 
         expect(getActiveTargetEffect).toHaveBeenCalledWith('test-campaign', TARGET, 'concentration_disadvantage');
         expect(rollConcentrationSave).toHaveBeenCalledTimes(1);
-        expect(rollConcentrationSave.mock.calls[0][0].disadvantage).toBe(false);
-        expect(rollConcentrationSave.mock.calls[0][0].advantage).toBe(false);
-        expect(logConcentrationSave.mock.calls[0][0].mode).toBe('normal');
+        expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: false }));
+        expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'normal' }));
         expect(addEntry).not.toHaveBeenCalled();
     });
 });

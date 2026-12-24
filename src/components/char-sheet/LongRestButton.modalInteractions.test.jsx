@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 /**
  * LongRestButton.modalInteractions.test.jsx — owns the POST-MODAL lane.
  *
@@ -9,8 +9,9 @@
  *  - This file: everything AFTER the Celestial Resilience modal opens — confirm
  *    writes temp HP to the runtime store for exactly the selected allies (using
  *    allyTempHp from the rules payload), skip is inert to the runtime store, and
- *    both paths log the full ability_use entry, close the modal, and complete the
- *    rest with a single zero-arg onLongRest call.
+ *    both paths write their exact audit rows, close the modal, and complete the
+ *    rest with a single zero-arg onLongRest call. Also pins the same-tick
+ *    re-entry guards on both settle handlers (fixpass#520/#526).
  *  - LongRestButton.rendering.test.jsx: DOM contract (button text, title, trance
  *    suffix).
  *
@@ -202,7 +203,7 @@ describe.each(DECISIONS)(
       nowSpy.mockRestore();
     });
 
-    it('writes the expected temp HP to the runtime store and completes the rest once', async () => {
+    it('writes exactly the expected temp HP and audit rows, then completes the rest once', async () => {
       const onLongRest = vi.fn();
       await renderAndOpenModal(onLongRest);
 
@@ -211,20 +212,15 @@ describe.each(DECISIONS)(
       // Exact calls: confirm writes allyTempHp to exactly the selected allies
       // (in selection order); skip writes nothing at all.
       expect(tempHpService.setTempHp.mock.calls).toEqual(expectedTempHpWrites);
-      // The rest completes exactly once, with zero arguments, after dismissal.
-      expect(onLongRest.mock.calls).toEqual([[]]);
-    });
-
-    it('logs the exact expected entries with the full payload', async () => {
-      await renderAndOpenModal(vi.fn());
-
-      await decide({ decision, selected });
-
+      // Exact audit rows with the full payload (per-ally temp_hp rows on
+      // confirm; the single "skipped" ability_use row on skip).
       await waitFor(() => {
         expect(logService.addEntry.mock.calls).toEqual(
           expectedLogEntries.map((entry) => [mockCampaignName, entry])
         );
       });
+      // The rest completes exactly once, with zero arguments, after dismissal.
+      expect(onLongRest.mock.calls).toEqual([[]]);
     });
   }
 );

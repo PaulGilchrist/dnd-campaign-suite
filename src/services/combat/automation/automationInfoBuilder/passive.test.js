@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // ── passive.test.js — automationInfoBuilder passive slice (lane #867 family) ──
 // Unit home for the exact emitted info bytes of passiveHandlers (passive.js):
 // every passive feature automation row → handler-input envelope.
@@ -9,7 +9,7 @@
 //   • THIS FILE: passive slice — passive_buff (+ fortified_health /
 //     max_hp_increase renames), passive_immunity (snake→camel), resist/
 //     crossbow/stealth/brawler/ritual/cantrip rules, thrall temp HP,
-//     contact_patron_auto_save. 20 handlers, censored below.
+//     contact_patron_auto_save. All 19 handlers enumerated in BARE below.
 //   • primal slice → primal.test.js · free_spell → spell.test.js ·
 //     reaction_* → reaction.test.js · envelope assembly/null contract →
 //     facade lane. featBuffService threading of ritual_spells →
@@ -20,15 +20,6 @@
 // source (#820 golden-once, #943 field-set census — fabricated or missing
 // keys fail). Builder unmocked (#791); handlers are pure so no timers,
 // network, or mock infra needed.
-//
-// Old → new map (old per-field toBe chains missed absent/extra keys and
-// asserted name/hasAutomation 19×):
-//   generic contract loop (19)     → census + BARE exact defaults (test 1)
-//   passive_buff defaults/custom   → BARE.passive_buff + passthrough table
-//   max_hp_increase rename         → renames test (with fortified_health
-//                                     falsifier: its envelope OMITS `range`)
-//   casting_time loop (9)          → casting_time semantics test
-//   ignore_resistance/_immunity/loading/ritual FT-068 → passthrough table
 
 import { describe, it, expect } from 'vitest'
 import { passiveHandlers } from './passive.js'
@@ -200,7 +191,7 @@ const BARE = {
 }
 
 describe('passiveHandlers', () => {
-    it('emits the exact default envelope for every handler (census of all 20)', () => {
+    it('emits the exact default envelope for every handler (census of all 19)', () => {
         // Census (#781): a new passive handler that dodges this table fails here.
         expect(Object.keys(passiveHandlers).sort()).toEqual(Object.keys(BARE).sort())
 

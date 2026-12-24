@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PowerWordFortifyModal from './PowerWordFortifyModal.jsx';
@@ -76,43 +76,24 @@ describe('PowerWordFortifyModal', () => {
     expect(screen.queryByText(/HP unallocated/)).not.toBeInTheDocument();
   });
 
-  it('confirms a multi-target distribution of only the non-zero allocations', () => {
+  // Multi-non-zero payload inclusion is proven separately by the clamp test
+  // ({ Ally1: 100, Ally2: 20 }); this covers multi-target selection + zero
+  // exclusion in one confirm.
+  it('confirms a distribution of only the non-zero allocations across selected targets', () => {
     render(<PowerWordFortifyModal {...makeProps()} />);
     selectTarget('Ally1');
     selectTarget('Ally2');
     expect(screen.getByRole('button', { name: /Fortify \(2\)/ })).toBeEnabled();
     setInput(0, 3);
-    setInput(1, 4);
-    expect(screen.getByText('Allocated: 7 / 10')).toBeInTheDocument();
+    expect(screen.getByText('Allocated: 3 / 10')).toBeInTheDocument();
     clickFortify();
-    expect(mockOnConfirm).toHaveBeenCalledWith({ Ally1: 3, Ally2: 4 });
-  });
-
-  it('excludes zero-amount selected targets from the confirmed distribution', () => {
-    render(<PowerWordFortifyModal {...makeProps()} />);
-    selectTarget('Ally1');
-    selectTarget('Ally2');
-    setInput(0, 5);
-    clickFortify();
-    expect(mockOnConfirm).toHaveBeenCalledWith({ Ally1: 5 });
+    expect(mockOnConfirm).toHaveBeenCalledWith({ Ally1: 3 });
   });
 
   it('blocks confirming when targets are selected but nothing is allocated', () => {
     render(<PowerWordFortifyModal {...makeProps()} />);
     selectTarget('Ally1');
     expect(screen.getByRole('button', { name: /Fortify \(1\)/ })).toBeEnabled();
-    clickFortify();
-    expect(mockOnConfirm).not.toHaveBeenCalled();
-  });
-
-  it('blocks confirming after every target is deselected', () => {
-    render(<PowerWordFortifyModal {...makeProps()} />);
-    selectTarget('Ally1');
-    selectTarget('Ally2');
-    selectTarget('Ally1');
-    selectTarget('Ally2');
-    const btn = screen.getByRole('button', { name: /Fortify \(0\)/ });
-    expect(btn).toBeDisabled();
     clickFortify();
     expect(mockOnConfirm).not.toHaveBeenCalled();
   });

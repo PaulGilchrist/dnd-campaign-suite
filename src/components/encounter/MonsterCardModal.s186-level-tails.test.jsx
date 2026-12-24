@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-23
 // S186 (fixpass #1211) — resolveGatedSpellLevel input-boundary honesty (Class A,
 // the no-fallback standing law). The modal's Counterspell level resolver carried
 // four `|| 0` tails UPSTREAM of the #1209 helper guard: a corrupt/missing level
@@ -13,39 +14,50 @@
 // through UNCHANGED; corrupt values FLOW THROUGH to the helper's validate-first
 // guard, which refuses them loudly (level_corrupt, zero writes — #1209's shape).
 //
-// Pins (queue line, strongest form):
+// Pins (2026-12-23 maintain pass — trimmed to this file's UNIQUE lane: the
+// boundary itself + the full-fidelity press wiring; the resolver-level pins live
+// at their owner):
 //  1. Boundary falsifier — every corrupt face flows through UNMODIFIED (never a
-//     fabricated 0/1): garbage/empty/bool/NaN/non-integer/negative/Infinity
-//     stamps on spellLevel + overchannelSpellLevel, failed lookups (incl. the
-//     save/AOE lanes' attackName-less rows), missing records.
+//     fabricated 0/1): garbage/empty/bool/NaN/array/non-integer/negative/
+//     Infinity stamps on spellLevel + overchannelSpellLevel, failed lookups
+//     (incl. the save/AOE lanes' attackName-less rows), missing record.
 //  2. Authored faces pass unchanged — stamped 0/3/4, overchannel 5, the
 //     isCantrip flag, precedence (stamp > flag > lookup), spells.json data hits
 //     (5e + 2024 legs) incl. the legitimate cantrip 0.
-//  3. End-to-end lane falsifier — the REAL resolver with the REAL modal boundary
-//     as deps.resolveSpellLevel (no fixture laundering between): a corrupt
-//     stamp / corrupt overchannel / failed lookup refuses BEFORE any write —
-//     no roll, no spend, no latch, one counterspell_refused row.
-//  4. Controls — the authored cantrip 0 (flag + stamp + lookup) still AUTO-
-//     counters (spend + latch + stamp + auto-countered row, no roll); an
-//     authored 4th-level still checks (d20+mod vs DC 10+level — #1207).
-//  5. Full-fidelity press lane (render + click, NO resolver mock): the modal's
-//     :3228 wiring carries the real resolveGatedSpellLevel — a corrupt stamped
-//     level through an actual Counterspell press refuses loudly; an authored
+//  3. Full-fidelity press lane (render + click, NO resolver mock): the modal's
+//     :3247 wiring carries the real resolveGatedSpellLevel — a corrupt stamped
+//     level through an actual Counterspell press refuses loudly (the guard
+//     payload IS the RAW corrupt face — a laundering resolver would report
+//     NaN/fabricated 0 instead, so this also pins the wiring); an authored
 //     cantrip press still auto-counters.
 //
+// Delegated — same execution path, stronger owner (NOT re-pinned here):
+//  • The resolver refusing a corrupt level BEFORE any write (no roll, no spend,
+//    no latch, one counterspell_refused row) + the guard's corrupt-level RAW
+//    table: MonsterCardHelpers.gated-reaction.test.js (#1209/#1207 pins). Pin 3
+//    below proves the REAL boundary feeds that guard end-to-end through the
+//    actual modal press.
+//  • Auto (≤3) / check (≥4) resolver arithmetic + the stamped-0 auto-counter:
+//    the same sibling (#1207); the isCantrip→0→auto chain is pinned by pin 2 +
+//    pin 3's control.
+//  • Producer-lane level stamps feeding this boundary (AOE/save rows): the
+//    #1214 siblings (useLoggedDiceRollDamage.aoe-overlay.test.js,
+//    handleNpcSaveDamage.test.js) delegate their resolver-face reads to pins 1-2
+//    above — the overchannel pass-through and spells.json lookup pins MUST stay
+//    green (they cite this file by name).
 // Controls that stay byte-identical (run, never edited): #1209's helper pins +
 // #1207's boundary pins (MonsterCardHelpers.gated-reaction.test.js) and #1203's
 // s121 pins (MonsterCardModal.s121-spellcasting-mod.test.jsx).
 import { render, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal, { resolveGatedSpellLevel } from './MonsterCardModal.jsx';
-import { resolveMonsterGatedReaction, MONSTER_REACTION_USES_KEY } from './MonsterCardHelpers.js';
+import { MONSTER_REACTION_USES_KEY } from './MonsterCardHelpers.js';
 import { makeProps, defaultConditionEffects } from './MonsterCardModal.test-utils.js';
 import monsters from '../../../public/data/monsters.json';
 
-// ── Mocks (s121 harness shape; MonsterCardHelpers is REAL — these pins run the
-//    real resolver + the real #1209 guard. Only the module graph's IO seams are
-//    mocked; the lane under test never is) ───────────────────────────────────
+// ── Mocks (s121 harness shape; MonsterCardHelpers is REAL — the press lane runs
+//    the real resolver + the real #1209 guard. Only the module graph's IO seams
+//    are mocked; the lane under test never is) ───────────────────────────────
 
 const mocks = vi.hoisted(() => ({
   spells5e: { current: [] },
@@ -139,8 +151,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 // ── Re-import mocked modules ────────────────────────────────────────────────
 import { addEntry } from '../../services/ui/logService.js';
 
-// ── Census constants (the helper lane's shapes, verbatim) ───────────────────
-const COUNTERSPELL_ACTION = monsters.find(m => m.index === 'aberrant-cultist').reactions[0];
+// ── Census constants (the press lane's shapes, verbatim) ────────────────────
 const ABERRANT_CULTIST = monsters.find(m => m.index === 'aberrant-cultist');
 const CULTIST = 'Aberrant Cultist 1';
 const PC = 'DivinationWizard';
@@ -162,8 +173,7 @@ describe('S186 resolveGatedSpellLevel — corrupt faces flow through UNMODIFIED 
   });
 
   it.each([
-    ['no record at all (null)', null, null],
-    ['no record at all (undefined)', undefined, null],
+    ['no record at all (the falsy-record face)', null, null],
     ['garbage spellLevel stamp', { spellLevel: 'Fireball' }, 'Fireball'],
     ['empty-string spellLevel stamp', { spellLevel: '' }, ''],
     ['boolean-true spellLevel stamp', { spellLevel: true }, true],
@@ -194,17 +204,11 @@ describe('S186 resolveGatedSpellLevel — AUTHORED faces pass through UNCHANGED'
     mocks.spells2024.current = [];
   });
 
-  it('stamped levels pass through (0 = the legitimate cantrip, 3, 4)', async () => {
+  it('stamped levels (0 = the legitimate cantrip, 3, 4), the overchannel stamp, and the isCantrip flag pass through', async () => {
     expect(await resolveGatedSpellLevel({ spellLevel: 0 })).toBe(0);
     expect(await resolveGatedSpellLevel({ spellLevel: 3 })).toBe(3);
     expect(await resolveGatedSpellLevel({ spellLevel: 4 })).toBe(4);
-  });
-
-  it('stamped overchannelSpellLevel passes through', async () => {
     expect(await resolveGatedSpellLevel({ overchannelSpellLevel: 5 })).toBe(5);
-  });
-
-  it('the isCantrip engine flag is the honest authored cantrip face (0)', async () => {
     expect(await resolveGatedSpellLevel({ isCantrip: true })).toBe(0);
   });
 
@@ -227,107 +231,7 @@ describe('S186 resolveGatedSpellLevel — AUTHORED faces pass through UNCHANGED'
   });
 });
 
-// ── 3+4: end-to-end — the REAL resolver with the REAL modal boundary ────────
-
-describe('S186 end-to-end — the REAL resolver with the REAL modal boundary (no fixture laundering)', () => {
-  beforeEach(() => {
-    mocks.spells5e.current = [];
-    mocks.spells2024.current = [];
-  });
-
-  function makeCounterDeps({ lastAttack, d20 = 10 } = {}) {
-    const state = {};
-    const logs = [];
-    const campaignWrites = [];
-    return {
-      state,
-      logs,
-      campaignWrites,
-      deps: {
-        findLastAttack: vi.fn(async () => lastAttack),
-        getCombatContext: vi.fn(async () => csWithPC(1)),
-        getRuntimeValue: vi.fn((key, prop) => state[`${key}.${prop}`] ?? null),
-        setRuntimeValue: vi.fn(async (key, prop, value) => {
-          if (key === 'campaign' && prop === 'lastAttack') campaignWrites.push(value);
-          state[`${key}.${prop}`] = value;
-        }),
-        addEntry: vi.fn(async (c, e) => { logs.push(e); }),
-        rollD20: vi.fn(() => d20),
-        spellAbilityMod: 4,
-        // The modal's REAL boundary function — exactly what the press lane
-        // wires at MonsterCardModal.jsx (:3228 deps.resolveSpellLevel).
-        resolveSpellLevel: resolveGatedSpellLevel,
-      },
-    };
-  }
-
-  const press = (deps) => resolveMonsterGatedReaction({ action: COUNTERSPELL_ACTION, monsterName: CULTIST, campaignName: 'test-campaign', deps });
-
-  it.each([
-    ['garbage spellLevel stamp', pcSpellAttack({ spellLevel: 'Fireball', isCantrip: false }), 'Fireball'],
-    ['corrupt overchannelSpellLevel stamp', pcSpellAttack({ overchannelSpellLevel: 'Fireball', isCantrip: false }), 'Fireball'],
-    ['failed spells.json lookup', pcSpellAttack({ attackName: 'Nowhere', isCantrip: false }), undefined],
-  ])('%s refuses BEFORE any write — no roll, no spend, no latch, counterspell_refused row', async (_label, lastAttack, launderedFace) => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const { state, logs, campaignWrites, deps } = makeCounterDeps({ lastAttack });
-      const result = await press(deps);
-      expect(result.ok, _label).toBe(false);
-      expect(result.message, _label).toMatch(/level is unreadable/);
-      expect(deps.rollD20, _label).not.toHaveBeenCalled();
-      expect(deps.setRuntimeValue, _label).not.toHaveBeenCalled();
-      expect(campaignWrites, _label).toEqual([]);
-      expect(state[`${CULTIST}.${MONSTER_REACTION_USES_KEY}`], _label).toBeUndefined();
-      expect(state[`${CULTIST}._counterspell_usedRound`], _label).toBeUndefined();
-      expect(logs, _label).toHaveLength(1);
-      expect(logs[0], _label).toMatchObject({ type: 'automation', automationType: 'counterspell_refused', name: 'Counterspell', characterName: CULTIST });
-      expect(logs[0].description, _label).toMatch(/level_corrupt/);
-      // The guard's loud console.error — and its payload IS the corrupt face the
-      // modal boundary passed through (never a fabricated 0).
-      const guardCalls = errSpy.mock.calls.filter(([msg]) => String(msg).includes('corrupt spell level'));
-      expect(guardCalls, _label).toHaveLength(1);
-      expect(guardCalls[0][1], _label).toEqual({ spellLevel: launderedFace });
-    } finally {
-      errSpy.mockRestore();
-    }
-  });
-
-  it('CONTROL — the authored cantrip 0 (isCantrip flag) still AUTO-counters: spend + latch + stamp + row, no roll', async () => {
-    const { state, logs, campaignWrites, deps } = makeCounterDeps({ lastAttack: pcSpellAttack() });
-    const result = await press(deps);
-    expect(result.ok).toBe(true);
-    expect(result.countered).toBe(true);
-    expect(deps.rollD20).not.toHaveBeenCalled();
-    expect(state[`${CULTIST}.${MONSTER_REACTION_USES_KEY}`]).toEqual({ counterspell: 1 });
-    expect(state[`${CULTIST}._counterspell_usedRound`]).toBe(1);
-    expect(campaignWrites).toHaveLength(1);
-    expect(campaignWrites[0]).toMatchObject({ counterspellResolved: true, counteredBy: CULTIST });
-    const spend = logs.find(l => l.type === 'ability_use');
-    expect(spend).toBeTruthy();
-    expect(spend.abilityName).toBe('Counterspell');
-    expect(spend.description).toMatch(/auto-countered/);
-  });
-
-  it('CONTROL — a stamped 0 (authored cantrip) auto-counters identically', async () => {
-    const { state, deps } = makeCounterDeps({ lastAttack: pcSpellAttack({ isCantrip: false, spellLevel: 0 }) });
-    const result = await press(deps);
-    expect(result.ok).toBe(true);
-    expect(deps.rollD20).not.toHaveBeenCalled();
-    expect(state[`${CULTIST}.${MONSTER_REACTION_USES_KEY}`]).toEqual({ counterspell: 1 });
-  });
-
-  it('CONTROL — an authored 4th-level still CHECKS (d20+mod vs DC 10+level — #1207 boundary)', async () => {
-    const { deps } = makeCounterDeps({ lastAttack: pcSpellAttack({ isCantrip: false, spellLevel: 4 }), d20: 10 });
-    const result = await press(deps);
-    expect(deps.rollD20).toHaveBeenCalledTimes(1);
-    expect(result.ok).toBe(true);
-    expect(result.countered).toBe(true);
-    // 10 + 4 (WIS) = 14 vs DC 14 → countered (the #1207 boundary, both pins intact).
-    expect(result.message).toMatch(/vs DC 14 — countered/);
-  });
-});
-
-// ── 5: full-fidelity press lane — render + click, the REAL :3228 wiring ─────
+// ── 3: full-fidelity press lane — render + click, the REAL :3247 wiring ─────
 
 describe('S186 full-fidelity press lane — render + click, the REAL wiring, no resolver mock', () => {
   beforeEach(() => {

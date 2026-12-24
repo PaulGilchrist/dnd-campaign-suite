@@ -1,5 +1,5 @@
-// @maintained-by-ai 2026-10-19: 2026-10-19
-// CLA-230 lane (consumeOneShotAdvantage, attackPostProcessing.js:280-291): a
+// @maintained-by-ai 2026-12-24
+// CLA-230 lane (consumeOneShotAdvantage, attackPostProcessing.js:330-341): a
 // one-shot next_attack_advantage te (Moonlight Step / Shadow Step / Steady Aim /
 // Blink) is consumed by the ONE attack roll it benefits — hit OR miss both
 // consume; an auto-miss rolls no d20 so the advantage survives; an attacker with
@@ -9,7 +9,9 @@
 // hit-only gate (miss leg fails), by dropping the finalAutoMiss guard (auto-miss
 // leg strips), by dropping the empty-list guard (#921 same-shape zero-write
 // control fails), by a first-only removal (stacked one-shot leg keeps a te), and
-// by rewriting the exact cleared payload. The consume is silent BY DESIGN —
+// by rewriting the exact cleared payload. A sole-row drain evicts via
+// deleteRuntimeKey — drain-to-evict producer law (targetEffectsBucket owner
+// ruling 2026-12-01), never an `[]` ghost POST. The consume is silent BY DESIGN —
 // consumeOneShotAdvantage emits no log bytes; grant-side logging runs in the
 // owner lanes below. Turn-based mandate: expiry is turn/anchor based, no clock.
 // Family map: generic attack dispatch gates are owned by the seam
@@ -28,12 +30,17 @@
 // miss leg (same exact bytes); t3 auto-miss survive + t5 no-te zero-write →
 // zero-write it.each (toHaveLength(0) + store unchanged, both guards falsifiable);
 // t4 stack-consumed-as-one → folded into the armed fixture (2× one-shot stack,
-// single exact payload).
+// single exact payload). 2026-12-24 pass: added the sole-row eviction leg — the
+// ONLY discriminator between the canonical writeTargetEffectsBucket writer and a
+// direct setRuntimeValue regression (an `[]` ghost POST when the one-shot was the
+// attacker's last row); drain-to-evict was unpinned for this producer (bucket
+// tests cover the writer in isolation, not consume's use of it).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -69,7 +76,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 }));
 
 import { processAttackAfterResult } from './attackPostProcessing.js';
-import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../runtime/useRuntimeState.js';
 
 const CAMPAIGN = 'test-campaign';
 const ATTACKER = 'Wild_Sage_Druid';
@@ -87,14 +94,18 @@ function otherCreatureTe() {
     return { target: 'OtherPC', source: 'Moonlight Step', effect: 'next_attack_advantage', value: null, duration: 'until_end_of_turn' };
 }
 
-// Faithful in-memory campaign targetEffects store: reads reflect the last write,
-// so multi-leg post-processing composes exactly as in production.
+// Faithful in-memory campaign targetEffects store: reads reflect the last write
+// (eviction clears to [] — GET-absent and [] are the same truth per the bucket
+// module), so multi-leg post-processing composes exactly as in production.
 function mountTargetEffects(initial) {
     let store = [...initial];
     getRuntimeValue.mockImplementation((key, prop) =>
         (key === 'campaign' && prop === 'targetEffects') ? store : null);
     setRuntimeValue.mockImplementation((key, prop, value) => {
         if (key === 'campaign' && prop === 'targetEffects') store = value;
+    });
+    deleteRuntimeKey.mockImplementation((key, prop) => {
+        if (key === 'campaign' && prop === 'targetEffects') store = [];
     });
     return () => store;
 }
@@ -167,5 +178,16 @@ describe('processAttackAfterResult — CLA-230 next_attack_advantage consumption
 
         expect(campaignTeWrites()).toHaveLength(0);
         expect(read()).toEqual(tes);
+    });
+
+    it('drains to eviction when the one-shot te was the ONLY row — deleteRuntimeKey, never an [] POST', async () => {
+        const read = mountTargetEffects([oneShotTe('Moonlight Step')]);
+
+        await runAttack({ hit: true, isAutoMiss: false });
+
+        expect(campaignTeWrites()).toHaveLength(0);
+        expect(deleteRuntimeKey).toHaveBeenCalledTimes(1);
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
+        expect(read()).toEqual([]);
     });
 });

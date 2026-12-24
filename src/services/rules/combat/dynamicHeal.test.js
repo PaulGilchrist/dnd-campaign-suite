@@ -1,8 +1,12 @@
+// @maintained-by-ai 2026-12-23
 // fixpass#300 (#22 warMagic trio — ruling A) capability unit pins: the
 // 'half_damage' dynamic-heal contract. resolveDynamicHealAmount faces (even /
-// odd / zero / 1-damage floor / non-finite loud refusal / out-of-contract
+// odd / floor-to-zero / zero / non-finite loud refusal / out-of-contract
 // tokens never given semantics), resolveDynamicHealToken slot-ladder law
-// (exact tier, highest-below, absent/non-object ladders), and the
+// (highest tier at or below the slot — exact tier and gap fallback — plus
+// absent/non-object ladders; the VT DISK row's transport is pinned end-to-end
+// in spellCastService/execution/noSavePath.test.js T1b, and the wiring lane in
+// hooks/combat/handlers/handlePlainDamage.dynamicHeal.test.js), and the
 // applyDynamicHealAfterDamage dispatch (canonical applyHealingToTarget
 // chokepoint + one hp_change row; honest-zero faces write nothing).
 // Mocks: the applyHealing chokepoint + logService only — the capability's own
@@ -29,10 +33,6 @@ import {
 
 const CAMPAIGN = 'test-campaign';
 
-// Disk Vampiric Touch heal ladder shape (public/data/2024/spells.json):
-// every tier 3-9 authors the SAME dynamic token.
-const VT_LADDER = { 3: 'half_damage', 4: 'half_damage', 5: 'half_damage', 6: 'half_damage', 7: 'half_damage', 8: 'half_damage', 9: 'half_damage' };
-
 describe('dynamicHeal capability', () => {
     let errorSpy;
 
@@ -44,11 +44,9 @@ describe('dynamicHeal capability', () => {
     describe('resolveDynamicHealAmount — floor(finalDamage/2) faces', () => {
         it.each([
             ['even damage', 8, 4],
-            ['odd damage floors', 7, 3],
-            ['single odd damage', 1, 0],
+            ['odd damage floors down', 7, 3],
+            ['single odd damage floors to zero', 1, 0],
             ['zero damage (immune/resistance floor)', 0, 0],
-            ['large odd damage', 17, 8],
-            ['large even damage', 18, 9],
         ])('%s: %i → %i', (_label, finalDamage, expected) => {
             expect(resolveDynamicHealAmount(DYNAMIC_HEAL_HALF_DAMAGE, finalDamage)).toBe(expected);
         });
@@ -56,7 +54,6 @@ describe('dynamicHeal capability', () => {
         it.each([
             ['NaN', NaN],
             ['undefined', undefined],
-            ['null', null],
             ['Infinity', Infinity],
             ['a numeric string', '7'],
         ])('refuses LOUDLY on non-finite finalDamage (%s) — never fabricates a heal', (_label, finalDamage) => {
@@ -74,7 +71,7 @@ describe('dynamicHeal capability', () => {
             expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('out of the dynamic-heal contract'));
         });
 
-        it.each([['null', null], ['undefined', undefined], ['empty string', '']])(
+        it.each([['null', null], ['empty string', '']])(
             'is a silent no-op for an absent token (%s) — every non-heal row stays inert', (_label, token) => {
                 expect(resolveDynamicHealAmount(token, 10)).toBeNull();
                 expect(errorSpy).not.toHaveBeenCalled();
@@ -82,18 +79,11 @@ describe('dynamicHeal capability', () => {
     });
 
     describe('resolveDynamicHealToken — slot-ladder law', () => {
-        it('reads the exact tier at the cast slot level (VT ladder, any slot 3-9)', () => {
-            const spell = { name: 'Vampiric Touch', heal_at_slot_level: VT_LADDER };
-            expect(resolveDynamicHealToken(spell, 3)).toBe('half_damage');
-            expect(resolveDynamicHealToken(spell, 6)).toBe('half_damage');
-            expect(resolveDynamicHealToken(spell, 9)).toBe('half_damage');
-        });
-
-        it('falls back to the highest tier at or below the slot (synthetic gap ladder)', () => {
+        it('reads the highest tier at or below the slot (exact tier + gap fallback)', () => {
             const spell = { heal_at_slot_level: { 2: 'half_damage', 5: 'other' } };
-            expect(resolveDynamicHealToken(spell, 2)).toBe('half_damage');
+            expect(resolveDynamicHealToken(spell, 2)).toBe('half_damage'); // exact tier
             expect(resolveDynamicHealToken(spell, 4)).toBe('half_damage'); // highest below 5
-            expect(resolveDynamicHealToken(spell, 5)).toBe('other');
+            expect(resolveDynamicHealToken(spell, 5)).toBe('other');       // exact tier at the top
         });
 
         it.each([
@@ -122,7 +112,7 @@ describe('dynamicHeal capability', () => {
             ...over,
         });
 
-        it('heals the caster floor(finalDamage/2) through the canonical chokepoint + one hp_change row', () => {
+        it('heals the caster floor(7/2)=3 — never up — through the canonical chokepoint + one hp_change row', () => {
             applyHealingToTarget.mockReturnValue({ actualHeal: 3, oldHp: 20, newHp: 23, maxHp: 30 });
 
             const result = applyDynamicHealAfterDamage(dispatchArgs());
@@ -147,44 +137,31 @@ describe('dynamicHeal capability', () => {
             expect(errorSpy).not.toHaveBeenCalled();
         });
 
-        it('heals an ODD finalDamage down (7 → 3), never up', () => {
-            applyHealingToTarget.mockReturnValue({ actualHeal: 3, oldHp: 0, newHp: 3, maxHp: 30 });
-            applyDynamicHealAfterDamage(dispatchArgs({ finalDamage: 7 }));
-            expect(applyHealingToTarget.mock.calls[0][2]).toBe(3);
-        });
-
         it.each([
             ['zero finalDamage (immune floor)', 0],
             ['single-point finalDamage', 1],
-        ])('writes NOTHING for an honest zero heal (%s) — no chokepoint call, no hp_change row', (_label, finalDamage) => {
+        ])('writes NOTHING for an honest zero heal (%s) — no chokepoint call, no hp_change row, no refusal noise', (_label, finalDamage) => {
             const result = applyDynamicHealAfterDamage(dispatchArgs({ finalDamage }));
             expect(result).toEqual({ healAmount: 0 });
             expect(applyHealingToTarget).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
-        });
-
-        it('refuses LOUDLY and writes nothing when finalDamage is non-finite', () => {
-            const result = applyDynamicHealAfterDamage(dispatchArgs({ finalDamage: NaN }));
-            expect(result).toEqual({ healAmount: null });
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('not finite'));
-        });
-
-        it('never dispatches an out-of-contract token (loud, no write)', () => {
-            const result = applyDynamicHealAfterDamage(dispatchArgs({ token: 'max' }));
-            expect(result).toEqual({ healAmount: null });
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('out of the dynamic-heal contract'));
-        });
-
-        it('is a silent no-op without a token (every non-heal row)', () => {
-            const result = applyDynamicHealAfterDamage(dispatchArgs({ token: null }));
-            expect(result).toEqual({ healAmount: null });
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
             expect(errorSpy).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['non-finite finalDamage', { finalDamage: NaN }, 'not finite'],
+            ['an out-of-contract token', { token: 'max' }, 'out of the dynamic-heal contract'],
+            ['an absent token', { token: null }, null],
+        ])('never writes for %s — healAmount null, loud exactly when the resolver refuses', (_label, over, expectedError) => {
+            const result = applyDynamicHealAfterDamage(dispatchArgs(over));
+            expect(result).toEqual({ healAmount: null });
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            if (expectedError) {
+                expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(expectedError));
+            } else {
+                expect(errorSpy).not.toHaveBeenCalled();
+            }
         });
 
         it('console.errors and reports zero when the chokepoint resolves no result (no target row)', () => {

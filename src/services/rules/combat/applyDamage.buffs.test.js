@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-24
 // LANE — applyDamage buffs CONSUMPTION: the player-only generic activeBuffs
 // resistanceTypes merge (resolveCreatureDefenses :753-757 → addBuffResistances
 // :251-258) and the Arcane Ward self-absorb consumer seam (absorbIntoArcaneWard
@@ -36,6 +36,9 @@
 //   and passed for ANY damage value — vacuous, #1184 precedent; now pins full-damage bytes; fixture
 //   type fixed from 'player' to 'npc' so the player-only guard is actually exercised)
 // - "Projected Ward does not auto-absorb, absorbs self first"   -> T4 (+ward-depleted overflow-to-HP leg)
+// 2026-12-24 trim: corrupt-face it.each 4 -> 2 — 'abc'/{} were mutation-identical to
+//   NaN (all Number()-coerce to NaN through the same !Number.isFinite guard); NaN
+//   (regression face) + Infinity (falsifies a Number.isNaN-shaped guard) remain.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports (hoisted by vitest) ───────────────────
@@ -243,9 +246,10 @@ describe('applyDamageToTarget — Arcane Ward self-absorb consumer seam', () => 
   // validate-first guard at the absorbIntoArcaneWard coercion: pre-fix, a corrupt
   // arcaneWardHp bucket coerced to NaN, `NaN <= 0` was FALSE (the gate PASSED), and
   // BOTH the ward write and the returned damage carried NaN into the temp-HP/HP lanes.
+  // Two mutation-discriminating faces only: NaN is the original regression face
+  // ('abc'/{}/NaN are all Number()-coerced to NaN — one case suffices); Infinity
+  // falsifies a `Number.isNaN`-shaped guard that isFinite must catch.
   it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
     ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses absorption loudly with zero ward writes when arcaneWardHp is %s', async (_label, corrupt) => {

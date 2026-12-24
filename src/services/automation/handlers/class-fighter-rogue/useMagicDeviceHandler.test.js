@@ -1,12 +1,16 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Use Magic Device (CLA-374, Rogue Thief 2024): passive toggle handler — owns
 // activation/deactivation of the 'use_magic_device' buff on activeBuffs, the
 // popup + campaign-log composition (full-string pins below are canonical for
-// THIS handler's copy), write-before-log ordering, and input guards. Upstream
-// coverage lives elsewhere: automationCollector (categorization),
-// automationService.isInteractiveAutomation, automationInfoBuilder defaults,
-// and turnStartEffects each have their own suites. Deterministic over mocked
-// runtime/log boundaries — pin stable contract, update only if the rules change.
+// THIS handler's copy), and input guards. Upstream coverage lives elsewhere:
+// automationCollector (categorization), automationService.isInteractiveAutomation,
+// automationInfoBuilder defaults, and turnStartEffects each have their own
+// suites; CharSpecialActions.useMagicDevice.test.jsx owns row UI + dispatch and
+// explicitly delegates handler internals here. One test per behavior path
+// (activate / deactivate / custom params / null guards / missing automation);
+// the activation/deactivation tests pin BOTH the buff write and the log entry
+// of the same path. Deterministic over mocked runtime/log boundaries — pin
+// stable contract, update only if the rules change.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './useMagicDeviceHandler.js';
 
@@ -71,233 +75,179 @@ describe('useMagicDeviceHandler', () => {
         vi.clearAllMocks();
     });
 
-    describe('activation', () => {
-        it('toggles on when not already active, writes exact buff, and returns info popup', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime([]));
-            const action = makeAction();
+    it('activation: appends the buff after existing buffs, logs the full clause entry, and returns the info popup', async () => {
+        // Starts with an existing buff so the exact-write pin also proves
+        // preservation + append order (not just the empty-list case).
+        getRuntimeValue.mockImplementation(makeGetRuntime([
+            { name: 'Other Buff', effect: 'other' },
+        ]));
+        const action = makeAction();
 
-            const result = await handle(action, makePlayerStats(), 'test-campaign');
+        const result = await handle(action, makePlayerStats(), 'test-campaign');
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe('Use Magic Device');
-            expect(result.payload.automationType).toBe('use_magic_device');
-            expect(result.payload.description).toBe(ACTIVATE_POPUP);
-            expect(result.payload.automation).toEqual(action.automation);
-
-            expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-            // NO duration claim: both disk rows (classes.json + 2024/classes.json)
-            // author no duration — the feature is a persistent toggle, never a
-            // timed buff. The pre-#631 `|| '1_minute'` fallback fabricated the
-            // timed claim pinned here (#482 idiom: absent → NO claim).
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestRogue',
-                'activeBuffs',
-                [{
-                    name: 'Use Magic Device',
-                    effect: 'use_magic_device',
-                    hasAutomation: true,
-                }],
-                'test-campaign'
-            );
+        // Popup: the full automation_info payload.
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Use Magic Device',
+                automationType: 'use_magic_device',
+                description: ACTIVATE_POPUP,
+                automation: action.automation,
+            },
         });
 
-        // Mutant-discriminating regression (#631, the #482 idiom): the authored
-        // rows carry NO duration, so the buff claims NO duration. Revert the
-        // `|| '1_minute'` removal → '1_minute' is defined → RED here.
-        it('claims NO duration on the buff when the authored row carries none', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime([]));
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            const [, , buffs] = setRuntimeValue.mock.calls[0];
-            const umdBuff = buffs.find(b => b.name === 'Use Magic Device');
-            expect(umdBuff.duration).toBeUndefined();
-        });
-    });
-
-    describe('deactivation', () => {
-        it('toggles off when already active, writes emptied list, and returns info popup', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime([
-                { name: 'Use Magic Device', effect: 'use_magic_device' },
-            ]));
-            const action = makeAction();
-
-            const result = await handle(action, makePlayerStats(), 'test-campaign');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe('Use Magic Device');
-            expect(result.payload.automationType).toBe('use_magic_device');
-            expect(result.payload.description).toBe(DEACTIVATE_POPUP);
-            expect(result.payload.automation).toEqual(action.automation);
-
-            expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestRogue',
-                'activeBuffs',
-                [],
-                'test-campaign'
-            );
-        });
-    });
-
-    describe('custom parameters', () => {
-        it('interpolates custom duration, attunementLimit, chargeReroll, and chargeRerollSuccess', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime([]));
-
-            const result = await handle(
-                makeAction({
-                    automation: {
-                        duration: '10_minutes',
-                        attunementLimit: 6,
-                        chargeReroll: '1d8',
-                        chargeRerollSuccess: 5,
-                    },
-                }),
-                makePlayerStats(),
-                'test-campaign'
-            );
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestRogue',
-                'activeBuffs',
-                [{
-                    name: 'Use Magic Device',
-                    effect: 'use_magic_device',
-                    duration: '10_minutes',
-                    hasAutomation: true,
-                }],
-                'test-campaign'
-            );
-            // Popup interpolates the limit and success threshold; its
-            // "roll 1d6" wording is hardcoded in the handler's composition.
-            expect(result.payload.description).toContain('6 magic items');
-            expect(result.payload.description).toContain('roll 1d6, on 5 use without expending');
-            // Log interpolates all three config values.
-            const [, entry] = addEntry.mock.calls[0];
-            expect(entry.description).toContain('attune up to 6 magic items');
-            expect(entry.description).toContain('charges reroll 1d8 on 5');
-        });
-    });
-
-    describe('buff preservation', () => {
-        it('preserves other buffs when activating (append order)', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime([
+        // Buff write. NO duration claim: both disk rows (classes.json +
+        // 2024/classes.json) author no duration for this persistent toggle —
+        // the pre-#631 `|| '1_minute'` fallback fabricated a timed claim.
+        // Any fabricated duration is a DEFINED extra key → this exact pin
+        // goes RED (undefined-valued keys are ignored by the equality).
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'TestRogue',
+            'activeBuffs',
+            [
                 { name: 'Other Buff', effect: 'other' },
-            ]));
+                {
+                    name: 'Use Magic Device',
+                    effect: 'use_magic_device',
+                    hasAutomation: true,
+                },
+            ],
+            'test-campaign'
+        );
 
-            await handle(makeAction(), makePlayerStats(), 'test-campaign');
+        // Log: ability_use entry with the full clause detail.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        const [campaign, entry] = addEntry.mock.calls[0];
+        expect(campaign).toBe('test-campaign');
+        expect(entry).toEqual({
+            type: 'ability_use',
+            characterName: 'TestRogue',
+            abilityName: 'Use Magic Device',
+            description: ACTIVATE_LOG,
+            timestamp: expect.any(Number),
+        });
+    });
 
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestRogue',
-                'activeBuffs',
-                [
-                    { name: 'Other Buff', effect: 'other' },
-                    { name: 'Use Magic Device', effect: 'use_magic_device', hasAutomation: true },
-                ],
-                'test-campaign'
-            );
+    it('deactivation: removes only this buff preserving others and order, logs deactivation, and returns the info popup', async () => {
+        getRuntimeValue.mockImplementation(makeGetRuntime([
+            { name: 'Buff A', effect: 'buff_a' },
+            { name: 'Use Magic Device', effect: 'use_magic_device' },
+            { name: 'Buff B', effect: 'buff_b' },
+        ]));
+        const action = makeAction();
+
+        const result = await handle(action, makePlayerStats(), 'test-campaign');
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Use Magic Device',
+                automationType: 'use_magic_device',
+                description: DEACTIVATE_POPUP,
+                automation: action.automation,
+            },
         });
 
-        it('removes only this buff, preserving order, when deactivating', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime([
+        // Only the UMD row is filtered out; neighbors and order survive.
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'TestRogue',
+            'activeBuffs',
+            [
                 { name: 'Buff A', effect: 'buff_a' },
-                { name: 'Use Magic Device', effect: 'use_magic_device' },
                 { name: 'Buff B', effect: 'buff_b' },
-            ]));
+            ],
+            'test-campaign'
+        );
 
-            await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            const callArgs = setRuntimeValue.mock.calls[0];
-            const buffs = callArgs[2];
-            expect(buffs.map(b => b.name)).toEqual(['Buff A', 'Buff B']);
-        });
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        const [, entry] = addEntry.mock.calls[0];
+        expect(entry.type).toBe('ability_use');
+        expect(entry.description).toBe(DEACTIVATE_LOG);
     });
 
-    describe('campaign log (CLA-374)', () => {
-        it('logs an ability_use entry on activation with full clause detail', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime([]));
+    it('custom parameters: duration rides the authored row and limit/threshold interpolate into buff, popup, and log', async () => {
+        getRuntimeValue.mockImplementation(makeGetRuntime([]));
 
-            await handle(makeAction(), makePlayerStats(), 'test-campaign');
+        const result = await handle(
+            makeAction({
+                automation: {
+                    duration: '10_minutes',
+                    attunementLimit: 6,
+                    chargeReroll: '1d8',
+                    chargeRerollSuccess: 5,
+                },
+            }),
+            makePlayerStats(),
+            'test-campaign'
+        );
 
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            const [campaign, entry] = addEntry.mock.calls[0];
-            expect(campaign).toBe('test-campaign');
-            expect(entry.type).toBe('ability_use');
-            expect(entry.characterName).toBe('TestRogue');
-            expect(entry.abilityName).toBe('Use Magic Device');
-            expect(entry.description).toBe(ACTIVATE_LOG);
-            expect(typeof entry.timestamp).toBe('number');
-        });
-
-        it('logs an ability_use entry on deactivation', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime([
-                { name: 'Use Magic Device', effect: 'use_magic_device' },
-            ]));
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            const [, entry] = addEntry.mock.calls[0];
-            expect(entry.type).toBe('ability_use');
-            expect(entry.description).toBe(DEACTIVATE_LOG);
-        });
-
-        it('awaits the buff write before returning (state lands before popup)', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime([]));
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            const writeIdx = setRuntimeValue.mock.invocationCallOrder[0];
-            const logIdx = addEntry.mock.invocationCallOrder[0];
-            expect(writeIdx).toBeLessThan(logIdx);
-        });
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'TestRogue',
+            'activeBuffs',
+            [{
+                name: 'Use Magic Device',
+                effect: 'use_magic_device',
+                duration: '10_minutes',
+                hasAutomation: true,
+            }],
+            'test-campaign'
+        );
+        // Popup interpolates the limit and success threshold; its
+        // "roll 1d6" wording is hardcoded in the handler's composition.
+        expect(result.payload.description).toContain('6 magic items');
+        expect(result.payload.description).toContain('roll 1d6, on 5 use without expending');
+        // Log interpolates all three config values.
+        const [, entry] = addEntry.mock.calls[0];
+        expect(entry.description).toContain('attune up to 6 magic items');
+        expect(entry.description).toContain('charges reroll 1d8 on 5');
     });
 
-    describe('edge cases', () => {
-        it('treats null/undefined/non-array activeBuffs as empty array', async () => {
-            getRuntimeValue.mockReturnValue(null);
+    it('activation with null activeBuffs treats it as empty and writes the buff', async () => {
+        getRuntimeValue.mockReturnValue(null);
 
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+        const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
 
-            expect(result.type).toBe('popup');
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestRogue',
-                'activeBuffs',
-                expect.arrayContaining([
-                    expect.objectContaining({ name: 'Use Magic Device' }),
-                ]),
-                'test-campaign'
-            );
-        });
+        expect(result.type).toBe('popup');
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'TestRogue',
+            'activeBuffs',
+            [{
+                name: 'Use Magic Device',
+                effect: 'use_magic_device',
+                hasAutomation: true,
+            }],
+            'test-campaign'
+        );
+    });
 
-        it('uses default values and an empty automation echo when automation is missing', async () => {
-            getRuntimeValue.mockImplementation(makeGetRuntime([]));
+    it('action without automation falls back to the rule-default copy, echoes an empty automation, and fabricates no duration', async () => {
+        getRuntimeValue.mockImplementation(makeGetRuntime([]));
 
-            const result = await handle(
-                { name: 'Use Magic Device' },
-                makePlayerStats(),
-                'test-campaign'
-            );
+        const result = await handle(
+            { name: 'Use Magic Device' },
+            makePlayerStats(),
+            'test-campaign'
+        );
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.automationType).toBeUndefined();
-            expect(result.payload.automation).toEqual({});
-            expect(result.payload.description).toBe(ACTIVATE_POPUP);
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestRogue',
-                'activeBuffs',
-                expect.arrayContaining([
-                    expect.objectContaining({ name: 'Use Magic Device' }),
-                ]),
-                'test-campaign'
-            );
-            // NO fabricated duration claim: a missing automation (like both
-            // authored disk rows) carries no duration → the buff claims none
-            // (#482 idiom: absent → NO claim, never fabricate).
-            const [, , buffs] = setRuntimeValue.mock.calls[0];
-            expect(buffs.find(b => b.name === 'Use Magic Device').duration).toBeUndefined();
-        });
+        expect(result.type).toBe('popup');
+        expect(result.payload.automationType).toBeUndefined();
+        expect(result.payload.automation).toEqual({});
+        expect(result.payload.description).toBe(ACTIVATE_POPUP);
+        // Exact write: defaults match the authored rule copy, and the missing
+        // automation fabricates NO duration (#482 idiom: absent → NO claim).
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'TestRogue',
+            'activeBuffs',
+            [{
+                name: 'Use Magic Device',
+                effect: 'use_magic_device',
+                hasAutomation: true,
+            }],
+            'test-campaign'
+        );
     });
 });

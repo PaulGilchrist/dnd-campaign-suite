@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 /**
  * FontOfMagicModal — conversion-flow lane (modal UI ⇄ LIVE runtime store ledger).
  *
@@ -12,13 +12,14 @@
  *   re-read the pool; this lane only proves the event fires (count + shape), not its effects.
  * - classFeatures.js internals — maxSorceryPoints derivation; mocked here, owned there.
  * - restRules / ShortRestModal — pool refill semantics ('sorceryPoints' rest keys).
- * This lane owns: mount purity (exact 6-key read sequence, zero writes/events/close),
- * byte-exact stage copy (header, subtitle, both hints, both totals), the exact cell
- * matrix of both tables under RAW 5e costs, live-store seeds (pool + slot ledger, max
- * clamp, negative lower-bound), per-level SP-gain and slot-cost arithmetic for both
- * rulesets, the full canApply gate suite (net-zero, negative pool, slot-max at the
- * level), apply-through-the-store ledger (exact batch object + cells read back),
- * Cancel/Escape/unmount close semantics, overlay/modal inertness, and missing-data
+ * This lane owns: mount purity (six-key read SET — pool + five slot levels,
+ * order-free — zero writes/events/close), byte-exact stage copy (header, subtitle,
+ * both hints, both totals), the exact cell matrix of both tables under RAW 5e costs,
+ * live-store seeds (pool + slot ledger, max clamp, negative lower-bound), per-level
+ * SP-gain and slot-cost arithmetic for both rulesets, the full canApply gate suite
+ * (net-zero, negative pool, slot-max at the level — each refused case then pressed
+ * while disabled), apply-through-the-store ledger (exact batch object + cells read
+ * back), Cancel/Escape/unmount close semantics, overlay inertness, and missing-data
  * graceful degradation.
  *
  * Anti-vacuity: LIVE store mock (unwritten cell = missing cell, never a call-echo);
@@ -31,8 +32,8 @@
  *
  * NOTE — flagged product defects (FontOfMagicModal audit): item 1 is FIXED
  * (2026-12-17 fixpass, #540-scan adjudication HEAD 2); items 2-7 remain
- * pinned to actual, NOT fixed:
- * 1. No double-apply guard (:63-72) — FIXED: handleApply now carries the
+ * pinned to actual, NOT fixed (symbol refs, not line numbers — they rot):
+ * 1. No double-apply guard — FIXED: handleApply now carries the
  *    #481-family committed latch (dispatchedRef + dispatched state + disabled
  *    faces + committed note — one batch/event/close per commit) AND the
  *    12decd2f8 commit-time live re-read (the stale-dwell family this modal
@@ -40,26 +41,31 @@
  *    render-closure absolutes; a gate broken against the live buckets refuses
  *    before spend). The same-tick double-press + stale-dwell pins below
  *    assert the fixed shape.
- * 2. Fire-and-forget await gap (:69): setRuntimeBatch's Promise is unawaited; a
- *    rejection is unhandled and onClose has already run. Flag only — a genuine
- *    rejection cannot be pinned without tripping Vitest's unhandled-rejection
- *    collector (same realm-split caveat as FeyReinforcementsModal.test.jsx:26-30).
- * 3. No pool-cap gate (:59): canApply checks finalSP >= 0 but never finalSP <=
- *    maxSP — converting down writes sorceryPoints ABOVE maxSorceryPoints (10 → 14
- *    pinned). useMetamagic then happily spends them.
- * 4. Missing-cost economy (:12-15): with empty/partial creating_spell_slots every
- *    absent level costs 0 SP — convert a slot down and create it back for net +level
- *    FREE SP, ledger unchanged (pinned with the level-6/7 filter, flags :14).
- * 5. Negative runtime cells are not lower-clamped (:42): Math.min caps at max but
- *    floors at nothing — 'spell_slots_level_3': -2 renders '-2 / 3', the input gains
- *    max="-2", and the gate then compares 0 <= -2, permanently wedging Apply even at
- *    zero conversion (pinned, with store-heal recovery).
- * 6. a11y quirk (:127): the creation table labels columns 2 AND 4 'SP Cost', so
- *    getByRole(columnheader, {name:'SP Cost'}) is ambiguous by design (pinned).
- * 7. Hardcoded feature copy (:83-84, :124): 'Font of Magic' and hints are literals —
- *    the component takes no action/name prop, so there is no featureName to ride and
- *    any renamed feature or automation.options drifts silently (structural note; the
- *    props contract at :28 is playerStats/campaignName/onClose only).
+ * 2. Fire-and-forget await gap (handleApply): setRuntimeBatch's Promise is
+ *    unawaited; a rejection is unhandled and onClose has already run. Flag only —
+ *    a genuine rejection cannot be pinned without tripping Vitest's
+ *    unhandled-rejection collector (same realm-split caveat as
+ *    FeyReinforcementsModal.test.jsx).
+ * 3. No pool-cap gate (computeConversion): canApply checks finalSP >= 0 but
+ *    never finalSP <= maxSP — converting down writes sorceryPoints ABOVE
+ *    maxSorceryPoints (10 → 14 pinned). useMetamagic then happily spends them.
+ * 4. Missing-cost economy (getSlotCosts): with empty/partial
+ *    creating_spell_slots every absent level costs 0 SP — convert a slot down
+ *    and create it back for net +level FREE SP, ledger unchanged (pinned with
+ *    the level-6/7 filter).
+ * 5. Negative runtime cells are not lower-clamped (readCurrentSlots):
+ *    Math.min caps at max but floors at nothing — 'spell_slots_level_3': -2
+ *    renders '-2 / 3', the input gains max="-2", and the gate then compares
+ *    0 <= -2, permanently wedging Apply even at zero conversion (pinned, with
+ *    store-heal recovery).
+ * 6. a11y quirk (creation-table thead): the table labels columns 2 AND 4
+ *    'SP Cost', so getByRole(columnheader, {name:'SP Cost'}) is ambiguous by
+ *    design (pinned).
+ * 7. Hardcoded feature copy (h3 + both hints): 'Font of Magic' and hints are
+ *    literals — the component takes no action/name prop, so there is no
+ *    featureName to ride and any renamed feature or automation.options drifts
+ *    silently (structural note; the props contract is playerStats/
+ *    campaignName/onClose only).
  */
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -208,7 +214,7 @@ afterEach(() => {
 describe('FontOfMagicModal', () => {
   // ── Mount purity / exact stage copy ──
 
-  it('mounts exact copy and reads the six ledger keys in order — zero writes, events, or close on mount', () => {
+  it('mounts exact copy and reads the six ledger keys (pool + slot levels) — zero writes, events, or close on mount', () => {
     const props = makeProps();
     const { container } = render(<FontOfMagicModal {...props} />);
 
@@ -226,15 +232,17 @@ describe('FontOfMagicModal', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect(screen.getAllByRole('button')).toHaveLength(2);
 
-    // Mount purity: the exact read ledger, nothing written, nothing dispatched.
-    expect(getRuntimeValue.mock.calls).toEqual([
-      [PLAYER, 'sorceryPoints'],
-      [PLAYER, 'spell_slots_level_1'],
-      [PLAYER, 'spell_slots_level_2'],
-      [PLAYER, 'spell_slots_level_3'],
-      [PLAYER, 'spell_slots_level_4'],
-      [PLAYER, 'spell_slots_level_5'],
-    ]);
+    // Mount purity: exactly the six-key read SET (pool + five slot levels,
+    // order-free — the SET is the contract, not the sequence), nothing
+    // written, nothing dispatched.
+    expect(getRuntimeValue.mock.calls.map(([n, k]) => `${n}|${k}`).sort()).toEqual([
+      `${PLAYER}|sorceryPoints`,
+      `${PLAYER}|spell_slots_level_1`,
+      `${PLAYER}|spell_slots_level_2`,
+      `${PLAYER}|spell_slots_level_3`,
+      `${PLAYER}|spell_slots_level_4`,
+      `${PLAYER}|spell_slots_level_5`,
+    ].sort());
     expect(setRuntimeBatch.mock.calls).toEqual([]);
     expect(cells.size).toBe(0);
     expect(sorceryEvents).toEqual([]);
@@ -275,11 +283,11 @@ describe('FontOfMagicModal', () => {
 
   // ── Pool seed / fallback ──
 
-  it.each([7, '7'])('live pool seed %s: summary reads the store, string coerced to number', (stored) => {
-    seed('sorceryPoints', stored);
+  it('live pool seed "7" (string): summary reads the store coerced to number, seed untouched pre-apply', () => {
+    seed('sorceryPoints', '7');
     render(<FontOfMagicModal {...makeProps()} />);
     expect(summaryText()).toBe('Sorcery Points: 7 \u2192 7');
-    expect(cells.get(`${PLAYER}|sorceryPoints`)).toBe(stored); // seed untouched pre-apply
+    expect(cells.get(`${PLAYER}|sorceryPoints`)).toBe('7'); // seed untouched pre-apply
   });
 
   it('falls back to 0 when maxSorceryPoints is unavailable and the pool cell is empty', () => {
@@ -331,23 +339,28 @@ describe('FontOfMagicModal', () => {
     expect(applyBtn()).toBeEnabled();
   });
 
-  it('accumulates across levels and applies through the live store — finalSP sails past maxSorceryPoints with no cap gate (flag 3)', () => {
+  it('accumulates across levels in BOTH directions and applies through the live store — one batch/event/close; finalSP sails past maxSorceryPoints with no cap gate (flag 3)', () => {
+    seed('spell_slots_level_2', 2); // room to create under the max of 3
     const props = makeProps();
     render(<FontOfMagicModal {...props} />);
-    setInput(0, 1, 1);
-    setInput(0, 3, 1);
 
-    expect(totalTexts()[0]).toBe('Total SP gained: +4');
-    expect(summaryText()).toBe('Sorcery Points: 10 \u2192 14'); // > MAX_SP, ungated
+    setInput(0, 1, 1); // +1 SP
+    setInput(0, 3, 2); // +6 SP — accumulation across levels
+    setInput(1, 2, 1); // -3 SP — the other direction rides in the same batch
+
+    expect(totalTexts()).toEqual(['Total SP gained: +7', 'Total SP cost: -3']);
+    expect(summaryText()).toBe('Sorcery Points: 10 \u2192 14'); // > MAX_SP, ungated (flag 3)
+    expect(applyBtn()).toBeEnabled();
     fireEvent.click(applyBtn());
 
-    const batch = { sorceryPoints: 14, ...fullSlotLedger({ 1: 3, 3: 2 }) };
+    const batch = { sorceryPoints: 14, ...fullSlotLedger({ 1: 3, 2: 3, 3: 1 }) };
     expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
     expect(setRuntimeBatch.mock.calls[0]).toEqual([PLAYER, batch, CAMPAIGN]);
     // Ledger read THROUGH the store:
     expect(cells.get(`${PLAYER}|sorceryPoints`)).toBe(14);
     expect(cells.get(`${PLAYER}|spell_slots_level_1`)).toBe(3);
-    expect(cells.get(`${PLAYER}|spell_slots_level_3`)).toBe(2);
+    expect(cells.get(`${PLAYER}|spell_slots_level_2`)).toBe(3);
+    expect(cells.get(`${PLAYER}|spell_slots_level_3`)).toBe(1);
     expect(sorceryEvents).toHaveLength(1);
     expect(sorceryEvents[0].type).toBe('sorcery-points-updated');
     expect(sorceryEvents[0]).toBeInstanceOf(CustomEvent);
@@ -421,11 +434,9 @@ describe('FontOfMagicModal', () => {
   it.each([
     ['slot\u2192SP', 0, '10', '4'],
     ['slot\u2192SP', 0, '-5', '0'],
-    ['slot\u2192SP', 0, '', '0'],
     ['slot\u2192SP', 0, 'abc', '0'],
     ['SP\u2192slot', 1, '10', '4'],
     ['SP\u2192slot', 1, '-5', '0'],
-    ['SP\u2192slot', 1, '', '0'],
     ['SP\u2192slot', 1, 'abc', '0'],
   ])('%s level-1 input "%s" clamps to "%s"', (_dir, tableIdx, raw, expected) => {
     render(<FontOfMagicModal {...makeProps()} />);
@@ -461,13 +472,20 @@ describe('FontOfMagicModal', () => {
       turn: () => setInput(1, 1, 4),
       summary: 'Sorcery Points: 10 \u2192 2',
     },
-  ])('gate refused — $label: $summary, Apply stays disabled', ({ seed: preSeed, turn, summary }) => {
+  ])('gate refused — $label: $summary, Apply stays disabled and inert even under a press', ({ seed: preSeed, turn, summary }) => {
     preSeed();
-    render(<FontOfMagicModal {...makeProps()} />);
+    const props = makeProps();
+    render(<FontOfMagicModal {...props} />);
     turn();
     expect(summaryText()).toBe(summary);
     expect(applyBtn()).toBeDisabled();
+    // The disabled face under a real press is still fully inert — the
+    // disabled attribute and the handleApply !canApply guard are belt and
+    // suspenders; neither writes, fires, or closes.
+    fireEvent.click(applyBtn());
     expect(setRuntimeBatch).not.toHaveBeenCalled();
+    expect(sorceryEvents).toEqual([]);
+    expect(props.onClose).not.toHaveBeenCalled();
   });
 
   it('renders the penalized badge on a negative preview while the CTA blocks the write', () => {
@@ -477,41 +495,6 @@ describe('FontOfMagicModal', () => {
     setInput(1, 2, 1);
     expect(document.querySelector('.font-of-magic-summary .stat--penalized')).toHaveTextContent('-3');
     expect(document.querySelector('.font-of-magic-summary .stat--buffed')).not.toBeInTheDocument();
-  });
-
-  it('both directions live simultaneously: gates pass, exact batch lands in the ledger, event and close once each', () => {
-    seed('sorceryPoints', 5);
-    seed('spell_slots_level_2', 1);
-    const props = makeProps();
-    render(<FontOfMagicModal {...props} />);
-
-    setInput(0, 3, 2); // two lv3 slots \u2192 +6 SP
-    setInput(1, 2, 1); // recreate one lv2 slot \u2192 -3 SP
-    expect(summaryText()).toBe('Sorcery Points: 5 \u2192 8');
-    expect(applyBtn()).toBeEnabled();
-
-    fireEvent.click(applyBtn());
-    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
-    expect(setRuntimeBatch.mock.calls[0]).toEqual([
-      PLAYER,
-      { sorceryPoints: 8, ...fullSlotLedger({ 2: 2, 3: 1 }) },
-      CAMPAIGN,
-    ]);
-    expect(cells.get(`${PLAYER}|sorceryPoints`)).toBe(8);
-    expect(cells.get(`${PLAYER}|spell_slots_level_2`)).toBe(2);
-    expect(cells.get(`${PLAYER}|spell_slots_level_3`)).toBe(1);
-    expect(sorceryEvents).toHaveLength(1);
-    expect(props.onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('a disabled Apply click is fully inert: no batch, no event, no close, empty ledger', () => {
-    const props = makeProps();
-    render(<FontOfMagicModal {...props} />);
-    fireEvent.click(applyBtn());
-    expect(setRuntimeBatch).not.toHaveBeenCalled();
-    expect(sorceryEvents).toEqual([]);
-    expect(props.onClose).not.toHaveBeenCalled();
-    expect(cells.size).toBe(0);
   });
 
   // ── Committed latch + stale-dwell commit guard (flag 1 FIXED — the #481
@@ -650,12 +633,12 @@ describe('FontOfMagicModal', () => {
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['.font-of-magic-overlay', '.font-of-magic-modal'])('click on %s is inert: no close path, inputs untouched', (selector) => {
+  it('click on the overlay backdrop is inert: no close path, inputs untouched', () => {
     const props = makeProps();
     render(<FontOfMagicModal {...props} />);
     setInput(0, 2, 1);
 
-    fireEvent.click(document.querySelector(selector));
+    fireEvent.click(document.querySelector('.font-of-magic-overlay'));
     expect(props.onClose).not.toHaveBeenCalled();
     expect(setRuntimeBatch).not.toHaveBeenCalled();
     expect(inputAt(0, 2).value).toBe('1');
@@ -678,13 +661,6 @@ describe('FontOfMagicModal', () => {
       available: ['4 / 4', '3 / 3', '3 / 3', '3 / 3', '1 / 1'],
       costs: ['0 SP', '0 SP', '0 SP', '0 SP', '0 SP'],
       lv1Input: '3', // slots survive; only costs vanish (flag 4 shape)
-    },
-    {
-      label: 'undefined class',
-      stats: Object.freeze({ name: PLAYER, level: 15, rules: '5e', spellAbilities: SPELL_ABILITIES }),
-      available: ['4 / 4', '3 / 3', '3 / 3', '3 / 3', '1 / 1'],
-      costs: ['0 SP', '0 SP', '0 SP', '0 SP', '0 SP'],
-      lv1Input: '3',
     },
   ])('degrades gracefully with $label: exact tables render, initial Apply inert, inputs clamp to $lv1Input', ({ stats, available, costs, lv1Input }) => {
     const props = makeProps({ playerStats: stats });

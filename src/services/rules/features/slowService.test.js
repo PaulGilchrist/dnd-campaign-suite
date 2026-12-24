@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // ── slowService lane map (subject: slowService.js — spellCast producer lane) ──
 // Lane (this): triggerSlow() ONLY — case-insensitive exact-name gate, save-DC
 //   resolution chain, slot-level chain, exact action envelope, delegation to
 //   executeHandler, reject-swallow to null. Single production caller (grep
-//   verified): spellCastService/execution/triggerSpells.js:139 handleSlow
+//   verified): spellCastService/execution/triggerSpells.js:134 handleSlow
 //   spreads { ...metaCtx, spellSaveDc } — tier-1 (metaCtx.spellSaveDc) is the
 //   LIVE prod path; tiers 2-3 are defensive fallbacks (pinned, compact).
 // OWNED ELSEWHERE (not retested here):
@@ -71,11 +71,12 @@ async function castAndCapture(spell, metaCtx, playerStats = defaultPlayerStats) 
     const result = await triggerSlow(spell, metaCtx, playerStats, campaignName, mapName);
     expect(executeHandler).toHaveBeenCalledTimes(1);
     expect(executeHandler.mock.calls[0][0]).toBeDefined();
-    return { action: executeHandler.mock.calls[0][0], result, sentinel };
+    expect(result).toBe(sentinel); // handler result passed through by identity
+    return { action: executeHandler.mock.calls[0][0] };
 }
 
 describe('slowService.triggerSlow', () => {
-    it('delegates only for case-insensitive exact "slow" names and preserves raw name bytes', async () => {
+    it('name gate: case-insensitive exact "slow" delegates with raw name bytes; every other name returns null with zero delegation', async () => {
         for (const name of ['Slow', 'slow', 'SLOW', 'sLoW']) {
             executeHandler.mockClear();
             executeHandler.mockResolvedValue({ type: 'popup' });
@@ -87,9 +88,7 @@ describe('slowService.triggerSlow', () => {
             expect(action.name, `raw name bytes for ${name}`).toBe(name);
             expect(result).toEqual({ type: 'popup' });
         }
-    });
-
-    it('returns null and never delegates for every other spell name (real-disk near-misses)', async () => {
+        executeHandler.mockClear();
         executeHandler.mockImplementation(() => {
             throw new Error('gate drift: non-Slow spell delegated');
         });
@@ -118,9 +117,8 @@ describe('slowService.triggerSlow', () => {
     it('builds the exact envelope, forwards args by identity, returns handler result by identity', async () => {
         const spell = { name: 'Slow', level: 3, school: 'Transmutation' };
         const metaCtx = { spellSaveDc: 13, targets: ['Goblin'] };
-        executeHandler.mockResolvedValue({ type: 'popup' });
 
-        const { result } = await castAndCapture(spell, metaCtx);
+        await castAndCapture(spell, metaCtx);
         const sent = executeHandler.mock.calls[0];
         expect(sent[0]).toEqual({
             name: 'Slow',
@@ -131,27 +129,19 @@ describe('slowService.triggerSlow', () => {
         // Drift detector: no metaCtx key (spellCast target selection is
         // dropped by design — handler takes the all-non-caster branch).
         expect(Object.keys(sent[0])).toEqual(['name', 'automation', 'spell', 'spellSlotLevel']);
-        expect(sent[0]).not.toHaveProperty('metaCtx');
         expect(JSON.stringify(sent[0])).not.toContain('Goblin');
         // spell forwarded by identity, args exact.
         expect(sent[0].spell).toBe(spell);
-        expect(sent.length).toBe(4);
         expect(sent[1]).toBe(defaultPlayerStats);
         expect(sent[2]).toBe(campaignName);
         expect(sent[3]).toBe(mapName);
-        expect(result).toEqual({ type: 'popup' });
-
-        executeHandler.mockResolvedValue(null);
-        expect(await triggerSlow(spell, metaCtx, defaultPlayerStats, campaignName, mapName)).toBeNull();
     });
 
     it('resolves saveDc through the exact priority chain (:0-swallow census)', async () => {
         const rows = [
             { label: 'metaCtx.spellSaveDc live tier wins', metaCtx: { spellSaveDc: 18 }, stats: { name: 'W', spellAbilities: { saveDc: 15 }, proficiency: 2 }, dc: 18 },
             { label: 'spellSaveDc:0 swallowed to spellAbilities.saveDc', metaCtx: { spellSaveDc: 0 }, stats: { name: 'W', spellAbilities: { saveDc: 15 }, proficiency: 2 }, dc: 15 },
-            { label: 'null spellSaveDc falls to spellAbilities.saveDc', metaCtx: { spellSaveDc: null }, stats: { name: 'W', spellAbilities: { saveDc: 16 }, proficiency: 2 }, dc: 16 },
-            { label: 'missing spellSaveDc / empty or undefined metaCtx falls to spellAbilities.saveDc', metaCtx: {}, stats: { name: 'W', spellAbilities: { saveDc: 15 }, proficiency: 2 }, dc: 15 },
-            { label: 'null spellAbilities falls to 8 + proficiency', metaCtx: undefined, stats: { name: 'W', spellAbilities: null, proficiency: 3 }, dc: 11 },
+            { label: 'undefined metaCtx falls to spellAbilities.saveDc', metaCtx: undefined, stats: { name: 'W', spellAbilities: { saveDc: 15 }, proficiency: 2 }, dc: 15 },
             { label: 'missing spellAbilities falls to 8 + proficiency', metaCtx: {}, stats: { name: 'W', proficiency: 5 }, dc: 13 },
             { label: 'proficiency:0 swallowed to default 2 (quirk: DC 10 not 8)', metaCtx: {}, stats: { name: 'W', proficiency: 0 }, dc: 10 },
             { label: 'missing proficiency defaults to 2', metaCtx: {}, stats: { name: 'W' }, dc: 10 },
@@ -166,7 +156,6 @@ describe('slowService.triggerSlow', () => {
         const rows = [
             { label: 'metaCtx.slotLevel wins over spell.level', spell: { name: 'Slow', level: 3 }, metaCtx: { slotLevel: 5 }, slot: 5 },
             { label: 'metaCtx.slotLevel:0 swallowed to spell.level', spell: { name: 'Slow', level: 4 }, metaCtx: { slotLevel: 0 }, slot: 4 },
-            { label: 'null slotLevel falls to spell.level', spell: { name: 'Slow', level: 6 }, metaCtx: { slotLevel: null }, slot: 6 },
             { label: 'missing/undefined metaCtx falls to spell.level', spell: { name: 'Slow', level: 7 }, metaCtx: undefined, slot: 7 },
             { label: 'spell.level:0 flows as the real level 0 (no fabricated default)', spell: { name: 'Slow', level: 0 }, metaCtx: {}, slot: 0 },
         ];

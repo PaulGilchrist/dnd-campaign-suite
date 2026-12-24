@@ -1,22 +1,20 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // Lane #1054 — hexDamage (attack-step): Hex's Curse damage bonus on a weapon hit.
 // Hex-family map:
-//   - #1051 eldritchStrikes pins the Hex Strike latch-key derivation ('_Hex_Strike_usedRound',
-//     space→underscore contract). Hex STRIKE consumption is NOT this lane.
-//   - spellCastService.hexEffects / helpers.js cover Hex-on-CAST application (targetEffects
-//     disadvantage stamps) — NOT this attack-damage step.
+//   - #1051 eldritchStrikes pins the Hex Strike latch-key derivation; Hex STRIKE
+//     consumption is NOT this lane. spellCastService.hexEffects covers Hex-on-CAST
+//     application (targetEffects disadvantage stamps) — NOT this attack-damage step.
 //   - This lane owns the HIT-time decision bytes: caster channelling concentration
 //     { spell: 'Hex' } (exact ===, per concentrationService.addConcentration shape
 //     { id, spell, dc, target }) AND cursed-target match → +1d6 necrotic appended.
-//   - No per-turn latch here: concentration itself is the gate; zero-applied must not burn
-//     anything (#1026) — every guard refusal before the roll never calls rollExpression;
-//     only rollExpression's own null return passes prevData through unchanged (no re-roll).
-// Old→new map: 20 tests → 8 (null/undefined and near-duplicate refusals table-driven;
-// success runs consolidated to one exact-full-result run with distinguishable dice bytes).
-// Q13 2026-12-19: targetless-mark allowance REMOVED — RAW (2014 + 2024 PHB) puts the
-// extra die only on the MARKED target, so a Hex concentration with no target
-// (null/missing/empty) now REFUSES every attack; the old "applies when concentration
-// carries no target" pin flipped to a refusal.
+//   - No per-turn latch here: concentration itself is the gate; zero-applied must not
+//     burn anything (#1026) — every guard refusal before the roll never calls
+//     rollExpression; only rollExpression's own null return passes prevData through.
+// Q13 2026-12-19: RAW (2014 + 2024 PHB) puts the extra die only on the MARKED
+// target, so a targetless mark (null/missing/empty) REFUSES every attack.
+// Trim 2026-12-24: same-branch refusal rows consolidated (missing-creatures ≡
+// attacker-not-found; null/missing concentration ≡ no concentration); the target
+// guard's two blocks merged into one table (same source branch, hexDamage.js:18).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -59,7 +57,6 @@ function makePrev() {
 }
 
 // Arm the caster with a live Hex concentration (concentrationService.addConcentration shape).
-// NO_CONC omits the key entirely (explicit `undefined` would hit the default param).
 const NO_CONC = Symbol('no concentration');
 function armHex(concentration = { spell: 'Hex', target: CURSED }) {
   const creature = { name: ATK };
@@ -86,47 +83,38 @@ describe('hexDamage', () => {
   it('step contract: name "hexDamage", condition always true', () => {
     expect(hexDamage.name).toBe('hexDamage');
     expect(hexDamage.condition(makeCtx())).toBe(true);
-    expect(hexDamage.condition({})).toBe(true);
   });
 
   describe('refusals — no dice rolled, prevData untouched', () => {
     it.each([
       ['no combat summary', null],
       ['attacker not in combat', { creatures: [{ name: 'Orc1' }] }],
-      ['creatures list missing', {}],
     ])('refuses when %s', async (_label, cs) => {
       getCombatContext.mockResolvedValue(cs);
       await expectRefusal(makeCtx());
     });
 
-    // Strict === 'Hex' byte contract — near-miss bytes and missing concentration refuse
-    // (cites #1051: exact-match keys in this family are never substring/loose matched).
+    // Strict === 'Hex' byte contract (#1051 family): exact-match keys in this
+    // family are never case-folded or substring/loose matched.
     it.each([
       ['no concentration', NO_CONC],
-      ['null concentration', null],
       ['channelling another spell', { spell: 'Bane', target: CURSED }],
       ['lowercase spell byte', { spell: 'hex', target: CURSED }],
-      ['near-miss spell byte', { spell: 'HexingStriker', target: CURSED }],
     ])('refuses when %s', async (_label, concentration) => {
       armHex(concentration);
       await expectRefusal(makeCtx());
     });
 
-    // Co-located falsifier (#948): the exact same armed state ACROSS below — only the
-    // target byte flips the outcome. Uncursed targets never take the bonus.
-    it('refuses when the attack target is not the cursed target', async () => {
-      armHex({ spell: 'Hex', target: 'Orc1' });
-      await expectRefusal(makeCtx({ targetName: CURSED }));
-    });
-
-    // Q13 rules fidelity (2026-12-19): RAW — the extra die lands only on the cursed
-    // target. A targetless mark never applies, to ANY attack target. Reachable states,
-    // not hypotheticals: concentrationService.addConcentration defaults target to null
-    // and the cast service has an honest-null-target path.
+    // The target guard (one source branch): the extra die lands ONLY on the
+    // cursed target. A wrong target never takes the bonus, and a targetless
+    // mark never applies to ANY attack target — reachable states, not
+    // hypotheticals: addConcentration defaults target to null and the cast
+    // service has an honest-null-target path.
     it.each([
-      ['null target (addConcentration default)', { spell: 'Hex', target: null }],
-      ['missing target key', { spell: 'Hex' }],
-      ['empty-string target', { spell: 'Hex', target: '' }],
+      ['a different target is cursed', { spell: 'Hex', target: 'Orc1' }],
+      ['target is null (addConcentration default)', { spell: 'Hex', target: null }],
+      ['target key is missing', { spell: 'Hex' }],
+      ['target is an empty string', { spell: 'Hex', target: '' }],
     ])('refuses when %s', async (_label, concentration) => {
       armHex(concentration);
       await expectRefusal(makeCtx());
@@ -163,8 +151,7 @@ describe('hexDamage', () => {
 
     // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the hex die joins the crit
     // doubling — the #833 template shape (rollExpressionDoubled on the crit face +
-    // `*2` marker + single-set rolls; dice-only doubling). The application test
-    // above pins the non-crit face.
+    // `*2` marker + single-set rolls; dice-only doubling).
     it('crit doubles the hex die — rollExpressionDoubled + 1d6*2 marker, single-set rolls', async () => {
       armHex();
       // #833 hand-derived stub: 1d6 → 4; doubled total = 2×4 = 8, rolls single-set [4].

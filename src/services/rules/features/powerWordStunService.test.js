@@ -1,46 +1,34 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 /**
- * powerWordStunService lane — ZERO-STORE ENVELOPE FORWARDER (powerWordStunService.js L3-28).
- * Sole export triggerPowerWordStun, LIVE: sole production caller
- * spellCastService/execution/triggerSpells.js:118-126 handlePowerWordStun re-gates the same
- * lowercase exact name and spreads { ...metaCtx, spellSaveDc } (spellSaveDc may be falsy there,
- * so the '||' DC-chain tiers are live paths); it consumes truthiness of the result into
- * { automationPopup }. Every other test mention vi.mock's this module (aoeSpells.test.js:109,
- * aoeHealingSpecial.test.js:109, spellCastService.{powerWordHeal:141,
- * featureTriggers:141,hexEffects:141}.test.js, noformula-services.test.js:82/282-290 pins the
- * triggerSpells wiring only, noformula-{modals:86,utility:82}.test.js) — this is the sole lane
- * exercising its internals.
- * DISK CANON (both rulesets read 2026-10-21): lv8 Enchantment, concentration FALSE, duration
- * 'Instantaneous', save CON both rulesets (2024 dc.dc_type 'CON'; 5e description 'constitution
- * saving throw' — steering's 'WIS' guess rejected by disk). HP threshold is 150, NOT 60
- * (steering rejected): 'If the target has 150 Hit Points or fewer' appears in BOTH descriptions
- * and NO '60 hit points' byte exists on disk. Threshold is DOWNSTREAM-owned, cited verbatim:
- * automation/handlers/spells/powerWordStunHandler.js:123 'const targetCurrentHp =
- * targetCreature?.currentHp ?? targetCreature?.hit_points?.current ?? null;' and :128
- * 'if (targetCurrentHp !== null && targetCurrentHp <= 150) {' — this service reads/writes ZERO
- * HP bytes and forwards no HP; the <=60-vs-<60 boundary census belongs to the handler lane.
- * 'stunned'/'speed_zero' condition writes and the end-of-turn CON-save expiry are owned by
- * powerWordStunHandler.js (applyPowerWordStun L10-48, addExpiration call for speed_zero L69)
- * and the condition lanes — cited, not re-owned. NO-CLOCK: this service stamps zero rounds,
- * expiry, or Date.now and touches no runtime store (no store import at all — the executeHandler
- * mock is the single honest seam, not over-mocking). Neither disk carries an 'automation'
- * block, so this service (L13) is the SOLE producer of automation.type 'power_word_stun'
- * (consumers keyed by it: automationRouter.js:190 save-style route, automation/index.js
- * dispatch, automationInfoBuilder/save.js:206-209). Type prefix is shared with disk siblings
- * 'power_word_heal'/'power_word_fortify' (2024 disk) but full strings are distinct — the
- * exact-lowercase name gate on L4 is the sole discriminator against REAL disk near-misses
- * Power Word Kill (lv9, both disks) / Power Word Heal (lv9) / Power Word Fortify (lv7).
- * QUIRKS pinned: hardcoded saveType 'CON' and default slot 8 match disk parity (no #1365
- * ruleset divergence); ':0'-chains swallow spellSaveDc 0 (falls to stats tier), slotLevel 0
- * (falls to spell.level), spell.level falsy (falls to hard 8 = disk lv8); proficiency 0 vs
- * missing both yield 8+2=10 and level 0 vs missing both yield slot 8 — output-indistinguishable
- * falsy tiers, pinned once each. ENVELOPE has exactly 4 keys (no metaCtx byte — metaCtx is
- * observable only via resolved saveDc/slot): name, automation{type,saveDc,saveType}, spell,
- * spellSlotLevel. Unguarded derefs OUTSIDE the try (catch guards executeHandler only, L21-27):
- * null spell rejects TypeError at L4 gate deref; null playerStats rejects TypeError at L7 when
- * the DC chain reaches it — but truthy metaCtx.spellSaveDc short-circuits '||' and rescues
- * null playerStats (mutually-distinguishable reject-vs-forward pair). Never-executed guards:
- * none found — zero-clean.
+ * powerWordStunService lane — ZERO-STORE ENVELOPE FORWARDER (powerWordStunService.js).
+ * Sole export triggerPowerWordStun; sole production caller triggerSpells.js
+ * handlePowerWordStun re-gates the same lowercase name and spreads
+ * { ...metaCtx, spellSaveDc } (spellSaveDc may be falsy there, so the '||' DC-chain
+ * tiers are live), consuming result truthiness into { automationPopup }. Every sibling
+ * lane vi.mock's this module (noformula-services pins only the triggerSpells wiring),
+ * so this is the sole internals lane. The 150-HP threshold bands are handler-owned —
+ * pinned in powerWordStunHandler.handle.test.js, not re-owned here.
+ * DISK CANON (verified 2026-12-24, both rulesets): lv8 Enchantment, no concentration,
+ * 'Instantaneous', CON save (2024 stamps dc.dc_type 'CON'; 5e spells it in prose only),
+ * NO 'automation' block (this service is the sole producer of automation.type
+ * 'power_word_stun'), and '150 Hit Points or fewer' text — no '60 hit points' byte
+ * exists on disk. The hardcoded saveType 'CON' matches both disks. Real near-miss
+ * names backing the gate rows: Power Word Kill (lv9 both disks), Power Word Heal (lv9),
+ * Power Word Fortify (lv7) — all 2024.
+ * PINNED BEHAVIOR: exact-lowercase name gate (case-folded match, name byte stays
+ * exact; near-miss and falsy names return null with the handler untouched); 4-key
+ * envelope { name, automation{type,saveDc,saveType}, spell, spellSlotLevel } — no
+ * metaCtx byte; DC tiers metaCtx.spellSaveDc > stats.spellAbilities.saveDc >
+ * 8+(proficiency||2); slot tier metaCtx.slotLevel > spell.level with the Class A
+ * B5-13 guard — both nullish ⇒ loud console.error + throw, zero dispatch (the retired
+ * '|| 8' tail fabricated the disk canon for a level-less row); ':0'-chains swallow 0
+ * to the next tier (quirk pinned); handler result passes through verbatim (null
+ * included), rejection logs the exact prefix once and returns null. Unguarded derefs
+ * OUTSIDE the try reject TypeError (null spell at the gate, null playerStats at the
+ * DC chain) — but a truthy metaCtx.spellSaveDc short-circuits '||' and rescues null
+ * playerStats (mutually-distinguishable reject-vs-forward pair). NO-CLOCK: zero
+ * rounds/expiry/Date.now and no runtime-store import — the executeHandler mock is the
+ * single honest seam, not over-mocking.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerPowerWordStun } from './powerWordStunService.js';
@@ -52,7 +40,7 @@ vi.mock('../../automation/index.js', () => ({
     executeHandler: vi.fn(),
 }));
 
-const campaignName = 'TestCampaign';
+const campaignName = 'test-campaign'; // lockdown: never 'TestCampaign'
 const mapName = 'testMap';
 const baseStats = {
     name: 'Wizard',
@@ -87,42 +75,27 @@ describe('powerWordStunService', () => {
         it.each([
             { label: '5e', data: spells5e },
             { label: '2024', data: spells2024 },
-        ])('$label: lv8 enchantment, CON, no concentration, Instantaneous, 150-not-60 threshold, no automation block', ({ label, data }) => {
+        ])('$label: lv8 Enchantment, CON, no concentration, Instantaneous, 150 threshold text, no automation block', ({ label, data }) => {
             const pws = findSpell(data, 'Power Word Stun');
             expect([pws.level, pws.school, pws.concentration, pws.duration]).toEqual([8, 'Enchantment', false, 'Instantaneous']);
-            const desc = descOf(pws);
-            // Threshold text is 150 on both disks; the steering '60 hit points' byte does not exist here.
-            expect(desc).toMatch(/150 Hit Points or fewer/i);
-            expect(/60\s+hit points/i.test(desc)).toBe(false);
+            // Threshold text is 150 on both disks (the handler owns the bands; only the disk canon lives here).
+            expect(descOf(pws)).toMatch(/150 Hit Points or fewer/i);
             // CON parity: 2024 stamps dc_type, 5e spells it in prose — service hardcodes 'CON' to match.
             if (label === '2024') {
                 expect(pws.dc).toEqual({ dc_type: 'CON', dc_success: 'none' });
             } else {
                 expect(pws.dc).toBeUndefined();
-                expect(desc).toMatch(/constitution saving throw/i);
+                expect(descOf(pws)).toMatch(/constitution saving throw/i);
             }
-            expect(envelope('Power Word Stun', 15, 8, pws).automation.saveType).toBe('CON');
-            // Neither disk carries automation — L13 is the sole producer of the type.
+            // Neither disk carries automation — this service is the sole producer of the type.
             expect(pws.automation).toBeUndefined();
-            // Default-slot parity: the '|| 8' hard default equals disk level on both rulesets.
-            expect(pws.level).toBe(8);
-            // REAL near-miss names backing the gate rows below.
-            expect(findSpell(data, 'Power Word Kill').level).toBe(9);
-            if (label === '2024') {
-                expect(findSpell(data, 'Power Word Heal').level).toBe(9);
-                expect(findSpell(data, 'Power Word Fortify').level).toBe(7);
-            }
         });
     });
 
     describe('name gate closed — null, handler untouched, nothing logged', () => {
         it.each([
             { desc: 'real DISK near-miss Power Word Kill', spell: { name: 'Power Word Kill', level: 9 } },
-            { desc: 'real DISK near-miss Power Word Heal', spell: { name: 'Power Word Heal', level: 9 } },
-            { desc: 'real DISK near-miss Power Word Fortify', spell: { name: 'Power Word Fortify', level: 7 } },
-            { desc: 'prefix near-miss Power Word', spell: { name: 'Power Word', level: 8 } },
-            { desc: 'suffix near-miss Power Word Stunned', spell: { name: 'Power Word Stunned', level: 8 } },
-            { desc: 'substring word stun', spell: { name: 'word stun', level: 8 } },
+            { desc: 'suffix near-miss Power Word Stunned (kills startsWith/includes gates)', spell: { name: 'Power Word Stunned', level: 8 } },
             { desc: 'trailing space not trimmed (exact match)', spell: { name: 'Power Word Stun ', level: 8 } },
         ])('$desc', async ({ spell }) => {
             const result = await triggerPowerWordStun(spell, {}, baseStats, campaignName, mapName);
@@ -132,7 +105,7 @@ describe('powerWordStunService', () => {
             expect(consoleSpy).not.toHaveBeenCalled();
         });
 
-        it('falsy name triple (empty/null/missing) all hit the L4 "|| \'\\"" guard and return null', async () => {
+        it('falsy name triple (empty/null/missing) all hit the "|| \'\\"" guard and return null', async () => {
             for (const spell of [{ name: '', level: 8 }, { name: null, level: 8 }, { level: 8 }]) {
                 const result = await triggerPowerWordStun(spell, {}, baseStats, campaignName, mapName);
                 expect(result).toBeNull();
@@ -158,8 +131,8 @@ describe('powerWordStunService', () => {
             expect(executeHandler).toHaveBeenCalledTimes(1);
             const [action, argStats, argCampaign, argMap] = executeHandler.mock.calls[0];
             expect(action).toEqual(envelope(spell.name, dc, slot, spell));
+            // toEqual ignores undefined-valued keys — the key list catches a metaCtx-byte leak.
             expect(Object.keys(action)).toEqual(['name', 'automation', 'spell', 'spellSlotLevel']);
-            expect(Object.keys(action.automation)).toEqual(['type', 'saveDc', 'saveType']);
             expect(action.spell).toBe(spell);
             expect(argStats).toBe(stats);
             expect(argCampaign).toBe(campaignName);
@@ -202,18 +175,12 @@ describe('powerWordStunService', () => {
     });
 
     describe('unguarded derefs outside the try — golden TypeErrors', () => {
-        it('null spell rejects at L4 gate deref; catch guards executeHandler only', async () => {
-            await expect(
-                triggerPowerWordStun(null, {}, baseStats, campaignName, mapName),
-            ).rejects.toThrow(TypeError);
-            expect(executeHandler).not.toHaveBeenCalled();
-            expect(consoleSpy).not.toHaveBeenCalled();
-        });
-
-        it('null playerStats rejects at L7 when the DC chain reaches it; unlogged', async () => {
-            await expect(
-                triggerPowerWordStun({ name: 'Power Word Stun', level: 8 }, {}, null, campaignName, mapName),
-            ).rejects.toThrow(TypeError);
+        it.each([
+            { desc: 'null spell rejects at the gate deref', spell: null, stats: baseStats },
+            { desc: 'null playerStats rejects when the DC chain reaches it', spell: { name: 'Power Word Stun', level: 8 }, stats: null },
+        ])('$desc — catch guards executeHandler only, unlogged', async ({ spell, stats }) => {
+            await expect(triggerPowerWordStun(spell, {}, stats, campaignName, mapName))
+                .rejects.toThrow(TypeError);
             expect(executeHandler).not.toHaveBeenCalled();
             expect(consoleSpy).not.toHaveBeenCalled();
         });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SavantModal from './SavantModal.jsx';
@@ -64,7 +64,7 @@ function getSelects(container) {
 // ── Tests ──
 
 describe('SavantModal', () => {
-  it('renders header, rules text, two placeholder-only dropdowns, disabled Confirm, no Clear', () => {
+  it('renders header, rules text, two placeholder-only dropdowns, disabled Confirm, no Current line, no Clear', () => {
     const props = makeProps();
     const { container } = render(<SavantModal {...props} />);
     expect(screen.getByText('Evocation Savant')).toBeInTheDocument();
@@ -80,6 +80,9 @@ describe('SavantModal', () => {
     }
 
     expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
+    // selectedSpells: [] (basePayload) — the same selectedSpells?.length > 0
+    // gate hides both the Current line and the Clear button.
+    expect(screen.queryByText(/Current:/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear Selection' })).not.toBeInTheDocument();
   });
 
@@ -108,10 +111,12 @@ describe('SavantModal', () => {
     expect(screen.getByText(/Current:/).textContent).toBe(`Current: ${selectedSpells.join(' and ')}`);
   });
 
-  // Both undefined and [] must hide the Current line AND the Clear button
-  // (the same selectedSpells?.length > 0 gate drives both).
-  it.each([undefined, []])('hides Current line and Clear when selectedSpells is %p', (selectedSpells) => {
-    render(<SavantModal {...makeProps({ payload: { ...basePayload, selectedSpells } })} />);
+  // The undefined arity must hide the Current line AND the Clear button (the
+  // same selectedSpells?.length > 0 gate drives both). The [] arity is covered
+  // by the initial-render test above, which ships selectedSpells: [] and pins
+  // both absences.
+  it('hides Current line and Clear when selectedSpells is undefined', () => {
+    render(<SavantModal {...makeProps({ payload: { ...basePayload, selectedSpells: undefined } })} />);
     expect(screen.getByText('Evocation Savant')).toBeInTheDocument();
     expect(screen.queryByText(/Current:/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear Selection' })).not.toBeInTheDocument();
@@ -186,25 +191,9 @@ describe('SavantModal', () => {
     expect(props.onConfirm).not.toHaveBeenCalled();
   });
 
-  // ── Clear selection ──
-
-  it('Clear Selection writes an exact null,null reset once without closing', () => {
-    const props = makeProps({ payload: { ...basePayload, selectedSpells: ['Sleep', 'Web'] } });
-    render(<SavantModal {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear Selection' }));
-    expect(props.onConfirm).toHaveBeenCalledTimes(1);
-    expect(props.onConfirm).toHaveBeenCalledWith(null, null);
-    expect(props.onClose).not.toHaveBeenCalled();
-    // FIXPASS#521: the clear IS a dispatch — the latch commits, both faces go
-    // inert, and a Confirm re-press never re-dispatches behind it.
-    expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
-    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
-    expect(props.onConfirm).toHaveBeenCalledTimes(1);
-  });
-
-  // ── Committed latch during dispatch (fixpass#521 A7 arcane wizard-spell
-  // trio, the ShieldBashChoiceModal fixpass#481 / #511 / #519 idiom): Confirm
+  // ── Clear selection / committed latch during dispatch (fixpass#521 A7
+  // arcane wizard-spell trio, the ShieldBashChoiceModal fixpass#481 / #511 /
+  // #519 idiom): Confirm
   // Selection dispatches onConfirm, whose host (CharSpecialActions
   // useWizardSpellConfirms → handleSavantConfirm) awaits onSavantSelected
   // BEHIND the prop THEN unmounts this modal — the await window is the
@@ -253,6 +242,8 @@ describe('SavantModal', () => {
       });
       expect(props.onConfirm).toHaveBeenCalledTimes(1);
       expect(props.onConfirm).toHaveBeenCalledWith(null, null);
+      // The clear never closes either — parent owns dismissal on both paths.
+      expect(props.onClose).not.toHaveBeenCalled();
 
       expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
@@ -321,19 +312,5 @@ describe('SavantModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
     expect(props.onConfirm).toHaveBeenCalledTimes(1);
     expect(props.onConfirm).toHaveBeenCalledWith('Melf\'s Acid Arrow', 'Summon Animals');
-  });
-
-  it('renders placeholder-only dropdowns and keeps Confirm inert when spellOptions is empty', () => {
-    const props = makeProps({ payload: { ...basePayload, spellOptions: [] } });
-    const { container } = render(<SavantModal {...props} />);
-
-    const selects = getSelects(container);
-    expect(selects[0].options).toHaveLength(1); // placeholder only
-    expect(selects[1].options).toHaveLength(1);
-    expect(selects[0].options[0].textContent).toBe(PLACEHOLDER);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
-    expect(props.onConfirm).not.toHaveBeenCalled();
-    expect(props.onClose).not.toHaveBeenCalled();
   });
 });

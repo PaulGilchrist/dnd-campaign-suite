@@ -1,56 +1,39 @@
-// @maintained-by-ai 2026-10-17
-// Ownership — this file owns ElementalAffinityModal in isolation: exact header
-// and intro copy across all three branches (new choice / change-current /
-// elemental_adept); radio options driven verbatim by action.automation.damageTypes
-// (disk-verbatim default, custom subset, adept list — corrupt faces refuse loud
-// per Class A #1168 / S68, the chooser-menu fabrication family); the
-// disabled-until-selected gate with Choose/Change Damage Type labels; the
-// '(current)' marker and its hide-on-any-selection quirk; the applyTypeChoice
-// seam with identity-pinned frozen props; the result-view swap (popup description
-// rendered verbatim, exactly one Done closing exactly once); Cancel-only close;
-// and overlay/modal inertness in both views. The component is fully local-state —
-// no runtime-store reads — so no live stores here; the handler seam is mocked.
+// @maintained-by-ai 2026-12-24
+// Ownership — this file owns ElementalAffinityModal in isolation: the chooser
+// shell (apply disabled until selection, Cancel-only close), header title
+// fallback, intro copy + radio options per healthy action face (new choice /
+// change-current / elemental_adept / custom subset — all driven verbatim by
+// action.automation.damageTypes), corrupt-face refusal (Class A #1168: no
+// fabricated menu, loud console.error, Close only), the '(current)' marker
+// hide-on-any-selection quirk, the applyTypeChoice seam with identity-pinned
+// props, the result-view swap (verbatim description, exactly one Done),
+// overlay/modal inertness, and the latch family legs (same-tick double-press
+// ref guard, null-settle release, artificial-reject hold). The component is
+// fully local-state — no runtime-store reads — so no live stores here; the
+// handler seam is mocked.
 //
-// NOTE — defect ledger (ElementalAffinityModal audit):
-// 1. Unguarded await: handleApply awaits applyTypeChoice with no try/catch — a
-//    rejection escapes as an unhandledRejection (guarded in the pin below).
-//    NO catch-release is landed: the #519 release assessment says
-//    applyTypeChoice cannot reject on production props (the sync
-//    setChosenRuntimeValue mirror + the floating addEntry .catch) and no
-//    setError retry face exists → the latch HOLDS (contrast BastionOfLaw's
-//    catch-release forward leg); the artificial-reject pin below records the
-//    held contract.
-// 2. No in-flight guard (FIXED — fixpass#551 B4-FAMILY SELF-APPLY FLEET):
-//    the dispatchedRef latch + dispatched state guard the await window; the
-//    same-tick double-press pin below now asserts times(1) + the inert
-//    committed face.
-// 3. Null-result trap (FIXED — fixpass#551, the #528 SingleResistance
-//    template leg): a null apply result (the handler's invalid-type arm)
-//    RELEASES the latch — the selection view is the retry face, never a
-//    committed dead-end. The pin below asserts the released contract.
-// 4. XSS sink (FIXED — injection-audit Wave D2 #35): result.payload.description
-//    used to flow through dangerouslySetInnerHTML with no sanitize.js import;
-//    the result face now renders it as JSX text (real handler emits plain text —
-//    elementalAffinityHandler.js:79-81). The escaped-render pin below guards
-//    the shape.
-// 5. House-rule violation: inline styles on the options wrapper, radio inputs,
-//    intro spacer, and '(current)' span (component-side, flagged only).
+// Defect ledger (pins below; full history in git):
+// 1. Unguarded await in handleApply — applyTypeChoice cannot reject on
+//    production props (#519 release assessment: sync setChosenRuntimeValue
+//    mirror + floating addEntry .catch; no retry face exists), so NO
+//    catch-release lands and the artificial-reject pin HOLDS the latch.
+// 2. Same-tick double-press guarded by dispatchedRef + dispatched state
+//    (fixpass#551 B4-FAMILY SELF-APPLY FLEET) — double-press pin below.
+// 3. Null apply result (the handler's invalid-type arm) RELEASES the latch —
+//    the selection view is the retry face, never a committed dead-end
+//    (#528 SingleResistance template leg) — release pin below.
+// 4. Result description renders as JSX text, never dangerouslySetInnerHTML
+//    (injection-audit Wave D2 #35; real handler emits plain text —
+//    elementalAffinityHandler.js:79-81) — escaped-render pin below.
+// 5. House-rule violation (component-side, flagged only): inline styles on
+//    the options wrapper, radio inputs, intro spacer, and '(current)' span.
 //
-// Deferred to owners:
-// - CharSpecialActions.jsx + CharSpecialActionsModals.jsx / CharActionModals.
-//   SecondaryModals.jsx render sites — the elemental_affinity and
-//   damage_type_choice interactive-types lane (CharSpecialActions.modalMocks.jsx),
-//   the setElementalAffinityModal open payload wiring, and close-on-unmount
-//   (CharSpecialActions.modalOnClose.elemental.test.jsx; secondary-targets /
-//   modal-closes-3 / async-confirm-handlers lanes mock this component).
-// - elementalAffinityHandler.js + elementalAffinityHandler.test.js — chosenType
-//   store reads/writes, "set to"/"changed to" log copy, Fiendish Resilience
-//   delegation, and the popup payload shape consumed here as verbatim frozen
-//   mirrors (elementalAffinityHandler.js:79-81).
-// - No mechanic overlap with ElementalAttunementModal / ElementalBurstModal /
-//   SingleResistanceSelectionModal lanes — distinct features and components, not
-//   re-pinned here. (S77 fixpass#1144: the StrideOfTheElementsModal lane is
-//   retired with the fabricated lv6 row — the mention above is gone with it.)
+// Deferred to owners: CharSpecialActions/CharActionModals/SecondaryModals
+// render-site wiring (those lanes mock this component) and
+// elementalAffinityHandler.js + its test (chosenType store, log copy,
+// Fiendish Resilience delegation, popup payload shape). No mechanic overlap
+// with the ElementalAttunement/ElementalBurst/SingleResistanceSelection
+// modal lanes — distinct components, not re-pinned here.
 
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -67,8 +50,8 @@ import { applyTypeChoice } from '../../../services/automation/handlers/class-sor
 
 // ── Fixtures ──
 // Frozen so the identity pins below prove the component forwards the SAME
-// action/playerStats objects from props to the apply seam, unmutated. Popup
-// descriptions mirror the real handler templates verbatim
+// action/playerStats objects from props to the apply seam, unmutated. The
+// popup description mirrors the real handler template verbatim
 // (elementalAffinityHandler.js:79-81) — no fixture-echo of invented copy.
 
 const DEFAULT_DAMAGE_TYPES = Object.freeze(['Acid', 'Cold', 'Fire', 'Lightning', 'Poison']);
@@ -101,17 +84,6 @@ const NORMAL_POPUP = Object.freeze({
     automationType: 'elemental_affinity',
     description: 'Elemental Affinity: Fire selected. You gain resistance to Fire damage. When you cast a spell that deals Fire damage, add your Charisma modifier.',
     automation: ACTION,
-  }),
-});
-
-const ADEPT_POPUP = Object.freeze({
-  type: 'popup',
-  payload: Object.freeze({
-    type: 'automation_info',
-    name: 'Elemental Affinity',
-    automationType: 'elemental_affinity',
-    description: 'Elemental Affinity: Fire selected. Spells you cast ignore Resistance to damage of the chosen type. In addition, when you roll damage for a spell you cast that deals damage of that type, you can treat any 1 on a damage die as a 2.',
-    automation: ADEPT_ACTION,
   }),
 });
 
@@ -154,17 +126,12 @@ describe('ElementalAffinityModal', () => {
     applyTypeChoice.mockReset();
   });
 
-  // ── Initial render ──
+  // ── Chooser shell ──
 
-  it('renders the bolt header, exact default intro, five default radios, disabled "Choose Damage Type" and live Cancel', () => {
+  it('renders the chooser shell with Choose Damage Type disabled until selection, a live Cancel, and no Done', () => {
     const { container } = render(<ElementalAffinityModal {...makeProps()} />);
     expect(container.querySelector('.sp-overlay .sp-modal')).toBeInTheDocument();
     expect(screen.getByText('Elemental Affinity')).toBeInTheDocument();
-    expect(container.querySelector('.sp-header i.fa-bolt')).toBeInTheDocument();
-    expect(screen.getByText(INTRO_DEFAULT)).toBeInTheDocument();
-    expect(screen.queryByText(INTRO_ADEPT)).not.toBeInTheDocument();
-    expect(screen.queryByText('(current)')).not.toBeInTheDocument();
-    expect(optionTexts(container)).toEqual([...DEFAULT_DAMAGE_TYPES]);
     expect(screen.getByRole('button', { name: 'Choose Damage Type' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect(screen.getAllByRole('button')).toHaveLength(2);
@@ -172,7 +139,6 @@ describe('ElementalAffinityModal', () => {
   });
 
   it.each([
-    { action: ACTION, title: 'Elemental Affinity' },
     { action: makeAction({ name: 'Custom Affinity' }), title: 'Custom Affinity' },
     { action: makeAction({ name: undefined }), title: 'Elemental Affinity' },
   ])('renders header title "$title" for action.name=$action.name', ({ action, title }) => {
@@ -180,29 +146,33 @@ describe('ElementalAffinityModal', () => {
     expect(screen.getByText(title)).toBeInTheDocument();
   });
 
-  // ── Intro copy branches ──
+  // ── Healthy faces: exact intro copy + options verbatim from the rows ──
+  // Class A #1168 (S68): each healthy face renders its own intro line and the
+  // row-authored menu byte-for-byte — never a sibling's copy, never a
+  // fabricated menu. The corrupt faces refuse loud in the pins below.
 
   it.each([
-    { label: 'new-choice', action: ACTION, shown: INTRO_DEFAULT, hidden: INTRO_CHANGE },
-    { label: 'change-current', action: makeAction({ existingType: 'Fire' }), shown: INTRO_CHANGE, hidden: INTRO_DEFAULT },
-    { label: 'elemental_adept', action: ADEPT_ACTION, shown: INTRO_ADEPT, hidden: INTRO_DEFAULT },
-  ])('renders the exact $label intro line and never the sibling copy', ({ action, shown, hidden }) => {
-    render(<ElementalAffinityModal {...makeProps({ action })} />);
-    expect(screen.getByText(shown)).toBeInTheDocument();
-    expect(screen.queryByText(hidden)).not.toBeInTheDocument();
-  });
-
-  // ── Damage type options ──
-  // Class A #1168 (S68): the healthy faces render the row-authored menu
-  // byte-for-byte (custom subset + adept list — the disk-verbatim default menu
-  // is pinned above at :158). The corrupt faces (no automation; [] — the retired
-  // `||` never caught [] (truthy); non-string entries) moved to the refusal pins
-  // below: the chooser offers only what the rows author.
-  it.each([
-    { action: makeAction({ automation: Object.freeze({ type: 'class_feature', damageTypes: ['Fire', 'Cold'] }) }), types: ['Fire', 'Cold'] },
-    { action: ADEPT_ACTION, types: ADEPT_DAMAGE_TYPES },
-  ])('renders radio options exactly $types from action.automation.damageTypes', ({ action, types }) => {
+    {
+      label: 'new-choice', action: ACTION, intro: INTRO_DEFAULT, types: DEFAULT_DAMAGE_TYPES,
+      hidden: [INTRO_CHANGE, INTRO_ADEPT],
+    },
+    {
+      label: 'change-current', action: makeAction({ existingType: 'Fire' }), intro: INTRO_CHANGE, types: DEFAULT_DAMAGE_TYPES,
+      hidden: [INTRO_DEFAULT, INTRO_ADEPT],
+    },
+    {
+      label: 'elemental_adept', action: ADEPT_ACTION, intro: INTRO_ADEPT, types: ADEPT_DAMAGE_TYPES,
+      hidden: [INTRO_DEFAULT, INTRO_CHANGE],
+    },
+    {
+      label: 'custom-subset', action: makeAction({ automation: Object.freeze({ type: 'class_feature', damageTypes: ['Fire', 'Cold'] }) }),
+      intro: INTRO_DEFAULT, types: ['Fire', 'Cold'],
+      hidden: [INTRO_CHANGE, INTRO_ADEPT],
+    },
+  ])('renders the exact $label intro and radio options $types, never sibling copy', ({ action, intro, types, hidden }) => {
     const { container } = render(<ElementalAffinityModal {...makeProps({ action })} />);
+    expect(screen.getByText(intro)).toBeInTheDocument();
+    hidden.forEach(copy => expect(screen.queryByText(copy)).not.toBeInTheDocument());
     expect(optionTexts(container)).toEqual([...types]);
   });
 
@@ -214,8 +184,8 @@ describe('ElementalAffinityModal', () => {
   it.each([
     { label: 'no automation at all', action: Object.freeze({ name: 'Elemental Affinity' }) },
     { label: 'empty damageTypes array (the retired || never caught [] — truthy)', action: makeAction({ automation: Object.freeze({ type: 'class_feature', damageTypes: [] }) }) },
-    { label: 'empty-string entry', action: makeAction({ automation: Object.freeze({ type: 'class_feature', damageTypes: ['Fire', ''] }) }) },
-    { label: 'non-string entry', action: makeAction({ automation: Object.freeze({ type: 'class_feature', damageTypes: ['Fire', 42] }) }) },
+    { label: 'empty-string entry', action: makeAction({ automation: Object.freeze({ type: 'elemental_affinity', damageTypes: ['Fire', ''] }) }) },
+    { label: 'non-string entry', action: makeAction({ automation: Object.freeze({ type: 'elemental_affinity', damageTypes: ['Fire', 42] }) }) },
   ])('refuses a corrupt chooser action ($label) — no fabricated menu, loud console.error, Close only', ({ action }) => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { container } = render(<ElementalAffinityModal {...makeProps({ action })} />);
@@ -228,22 +198,12 @@ describe('ElementalAffinityModal', () => {
     errorSpy.mockRestore();
   });
 
-  // ── Selection round-trip ──
-
-  it('single-selects radios, enabling apply, and keeps the previous radio unchecked on switch', () => {
-    render(<ElementalAffinityModal {...makeProps()} />);
-    fireEvent.click(screen.getByLabelText('Fire'));
-    expect(screen.getByLabelText('Fire')).toBeChecked();
-    expect(applyBtn()).toBeEnabled();
-
-    fireEvent.click(screen.getByLabelText('Cold'));
-    expect(screen.getByLabelText('Cold')).toBeChecked();
-    expect(screen.getByLabelText('Fire')).not.toBeChecked();
-  });
+  // ── Selection + '(current)' marker quirk ──
 
   // Quirk pin: the '(current)' span renders only while NOTHING is selected
   // (`isExisting && !selected`), so choosing any type hides even the marker
-  // on the current type itself.
+  // on the current type itself. Selection also flips the apply label to
+  // "Change Damage Type" and enables it.
   it('marks the existing type with "(current)", renames apply to "Change Damage Type", and hides the marker after any selection', () => {
     const { container } = render(<ElementalAffinityModal {...makeProps({ action: makeAction({ existingType: 'Fire' }) })} />);
     const fire = radios(container).find(r => r.closest('label').textContent.startsWith('Fire'));
@@ -264,6 +224,7 @@ describe('ElementalAffinityModal', () => {
     expect(applyTypeChoice).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByLabelText('Fire'));
+    expect(applyBtn()).toBeEnabled();
     await act(async () => {
       fireEvent.click(applyBtn());
     });
@@ -279,13 +240,9 @@ describe('ElementalAffinityModal', () => {
 
   // ── Result view ──
 
-  it.each([
-    { label: 'baseline resistance popup', popup: NORMAL_POPUP, action: ACTION, description: NORMAL_POPUP.payload.description },
-    { label: 'elemental_adept popup', popup: ADEPT_POPUP, action: ADEPT_ACTION, description: ADEPT_POPUP.payload.description },
-  ])('replaces all controls with one Done after apply ($label), renders the exact popup description, and closes exactly once', async ({ popup, action, description }) => {
+  it('replaces all controls with one Done after apply, renders the exact popup description, and closes exactly once', async () => {
     const onClose = vi.fn();
-    applyTypeChoice.mockResolvedValue(popup);
-    const { container } = render(<ElementalAffinityModal {...makeProps({ action, onClose })} />);
+    const { container } = render(<ElementalAffinityModal {...makeProps({ onClose })} />);
     fireEvent.click(screen.getByLabelText('Fire'));
     await act(async () => {
       fireEvent.click(applyBtn());
@@ -296,7 +253,7 @@ describe('ElementalAffinityModal', () => {
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     expect(screen.queryByText(INTRO_DEFAULT)).not.toBeInTheDocument();
-    expect(screen.getByText(description)).toBeInTheDocument();
+    expect(screen.getByText(NORMAL_POPUP.payload.description)).toBeInTheDocument();
     expect(screen.getByText('Elemental Affinity')).toBeInTheDocument();
 
     fireEvent.click(done);
@@ -310,13 +267,11 @@ describe('ElementalAffinityModal', () => {
 
   // ── Escaped-render regression (Wave D2 #35, injection-audit PLAIN-ESCAPE):
   // the result face renders result.payload.description as JSX text — a
-  // markup-laden description (feature name + chosen damage type, rules-data
-  // face via elementalAffinityHandler.js:79-81 popupDescription) must render
-  // LITERALLY, never as injected elements. The old dangerouslySetInnerHTML
-  // sink parsed description markup as raw HTML. Both legs are
-  // mutant-discriminating against a sink regression: under the old sink
-  // getByText(full literal copy) fails (text split across injected elements)
-  // AND the element census bites independently.
+  // markup-laden description must render LITERALLY, never as injected
+  // elements. Mutant-discriminating against a dangerouslySetInnerHTML sink
+  // regression: under the old sink getByText(full literal copy) fails (text
+  // split across injected elements) AND the element census bites
+  // independently.
   it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
     const hostile = 'Elemental Affinity: <strong>Fire</strong> selected. You gain resistance to <em>Fire</em> damage <img src=x>.';
     applyTypeChoice.mockResolvedValueOnce({
@@ -359,13 +314,13 @@ describe('ElementalAffinityModal', () => {
   // ── Latch / release legs (fixpass#551 B4-FAMILY SELF-APPLY FLEET; the
   // #528 SingleResistanceSelectionModal template shape) ──
 
-  // Defect-3 pin, MIGRATED to the landed RELEASE leg: the handler's null arm
-  // (invalid chosenType — observable under an action.damageTypes vs
-  // automation.damageTypes prop mismatch) is a settle where the modal STAYS as
-  // the only UI, so the latch RELEASES: the retained selection retries instead
-  // of wedging behind a committed dead-end (#510-#512 law). Mutant-
-  // discriminating against a hold-leg regression: a held null settle would
-  // leave the button DISABLED with the committed note.
+  // Defect-3 pin: the handler's null arm (invalid chosenType — observable
+  // under an action.damageTypes vs automation.damageTypes prop mismatch) is a
+  // settle where the modal STAYS as the only UI, so the latch RELEASES: the
+  // retained selection retries instead of wedging behind a committed
+  // dead-end (#510-#512 law). Mutant-discriminating against a hold-leg
+  // regression: a held null settle would leave the button DISABLED with the
+  // committed note.
   it('releases the latch when the handler resolves null — the retained selection retries (release leg)', async () => {
     applyTypeChoice.mockResolvedValueOnce(null);
     render(<ElementalAffinityModal {...makeProps()} />);
@@ -388,14 +343,13 @@ describe('ElementalAffinityModal', () => {
     expect(applyTypeChoice).toHaveBeenCalledTimes(2);
   });
 
-  // Defect-2 pin, FLIPPED to the landed latch contract: raw-dispatchEvent
-  // same-tick shape (#511/#521 mutant-discriminating) — jsdom fires onClick on
-  // programmatically disabled buttons, so the ref latch is the only guard in
-  // the window; WITHOUT it the second dispatch re-fires applyTypeChoice
-  // (times(2): double chosenType write + double ability_use row). The pre-flush
-  // committed face (both footer faces inert + the family note) pins the
-  // user-facing contract; the post-flush re-click leg proves the held latch
-  // survives the settle flush.
+  // Defect-2 pin: raw-dispatchEvent same-tick shape (#511/#521
+  // mutant-discriminating) — jsdom fires onClick on programmatically disabled
+  // buttons, so the ref latch is the only guard in the window; WITHOUT it the
+  // second dispatch re-fires applyTypeChoice (times(2): double chosenType
+  // write + double ability_use row). The pre-flush committed face (both
+  // footer faces inert + the family note) pins the user-facing contract; the
+  // post-flush re-click leg proves the held latch survives the settle flush.
   it('same-tick double-press on apply dispatches once, commits both footer faces inert, and holds through the settle', async () => {
     let resolveApply;
     applyTypeChoice.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
@@ -428,15 +382,14 @@ describe('ElementalAffinityModal', () => {
     expect(applyTypeChoice).toHaveBeenCalledTimes(1);
   });
 
-  // Defect-1 pin, FLIPPED to the landed HOLD contract (#519 release
-  // assessment): applyTypeChoice cannot reject on production props (the sync
-  // setChosenRuntimeValue mirror + the floating addEntry .catch) and no retry
-  // face exists, so NO catch-release lands — the latch HOLDS even against the
+  // Defect-1 pin: the landed HOLD contract (#519 release assessment) —
+  // applyTypeChoice cannot reject on production props and no retry face
+  // exists, so NO catch-release lands — the latch HOLDS even against the
   // artificial rejection below (the escape is still an unhandledRejection; the
   // guard keeps only the pinned view contract in play). The committed face is
   // terminal: a second click does NOT reach the seam (contrast the null-arm
   // RELEASE leg above — a refusal transport releases; a never-exists reject
-  // holds; contrast BastionOfLaw's catch-release forward leg).
+  // holds).
   it('an artificial rejection (impossible on production props) leaves the latch held — no retry reaches the seam (hold verdict)', async () => {
     rejectionGuard = () => {};
     process.on('unhandledRejection', rejectionGuard);

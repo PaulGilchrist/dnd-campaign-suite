@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { ChoiceListModal } from './ChoiceListModal.jsx';
@@ -53,11 +53,16 @@ describe('ChoiceListModal', () => {
   });
 
   describe('single select', () => {
-    it('enables Confirm only after a selection and replaces the selection when another option is clicked', () => {
-      render(<ChoiceListModal {...makeProps()} />);
+    it('keeps Confirm disabled and inert until a selection, then replaces the selection when another option is clicked', () => {
+      const onConfirm = vi.fn().mockResolvedValue(null);
+      render(<ChoiceListModal {...makeProps({ onConfirm })} />);
       const radios = screen.getAllByRole('radio');
       const confirm = screen.getByRole('button', { name: /Confirm/ });
       expect(confirm).toBeDisabled();
+
+      // Nothing selected: a click on the inert button must not reach onConfirm.
+      fireEvent.click(confirm);
+      expect(onConfirm).not.toHaveBeenCalled();
 
       fireEvent.click(radios[0]);
       expect(confirm).toBeEnabled();
@@ -104,7 +109,7 @@ describe('ChoiceListModal', () => {
   });
 
   describe('existing selections', () => {
-    it('badges matching existing options with (current) and nothing else', () => {
+    it('badges matching existing options with (current), keeps the badge stable across selections, and retires it once selected', () => {
       const { unmount } = render(<ChoiceListModal {...makeProps({ existingSelections: ['Option A'] })} />);
       expect(screen.getAllByText('(current)')).toHaveLength(1);
 
@@ -114,6 +119,10 @@ describe('ChoiceListModal', () => {
       expect(badges).toHaveLength(1);
       expect(badges[0].closest('label')).toHaveTextContent('Option A');
       expect(screen.getByText('Option B').closest('label')).not.toHaveTextContent('(current)');
+
+      // Selecting the existing option itself retires its badge (it is now the selection).
+      fireEvent.click(screen.getByText('Option A'));
+      expect(screen.queryByText('(current)')).not.toBeInTheDocument();
       unmount();
 
       render(<ChoiceListModal {...makeProps({ existingSelections: ['Nonexistent Option'] })} />);
@@ -136,8 +145,10 @@ describe('ChoiceListModal', () => {
       expect(screen.getByText('— Custom description text')).toBeInTheDocument();
       expect(screen.getByText('Bare Option').closest('label')).not.toHaveTextContent('—');
     });
+  });
 
-    it('uses getOptionKey for selection identity, input name, and the confirm payload', async () => {
+  describe('confirm', () => {
+    it('passes the getOptionKey-selected key to onConfirm and names the radios via inputName', () => {
       const options = [{ id: 1, name: 'Opt1' }, { id: 2, name: 'Opt2' }];
       const onConfirm = vi.fn().mockResolvedValue(null);
       render(<ChoiceListModal {...makeProps({
@@ -149,23 +160,11 @@ describe('ChoiceListModal', () => {
       const radios = screen.getAllByRole('radio');
       radios.forEach(r => expect(r.name).toBe('myChoice'));
 
-      fireEvent.click(radios[0]);
       fireEvent.click(radios[1]);
-      expect(radios[0].checked).toBe(false);
-      expect(radios[1].checked).toBe(true);
-
       clickConfirm();
-      await waitFor(() => expect(onConfirm).toHaveBeenCalledWith(2));
-    });
-  });
-
-  describe('confirm', () => {
-    it('calls onConfirm with the selected key in single select', () => {
-      const onConfirm = vi.fn().mockResolvedValue(null);
-      render(<ChoiceListModal {...makeProps({ onConfirm })} />);
-      fireEvent.click(screen.getByText('Option A'));
-      clickConfirm();
-      expect(onConfirm).toHaveBeenCalledWith('Option A');
+      // Payload carries the custom key (2), not the label ('Opt2') — proves
+      // getOptionKey drives selection identity end to end.
+      expect(onConfirm).toHaveBeenCalledWith(2);
     });
 
     it('calls onConfirm with an array of selected keys in multi select', () => {
@@ -175,14 +174,6 @@ describe('ChoiceListModal', () => {
       fireEvent.click(screen.getByText('Option B'));
       clickConfirm();
       expect(onConfirm).toHaveBeenCalledWith(['Option A', 'Option B']);
-    });
-
-    it('does not call onConfirm when nothing is selected', () => {
-      const onConfirm = vi.fn().mockResolvedValue(null);
-      render(<ChoiceListModal {...makeProps({ onConfirm })} />);
-      expect(screen.getByRole('button', { name: /Confirm/ })).toBeDisabled();
-      clickConfirm();
-      expect(onConfirm).not.toHaveBeenCalled();
     });
   });
 
@@ -239,23 +230,10 @@ describe('ChoiceListModal', () => {
   });
 
   describe('SelectedComponent', () => {
-    it('replaces the default inputs with custom rows and toggles selection via onToggle', () => {
-      const SelectedComponent = ({ option, selected, onToggle }) => (
-        <div className="custom-option" data-selected={selected} onClick={onToggle}>
-          {option.name}
-        </div>
-      );
-      const { container } = render(<ChoiceListModal {...makeProps({ SelectedComponent })} />);
-      expect(container.querySelectorAll('.custom-option')).toHaveLength(3);
-      expect(container.querySelectorAll('input')).toHaveLength(0);
-
-      fireEvent.click(screen.getByText('Option A'));
-      expect(screen.getByText('Option A').getAttribute('data-selected')).toBe('true');
-    });
-
-    it('passes existing and disabled props to SelectedComponent in multi select', () => {
+    it('replaces the default inputs with custom rows and receives selected, existing, and max-disabled state', () => {
       const SelectedComponent = ({ option, selected, existing, disabled, onToggle }) => (
         <div
+          className="custom-option"
           data-selected={selected}
           data-existing={existing}
           data-disabled={disabled}
@@ -264,18 +242,22 @@ describe('ChoiceListModal', () => {
           {option.name}
         </div>
       );
-      render(<ChoiceListModal {...makeProps({
+      const { container } = render(<ChoiceListModal {...makeProps({
         SelectedComponent,
         multiSelect: true,
         maxSelections: 2,
         existingSelections: ['Option A'],
       })} />);
-      expect(screen.getByText('Option A').getAttribute('data-existing')).toBe('true');
+      const rows = container.querySelectorAll('.custom-option');
+      expect(rows).toHaveLength(3);
+      expect(container.querySelectorAll('input')).toHaveLength(0);
+      expect(rows[0].getAttribute('data-existing')).toBe('true');
 
-      fireEvent.click(screen.getByText('Option A'));
-      fireEvent.click(screen.getByText('Option B'));
-      expect(screen.getByText('Option A').getAttribute('data-selected')).toBe('true');
-      expect(screen.getByText('Option C').getAttribute('data-disabled')).toBe('true');
+      // onToggle drives selection; at max the remaining unselected row is disabled.
+      fireEvent.click(rows[0]);
+      expect(rows[0].getAttribute('data-selected')).toBe('true');
+      fireEvent.click(rows[1]);
+      expect(rows[2].getAttribute('data-disabled')).toBe('true');
     });
   });
 });
@@ -284,40 +266,33 @@ describe('ChoiceListModal', () => {
 // the result view is an INTENTIONAL dangerouslySetInnerHTML surface — the
 // onConfirm result payload's description is an arbitrary string, so the sink
 // routes it through the real sanitizeHtml (src/services/ui/sanitize.js).
-// sanitize.js runs UNMOCKED here, so the allowlist contract is exercised live:
-// the intentional tags survive, hostile tags strip with their content.
-describe('ChoiceListModal - hostile result description sanitization', () => {
-  async function confirmAndReturnBody(description) {
-    const onConfirm = vi.fn().mockResolvedValue({ payload: { description } });
+// sanitize.js runs UNMOCKED here; the library's allowlist contract is pinned
+// exhaustively in sanitize.test.js, so this file pins only the COMPONENT
+// WIRING, in both directions: hostile vectors never become elements, and the
+// intentional markup survives as live elements instead of being over-escaped.
+describe('ChoiceListModal - result description sanitization wiring', () => {
+  it('strips hostile tags with their content and keeps intentional tags as live markup', async () => {
+    const onConfirm = vi.fn().mockResolvedValue({
+      payload: { description: 'Chosen: <strong>Option A</strong><br/>Result: <script>alert(1)</script><img src=x onerror=alert(1)>' },
+    });
     const { container } = render(<ChoiceListModal {...makeProps({ resultView: true, onConfirm })} />);
     fireEvent.click(screen.getByText('Option A'));
     clickConfirm();
     await screen.findByRole('button', { name: 'Done' });
-    return container.querySelector('.sp-body');
-  }
 
-  it.each([
-    { label: '<script>', description: '<script>alert(1)</script>', tag: 'script' },
-    { label: '<img src=x onerror=...>', description: '<img src=x onerror=alert(1)>', tag: 'img' },
-  ])('a hostile result description carrying $label injects zero elements', async ({ description, tag }) => {
-    const body = await confirmAndReturnBody(`Chosen: <strong>Option A</strong><br/>Result: ${description}`);
+    const body = container.querySelector('.sp-body');
     expect(body).not.toBeNull();
-    // Census: the hostile tag never becomes an element, and its raw bytes
-    // never survive. Mutant-discriminating against the raw sink: under the
-    // unsanitized wrap both bite.
-    expect(body.querySelector(tag)).toBeNull();
-    expect(body.innerHTML).not.toContain(`<${tag}`);
-    // The intentional wrappers still surround the inert copy.
-    expect(body.querySelector('strong')).not.toBeNull();
-    expect(body).toHaveTextContent('Chosen: Option A');
-  });
-
-  it('keeps the intentional <strong>/<br/> as markup after sanitization, not escaped to literal text', async () => {
-    const body = await confirmAndReturnBody('Chosen: <strong>Option A</strong><br/>Saved.');
-    // Mutant-discriminating against a whole-body plain-escape "fix": the
-    // wrapper must remain an element (BoonFateModal.test idiom).
+    // Hostile census: neither vector becomes an element and no raw bytes survive.
+    // Mutant-discriminating against the raw sink: both bite.
+    expect(body.querySelector('script')).toBeNull();
+    expect(body.querySelector('img')).toBeNull();
+    expect(body.innerHTML).not.toContain('<script');
+    expect(body.innerHTML).not.toContain('<img');
+    // Intentional wrappers survive as real elements — not over-sanitized away
+    // and not escaped to literal text (whole-body plain-escape "fix" mutant).
     expect(body.querySelector('strong')).toHaveTextContent('Option A');
     expect(body.querySelector('br')).not.toBeNull();
     expect(body.innerHTML).not.toContain('&lt;strong&gt;');
+    expect(body).toHaveTextContent('Chosen: Option A');
   });
 });

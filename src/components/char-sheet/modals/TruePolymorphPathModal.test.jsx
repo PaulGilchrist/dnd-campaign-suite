@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TruePolymorphPathModal from './TruePolymorphPathModal.jsx';
@@ -99,6 +99,11 @@ describe('TruePolymorphPathModal', () => {
     // the flow and unmounts this modal): the latch HOLDS.
     await act(async () => { resolveConfirm(undefined); });
     expect(screen.getByTestId('tp-path-committed')).toBeInTheDocument();
+    // Cancel/Escape stay live post-commit (the MM-popup transport twin's
+    // shape): Escape still dismisses, and the held latch is untouched.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('tp-path-committed')).toBeInTheDocument();
   });
 
   it('a refusal-string path select re-arms the buttons — the unpaid refusal committed nothing', async () => {
@@ -133,26 +138,29 @@ describe('TruePolymorphPathModal', () => {
 
   it('a host REJECT releases the latch — loud log, honest error face, the path retries', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockOnConfirm.mockRejectedValueOnce(new Error('boom'));
-    renderModal();
+    try {
+      mockOnConfirm.mockRejectedValueOnce(new Error('boom'));
+      renderModal();
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Creature into Creature/ }));
-    });
-    expect(mockOnConfirm).toHaveBeenCalledTimes(1);
-    expect(errorSpy).toHaveBeenCalledWith('TruePolymorphPathModal: onConfirm rejected', expect.any(Error));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Creature into Creature/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+      expect(errorSpy).toHaveBeenCalledWith('TruePolymorphPathModal: onConfirm rejected', expect.any(Error));
 
-    // Catch release (#510-#512 law): the committed face is gone, the error
-    // face is honest, and the path buttons re-arm.
-    expect(screen.queryByTestId('tp-path-committed')).not.toBeInTheDocument();
-    expect(screen.getByTestId('tp-path-confirm-error')).toHaveTextContent('Failed to select path: boom');
-    expect(screen.getByRole('button', { name: /Creature into Creature/ })).not.toBeDisabled();
+      // Catch release (#510-#512 law): the committed face is gone, the error
+      // face is honest, and the path buttons re-arm.
+      expect(screen.queryByTestId('tp-path-committed')).not.toBeInTheDocument();
+      expect(screen.getByTestId('tp-path-confirm-error')).toHaveTextContent('Failed to select path: boom');
+      expect(screen.getByRole('button', { name: /Creature into Creature/ })).not.toBeDisabled();
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Creature into Creature/ }));
-    });
-    expect(mockOnConfirm).toHaveBeenCalledTimes(2);
-    expect(screen.queryByTestId('tp-path-confirm-error')).not.toBeInTheDocument();
-    errorSpy.mockRestore();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Creature into Creature/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('tp-path-confirm-error')).not.toBeInTheDocument();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

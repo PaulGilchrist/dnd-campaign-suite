@@ -1,12 +1,19 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyWarCasterReaction } from './reactionSpellHandler.js';
 import * as logService from '../../../ui/logService.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
-import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
+import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 
+// Mock surface honesty notes:
+// - rangeToFeet mock is a simplification of the real parser (rangeValidation.js:53):
+//   'Self' → null (range gate skipped, matching the real contract); every other
+//   range → flat 120. The apply-lane range tests use '120 feet', which the real
+//   parser also yields 120 for, so the isWithinRange call-arg pin stays honest.
+// - markOncePerTurn (oncePerTurn.js:120) runs REAL here: it pulls the mocked
+//   getCombatContext + setRuntimeValue, so the latch write is genuinely exercised.
 vi.mock('../../../ui/logService.js', () => ({
     addEntry: vi.fn().mockResolvedValue(undefined),
 }));
@@ -70,127 +77,115 @@ describe('reactionSpellHandler', () => {
         isWithinRange.mockReset().mockResolvedValue(true);
     });
 
-    describe('handle — return structure', () => {
-        it('returns popup with automation_info type and correct payload fields', async () => {
+    describe('handle — picker payload', () => {
+        it('returns the automation_info popup: trigger, automation passthrough, eligible list and Excluded warning', async () => {
             const action = makeAction();
-            const ps = makePlayerStats();
 
-            const result = await handle(action, ps, campaignName);
+            const result = await handle(action, makePlayerStats(), campaignName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Reactive Spell');
             expect(result.payload.trigger).toBe('opportunity_attack_reaction');
             expect(result.payload.automation).toEqual(action.automation);
-            expect(result.payload.name).toBe('Reactive Spell');
+            // Default book: Burning Hands eligible; Fireball (AoE) excluded + warned.
+            expect(result.payload.eligibleSpells.map(s => s.name)).toEqual(['Burning Hands']);
+            expect(result.payload.hasWarnings).toBe(true);
+            expect(result.payload.description).toContain('leaves your reach');
+            expect(result.payload.description).toContain('Available spells: Burning Hands.');
+            expect(result.payload.description).toContain('Excluded');
+            expect(result.payload.description).toContain('Fireball');
+        });
+
+        it('refuses with "requires a target" when there is no combat context — no crash, no writes', async () => {
+            getCombatContext.mockResolvedValueOnce(null);
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+            expect(result.payload.eligibleSpells).toBeUndefined();
+            expect(result.payload.description).toContain('requires a target');
+            expect(logService.addEntry.mock.calls.find(c => c[1]?.automationType === 'reactive_spell_refused')).toBeTruthy();
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         });
     });
 
-    describe('handle — spell eligibility filtering', () => {
-        it('includes 1 action spells and excludes reaction and bonus action spells', async () => {
-            const ps = makePlayerStats();
-            const result = await handle(makeAction(), ps, campaignName);
-
-            const spellNames = result.payload.eligibleSpells.map(s => s.name);
-            expect(spellNames).toContain('Burning Hands');
-            expect(spellNames).not.toContain('Shield');
-            expect(spellNames).not.toContain('Mage Armor');
-        });
-
-        it('includes spells with casting_time "Action" (capitalized)', async () => {
+    describe('handle — spell eligibility', () => {
+        it('offers exactly the 1-action/Action spells in book order and excludes every other casting time', async () => {
             const ps = makePlayerStats({ spellAbilities: { spells: [
-                { name: 'Cure Wounds', casting_time: 'Action', prepared: 'Always', level: 1 },
-            ] } });
-            const result = await handle(makeAction(), ps, campaignName);
-
-            expect(result.payload.eligibleSpells.map(s => s.name)).toContain('Cure Wounds');
-        });
-
-        it('excludes spells with casting_time other than 1 action or Action', async () => {
-            const ps = makePlayerStats({ spellAbilities: { spells: [
-                { name: 'Haste', casting_time: '1 bonus action', prepared: 'Always', level: 3 },
-                { name: 'Castigate', casting_time: '1 minute', prepared: 'Always', level: 5 },
-                { name: 'Shield', casting_time: '1 reaction', prepared: 'Always', level: 1 },
-            ] } });
-            const result = await handle(makeAction(), ps, campaignName);
-
-            expect(result.payload.eligibleSpells).toHaveLength(0);
-        });
-
-        it('excludes unprepared spells and includes prepared ones', async () => {
-            // Excludes unprepared (string false)
-            const ps1 = makePlayerStats({ spellAbilities: { spells: [
-                { name: 'Burning Hands', casting_time: '1 action', prepared: 'Not Prepared', level: 1 },
-            ] } });
-            let result = await handle(makeAction(), ps1, campaignName);
-            expect(result.payload.eligibleSpells).toHaveLength(0);
-
-            // Excludes unprepared (boolean false)
-            const ps2 = makePlayerStats({ spellAbilities: { spells: [
-                { name: 'Burning Hands', casting_time: '1 action', prepared: false, level: 1 },
-            ] } });
-            result = await handle(makeAction(), ps2, campaignName);
-            expect(result.payload.eligibleSpells).toHaveLength(0);
-
-            // Includes prepared
-            const ps3 = makePlayerStats({ spellAbilities: { spells: [
-                { name: 'Burning Hands', casting_time: '1 action', prepared: 'Prepared', level: 1 },
-            ] } });
-            result = await handle(makeAction(), ps3, campaignName);
-            expect(result.payload.eligibleSpells).toHaveLength(1);
-
-            // Includes always
-            const ps4 = makePlayerStats({ spellAbilities: { spells: [
                 { name: 'Burning Hands', casting_time: '1 action', prepared: 'Always', level: 1 },
+                { name: 'Cure Wounds', casting_time: 'Action', prepared: 'Always', level: 1 },
+                { name: 'Haste', casting_time: '1 bonus action', prepared: 'Always', level: 3 },
+                { name: 'Shield', casting_time: '1 reaction', prepared: 'Always', level: 1 },
+                { name: 'Castigate', casting_time: '1 minute', prepared: 'Always', level: 5 },
             ] } });
-            result = await handle(makeAction(), ps4, campaignName);
-            expect(result.payload.eligibleSpells).toHaveLength(1);
+
+            const result = await handle(makeAction(), ps, campaignName);
+
+            expect(result.payload.eligibleSpells.map(s => s.name)).toEqual(['Burning Hands', 'Cure Wounds']);
+            expect(result.payload.hasWarnings).toBe(false);
+            expect(result.payload.description).toContain('Available spells: Burning Hands, Cure Wounds.');
         });
 
-        it('handles null or missing spellAbilities/spells gracefully', async () => {
-            expect((await handle(makeAction(), makePlayerStats({ spellAbilities: null }), campaignName)).payload.eligibleSpells).toHaveLength(0);
-            expect((await handle(makeAction(), makePlayerStats({ spellAbilities: {} }), campaignName)).payload.eligibleSpells).toHaveLength(0);
-            expect((await handle(makeAction(), null, campaignName)).payload.eligibleSpells).toHaveLength(0);
-        });
-    });
+        it('offers only prepared spells — excludes "Not Prepared" and boolean false', async () => {
+            const ps = makePlayerStats({ spellAbilities: { spells: [
+                { name: 'UnpreparedString', casting_time: '1 action', prepared: 'Not Prepared', level: 1 },
+                { name: 'UnpreparedBool', casting_time: '1 action', prepared: false, level: 1 },
+                { name: 'PreparedSpell', casting_time: '1 action', prepared: 'Prepared', level: 1 },
+                { name: 'AlwaysSpell', casting_time: '1 action', prepared: 'Always', level: 1 },
+            ] } });
 
-    describe('handle — single-target filtering', () => {
-        it('excludes multi-target spells (AoE or maxTargets > 1) and includes single-target spells', async () => {
-            // Excludes AoE
-            const ps1 = makePlayerStats();
-            let result = await handle(makeAction(), ps1, campaignName);
+            const result = await handle(makeAction(), ps, campaignName);
+
+            expect(result.payload.eligibleSpells.map(s => s.name)).toEqual(['PreparedSpell', 'AlwaysSpell']);
+        });
+
+        it('handles null/missing spell data gracefully — empty picker with the "No spells" copy', async () => {
+            const cases = [
+                makePlayerStats({ spellAbilities: null }),
+                makePlayerStats({ spellAbilities: {} }),
+                null,
+            ];
+            for (const ps of cases) {
+                const result = await handle(makeAction(), ps, campaignName);
+                expect(result.payload.eligibleSpells).toHaveLength(0);
+                expect(result.payload.hasWarnings).toBe(false);
+                expect(result.payload.description).toContain('No spells');
+            }
+        });
+
+        it('excludes multi-target spells (AoE or maxTargets > 1) with a warning; includes single-target spells', async () => {
+            // AoE spell → excluded and listed in the Excluded warning section.
+            let result = await handle(makeAction(), makePlayerStats(), campaignName);
             expect(result.payload.eligibleSpells.find(s => s.name === 'Fireball')).toBeUndefined();
             expect(result.payload.hasWarnings).toBe(true);
+            expect(result.payload.description).toContain('Excluded');
+            expect(result.payload.description).toContain('Fireball');
 
-            // Excludes maxTargets > 1
-            const ps2 = makePlayerStats({ spellAbilities: { spells: [
+            // maxTargets > 1 → excluded + warned.
+            result = await handle(makeAction(), makePlayerStats({ spellAbilities: { spells: [
                 { name: 'Acid Splash', casting_time: '1 action', prepared: 'Always', level: 1, automation: { maxTargets: 2 } },
-            ] } });
-            result = await handle(makeAction(), ps2, campaignName);
+            ] } }), campaignName);
             expect(result.payload.eligibleSpells).toHaveLength(0);
             expect(result.payload.hasWarnings).toBe(true);
 
-            // Includes single-target without area or maxTargets
-            const ps3 = makePlayerStats({ spellAbilities: { spells: [
+            // Plain single-target spell → included, and NO warning section at all.
+            result = await handle(makeAction(), makePlayerStats({ spellAbilities: { spells: [
                 { name: 'Burning Hands', casting_time: '1 action', prepared: 'Always', level: 1 },
-            ] } });
-            result = await handle(makeAction(), ps3, campaignName);
+            ] } }), campaignName);
             expect(result.payload.eligibleSpells).toHaveLength(1);
             expect(result.payload.hasWarnings).toBe(false);
+            expect(result.payload.description).not.toContain('Excluded');
 
-            // Includes maxTargets <= 1
-            const ps4 = makePlayerStats({ spellAbilities: { spells: [
+            // maxTargets <= 1 → included.
+            result = await handle(makeAction(), makePlayerStats({ spellAbilities: { spells: [
                 { name: 'Magic Missile', casting_time: '1 action', prepared: 'Always', level: 1, automation: { maxTargets: 1 } },
-            ] } });
-            result = await handle(makeAction(), ps4, campaignName);
+            ] } }), campaignName);
             expect(result.payload.eligibleSpells).toHaveLength(1);
             expect(result.payload.hasWarnings).toBe(false);
         });
-    });
 
-    describe('handle — spell data structure', () => {
-        it('includes name, level, casting_time, range and derived fields with correct defaults', async () => {
-            const ps = makePlayerStats();
-            const result = await handle(makeAction(), ps, campaignName);
+        it('stamps derived picker fields (isSingleTarget, hasAreaOfEffect, maxTargets default 1) and passes the disk row through', async () => {
+            const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
             const spell = result.payload.eligibleSpells.find(s => s.name === 'Burning Hands');
             expect(spell.name).toBe('Burning Hands');
@@ -204,67 +199,37 @@ describe('reactionSpellHandler', () => {
 
         // Class A #1076-fu4 (B5-13 no-fallback law): the retired
         // `level: spell.level || 0` stamp LAUNDERED a corrupt spellbook entry
-        // (level missing) into a level-0 cantrip cast — the fixpass#348 harm
-        // class (prepareSpellCast's isCantrip branch skips slot payment AND
-        // concentration). This pin documented that fabrication; it is flipped
-        // to the honest refusal (strongest form): a corrupt entry is NOT offered
-        // in the picker, with a loud console.error, zero writes. The maxTargets
-        // default (=1) stays pinned by the 'Burning Hands' structure test above.
+        // (level missing) into a level-0 cantrip cast — prepareSpellCast's
+        // isCantrip branch then skips slot payment AND concentration. The honest
+        // face pinned here: the corrupt row is NOT offered in the picker, with a
+        // loud console.error, zero writes.
         it('Class A #1076-fu4: a corrupt spellbook entry (no level) is NOT offered in the picker (never laundered to a level-0 cantrip)', async () => {
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
             const ps = makePlayerStats({ spellAbilities: { spells: [
                 { name: 'Corrupt', casting_time: '1 action', prepared: 'Always' },
             ] } });
+
             const result = await handle(makeAction(), ps, campaignName);
 
             expect(result.payload.eligibleSpells).toHaveLength(0);
             expect(consoleSpy).toHaveBeenCalledTimes(1);
             consoleSpy.mockRestore();
         });
-    });
 
-    describe('handle — description content', () => {
-        it('describes the trigger behavior and lists available spells', async () => {
-            const ps = makePlayerStats();
+        it('excludes Self-range spells (they target the caster, not the leaving creature)', async () => {
+            const ps = makePlayerStats({ spellAbilities: { spells: [
+                { name: 'Armor of Agathys', casting_time: '1 action', prepared: 'Always', level: 1, range: 'Self' },
+                { name: 'Fire Bolt', casting_time: '1 action', prepared: 'Always', level: 0, range: '120 feet' },
+            ] } });
+
             const result = await handle(makeAction(), ps, campaignName);
 
-            expect(result.payload.description).toContain('leaves your reach');
-            expect(result.payload.description).toContain('Burning Hands');
-        });
-
-        it('lists excluded multi-target spells in the description', async () => {
-            const ps = makePlayerStats();
-            const result = await handle(makeAction(), ps, campaignName);
-
+            expect(result.payload.eligibleSpells.map(s => s.name)).toEqual(['Fire Bolt']);
             expect(result.payload.hasWarnings).toBe(true);
-            expect(result.payload.description).toContain('Excluded');
-            expect(result.payload.description).toContain('Fireball');
-        });
-
-        it('reports no spells when none match the eligibility filters', async () => {
-            const ps = makePlayerStats({ spellAbilities: { spells: [
-                { name: 'Shield', casting_time: '1 reaction', prepared: 'Always' },
-                { name: 'Mage Armor', casting_time: '1 bonus action', prepared: 'Always' },
-            ] } });
-            const result = await handle(makeAction(), ps, campaignName);
-
-            expect(result.payload.description).toContain('No spells');
-            expect(result.payload.hasWarnings).toBe(false);
-        });
-
-        it('includes no warning section when all spells are eligible', async () => {
-            const ps = makePlayerStats({ spellAbilities: { spells: [
-                { name: 'Burning Hands', casting_time: '1 action', prepared: 'Always', level: 1 },
-                { name: 'Magic Missile', casting_time: '1 action', prepared: 'Always', level: 1 },
-            ] } });
-            const result = await handle(makeAction(), ps, campaignName);
-
-            expect(result.payload.hasWarnings).toBe(false);
-            expect(result.payload.description).not.toContain('Excluded');
         });
     });
 
-    describe('handle — once-per-round latch (FT-099)', () => {
+    describe('handle — once-per-round gate (FT-099)', () => {
         it('refuses at the row click when the latch is stamped this round — picker never opens, zero spend', async () => {
             useRuntimeState.getRuntimeValue.mockImplementation((_c, key) => {
                 if (key === '_Reactive_Spell_usedRound') return { round: 1, activeCreature: playerName };
@@ -276,33 +241,19 @@ describe('reactionSpellHandler', () => {
             expect(result.payload.eligibleSpells).toBeUndefined();
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toContain('already used this round');
-            const refusalLog = logService.addEntry.mock.calls.find(c => c[1]?.automationType === 'reactive_spell_refused');
-            expect(refusalLog).toBeTruthy();
+            expect(logService.addEntry.mock.calls.find(c => c[1]?.automationType === 'reactive_spell_refused')).toBeTruthy();
             expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it('refuses without an armed target', async () => {
+        it('refuses without an armed target — picker never opens, zero spend', async () => {
             getTargetFromAttacker.mockReturnValueOnce(null);
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
             expect(result.payload.eligibleSpells).toBeUndefined();
             expect(result.payload.description).toContain('requires a target');
-            const refusalLog = logService.addEntry.mock.calls.find(c => c[1]?.automationType === 'reactive_spell_refused');
-            expect(refusalLog).toBeTruthy();
-        });
-
-        it('excludes Self-target spells from eligibility', async () => {
-            const ps = makePlayerStats({ spellAbilities: { spells: [
-                { name: 'Armor of Agathys', casting_time: '1 action', prepared: 'Always', level: 1, range: 'Self' },
-                { name: 'Fire Bolt', casting_time: '1 action', prepared: 'Always', level: 0, range: '120 feet' },
-            ] } });
-
-            const result = await handle(makeAction(), ps, campaignName);
-
-            const names = result.payload.eligibleSpells.map(s => s.name);
-            expect(names).toEqual(['Fire Bolt']);
-            expect(result.payload.hasWarnings).toBe(true);
+            expect(logService.addEntry.mock.calls.find(c => c[1]?.automationType === 'reactive_spell_refused')).toBeTruthy();
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         });
     });
 
@@ -314,21 +265,33 @@ describe('reactionSpellHandler', () => {
             });
         });
 
-        it('stamps the round latch awaited before recording, stores reaction, and returns ok', async () => {
+        it('commits: stamps the round latch (awaited, before the record), appends the campaign-level reaction row, logs ability_use, returns ok', async () => {
             const ps = makePlayerStats();
             const spellData = { name: 'Burning Hands', level: 3, range: '120 feet' };
 
             const result = await applyWarCasterReaction('Goblin', 'Burning Hands', spellData, ps, campaignName);
 
             expect(result).toEqual({ ok: true });
-            const latchCall = useRuntimeState.setRuntimeValue.mock.calls.find(c => c[1] === '_Reactive_Spell_usedRound');
-            expect(latchCall).toBeTruthy();
-            expect(latchCall[0]).toBe(playerName);
-            expect(latchCall[2]).toEqual({ round: 1, activeCreature: playerName });
-            const storedCall = useRuntimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'warCasterReactions');
-            const latchIdx = useRuntimeState.setRuntimeValue.mock.calls.indexOf(latchCall);
-            const storedIdx = useRuntimeState.setRuntimeValue.mock.calls.indexOf(storedCall);
+
+            // Latch: canonical markOncePerTurn writer shape { round, activeCreature },
+            // keyed to the HOLDER's store — exact 4-arg call pin.
+            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+                playerName,
+                '_Reactive_Spell_usedRound',
+                { round: 1, activeCreature: playerName },
+                campaignName,
+            );
+
+            // CLA-371: the latch is stamped BEFORE the reaction is recorded.
+            const latchIdx = useRuntimeState.setRuntimeValue.mock.calls.findIndex(c => c[1] === '_Reactive_Spell_usedRound');
+            const storedIdx = useRuntimeState.setRuntimeValue.mock.calls.findIndex(c => c[1] === 'warCasterReactions');
+            expect(latchIdx).toBeGreaterThanOrEqual(0);
             expect(latchIdx).toBeLessThan(storedIdx);
+
+            // Reaction row: campaign-level store (campaignKeys.js registration),
+            // appended with the full record shape.
+            const storedCall = useRuntimeState.setRuntimeValue.mock.calls[storedIdx];
+            expect(storedCall[0]).toBe('campaign');
             expect(storedCall[2]).toEqual(expect.arrayContaining([
                 expect.objectContaining({
                     targetName: 'Goblin',
@@ -337,65 +300,8 @@ describe('reactionSpellHandler', () => {
                     characterName: playerName,
                 }),
             ]));
-        });
 
-        it('appends to existing reactions without mutating the stored array', async () => {
-            const ps = makePlayerStats();
-            const spellData = { name: 'Fireball', level: 3, range: '150 feet' };
-            const existing = [{ targetName: 'Orc', spellName: 'Magic Missile' }];
-
-            useRuntimeState.getRuntimeValue.mockImplementation((_c, key) => (key === 'warCasterReactions' ? existing : null));
-
-            await applyWarCasterReaction('Goblin', 'Fireball', spellData, ps, campaignName);
-
-            const storedCall = useRuntimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'warCasterReactions');
-            expect(storedCall[2]).toHaveLength(2);
-            expect(existing).toHaveLength(1);
-        });
-
-        it('refuses on the same-round latch with zero spend and a refused log', async () => {
-            const ps = makePlayerStats();
-            const spellData = { name: 'Burning Hands', level: 3, range: '120 feet' };
-
-            useRuntimeState.getRuntimeValue.mockImplementation((_c, key) => {
-                if (key === '_Reactive_Spell_usedRound') return { round: 1, activeCreature: playerName };
-                return null;
-            });
-
-            const result = await applyWarCasterReaction('Goblin', 'Burning Hands', spellData, ps, campaignName);
-
-            expect(result.ok).toBe(false);
-            expect(result.refused).toContain('already used this round');
-            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(logService.addEntry).toHaveBeenCalledWith(
-                campaignName,
-                expect.objectContaining({ automationType: 'reactive_spell_refused' }),
-            );
-        });
-
-        it('refuses when the leaving creature is out of the spell range — no latch, no log spend', async () => {
-            const ps = makePlayerStats();
-            const spellData = { name: 'Fire Bolt', level: 0, range: '120 feet' };
-
-            isWithinRange.mockResolvedValueOnce(false);
-
-            const result = await applyWarCasterReaction('Goblin', 'Fire Bolt', spellData, ps, campaignName);
-
-            expect(result.ok).toBe(false);
-            expect(result.refused).toContain('out of range');
-            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(logService.addEntry).toHaveBeenCalledWith(
-                campaignName,
-                expect.objectContaining({ automationType: 'reactive_spell_refused' }),
-            );
-        });
-
-        it('logs an ability_use entry', async () => {
-            const ps = makePlayerStats();
-            const spellData = { name: 'Burning Hands', level: 3, range: '120 feet' };
-
-            await applyWarCasterReaction('Goblin', 'Burning Hands', spellData, ps, campaignName);
-
+            // ability_use log row.
             expect(logService.addEntry).toHaveBeenCalledWith(
                 campaignName,
                 expect.objectContaining({
@@ -404,6 +310,47 @@ describe('reactionSpellHandler', () => {
                     abilityName: 'War Caster - Reactive Spell',
                     description: 'War Caster Reactive Spell: Casting Burning Hands as a reaction on Goblin.',
                 }),
+            );
+        });
+
+        it('appends to existing reactions without mutating the stored array', async () => {
+            const existing = [{ targetName: 'Orc', spellName: 'Magic Missile' }];
+            useRuntimeState.getRuntimeValue.mockImplementation((_c, key) => (key === 'warCasterReactions' ? existing : null));
+
+            await applyWarCasterReaction('Goblin', 'Fireball', { name: 'Fireball', level: 3, range: '150 feet' }, makePlayerStats(), campaignName);
+
+            const storedCall = useRuntimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'warCasterReactions');
+            expect(storedCall[2]).toHaveLength(2);
+            expect(existing).toHaveLength(1);
+        });
+
+        it('refuses on the same-round latch — zero spend, refused log, exact copy', async () => {
+            useRuntimeState.getRuntimeValue.mockImplementation((_c, key) => {
+                if (key === '_Reactive_Spell_usedRound') return { round: 1, activeCreature: playerName };
+                return null;
+            });
+
+            const result = await applyWarCasterReaction('Goblin', 'Burning Hands', { name: 'Burning Hands', level: 3, range: '120 feet' }, makePlayerStats(), campaignName);
+
+            expect(result).toEqual({ ok: false, refused: 'Once per round — Reactive Spell already used this round.' });
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(logService.addEntry).toHaveBeenCalledWith(
+                campaignName,
+                expect.objectContaining({ automationType: 'reactive_spell_refused' }),
+            );
+        });
+
+        it('refuses when the leaving creature is out of the spell range — no latch, no spend, exact copy', async () => {
+            isWithinRange.mockResolvedValueOnce(false);
+
+            const result = await applyWarCasterReaction('Goblin', 'Fire Bolt', { name: 'Fire Bolt', level: 0, range: '120 feet' }, makePlayerStats(), campaignName);
+
+            expect(isWithinRange).toHaveBeenCalledWith(playerName, 'Goblin', 120);
+            expect(result).toEqual({ ok: false, refused: 'Goblin is out of range for Fire Bolt (120 feet).' });
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(logService.addEntry).toHaveBeenCalledWith(
+                campaignName,
+                expect.objectContaining({ automationType: 'reactive_spell_refused' }),
             );
         });
     });

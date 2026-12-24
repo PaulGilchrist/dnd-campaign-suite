@@ -1,13 +1,15 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // SP-080 no-spend family (§CLA-208 pay-no-effect) gate lane: Maze has no chooser
 // modal, so gateMetamagic resolves the exact same armed initiative target mazeHandler
 // will use (getCombatContext + targetResolver.resolveTarget) and refuses UNPAID in
-// all three unresolvable branches — no creatures in combat, no armed target, armed
-// target no longer in combat — before prepareSpellCast/consumeMaterial/addEntry
-// (no slot, no caster concentration, no phantom cast). Refusal face: automation_info
-// popup plus one `maze_refused` automation log ending "Nothing spent." An armed
-// valid target keeps the paid lane verbatim; unlike sp079's deferred chooser, the
-// gate fires before the sorcerer metamagic queue too.
+// every unresolvable branch — no creatures in combat, no armed target, armed target
+// no longer in combat, and the 2014/5e row shape (name-side isMazeSpell match, no
+// automation block — the disk 5e Maze row) — before prepareSpellCast/
+// consumeMaterial/addEntry (no slot, no caster concentration, no phantom cast).
+// Refusal face: automation_info popup plus one `maze_refused` automation log ending
+// "Nothing spent." An armed valid target keeps the paid lane verbatim (wiring
+// pinned: the gate consults THIS campaign + caster). Unlike sp079's deferred
+// chooser, the gate fires before the sorcerer metamagic queue too.
 // Shared no-spend family pattern (twin: sp079-mass-suggestion): fixtures mirror
 // public/data/2024/spells.json, table-drive cases, one gate() helper, paid-lane
 // control (the ordinary-spell control lives in sp079 — not repeated here).
@@ -81,8 +83,8 @@ function makeWizard() {
 // Fixture mirrors public/data/2024/spells.json Maze (lv8, Action, 60 feet,
 // concentration, automation { type: 'maze', range: '60 feet' } — NO save
 // markers in the data: B2-3 ruling 2026-12-20, Maze grants no saving throw,
-// so the row carries no saveType/saveDc). The 5e row carries no automation
-// block; the name-side branch of isMazeSpell gates it identically.
+// so the row carries no saveType/saveDc). The 2014/5e row carries no automation
+// block at all — the table's 5e case pins that name-side shape.
 function makeMaze(overrides = {}) {
   return {
     name: 'Maze',
@@ -123,7 +125,6 @@ describe('SP-080 unarmed Maze cast — refused unpaid before any payment lane', 
       metaCtx: { ...passedCtx, slotConsumed: true },
       slotConsumed: true,
     }));
-    consumeMaterial.mockResolvedValue(true);
     getCombatContext.mockResolvedValue({ creatures: [{ name: 'DivinationWizard' }, { name: 'Androsphinx 1' }] });
     resolveTarget.mockResolvedValue(null);
   });
@@ -132,30 +133,45 @@ describe('SP-080 unarmed Maze cast — refused unpaid before any payment lane', 
     {
       name: 'no armed initiative target',
       resolved: null,
-      head: 'No target selected.',
+      popup: 'No target selected. Maze has no effect.',
       reason: 'no_target',
+      desc: 'Maze refused: no target selected. Nothing spent.',
     },
     {
       name: 'no creatures in combat',
       combat: { creatures: [] },
       resolved: null,
-      head: 'No creatures in combat.',
+      popup: 'No creatures in combat. Maze has no effect.',
       reason: 'no_creatures',
+      desc: 'Maze refused: no creatures in combat. Nothing spent.',
     },
     {
       name: 'armed target no longer in combat',
       resolved: { target: { name: 'Androsphinx 2' } },
-      head: 'Target "Androsphinx 2" not found in combat.',
+      popup: 'Target "Androsphinx 2" not found in combat. Maze has no effect.',
       reason: 'no_target',
+      desc: 'Maze refused: target "Androsphinx 2" not found in combat. Nothing spent.',
+    },
+    {
+      // The 2014/5e disk row has automation: null — isMazeSpell's name-side
+      // match must gate it identically (the automation.type side is the 2024
+      // shape above; a name-side-only regression would reopen the pay-no-effect
+      // hole for 5e campaigns while every other case stayed green).
+      name: '2014/5e row (name-side match, no automation block)',
+      spell: { name: 'Maze', level: 8, casting_time: '1 action', range: '60 feet', concentration: true },
+      resolved: null,
+      popup: 'No target selected. Maze has no effect.',
+      reason: 'no_target',
+      desc: 'Maze refused: no target selected. Nothing spent.',
     },
   ];
 
-  describe.each(REFUSAL_CASES)('$name — refuse face verbatim, nothing spent', ({ combat, resolved, head, reason }) => {
+  describe.each(REFUSAL_CASES)('$name — refuse face verbatim, nothing spent', ({ combat, resolved, popup, reason, desc, spell }) => {
     it('spends nothing (no slot, no material, no cast log) and emits the handler refusal face', async () => {
       if (combat) getCombatContext.mockResolvedValue(combat);
       resolveTarget.mockResolvedValue(resolved);
 
-      const { onExecute, setPopupHtml } = await gate(makeMaze());
+      const { onExecute, setPopupHtml } = await gate(spell ?? makeMaze());
 
       expect(prepareSpellCast).not.toHaveBeenCalled();
       expect(consumeMaterial).not.toHaveBeenCalled();
@@ -165,7 +181,7 @@ describe('SP-080 unarmed Maze cast — refused unpaid before any payment lane', 
         type: 'automation_info',
         name: 'Maze',
         automationType: 'maze_refused',
-        description: `${head} Maze has no effect.`,
+        description: popup,
       });
       expect(addEntry).toHaveBeenCalledTimes(1);
       const refused = addEntry.mock.calls[0][1];
@@ -176,7 +192,7 @@ describe('SP-080 unarmed Maze cast — refused unpaid before any payment lane', 
         characterName: 'DivinationWizard',
         abilityName: 'Maze',
       });
-      expect(refused.description).toBe(`Maze refused: ${head.charAt(0).toLowerCase()}${head.slice(1)} Nothing spent.`);
+      expect(refused.description).toBe(desc);
     });
   });
 
@@ -185,6 +201,11 @@ describe('SP-080 unarmed Maze cast — refused unpaid before any payment lane', 
 
     const { onExecute, setPopupHtml } = await gate(makeMaze());
 
+    // The gate consults the SAME combat context + armed initiative target the
+    // mazeHandler will use (this campaign, this caster) before deciding not to
+    // refuse — pin the wiring, not just the outcome.
+    expect(getCombatContext).toHaveBeenCalledWith(CAMPAIGN);
+    expect(resolveTarget).toHaveBeenCalledWith(CAMPAIGN, 'DivinationWizard');
     expect(prepareSpellCast).toHaveBeenCalledTimes(1);
     expect(onExecute).toHaveBeenCalledTimes(1);
     expect(addEntry).not.toHaveBeenCalled();
@@ -198,6 +219,7 @@ describe('SP-080 unarmed Maze cast — refused unpaid before any payment lane', 
     expect(onExecute).not.toHaveBeenCalled();
     expect(prepareSpellCast).not.toHaveBeenCalled();
     expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ automationType: 'maze_refused' }));
+    expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry.mock.calls[0][1]).toMatchObject({ automationType: 'maze_refused', reason: 'no_target' });
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 /**
  * FeyReinforcementsModal — arm-flow lane (modal UI ⇄ LIVE handler through a LIVE store).
  *
@@ -30,10 +30,11 @@
  *   strand): the latch HOLDS the pending window — the #519 release assessment
  *   says confirmFeyReinforcement cannot reject (sync setRuntimeValue mirror +
  *   the awaited addEntry carries its own .catch) and no retry face exists, so
- *   NO catch-release lands. A never-settling await (mock-only; the REAL
- *   setRuntimeValue is a sync mirror that cannot hang) strands the modal with
- *   the committed face inert and NO re-click recovery — pinned below as the
- *   held contract. A genuine rejection still escapes handleConfirm unhandled
+ *   NO catch-release lands. The held contract (committed face inert, re-click
+ *   stands down, no recovery) is pinned by the double-press test's mid-window
+ *   leg; the old never-settling mock scenario was REMOVED as redundant — the
+ *   REAL setRuntimeValue is a sync mirror that cannot hang, so that face was
+ *   mock-only. A genuine rejection still escapes handleConfirm unhandled
  *   (cannot be pinned without tripping Vitest's unhandled-rejection collector
  *   — same realm-split caveat as EyebiteEffectModal.player-save.test.jsx:25-30).
  * - FeyReinforcementsModal stage copy: stage lead copy, checkbox note and CTA
@@ -108,8 +109,6 @@ function makeProps(overrides = {}) {
 const concNote = (noConc) => (noConc ? ' Concentration skipped — duration 1 minute.' : '');
 const castsPhrase = (n) => `${n} free cast${n === 1 ? '' : 's'}`;
 const EM_COPY = (spell) => `Open your spell sheet and cast ${spell} normally — no spell slot will be consumed.`;
-const armedPopup = (feature, spell, usesMax, noConc) =>
-    `${feature}: ${spell} free cast armed (${castsPhrase(usesMax)} available).${concNote(noConc)}<br/><br/><em>${EM_COPY(spell)}</em>`;
 // textContent of the parsed popup (BR contributes nothing).
 const armedText = (feature, spell, usesMax, noConc) =>
     `${feature}: ${spell} free cast armed (${castsPhrase(usesMax)} available).${concNote(noConc)}${EM_COPY(spell)}`;
@@ -228,23 +227,22 @@ describe('FeyReinforcementsModal — arm flow through the live store', () => {
             expect(props.onClose).not.toHaveBeenCalled();
         });
 
-        it('result renders through dangerouslySetInnerHTML: parsed <em> and two <br>, never escaped markup', async () => {
+        it('result renders parsed HTML (real handler markup): <em> and two <br> as ELEMENTS, never escaped text', async () => {
             const { container } = render(<FeyReinforcementsModal {...makeProps()} />);
             await clickSummon();
 
             await screen.findByText(EM_COPY('Summon Fey'));
             const body = container.querySelector('.sp-body');
+            // Parsed, not escaped: the shipped <em>/<br> markup survives as real
+            // elements (the sp-body sink is sanitizeHtml-wrapped; br/em are
+            // allowlisted — sanitize.js:19). The byte-exact COPY contract is
+            // pinned by the arm-flow test's textContent; here only the
+            // parse-vs-escape structure is observable behavior.
             expect(body.querySelector('em')).not.toBeNull();
             expect(body.querySelector('em').textContent).toBe(EM_COPY('Summon Fey'));
             expect(body.querySelectorAll('br')).toHaveLength(2);
-            // Byte-exact markup structure (serializer emits void <br>; normalize to pin the
-            // shipped template, then prove nothing was escaped into visible text).
-            // Wave B (#12, injection-wave-triage §3): the sp-body sink is now
-            // sanitizeHtml-wrapped; <br>/<em> are allowlisted (sanitize.js:19), so
-            // these pins SURVIVE byte-identically (comment-only migration — the
-            // assertions are unchanged).
-            expect(body.innerHTML.replace(/<br>/g, '<br/>')).toBe(armedPopup('Fey Reinforcements', 'Summon Fey', 1, false));
-            expect(body.innerHTML).not.toContain('&lt;em&gt;');
+            // Nothing escaped into visible text (escaped markup would surface
+            // as a literal "<em>" text node).
             expect(screen.queryByText(/<em>/)).not.toBeInTheDocument();
         });
 
@@ -351,36 +349,6 @@ describe('FeyReinforcementsModal — arm flow through the live store', () => {
             expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, row]]);
             expect(log).toEqual([{ campaign: CAMPAIGN, entry: row }]);
         });
-
-        // The old :343 never-settling flag pin, FLIPPED to the landed HOLD
-        // contract: the latch holds the pending window, so a never-settling
-        // await (mock-only — the REAL setRuntimeValue is a sync mirror) strands
-        // the modal with the committed face inert and NO re-click recovery
-        // (#519: the service cannot reject and no retry face exists → no
-        // release leg; contrast the null-arm releases on the #528 siblings).
-        it('setRuntimeValue never settles (mock-only hang): the held latch strands stage one inert — a re-click does NOT recover (FLAG)', async () => {
-            const { container } = render(<FeyReinforcementsModal {...makeProps()} />);
-            runtime.setRuntimeValue.mockImplementationOnce(() => new Promise(() => {}));
-
-            await clickSummon();
-
-            // Stranded at the latch write: cell unwritten, stamp/log/popup all
-            // dead, stage one copy intact BUT the faces are committed-inert.
-            expect(runtime.setRuntimeValue.mock.calls).toEqual([[PLAYER, LATCH, 1, CAMPAIGN]]);
-            expect(cells.has(`${PLAYER}|${LATCH}`)).toBe(false);
-            expect(logService.addEntry.mock.calls).toEqual([]);
-            expect(log).toEqual([]);
-            expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-            expect(container.querySelector('.sp-body p').textContent).toBe(LEAD_COPY);
-            expect(screen.getByRole('button', { name: 'Summon Fey' })).toBeDisabled();
-            expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-            // The held latch stands the re-click down: no second dispatch, no recovery.
-            fireEvent.click(screen.getByRole('button', { name: 'Summon Fey' }));
-            expect(runtime.setRuntimeValue.mock.calls).toHaveLength(1);
-            expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-        });
     });
 
     describe('close semantics', () => {
@@ -413,11 +381,12 @@ describe('FeyReinforcementsModal — arm flow through the live store', () => {
             expect(log).toHaveLength(1);
         });
 
-        it.each(['.sp-overlay', '.sp-modal'])('click on %s is inert: no close path exists on either container', (selector) => {
+        it('clicks on the overlay backdrop AND the modal are inert: no close path exists on either container', () => {
             const props = makeProps();
             render(<FeyReinforcementsModal {...props} />);
 
-            fireEvent.click(document.querySelector(selector));
+            fireEvent.click(document.querySelector('.sp-overlay'));
+            fireEvent.click(document.querySelector('.sp-modal'));
 
             expect(props.onClose).not.toHaveBeenCalled();
             expect(runtime.getRuntimeValue.mock.calls).toEqual([]);

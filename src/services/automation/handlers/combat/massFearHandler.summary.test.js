@@ -1,11 +1,15 @@
-// @maintained-by-ai 2026-10-16
-// Lane: popup/summary text composition (exact strings), buildSaveDc auto-object
-// saveDc/saveAbility defaults, condition-label capitalization, and the exact
-// defaulted single-target createSaveListener config for resolveMassFear.
-// Sibling lanes: massFearHandler.test.js owns target selection
-// (incl. range parsing and the caster-only 'No targets in range.' popup);
-// massFearHandler.saveResults.test.js owns save-listener config + saveResults
-// processing (full-string default target-log with 'Frightened', condition writes).
+// @maintained-by-ai 2026-12-24
+// Lane: popup/summary text composition (exact popup object + summary log row
+// for all-fail / mixed / all-save outcomes), buildSaveDc auto-object defaults
+// (saveDc ?? 'ability' — an authored 0 rides through, never demoted — and
+// saveAbility || 'WIS'), and the per-target announcement row (defaulted WIS
+// saveType + capitalized custom condition label) for resolveMassFear.
+// Sibling lanes: massFearHandler.test.js owns target selection, range parsing
+// and the corrupt-range refusal (Class A #1115);
+// massFearHandler.saveResults.test.js owns save-listener config (incl. the
+// defaulted WIS/frightened config + custom passthrough) and saveResults
+// processing (condition writes, expirations, immunity gate, per-target
+// 'Frightened' announcements).
 // Fully mocked, deterministic, turn-based.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -51,8 +55,9 @@ import * as expirations from '../../../rules/effects/expirations.js';
 // ── Helpers ────────────────────────────────────────────────────
 
 const campaignName = 'test-campaign';
+const DC = 13;
 
-function makePlayerStats(overrides = {}) {
+function makePlayerStats() {
   return {
     name: 'TestCaster',
     level: 5,
@@ -61,7 +66,6 @@ function makePlayerStats(overrides = {}) {
       { name: 'INT', modifier: 4 },
       { name: 'WIS', modifier: 2 },
     ],
-    ...overrides,
   };
 }
 
@@ -85,206 +89,107 @@ function casterAnd(...creatures) {
 
 // ── Tests ──────────────────────────────────────────────────────
 
-describe('massFearHandler.resolveMassFear - popup summary', () => {
+describe('massFearHandler.resolveMassFear - summary composition, option defaults & announcement', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    savePrompt.buildSaveDc.mockReturnValue(14);
-    // Default: all saves fail
-    savePrompt.createSaveListener.mockImplementation((_camp, _cfg) => {
-      return { promptId: 'mass-fear-prompt', promise: Promise.resolve({ success: false }) };
-    });
-    runtimeState.getRuntimeValue.mockReturnValue(undefined);
-    runtimeState.setRuntimeValue.mockResolvedValue(undefined);
-    logService.addEntry.mockResolvedValue({});
-    expirations.addExpiration.mockReturnValue(undefined);
-  });
-
-  it('returns automation_info popup with affected summary and logs it as ability_use', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
-
-    const result = await resolve({ saveDc: 14, saveType: 'WIS', range: '20_ft' });
-
-    expect(result.type).toBe('popup');
-    expect(result.payload).toEqual({
-      type: 'automation_info',
-      name: 'Mass Fear',
-      description: 'Mass Fear: 1 creature(s) affected — Goblin. 0 creature(s) saved.',
-    });
-    // Final summary log (per-target logs carry promptId; this exact-object
-    // pin only matches the summary call).
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'ability_use',
-      characterName: 'TestCaster',
-      abilityName: 'Mass Fear',
-      description: 'Mass Fear: 1 creature(s) affected — Goblin. 0 creature(s) saved.',
-    });
-  });
-
-  it('counts saved creatures in summary when some save', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(casterAnd(
-      { name: 'Goblin', type: 'monster' },
-      { name: 'Orc', type: 'monster' },
-    ));
-    rangeCheck.isWithinRange.mockResolvedValue(true);
-
-    let callIndex = 0;
-    const results = [false, true]; // Goblin fails, Orc saves
-    savePrompt.createSaveListener.mockImplementation((_camp, _cfg) => {
-      const idx = callIndex++;
-      return {
-        promptId: `prompt-${idx}`,
-        promise: Promise.resolve({ success: results[idx] }),
-      };
-    });
-
-    const result = await resolve({ saveDc: 14, saveType: 'WIS', range: '20_ft' });
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toBe('Mass Fear: 1 creature(s) affected — Goblin. 1 creature(s) saved.');
-  });
-
-  it('reports "No creatures affected" when all save', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
-    savePrompt.createSaveListener.mockImplementation((_camp, _cfg) => {
-      return { promptId: 'mass-fear-prompt', promise: Promise.resolve({ success: true }) };
-    });
-
-    const result = await resolve({ saveDc: 14, saveType: 'WIS', range: '20_ft' });
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toBe('Mass Fear: No creatures affected. 1 creature(s) saved.');
-  });
-});
-
-describe('massFearHandler.resolveMassFear - buildSaveDc auto object & condition label', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    savePrompt.buildSaveDc.mockReturnValue(13);
-    savePrompt.createSaveListener.mockImplementation((_camp, _cfg) => {
-      return { promptId: 'mass-fear-prompt', promise: Promise.resolve({ success: true }) };
-    });
-    runtimeState.getRuntimeValue.mockReturnValue(undefined);
-    runtimeState.setRuntimeValue.mockResolvedValue(undefined);
-    logService.addEntry.mockResolvedValue({});
-    expirations.addExpiration.mockReturnValue(undefined);
-  });
-
-  it('passes option.saveAbility through when saveDc is "ability"', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
-
-    // Class A #1115 (S43) fixture migration (disk shape): the 2024 Mass Fear
-    // option authors range '10_ft' — the retired `|| '10_ft'` tail is gone.
-    await resolve({ saveDc: 'ability', saveAbility: 'CON', range: '10_ft' });
-
-    expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
-      expect.objectContaining({ saveDc: 'ability', saveAbility: 'CON' }),
-      expect.any(Object),
-    );
-  });
-
-  it('defaults saveAbility to WIS when saveDc is "ability"', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
-
-    await resolve({ saveDc: 'ability', range: '10_ft' });
-
-    expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
-      expect.objectContaining({ saveDc: 'ability', saveAbility: 'WIS' }),
-      expect.any(Object),
-    );
-  });
-
-  it('defaults saveDc to "ability" when omitted, keeping option.saveAbility', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
-
-    await resolve({ saveAbility: 'CON', range: '10_ft' });
-
-    expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
-      expect.objectContaining({ saveDc: 'ability', saveAbility: 'CON' }),
-      expect.any(Object),
-    );
-  });
-
-  it('capitalizes custom condition label in target log description', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
-
-    await resolve({ saveType: 'WIS', condition: 'charmed', range: '10_ft' });
-
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'ability_use',
-      characterName: 'TestCaster',
-      abilityName: 'Mass Fear',
-      description: 'TestCaster uses Mass Fear! Goblin must make a WIS save (DC 13) or become Charmed.',
+    savePrompt.buildSaveDc.mockReturnValue(DC);
+    savePrompt.createSaveListener.mockImplementation(() => ({
       promptId: 'mass-fear-prompt',
-    });
-  });
-});
-
-describe('massFearHandler.resolveMassFear - range refusal & single-target config', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    savePrompt.buildSaveDc.mockReturnValue(13);
-    savePrompt.createSaveListener.mockImplementation((_camp, _cfg) => {
-      return { promptId: 'mass-fear-prompt', promise: Promise.resolve({ success: true }) };
-    });
+      promise: Promise.resolve({ success: true }),
+    }));
     runtimeState.getRuntimeValue.mockReturnValue(undefined);
     runtimeState.setRuntimeValue.mockResolvedValue(undefined);
     logService.addEntry.mockResolvedValue({});
     expirations.addExpiration.mockReturnValue(undefined);
   });
 
-  // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
-  // retired `option.range || '10_ft'` tail is DELETED — a blank/missing range
-  // refuses LOUD with the refusal popup + refusal row (the 2024 Mass Fear
-  // option authors '10_ft', so this face only ever fired on corrupt rows).
-  it.each([
-    { label: 'range is an empty string', option: { range: '' } },
-    { label: 'range is missing', option: {} },
-  ])('refuses with zero writes when the $label (Class A #1115 — the fabricated 10-ft radius is DELETED)', async ({ option }) => {
-    damageUtils.getCombatContext.mockResolvedValue(casterAnd(
-      { name: 'Goblin', type: 'monster' },
-      { name: 'Orc', type: 'monster' },
-    ));
-    rangeCheck.isWithinRange.mockResolvedValue(true);
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  // The disk-authored 2024 Mass Fear option shape (2024/classes.json Gloom
+  // Stalker → Stalker's Flurry): saveDc 'spell_save_dc', saveType 'WIS',
+  // range '10_ft'. buildSaveDc is mocked, so the resolved DC is DC throughout.
+  const authoredOption = { saveDc: 'spell_save_dc', saveType: 'WIS', range: '10_ft' };
 
-    const result = await resolve(option);
+  it.each([
+    {
+      label: 'all saves fail — every creature affected',
+      creatures: [{ name: 'Goblin', type: 'monster' }],
+      results: [false],
+      summary: 'Mass Fear: 1 creature(s) affected — Goblin. 0 creature(s) saved.',
+    },
+    {
+      label: 'mixed saves — affected and saved each counted',
+      creatures: [{ name: 'Goblin', type: 'monster' }, { name: 'Orc', type: 'monster' }],
+      results: [false, true],
+      summary: 'Mass Fear: 1 creature(s) affected — Goblin. 1 creature(s) saved.',
+    },
+    {
+      label: 'all saves succeed — no creatures affected',
+      creatures: [{ name: 'Goblin', type: 'monster' }],
+      results: [true],
+      summary: 'Mass Fear: No creatures affected. 1 creature(s) saved.',
+    },
+  ])('summary: $label', async ({ creatures, results, summary }) => {
+    damageUtils.getCombatContext.mockResolvedValue(casterAnd(...creatures));
+    rangeCheck.isWithinRange.mockResolvedValue(true);
+    let callIndex = 0;
+    savePrompt.createSaveListener.mockImplementation(() => {
+      const idx = callIndex++;
+      return { promptId: `prompt-${idx}`, promise: Promise.resolve({ success: results[idx] }) };
+    });
+
+    const result = await resolve(authoredOption);
 
     expect(result).toEqual({
       type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: 'Mass Fear',
-        description: "Mass Fear refused: the option's range could not be resolved. Nothing spent.",
-      },
+      payload: { type: 'automation_info', name: 'Mass Fear', description: summary },
     });
-    expect(errSpy).toHaveBeenCalledWith(
-      '[massFearHandler] Option carries no range — refusing with zero writes (never fabricate):',
-      option,
-    );
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      automationType: 'mass_fear_refused',
-      reason: 'range_missing',
-    }));
-    // Zero writes: no save prompts, no range gate, no condition writes.
-    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-    expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    errSpy.mockRestore();
+    // The summary row is the final log call: the per-target announcements
+    // carry promptId, the summary row does not.
+    expect(logService.addEntry).toHaveBeenLastCalledWith(campaignName, {
+      type: 'ability_use',
+      characterName: 'TestCaster',
+      abilityName: 'Mass Fear',
+      description: summary,
+    });
   });
 
-  it('sends exact defaulted config to a single primary target', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
-      { name: 'Goblin', type: 'monster' },
-    ]));
+  // buildMassFearConfig's auto object: saveDc ?? 'ability' (an authored 0
+  // rides through as 0 — the #495 idiom, never demoted to an ability DC) and
+  // saveAbility || 'WIS'. Row 1 pins both passthrough legs with a falsy 0;
+  // row 2 pins both defaults.
+  it.each([
+    {
+      label: 'authored saveDc: 0 and saveAbility ride through (never demoted)',
+      option: { saveDc: 0, saveAbility: 'CON', range: '10_ft' },
+      expected: { saveDc: 0, saveAbility: 'CON' },
+    },
+    {
+      label: 'both omitted — saveDc defaults to "ability", saveAbility to WIS',
+      option: { range: '10_ft' },
+      expected: { saveDc: 'ability', saveAbility: 'WIS' },
+    },
+  ])('buildSaveDc auto object: $label', async ({ option, expected }) => {
+    damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
 
-    // Class A #1115 (S43) fixture migration (disk shape): the 2024 Mass Fear
-    // option authors range '10_ft' — the pin's subject is the DEFAULTED save
-    // config, the range leg is incidental.
-    await resolve({ range: '10_ft' });
+    await resolve(option);
 
-    expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
-    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin', saveType: 'WIS', saveDc: 13, dcSuccess: 'none', condition: 'frightened',
+    expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
+      expect.objectContaining(expected),
+      expect.any(Object),
+    );
+  });
+
+  it('announcement row: defaulted WIS saveType + capitalized custom condition label', async () => {
+    damageUtils.getCombatContext.mockResolvedValue(casterAnd({ name: 'Goblin', type: 'monster' }));
+
+    // saveType omitted → 'WIS' default; custom condition 'charmed' → 'Charmed'.
+    await resolve({ condition: 'charmed', range: '10_ft' });
+
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+      type: 'ability_use',
+      characterName: 'TestCaster',
+      abilityName: 'Mass Fear',
+      description: `TestCaster uses Mass Fear! Goblin must make a WIS save (DC ${DC}) or become Charmed.`,
+      promptId: 'mass-fear-prompt',
     });
   });
 });

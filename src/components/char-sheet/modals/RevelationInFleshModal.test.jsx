@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import RevelationInFleshModal from './RevelationInFleshModal.jsx';
@@ -119,12 +119,13 @@ describe('RevelationInFleshModal', () => {
     );
     const nameOnly = screen.getByText('Without Desc');
     expect(nameOnly).toBeInTheDocument();
-    expect(nameOnly.closest('label').querySelector('span')).toBeNull();
+    // No description ⇒ the "— …" separator copy is never rendered.
+    expect(screen.queryByText(/—/)).not.toBeInTheDocument();
   });
 
   it('activates with the selected names, logs each returned logEntry, then swaps the selection UI for a plain-text result screen closed by Done', async () => {
-    // Producer-shape plain copy — mirrors revelationInFleshHandler.js:116
-    // (`${action.name}: ${validOptions.join(', ')} chosen. (N SP spent, …)`).
+    // Producer-shape plain copy — mirrors applyRevelationOptions' success
+    // description (`${action.name}: ${names.join(', ')} chosen. (N SP spent, …)`).
     const description = 'Revelation in Flesh: Charm Person, Detect Thoughts chosen. (2 SP spent, duration: 10 minutes)';
     const logEntry = { characterName: 'Warlock1', type: 'ability_use', description: 'Charm Person chosen. (1 SP spent, duration: 10 minutes)' };
     revelationHandler.applyRevelationOptions.mockResolvedValue(
@@ -193,7 +194,7 @@ describe('RevelationInFleshModal', () => {
       expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     });
     expect(consoleSpy).toHaveBeenCalledWith(
-      '[revelationInFleshModal:log-error]',
+      expect.stringContaining('log-error'),
       expect.any(Error)
     );
     consoleSpy.mockRestore();
@@ -210,14 +211,11 @@ describe('RevelationInFleshModal', () => {
     expect(mockOnClose).toHaveBeenCalledTimes(1);
   });
 
-  // ── Escaped-render regression (Wave D1 #24, injection-audit PLAIN-ESCAPE):
-  // the result face renders result.payload.description as JSX text — a
-  // markup-laden description (rules-data face: option names + action.name via
-  // revelationInFleshHandler.js) must render LITERALLY, never as injected
-  // elements. The old dangerouslySetInnerHTML sink (:44) parsed description
-  // markup as raw HTML. Both legs are mutant-discriminating against a sink
-  // regression: under the old sink getByText(full literal copy) fails (text
-  // split across injected elements) AND the element census bites independently.
+  // Escaped-render regression (Wave D1 #24, PLAIN-ESCAPE): the result face
+  // renders description as JSX text; a markup-laden description must render
+  // LITERALLY. Mutant-discriminating against a dangerouslySetInnerHTML sink
+  // regression: getByText(full literal copy) fails AND the element census
+  // bites independently.
   it('result copy escapes markup — literal text, zero element injection', async () => {
     const hostile = 'Revelation in Flesh: <b>Bolgor</b>, <img src=x> chosen. (2 SP spent, duration: 10 minutes)';
     revelationHandler.applyRevelationOptions.mockResolvedValue(successResult(hostile, []));
@@ -236,18 +234,13 @@ describe('RevelationInFleshModal', () => {
     expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 
-  // ── Committed latch (fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A;
-  // ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom) ──
-  // handleApply awaits applyRevelationOptions INLINE (self-apply — the result
-  // face swaps the view only post-resolve), so a same-tick double-press re-fires
-  // the spend over the window: the sorceryPoints read is the sync mirror, so the
-  // second press's spend gate PASSES and DOUBLE-SPENDS (double activeBuffs write
-  // + double log rows); with SP for only one selection it renders a FALSE 'Not
-  // enough Sorcery Points' refusal over the successful cast. Raw-dispatchEvent
-  // shape (#511/#521 mutant-discriminating): jsdom fires onClick on
-  // programmatically disabled buttons, so the ref latch is the only guard in the
-  // window — WITHOUT it the second press re-enters the handler. The hanging
-  // first settle holds the await window open so the committed face is observable
+  // Committed latch (fixpass#551 B4-FAMILY SELF-APPLY FLEET): handleApply
+  // awaits the handler inline, so a same-tick double-press re-fires the spend
+  // (the SP mirror is sync → the second press's spend gate PASSES → double
+  // spend + double log rows, or a false refusal over a successful cast). The
+  // ref latch guards same-tick re-entry; raw dispatchEvent is used because
+  // jsdom fires onClick on programmatically disabled buttons. The held first
+  // settle keeps the await window open so the committed face is observable
   // mid-window; the post-flush re-click leg proves the held latch survives.
   it('same-tick double-press activates ONCE — the second press stands down on the latch (committed face inert)', async () => {
     let resolveApply;

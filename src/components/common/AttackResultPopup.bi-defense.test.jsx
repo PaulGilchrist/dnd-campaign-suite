@@ -1,5 +1,4 @@
-// @maintained-by-ai 2026-10-17
-// @improved-by-ai
+// @maintained-by-ai 2026-12-24
 // BI-defense seam: AttackResultPopup owns the bookkeeping that runs when a defender
 // accepts the "Bardic Inspiration - Defense" offer in the roll popup — before/after
 // callbacks, inspiration-pool accounting, popup rewrite to auto-miss, the campaign
@@ -143,15 +142,9 @@ describe('AttackResultPopup — Bardic Inspiration (Defense)', () => {
       expect(onBeforeBiDefense.mock.calls[0][0]).toEqual(expectedPayload);
       expect(onAfterBiDefense.mock.calls[0][0]).toEqual(expectedPayload);
     });
-
-    it('runs the bookkeeping to completion even when the optional callbacks are omitted', async () => {
-      mockBardReads({ bardicInspirationUses: { current: 1 } });
-
-      renderPopup();
-      clickBiDefense();
-
-      await waitFor(defenseResolved);
-    });
+    // (Callbacks-omitted completion is exercised by every other test in this
+    // file — none of them pass onBefore/onAfterBiDefense and all await the
+    // terminal bookkeeping writes.)
   });
 
   describe('inspiration pool accounting', () => {
@@ -306,44 +299,42 @@ describe('AttackResultPopup — Bardic Inspiration (Defense)', () => {
   // disadvantage → lower, normal → first), never rolls[0], and never
   // fabricates a 0 for a missing die (#33b no-fabrication doctrine).
   describe('log-face attack total (mode-selected die)', () => {
-    it('logs the HIGHER die under advantage when rolls[0] is the discarded lower die', async () => {
+    it.each([
+      {
+        // rolls[0] = 5 is the discarded lower die; the mode-selected face is
+        // 17 → 17 + 3 = 20 < 29, so the miss narrative carries the honest
+        // total the popup itself displays (not the discarded 5 + 3 = 8).
+        label: 'advantage logs the HIGHER die when rolls[0] is the discarded lower die',
+        popup: { rolls: [5, 17], forcedMode: 'advantage' },
+        logs: [`Attack total (20) < new AC (${MISS_AC + DIE})`],
+        neverLogs: ['Attack total (8)'],
+      },
+      {
+        // rolls[0] = 17 is the discarded higher die; the mode-selected face
+        // is 5 → 5 + 3 = 8 >= 4 (not the discarded 17 + 3 = 20).
+        label: 'disadvantage logs the LOWER die when rolls[0] is the discarded higher die',
+        popup: { rolls: [17, 5], forcedMode: 'disadvantage', targetAc: HIT_AC },
+        logs: [`(8 >= ${HIT_AC + DIE})`],
+        neverLogs: ['(20 >= 4)'],
+      },
+      {
+        // buildPopupData stamps [r1, r2] even without a forced mode; normal
+        // reads r1 (18 + 3 = 21), never the stamped second die (4 + 3 = 7).
+        label: 'normal logs the first die (the second stamped die is ignored)',
+        popup: { rolls: [18, 4] },
+        logs: [`Attack total (${ATTACK_TOTAL}) < new AC (${MISS_AC + DIE})`],
+        neverLogs: ['Attack total (7)'],
+      },
+    ])('$label', async ({ popup, logs, neverLogs }) => {
       mockBardReads({ bardicInspirationUses: { current: 1 } });
-      // rolls[0] = 5 would log the discarded face (5 + 3 = 8); the mode-selected
-      // face is 17 → 17 + 3 = 20 < 29, so the miss narrative carries the honest
-      // total the popup itself displays.
-      renderPopup({ popupHtml: biDefensePopup({ rolls: [5, 17], forcedMode: 'advantage' }) });
+      renderPopup({ popupHtml: biDefensePopup(popup) });
       clickBiDefense();
 
       await waitFor(() => expect(logService.addEntry).toHaveBeenCalledTimes(1));
 
       const [, entry] = logService.addEntry.mock.calls[0];
-      expect(entry.description).toContain(`Attack total (20) < new AC (${MISS_AC + DIE})`);
-      expect(entry.description).not.toContain('Attack total (8)');
-    });
-
-    it('logs the LOWER die under disadvantage when rolls[0] is the discarded higher die', async () => {
-      mockBardReads({ bardicInspirationUses: { current: 1 } });
-      // rolls[0] = 17 would log 20; the mode-selected face is 5 → 5 + 3 = 8 >= 4.
-      renderPopup({ popupHtml: biDefensePopup({ rolls: [17, 5], forcedMode: 'disadvantage', targetAc: HIT_AC }) });
-      clickBiDefense();
-
-      await waitFor(() => expect(logService.addEntry).toHaveBeenCalledTimes(1));
-
-      const [, entry] = logService.addEntry.mock.calls[0];
-      expect(entry.description).toContain(`(8 >= ${HIT_AC + DIE})`);
-      expect(entry.description).not.toContain('(20 >= 4)');
-    });
-
-    it('logs the first die under normal mode (the second stamped die is ignored)', async () => {
-      mockBardReads({ bardicInspirationUses: { current: 1 } });
-      // buildPopupData stamps [r1, r2] even without a forced mode; normal reads r1.
-      renderPopup({ popupHtml: biDefensePopup({ rolls: [18, 4] }) });
-      clickBiDefense();
-
-      await waitFor(() => expect(logService.addEntry).toHaveBeenCalledTimes(1));
-
-      const [, entry] = logService.addEntry.mock.calls[0];
-      expect(entry.description).toContain(`Attack total (${ATTACK_TOTAL}) < new AC (${MISS_AC + DIE})`);
+      logs.forEach((clause) => expect(entry.description).toContain(clause));
+      neverLogs.forEach((clause) => expect(entry.description).not.toContain(clause));
     });
 
     // #827 template law (B6-7): the Lucky-reroll single stamp IS the selected
@@ -406,7 +397,7 @@ describe('AttackResultPopup — Bardic Inspiration (Defense)', () => {
       clickBiDefense();
 
       await waitFor(defenseResolved);
-      expect(consoleError).toHaveBeenCalled();
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('Failed to log entry'), expect.any(Error));
     });
 
     it('refuses to act when the defense popup names no defender', async () => {

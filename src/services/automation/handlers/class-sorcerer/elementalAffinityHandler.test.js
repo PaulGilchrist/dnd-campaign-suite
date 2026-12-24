@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Handler-only lane for Elemental Affinity (2024 Draconic Sorcery): the damage-type
 // choice modal payload, the valid-type guard, chosenType store + "set to"/"changed to"
 // log copy, and the Fiendish Resilience DELEGATION pins (fiendishResilienceHandler.test.js
@@ -59,19 +59,21 @@ describe('elementalAffinityHandler', () => {
     describe('handle', () => {
         it('returns modal with damage type options when no type has been chosen yet', async () => {
             getChosenRuntimeValue.mockReturnValue(undefined);
+            const action = makeAction();
+            const playerStats = makePlayerStats();
 
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            const result = await handle(action, playerStats, 'test-campaign', null);
 
             expect(result.type).toBe('modal');
             expect(result.modalName).toBe('elementalAffinity');
             expect(result.payload.damageTypes).toEqual(['Acid', 'Cold', 'Fire', 'Lightning', 'Poison']);
             expect(result.payload.existingType).toBeUndefined();
-            expect(result.payload.action).toEqual(makeAction());
-            expect(result.payload.playerStats).toEqual(makePlayerStats());
+            expect(result.payload.action).toEqual(action);
+            expect(result.payload.playerStats).toEqual(playerStats);
             expect(result.payload.campaignName).toBe('test-campaign');
         });
 
-        it('passes action-level damageTypes directly from action.damageTypes', async () => {
+        it('prefers action-level damageTypes over the automation-level list', async () => {
             getChosenRuntimeValue.mockReturnValue(undefined);
 
             const action = makeAction({ damageTypes: ['Fire', 'Cold'] });
@@ -97,15 +99,6 @@ describe('elementalAffinityHandler', () => {
             });
         });
 
-        it('passes automation-level damageTypes from action.automation.damageTypes', async () => {
-            getChosenRuntimeValue.mockReturnValue(undefined);
-
-            const action = makeAction({ automation: { damageTypes: ['Lightning', 'Poison'] } });
-            const result = await handle(action, makePlayerStats(), 'test-campaign', null);
-
-            expect(result.payload.damageTypes).toEqual(['Lightning', 'Poison']);
-        });
-
         it('delegates to Fiendish Resilience handler when action name is Fiendish Resilience', async () => {
             handleFiendishResilience.mockResolvedValue({ type: 'modal', payload: {} });
 
@@ -118,17 +111,11 @@ describe('elementalAffinityHandler', () => {
     });
 
     describe('applyTypeChoice', () => {
-        it('returns null and does not store or log for damage type not in the valid list', async () => {
-            const result = await applyTypeChoice(makeAction(), makePlayerStats(), 'test-campaign', 'Radiant');
-
-            expect(result).toBeNull();
-            expect(setChosenRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
-
-        it('returns null for damage type not in custom damageTypes list', async () => {
-            const action = makeAction({ automation: { damageTypes: ['Fire', 'Cold'] } });
-            const result = await applyTypeChoice(action, makePlayerStats(), 'test-campaign', 'Lightning');
+        it.each([
+            { label: 'a type outside the authored five', overrides: {}, choice: 'Radiant' },
+            { label: 'valid in the default five but outside a custom list', overrides: { automation: { damageTypes: ['Fire', 'Cold'] } }, choice: 'Lightning' },
+        ])('returns null with zero writes for $label', async ({ overrides, choice }) => {
+            const result = await applyTypeChoice(makeAction(overrides), makePlayerStats(), 'test-campaign', choice);
 
             expect(result).toBeNull();
             expect(setChosenRuntimeValue).not.toHaveBeenCalled();
@@ -136,7 +123,9 @@ describe('elementalAffinityHandler', () => {
         });
 
         it('stores the chosen type and returns popup with confirmation details for a valid damage type', async () => {
-            const result = await applyTypeChoice(makeAction(), makePlayerStats(), 'test-campaign', 'Fire');
+            const action = makeAction();
+
+            const result = await applyTypeChoice(action, makePlayerStats(), 'test-campaign', 'Fire');
 
             expect(setChosenRuntimeValue).toHaveBeenCalledWith(
                 expect.any(Object),
@@ -151,45 +140,23 @@ describe('elementalAffinityHandler', () => {
             expect(result.payload.description).toContain('Fire selected');
             expect(result.payload.description).toContain('resistance to Fire damage');
             expect(result.payload.automationType).toBe('elemental_affinity');
-            expect(result.payload.automation).toBeDefined();
+            expect(result.payload.automation).toEqual(action);
         });
 
-        it('logs ability_use with "set to" when no type was previously chosen', async () => {
-            getChosenRuntimeValue.mockReturnValue(undefined);
+        it.each([
+            { label: 'first choice', prior: undefined, choice: 'Acid', verb: 'set to' },
+            { label: 'reselecting the same type', prior: 'Poison', choice: 'Poison', verb: 'set to' },
+            { label: 'switching to a different type', prior: 'Fire', choice: 'Cold', verb: 'changed to' },
+        ])('logs ability_use "damage type $verb" ($label)', async ({ prior, choice, verb }) => {
+            getChosenRuntimeValue.mockReturnValue(prior);
 
-            await applyTypeChoice(makeAction(), makePlayerStats(), 'test-campaign', 'Acid');
+            await applyTypeChoice(makeAction(), makePlayerStats(), 'test-campaign', choice);
 
             expect(addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'ability_use',
                 characterName: 'SorcererBoy',
                 abilityName: 'Elemental Affinity',
-                description: 'Elemental Affinity — damage type set to Acid',
-            });
-        });
-
-        it('logs ability_use with "changed to" when switching to a different type', async () => {
-            getChosenRuntimeValue.mockReturnValue('Fire');
-
-            await applyTypeChoice(makeAction(), makePlayerStats(), 'test-campaign', 'Cold');
-
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-                type: 'ability_use',
-                characterName: 'SorcererBoy',
-                abilityName: 'Elemental Affinity',
-                description: 'Elemental Affinity — damage type changed to Cold',
-            });
-        });
-
-        it('logs ability_use with "set to" when reselecting the same type', async () => {
-            getChosenRuntimeValue.mockReturnValue('Poison');
-
-            await applyTypeChoice(makeAction(), makePlayerStats(), 'test-campaign', 'Poison');
-
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-                type: 'ability_use',
-                characterName: 'SorcererBoy',
-                abilityName: 'Elemental Affinity',
-                description: 'Elemental Affinity — damage type set to Poison',
+                description: `Elemental Affinity — damage type ${verb} ${choice}`,
             });
         });
 

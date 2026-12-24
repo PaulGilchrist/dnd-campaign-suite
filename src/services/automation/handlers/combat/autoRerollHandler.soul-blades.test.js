@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // CLA-320: manual Soul Blades Reactions row — RAW gates enforced:
 // trigger is a missed own Psychic Blade attack, natural 1 refuses,
 // already-homed misses refuse (double-dip guard), and the Psionic Energy
@@ -7,7 +7,12 @@
 // hitResolution.soul-blades.test.js owns the automatic resolveHit seam, and
 // the main autoRerollHandler.test.js owns the generic psionic_energy_die path
 // (empty-pool and default-max checks run BEFORE the homing dispatch, so they
-// are main's lane, not this file's).
+// are main's lane, not this file's) AND the corrupt-die face matrix against
+// the shared resolveValidatedPsionicDie helper — this file pins only the
+// HOMING-LEG call site (validate-first behind the refusal gates) with the
+// single canonical corrupt face. The applyMissTurnedHitDamage payload
+// contract lives in autoRerollHandler.damagePaths.test.js (same shared
+// helper), so the hit-conversion test below only pins that damage was applied.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle } from './autoRerollHandler.js';
@@ -58,6 +63,11 @@ vi.mock('../../../../services/character/classFeatures.js', () => ({
 
 const playerName = 'AasimarTest';
 const campaignName = 'test-campaign';
+
+// Captured ONCE at module scope — the afterEach restore below re-installs the
+// genuine Math.random (a `value: Math.random` restore read after stubbing
+// would re-install the stub itself).
+const originalRandom = Math.random;
 
 function makeAction() {
     return {
@@ -131,37 +141,29 @@ describe('autoRerollHandler — Soul Blades Homing Strikes manual row (CLA-320)'
     });
 
     afterEach(() => {
-        Object.defineProperty(Math, 'random', { value: Math.random, configurable: true, writable: true });
+        Object.defineProperty(Math, 'random', { value: originalRandom, configurable: true, writable: true });
     });
 
-    it('refuses when the last miss was not a Psychic Blade attack — pool intact', async () => {
-        seedRuntime(makeLastAttack({ isPsychicBlade: false, attackName: 'Shortsword' }));
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-        expect(result.payload.description).toContain('only works with Psychic Blade attacks');
-        expect(energyWrites()).toHaveLength(0);
-    });
-
-    it('refuses a natural 1 — pool intact', async () => {
-        seedRuntime(makeLastAttack({ d20: 1 }));
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-        expect(result.payload.description).toContain('natural 1');
-        expect(energyWrites()).toHaveLength(0);
-    });
-
+    // homingStrikeRefusal contract — one row per refusal branch (each negates
+    // one gate: non-Psychic-Blade attack, natural 1, then the three terms of
+    // the freshness predicate rollType/hit/attackerName). Every refusal must
+    // be an honest popup with ZERO psionic spend.
     it.each([
-        ['an attack that already hit', () => makeLastAttack({ hit: true })],
-        ["another creature's miss", () => makeLastAttack({ attackerName: 'Rogue Ally' })],
-        ['a recent saving throw', () => makeLastAttack({ rollType: 'save', saveType: 'Wisdom' })],
-    ])('refuses when no fresh own missed attack — %s — pool intact', async (_label, seedAttack) => {
-        seedRuntime(seedAttack());
+        ['a non-Psychic Blade miss', { isPsychicBlade: false, attackName: 'Shortsword' }, 'only works with Psychic Blade attacks'],
+        ['a natural 1', { d20: 1 }, 'natural 1'],
+        ['an attack that already hit', { hit: true }, 'No recent missed attack'],
+        ["another creature's miss", { attackerName: 'Rogue Ally' }, 'No recent missed attack'],
+        ['a recent saving throw', { rollType: 'save', saveType: 'Wisdom' }, 'No recent missed attack'],
+    ])('refuses the homing attempt on %s — pool intact', async (_label, overrides, expected) => {
+        seedRuntime(makeLastAttack(overrides));
         const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-        expect(result.payload.description).toContain('No recent missed attack');
+        expect(result.payload.description).toContain(expected);
         expect(energyWrites()).toHaveLength(0);
     });
 
+    // Double-dip guard: `homingStrikesAttempted || homingStrikesUsed` — both
+    // terms pinned (either flag alone already resolves the attack).
     it.each([
         ['homingStrikesAttempted', { homingStrikesAttempted: true }],
         ['homingStrikesUsed', { homingStrikesUsed: true }],
@@ -173,6 +175,10 @@ describe('autoRerollHandler — Soul Blades Homing Strikes manual row (CLA-320)'
         expect(energyWrites()).toHaveLength(0);
     });
 
+    // The dispatch is `trigger === 'psychic_blade_miss' || condition === …` —
+    // each row keeps one key and deletes the other, pinning BOTH directions
+    // of the OR (a rows requiring both keys would fail here: the generic
+    // psionic lane would roll + consume on the natural-1 miss instead).
     it.each([
         ['trigger only', 'condition'],
         ['condition only', 'trigger'],
@@ -219,23 +225,16 @@ describe('autoRerollHandler — Soul Blades Homing Strikes manual row (CLA-320)'
         expect(logs).toContain('Psionic Energy: 9/12');
     });
 
-    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave,
-    // the protectiveFieldHandler corrupt-die suite template): the resolver
-    // refuses a corrupt/missing energy_die_type with a non-numeric face (the
-    // token survives verbatim). Pre-fix the homing leg rolled the face as-is
-    // → NaN boosted total (or, via the resolver's old `|| 6`, a fabricated
-    // d6). Validate-first: loud refusal, no roll, no spend, no lastAttack
-    // stamp, no log row, zero writes (developer guard — no W13=A row). The
-    // homingStrikeRefusal gates still run FIRST (their faces above). B5-13
-    // test shape (it.each corrupt faces).
-    it.each([
-        ['the surviving token face', 'psionic_energy_die'],
-        ['a legacy non-numeric die string', 'd8'],
-        ['an undefined die', undefined],
-        ['a zero die', 0],
-    ])('corrupt psionic die (%s) refuses the homing attempt — pool intact, no stamp, no log row', async (_label, dieFace) => {
+    // No-fallback law (B5-13 family / charter Class A): the homing leg
+    // validates the resolver's die face BEFORE rolling (behind the
+    // homingStrikeRefusal gates) — a corrupt face refuses LOUDLY with zero
+    // writes: no spend, no lastAttack stamp, no log row, no damage roll. The
+    // full corrupt-face matrix is pinned by the main autoRerollHandler.test.js
+    // generic-leg suite against the SAME shared resolveValidatedPsionicDie
+    // helper; this canonical token face pins the HOMING-LEG call site only.
+    it('corrupt psionic die refuses the homing attempt — pool intact, no stamp, no log row', async () => {
         seedRuntime(makeLastAttack());
-        evaluateAutoExpression.mockReturnValue(dieFace);
+        evaluateAutoExpression.mockReturnValue('psionic_energy_die');
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
@@ -243,7 +242,7 @@ describe('autoRerollHandler — Soul Blades Homing Strikes manual row (CLA-320)'
             expect(result.payload.description).toBe('Soul Blades could not be used — its Psionic Energy die is invalid. Nothing was spent.');
             expect(consoleErrorSpy).toHaveBeenCalledWith(
                 '[autoRerollHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:',
-                playerName, dieFace,
+                playerName, 'psionic_energy_die',
             );
             expect(energyWrites()).toHaveLength(0);
             expect(lastAttackStamps()).toHaveLength(0);

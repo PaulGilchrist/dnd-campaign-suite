@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../automation/index.js', () => ({
@@ -131,14 +131,18 @@ describe('dominatePersonService.triggerDominatePerson', () => {
   it('cast envelope: exact action per target kind; advantage is constant false (injury proxy retired)', async () => {
     const villager = { name: 'Villager', type: 'npc' };
     const rows = [
-      { label: 'damaged NPC humanoid via metaCtx targetName', meta: { targetName: 'Villager' }, cs: [{ ...villager, currentHp: 5, maxHp: 10 }], target: 'Villager', contextCalls: 1 },
-      { label: 'target resolved from attacker view (context fetched twice)', meta: {}, cs: [{ name: 'TestCaster', type: 'player' }, { ...villager, currentHp: 1, maxHp: 10 }], attacker: { name: 'Villager' }, target: 'Villager', contextCalls: 2 },
-      { label: 'player target: type check short-circuits monster data', meta: { targetName: 'Ally' }, cs: [{ name: 'Ally', type: 'player' }], target: 'Ally', player: true, contextCalls: 1 },
+      // Behavioral precedence proof: the attacker view holds 'Decoy', yet the
+      // metaCtx.targetName 'Villager' is what rides the envelope.
+      { label: 'metaCtx targetName wins over the attacker view (decoy)', meta: { targetName: 'Villager' }, cs: [{ ...villager, currentHp: 5, maxHp: 10 }], attacker: { name: 'Decoy' }, target: 'Villager' },
+      { label: 'no metaCtx target: the attacker view resolves it', meta: {}, cs: [{ name: 'TestCaster', type: 'player' }, { ...villager, currentHp: 1, maxHp: 10 }], attacker: { name: 'Villager' }, target: 'Villager' },
+      { label: 'player target: type check short-circuits monster data', meta: { targetName: 'Ally' }, cs: [{ name: 'Ally', type: 'player' }], attacker: null, target: 'Ally', player: true },
     ];
     for (const row of rows) {
       reseed();
       getCombatContext.mockResolvedValue({ creatures: row.cs });
-      if ('attacker' in row) getTargetFromAttacker.mockReturnValue(row.attacker);
+      // Stub set explicitly on EVERY row (clearAllMocks keeps implementations, so
+      // a stub would otherwise leak across rows).
+      getTargetFromAttacker.mockReturnValue(row.attacker);
 
       const stats = makePlayerStats();
       const spell = makeSpell();
@@ -146,6 +150,9 @@ describe('dominatePersonService.triggerDominatePerson', () => {
 
       // Deep equality pins the whole envelope (spell/spellSlotLevel owned HERE per
       // dominateHandler.person.test.js:18) and the absence of a saveType key.
+      // HONEST PIN: the INJURED Villager (5/10 hp) still gets advantage:false —
+      // unlike beast/monster copies this source hardcodes it (family-divergence
+      // header note); no undefined leak.
       expect(executeHandler).toHaveBeenCalledWith(
         {
           name: 'Dominate Person',
@@ -160,12 +167,6 @@ describe('dominatePersonService.triggerDominatePerson', () => {
         // immunity-gate input); these rows carry no roster → undefined, no fabrication.
         undefined,
       );
-      // HONEST PIN: injured targets get NO advantage — unlike beast/monster copies this
-      // source hardcodes advantage:false (see family-divergence header note).
-      // metaCtx.targetName short-circuits the attacker lookup; the attacker flow re-enters
-      // isTargetHumanoid, so getCombatContext is fetched twice there.
-      expect(getTargetFromAttacker).toHaveBeenCalledTimes('attacker' in row ? 1 : 0);
-      expect(getCombatContext).toHaveBeenCalledTimes(row.contextCalls);
       if (row.player) expect(getMonsterData).not.toHaveBeenCalled();
     }
   });

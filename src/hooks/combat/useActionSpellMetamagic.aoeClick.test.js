@@ -1,4 +1,11 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-23
+// Lane: handleActionSpellDamageClick's AoE door — showSaveAttackAoeModal's
+// payload population (range parsing, dcSuccess mapping, field defaults, shape
+// guard + fallthrough) and the S299 magicalAmbush threading stamp. Sibling
+// lanes own everything else (castClick/attackClick/confirm/skip/modalRouting);
+// the ambush resolver itself is exhaustively pinned in
+// execution/index.magicalAmbushTransport.test.js — this file proves only the
+// door's threading contract.
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useActionSpellMetamagic } from './useActionSpellMetamagic.js';
@@ -165,11 +172,14 @@ describe('useActionSpellMetamagic - handleActionSpellDamageClick - area of effec
 
   // ── Defaults for missing damage fields ───────────────────────────────────
 
-  it('defaults damage, damageType, and saveType when missing', async () => {
+  it('defaults damage, damageType, and saveType when missing; saveDc stays honestly absent', async () => {
     const { modal } = await clickAoE({ area_of_effect: { shape: 'sphere' } });
     expect(modal.damage).toBe('0');
     expect(modal.damageType).toBe('');
     expect(modal.saveType).toBe('DEX');
+    // No attack.saveDc and no spellAbilities.saveDc → the key stays undefined
+    // (honest absence — the modal consumer owns the DC fallback).
+    expect(modal.saveDc).toBeUndefined();
   });
 
   // ── Shape detection ──────────────────────────────────────────────────────
@@ -189,7 +199,7 @@ describe('useActionSpellMetamagic - handleActionSpellDamageClick - area of effec
 
   // ── Guards: no modal, fall through to handleAttackClick ──────────────────
 
-  it('does not open a modal for unrecognized or missing area_of_effect and falls through to handleAttackClick', async () => {
+  it('does not open a modal for unrecognized or missing area_of_effect, falls through to handleAttackClick, and never consults the ambush resolver', async () => {
     const guards = [
       { shape: 'unknown_shape' }, // unrecognized string
       { shape: 1 },                // numeric shape rejected after String()
@@ -205,15 +215,22 @@ describe('useActionSpellMetamagic - handleActionSpellDamageClick - area of effec
       // non-AoE attack falls back to the plain attack-click lane.
       expect(props.handleAttackClick, `aoe ${JSON.stringify(aoe)}`).toHaveBeenCalledWith(attack);
     }
+
+    // The shape guard runs BEFORE the magicalAmbush stamp — a non-AoE click
+    // is zero-resolver-reads (S299 threading contract, absence face).
+    expect(resolveMagicalAmbushContextOrDegrade).not.toHaveBeenCalled();
   });
 
-  it('skips the modal and queues nothing when setModalState prop is null', async () => {
-    const { opened, result } = await clickAoE(
+  it('skips the modal and queues nothing when setModalState prop is null — the click still falls through to handleAttackClick', async () => {
+    const { opened, result, props, attack } = await clickAoE(
       { area_of_effect: { shape: 'sphere', size: '20-foot-radius' } },
       { setModalState: null },
     );
     expect(opened).toBe(false);
     expect(result.current.pendingActionMetamagic).toBeNull();
+    // The guard refuses the MODAL, not the click: the attack proceeds down
+    // the plain attack lane (no prepared spell on default stats).
+    expect(props.handleAttackClick).toHaveBeenCalledWith(attack);
   });
 });
 
@@ -232,26 +249,10 @@ describe('useActionSpellMetamagic - handleActionSpellDamageClick - area of effec
 describe('useActionSpellMetamagic - showSaveAttackAoeModal - Magical Ambush threading (S299)', () => {
   setupBeforeEach();
 
-  it('no passive (resolver null): the magicalAmbush key is ABSENT — honest absence, the fold stays byte-inert', async () => {
+  it('honest absence: resolver null → the magicalAmbush key is ABSENT (the fold stays byte-inert), and the resolver is consulted exactly once with (playerStats, campaignName, null) — no target at modal-open (AREA-lane shape)', async () => {
     const { modal, opened } = await clickAoE({ area_of_effect: { shape: 'sphere' } });
     expect(opened).toBe(true);
     expect(modal).not.toHaveProperty('magicalAmbush');
-  });
-
-  it('2024 armed context: the payload carries the full signal — armed disadvantages EVERY creature in the area', async () => {
-    resolveMagicalAmbushContextOrDegrade.mockReturnValueOnce({ mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] });
-    const { modal } = await clickAoE({ area_of_effect: { shape: 'sphere' } });
-    expect(modal.magicalAmbush).toEqual({ mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] });
-  });
-
-  it('2014 hidden-from-cover context: hiddenFromAll/hiddenFrom ride — the modal resolves per-observer', async () => {
-    resolveMagicalAmbushContextOrDegrade.mockReturnValueOnce({ mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Goblin One'] });
-    const { modal } = await clickAoE({ area_of_effect: { shape: 'sphere' } });
-    expect(modal.magicalAmbush).toEqual({ mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Goblin One'] });
-  });
-
-  it('the resolver is consulted with (playerStats, campaignName, null) — no target at modal-open (AREA-lane shape)', async () => {
-    await clickAoE({ area_of_effect: { shape: 'sphere' } });
     expect(resolveMagicalAmbushContextOrDegrade).toHaveBeenCalledTimes(1);
     expect(resolveMagicalAmbushContextOrDegrade).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'TestSorcerer' }),
@@ -260,8 +261,12 @@ describe('useActionSpellMetamagic - showSaveAttackAoeModal - Magical Ambush thre
     );
   });
 
-  it('non-AoE rows never consult the resolver — the shape guard runs first (zero store reads)', async () => {
-    await clickAoE({ area_of_effect: undefined });
-    expect(resolveMagicalAmbushContextOrDegrade).not.toHaveBeenCalled();
+  it.each([
+    ['2024 armed context (target-independent)', { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] }],
+    ['2014 hidden-from-cover context (per-observer)', { mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Goblin One'] }],
+  ])('%s: the payload carries the resolver signal verbatim — armed disadvantages EVERY creature in the area', async (_label, signal) => {
+    resolveMagicalAmbushContextOrDegrade.mockReturnValueOnce(signal);
+    const { modal } = await clickAoE({ area_of_effect: { shape: 'sphere' } });
+    expect(modal.magicalAmbush).toEqual(signal);
   });
 });

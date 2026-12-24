@@ -1,7 +1,9 @@
-// @maintained-by-ai 2026-10-15: 2026-12-20
+// @maintained-by-ai 2026-12-24
 // MN-016 Rally lane for executeActionManeuvers.js ONLY — the executeBonusActionManeuver
 // temp_hp path: gateRallyAllies refusal (popup + refusal log, zero roll/spend/stamp),
-// buildRallyModal payload (allyOptions, extraHp via extraHpExpression, totalHp), the
+// buildRallyModal payload (allyOptions, extraHp via extraHpExpression, totalHp,
+// maneuverName — the confirm-leg refusal-name transport read by
+// useCharActionsModalHandlers handleRallyChoiceConfirm), the
 // rallyChoice envelope, and Relentless free-roll wiring through this executor.
 // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5, #821 remainder item 7):
 // the temp_hp open leg ROLLS but spends NOTHING — the spend intent (expendedDie) +
@@ -90,6 +92,10 @@ describe('executeBonusActionManeuver — MN-016 Rally', () => {
         expect(result.payload.dieValue).toBe(7);
         expect(result.payload.extraHp).toBe(9);
         expect(result.payload.totalHp).toBe(16);
+        // The confirm leg names its refusal popup from the transported
+        // maneuverName (useCharActionsModalHandlers:209-210) — it rides the
+        // payload, never a confirm-time guess.
+        expect(result.payload.maneuverName).toBe('Rally');
         expect(rollExpression).toHaveBeenCalledWith('1d12');
         // W10(a) spend-on-confirm: the open leg rolls + displays the face but
         // spends NOTHING — a cancelled pick (onSkip is a pure unmount) wastes
@@ -110,14 +116,18 @@ describe('executeBonusActionManeuver — MN-016 Rally', () => {
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('rallyChoice');
+        // "use the number instead of expending a Superiority Die" (2024 Battle
+        // Master lv15): the free roll is the ONLY roll — the superiority d12 is
+        // never rolled.
+        expect(rollExpression).toHaveBeenCalledTimes(1);
         expect(rollExpression).toHaveBeenCalledWith('1d8');
         expect(result.payload.dieValue).toBe(5);
         expect(result.payload.description).toBe('<b>Rally</b> (Bonus Action)<br/>Rolled d8 for 5 (Relentless).');
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', { round: 1, activeCreature: 'EvasiveFighter' }, 'test-campaign');
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 5, 'test-campaign');
         // W10(a): the Relentless free roll owes NO die — the spend intent
         // transports as false and the confirm leg applies the face with zero
-        // pool writes.
+        // pool writes. ANY superiorityDice write would be a spend, at any value.
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), 'test-campaign');
         expect(result.payload.expendedDie).toBe(false);
     });
 

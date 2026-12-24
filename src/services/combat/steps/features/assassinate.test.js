@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 /**
  * Feature-decision lane: steps/features/assassinate.js (CLA-016 fix).
  * Owns the assassinate decision bytes: the first-round sneak window
@@ -30,6 +30,15 @@
  * the lv20 exact-bytes test; lv9 removed (same token path as lv20);
  * added unlisted-token/default-type and zero-bonus latch-order tests;
  * dead automationService mock purged (source never imports it).
+ *
+ * 2026-12-24 re-maintain pass: re-verified all 13 tests against the handler's
+ * decision legs and the real diceRoller/automationExpressions sources — every
+ * leg is unique and every assertion falsifiable; cross-checked the seam file
+ * (delegates gates + bytes here) and the initiative latch-clear test (no
+ * overlap), so no consolidation candidates. Strengthened: the exact-bytes
+ * test now pins getCombatContext's campaign argument (the context mock
+ * resolves regardless of it, so nothing else caught a wrong campaign there).
+ * Count unchanged at 13 — one test per decision leg is the floor.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -156,6 +165,9 @@ describe('assassinate', () => {
       expect(result.data.formula).toBe('1d6+2 [piercing] + 10d6 [Sneak Attack] + 20 [Sneak Attack]');
       expect(result.data.total).toBe(65);
       expect(result.data.rolls).toEqual([4, 3, 6]); // flat bonus contributes no dice
+      // The context mock resolves regardless of its argument — the latch/round
+      // assertions below cannot catch a wrong campaign here, so pin it.
+      expect(getCombatContext).toHaveBeenCalledWith('test-campaign');
       expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign');
       expect(runtimeStore[`test-campaign:AasimarTest:${LATCH}`]).toEqual({ round: 1, activeCreature: 'AasimarTest' });
       expect(addEntry).toHaveBeenCalledWith('test-campaign', {

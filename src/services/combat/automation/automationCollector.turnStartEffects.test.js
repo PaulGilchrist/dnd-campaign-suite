@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // Lane: collectTurnStartEffects builder-row exhaustiveness + exact envelopes + gates
 // (TURN_START_EFFECT_BUILDERS in ./turnStartEffects.js — both dispatch lanes:
 // passive_rule→effect key and raw type→type key). Pure dispatch function: no mocks,
@@ -8,7 +8,7 @@
 // (it is the damage_aura name gate). Class A #1098 (the #1098 automation-row Radiant
 // family, collector face): the damage_aura builder's retired `|| 'Radiant'` default
 // is GONE — a typeless row refuses LOUDLY (console.error, the row drops); the
-// 'gated rows' describe below carries a per-test console spy for that loud face
+// dedicated damage_aura test carries the console spy for that loud face
 // (the starry.test.js B3-7 precedent). fixpass#1108 retired the builder's
 // remaining two fabrication tails (`|| 'proficiency_bonus'`, `|| '10_ft'`): the
 // row must DECLARE all three fields — the sole disk damage_aura row (2024/races.json
@@ -51,6 +51,18 @@ describe('simple rows — exact { type, name } envelope', () => {
     ])('%s', (_label, automation, type) => {
         expect(collect(automation)).toEqual([{ type, name: NAME }])
     })
+})
+
+// ── Constant-field row: builder ignores the automation row entirely ──
+
+it('elder_champion collects a constant regeneration row regardless of the row fields', () => {
+    // Sole disk row: 2024/classes.json level-20 Cleric ("Elder Champion" —
+    // "At the start of each of your turns, you regain 10 HP"). The builder
+    // ignores duration/casting_time and always arms the fixed 10 HP envelope.
+    expect(collectTurnStartEffects([{
+        name: 'Elder Champion',
+        automation: { type: 'elder_champion', duration: '1_minute', casting_time: '1 bonus action' },
+    }])).toEqual([{ type: 'elder_champion_regeneration', name: 'Elder Champion', healExpression: '10' }])
 })
 
 // ── Rows with expression/default fields: both arms of every `auto.X || default` ──
@@ -130,9 +142,10 @@ describe('rows with defaulted fields — default and pass-through arms', () => {
 describe('gated rows — name gate and conditions-length gate', () => {
     // Class A #1098 + fixpass#1108: the damage_aura builder console.errors on
     // a row omitting ANY of damageType/damageExpression/range (each retired
-    // `|| default` tail's loud face). Several matrix arms build rows missing
-    // fields — a per-test spy keeps the runs clean (the starry.test.js B3-7
-    // precedent); the dedicated test below asserts the calls themselves.
+    // `|| default` tail's loud face). The dedicated test below builds those
+    // corrupt rows — the describe-level spy keeps its loud faces out of the
+    // runner output (the starry.test.js B3-7 precedent) and the test itself
+    // asserts the calls.
     let consoleErrorSpy
     beforeEach(() => {
         consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -145,50 +158,42 @@ describe('gated rows — name gate and conditions-length gate', () => {
         // Corrupt-only faces (the sole disk damage_aura row — 2024/races.json
         // Inner Radiance — DECLARES damageType "Radiant", damageExpression
         // "proficiency_bonus" and range "10_ft"): each omitted field refuses
-        // with its own loud face, zero fabricated writes, row drops. Guard
-        // order damageType → damageExpression → range: a typeless row fires
-        // the FIRST guard only (one loud face per corrupt row).
+        // with its own loud face, zero fabricated writes, row drops. A
+        // single-field-omission row can only trip its own guard, so the loud
+        // face must name the missing field regardless of guard order; the
+        // typeless row (missing ALL fields) may legitimately fire any guard
+        // first, so it is pinned only as "loud refusal of the damage_aura
+        // lane" — one console.error, row dropped.
         const typeless = collectTurnStartEffects([{ name: 'Inner Radiance', automation: { type: 'damage_aura' } }])
         expect(typeless).toEqual([])
         expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
-        expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('damageType')
+        expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('damage_aura')
 
+        consoleErrorSpy.mockClear()
         const noExpression = collectTurnStartEffects([{ name: 'Inner Radiance', automation: { type: 'damage_aura', damageType: 'Radiant', range: '10_ft' } }])
         expect(noExpression).toEqual([])
-        expect(consoleErrorSpy).toHaveBeenCalledTimes(2)
-        expect(String(consoleErrorSpy.mock.calls[1][0])).toContain('damageExpression')
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+        expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('damageExpression')
 
+        consoleErrorSpy.mockClear()
         const noRange = collectTurnStartEffects([{ name: 'Inner Radiance', automation: { type: 'damage_aura', damageType: 'Radiant', damageExpression: 'proficiency_bonus' } }])
         expect(noRange).toEqual([])
-        expect(consoleErrorSpy).toHaveBeenCalledTimes(3)
-        expect(String(consoleErrorSpy.mock.calls[2][0])).toContain('range')
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+        expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('range')
 
         // Healthy face: the fully declared disk row collects byte-identically,
         // NO loud face.
+        consoleErrorSpy.mockClear()
         const declared = collectTurnStartEffects([{ name: 'Inner Radiance', automation: { type: 'damage_aura', damageType: 'Radiant', damageExpression: 'proficiency_bonus', range: '10_ft' } }])
         expect(declared).toEqual([{ type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageExpression: 'proficiency_bonus', damageType: 'Radiant', range: '10_ft' }])
-        expect(consoleErrorSpy).toHaveBeenCalledTimes(3)
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
     })
 
     it.each([
-        // Class A #1098 + fixpass#1108: the retired `|| 'Radiant'`,
-        // `|| 'proficiency_bonus'` and `|| '10_ft'` defaults are GONE — a
-        // damage_aura row omitting ANY field is corrupt-only and REFUSES (the
-        // row drops; the loud faces are pinned by the dedicated test above).
-        ['damage_aura typeless row refuses — row drops, zero fabricated writes',
-            [{ name: 'Inner Radiance', automation: { type: 'damage_aura' } }],
-            []],
-        ['damage_aura row missing damageExpression refuses — row drops, zero fabricated writes',
-            [{ name: 'Inner Radiance', automation: { type: 'damage_aura', damageType: 'Radiant', range: '10_ft' } }],
-            []],
-        ['damage_aura row missing range refuses — row drops, zero fabricated writes',
-            [{ name: 'Inner Radiance', automation: { type: 'damage_aura', damageType: 'Radiant', damageExpression: 'proficiency_bonus' } }],
-            []],
-        // Healthy control: the row DECLARES all three fields (as the disk row
-        // does) — byte-identical collection.
-        ['damage_aura collects as Inner Radiance when the disk row is fully declared',
-            [{ name: 'Inner Radiance', automation: { type: 'damage_aura', damageType: 'Radiant', damageExpression: 'proficiency_bonus', range: '10_ft' } }],
-            [{ type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageExpression: 'proficiency_bonus', damageType: 'Radiant', range: '10_ft' }]],
+        // The corrupt-row faces (typeless / missing damageExpression / missing
+        // range) and the fully declared disk row are pinned by the dedicated
+        // test above — row drop AND loud face in one flow; not repeated here.
+        // Remaining unique faces of the damage_aura builder:
         ['damage_aura Inner Radiance custom fields pass through',
             [{ name: 'Inner Radiance', automation: { type: 'damage_aura', damageExpression: 'proficiency_bonus + 2', damageType: 'Fire', range: '20_ft' } }],
             [{ type: 'inner_radiance_turn_start', name: 'Inner Radiance', damageExpression: 'proficiency_bonus + 2', damageType: 'Fire', range: '20_ft' }]],
@@ -198,9 +203,8 @@ describe('gated rows — name gate and conditions-length gate', () => {
         ['end_of_turn_condition_removal lowercases condition names',
             [{ name: 'Condition Remover', automation: { type: 'passive_rule', effect: 'end_of_turn_condition_removal', conditions: ['Frightened', 'Stunned'] } }],
             [{ type: 'condition_removal', name: 'Condition Remover', conditions: ['frightened', 'stunned'] }]],
-        ['end_of_turn_condition_removal skipped when conditions is empty',
-            [{ name: 'Condition Remover', automation: { type: 'passive_rule', effect: 'end_of_turn_condition_removal', conditions: [] } }],
-            []],
+        // Empty and missing conditions are one gate (length-0 → null); the
+        // missing face exercises the `auto.conditions || []` arm.
         ['end_of_turn_condition_removal skipped when conditions is missing',
             [{ name: 'Condition Remover', automation: { type: 'passive_rule', effect: 'end_of_turn_condition_removal' } }],
             []],

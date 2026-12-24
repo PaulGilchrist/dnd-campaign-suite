@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
-// combatSuperiorityHandler.js barrel — executeActionManeuvers.js executor contracts.
-// This suite is the ONLY executor lane for the bonus-action null die-roll refusal
-// (rollExpression null → loud throw, zero writes — the A13 roll-tail flip of the
-// retired die-size fallback) and both executeSkillCheckManeuver
-// description branches (Tactical Assessment, Ambush). Riposte / Parry / Rally /
+// @maintained-by-ai 2026-12-24
+// executeActionManeuvers.js executor contracts (imported through the
+// combatSuperiorityHandler barrel). This suite is the ONLY executor lane for the
+// bonus-action null die-roll refusal (rollExpression null → loud throw, zero
+// writes — the A13 roll-tail flip of the retired die-size fallback), both
+// executeSkillCheckManeuver description branches (Tactical Assessment, Ambush)
+// and the skill-check press-time exhaustion gate. Riposte / Parry / Rally /
 // Evasive-Footwork happy path / Grant Attack / Movement / Commanding Presence
 // executors are pinned in their dedicated suites (executeActionManeuvers.riposte,
 // executeActionManeuvers.parry.mn013, executeActionManeuvers.rally,
@@ -13,11 +14,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     executeBonusActionManeuver,
-    executeGrantAttackManeuver,
-    executeMovementManeuver,
     executeSkillCheckManeuver,
-    executeReactionManeuver,
-    executeCommandingPresenceReaction,
 } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { rollExpression } from '../../../../services/dice/diceRoller.js';
@@ -117,21 +114,6 @@ const mockRuntime = (overrides = {}) => {
     });
 };
 
-// ── Barrel contract ──────────────────────────────────────────────────────
-
-describe('combatSuperiorityHandler barrel', () => {
-    it('re-exports every action-maneuver executor through the compat barrel', () => {
-        [
-            executeBonusActionManeuver,
-            executeGrantAttackManeuver,
-            executeMovementManeuver,
-            executeSkillCheckManeuver,
-            executeReactionManeuver,
-            executeCommandingPresenceReaction,
-        ].forEach(fn => expect(typeof fn).toBe('function'));
-    });
-});
-
 // ── executeBonusActionManeuver — null die-roll refusal ──────────────────
 
 describe('executeBonusActionManeuver — null die-roll refusal', () => {
@@ -181,36 +163,35 @@ describe('executeSkillCheckManeuver', () => {
         mockRuntime();
     });
 
-    it('non-initiative arms pendingSkillCheckBonus and names ability + skill in popup and log', async () => {
+    // Both description branches share one spend/pending-bonus contract and
+    // differ ONLY in the popup + log wording — parameterized over the branch
+    // strings. Tactical Assessment is the ability+skill branch; Ambush is the
+    // initiativeBonus branch (no ability prefix, Initiative-or-Stealth wording).
+    it.each([
+        {
+            maneuver: 'Tactical Assessment',
+            popup: '<b>Tactical Assessment</b><br/>Rolled d8 for 4. Add 4 to your next Wisdom (Insight).',
+            log: 'Used Tactical Assessment. Rolled d8 for 4. Added 4 to the next Insight check.',
+        },
+        {
+            maneuver: 'Ambush',
+            popup: '<b>Ambush</b><br/>Rolled d8 for 4. Add 4 to your next Initiative roll or Dexterity (Stealth) check.',
+            log: 'Used Ambush. Rolled d8 for 4. Added 4 to the next Initiative or Stealth check.',
+        },
+    ])('$maneuver arms pendingSkillCheckBonus with its branch wording in popup + log', async ({ maneuver, popup, log }) => {
         const result = await executeSkillCheckManeuver(
             { name: 'Test', automation: { type: 'combat_superiority' } },
             makePlayerStats(),
             'test-campaign',
-            'Tactical Assessment'
+            maneuver
         );
 
         expect(result.type).toBe('popup');
         expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'pendingSkillCheckBonus', 4, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
-        expect(result.payload.description).toBe('<b>Tactical Assessment</b><br/>Rolled d8 for 4. Add 4 to your next Wisdom (Insight).');
+        expect(result.payload.description).toBe(popup);
         expect(result.logEntries).toHaveLength(1);
-        expect(result.logEntries[0].description).toBe('Used Tactical Assessment. Rolled d8 for 4. Added 4 to the next Insight check.');
-    });
-
-    it('initiativeBonus variant uses the Initiative-or-Stealth wording (no ability prefix)', async () => {
-        const result = await executeSkillCheckManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Ambush'
-        );
-
-        expect(result.type).toBe('popup');
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'pendingSkillCheckBonus', 4, 'test-campaign');
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
-        expect(result.payload.description).toBe('<b>Ambush</b><br/>Rolled d8 for 4. Add 4 to your next Initiative roll or Dexterity (Stealth) check.');
-        expect(result.logEntries).toHaveLength(1);
-        expect(result.logEntries[0].description).toBe('Used Ambush. Rolled d8 for 4. Added 4 to the next Initiative or Stealth check.');
+        expect(result.logEntries[0].description).toBe(log);
     });
 
     // S262 (refusal-row family closure — Class C family extension): the

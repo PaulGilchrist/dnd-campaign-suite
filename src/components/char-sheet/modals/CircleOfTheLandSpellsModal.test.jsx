@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // Caller seams: opened from CharSpecialActions.jsx ('circleOfTheLandSpells' action →
 // setCircleOfTheLandSpellsModal) and mounted by CharSpecialActionsModals.jsx with
 // { playerStats, campaignName, onClose: () => setCircleOfTheLandSpellsModal(null) }.
@@ -95,20 +95,11 @@ describe('CircleOfTheLandSpellsModal', () => {
     addEntry.mockReset().mockResolvedValue(undefined);
   });
 
-  afterEach(() => {
-    // mockReset strips mockResolvedValue — clearAllMocks would NOT, so reset here
-    // and let beforeEach re-apply the defaults.
-    getRuntimeValue.mockReset();
-    setRuntimeValue.mockReset();
-    addEntry.mockReset();
-  });
-
   describe('rendering', () => {
     it('renders title, hint, all four territory buttons with icons, Cancel, and no preview by default', () => {
       render(<CircleOfTheLandSpellsModal {...makeProps()} />);
 
       const heading = screen.getByRole('heading', { name: /Circle of the Land Spells/ });
-      expect(heading).toBeInTheDocument();
       expect(heading.querySelector('.fa-solid.fa-leaf')).toBeInTheDocument();
       expect(screen.getByText(/Choose your land type to determine bonus prepared spells/)).toBeInTheDocument();
       expect(screen.getByText('Current selection: None chosen')).toBeInTheDocument();
@@ -116,7 +107,6 @@ describe('CircleOfTheLandSpellsModal', () => {
 
       LANDS.forEach(({ label, icon }) => {
         const btn = landButton(label);
-        expect(btn).toBeInTheDocument();
         expect(btn.querySelector(`.${icon}`)).toBeInTheDocument();
         expect(btn).not.toHaveClass('cotl-land-btn--active');
       });
@@ -135,11 +125,10 @@ describe('CircleOfTheLandSpellsModal', () => {
     });
   });
 
-  describe.each(LANDS)('$label territory', ({ label, spells, logDescription }) => {
-    it('previews only its spells on hover, then writes, logs, and closes on click', () => {
-      const props = makeProps();
-      render(<CircleOfTheLandSpellsModal {...props} />);
+  it('previews only the hovered land spells, swapping previews and active state between lands', () => {
+    render(<CircleOfTheLandSpellsModal {...makeProps()} />);
 
+    LANDS.forEach(({ label, spells }) => {
       fireEvent.mouseEnter(landButton(label));
       const btn = landButton(label);
       expect(btn).toHaveClass('cotl-land-btn--active');
@@ -154,23 +143,14 @@ describe('CircleOfTheLandSpellsModal', () => {
       LANDS.filter(l => l.label !== label).forEach(l => {
         expect(landButton(l.label)).not.toHaveClass('cotl-land-btn--active');
       });
-      expect(screen.getByText('Click a land type above to select it.')).toBeInTheDocument();
-
-      fireEvent.click(btn);
-      // Write contract: CAPITALISED land type under '_circleOfTheLandType',
-      // full log entry with fixed levels, modal closed exactly once.
-      expect(setRuntimeValue).toHaveBeenCalledWith('Eldara', '_circleOfTheLandType', label, 'test-campaign');
-      expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-        type: 'ability_use',
-        characterName: 'Eldara',
-        abilityName: 'Circle of the Land Spells',
-        description: logDescription,
-      });
-      expect(props.onClose).toHaveBeenCalledTimes(1);
     });
+    expect(screen.getByText('Click a land type above to select it.')).toBeInTheDocument();
   });
 
-  it('threads playerStats.name through the runtime read, write, and log', () => {
+  // Non-default name on purpose: pins that playerStats.name — not a hardcoded
+  // character — threads through every lane (runtime read, runtime write, log
+  // characterName), and that the write/log/close contract fires exactly once.
+  it('click writes the CAPITALISED land type, logs the full fixed-levels entry, and closes once', () => {
     const props = makeProps({ playerStats: fixtureStats('Gromak') });
     render(<CircleOfTheLandSpellsModal {...props} />);
 
@@ -183,6 +163,7 @@ describe('CircleOfTheLandSpellsModal', () => {
       abilityName: 'Circle of the Land Spells',
       description: LANDS[0].logDescription,
     });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
   it('renders empty previews and still writes with an empty level note when spell data is missing', () => {
@@ -274,13 +255,14 @@ describe('CircleOfTheLandSpellsModal', () => {
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     });
 
-    it('detaches the Escape listener after unmount', async () => {
+    it('detaches the Escape listener on unmount', () => {
       const props = makeProps();
       const { unmount } = render(<CircleOfTheLandSpellsModal {...props} />);
 
       unmount();
+      // A leaked listener would fire onClose synchronously on this keydown.
       fireEvent.keyDown(document, { key: 'Escape' });
-      await waitFor(() => expect(props.onClose).not.toHaveBeenCalled());
+      expect(props.onClose).not.toHaveBeenCalled();
     });
   });
 

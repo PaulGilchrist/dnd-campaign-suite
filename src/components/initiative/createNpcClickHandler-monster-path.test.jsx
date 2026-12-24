@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // LANE: NPC_FORM_HANDLERS → runMonster merge path ONLY (createNpcClickHandler.js:36-38,
 // npcClickFormHandlers.js runMonster :179-221): a monsterIndex runtime combatant merged onto
 // its bestiary block, opened exactly once. This is the family's only runMonster pin —
@@ -7,20 +7,25 @@
 //   localhost guard truth table (blocked + obeyed)    → createNpcClickHandler-early-return.test.jsx:4-6
 //   npc path / format-null fall-INTO fallback / skips → createNpcClickHandler-npc-path.test.jsx (:107, :131)
 //   wildshape / polymorph / shapechange form handlers  → createNpcClickHandler-{wildshape,polymorph,shapechange}.test.jsx
+//     (each pins its own handler's bestiary-miss → fallback branch; runMonster's identical
+//      :182 guard was the family's only unpinned miss branch until the 2026-12-24 pass)
 //   fallback hit + no-statblock no-op                  → createNpcClickHandler-fallback.test.jsx:57-93
 // Old -> new map:
 //   'should load monster by runtimeCreature.monsterIndex with full property merging'
-//     → test 1 (strengthened: old fixture repeated base values for ac/hp/speed/saves so
-//        override-vs-retain was unfalsifiable; new bytes split every runMonster override,
-//        add exact-once counts, the MA-0757 ability_scores stamp (:210-212), bestiary-input
-//        immutability, and fallback-not-reached attribution)
+//     → test 1 (2026-10-19: split every runMonster override byte, exact-once counts,
+//        MA-0757 ability_scores stamp, bestiary-input immutability, fallback-not-reached
+//        attribution; 2026-12-24: size byte differentiated base↔runtime so the :187
+//        override line is falsifiable, + conflicting type-retention assertion)
 //   'should apply druid abilities and languages when runtimeCreature has wildShapeSource'
-//     → test 2 (strengthened: pins runMonster's own retention branch :213-217 — the only
-//        family test reaching it, since runWildShape :224 requires beastIndex, which is
-//        absent here; adds exact-once counts + fallback-not-reached)
+//     → test 2 (kept verbatim 2026-12-24: pins runMonster's own retention branch :213-217 —
+//        the only family test reaching it, since runWildShape :224 requires beastIndex)
 //   'should override save bonuses from runtime creature'
 //     → folded into test 1 (same handler, same fixture shape; its discriminating bytes
 //        dex 2→6 / con 0→3 / str stays -1 are carried over verbatim)
+//   NEW 2026-12-24 → test 3: runMonster :182 bestiary-miss → fallback guard (family
+//        convention: wildshape :476, polymorph :247, shapechange :243 each pin theirs).
+//        Deleting the guard → cloneDeep(undefined) TypeError → the whole click handler
+//        rejects with the suite still green — the gap test 3 closes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createNpcClickHandler } from './createNpcClickHandler.js';
 import { loadMonsters } from '../../services/ui/dataLoader.js';
@@ -93,11 +98,11 @@ describe('createNpcClickHandler - runtime monsterIndex merge path', () => {
         };
         const runtimeCreature = {
             name: 'Goblin',
-            type: 'npc',
+            type: 'npc', // combat-entry type — must NOT leak onto the statblock block
             monsterIndex: 'goblin',
             ac: 17,
             currentHp: 5,
-            size: 'Small',
+            size: 'Medium', // distinct from base 'Small' → the :187 override is falsifiable
             speed: { walk: '40 ft.' },
             saveBonuses: { dex: 6, con: 3 },
             resistances: 'cold',
@@ -120,6 +125,10 @@ describe('createNpcClickHandler - runtime monsterIndex merge path', () => {
         expect(monster.name).toBe('Goblin');
         expect(monster.armor_class).toBe(17);
         expect(monster.hit_points).toBe(5);
+        expect(monster.size).toBe('Medium');
+        // runMonster copies name/ac/hp/size only — the statblock type is retained;
+        // the combat entry's 'npc' must never replace it on the card.
+        expect(monster.type).toBe('Humanoid');
         expect(monster.speed).toEqual({ walk: '40 ft.' });
         expect(monster.damage_resistances).toBe('cold');
         expect(monster.damage_immunities).toBe('bludgeoning;piercing');
@@ -179,5 +188,27 @@ describe('createNpcClickHandler - runtime monsterIndex merge path', () => {
         expect(monster.ability_scores.wis).toBe(14);
         expect(monster.ability_scores.cha).toBe(12);
         expect(monster.languages).toBe('Common, Elvish');
+    });
+
+    it('falls through to the external fallback when the monsterIndex matches no bestiary monster', async () => {
+        // runMonster's :182 guard — the family's last unpinned miss branch before this
+        // pass (siblings pin theirs: wildshape :476, polymorph :247, shapechange :243).
+        // Without the guard, cloneDeep(undefined) throws inside run() and the whole
+        // click handler rejects with the suite still green.
+        vi.mocked(getCombatSummary).mockReturnValue({
+            creatures: [{ name: 'Goblin', type: 'npc', monsterIndex: 'nonexistent-beast' }],
+        });
+        const fallbackMonster = { index: 'goblin', name: 'Goblin' };
+        vi.mocked(getMonsterData).mockResolvedValue(fallbackMonster);
+
+        await handler({ name: 'Goblin' });
+
+        expect(loadMonsters).toHaveBeenCalledTimes(1); // the matcher matched; runMonster ran
+        expect(getMonsterData).toHaveBeenCalledTimes(1); // :182 return false → fallback reached
+        expect(getMonsterData).toHaveBeenCalledWith('Goblin');
+        expect(setViewingMonster).toHaveBeenCalledTimes(1);
+        // Verbatim fallback object — no merged/cloned block was produced.
+        expect(setViewingMonster.mock.calls[0][0]).toBe(fallbackMonster);
+        expect(setViewingMonsterCreatureName).toHaveBeenCalledWith('Goblin');
     });
 });

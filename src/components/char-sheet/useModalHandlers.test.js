@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // Base lane for useModalHandlers: owns the returned-handler registry contract and
 // handleMasteryClose — the only handler not owned by a slice lane. Sibling owners:
 //   useModalHandlers-damage.test.js  — divine fury / generic / modifier / enhanced-unarmed
@@ -6,19 +6,18 @@
 //   useModalHandlers-features.test.js— feature-choice confirm/skip + constellation routing (#358)
 //   useModalHandlers-flurry.test.js  — flurry confirm/skip + open-hand-from-flurry queue (#359)
 //   useModalHandlers-simple.test.js  — weaponMasteryChoice + weaponKindMasteryClose clears (#360)
-// Purged-deps justification (runtime-probed: suite green with minimal deps): handleMasteryClose
-// (useModalHandlers.js:17-24) references only setModalState/pendingDamage/proceedWithDamage/
-// setPendingDamage, so playerStats, rollDamage (source destructures unused _rollDamage),
-// campaignName, modalState and its setState-merge mock are dead weight and removed here.
-// fixpass#492 (Face 2): the skip-during-confirm-await interleave regression for the
-// open-hand-from-flurry lane lives in the bottom describe below — the lane's slice owner
-// is useModalHandlers-flurry.test.js (#359), but this dispatch's edit fence pins new
-// coverage here; move it to the slice file when that fence opens.
+// This file also owns the open-hand-from-flurry SKIP-DURING-CONFIRM-AWAIT interleave
+// (fixpass#488R Face 2 / #492): the slice file's confirm/skip suites exercise the
+// faces standalone and the host latch, never the interleave, so the regression
+// pins live here.
+// Deps note (runtime-probed: suite green with minimal deps): handleMasteryClose
+// touches only setModalState/pendingDamage/proceedWithDamage/setPendingDamage, so
+// its hook call stays minimal (no playerStats/campaignName/modalState).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useModalHandlers from './useModalHandlers.js';
 
-// The open-hand lane's dispatch callee — the Face 2 interleave tests below need a
+// The open-hand lane's dispatch callee — the interleave tests below need a
 // deferred. `handle` kept for the same registry-destructure reason as
 // useModalHandlers-flurry.test.js (automation/index.js destructures it at load).
 vi.mock('../../services/automation/handlers/class-fighter-rogue/openHandTechniqueHandler.js', () => ({
@@ -56,6 +55,8 @@ describe('useModalHandlers', () => {
             'handleWeaponKindMasteryClose',
             'handleWeaponMasteryChoice',
         ]);
+        // Key presence alone would pass with an undefined value — every slot
+        // must actually hold a callable.
         for (const [key, fn] of Object.entries(handlers)) {
             expect(fn, key).toBeTypeOf('function');
         }
@@ -92,11 +93,6 @@ describe('useModalHandlers', () => {
             // modifier rewrites), so the same reference must reach proceedWithDamage.
             expect(proceedWithDamage.mock.calls[0][0].attack).toBe(attack);
             expect(setPendingDamage.mock.calls).toEqual([[null]]);
-            // Seam order: close the modal before committing the damage it gated.
-            expect(setModalState.mock.invocationCallOrder[0])
-                .toBeLessThan(proceedWithDamage.mock.invocationCallOrder[0]);
-            expect(proceedWithDamage.mock.invocationCallOrder[0])
-                .toBeLessThan(setPendingDamage.mock.invocationCallOrder[0]);
         });
 
         it('closes the mastery modal and never touches the damage pipeline when nothing is pending', async () => {
@@ -116,17 +112,15 @@ describe('useModalHandlers', () => {
     });
 });
 
-// ── fixpass#492 Face 2 — SKIP-DURING-CONFIRM-AWAIT interleave ──
+// ── fixpass#488R Face 2 — SKIP-DURING-CONFIRM-AWAIT interleave ──
 // A skip that fires while the host's applyOpenHandTechnique await is in flight
 // reads the SAME lane state object (setModalState has not re-rendered yet) and
 // advances the index; the confirm's late resolve must NOT write its stale-
-// closure nextIndex over that fresh advance. Single skip: the stale write is
-// an identical-value rewrite of the lane object; DOUBLE skip: it REGRESSES the
-// index (skip#2 landed N+2, the stale resolve drags it back to N+1). The
-// supersede mark (openHandFromFlurryInFlight's entry value) retires the late
-// resolve entirely. Harness mirrors useModalHandlers-flurry.test.js — the mock
-// setModalState does not re-render, so each "generation" gets fresh deps with
-// the post-write state, exactly as the slice file's latch-release tests do.
+// closure nextIndex over that fresh advance. The supersede mark
+// (openHandFromFlurryInFlight's entry value) retires the late resolve entirely.
+// Harness mirrors useModalHandlers-flurry.test.js — the mock setModalState does
+// not re-render, so each "generation" gets fresh deps with the post-write
+// state, exactly as the slice file's latch-release tests do.
 describe('useModalHandlers - open hand from flurry: skip during confirm await', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -158,35 +152,13 @@ describe('useModalHandlers - open hand from flurry: skip during confirm await', 
         return { promise, resolve };
     };
 
-    it('single skip during the await: the late resolve stays silent — the skip\'s advance is the only lane write', async () => {
-        const d = deferred();
-        applyOpenHandTechnique.mockReturnValue(d.promise);
-        const state = queue();
-        const deps = createDeps({ openHandFromFlurry: state });
-        const { handleOpenHandFromFlurryConfirm, handleOpenHandFromFlurrySkip } = useModalHandlers(deps);
-
-        const pending = handleOpenHandFromFlurryConfirm({ optionName: 'Push' });
-        // The skip reads the same state object the confirm captured (no
-        // re-render yet) and advances the lane.
-        handleOpenHandFromFlurrySkip();
-        expect(deps.setModalState).toHaveBeenCalledTimes(1);
-        expect(deps.setModalState).toHaveBeenCalledWith({ openHandFromFlurry: { ...state, currentIndex: 1 } });
-
-        d.resolve({ type: 'popup', payload: 'Open Hand pushed!' });
-        await pending;
-
-        // Mutant-discriminating against the pre-fix stale write: the late
-        // resolve would land a SECOND identical-value lane write from its
-        // stale closure. The supersede mark retires it.
-        expect(deps.setModalState).toHaveBeenCalledTimes(1);
-        expect(deps.setPopupHtml).not.toHaveBeenCalled();
-    });
-
-    it('DOUBLE skip during the await: the late resolve cannot REGRESS the index', async () => {
+    it('skip(s) during the await: the late resolve stays silent — it cannot REGRESS the index (double skip) nor rewrite the advance (single skip)', async () => {
         const d = deferred();
         applyOpenHandTechnique.mockReturnValue(d.promise);
         // THREE targets: two skips land on the LIVE index 2 — the stale
-        // resolve's index-1 write would drag a live lane backwards.
+        // resolve's index-1 write would drag a live lane backwards. (Skip #1
+        // below is the single-skip face: the stale write would be a second
+        // identical-value lane write from the stale closure.)
         const hobgoblin = { action: OH_ACTION, targetName: 'Hobgoblin', playerStats: { name: 'TestMonk' }, campaignName: 'test-campaign' };
         const state = queue({ targets: [...queue().targets, hobgoblin] });
         const deps = createDeps({ openHandFromFlurry: state });

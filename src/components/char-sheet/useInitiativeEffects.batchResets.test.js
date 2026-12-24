@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';
@@ -15,10 +15,7 @@ import useInitiativeEffects from './useInitiativeEffects.js';
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     // Exactly the four exports live in this import graph: useInitiativeEffects
     // .js and its only real collaborator, boonOfCombatProwess.js, import
-    // getRuntimeValue/setRuntimeValue/setRuntimeBatch/getAllStoreKeys
-    // (probed: lines 2 of useInitiativeEffects.js, line 2 of
-    // boonOfCombatProwess.js). Dead-mock purge: getStore/useSyncedState/
-    // listeners were never read through any module loaded here.
+    // getRuntimeValue/setRuntimeValue/setRuntimeBatch/getAllStoreKeys.
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
     setRuntimeBatch: vi.fn(),
@@ -83,19 +80,14 @@ const UNCONDITIONAL_RESETS = {
 
 describe('useInitiativeEffects - buildInitiativeUpdates batch payload', () => {
     const campaignName = 'test-campaign';
-    const defaultPlayerStats = {
+    // Only the fields this lane consumes: the roller's name (batch key +
+    // event name-match) and automation.passives (the Relentless latch
+    // branch). Every other playerStats read in the handler sits behind a
+    // passive/specialAction this lane never arms, so omitting them keeps
+    // the inert-recovery precondition honest.
+    const baseStats = {
         name: 'TestMonk',
-        level: 15,
-        class: {
-            name: 'Monk',
-            class_levels: [{ level: 15, focus_points: 6 }],
-        },
-        abilities: [{ name: 'Wisdom', bonus: 4 }],
-        automation: {
-            passives: [],
-            actions: [],
-        },
-        actions: [],
+        automation: { passives: [] },
     };
 
     beforeEach(() => {
@@ -129,9 +121,9 @@ describe('useInitiativeEffects - buildInitiativeUpdates batch payload', () => {
         },
     ])('sends one byte-exact reset batch for $label', ({ passives, statsOverrides, expected }) => {
         const stats = {
-            ...defaultPlayerStats,
+            ...baseStats,
             ...statsOverrides,
-            automation: { ...defaultPlayerStats.automation, passives },
+            automation: { passives },
         };
         renderHook(() => useInitiativeEffects(stats, campaignName, vi.fn()));
 

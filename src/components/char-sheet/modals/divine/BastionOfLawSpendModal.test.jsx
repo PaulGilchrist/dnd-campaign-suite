@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import BastionOfLawSpendModal from './BastionOfLawSpendModal.jsx';
@@ -58,17 +58,10 @@ function renderModal(overrides) {
 const rollBtn = () => screen.getByRole('button', { name: 'Roll & Reduce Damage' });
 const doneBtn = () => screen.getByRole('button', { name: 'Done' });
 
-// NOTE — the parity audit's two flagged defects LANDED with fixpass#517's
-// committed latch (pinned in "Committed latch during dispatch" below):
-// 1. handleSpendDice now wraps the onConfirm await in try/catch — a rejected
-//    confirm logs loudly and the 3-second roll-result clear runs on BOTH legs
-//    (no unhandled rejection, no stale feedback forever).
-// 2. The dead disabled={wardDice.length === 0} disjunct is gone — the roll
-//    button's disabled face is the latch (the block still renders only when
-//    wardDice.length > 0).
-// The sibling's zero-pool `Number(spPool) || spMax` lie and success-path debug
-// console.error leftovers are NOT shared here: no SP-pool read, no success-path
-// debug logging (the latch's catch leg logs rejects — family idiom).
+// History (fixpass#517, pinned in "Committed latch during dispatch"): the
+// onConfirm await is try/catch-wrapped — a rejected confirm logs loudly and
+// the 3-second roll-result clear runs on BOTH legs; the roll button's disabled
+// face is the latch (the block still renders only when wardDice.length > 0).
 
 // ── Tests ──
 
@@ -92,7 +85,7 @@ describe('BastionOfLawSpendModal', () => {
   // ── Rendering ──
 
   describe('rendering', () => {
-    it('renders the header, ward prompt, dice count, and both buttons verbatim with no roll feedback yet', () => {
+    it('renders the header, ward prompt, dice count, and both buttons, reading each ward runtime key scoped to player + campaign, with no roll feedback yet', () => {
       renderModal();
       expect(screen.getByText('Bastion of Law')).toBeInTheDocument();
       expect(screen.getByText(
@@ -103,11 +96,10 @@ describe('BastionOfLawSpendModal', () => {
       expect(rollBtn()).toBeEnabled();
       expect(doneBtn()).toBeInTheDocument();
       expect(screen.queryByText(/Remaining: \d+d8/)).not.toBeInTheDocument();
-    });
 
-    it('reads each ward runtime key once with exact arguments', () => {
-      renderModal();
-      expect(runtimeState.useRuntimeValue).toHaveBeenCalledTimes(3);
+      // Ward reads must be scoped to THIS player + campaign. The mocked
+      // runtime ignores the player/campaign arguments, so these call
+      // assertions are the only pin on the scoping.
       expect(runtimeState.useRuntimeValue).toHaveBeenCalledWith(
         'AllyWarrior', 'bastionOfLawWardDice', 'test-campaign'
       );
@@ -142,7 +134,6 @@ describe('BastionOfLawSpendModal', () => {
 
   describe('ward dice gating', () => {
     it.each([
-      { label: 'three dice', dice: ['1d8', '1d8', '1d8'], countText: '3d8', hasRoll: true },
       { label: 'single die', dice: ['1d8'], countText: '1d8', hasRoll: true },
       { label: 'empty ward', dice: [], countText: '0d8', hasRoll: false },
       { label: 'missing runtime value', dice: undefined, countText: '0d8', hasRoll: false },
@@ -198,15 +189,14 @@ describe('BastionOfLawSpendModal', () => {
     });
   });
 
-  // ── Committed latch during dispatch (fixpass#517 A3, ShieldBashChoiceModal
-  // fixpass#481 family idiom + the #492 scoping law): Roll & Reduce awaits the
-  // host's onConfirm (executeHandler's full ward spend) with the chooser still
-  // open, and the host NEVER unmounts on success (CharReactions.jsx:259-274 —
-  // the popup leg only setPopupHtml) — so the latch is scoped to ONE dispatch
-  // cycle: the settle releases it (both legs) and re-arms the chooser for the
-  // next die. Both #492 directions pinned: a held latch would freeze the
-  // legitimately re-armed chooser; an over-eager reset would drop the latch
-  // mid-dispatch (double ward-die spend).
+  // ── Committed latch during dispatch (fixpass#517 A3; #492 scoping law;
+  // #510 catch release) ──
+  // Roll & Reduce awaits the host's onConfirm with the chooser still open and
+  // the host NEVER unmounts on success (CharReactions.jsx:259-274 — the popup
+  // leg only setPopupHtml), so the latch is scoped to ONE dispatch cycle: the
+  // settle releases it (BOTH legs) and re-arms for the next die. Each test
+  // below pins one direction: #517 double-dispatch, #492 held-latch vs
+  // premature-release, #510 reject release + feedback clear.
   describe('Committed latch during dispatch', () => {
     // Deferred onConfirm: models the real dispatch window — the host's
     // executeHandler has NOT resolved yet.

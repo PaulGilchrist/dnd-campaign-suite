@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // ── FRAMEWORK LANE: isInteractiveAutomation generic contract (automationService.js:110) ──
 // Owns the framework semantics ONCE: registered-type lookup, automation-array mirror-scan
 // (.some — any interactive half makes the row clickable), the passive_rule interactive-effect
@@ -26,11 +26,13 @@
 // book lv6 is Elemental Burst; the standalone lv17 'Destructive Stride' row —
 // the book grants it inside Elemental Epitome, whose mechanic re-homed onto the
 // Epitome row via stepOfTheWindHandler), so both types are dead registrations):
-// INTERACTIVE_HANDLER_TYPES holds 50 types; 46 dispatch through HANDLER_MAP
-// (src/services/automation/index.js:311 — elemental_attunement registered :472),
+// INTERACTIVE_HANDLER_TYPES holds 51 types; 47 dispatch through HANDLER_MAP
+// (src/services/automation/index.js:314 — elemental_attunement registered :479),
 // and 4 are authored to dispatch through
-// CharSpecialActions' row-click branches instead (animal_aspect :359, brew_poison :376,
-// memorize_spell :378, shapechange_form_change :380) — authored asymmetry, pinned below.
+// CharSpecialActions' row-click branches instead (animal_aspect :356, brew_poison :373,
+// memorize_spell :375, shapechange_form_change :377) — authored asymmetry, pinned below.
+// (Census recount 2026-12-24: set literal + HANDLER_MAP keys diffed; the 4 types
+// absent from HANDLER_MAP are exactly the row-branch four — asymmetry still holds.)
 // Interactive-but-undispatched: none (would be a SOURCE BUG).
 // Both registries are module-private (not exported), so the census is pinned through the
 // observable predicate only — no hardcoded oracle beyond the consulted bytes themselves.
@@ -96,7 +98,7 @@ describe('isInteractiveAutomation — framework: interactive faces', () => {
     })
 
     // Authored registration asymmetry, pinned honestly: these 4 interactive types have NO
-    // HANDLER_MAP entry — their row clicks dispatch through CharSpecialActions.jsx:360-381
+    // HANDLER_MAP entry — their row clicks dispatch through CharSpecialActions.jsx:356-377
     // row branches (memorize_spell even bypasses handlers entirely: open-short-rest event).
     it.each([
         'animal_aspect',

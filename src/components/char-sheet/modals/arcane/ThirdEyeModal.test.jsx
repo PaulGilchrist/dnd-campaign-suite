@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ThirdEyeModal from './ThirdEyeModal.jsx';
@@ -8,13 +8,10 @@ import ThirdEyeModal from './ThirdEyeModal.jsx';
 //     props objects plus the radio-selected benefit name, defaulting to the first
 //     option — then each resolved logEntries item is flushed via
 //     addEntry(campaignName, entry) in order, failures swallowed with console.error.
-//     The result view shows the handler's own description; Done closes once.
+//     The result view renders the handler's description as literal JSX text
+//     (never HTML) and Done closes once.
 //   Cancel → onClose once, handler never runs.
 //   Overlay/modal-surface clicks are inert — .sp-overlay carries no handler.
-// Consolidated from the old file: the three per-radio apply cases are one
-// parameterised test, and the duplicated result-view/description cases are one
-// parameterised result-view test (custom description now proves the view renders
-// the handler response, not the static option copy).
 
 // ── Mocked modules ──
 
@@ -52,8 +49,6 @@ function thirdEyeResult(description, logEntries) {
   };
 }
 
-const OPTION_NAMES = ['Darkvision (120 feet)', 'Greater Comprehension', 'See Invisibility'];
-
 // ── Tests ──
 
 describe('ThirdEyeModal', () => {
@@ -62,29 +57,31 @@ describe('ThirdEyeModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    applyThirdEye.mockResolvedValue(thirdEyeResult('Third Eye: Darkvision (120 feet) chosen. You gain Darkvision out to a range of 120 feet. (Duration: until start of Short or Long Rest)'));
+    applyThirdEye.mockResolvedValue(thirdEyeResult('Third Eye: Darkvision (120 feet) chosen. You gain Darkvision out to a range of 120 feet.'));
     // addEntry must return a Promise — the component chains .catch() on it.
     addEntry.mockResolvedValue({});
   });
 
   afterEach(() => {
     // clearAllMocks keeps mockResolvedValue implementations — reset both mocks so
-    // per-test overrides (null result, custom logs, rejections) never leak forward.
+    // per-test overrides (custom logs, rejections) never leak forward.
     applyThirdEye.mockReset();
     addEntry.mockReset();
     consoleError.mockRestore();
   });
 
-  // ── Initial render ──
+  // ── Initial render + surface inertness ──
 
-  it('renders the selection view: header, prompt, three radios with the first pre-selected, and an enabled Apply (default selection means disabled={!selected} is unreachable)', () => {
-    render(<ThirdEyeModal {...makeProps()} />);
+  it('renders the selection view: header, prompt, three radios with the first pre-selected, enabled Apply — and overlay/modal/header clicks are inert', () => {
+    const props = makeProps();
+    const { container } = render(<ThirdEyeModal {...props} />);
     expect(screen.getByText('Third Eye')).toBeInTheDocument();
     expect(screen.getByText(/Choose a benefit \(lasts until start of Short or Long Rest\)/)).toBeInTheDocument();
 
     const radios = screen.getAllByRole('radio');
     expect(radios).toHaveLength(3);
-    OPTION_NAMES.forEach((name, i) => {
+    const names = ['Darkvision (120 feet)', 'Greater Comprehension', 'See Invisibility'];
+    names.forEach((name, i) => {
       const radio = screen.getByRole('radio', { name: new RegExp(name.replace(/[()]/g, '\\$&')) });
       expect(radio).toBe(radios[i]);
       if (i === 0) expect(radio).toBeChecked();
@@ -97,39 +94,52 @@ describe('ThirdEyeModal', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: /Darkvision/ })); // re-click checked radio: controlled, stays selected
     expect(screen.getByRole('radio', { name: /Darkvision/ })).toBeChecked();
+
+    // No surface outside the controls carries a close/apply handler.
+    fireEvent.click(container.querySelector('.sp-overlay'));
+    fireEvent.click(container.querySelector('.sp-modal'));
+    fireEvent.click(container.querySelector('.sp-header'));
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(applyThirdEye).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
   // ── Selection gating and apply — exact write contract ──
-
-  it.each(OPTION_NAMES.map((name, i) => [i, name]))(
-    'selecting radio %s applies the exact selection %s with the same prop objects, once',
-    async (index, name) => {
-      const props = makeProps();
-      render(<ThirdEyeModal {...props} />);
-      if (index > 0) {
-        fireEvent.click(screen.getByRole('radio', { name: new RegExp(name.replace(/[()]/g, '\\$&')) }));
-      }
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Use Bonus Action' }));
-      });
-
-      expect(applyThirdEye).toHaveBeenCalledTimes(1);
-      expect(applyThirdEye).toHaveBeenCalledWith(props.action, props.playerStats, 'test-campaign', name);
-      // same-object identity, not just deep-equal fixtures
-      expect(applyThirdEye.mock.calls[0][0]).toBe(props.action);
-      expect(applyThirdEye.mock.calls[0][1]).toBe(props.playerStats);
-      await screen.findByRole('button', { name: 'Done' });
-    }
-  );
-
-  // ── Result view ──
+  // Default (first option, never clicked) and explicit selection paths — the
+  // middle option adds nothing beyond the onChange wiring the third case proves.
 
   it.each([
-    ['the handler description', 'Third Eye hums: Greater Comprehension granted until your next rest.'],
-    ['no description', undefined],
-  ])('transitions to the result view carrying %s, hides all selection controls, and Done closes once without re-applying', async (_label, description) => {
+    ['default first option', 0, 'Darkvision (120 feet)'],
+    ['explicit selection', 2, 'See Invisibility'],
+  ])('applying with the %s applies the exact selection %s with the same prop objects, once', async (_label, index, name) => {
     const props = makeProps();
-    applyThirdEye.mockResolvedValue(thirdEyeResult(description));
+    render(<ThirdEyeModal {...props} />);
+    if (index > 0) {
+      fireEvent.click(screen.getByRole('radio', { name: new RegExp(name.replace(/[()]/g, '\\$&')) }));
+    }
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Use Bonus Action' }));
+    });
+
+    expect(applyThirdEye).toHaveBeenCalledTimes(1);
+    expect(applyThirdEye).toHaveBeenCalledWith(props.action, props.playerStats, 'test-campaign', name);
+    // same-object identity, not just deep-equal fixtures
+    expect(applyThirdEye.mock.calls[0][0]).toBe(props.action);
+    expect(applyThirdEye.mock.calls[0][1]).toBe(props.playerStats);
+    await screen.findByRole('button', { name: 'Done' });
+  });
+
+  // ── Result view + escaped-render regression (Wave D2 #37, injection-audit
+  // PLAIN-ESCAPE): the result face renders result.payload.description as JSX
+  // text — a markup-laden description must render LITERALLY, never as injected
+  // elements (the old dangerouslySetInnerHTML sink parsed description markup as
+  // raw HTML). Mutant-discriminating on both legs: under the old sink
+  // getByText(full literal copy) fails AND the element census bites independently.
+
+  it('result view renders the handler description as literal escaped text (no element injection), hides all selection controls, and Done closes once without re-applying', async () => {
+    const props = makeProps();
+    const hostile = 'Third Eye: <strong>Greater Comprehension</strong> chosen. You can read <em>any</em> language <img src=x>.';
+    applyThirdEye.mockResolvedValue(thirdEyeResult(hostile));
     const { container } = render(<ThirdEyeModal {...props} />);
     fireEvent.click(screen.getByRole('radio', { name: /Greater Comprehension/ }));
     await act(async () => {
@@ -141,14 +151,13 @@ describe('ThirdEyeModal', () => {
     expect(screen.queryByRole('button', { name: 'Use Bonus Action' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
-    const body = document.querySelector('.sp-body');
-    if (description === undefined) {
-      expect(body.textContent).toBe('');
-    } else {
-      expect(body).toHaveTextContent(description);
-      // proves the view renders the handler response, not the static option copy
-      expect(body).not.toHaveTextContent('Choose a benefit');
-    }
+
+    // Literal render: the RAW markup string is one text node's content — proves
+    // the view renders the handler response, not the static option copy.
+    const body = container.querySelector('.sp-body');
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
 
     fireEvent.click(container.querySelector('.sp-modal')); // inert even in the result view
     expect(props.onClose).not.toHaveBeenCalled();
@@ -158,34 +167,7 @@ describe('ThirdEyeModal', () => {
     expect(applyThirdEye).toHaveBeenCalledTimes(1);
   });
 
-  // ── Escaped-render regression (Wave D2 #37, injection-audit PLAIN-ESCAPE):
-  // the result face renders result.payload.description as JSX text — a
-  // markup-laden description (feature + chosen benefit, rules-data face via
-  // thirdEyeHandler.js:100 + the static descriptions map :89-93) must render
-  // LITERALLY, never as injected elements. The old dangerouslySetInnerHTML
-  // sink parsed description markup as raw HTML. Both legs are
-  // mutant-discriminating against a sink regression: under the old sink
-  // getByText(full literal copy) fails (text split across injected elements)
-  // AND the element census bites independently.
-  it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
-    const hostile = 'Third Eye: <strong>Greater Comprehension</strong> chosen. You can read <em>any</em> language <img src=x>.';
-    applyThirdEye.mockResolvedValueOnce(thirdEyeResult(hostile));
-    const { container } = render(<ThirdEyeModal {...makeProps()} />);
-    fireEvent.click(screen.getByRole('radio', { name: /Greater Comprehension/ }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Use Bonus Action' }));
-    });
-
-    await screen.findByRole('button', { name: 'Done' });
-    // Literal render: the RAW markup string is one text node's content.
-    expect(screen.getByText(hostile)).toBeInTheDocument();
-    // Escaped bytes present, and NO element was injected into the body.
-    const body = container.querySelector('.sp-body');
-    expect(body.innerHTML).toContain('&lt;');
-    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
-  });
-
-  // ── Cancel / inertness ──
+  // ── Cancel ──
 
   it('Cancel closes once, discards a non-default selection, and never applies or logs', () => {
     const props = makeProps();
@@ -195,17 +177,6 @@ describe('ThirdEyeModal', () => {
     expect(props.onClose).toHaveBeenCalledTimes(1);
     expect(applyThirdEye).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('overlay and modal-surface clicks are inert — nothing closes or applies', () => {
-    const props = makeProps();
-    const { container } = render(<ThirdEyeModal {...props} />);
-    fireEvent.click(container.querySelector('.sp-overlay'));
-    fireEvent.click(container.querySelector('.sp-modal'));
-    fireEvent.click(container.querySelector('.sp-header'));
-    expect(props.onClose).not.toHaveBeenCalled();
-    expect(applyThirdEye).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
   // ── Log flushing ──
@@ -231,11 +202,8 @@ describe('ThirdEyeModal', () => {
     expect(applyThirdEye.mock.invocationCallOrder[0]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
   });
 
-  it.each([
-    ['no logEntries key', undefined],
-    ['empty logEntries', []],
-  ])('does not call addEntry when the handler returns %s, but still reaches the result view', async (_label, logEntries) => {
-    applyThirdEye.mockResolvedValue(thirdEyeResult('Granted quietly.', logEntries));
+  it('does not call addEntry when the handler returns no logEntries, but still reaches the result view', async () => {
+    applyThirdEye.mockResolvedValue(thirdEyeResult('Granted quietly.'));
     render(<ThirdEyeModal {...makeProps()} />);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Use Bonus Action' }));
@@ -258,41 +226,19 @@ describe('ThirdEyeModal', () => {
     expect(consoleError).toHaveBeenCalled();
   });
 
-  it('null settle leaves the selection view committed-inert under the held latch — resolved-settle truth, no re-click invitation', async () => {
-    // Flipped with the fixpass#551 SUB-BATCH B latch (FiendishLegacy defect-2
-    // template): the handler's null arm (unknown option — unreachable: the
-    // radios are the handler's own three options) is a RESOLVED settle, not a
-    // reject, and the latch has NO release leg (no retry face exists) — the
-    // selection view stays open but COMMITTED-INERT: both footer faces
-    // disabled + the family note. Mutant-discriminating against a
-    // held-latch regression that re-armed the faces: the disabled pins bite.
-    const props = makeProps();
-    applyThirdEye.mockResolvedValue(null);
-    render(<ThirdEyeModal {...props} />);
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Use Bonus Action' }));
-    });
-    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('radio')).toHaveLength(3);
-    expect(screen.getByRole('button', { name: 'Use Bonus Action' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-    expect(applyThirdEye).toHaveBeenCalledTimes(1);
-  });
-
   // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
-  // FLEET, SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528
-  // idiom): handleApply awaited applyThirdEye INLINE plus the logEntries
-  // flush with NO dispatchedRef latch — a same-tick double-press re-fired the
-  // whole cycle over the await window (double buff-array write attempt +
-  // double ability_use log rows). Raw-dispatchEvent same-tick shape
-  // (#511/#521 mutant-discriminating): jsdom fires onClick on programmatically
-  // disabled buttons, so the ref latch is the only guard in the window — the
-  // addEntry times(1) pin bites the double-flush leg independently. HOLD
-  // verdict (#519 discipline): applyThirdEye cannot reject (sync reads +
-  // awaited setRuntimeValue sync-mirror) and the flush legs are each .catch'd
-  // (resolve-only); NO retry face exists — the latch holds through the
+  // FLEET, SUB-BATCH B; ShieldBash #481/#511/#519 family idiom):
+  // handleApply awaits applyThirdEye INLINE plus the logEntries flush with a
+  // dispatchedRef latch — without it a same-tick double-press re-fires the whole
+  // cycle over the await window (double buff-array write attempt + double
+  // ability_use log rows). Raw-dispatchEvent same-tick shape (#511/#521
+  // mutant-discriminating): jsdom fires onClick on programmatically disabled
+  // buttons, so the ref latch is the only guard in the window — the addEntry
+  // times(1) pin bites the double-flush leg independently. HOLD verdict
+  // (#519 discipline): applyThirdEye cannot reject and the flush legs are each
+  // .catch'd (resolve-only); NO retry face exists — the latch holds through the
   // settle; the result view is the terminal truth.
+
   it('same-tick double-press on Use Bonus Action applies once (single log flush), commits both footer faces inert, and swaps to the result view', async () => {
     const entries = [
       { characterName: 'Wizard1', type: 'ability_use', description: 'uses The Third Eye', timestamp: 123 },

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import WarMagicCantripModal from './WarMagicCantripModal.jsx'
@@ -39,18 +39,22 @@ describe('WarMagicCantripModal', () => {
         vi.resetAllMocks()
     })
 
-    it('renders title, prompt, one option per cantrip, and keeps Replace Attack inert until a selection', () => {
+    it('renders title, prompt and one option per cantrip; Replace Attack stays inert until a selection; Cancel closes without dispatching', () => {
         render(<WarMagicCantripModal {...makeProps()} />)
 
         expect(screen.getByText('Improved War Magic')).toBeInTheDocument()
         expect(screen.getByText(/Replace one attack with a Wizard cantrip/)).toBeInTheDocument()
         expect(screen.getByText('Ray of Frost')).toBeInTheDocument()
         expect(screen.getByText('Shocking Grasp')).toBeInTheDocument()
-        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
 
         const confirm = replaceButton()
         expect(confirm).toBeDisabled()
+        // jsdom fires onClick even on disabled buttons — the guard must hold.
         fireEvent.click(confirm)
+        expect(confirmWarMagicCantrip).not.toHaveBeenCalled()
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+        expect(mockOnClose).toHaveBeenCalledTimes(1)
         expect(confirmWarMagicCantrip).not.toHaveBeenCalled()
     })
 
@@ -111,13 +115,6 @@ describe('WarMagicCantripModal', () => {
         expect(replaceButton()).toBeDisabled()
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
         expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument()
-    })
-
-    it('Cancel closes without dispatching the handler', () => {
-        render(<WarMagicCantripModal {...makeProps()} />)
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-        expect(mockOnClose).toHaveBeenCalledTimes(1)
-        expect(confirmWarMagicCantrip).not.toHaveBeenCalled()
     })
 
     // ── Cat-1 injection face (fixpass⚠#11 Wave A #5): the result body is an

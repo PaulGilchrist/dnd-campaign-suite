@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharConditions — SP-109: store hydration safety and Slow ending on itself.
  *
  * Scope (owned by this suite):
- * - mount-wipe guard: an un-hydrated store (no activeConditions key) must not
- *   be answered with a stale empty POST that wipes server-side conditions,
- *   while a store hydrated to empty may harmlessly re-save []
- * - conditions that hydrate AFTER mount (via the storage change listener)
- *   appear on the sheet and are echoed back intact, never wiped
+ * - SP-109 mount race: an un-hydrated store (no activeConditions key) must
+ *   not be answered with a stale empty POST that wipes server-side conditions
+ *   nor a fabricated sheet; conditions that hydrate AFTER mount (via the
+ *   storage change listener) appear and are echoed back intact, never wiped.
+ *   (A hydrated-to-empty mount echo is a production no-op — the store already
+ *   holds [] and valuesEqual skips the POST — so it is intentionally unpinned.)
  * - a successful repeat save vs the stored DC ends Slow AND strips its
  *   target effects (removeSlowEffectsForTarget) with a 'Slow effects'
  *   removal log entry
@@ -22,6 +23,10 @@
  * - CharConditions.condition-saves.test.jsx — advantage triggers, dice/bonus
  *   math, unsavable badges, per-condition save scoping
  * - CharConditions.exhaustion.test.jsx      — exhaustion +/- flow and DC math
+ * - CharConditions.repeatSaveGate.test.jsx  — repeatSave/holdRepeatSave badge
+ *   click gating (active-turn posture, round latch, refusal rows)
+ * - CharConditions.staleSwitch.test.jsx     — character-switch stale-state
+ *   guard (adoption-only persistence lane across name flips)
  *
  * slowEffects unit math is unit-tested at the service level
  * (services/combat/conditions/slowEffects.test.js); this suite only asserts
@@ -188,33 +193,20 @@ describe('CharConditions — SP-109 store hydration and Slow teardown', () => {
   const conditionLogEntries = () =>
     addEntry.mock.calls.filter(([, entry]) => entry.type === 'condition');
 
-  it('writes activeConditions on mount only once the store is hydrated', () => {
-    // Un-hydrated store: NO activeConditions key at all (fresh sheet while
-    // the store is still hydrating). A mount must not answer with a stale
-    // empty list — nothing POSTed, nothing invented on the sheet either.
-    const { container, unmount } = render(sheet());
+  it('stays silent on an un-hydrated mount, then shows and echoes conditions that hydrate after mount', () => {
+    // The SP-109 race: the sheet mounts against an un-hydrated store (NO
+    // activeConditions key at all), then server data arrives through the
+    // storage change listener. The mount must not answer with a stale empty
+    // POST that wipes server-side conditions, nor invent a sheet either.
+    const { container } = render(sheet());
     expect(conditionWrites()).toHaveLength(0);
     expect(container.firstChild).toBeNull();
-    unmount();
-
-    // Hydrated to empty: the store reports a real [] key, so the (benign)
-    // write-through is positive evidence, not a value left untouched.
-    seedConditions([]);
-    render(sheet());
-    expect(conditionWrites()).toEqual([[CHAR, 'activeConditions', [], CAMPAIGN]]);
-  });
-
-  it('shows conditions that hydrate after mount and echoes them back intact', () => {
-    // The SP-109 race: sheet mounts against an un-hydrated store, then
-    // server data arrives through the storage change listener.
-    render(sheet());
-    expect(conditionWrites()).toHaveLength(0);
 
     seedConditions(['slow'], { slow: { dc: 12, ability: 'wis' } });
     act(() => storageListeners.forEach((callback) => callback()));
 
     expect(screen.getByRole('button', { name: 'Slow DC 12' })).toBeInTheDocument();
-    // The follow-up write must carry the hydrated list, never an empty one.
+    // The follow-up write carries the hydrated list, never an empty one.
     expect(conditionWrites()).toEqual([[CHAR, 'activeConditions', ['slow'], CAMPAIGN]]);
   });
 
@@ -290,6 +282,9 @@ describe('CharConditions — SP-109 store hydration and Slow teardown', () => {
       expect(screen.queryByRole('button', { name: 'Charmed DC 12' })).not.toBeInTheDocument()
     );
 
+    // Positive evidence the save succeeded end-to-end (persisted), so the
+    // negatives below are about WHAT ran, not about the flow stalling.
+    expect(readStoredConditions()).toEqual([]);
     expect(removeSlowEffects).not.toHaveBeenCalled();
     expect(conditionLogEntries()).toHaveLength(0);
   });

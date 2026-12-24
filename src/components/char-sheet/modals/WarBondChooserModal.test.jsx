@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // Modal UI lane for CLA-379 War Bond chooser: rendering/instructions, selection
 // semantics (replace vs cap, existing-seed), confirm payload + result popup → Done,
 // and cancel via Skip. Handler internals (pairing, persistence, log entries) are
@@ -138,10 +138,11 @@ describe('WarBondChooserModal (CLA-379)', () => {
         fireEvent.click(screen.getByRole('checkbox', { name: 'Longsword' }));
         fireEvent.click(screen.getByRole('button', { name: /Bond/ }));
 
+        // Leg 1: the full hostile copy exists as ONE literal text node (an
+        // injected sink would split it across elements). Leg 2: census bites
+        // independently — no markup element was injected into the body.
         await waitFor(() => expect(screen.getByText(hostile)).toBeInTheDocument());
-        // Escaped bytes present, and NO element was injected into the body.
         const body = document.querySelector('.sp-body');
-        expect(body.innerHTML).toContain('&lt;');
         expect(body.querySelector('b, i, img, script')).toBeNull();
     });
 

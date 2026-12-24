@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TacticalMasterModal from './TacticalMasterModal.jsx';
@@ -113,20 +113,27 @@ describe('TacticalMasterModal - defaults and selection', () => {
   });
 
   it('keeps Apply disabled and inert until a mastery is selected', () => {
-    const onConfirm = vi.fn();
-    const { rerender } = renderModal({ baseMastery: null, replaceOptions: [], onConfirm });
-    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    const onConfirm = vi.fn().mockResolvedValue(undefined);
+    // Fresh mount in the no-default-selection state — the host never re-renders
+    // this modal in place (fixpass#511 latch comment), so a fresh mount is the
+    // honest shape of this state, not a props-change re-render.
+    const { unmount } = renderModal({ baseMastery: null, replaceOptions: ['Push'], onConfirm });
+    expect(screen.getByRole('radio', { name: /Push/, checked: false })).toBeInTheDocument();
     const apply = screen.getByRole('button', { name: /Apply/ });
     expect(apply).toBeDisabled();
     fireEvent.click(apply);
     expect(onConfirm).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
 
-    rerender(<TacticalMasterModal {...makeProps({ baseMastery: null, replaceOptions: ['Push'], onConfirm })} />);
-    expect(screen.getByRole('radio', { name: /Push/, checked: false })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Apply/ })).toBeDisabled();
+    // Selecting the only option re-enables the committed face.
     fireEvent.click(screen.getByText('Push (10 ft)'));
     expect(screen.getByRole('button', { name: /Apply/ })).not.toBeDisabled();
+    unmount();
+
+    // Degenerate list (nothing left to choose — e.g. baseMastery null with all
+    // replace options filtered out): no radios, Apply stays disabled.
+    renderModal({ baseMastery: null, replaceOptions: [] });
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeDisabled();
   });
 
   it('moves the radio selection and confirms the exact mastery name exactly once', () => {

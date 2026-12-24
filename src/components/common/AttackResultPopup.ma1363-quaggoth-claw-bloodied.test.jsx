@@ -1,15 +1,25 @@
-// @maintained-by-ai 2026-10-17
-// @improved-by-ai
-// MA-1363: Quaggoth Claw Bloodied variant — unpicked-Done leg at the REAL popup
-// seam (AttackResultPopup → dice-roll-done event). The HIT popup shows BOTH the
-// Bloodied offer buttons (MA-0007 seam) and the auto-damage Done; pressing Done
-// without adjudicating dispatches ONLY the base "1d6 + 3" formula — the 2d6
+// @maintained-by-ai 2026-12-24
+// MA-1363: Quaggoth Claw Bloodied variant — the unpicked-Done leg at the REAL
+// popup seam (AttackResultPopup → dice-roll-done event). The HIT popup shows
+// BOTH the Bloodied offer buttons (MA-0007 seam) and the auto-damage Done;
+// pressing Done without adjudicating dispatches ONLY the base formula — the 2d6
 // Bloodied bonus leg is a separate modal-resolved roll (conditional_damage_granted),
 // so every Done is base-only by construction (additive seam, MA-1160 frame).
-// Fixtures are built from the REAL public/data/monsters.json quaggoth row so a
-// data edit that drops or reshapes the Bloodied clause breaks here, not in play.
-// Close-path bookkeeping for plain auto-damage lives in the close-behavior sibling;
-// this file pins only the charge-offer coexistence and its dispatch semantics.
+// Fixtures are built from the REAL public/data/monsters.json quaggoth row, so a
+// data edit that drops or reshapes the Bloodied clause breaks the label-locked
+// queries here, not in play.
+//
+// Trim pass (2026-12-24) — sibling files own the adjacent seams:
+//   • encounter/MonsterCardModal.ma1363-... owns the disk-row data lock (full
+//     conditional_damage identity + key placement + prose anchor + full
+//     buildChargeBonusOffer identity) — the standalone data-lock test here was
+//     removed as a duplicate.
+//   • char-sheet/DiceRollResult.charge-bonus.test.jsx is the lane owner for the
+//     offer gate (hit-only), resolved receipts, and button→callback mapping —
+//     the decline-routing and resolved-receipt tests here were removed as
+//     duplicates of it.
+//   • close-behavior explicitly delegates "charge-offer coexistence; miss-with-
+//     autoDamage Done" to this file — both legs are pinned below.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
@@ -42,7 +52,15 @@ const monsters = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'));
 const CLAW = monsters.find((m) => m.index === 'quaggoth').actions.find((a) => a.name === 'Claw');
 const OFFER = buildChargeBonusOffer(CLAW, 'Claw');
 
-const AUTO_DAMAGE = { name: 'Claw', formula: '1d6 + 3', damageType: 'Slashing', source: 'Quaggoth 1' };
+// Auto-damage payload shaped as the modal's rollAttack ctx would forward it —
+// formula/type derived from the disk row so the popup tests pin popup BEHAVIOR,
+// while the encounter ma1363 sibling remains the data lock.
+const AUTO_DAMAGE = {
+  name: 'Claw',
+  formula: CLAW.damage_dice_primary,
+  damageType: CLAW.damage_type_primary,
+  source: 'Quaggoth 1',
+};
 
 function clawPopupHtml(overrides = {}) {
   return {
@@ -76,11 +94,7 @@ function renderPopup(popupHtml, callbacks = {}) {
 }
 
 const acceptOffer = () => fireEvent.click(screen.getByRole('button', { name: /Bloodied: \+2d6 Slashing\?/ }));
-const declineOffer = () => fireEvent.click(screen.getByRole('button', { name: /No charge \(base damage only\)/ }));
 const clickDone = () => fireEvent.click(screen.getByRole('button', { name: /Done/i }));
-
-const queryAccept = () => screen.queryByRole('button', { name: /Bloodied: \+2d6 Slashing\?/ });
-const queryDecline = () => screen.queryByRole('button', { name: /No charge \(base damage only\)/ });
 
 // Every dice-roll-done detail captured during the test; pinned to length so a
 // double-dispatch or an early auto-dispatch fails loudly, not silently.
@@ -103,102 +117,59 @@ afterEach(() => {
 // ── Tests ──
 
 describe('MA-1363 Quaggoth Claw popup: Bloodied offer coexists with Done', () => {
-  describe('offer display', () => {
-    it('builds the Bloodied offer from the real quaggoth row: +2d6 Slashing bonus leg', () => {
-      // Data lock — the regression is the 2d6 conditional leg on Claw.
-      expect(CLAW.conditional_damage).toEqual({ dice: '2d6', damage_type: 'Slashing', condition: 'bloodied' });
-      expect(OFFER).toMatchObject({ dice: '2d6', damageType: 'Slashing', condition: 'bloodied' });
-      expect(OFFER.label).toBe('Bloodied: +2d6 Slashing?');
-    });
+  it('HIT renders accept, decline, and exactly one Done — and dispatches nothing until acted on', () => {
+    renderPopup(clawPopupHtml());
 
-    it('HIT renders accept, decline, and exactly one Done — and dispatches nothing until acted on', () => {
-      renderPopup(clawPopupHtml());
-
-      expect(queryAccept()).toBeInTheDocument();
-      expect(queryDecline()).toBeInTheDocument();
-      // Exactly one Done: the offer must not steal or duplicate the auto-damage close.
-      expect(screen.getAllByRole('button', { name: /Done/i })).toHaveLength(1);
-      expect(dispatches).toHaveLength(0);
-    });
-
-    it('MISS offers neither accept nor decline, and Done closes without dispatching', () => {
-      const onClose = vi.fn();
-      renderPopup(clawPopupHtml({ hit: false, rolls: [4] }), { onClose });
-
-      expect(queryAccept()).not.toBeInTheDocument();
-      expect(queryDecline()).not.toBeInTheDocument();
-
-      clickDone();
-      expect(dispatches).toHaveLength(0);
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
+    // The label-locked queries double as the data lock: if the Bloodied clause
+    // drops from the disk row, buildChargeBonusOffer yields no offer and these
+    // fail. Exactly one Done: the offer must not steal or duplicate the
+    // auto-damage close (DiceRollResult's own Done replaces the footer close).
+    expect(screen.getByRole('button', { name: /Bloodied: \+2d6 Slashing\?/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /No charge \(base damage only\)/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Done/i })).toHaveLength(1);
+    expect(dispatches).toHaveLength(0);
   });
 
-  describe('unpicked Done: base-only by construction', () => {
-    it('Done without adjudicating dispatches exactly one base 1d6 + 3 payload, never the 2d6 leg, then closes', () => {
-      const onClose = vi.fn();
-      renderPopup(clawPopupHtml(), { onClose });
+  it('MISS carrying staged damage: Done closes without dispatching', () => {
+    // close-behavior delegates this leg here: a miss popup that still carries
+    // autoDamage must never pay it out — Done is close-only. (The offer gate
+    // itself is owned by the DiceRollResult.charge-bonus lane owner.)
+    const onClose = vi.fn();
+    renderPopup(clawPopupHtml({ hit: false, rolls: [4] }), { onClose });
 
-      clickDone();
-
-      expect(dispatches).toHaveLength(1);
-      expect(dispatches[0]).toEqual({ autoDamage: AUTO_DAMAGE, isCrit: undefined, hit: true });
-      expect(JSON.stringify(dispatches[0])).not.toMatch(/2d6/);
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-
-    it('accepting first still makes Done base-only — the 2d6 bonus rides the separate modal roll', () => {
-      const onChargeBonus = vi.fn();
-      renderPopup(clawPopupHtml(), { onChargeBonus });
-
-      acceptOffer();
-      // Accept routes out; the popup itself pays and closes nothing.
-      expect(onChargeBonus).toHaveBeenCalledTimes(1);
-      expect(dispatches).toHaveLength(0);
-
-      clickDone();
-      expect(dispatches).toHaveLength(1);
-      expect(dispatches[0].autoDamage).toEqual(AUTO_DAMAGE);
-      expect(JSON.stringify(dispatches[0])).not.toMatch(/2d6/);
-    });
+    clickDone();
+    expect(dispatches).toHaveLength(0);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  describe('adjudication routing', () => {
-    it('accept routes through onChargeBonus once and never dispatches or closes at the popup', () => {
-      const onChargeBonus = vi.fn();
-      const onClose = vi.fn();
-      renderPopup(clawPopupHtml(), { onChargeBonus, onClose });
+  it('Done without adjudicating dispatches exactly one base payload, never the 2d6 leg, then closes', () => {
+    const onClose = vi.fn();
+    renderPopup(clawPopupHtml(), { onClose });
 
-      acceptOffer();
+    clickDone();
 
-      expect(onChargeBonus).toHaveBeenCalledTimes(1);
-      expect(onClose).not.toHaveBeenCalled();
-      expect(dispatches).toHaveLength(0);
-    });
+    expect(dispatches).toHaveLength(1);
+    expect(dispatches[0]).toEqual({ autoDamage: AUTO_DAMAGE, isCrit: undefined, hit: true });
+    expect(JSON.stringify(dispatches[0])).not.toMatch(/2d6/);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 
-    it('decline routes through onChargeBonusDecline once and never dispatches or closes', () => {
-      const onChargeBonusDecline = vi.fn();
-      const onClose = vi.fn();
-      renderPopup(clawPopupHtml(), { onChargeBonusDecline, onClose });
+  it('accept routes out through onChargeBonus once — no close, no dispatch — and Done after accepting still pays base-only', () => {
+    const onChargeBonus = vi.fn();
+    const onClose = vi.fn();
+    renderPopup(clawPopupHtml(), { onChargeBonus, onClose });
 
-      declineOffer();
+    acceptOffer();
+    // The accept routes to the host, which resolves the 2d6 leg in its own
+    // modal; the popup itself pays nothing and closes nothing.
+    expect(onChargeBonus).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dispatches).toHaveLength(0);
 
-      expect(onChargeBonusDecline).toHaveBeenCalledTimes(1);
-      expect(onClose).not.toHaveBeenCalled();
-      expect(dispatches).toHaveLength(0);
-    });
-
-    it('a resolved offer collapses to its receipt; Done still pays base damage only', () => {
-      renderPopup(clawPopupHtml({ chargeBonusResolved: 'granted' }));
-
-      // Post-adjudication state: offer buttons gone, receipt shown, base Done intact.
-      expect(queryAccept()).not.toBeInTheDocument();
-      expect(queryDecline()).not.toBeInTheDocument();
-      expect(screen.getByText(/Charge bonus applied \(\+2d6 Slashing\)/)).toBeInTheDocument();
-
-      clickDone();
-      expect(dispatches).toHaveLength(1);
-      expect(dispatches[0].autoDamage).toEqual(AUTO_DAMAGE);
-    });
+    clickDone();
+    expect(dispatches).toHaveLength(1);
+    expect(dispatches[0].autoDamage).toEqual(AUTO_DAMAGE);
+    expect(JSON.stringify(dispatches[0])).not.toMatch(/2d6/);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

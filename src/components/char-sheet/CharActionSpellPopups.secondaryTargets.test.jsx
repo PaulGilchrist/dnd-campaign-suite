@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import CharActionSpellPopups from './CharActionSpellPopups.jsx';
@@ -37,6 +37,8 @@ vi.mock('./modals/shared/CreatureSelectionModal.jsx', () => ({
 
 // Touch-target specs always pass { name, type } objects; Greater Restoration's
 // value/label effect step is owned by the greaterRestoration sibling file.
+// The HP pair echoes as data-current-hp/data-max-hp so the fullHpCue reanchor
+// wiring (present on fullHpCue lanes only) is observable per row.
 vi.mock('./modals/shared/SecondaryTargetModal.jsx', () => ({
   default: function TestSecondaryTargetModal({ title, targets, onTargetSelected, onSkip, description, confirmLabel }) {
     return (
@@ -45,7 +47,7 @@ vi.mock('./modals/shared/SecondaryTargetModal.jsx', () => ({
         <span data-testid="description">{description}</span>
         <span data-testid="confirm-label">{confirmLabel}</span>
         {(targets || []).map((t, i) => (
-          <span key={i} data-testid={`target-${i}`} onClick={() => onTargetSelected(t.name)}>{t.name}</span>
+          <span key={i} data-testid={`target-${i}`} data-current-hp={t.currentHp} data-max-hp={t.maxHp} onClick={() => onTargetSelected(t.name)}>{t.name}</span>
         ))}
         <button data-testid="skip" onClick={onSkip}>Skip</button>
       </div>
@@ -57,12 +59,16 @@ vi.mock('../../services/rules/combat/damageUtils.js', () => ({
   getTargetFromAttacker: vi.fn(() => null),
 }));
 
-vi.mock('../../services/encounters/combatData.js', () => ({
+const mockedCombatData = vi.hoisted(() => ({
   getCombatSummary: vi.fn(() => null),
 }));
 
+vi.mock('../../services/encounters/combatData.js', () => mockedCombatData);
+
 const runtimeStore = new Map();
 
+// hpModifier.js (pulled in by the reanchor leaf) destructures setRuntimeValue
+// from this module too — the mock must keep every named export its importers use.
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn((key, prop) => runtimeStore.get(`${key}:${prop}`) ?? null),
   setRuntimeValue: vi.fn(),
@@ -132,18 +138,28 @@ function createBaseProps(overrides) {
   };
 }
 
-// Haste and Remove Curse confirm/skip wiring is covered by CharActionSpellPopups.test.jsx;
-// these rows complete touch-target-modal coverage for the remaining specs, including the
-// per-spell payload shape (pick: 'array' sends [name], pick: 'object' sends { targetName }).
+// Live board row the reanchor producer resolves against (armed in beforeEach
+// for EVERY render): fullHpCue lanes must gain this HP pair, and every other
+// touch-target lane must stay name-only even with the board present.
+const LIVE_BOARD = { creatures: [{ name: 'Ally1', currentHp: 30, maxHp: 40 }] };
+
+// One row per remaining touch-target spec: Remove Curse's range-interpolating
+// function description is pinned by CharActionSpellPopups.test.jsx, and the
+// Greater Restoration flow by .greaterRestoration.test.jsx. Each row pins the
+// full pending→modal→handler wiring plus the two payload shapes (pick: 'array'
+// sends [name], pick: 'object' sends { targetName }) and the fullHpCue
+// reanchor opt-in via `liveHp` (the candidate gains its live board pair;
+// null = name-only).
 const TOUCH_TARGET_SPELLS = [
   // B5-7: the barkskin copy speaks the CASTER's floor — the base-props caster
   // carries no rules field, which defaults to the 5e floor of 16
   // (rulesFactory.js:27); the 2024 face is pinned by the dedicated test below.
-  { name: 'Barkskin', pending: 'actionPendingBarkskin', confirm: 'actionHandleBarkskinConfirm', skip: 'actionHandleBarkskinSkip', pick: 'array', description: 'AC becomes 16' },
-  { name: 'Mage Armor', pending: 'actionPendingMageArmor', confirm: 'actionHandleMageArmorConfirm', skip: 'actionHandleMageArmorSkip', pick: 'array', description: '13 + Dexterity modifier' },
-  { name: 'Heal', pending: 'actionPendingHeal', confirm: 'actionHandleHealConfirm', skip: 'actionHandleHealSkip', pick: 'object', description: '70 hit points' },
-  { name: 'Cure Wounds', pending: 'actionPendingCureWounds', confirm: 'actionHandleCureWoundsConfirm', skip: 'actionHandleCureWoundsSkip', pick: 'object', description: 'touch range' },
-  { name: 'Revivify', pending: 'actionPendingRevivify', confirm: 'actionHandleRevivifyConfirm', skip: 'actionHandleRevivifySkip', pick: 'object', description: '0 Hit Points' },
+  { name: 'Haste', pending: 'actionPendingHaste', confirm: 'actionHandleHasteConfirm', skip: 'actionHandleHasteSkip', pick: 'array', description: 'speed doubles', liveHp: null },
+  { name: 'Barkskin', pending: 'actionPendingBarkskin', confirm: 'actionHandleBarkskinConfirm', skip: 'actionHandleBarkskinSkip', pick: 'array', description: 'AC becomes 16', liveHp: null },
+  { name: 'Mage Armor', pending: 'actionPendingMageArmor', confirm: 'actionHandleMageArmorConfirm', skip: 'actionHandleMageArmorSkip', pick: 'array', description: '13 + Dexterity modifier', liveHp: null },
+  { name: 'Heal', pending: 'actionPendingHeal', confirm: 'actionHandleHealConfirm', skip: 'actionHandleHealSkip', pick: 'object', description: '70 hit points', liveHp: { current: '30', max: '40' } },
+  { name: 'Cure Wounds', pending: 'actionPendingCureWounds', confirm: 'actionHandleCureWoundsConfirm', skip: 'actionHandleCureWoundsSkip', pick: 'object', description: 'touch range', liveHp: { current: '30', max: '40' } },
+  { name: 'Revivify', pending: 'actionPendingRevivify', confirm: 'actionHandleRevivifyConfirm', skip: 'actionHandleRevivifySkip', pick: 'object', description: '0 Hit Points', liveHp: null },
 ];
 
 function visibleTargetNames() {
@@ -154,11 +170,12 @@ describe('CharActionSpellPopups - SecondaryTargetModal Spells', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     runtimeStore.clear();
+    mockedCombatData.getCombatSummary.mockReturnValue(LIVE_BOARD);
   });
 
   it.each(TOUCH_TARGET_SPELLS)(
-    'runs $name target flow: metadata, $pick confirm payload, skip cancels',
-    ({ name, pending, confirm, skip, pick, description }) => {
+    'runs $name target flow: metadata, $pick confirm payload, live-HP anchor opt-in, skip cancels',
+    ({ name, pending, confirm, skip, pick, description, liveHp }) => {
       const confirmFn = vi.fn();
       const skipFn = vi.fn();
       render(
@@ -173,6 +190,16 @@ describe('CharActionSpellPopups - SecondaryTargetModal Spells', () => {
       expect(screen.getByTestId('confirm-label')).toHaveTextContent(`Cast ${name}`);
       expect(screen.getByTestId('description')).toHaveTextContent(description);
       expect(screen.getByTestId('target-0')).toHaveTextContent('Ally1');
+
+      // fullHpCue lanes re-anchor onto the live board (the vacancy cue reads
+      // current HP); every other touch-target lane stays name-only.
+      if (liveHp) {
+        expect(screen.getByTestId('target-0')).toHaveAttribute('data-current-hp', liveHp.current);
+        expect(screen.getByTestId('target-0')).toHaveAttribute('data-max-hp', liveHp.max);
+      } else {
+        expect(screen.getByTestId('target-0')).not.toHaveAttribute('data-current-hp');
+        expect(screen.getByTestId('target-0')).not.toHaveAttribute('data-max-hp');
+      }
 
       screen.getByTestId('target-0').click();
       expect(confirmFn).toHaveBeenCalledTimes(1);
@@ -193,23 +220,11 @@ describe('CharActionSpellPopups - SecondaryTargetModal Spells', () => {
     expect(screen.getByTestId('secondary-modal-Barkskin')).toBeInTheDocument();
     expect(screen.getByTestId('description')).toHaveTextContent('AC becomes 17');
   });
-
-  it('still opens Haste when every creature target is empty so the cast can be cancelled', () => {
-    const skipFn = vi.fn();
-    render(
-      <CharActionSpellPopups
-        {...createBaseProps({ actionPendingHaste: { creatureTargets: [] }, actionHandleHasteSkip: skipFn })}
-      />
-    );
-    expect(screen.getByTestId('secondary-modal-Haste')).toBeInTheDocument();
-    expect(visibleTargetNames()).toHaveLength(0);
-    screen.getByTestId('skip').click();
-    expect(skipFn).toHaveBeenCalledTimes(1);
-  });
 });
 
-// Canonical lane for filterForcecageBlockedTargets / isForcecageBlocked: one row per
-// trapped-combination branch of the inside/outside-the-cage targeting rule.
+// The inside/outside-the-cage rule matrix is ALSO unit-tested against the
+// canonical forcecageHandler.isForcecageBlocked export; these rows pin the
+// component's own inlined filter copy AND its wiring into both modal lanes.
 describe('CharActionSpellPopups - Forcecage blocking filter', () => {
   const forcecage = (target, source) => ({ effect: 'forcecage', target, source });
 
@@ -229,6 +244,9 @@ describe('CharActionSpellPopups - Forcecage blocking filter', () => {
         {...createBaseProps({ actionPendingHaste: { creatureTargets: ['Ally1', 'Ally2'] } })}
       />
     );
+    // Modal presence, not just the (possibly empty) list: an absent modal
+    // would vacuously satisfy the empty-expected rows.
+    expect(screen.getByTestId('secondary-modal-Haste')).toBeInTheDocument();
     expect(visibleTargetNames()).toEqual(expected);
   });
 

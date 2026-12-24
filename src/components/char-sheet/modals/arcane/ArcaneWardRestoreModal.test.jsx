@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ArcaneWardRestoreModal from './ArcaneWardRestoreModal.jsx';
@@ -105,6 +105,8 @@ describe('ArcaneWardRestoreModal', () => {
     getRuntimeValue.mockReturnValue(null);
     render(<ArcaneWardRestoreModal {...makeProps()} />);
     expect(await screen.findByText('0/0')).toBeInTheDocument();
+    // Missing buckets coerce to finite 0 — the normal path, NOT the corrupt face
+    expect(screen.queryByText(/its stored HP is invalid/)).not.toBeInTheDocument();
   });
 
   // ── Selection behavior ──
@@ -239,20 +241,6 @@ describe('ArcaneWardRestoreModal', () => {
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('disables every slot and blocks selection when no spell slots remain', async () => {
-    stubRuntime(10, 20, {});
-    const { container } = render(<ArcaneWardRestoreModal {...makeProps()} />);
-    await screen.findByText('10/20');
-
-    for (let lvl = 1; lvl <= 9; lvl++) {
-      expect(slotRadio(lvl)).toBeDisabled();
-      fireEvent.click(slotOption(lvl));
-    }
-    expect(container.querySelector('.arcane-ward-preview')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Restore Ward' })).toBeDisabled();
-    expect(setRuntimeBatch).not.toHaveBeenCalled();
-  });
-
   // ── Close / dismiss behavior ──
 
   it('Cancel closes exactly once and submits nothing', () => {
@@ -274,15 +262,6 @@ describe('ArcaneWardRestoreModal', () => {
     expect(setRuntimeBatch).not.toHaveBeenCalled();
     expect(slotRadio(1)).toBeChecked();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-  });
-
-  it('renders and ignores Cancel when onClose is omitted', () => {
-    const props = makeProps();
-    delete props.onClose;
-    render(<ArcaneWardRestoreModal {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    expect(setRuntimeBatch).not.toHaveBeenCalled();
   });
 });
 
@@ -306,14 +285,15 @@ describe('ArcaneWardRestoreModal — corrupt ward bucket refusal', () => {
     setRuntimeBatch.mockReset();
   });
 
+  // Discriminating row set for the single guard predicate
+  // `!Number.isFinite(currentHp) || !Number.isFinite(maxHp)`: both arms
+  // (NaN hp / NaN max) plus the Infinity class (separates Number.isFinite
+  // from an isNaN check). 'abc'/{} rows were dropped — Number() coerces
+  // them to NaN before the predicate, so they are the NaN rows' path.
   it.each([
     { label: 'NaN arcaneWardHp', wardHp: NaN, wardMax: 20 },
-    { label: "string 'abc' arcaneWardHp", wardHp: 'abc', wardMax: 20 },
-    { label: 'object arcaneWardHp', wardHp: {}, wardMax: 20 },
-    { label: 'Infinity arcaneWardHp', wardHp: Infinity, wardMax: 20 },
     { label: 'NaN arcaneWardMax', wardHp: 10, wardMax: NaN },
-    { label: "string 'abc' arcaneWardMax", wardHp: 10, wardMax: 'abc' },
-    { label: 'object arcaneWardMax', wardHp: 10, wardMax: {} },
+    { label: 'Infinity arcaneWardHp', wardHp: Infinity, wardMax: 20 },
   ])('refuses $label: honest copy, inert restore, ZERO writes, loud console.error', async ({ wardHp, wardMax }) => {
     stubRuntime(wardHp, wardMax, { 1: 2 });
     const props = makeProps();

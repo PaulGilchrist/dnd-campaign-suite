@@ -1,15 +1,15 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // Command spell lane — canonical home for commandHandler.handle (save-or-suck latch, no clock).
 // Live path (grep-verified 2026-10-16): triggerSpells.js handleCommand → modalName 'commandChoice'
-// → useSpellCastExecutor.js:130 → CommandModal.jsx (exact 5 options Approach/Drop/Flee/Grovel/Halt)
-// → commandService.triggerCommand → executeHandler → automation/index.js:577 `command: handleCommand`.
+// → useSpellCastExecutor.js → CommandModal.jsx (exact 5 options Approach/Drop/Flee/Grovel/Halt)
+// → commandService.triggerCommand → executeHandler → automation/index.js `command: handleCommand`.
 // metaCtx.metamagicHeighten transport is live (savePath.js/noSavePath.js set it app-wide).
+// commandService.test.js owns the CONFIRM-side forwarder (metaCtx.characters transport);
+// this file owns handle() only.
 //
 // NOT in the #1884/#1885 charm pair: commandHandler rolls its save directly through
 // savePrompt.createSaveListener — it does NOT consume charmSpellUtils.rollNpcSave (that seam
-// belongs to dominateHandler.js:174 / crownOfMadnessHandler.js:182 consumers of the charm pair).
-// Full-string own-composition pins live here: commandLogDescription table + effectDescriptions
-// table + cast/save_result strings.
+// belongs to dominateHandler.js / crownOfMadnessHandler.js consumers of the charm pair).
 //
 // Seam notes:
 // - buildSaveDc is stubbed to 16 (≠ auto.saveDc 15) so every downstream pin proves the DC
@@ -18,6 +18,12 @@
 //   cast registers the rollback (pinned). addTargetResult rejections propagate to the
 //   upstream commandService try/catch (out-of-file, by design).
 // - Turn-based: latch writes only on failed save at cast time; no timers, no wall-clock decay.
+// - 2026-12-24 audit trims: the standalone resolveTarget-forwarding pin folded into the
+//   no-target test; the non-array-conditions guard pin (unreachable defensive branch —
+//   activeConditions is always array-or-missing; the missing-value path rides the Grovel
+//   failure row); the second log-rejection site pin (same .catch(console.error) pattern as
+//   the cast-site pin); the grovel NON-immune falsifier (the failure table already runs a
+//   non-immune grovel; the immune-face test pins the oracle consult).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/savePrompt.js', () => ({
@@ -95,12 +101,15 @@ describe('commandHandler.handle', () => {
   });
 
   describe('cast seam (exact keys)', () => {
-    it('registers spell-last-attack rollback before target resolution, DC from buildSaveDc', async () => {
+    it('no target: rollback registered up front; no-effect popup, no save prompt, no logs', async () => {
       resolveTarget.mockResolvedValue(null);
       buildSaveDc.mockReturnValue(DC);
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+      // Caster identity transports into target resolution even when nothing is found.
+      expect(resolveTarget).toHaveBeenCalledWith(campaignName, 'TestCaster');
+      // Unconditional pre-resolution: the no-target popup still rides on a stored rollback.
       expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
         casterName: 'TestCaster',
         spellName: 'Command',
@@ -108,7 +117,6 @@ describe('commandHandler.handle', () => {
         saveDc: DC,
         attackScope: 'single',
       });
-      // Unconditional pre-resolution: the no-target popup still rides on a stored rollback.
       expect(result).toEqual({
         type: 'popup',
         payload: {
@@ -117,31 +125,14 @@ describe('commandHandler.handle', () => {
           description: 'No target selected. Command has no effect.',
         },
       });
-    });
-
-    it('resolves target with campaignName and caster name', async () => {
-      setupBaseMocks();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(resolveTarget).toHaveBeenCalledWith(campaignName, 'TestCaster');
-    });
-
-    it('nameless target: no-effect popup, no save prompt, no logs', async () => {
-      resolveTarget.mockResolvedValue({ target: {} });
-      buildSaveDc.mockReturnValue(DC);
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.description).toBe('No target selected. Command has no effect.');
       expect(createSaveListener).not.toHaveBeenCalled();
       expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('opens WIS save prompt with exact args (dcSuccess none, disadvantage false)', async () => {
+    it('opens the WIS save prompt with exact args and logs the cast with full composed description + promptId', async () => {
       setupBaseMocks();
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction('Grovel'), makePlayerStats(), campaignName, null);
 
       expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
@@ -150,6 +141,27 @@ describe('commandHandler.handle', () => {
         dcSuccess: 'none',
         disadvantage: false,
       });
+      expect(addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: 'TestCaster',
+        abilityName: 'Command',
+        description: 'TestCaster casts Command on Goblin with command "Grovel"! Goblin must make a WIS save (DC 16) or follow the command.',
+        promptId: 'test-prompt-id',
+      });
+    });
+
+    it('automation omitting commandChoice defaults the cast to Approach', async () => {
+      setupBaseMocks();
+
+      // commandChoice EXPLICITLY undefined in the automation row → the handler's
+      // `auto.commandChoice || 'Approach'` fallback is the only thing that can supply it
+      // (the disk automation row carries no commandChoice; the modal supplies it at cast time).
+      await handle(makeAction('Approach', { automation: { commandChoice: undefined } }), makePlayerStats(), campaignName, null);
+
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        description: 'TestCaster casts Command on Goblin with command "Approach"! Goblin must make a WIS save (DC 16) or follow the command.',
+      }));
     });
 
     it('Heightened metamagic transports save disadvantage (live metaCtx lane)', async () => {
@@ -162,38 +174,13 @@ describe('commandHandler.handle', () => {
         disadvantage: true,
       }));
     });
-
-    it('defaults commandChoice to Approach when automation omits it', async () => {
-      setupBaseMocks();
-
-      await handle(makeAction(undefined, { commandChoice: undefined }), makePlayerStats(), campaignName, null);
-
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'ability_use',
-        description: 'TestCaster casts Command on Goblin with command "Approach"! Goblin must make a WIS save (DC 16) or follow the command.',
-      }));
-    });
-
-    it('logs the cast with full composed description and promptId', async () => {
-      setupBaseMocks();
-
-      await handle(makeAction('Grovel'), makePlayerStats(), campaignName, null);
-
-      expect(addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'TestCaster',
-        abilityName: 'Command',
-        description: 'TestCaster casts Command on Goblin with command "Grovel"! Goblin must make a WIS save (DC 16) or follow the command.',
-        promptId: 'test-prompt-id',
-      });
-    });
   });
 
   describe('successful save', () => {
-    it('reports success via addTargetResult, transports roll/total, defaults missing to 0', async () => {
+    it('exact ledger (roll/total transported, missing defaults to 0), save_result log and popup; zero runtime writes', async () => {
       setupBaseMocks({ success: true, roll: 12, total: 17 });
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
@@ -203,27 +190,6 @@ describe('commandHandler.handle', () => {
         conditions: [],
         appliedDamage: 0,
       });
-
-      // Second cast with no roll metadata: ?? 0 defaults pin the rollback ledger shape.
-      setupBaseMocks({ success: true });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(addTargetResult).toHaveBeenLastCalledWith(campaignName, {
-        targetName: 'Goblin',
-        saveResult: 'success',
-        roll: 0,
-        total: 0,
-        conditions: [],
-        appliedDamage: 0,
-      });
-    });
-
-    it('logs save_result success and returns popup with exact strings; zero runtime writes', async () => {
-      setupBaseMocks({ success: true });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
       expect(addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'save_result',
         characterName: 'TestCaster',
@@ -243,6 +209,20 @@ describe('commandHandler.handle', () => {
         },
       });
       expect(setRuntimeValue).not.toHaveBeenCalled();
+
+      // Second cast with no roll metadata: ?? 0 defaults pin the rollback ledger shape.
+      setupBaseMocks({ success: true });
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(addTargetResult).toHaveBeenLastCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: 0,
+        total: 0,
+        conditions: [],
+        appliedDamage: 0,
+      });
     });
   });
 
@@ -352,8 +332,8 @@ describe('commandHandler.handle', () => {
     });
   });
 
-  describe('Grovel runtime write (latch internals)', () => {
-    it('dedupes and re-appends prone, preserving other conditions', async () => {
+  describe('Grovel runtime latch', () => {
+    it('dedupes and re-appends prone, preserving other conditions; logs the condition', async () => {
       setupBaseMocks({ success: false });
       getRuntimeValue.mockReturnValue(['prone', 'restrained']);
 
@@ -370,15 +350,6 @@ describe('commandHandler.handle', () => {
         note: 'Goblin falls prone due to Command spell.',
       }));
     });
-
-    it('non-array stored conditions are replaced with a lone prone', async () => {
-      setupBaseMocks({ success: false });
-      getRuntimeValue.mockReturnValue('prone');
-
-      await handle(makeAction('Grovel'), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['prone'], campaignName);
-    });
   });
 
   describe('error handling (log rejections never break the cast)', () => {
@@ -394,24 +365,6 @@ describe('commandHandler.handle', () => {
       });
       expect(consoleSpy).toHaveBeenCalledTimes(1);
       expect(result.payload.description).toBe('Goblin succeeded on WIS save against Command.');
-      consoleSpy.mockRestore();
-    });
-
-    it('save_result rejection (Grovel fail) is caught; condition write and popup intact', async () => {
-      setupBaseMocks({ success: false });
-      addEntry.mockImplementation((campaign, entry) => (
-        entry.type === 'save_result' ? Promise.reject(new Error('log error')) : Promise.resolve()
-      ));
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      const result = await handle(makeAction('Grovel'), makePlayerStats(), campaignName, null);
-
-      await vi.waitFor(() => {
-        expect(consoleSpy).toHaveBeenCalledTimes(1);
-      });
-      expect(consoleSpy).toHaveBeenCalledWith('[command] Error:', expect.any(Error));
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['prone'], campaignName);
-      expect(result.payload.description).toBe('Goblin failed WIS save against Command (Grovel). Goblin falls prone and then ends turn.');
       consoleSpy.mockRestore();
     });
   });
@@ -459,18 +412,6 @@ describe('commandHandler.handle', () => {
           description: 'Goblin is immune to the Prone condition — Command has no effect.',
         },
       });
-    });
-
-    it('FALSIFIER (grovel): a NON-immune target takes the normal save (oracle false → prompt armed, prone on fail)', async () => {
-      setupBaseMocks({ success: false });
-      isConditionImmune2024.mockResolvedValue(false);
-      getRuntimeValue.mockReturnValue([]);
-
-      await handle(makeAction('Grovel'), makePlayerStats(), campaignName, null, []);
-
-      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
-      expect(createSaveListener).toHaveBeenCalled();
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['prone'], campaignName);
     });
 
     it('FALSIFIER (non-grovel): Approach imposes NO condition — the oracle is never consulted and the save proceeds', async () => {

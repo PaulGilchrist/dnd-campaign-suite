@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // FT-036 Grappler "Punch and Grab" lane. Owner-split (cite, do NOT re-drive here):
 //  - conditionSaveService.test.js #1005 owns grapple CON-save advantage channels (save math).
 //  - useCharActionsAttackHandlers.cla143-stamp.test.js owns the _attackActionTakenRound write seam;
@@ -150,7 +150,7 @@ describe('grappler — qualifying Attack-action unarmed hit', () => {
     });
   });
 
-  it('stamps Grapppler source into existing grappled meta without clobbering other bytes, and skips the write when already attributed', async () => {
+  it('stamps Grappler source into existing grappled meta without clobbering other bytes, and skips the write when already attributed', async () => {
     armStore({ round: 3, meta: { grappled: { source: 'Scylla', escapeDC: 15 }, prone: { source: 'Ice Ray' } } });
     await grappler.handler(makeCtx(), { total: 6 });
     expect(setRuntimeValue).toHaveBeenCalledWith('Bandit 1', 'activeConditionMeta',
@@ -166,16 +166,18 @@ describe('grappler — qualifying Attack-action unarmed hit', () => {
 
 describe('grappler — RAW gate battery (refusal, zero side-effect)', () => {
   // Two disjuncts on the Attack-action guard (stale armed / BA press stamp) plus the
-  // once-per-turn latch — each row falsifies a different byte (#1035 reach-branch).
+  // once-per-turn latch — each row falsifies a different STORE byte (#1035 reach-branch).
+  // The gates are purely store-driven: the handler never reads ctx.attack, so rows
+  // carry no ctx patch (a BA-flurry scenario is encoded solely by the ba latch byte).
   it.each([
-    ['BA flurry press while Attack-action armed and latch unset (stamp asymmetry)', { ba: 3 }, 'no_attack_action', { attack: { weaponType: 'unarmed', type: 'Bonus Action' } }],
-    ['Attack action armed last round only', { armed: 2 }, 'no_attack_action', {}],
-    ['latch already burned this round', { used: 3 }, 'once_per_turn', {}],
-  ])('refuses %s — no target fetch, no grant, no latch burn', async (_desc, bytes, reason, ctxPatch) => {
+    ['BA flurry press while Attack-action armed and latch unset (stamp asymmetry)', { ba: 3 }, 'no_attack_action'],
+    ['Attack action armed last round only', { armed: 2 }, 'no_attack_action'],
+    ['latch already burned this round', { used: 3 }, 'once_per_turn'],
+  ])('refuses %s — no target fetch, no grant, no latch burn', async (_desc, bytes, reason) => {
     armStore({ round: 3, ...bytes });
     const prevData = { total: 6 };
 
-    const res = await grappler.handler(makeCtx(ctxPatch), prevData);
+    const res = await grappler.handler(makeCtx(), prevData);
 
     expect(res).toEqual({ data: prevData });
     expect(getCombatContext).not.toHaveBeenCalled(); // gate short-circuits before target resolution

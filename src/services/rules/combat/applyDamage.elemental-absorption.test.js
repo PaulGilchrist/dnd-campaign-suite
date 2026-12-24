@@ -1,14 +1,16 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-24
 // MA-0681 consumer lane — Elemental Absorption (Elemental Cultist, 1/Day): the
 // press-at-pending-hit resolver stamps a one-shot activeBuffs entry
 // {effect:'elemental_absorption', resistanceTypes:[<type>]}; applyDamageToTarget
 // folds ONLY that buff's resistanceTypes into an NPC's live resistances
-// (addElementalAbsorptionResistances :283-288, NPC-only branch :767-771 — halves
-// THAT instance) and consumeElementalAbsorptionOnApply (:965-989) strips the stamp
-// + logs the raw→halved detail when all three guard clauses hold: armed buff
-// (:968-969), damage type matched case-insensitively (:970-972), halving actually
-// resisted (:973-974). THP granted at press absorbs the halved instance before HP.
-// No RNG, no wall-clock on this seam (call site :1016 is turn-driven).
+// (addElementalAbsorptionResistances :336-342, NPC-only branch :1263-1267 —
+// halves THAT instance) and consumeElementalAbsorptionOnApply (:1501-1534,
+// call site :1583) strips the stamp + logs the raw→halved detail when the guard
+// clauses hold: armed buff (:1504-1505), damage type matched
+// case-insensitively (:1506-1508), halving actually resisted — or a save-lane
+// marker with no immunity (:1509-1514). THP granted at press absorbs the
+// halved instance before HP. No RNG, no wall-clock on this seam (the call site
+// is turn-driven).
 // Cite owners (NEVER re-driven here):
 // - generic resistance/immunity arithmetic CANON → applyDamage.helpers.test.js :52-84 (#1182)
 // - player-only generic buff resistanceTypes channel → applyDamage.buffs.test.js (#1184)
@@ -22,17 +24,21 @@
 // byte-distinct (one-shot consume census #1183); zero-is-data leg honest (#945).
 // diceRoller kept for the transitive automation import graph, verified live (#1094/#1132).
 //
-// old -> new map (4 -> 5):
-// - "halves an armed Fire hit... one-shot consumes"   -> T1 (+decoy survives #1183, +campaign tuple #932,
-//                                                           +newHp delta #1160, +log record fields)
-// - "THP absorbs the halved instance before HP"        -> T5 (+exact press-time THP-standing log bytes)
-// - "non-elemental damage is byte-inert"               -> T2 it.each element census (#903) + immunity
-//                                                        resisted-clause falsifier (#967) + raw-0 zero-is-data leg
-// - "no armed buff: plain full damage"                 -> T4 honest baseline (#948)
-// - NEW T3 buff-shape/effect-filter falsifier (:285/:968)
-// W8(a) owner ruling (2026-12-18) — the save-lane convention: ElementalAttunementModal
-// ×3 + SaveAttackAoeModal :151/:260 locally pre-reduce (the armed absorption fold
-// included) and ride ignoreResistance:true, so the engine's details carry NO
+// old -> new map (this pass 2026-12-24, 14 -> 10 cases — trim only, no
+// behavioral loss):
+// - REMOVED "no armed stamp: plain full damage" — identical consume-guard early
+//   return (:1504-1505) as the buff-shape falsifier, whose assertions subsume it.
+// - REMOVED it.each "Cold passes full" row — byte-identical execution path to
+//   the "Poison passes full" row (unmatched-type guard, :1506-1508 is
+//   lane-independent).
+// - REMOVED save-lane "marker + unmatched type" and "marker + no armed buff"
+//   legs — the same lane-independent guards already falsified by the attack-lane
+//   rows; the save lane's UNIQUE clause is the immunity leg (:1513), kept.
+// Earlier passes (4 -> 5, 2026-10): halve+consume / THP / guard census /
+// buff-shape falsifier / save-lane marker describe — all kept.
+// W8(a) owner ruling (2026-12-18) — the save-lane convention: the save lanes
+// (SaveAttackAoeModal :231/:361 — the ElementalAttunement paths ride it) locally
+// pre-reduce (the armed absorption fold included) and ride ignoreResistance:true, so the engine's details carry NO
 // 'resistant' from those instances. The lane's preResistanceRawDamage marker (the
 // instance value BEFORE its pre-reduction) is what the consumer sees: armed +
 // matched + marker → CONSUME + honest marker-numbered log. Pinned in the
@@ -119,14 +125,13 @@ describe('MA-0681 applyDamage — elemental absorption NPC fold + one-shot consu
   });
 
   // Guard falsifier leg table (#967): each row kills one distinct clause of the
-  // consume guard — matched (:970-972 resisted-false legs) — while the absorbed
+  // consume guard — matched (:1506-1508 resisted-false legs) — while the absorbed
   // rows prove the fold+consume itself across byte-distinct casings/compositions.
   it.each([
-    { label: 'lowercase fire halves + consumes (:970 case-insensitive)', types: ['fire'], raw: 22, immunities: [], final: 11, consumed: true },
+    { label: 'lowercase fire halves + consumes (:1506 case-insensitive)', types: ['fire'], raw: 22, immunities: [], final: 11, consumed: true },
     { label: 'mixed Cold+Fire folds Fire, halves + consumes', types: ['Cold', 'Fire'], raw: 22, immunities: [], final: 11, consumed: true },
-    { label: 'Poison passes full, stamp stays armed (unmatched :971)', types: ['Poison'], raw: 22, immunities: [], final: 22, consumed: false },
-    { label: 'Cold passes full, stamp stays armed (unmatched :971)', types: ['Cold'], raw: 22, immunities: [], final: 22, consumed: false },
-    { label: 'Fire vs innate immunity is never resisted — damage 0, stamp stays armed (:973)', types: ['Fire'], raw: 22, immunities: ['Fire'], final: 0, consumed: false },
+    { label: 'Poison passes full, stamp stays armed (unmatched :1507)', types: ['Poison'], raw: 22, immunities: [], final: 22, consumed: false },
+    { label: 'Fire vs innate immunity is never resisted — damage 0, stamp stays armed (:1511-1514)', types: ['Fire'], raw: 22, immunities: ['Fire'], final: 0, consumed: false },
     { label: 'raw 0 damage is data — seam fires, consumes, logs 0 halved to 0 (#945)', types: ['Fire'], raw: 0, immunities: [], final: 0, consumed: true },
   ])('$label', async ({ types, raw, immunities, final, consumed }) => {
     armedFire(0);
@@ -138,22 +143,17 @@ describe('MA-0681 applyDamage — elemental absorption NPC fold + one-shot consu
     if (consumed) expect(buffStore()).toEqual([DECOY]);
   });
 
-  // Buff-shape falsifier (:285/:968): only entries carrying effect
+  // Buff-shape falsifier (:339/:1504): only entries carrying effect
   // 'elemental_absorption' AND an array resistanceTypes arm the fold/consume —
-  // a generic Fire-resistance buff or a shapeless stamp must do nothing.
+  // a generic Fire-resistance buff or a shapeless stamp must do nothing. This
+  // also subsumes the no-stamp baseline: both legs early-return on the same
+  // `!buff` guard (:1504-1505), so a separate "no armed buff" test is redundant.
   it('ignores generic buffs and stamps missing resistanceTypes — full damage, buffs untouched, no log', async () => {
     store[`${CULTIST}.activeBuffs`] = [{ effect: 'elemental_absorption' }, { effect: 'npc_rally', resistanceTypes: ['Fire'] }];
     const cs = { round: 1, creatures: [cultist()] };
     const result = await applyDamageToTarget(cs, CULTIST, 22, ['Fire'], { campaignName: CAMPAIGN, characters: [] });
     expect(result.finalDamage).toBe(22);
     expect(buffStore()).toHaveLength(2);
-    expect(absorptionLogs()).toHaveLength(0);
-  });
-
-  it('no armed stamp: plain full damage, nothing stripped, no absorption log', async () => {
-    const cs = { round: 1, creatures: [cultist()] };
-    const result = await applyDamageToTarget(cs, CULTIST, 22, ['Fire'], { campaignName: CAMPAIGN, characters: [] });
-    expect(result.finalDamage).toBe(22);
     expect(absorptionLogs()).toHaveLength(0);
   });
 
@@ -173,8 +173,8 @@ describe('MA-0681 applyDamage — elemental absorption NPC fold + one-shot consu
 });
 
 // ── W8(a) owner ruling (2026-12-18): the save-lane convention ──
-// The save lanes (ElementalAttunementModal ×3 + SaveAttackAoeModal :151/:260) fold the
-// armed absorption instance-resistance into their OWN local pre-reduction and ride the
+// The save lanes (SaveAttackAoeModal :231/:361) fold the armed absorption
+// instance-resistance into their OWN local pre-reduction and ride the
 // pre-reduced value with ignoreResistance:true + the preResistanceRawDamage marker. The
 // engine applies the pre-reduced value UNCHANGED (no second halve — fixpass#645) and the
 // consumer fires off the marker: the RAW "when you take damage" reading consumes an armed
@@ -211,22 +211,6 @@ describe('MA-0681 save-lane convention (W8(a)) — preResistanceRawDamage marker
     const result = await applyDamageToTarget(cs, CULTIST, 0, ['Fire'], { campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 22 });
     expect(result.finalDamage).toBe(0);
     expect(stampArmed()).toBe(true);
-    expect(absorptionLogs()).toHaveLength(0);
-  });
-
-  it('marker + unmatched type: stamp stays armed, no log', async () => {
-    armedFire(0);
-    const cs = { round: 1, creatures: [cultist()] };
-    const result = await applyDamageToTarget(cs, CULTIST, 11, ['Cold'], { campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 22 });
-    expect(result.finalDamage).toBe(11);
-    expect(stampArmed()).toBe(true);
-    expect(absorptionLogs()).toHaveLength(0);
-  });
-
-  it('marker + no armed buff: plain passthrough, no consume, no log', async () => {
-    const cs = { round: 1, creatures: [cultist()] };
-    const result = await applyDamageToTarget(cs, CULTIST, 11, ['Fire'], { campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 22 });
-    expect(result.finalDamage).toBe(11);
     expect(absorptionLogs()).toHaveLength(0);
   });
 });

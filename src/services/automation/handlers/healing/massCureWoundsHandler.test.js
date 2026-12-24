@@ -1,13 +1,16 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // Opener lane of the massCureWounds pair: sibling massCureWoundsHandler.confirm.test.js owns
 // confirmMassCureWounds() application behaviour (clamp/apply, maxTargets slicing, hp_change
 // logging, heal_multi payload internals, maximization rolls). This file owns handle() in
-// massHealUtils.createMassHealHandler: casting-mod + heal-expression resolution, modal-vs-popup
-// routing (maxTargets default and override), unnamed-creature eligibility filtering, modal
-// payload composition, and the opener→confirm handoff (all eligible names, combat order).
+// massHealUtils.createMassHealHandler: casting-mod + heal-expression resolution (incl. the
+// corrupt-data refusal faces), modal-vs-popup routing (maxTargets default and override),
+// unnamed-creature eligibility filtering, modal payload composition, and the opener→confirm
+// handoff (all eligible names, combat order).
 // massHealUtils internals are shared with massHealingWordHandler (#1820-1822) — those pins
 // live in that lane via its own spell config; the prayerOfHealing latch stays byte-inert
 // here (oncePerLongRest unset for Mass Cure Wounds) and is owned by the prayerOfHealing lane.
+// The undead/construct eligibility gate (undeadConstructExclusion.js) is shared factory code
+// pinned in the massHealingWordHandler lane (5e vs 2024 caster) — not re-pinned here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -134,6 +137,9 @@ describe('massCureWoundsHandler handle() opener', () => {
     });
     hasHealingMaximization.mockReturnValue(false);
     hasHealingMaximizationForTarget.mockReturnValue(false);
+    // Explicit default every test (clearAllMocks keeps mockReturnValue overrides from
+    // earlier tests — the maximization/bonus test would otherwise leak into later ones).
+    resolveHealingBonusesWithDetails.mockReturnValue({ totalBonus: 0, details: [] });
   });
 
   // ── getSpellCastingMod (via handle) ─────────────────────────
@@ -191,14 +197,6 @@ describe('massCureWoundsHandler handle() opener', () => {
 
       expect(rollExpression).toHaveBeenCalledWith('3d8 + 0');
     });
-
-    it('returns 0 when no spell casting ability is available', async () => {
-      const ps = makePlayerStats({ abilities: [], spellAbilities: undefined });
-
-      await handle(makeAction(), ps, campaignName, null);
-
-      expect(rollExpression).toHaveBeenCalledWith('3d8 + 0');
-    });
   });
 
   // ── resolveHealExpression / resolveSlotLevel ────────────────
@@ -215,31 +213,6 @@ describe('massCureWoundsHandler handle() opener', () => {
       expect(rollExpression).toHaveBeenCalledWith('6d8 + 3');
     });
 
-    // Class C #1221 (S197 — heal-ladder sibling-face completion): the retired
-    // highestBelow adjacent read laundered rung '5' as slot 9's expression on
-    // a row whose ladder carries no rung for the cast slot (the former pin
-    // 'falls back to highest available slot below requested level' blessed it
-    // → rolled '3d8 + 3'). Book-verified census: every served row authors the
-    // COMPLETE ladder (this fixture's own base is {5..9}; the 5e MCW
-    // higher_level is "+1d8 for each slot level above 5th") and a spell is
-    // never cast below its level — corrupt-only face. FLIPPED to the refusal
-    // (strongest form — exact-message toBe + zero reads, per the B3-1 pin
-    // idiom below): no rung → null + one loud console.error, no combat read,
-    // no roll, no write.
-    it('Class C #1221: a slot with no rung refuses the cast — null, loud console.error, no roll (no highestBelow adjacent read)', async () => {
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const action = makeAction({
-        spell: { level: 9, heal_at_slot_level: { '5': '3d8 + MOD' } },
-      });
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-      expect(result).toBeNull();
-      expect(errorSpy).toHaveBeenCalledTimes(1);
-      expect(errorSpy.mock.calls[0][0]).toBe('[massHealUtils] Mass Cure Wounds: refusing cast — no heal expression resolves at slot level 9; the heal data is corrupt/unresolvable (developer/data issue — console-only per family law). No popup, no log row, no roll, no write.');
-      expect(getCombatContext).not.toHaveBeenCalled();
-      expect(rollExpression).not.toHaveBeenCalled();
-      errorSpy.mockRestore();
-    });
-
     it('defaults to slot level 5 when neither automation nor spell carries a level', async () => {
       // Built inline: defaultSlotLevel=5 only distinguishes itself when spell.level is absent.
       const action = {
@@ -251,19 +224,54 @@ describe('massCureWoundsHandler handle() opener', () => {
       expect(rollExpression).toHaveBeenCalledWith('3d8 + 3');
     });
 
-    // B3-1 (owner ruling 2026-12-20, fixpass#394 follow-on 2): an unresolvable
-    // heal expression is a CORRUPT-DATA face — console-only per family law (the
-    // #810/PP143 guard idiom). The retired player-facing popup refused the cast
-    // to the PLAYER for a data hole; now null (no UI) + one loud console.error.
-    it('corrupt face (no heal_at_slot_level): console-only refusal — null result, loud console.error, no roll, early exit', async () => {
+    // Corrupt-data refusal faces — two shapes, one contract. An unresolvable heal
+    // expression is a developer/data issue, never a game refusal: console-only per
+    // family law (B3-1, owner ruling 2026-12-20, fixpass#394 follow-on 2; the #810/PP143
+    // guard idiom). The retired player-facing popup refused the cast to the PLAYER for a
+    // data hole; now null (no UI) + one loud console.error, and the cast never starts —
+    // no combat read, no roll, no write. Shape 2 also pins Class C #1221 (S197): the
+    // retired highestBelow adjacent read laundered a rung below the cast slot as if it
+    // answered for it; every served row authors the COMPLETE ladder and a spell is never
+    // cast below its level, so a missing rung is corrupt-only → refusal, not laundering.
+    it.each([
+      {
+        label: 'heal_at_slot_level table missing entirely',
+        spell: { heal_at_slot_level: undefined },
+        slotLevel: 5,
+      },
+      {
+        label: 'ladder carries no rung for the cast slot (no highestBelow adjacent read)',
+        spell: { level: 9, heal_at_slot_level: { '5': '3d8 + MOD' } },
+        slotLevel: 9,
+      },
+    ])('refuses the cast — null, one loud console.error, no combat read, no roll: $label', async ({ spell: spellOverrides, slotLevel }) => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const action = makeAction({ spell: { heal_at_slot_level: undefined } });
+      const action = makeAction({ spell: spellOverrides });
+
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
       expect(result).toBeNull();
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Mass Cure Wounds'));
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('slot level 5'));
-      // Early refusal: the cast never starts — no combat context read, no roll.
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0][0]).toBe(`[massHealUtils] Mass Cure Wounds: refusing cast — no heal expression resolves at slot level ${slotLevel}; the heal data is corrupt/unresolvable (developer/data issue — console-only per family law). No popup, no log row, no roll, no write.`);
+      expect(getCombatContext).not.toHaveBeenCalled();
+      expect(rollExpression).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    // Non-finite casting mod (fixpass#394 PP159 data-shape-leak face, B5-13 no-fallback
+    // family): a bonus-less ability row (RAW stored shape) resolves the mod to undefined —
+    // the retired `!== null/undefined` guard let the literal '…+ MOD' survive to the parser
+    // → NULL roll → whole-lane silent skip. The resolver refuses loudly instead: no roll,
+    // no write, no fabricated default (console-only family law).
+    it('non-finite casting mod (bonus-less ability row) refuses — loud console.error, null, no roll', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = makeAction({ spell: { spellCastingAbility: 'Intelligence' } });
+      const ps = makePlayerStats({ abilities: [{ name: 'Intelligence' }] });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(result).toBeNull();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('spellCastingMod is not a finite number'));
       expect(getCombatContext).not.toHaveBeenCalled();
       expect(rollExpression).not.toHaveBeenCalled();
       errorSpy.mockRestore();

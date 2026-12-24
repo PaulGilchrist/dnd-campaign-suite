@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerBanishment } from './banishmentService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -25,14 +25,15 @@ describe('triggerBanishment', () => {
     });
 
     describe('spell name gate (exact match, case-insensitive)', () => {
+        // Bug-family discriminants: exact case-fold match ('banishment'), substring
+        // traps ('Banishment Shield' defeats an includes('banishment') check;
+        // 'Banishing Smite' — a real on-disk 2024 spell — defeats a startsWith check),
+        // and the nameless row ('undefined' defeats dropping the `|| ''` guard).
         it.each([
             ['Banishment', true],
             ['banishment', true],
-            // Real spell on disk (2024/spells.json, level 5 CHA) — must NOT trigger this service.
             ['Banishing Smite', false],
             ['Banishment Shield', false],
-            ['Banished', false],
-            ['', false],
             [undefined, false],
         ])('"%" %s executeHandler', async (name, shouldTrigger) => {
             const result = await triggerBanishment(

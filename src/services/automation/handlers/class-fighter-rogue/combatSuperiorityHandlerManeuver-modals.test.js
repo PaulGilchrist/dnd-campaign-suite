@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // executeManeuver.js modals lane — the pending-prompt executor's own
 // builder/response branches: baitAndSwitchChoice + rallyChoice modals and the
 // rally no-allies PRE-ROLL gate refusal (gateRallyAllies — #27 family
@@ -29,31 +29,21 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../../../services/ui/dataLoader.js', () => ({
     loadManeuvers: vi.fn(async (_rules) => [
+        // Fixture rows mirror the 2024 disk shapes (public/data/2024/maneuvers.json)
+        // for the six maneuvers this file's lanes execute; the sibling lanes
+        // pin their own rows in their own files.
         // MN-015 real-data shape carries sizeLimit ("large_or_smaller") for Trip Attack
         { name: 'Trip Attack', effect: 'prone', trigger: 'weapon_attack_hit', saveType: 'STR', damageBonus: true, sizeLimit: 'large_or_smaller', actionType: 'attack_rider' },
-        { name: 'Pushing Attack', effect: 'push', trigger: 'weapon_attack_hit', saveType: 'STR', value: 15, damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Goading Attack', effect: 'goad', trigger: 'weapon_attack_hit', saveType: 'WIS', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Disarming Attack', effect: 'disarm', trigger: 'weapon_attack_hit', saveType: 'STR', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Menacing Attack', effect: 'frightened', trigger: 'weapon_attack_hit', saveType: 'WIS', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Distracting Strike', effect: 'distracting_strike_advantage', trigger: 'weapon_attack_hit', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Maneuvering Attack', effect: 'ally_movement', trigger: 'weapon_attack_hit', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Precision Attack', effect: 'attack_roll_bonus', trigger: 'attack_roll_miss', actionType: 'attack_rider' },
-        { name: 'Sweeping Attack', effect: 'secondary_damage', trigger: 'melee_weapon_attack_hit', damageBonus: false, actionType: 'attack_rider' },
-        { name: 'Evasive Footwork', effect: 'ac_bonus_disengage', actionType: 'bonus_action' },
-        { name: 'Feinting Attack', effect: 'advantage_and_damage', actionType: 'bonus_action' },
-        { name: 'Lunging Attack', effect: 'dash_and_damage', actionType: 'bonus_action' },
-        { name: 'Rally', effect: 'temp_hp', actionType: 'bonus_action', extraHpExpression: '1d4' },
-        { name: "Commander's Strike", effect: null, actionType: 'grant_attack' },
         { name: 'Bait and Switch', effect: 'ac_bonus_and_swap', actionType: 'movement' },
-        { name: 'Ambush', actionType: 'skill_check', skills: ['Stealth'], initiativeBonus: true, dieExpression: 'superiority_die' },
+        // 2024 Rally: temp HP = die roll + half fighter level (rounded down) —
+        // the disk row authors extraHpExpression 'fighter_level / 2' (arithmetic).
+        { name: 'Rally', effect: 'temp_hp', actionType: 'bonus_action', dieExpression: 'superiority_die', extraHpExpression: 'fighter_level / 2' },
         { name: 'Tactical Assessment', actionType: 'skill_check', skills: ['Insight'], ability: 'Wisdom', dieExpression: 'superiority_die' },
-        { name: 'Commanding Presence', actionType: 'skill_check', reactionSaveType: 'WIS', reactionEffect: 'disadvantage_next_attack', reactionDuration: 'until_end_of_next_turn' },
         // S227 (#1261): the row authors its ability source — modifierAbility
         // rides the disk shape (2024/maneuvers.json Parry: ["STR","DEX"]).
         { name: 'Parry', effect: 'damage_reduction', actionType: 'reaction', modifierAbility: ['STR', 'DEX'] },
         { name: 'Riposte', effect: 'melee_attack_reaction', actionType: 'reaction' },
     ]),
-    loadWildMagicSurgeTable: vi.fn(async () => []),
     // validateSizeLimit consults getMonsterData (monsters.json ground truth);
     // empty cache → falls back to combatSummary target.size.
     loadMonsters: vi.fn(async () => []),
@@ -78,7 +68,10 @@ vi.mock('../../../../services/dice/diceRoller.js', () => ({
 vi.mock('../../../../services/combat/automation/automationService.js', () => ({
     evaluateAutoExpression: vi.fn((expr) => {
         if (expr === 'superiority_die') return 8;
-        if (expr === '1d6') return 6;
+        // Mirrors the real resolver for the 2024 Rally row: 'fighter_level'
+        // folds to the fixture's level 5 and the arithmetic evaluates to 2.5
+        // (buildRallyModal floors it — the book's "rounded down").
+        if (expr === 'fighter_level / 2') return 2.5;
         return expr;
     }),
     playerIsImmuneToCondition: vi.fn(() => false),
@@ -198,7 +191,7 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), expect.anything());
     });
 
-    it('handles temp_hp (Rally) by showing ally selection modal', async () => {
+    it('handles temp_hp (Rally) by showing ally selection modal with die + level/2 temp HP — zero spend at open', async () => {
         const combatContext = {
             creatures: [
                 { name: 'TestFighter' },
@@ -224,13 +217,28 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('rallyChoice');
-        expect(result.payload.allyOptions).toHaveLength(1);
+        // The picker offers every non-self creature on the board.
+        expect(result.payload.allyOptions).toEqual([{ label: 'Ally1', value: 'Ally1' }]);
+        // BOOK (2024 Rally): temp HP = superiority die roll + half fighter
+        // level (rounded down) — die 4 + floor(5/2) = 6.
+        expect(result.payload.dieValue).toBe(4);
+        expect(result.payload.extraHp).toBe(2);
+        expect(result.payload.totalHp).toBe(6);
         // W10(a) spend-on-confirm (owner ruling 2026-12-19 BATCH 5): the
         // temp_hp open leg spends NOTHING — the spend intent rides the payload
         // to the picker's confirm leg (spendSuperiorityDieOnConfirm); a
         // cancelled pick wastes nothing.
         expect(result.payload.expendedDie).toBe(true);
         expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), expect.anything());
+        // Class-D row honesty: the open log row is a picker instruction, never
+        // a temp-HP claim (the confirm leg records what landed).
+        expect(result.logEntries).toHaveLength(1);
+        expect(result.logEntries[0]).toMatchObject({
+            type: 'ability_use',
+            characterName: 'TestFighter',
+            abilityName: 'Rally',
+            description: 'Rally: Choose an ally to gain temporary hit points.',
+        });
     });
 
     // #27 family extension (charter Class-C — the runner-lane Rally twin of
@@ -389,7 +397,7 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
     // grant_attack precedent: no regression-protectors of removed branches;
     // the composed path stays pinned above via the two funnel legs).
 
-    it('handles melee_attack_reaction (Riposte) with attack_roll return', async () => {
+    it('handles melee_attack_reaction (Riposte) with attack_roll return + die handoff', async () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 4;
             if (key === SELECTION_KEY) return ['Riposte'];
@@ -404,9 +412,18 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         );
 
         expect(result.type).toBe('attack_roll');
-        expect(result.payload.attack).toBeDefined();
-        expect(result.context).toBeDefined();
-        expect(result.context.superiorityDieValue).toBe(4);
+        // The melee attack + the rolled die ride to the attack pipeline.
+        expect(result.payload.attack).toMatchObject({ name: 'Longsword' });
+        expect(result.payload.targetName).toBe('Goblin');
+        expect(result.context).toMatchObject({
+            superiorityDieValue: 4,
+            superiorityDieSize: 8,
+            baseDamageFormula: '1d8+4',
+            baseDamageType: 'slashing',
+        });
+        // The pending-die stamp is the pipeline's consumer handoff
+        // (attackPostProcessing / attackRollDamageCalc read it at resolve).
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'pendingRiposteDieValue', 4, 'test-campaign');
         // The gate passes the valid path through: melee_attack_reaction ∉
         // PICKER_EFFECTS, so the die spends at handle time (fixpass#910 census
         // item 1 — the spend now rides a gate that verified attack presence
@@ -458,7 +475,7 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         });
     });
 
-    it('handles skill_check actionType', async () => {
+    it('handles skill_check actionType — appended bonus text + handle-time spend (immediate-application lane)', async () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 4;
             if (key === SELECTION_KEY) return ['Tactical Assessment'];
@@ -472,7 +489,16 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
             'Tactical Assessment'
         );
 
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('Rolled d8 for 4');
         expect(result.payload.description).toContain('Add 4 to the ability check');
+        // skill_check ∉ PICKER_EFFECTS — immediate-application lane: the die
+        // spends at handle time (no picker cancel face).
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
+        // Class-D row honesty: the flushed log row carries the same claim as
+        // the popup (no spend/effect divergence between row and face).
+        expect(result.logEntries).toHaveLength(1);
+        expect(result.logEntries[0].description).toBe(result.payload.description);
     });
 
     it('MN-015: size gate refuses an oversized target BEFORE the die is rolled or spent', async () => {

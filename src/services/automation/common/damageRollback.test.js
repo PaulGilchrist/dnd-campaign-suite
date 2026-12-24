@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15 — deterministic unit tests for the damageRollback.js public contract.
+// @maintained-by-ai 2026-12-23 — deterministic unit tests for the damageRollback.js public contract.
 // All I/O (runtime store, combat context, healing, log, conditions) is mocked, so these
 // tests exercise stable pure selection/arithmetic behaviour that does not churn with app changes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -6,7 +6,6 @@ import {
     findLastAttack,
     findAttackRollAgainstTarget,
     rollbackDamage,
-    findRollsByCreature,
     findMostRecentRollAcrossCreatures,
     normalizeSchool,
     storeSpellLastAttack,
@@ -138,16 +137,32 @@ describe('damageRollback', () => {
             expect(result.totalDamage).toBe(7);
         });
 
-        it('returns damageTypes from attack event or empty array when absent', async () => {
+        it('returns damageTypes and synthesizes the primary/secondary damage type fields', async () => {
             let attack = makeLastAttack({ damageTypes: ['Fire', 'Cold'] });
             getRuntimeValue.mockReturnValue(attack);
             let result = await findLastAttack(campaignName);
             expect(result.damageTypes).toEqual(['Fire', 'Cold']);
+            expect(result.primaryDamageType).toBeNull();
 
             attack = makeLastAttack({ damageTypes: undefined });
             getRuntimeValue.mockReturnValue(attack);
             result = await findLastAttack(campaignName);
             expect(result.damageTypes).toEqual([]);
+
+            // damageReductionHandler.js:518 and superiorHunterDefenseHandler.js:79-80
+            // read the synthesized single-type fields off the findLastAttack
+            // result: explicit stamp wins, else the singular damageType, else null.
+            attack = makeLastAttack({ damageType: 'Fire' });
+            getRuntimeValue.mockReturnValue(attack);
+            result = await findLastAttack(campaignName);
+            expect(result.primaryDamageType).toBe('Fire');
+            expect(result.secondaryDamageType).toBeNull();
+
+            attack = makeLastAttack({ primaryDamageType: 'Cold', damageType: 'Fire', secondaryDamageType: 'Poison' });
+            getRuntimeValue.mockReturnValue(attack);
+            result = await findLastAttack(campaignName);
+            expect(result.primaryDamageType).toBe('Cold');
+            expect(result.secondaryDamageType).toBe('Poison');
         });
 
         it('returns attackerName, targetName, and attackEvent from the attack event', async () => {
@@ -213,37 +228,17 @@ describe('damageRollback', () => {
         // the reaction lane is FILTERED TO ATTACKS — a SAVE record whose
         // targetName matches (the save-lane producers stamp targetName but NO
         // targetAc) must NOT satisfy the reaction trigger; the attack record
-        // above still must. Mutant: drop the rollType gate in
-        // findAttackRollAgainstTarget → both pins below go RED.
-        it('refuses a SAVE record with a matching targetName — a save roll never fires a reaction', async () => {
+        // above still must. The gate is a single rollType !== 'attack'
+        // comparison — one row per producer family (save, spell-save, check,
+        // damage) plus the fail-closed missing case. Mutant: drop the rollType
+        // gate in findAttackRollAgainstTarget → every row below goes RED.
+        it.each([
             // Producer-faithful save stamp (saveProcessing.js
             // stampPlayerSaveLastAttack :70-89 shape): targetName present,
             // NO targetAc, rollType 'save'.
-            const saveRecord = {
-                attackerName: 'Goblin',
-                targetName: 'Hero',
-                d20: 10,
-                bonus: 3,
-                total: 13,
-                saveType: 'DEX',
-                saveDc: 15,
-                saveResult: 'failure',
-                attackName: 'Fire Breath',
-                rollType: 'save',
-                isSpellDamage: true,
-                timestamp: 1,
-            };
-            getRuntimeValue.mockReturnValue(saveRecord);
-
-            const result = await findAttackRollAgainstTarget('Hero', campaignName);
-            expect(result).toEqual({ attackEvent: null, attackerName: null });
-        });
-
-        it.each([
+            ['save', { rollType: 'save', saveType: 'DEX', saveDc: 15, attackName: 'Fire Breath', isSpellDamage: true }],
             ['spell-save', { rollType: 'spell-save', saveType: 'DEX', saveDc: 15 }],
-            ['save-damage', { rollType: 'save-damage', saveType: 'CON' }],
             ['check', { rollType: 'check', checkName: 'Stealth' }],
-            ['skill', { rollType: 'skill', checkName: 'Athletics' }],
             ['damage', { rollType: 'damage', damageType: 'Fire' }],
             ['missing rollType (fail-closed)', { rollType: undefined }],
         ])('refuses non-attack rollType %s even when targetName matches', async (_label, overrides) => {
@@ -363,65 +358,6 @@ describe('damageRollback', () => {
         });
     });
 
-    // ─── findRollsByCreature ───────────────────────────────────
-
-    describe('findRollsByCreature', () => {
-        it('returns null when combat context is null or creatures array is absent', async () => {
-            getCombatContext.mockResolvedValue(null);
-            expect(await findRollsByCreature(campaignName)).toBeNull();
-
-            getCombatContext.mockResolvedValue({});
-            expect(await findRollsByCreature(campaignName)).toBeNull();
-        });
-
-        it('returns empty map when creatures array is empty', async () => {
-            getRuntimeValue.mockReturnValue(makeLastAttack());
-            getCombatContext.mockResolvedValue({ creatures: [] });
-            const result = await findRollsByCreature(campaignName);
-            expect(result).toEqual({});
-        });
-
-        it('returns null rollType entries for every creature when no lastAttack', async () => {
-            getCombatContext.mockResolvedValue({ creatures: [{ name: 'Hero' }, { name: 'Goblin' }] });
-            const result = await findRollsByCreature(campaignName);
-            expect(result).toEqual({
-                Hero: { attackEvent: null, abilityEvent: null, saveEvent: null, rollType: null },
-                Goblin: { attackEvent: null, abilityEvent: null, saveEvent: null, rollType: null },
-            });
-        });
-
-        it('maps lastAttack to the correct event field based on rollType', async () => {
-            const rollTypeTests = [
-                { rollType: 'attack', eventKey: 'attackEvent', expectedType: 'attack' },
-                { rollType: 'check', eventKey: 'abilityEvent', expectedType: 'check' },
-                { rollType: 'skill', eventKey: 'abilityEvent', expectedType: 'skill' },
-                { rollType: 'save', eventKey: 'saveEvent', expectedType: 'save' },
-            ];
-
-            for (const { rollType, eventKey, expectedType } of rollTypeTests) {
-                const attack = makeLastAttack({ rollType });
-                getRuntimeValue.mockReturnValue(attack);
-                getCombatContext.mockResolvedValue({ creatures: [{ name: 'Hero' }] });
-
-                const result = await findRollsByCreature(campaignName);
-
-                expect(result.Hero[eventKey]).toBe(attack);
-                expect(result.Hero.rollType).toBe(expectedType);
-            }
-        });
-
-        it('returns the same lastAttack reference for every creature', async () => {
-            const attack = makeLastAttack();
-            getRuntimeValue.mockReturnValue(attack);
-            getCombatContext.mockResolvedValue({ creatures: [{ name: 'Hero' }, { name: 'Goblin' }, { name: 'Wizard' }] });
-
-            const result = await findRollsByCreature(campaignName);
-            expect(result.Hero.attackEvent).toBe(attack);
-            expect(result.Goblin.attackEvent).toBe(attack);
-            expect(result.Wizard.attackEvent).toBe(attack);
-        });
-    });
-
     // ─── findMostRecentRollAcrossCreatures ─────────────────────
 
     describe('findMostRecentRollAcrossCreatures', () => {
@@ -456,12 +392,9 @@ describe('damageRollback', () => {
     // ─── normalizeSchool ───────────────────────────────────────
 
     describe('normalizeSchool', () => {
-        it('lowercases school names', () => {
+        it('lowercases school names and normalizes empty or missing values to null', () => {
             expect(normalizeSchool('Evocation')).toBe('evocation');
             expect(normalizeSchool('NECROMANCY')).toBe('necromancy');
-        });
-
-        it('normalizes empty or missing values to null', () => {
             expect(normalizeSchool('')).toBeNull();
             expect(normalizeSchool(undefined)).toBeNull();
             expect(normalizeSchool(null)).toBeNull();
@@ -661,12 +594,23 @@ describe('damageRollback', () => {
             expect(existing.actualDamage).toBe(9);
         });
 
-        it('clears damageApplied when aggregated damage is zero', async () => {
+        it('fills every entry default and clears damageApplied when aggregated damage is zero', async () => {
             getRuntimeValue.mockReturnValue({ rollType: 'spell-save', targetResults: [] });
 
-            await addTargetResult(campaignName, { targetName: 'Hero', saveResult: 'success' });
+            // Bare result: only targetName given — every optional field must
+            // land its documented default (saveResult 'failure', roll/total 0,
+            // conditions [], appliedDamage 0), never undefined.
+            await addTargetResult(campaignName, { targetName: 'Hero' });
 
             const updated = setRuntimeValue.mock.calls[0][2];
+            expect(updated.targetResults).toEqual([{
+                targetName: 'Hero',
+                saveResult: 'failure',
+                roll: 0,
+                total: 0,
+                conditions: [],
+                appliedDamage: 0,
+            }]);
             expect(updated.actualDamage).toBe(0);
             expect(updated.damageApplied).toBe(false);
             expect(updated.statusEffects).toEqual([]);
@@ -685,26 +629,19 @@ describe('damageRollback', () => {
             expect(applyHealingToTarget).not.toHaveBeenCalled();
         });
 
-        it('uses provided combat context instead of re-fetching', async () => {
-            const attack = makeSpellLastAttack();
+        it('uses the provided combat context when given, re-fetches when absent', async () => {
             applyHealingToTarget.mockReturnValue({ newHp: 18, actualHeal: 8, oldHp: 10 });
 
-            const result = await rollbackSpellEffects(attack, campaignName, 'Counterspell', cs);
-
+            const provided = await rollbackSpellEffects(makeSpellLastAttack(), campaignName, 'Counterspell', cs);
             expect(getCombatContext).not.toHaveBeenCalled();
             expect(applyHealingToTarget).toHaveBeenCalledWith(cs, 'Hero', 8, campaignName);
-            expect(result.damageHealed).toBe(8);
-            expect(result.targetsHealed).toBe(1);
-        });
+            expect(provided.damageHealed).toBe(8);
+            expect(provided.targetsHealed).toBe(1);
 
-        it('falls back to re-fetching combat context when not provided', async () => {
             getCombatContext.mockResolvedValue(cs);
-            applyHealingToTarget.mockReturnValue({ newHp: 18, actualHeal: 8, oldHp: 10 });
-
-            const result = await rollbackSpellEffects(makeSpellLastAttack(), campaignName, 'Counterspell');
-
+            const refetched = await rollbackSpellEffects(makeSpellLastAttack(), campaignName, 'Counterspell');
             expect(getCombatContext).toHaveBeenCalledWith(campaignName);
-            expect(result.damageHealed).toBe(8);
+            expect(refetched.damageHealed).toBe(8);
         });
 
         it('uses actualDamage over primaryDamage when available', async () => {

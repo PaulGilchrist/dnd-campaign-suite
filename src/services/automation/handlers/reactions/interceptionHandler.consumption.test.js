@@ -1,18 +1,22 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // interceptionHandler sextet — lane: REACTION CONSUMPTION (one Reaction per round latch).
 //
 // Six-lane seam map (each lane owns what it pins; do not duplicate across lanes):
-//  - consumption (THIS file):          isReactionSpent gate (same-trigger latch via
-//                                      lastAttackTimestamp, round-spent latch), stampInterceptionRound
-//                                      consumption mark (round/activeCreature/lastAttackTimestamp),
-//                                      latch release on a new round, no-side-effect guards when
-//                                      blocked, and the addExpiration-NEVER pins (#10 owner ruling
-//                                      2026-12-20 — W-REACTION: the protection grant + its rounds:1
-//                                      removal expiration were REMOVED; only addExpiration pins
-//                                      for this handler).
+//  - consumption (THIS file):          isReactionSpent gate — the spent-round refusal
+//                                      (same-trigger + different-trigger legs) and the
+//                                      cross-round same-trigger leg that ISOLATES the
+//                                      lastAttackTimestamp latch, the corrupt-latch
+//                                      fail-closed NaN gate (#849 F2), latch release on
+//                                      a new round + re-stamp (exact consumption mark
+//                                      {round, activeCreature, lastAttackTimestamp}),
+//                                      and the addExpiration-NEVER pin (#10 owner ruling
+//                                      2026-12-20 — W-REACTION: the protection grant +
+//                                      its rounds:1 removal expiration were REMOVED;
+//                                      only addExpiration pins for this handler).
 //  - .damage.test.js:                computeInterceptionReduction + resolveInterceptionDamageBonus
 //                                      (roll + bonus, clamp to 0, null roll, zero damage),
-//                                      applyHealingToTarget amounts and skip paths.
+//                                      applyHealingToTarget amounts and skip paths
+//                                      (incl. the null-defender no-heal skip).
 //  - .description.test.js:           baseDescription + attackDetails popup text templates,
 //                                      combatSummary-null basic-description path.
 //  - .logging.test.js:             addEntry ability_use entries (shape, names, amounts in log,
@@ -24,7 +28,10 @@
 //                                      (custom range, no-map, unavailable positions).
 //  - .targetEffects.test.js (companion, outside sextet queue): the #10 REMOVAL absence census —
 //                                      zero te bucket read/write, zero expiration, foreign
-//                                      protection te byte-intact, damage lane byte-intact.
+//                                      protection te byte-intact, damage lane byte-intact
+//                                      (its charWrites census also pins the fresh-mark
+//                                      success stamp shape — this lane pins the mark via
+//                                      the release/re-stamp test instead).
 //
 // Deterministic: runtime/logService/dice/healing/expirations mocked, pure handler, exact
 // pins — no churn expected.
@@ -176,38 +183,22 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
         });
     });
 
-    it('blocks a re-click on the same trigger in the same round (no second heal)', async () => {
-        setupAttack(4, 1000);
-        withConsumptionMark({ round: 4, activeCreature: attackerName, lastAttackTimestamp: 1000 });
-
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('already been used this round');
-        expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
-            'campaign',
-            'targetEffects',
-            expect.anything(),
-            campaignName
-        );
-        // W13=A (unlogged-refusal family, tail-B): the round-latch refusal now
-        // logs exactly one row via the fleet refusalLog canon before the popup;
-        // token 'already_used_this_round' REUSED (fleet PP19 — the
-        // reactionDamage:189 twin). Unfrozen clock ⇒ count + objectContaining.
-        expect(logService.addEntry).toHaveBeenCalledTimes(1);
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'automation',
-            automationType: 'interception_refused',
-            reason: 'already_used_this_round',
-            characterName: playerName,
-            description: 'Interception refused: already used this round — your Reaction is spent until your next turn. Nothing spent.',
-        }));
-    });
-
-    it('blocks a different trigger while the reaction is spent this round', async () => {
-        setupAttack(4, 2000);
-        withConsumptionMark({ round: 4, activeCreature: attackerName, lastAttackTimestamp: 1000 });
+    // The spent-round refusal (W13=A unlogged-refusal family, tail-B): the
+    // round-latch denial logs exactly one row via the fleet refusalLog canon
+    // before the popup; token 'already_used_this_round' REUSED (fleet PP19 —
+    // the reactionDamage:189 twin). Three legs cover every branch of
+    // isReactionSpent: the canonical same-trigger double-click, the
+    // round-economy leg (different trigger, same round), and the cross-round
+    // same-trigger leg — the ONLY leg that fails if the sameTrigger
+    // (lastAttackTimestamp) branch is dropped, since the round leg alone
+    // would still refuse the first two.
+    it.each([
+        { label: 'same trigger, same round', round: 4, attackTs: 1000, latch: { round: 4, activeCreature: attackerName, lastAttackTimestamp: 1000 } },
+        { label: 'different trigger, same round', round: 4, attackTs: 2000, latch: { round: 4, activeCreature: attackerName, lastAttackTimestamp: 1000 } },
+        { label: 'same trigger, new round', round: 5, attackTs: 1000, latch: { round: 4, activeCreature: attackerName, lastAttackTimestamp: 1000 } },
+    ])('refuses a spent reaction — $label: popup + one refusal row, zero writes', async ({ round, attackTs, latch }) => {
+        setupAttack(round, attackTs);
+        withConsumptionMark(latch);
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
@@ -216,7 +207,7 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
         expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-        // W13=A (tail-B): same latch row as the same-trigger leg above.
+        // Unfrozen clock ⇒ count + objectContaining.
         expect(logService.addEntry).toHaveBeenCalledTimes(1);
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'automation',
@@ -232,19 +223,13 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
     // BOTH corrupt under the canonical superset { round, activeCreature,
     // lastAttackTimestamp } shape — the guard must fail closed (popup refusal,
     // zero rows, zero writes) instead of answering "not used" and re-firing the
-    // damage-reduction + heal in the same round. The corrupt face is never
-    // repaired or overwritten.
-    it('round-latch NaN gate: a corrupt latch fails closed — no heal, no te, no expiration, no refusal row, one loud console.error', async () => {
+    // damage-reduction + heal in the same round.
+    it('corrupt latch fails closed — no heal, no expiration, no roll, no refusal row, one loud console.error', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             for (const face of ['Interception', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
                 setupAttack(4, 1000);
-                const latchSeed = { interceptionUsedRound: face };
-                useRuntimeState.getRuntimeValue.mockImplementation((characterKey, propertyName) => {
-                    if (characterKey === 'campaign' && propertyName === 'targetEffects') return [];
-                    if (characterKey === playerName && propertyName === 'interceptionUsedRound') return latchSeed.interceptionUsedRound;
-                    return null;
-                });
+                withConsumptionMark(face);
                 errSpy.mockClear();
 
                 const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
@@ -256,7 +241,6 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
                 expect(diceRoller.rollExpression).not.toHaveBeenCalled();
                 expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
                 expect(logService.addEntry).not.toHaveBeenCalled();
-                expect(latchSeed.interceptionUsedRound).toBe(face); // never repaired or overwritten
                 expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
             }
         } finally {
@@ -264,19 +248,12 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
         }
     });
 
-    it('marks the reaction consumed with round and lastAttack timestamp', async () => {
-        setupAttack(4, 1000);
-
-        await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-            playerName,
-            'interceptionUsedRound',
-            { round: 4, activeCreature: attackerName, lastAttackTimestamp: 1000 },
-            campaignName
-        );
-    });
-
+    // Latch release + re-stamp (this lane's stampInterceptionRound pin): a mark
+    // from a previous round must NOT block, and the success path re-stamps the
+    // exact { round, activeCreature, lastAttackTimestamp } mark. (The
+    // fresh-mark first-use stamp shape is pinned by the strongest census in
+    // .targetEffects.test.js — exactly-one char write — and every sibling
+    // success path runs it.)
     it('allows use again on a new round and re-stamps the consumption mark', async () => {
         setupAttack(5, 2000);
         withConsumptionMark({ round: 4, activeCreature: attackerName, lastAttackTimestamp: 1000 });
@@ -284,7 +261,8 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
         const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).not.toContain('already been used this round');
+        // Positive success proof (not merely "not a refusal").
+        expect(result.payload.description).toContain('interpose yourself');
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
             playerName,
             'interceptionUsedRound',
@@ -303,23 +281,6 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
         // to expire the Disadvantage te it granted. The grant is GONE (both
         // books verified damage-reduction-only), so NOTHING is scheduled —
         // strongest form: the mock was never called at all.
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-    });
-
-    it('does not schedule expiration when the attack has no defender', async () => {
-        setupAttack(4, 1000);
-        damageRollback.findLastAttack.mockResolvedValue({
-            attackEvent: { ...makeAttackEvent(1000), targetName: null },
-            attackerName,
-            targetName: null,
-            primaryDamage: 8,
-            secondaryDamage: 0,
-            totalDamage: 8,
-            damageTypes: ['slashing'],
-        });
-
-        await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
         expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 });

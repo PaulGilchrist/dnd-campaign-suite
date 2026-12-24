@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // Selection lane for WeaponKindMasteryModal: click select/deselect at the cap, pre-selection
 // from the `existing` prop, exact applyWeaponKindMastery call (weapons in click order,
 // playerStats, campaignName), and backdrop-click guard.
@@ -88,11 +88,13 @@ describe('WeaponKindMasteryModal — selection', () => {
     renderWithWeapons({ existing: ['Battleaxe', 'Club'] });
     await waitForWeapons();
 
-    expect(screen.getAllByRole('checkbox')).toHaveLength(mockWeapons.length);
     expect(checkboxFor('Battleaxe').checked).toBe(true);
     expect(checkboxFor('Club').checked).toBe(true);
     expect(checkboxFor('Blowgun').checked).toBe(false);
     expect(checkboxFor('Longbow').checked).toBe(false);
+    // Pre-selection is real state, not just checked boxes: the counter reflects it.
+    expect(screen.getByText('Selected: 2/2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select' })).toBeEnabled();
   });
 
   it('calls applyWeaponKindMastery once with the selected weapons in click order, playerStats, and campaignName', async () => {
@@ -136,18 +138,12 @@ describe('WeaponKindMasteryModal — selection', () => {
     expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
   });
 
-  // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
-  // FLEET; ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom):
-  // handleSelect awaits applyWeaponKindMastery INLINE (self-apply; the result
-  // face swaps the view only post-resolve), so a same-tick double-press
-  // re-fires the apply (double runtime write + double ability_use row).
-  // Raw-dispatchEvent shape (#511/#521 mutant-discriminating): jsdom fires
-  // onClick on programmatically disabled buttons, so the ref latch is the only
-  // guard in the window. HOLD verdict (#519 discipline): applySelections
-  // cannot reject (sync setRuntimeValue mirror + floating addEntry .catch),
-  // the null arm is unreachable from this face (Select gated on
-  // selected.length + the handler re-gate), and no retry face exists — the
-  // result view is the terminal truth.
+  // Committed latch: handleSelect awaits applyWeaponKindMastery INLINE, so a
+  // same-tick double-press re-fires the apply over the whole await window
+  // (double runtime write + double ability_use row). Raw dispatchEvent (not
+  // fireEvent) is required: jsdom fires onClick on programmatically disabled
+  // buttons, so the dispatchedRef latch is the only guard in that window.
+  // The apply result is terminal — the result view replaces the chooser.
   it('same-tick double-press on Select applies once, commits both footer faces inert, and swaps to the result view', async () => {
     let resolveApply;
     automation.applyWeaponKindMastery.mockReturnValueOnce(
@@ -164,8 +160,7 @@ describe('WeaponKindMasteryModal — selection', () => {
     });
     expect(automation.applyWeaponKindMastery).toHaveBeenCalledTimes(1);
 
-    // Committed face: both footer faces inert for the whole pending window
-    // plus the family committed-note.
+    // Both footer faces inert for the whole pending window, plus the committed note.
     expect(screen.getByRole('button', { name: 'Select' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
     expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
@@ -174,8 +169,7 @@ describe('WeaponKindMasteryModal — selection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select' }));
     expect(automation.applyWeaponKindMastery).toHaveBeenCalledTimes(1);
 
-    // The wait ends on the apply result: the result view replaces the chooser —
-    // one apply for the whole cycle, latch still held.
+    // Resolving the apply swaps the chooser for the result view; latch still held.
     await act(async () => {
       resolveApply({
         type: 'popup',

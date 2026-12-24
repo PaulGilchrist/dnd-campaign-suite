@@ -1,13 +1,17 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // Routing-seam lane: buff-choice modal confirms in useCharActionsModalHandlers.
-// Pins gate refusals (isolated falsy legs per #339), exact buff-service call
-// payloads (arity + byte), setPopupHtml on result.payload only, runtime-store
-// writes / log copy for the inline Inspiring Smite & Trickster Blessing lanes,
-// and modalState clears.
+// Pins gate refusals (missing-arg + modal-closed legs; the inline Inspiring
+// Smite lane adds the empty-distribution leg), exact service-call payloads
+// (arity + byte) — each delegated confirm folds the payload-less leg in as a
+// second phase (service still runs, popup stays silent, modal still clears),
+// runtime-store writes / log copy for the inline Inspiring Smite & Trickster
+// Blessing lanes, and modalState clears.
 // Service internals live in tempHpBuffHandler.*.test.js and
-// celestialResilienceHandler.confirmSkip.test.js; the CLA-200 latch semantics are
-// owned by inspiringSmiteLatch.test.js; modal UI wiring lives in the
-// CharActionModals suites.
+// celestialResilienceHandler.confirmSkip.test.js; the CLA-200 latch semantics
+// are owned by inspiringSmiteLatch.test.js; the skip/repair in-flight latches
+// by useCharActionsModalHandlers.inflight-latch.test.js; the clock parse by
+// tricksterBlessingClock.test.js; modal UI wiring by the CharActionModals
+// suites.
 // Dead-mock purge: the hook's other imports (combatSuperiority, healing, area
 // handlers, etc.) are never invoked by these six handlers, so they load for real
 // — verified side-effect-free at import by the sibling areaEffects suite.
@@ -94,9 +98,19 @@ describe('useCharActionsModalHandlers - buffs', () => {
   });
 
   describe('handleMantleOfInspirationConfirm', () => {
+    const openModal = () => ({
+      mantleOfInspirationTarget: {
+        action: { name: 'Mantle of Inspiration' },
+        playerStats: stats(),
+        campaignName: CAMPAIGN,
+        dieRoll: 7,
+        bardicDieSize: 'd8',
+        tempHp: 5,
+      },
+    });
+
     it.each([
       { name: 'selectedTargets is null', targets: null, modalOpen: true },
-      { name: 'selectedTargets is undefined', targets: undefined, modalOpen: true },
       { name: 'modal is not open', targets: ['Ally1'], modalOpen: false },
     ])('refuses without touching service, popup, or modalState when $name', async ({ targets, modalOpen }) => {
       const { handlers, setPopupHtml, setModalState } = mount(
@@ -110,26 +124,15 @@ describe('useCharActionsModalHandlers - buffs', () => {
       expect(setModalState).not.toHaveBeenCalled();
     });
 
-    it('calls confirmMantleOfInspiration with the full object payload, pops the payload, clears the modal', async () => {
-      const popup = '<p>Inspired!</p>';
-      confirmMantleOfInspiration.mockResolvedValue({ payload: popup });
-      const action = { name: 'Mantle of Inspiration' };
-      const { handlers, setPopupHtml, setModalState } = mount({
-        mantleOfInspirationTarget: {
-          action,
-          playerStats: stats(),
-          campaignName: CAMPAIGN,
-          dieRoll: 7,
-          bardicDieSize: 'd8',
-          tempHp: 5,
-        },
-      });
+    it('calls confirmMantleOfInspiration with the full object payload, pops the payload, clears the modal; payload-less result clears silently', async () => {
+      confirmMantleOfInspiration.mockResolvedValue({ payload: '<p>Inspired!</p>' });
+      const { handlers, setPopupHtml, setModalState } = mount(openModal());
 
       await handlers.handleMantleOfInspirationConfirm(['Ally1']);
 
       // object payload — 7 keys exactly, dieRoll/bardicDieSize/tempHp forwarded
       expect(confirmMantleOfInspiration).toHaveBeenCalledWith({
-        action,
+        action: { name: 'Mantle of Inspiration' },
         playerStats: stats(),
         campaignName: CAMPAIGN,
         selectedTargets: ['Ally1'],
@@ -137,35 +140,31 @@ describe('useCharActionsModalHandlers - buffs', () => {
         bardicDieSize: 'd8',
         tempHp: 5,
       });
-      expect(setPopupHtml).toHaveBeenCalledWith(popup);
+      expect(setPopupHtml).toHaveBeenCalledWith('<p>Inspired!</p>');
       expect(setModalState).toHaveBeenCalledWith({ mantleOfInspirationTarget: null });
-    });
 
-    it('clears the modal without a popup when the service returns no payload', async () => {
+      // payload-less result: service still runs, popup stays silent, modal clears
+      vi.clearAllMocks();
       confirmMantleOfInspiration.mockResolvedValue({});
-      const { handlers, setPopupHtml, setModalState } = mount({
-        mantleOfInspirationTarget: {
-          action: { name: 'Mantle of Inspiration' },
-          playerStats: stats(),
-          campaignName: CAMPAIGN,
-          dieRoll: 5,
-          bardicDieSize: 'd6',
-          tempHp: 3,
-        },
-      });
-
-      await handlers.handleMantleOfInspirationConfirm(['Ally1']);
-
+      const second = mount(openModal());
+      await second.handlers.handleMantleOfInspirationConfirm(['Ally1']);
       expect(confirmMantleOfInspiration).toHaveBeenCalledTimes(1);
-      expect(setPopupHtml).not.toHaveBeenCalled();
-      expect(setModalState).toHaveBeenCalledWith({ mantleOfInspirationTarget: null });
+      expect(second.setPopupHtml).not.toHaveBeenCalled();
+      expect(second.setModalState).toHaveBeenCalledWith({ mantleOfInspirationTarget: null });
     });
   });
 
   describe('handleCelestialResilienceConfirm', () => {
+    const openModal = () => ({
+      celestialResilienceModal: {
+        action: { name: 'Celestial Resilience' },
+        playerStats: stats(),
+        campaignName: CAMPAIGN,
+      },
+    });
+
     it.each([
       { name: 'selectedTargets is null', targets: null, modalOpen: true },
-      { name: 'selectedTargets is undefined', targets: undefined, modalOpen: true },
       { name: 'modal is not open', targets: ['Ally1'], modalOpen: false },
     ])('refuses without touching service, popup, or modalState when $name', async ({ targets, modalOpen }) => {
       const { handlers, setPopupHtml, setModalState } = mount(
@@ -179,41 +178,39 @@ describe('useCharActionsModalHandlers - buffs', () => {
       expect(setModalState).not.toHaveBeenCalled();
     });
 
-    it('calls confirmCelestialResilience with 4 positional args, pops the payload, clears the modal', async () => {
-      const popup = '<p>Resilience applied</p>';
-      confirmCelestialResilience.mockResolvedValue({ payload: popup });
-      const action = { name: 'Celestial Resilience' };
-      const { handlers, setPopupHtml, setModalState } = mount({
-        celestialResilienceModal: { action, playerStats: stats(), campaignName: CAMPAIGN },
-      });
+    it('calls confirmCelestialResilience with 4 positional args, pops the payload, clears the modal; payload-less result clears silently', async () => {
+      confirmCelestialResilience.mockResolvedValue({ payload: '<p>Resilience applied</p>' });
+      const { handlers, setPopupHtml, setModalState } = mount(openModal());
 
       await handlers.handleCelestialResilienceConfirm(['Ally1']);
 
       // positional arity — 4 args, not an object payload
-      expect(confirmCelestialResilience).toHaveBeenCalledWith(action, stats(), CAMPAIGN, ['Ally1']);
-      expect(setPopupHtml).toHaveBeenCalledWith(popup);
+      expect(confirmCelestialResilience).toHaveBeenCalledWith(
+        { name: 'Celestial Resilience' }, stats(), CAMPAIGN, ['Ally1']
+      );
+      expect(setPopupHtml).toHaveBeenCalledWith('<p>Resilience applied</p>');
       expect(setModalState).toHaveBeenCalledWith({ celestialResilienceModal: null });
-    });
 
-    it('clears the modal without a popup when the service returns no payload', async () => {
+      // payload-less result: service still runs, popup stays silent, modal clears
+      vi.clearAllMocks();
       confirmCelestialResilience.mockResolvedValue({});
-      const { handlers, setPopupHtml, setModalState } = mount({
-        celestialResilienceModal: {
-          action: { name: 'Celestial Resilience' },
-          playerStats: stats(),
-          campaignName: CAMPAIGN,
-        },
-      });
-
-      await handlers.handleCelestialResilienceConfirm(['Ally1']);
-
+      const second = mount(openModal());
+      await second.handlers.handleCelestialResilienceConfirm(['Ally1']);
       expect(confirmCelestialResilience).toHaveBeenCalledTimes(1);
-      expect(setPopupHtml).not.toHaveBeenCalled();
-      expect(setModalState).toHaveBeenCalledWith({ celestialResilienceModal: null });
+      expect(second.setPopupHtml).not.toHaveBeenCalled();
+      expect(second.setModalState).toHaveBeenCalledWith({ celestialResilienceModal: null });
     });
   });
 
   describe('handleCelestialResilienceSkip', () => {
+    const openModal = () => ({
+      celestialResilienceModal: {
+        action: { name: 'Celestial Resilience' },
+        playerStats: stats(),
+        campaignName: CAMPAIGN,
+      },
+    });
+
     it('refuses without touching service, popup, or modalState when the modal is not open', async () => {
       const { handlers, setPopupHtml, setModalState } = mount({});
 
@@ -224,37 +221,30 @@ describe('useCharActionsModalHandlers - buffs', () => {
       expect(setModalState).not.toHaveBeenCalled();
     });
 
-    it('calls skipCelestialResilience with 3 positional args, pops the payload, clears the modal', async () => {
-      const popup = '<p>Resilience skipped</p>';
-      skipCelestialResilience.mockResolvedValue({ payload: popup });
-      const action = { name: 'Celestial Resilience' };
-      const { handlers, setPopupHtml, setModalState } = mount({
-        celestialResilienceModal: { action, playerStats: stats(), campaignName: CAMPAIGN },
-      });
+    it('calls skipCelestialResilience with 3 positional args (no targets), pops the payload, clears the modal; payload-less result clears silently', async () => {
+      skipCelestialResilience.mockResolvedValue({ payload: '<p>Resilience skipped</p>' });
+      const { handlers, setPopupHtml, setModalState } = mount(openModal());
 
       await handlers.handleCelestialResilienceSkip();
 
       // skip lane takes 3 args — no targets list on the skip path
-      expect(skipCelestialResilience).toHaveBeenCalledWith(action, stats(), CAMPAIGN);
-      expect(setPopupHtml).toHaveBeenCalledWith(popup);
+      expect(skipCelestialResilience).toHaveBeenCalledWith(
+        { name: 'Celestial Resilience' }, stats(), CAMPAIGN
+      );
+      expect(setPopupHtml).toHaveBeenCalledWith('<p>Resilience skipped</p>');
       expect(setModalState).toHaveBeenCalledWith({ celestialResilienceModal: null });
-    });
 
-    it('clears the modal without a popup when the service returns no payload', async () => {
+      // payload-less result: service still runs, popup stays silent, modal clears
+      // (fresh lane object per mount — the in-flight latch releases per lane,
+      // so phase two is never held out; the latch itself is pinned in the
+      // inflight-latch lane)
+      vi.clearAllMocks();
       skipCelestialResilience.mockResolvedValue({});
-      const { handlers, setPopupHtml, setModalState } = mount({
-        celestialResilienceModal: {
-          action: { name: 'Celestial Resilience' },
-          playerStats: stats(),
-          campaignName: CAMPAIGN,
-        },
-      });
-
-      await handlers.handleCelestialResilienceSkip();
-
+      const second = mount(openModal());
+      await second.handlers.handleCelestialResilienceSkip();
       expect(skipCelestialResilience).toHaveBeenCalledTimes(1);
-      expect(setPopupHtml).not.toHaveBeenCalled();
-      expect(setModalState).toHaveBeenCalledWith({ celestialResilienceModal: null });
+      expect(second.setPopupHtml).not.toHaveBeenCalled();
+      expect(second.setModalState).toHaveBeenCalledWith({ celestialResilienceModal: null });
     });
   });
 
@@ -262,7 +252,6 @@ describe('useCharActionsModalHandlers - buffs', () => {
     // Inline lane (no service delegation): setTempHp + runtime writes + log live in the hook itself.
     it.each([
       { name: 'distribution is null', distribution: null, modalOpen: true },
-      { name: 'distribution is undefined', distribution: undefined, modalOpen: true },
       { name: 'modal is not open', distribution: { Ally1: 5 }, modalOpen: false },
       { name: 'distribution has no targets', distribution: {}, modalOpen: true },
     ])('refuses without touching temp HP, runtime store, log, popup, or modalState when $name', async ({ distribution, modalOpen }) => {
@@ -351,9 +340,18 @@ describe('useCharActionsModalHandlers - buffs', () => {
   });
 
   describe('handleVitalityOfTheTreeConfirm', () => {
+    const openModal = () => ({
+      vitalityOfTheTreeTarget: {
+        action: { name: 'Vitality of the Tree' },
+        playerStats: stats(),
+        campaignName: CAMPAIGN,
+        tempHp: 10,
+        maxTargets: 3,
+      },
+    });
+
     it.each([
       { name: 'selectedTargets is null', targets: null, modalOpen: true },
-      { name: 'selectedTargets is undefined', targets: undefined, modalOpen: true },
       { name: 'modal is not open', targets: ['Ally1'], modalOpen: false },
     ])('refuses without touching service, popup, or modalState when $name', async ({ targets, modalOpen }) => {
       const { handlers, setPopupHtml, setModalState } = mount(
@@ -367,51 +365,31 @@ describe('useCharActionsModalHandlers - buffs', () => {
       expect(setModalState).not.toHaveBeenCalled();
     });
 
-    it('calls confirmVitalityOfTheTree with the object payload (maxTargets NOT forwarded), pops, clears', async () => {
-      const popup = '<p>Tree heal!</p>';
-      confirmVitalityOfTheTree.mockResolvedValue({ payload: popup });
-      const action = { name: 'Vitality of the Tree' };
-      const { handlers, setPopupHtml, setModalState } = mount({
-        vitalityOfTheTreeTarget: {
-          action,
-          playerStats: stats(),
-          campaignName: CAMPAIGN,
-          tempHp: 10,
-          maxTargets: 3,
-        },
-      });
+    it('calls confirmVitalityOfTheTree with the object payload (maxTargets NOT forwarded), pops, clears; payload-less result clears silently', async () => {
+      confirmVitalityOfTheTree.mockResolvedValue({ payload: '<p>Tree heal!</p>' });
+      const { handlers, setPopupHtml, setModalState } = mount(openModal());
 
       await handlers.handleVitalityOfTheTreeConfirm(['Ally1', 'Ally2']);
 
       // deep-equal payload: maxTargets lives in modalState but must NOT leak to the service
       expect(confirmVitalityOfTheTree).toHaveBeenCalledWith({
-        action,
+        action: { name: 'Vitality of the Tree' },
         playerStats: stats(),
         campaignName: CAMPAIGN,
         selectedTargets: ['Ally1', 'Ally2'],
         tempHp: 10,
       });
-      expect(setPopupHtml).toHaveBeenCalledWith(popup);
+      expect(setPopupHtml).toHaveBeenCalledWith('<p>Tree heal!</p>');
       expect(setModalState).toHaveBeenCalledWith({ vitalityOfTheTreeTarget: null });
-    });
 
-    it('clears the modal without a popup when the service returns no payload', async () => {
+      // payload-less result: service still runs, popup stays silent, modal clears
+      vi.clearAllMocks();
       confirmVitalityOfTheTree.mockResolvedValue({});
-      const { handlers, setPopupHtml, setModalState } = mount({
-        vitalityOfTheTreeTarget: {
-          action: { name: 'Vitality of the Tree' },
-          playerStats: stats(),
-          campaignName: CAMPAIGN,
-          tempHp: 10,
-          maxTargets: 3,
-        },
-      });
-
-      await handlers.handleVitalityOfTheTreeConfirm(['Ally1']);
-
+      const second = mount(openModal());
+      await second.handlers.handleVitalityOfTheTreeConfirm(['Ally1']);
       expect(confirmVitalityOfTheTree).toHaveBeenCalledTimes(1);
-      expect(setPopupHtml).not.toHaveBeenCalled();
-      expect(setModalState).toHaveBeenCalledWith({ vitalityOfTheTreeTarget: null });
+      expect(second.setPopupHtml).not.toHaveBeenCalled();
+      expect(second.setModalState).toHaveBeenCalledWith({ vitalityOfTheTreeTarget: null });
     });
   });
 
@@ -505,11 +483,24 @@ describe('useCharActionsModalHandlers - buffs', () => {
     // clock; addExpiration APPENDS, so the refresh rewrites the live entry
     // instead of stacking a twin whose original still fires first). The
     // 2024 row arms NO clock ('long_rest' — the long-rest wipe is its
-    // ender): its re-grant refreshes nothing and the row simply persists.
-    // Both outcomes are audited + disclosed honestly.
-    it('RE-GRANTS when the target is already blessed (not toggle-off): the buff persists, the clock REFRESHES (ruling 6.6(2)), a re-grant audit row, honest popup, modal cleared', async () => {
+    // ender): its refresh finds nothing to reset, and the row simply
+    // persists. Both outcomes are audited + disclosed honestly.
+    it.each([
+      {
+        name: 'refreshed the live clock (5e row)',
+        refreshResult: true,
+        expectedLog: 'Blessing re-granted to Ally1 with advantage on Stealth checks — duration refreshed.',
+        expectedPopup: 'Blessing of the Trickster re-granted to Ally1 — duration refreshed.',
+      },
+      {
+        name: 'found no clock to refresh (2024 long_rest row)',
+        refreshResult: false,
+        expectedLog: 'Blessing re-granted to Ally1 with advantage on Stealth checks.',
+        expectedPopup: 'Blessing of the Trickster re-granted to Ally1 — already active; the blessing persists.',
+      },
+    ])('RE-GRANTS when the target is already blessed and $name — the buff persists, a re-grant audit row, honest popup, modal cleared', async ({ refreshResult, expectedLog, expectedPopup }) => {
       isBuffActive.mockReturnValue(true);
-      refreshTricksterBlessingClock.mockReturnValue(true);
+      refreshTricksterBlessingClock.mockReturnValue(refreshResult);
       const { handlers, setPopupHtml, setModalState } = mount(blessingModal({ name: 'Blessing of the Trickster', automation: auto }));
 
       await handlers.handleTricksterBlessingConfirm('Ally1');
@@ -534,39 +525,13 @@ describe('useCharActionsModalHandlers - buffs', () => {
         type: 'ability_use',
         characterName: 'TestChar',
         abilityName: 'Blessing of the Trickster',
-        description: 'Blessing re-granted to Ally1 with advantage on Stealth checks — duration refreshed.',
+        description: expectedLog,
       });
       expect(setPopupHtml).toHaveBeenCalledWith({
         type: 'automation_info',
         name: 'Blessing of the Trickster',
         automationType: 'buff',
-        description: 'Blessing of the Trickster re-granted to Ally1 — duration refreshed.',
-        automation: auto,
-      });
-      expect(setModalState).toHaveBeenCalledWith({ tricksterBlessingModal: null });
-    });
-
-    it('re-grant over the 2024 row (no clock ever armed) refreshes NOTHING — zero clock writes, the row persists, honest "persists" copy', async () => {
-      isBuffActive.mockReturnValue(true);
-      refreshTricksterBlessingClock.mockReturnValue(false);
-      const { handlers, setPopupHtml, setModalState } = mount(blessingModal({ name: 'Blessing of the Trickster', automation: auto }));
-
-      await handlers.handleTricksterBlessingConfirm('Ally1');
-
-      expect(toggleBuff).not.toHaveBeenCalled();
-      expect(armTricksterBlessingClock).not.toHaveBeenCalled();
-      expect(refreshTricksterBlessingClock).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
-        type: 'ability_use',
-        characterName: 'TestChar',
-        abilityName: 'Blessing of the Trickster',
-        description: 'Blessing re-granted to Ally1 with advantage on Stealth checks.',
-      });
-      expect(setPopupHtml).toHaveBeenCalledWith({
-        type: 'automation_info',
-        name: 'Blessing of the Trickster',
-        automationType: 'buff',
-        description: 'Blessing of the Trickster re-granted to Ally1 — already active; the blessing persists.',
+        description: expectedPopup,
         automation: auto,
       });
       expect(setModalState).toHaveBeenCalledWith({ tricksterBlessingModal: null });

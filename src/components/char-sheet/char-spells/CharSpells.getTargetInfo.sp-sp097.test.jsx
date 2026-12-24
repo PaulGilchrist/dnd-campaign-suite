@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharSpells from './CharSpells.jsx';
@@ -160,6 +160,9 @@ describe('CharSpells getTargetInfo seam (SP-097)', () => {
     const getTargetInfo = renderAndGetTargetInfo();
 
     await expect(getTargetInfo()).resolves.toBeNull();
+    // The null must come from an ACTUAL context lookup — without this pin the
+    // test would also pass if getTargetInfo never consulted combat context.
+    expect(getCombatContext).toHaveBeenCalledWith(CAMPAIGN);
     expect(getTargetFromAttacker).not.toHaveBeenCalled();
     expect(getAttackerTargetName).not.toHaveBeenCalled();
   });

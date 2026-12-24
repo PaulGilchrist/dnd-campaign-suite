@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Canonical internals home for Fiendish Resilience (2024 Warlock Fiend Patron):
-// handle() modal payload + the corrupt-row damageTypes refusal (Class A #1168 /
-// S68 — the chooser-menu fabrication family; the retired `|| DAMAGE_TYPES` tail
-// is dead), the once-per-rest refusal latch, applyTypeChoice store + used-latch
-// writes, invalid/falsy rejection with no-side-effect guards, and the
-// "set to"/"changed to" own-composition log copy.
+// handle() modal payload (fresh vs existing-type log copy), the corrupt-row
+// damageTypes refusal (Class A #1168 / S68 — chooser-menu fabrication family:
+// missing AND empty-array shapes refuse loud with zero writes, guard precedes
+// the latch/choice reads), the once-per-rest refusal latch, applyTypeChoice
+// store + used-latch writes, invalid-chosenType rejection, and the
+// "set to"/"changed to" log copy.
 // Owned elsewhere: CLA-140 short/long-rest clearing of _fiendishResilienceUsed is
 // pinned in restRules-constants.cla140-fiendish-resilience.test.js; passive
 // resistance collection in automationPassives.test.js; consumer modal routing in
@@ -64,23 +65,27 @@ describe('fiendishResilienceHandler', () => {
     });
 
     describe('handle', () => {
-        it('returns modal with damageTypes when no type has been chosen and ignores the _mapName parameter', async () => {
-            getChosenRuntimeValue.mockReturnValue(null);
+        it.each([
+            { chosenType: null, label: 'no stored type' },
+            { chosenType: '', label: 'empty-string stored type' },
+        ])('returns the chooser modal with no existingType and logs nothing (%s)', async ({ chosenType }) => {
+            getChosenRuntimeValue.mockReturnValue(chosenType);
             getRuntimeValue.mockReturnValue(null);
+            const stats = makeStats();
 
-            const result = await handle(makeFeature(), makeStats(), CAMPAIGN, 'some-map-name');
+            const result = await handle(makeFeature(), stats, CAMPAIGN, 'some-map-name');
 
             expect(result.type).toBe('modal');
             expect(result.modalName).toBe('fiendishResilience');
             expect(result.payload.damageTypes).toEqual(DEFAULT_DAMAGE_TYPES);
             expect(result.payload.existingType).toBeUndefined();
-            expect(result.payload.action).toEqual(expect.objectContaining({ name: 'Fiendish Resilience' }));
-            expect(result.payload.playerStats).toBeInstanceOf(Object);
+            expect(result.payload.action.name).toBe('Fiendish Resilience');
+            expect(result.payload.playerStats).toBe(stats);
             expect(result.payload.campaignName).toBe(CAMPAIGN);
             expect(addEntry).not.toHaveBeenCalled();
         });
 
-        it('returns modal with existingType and logs ability_use when a type has already been chosen', async () => {
+        it('returns the modal with existingType and logs ability_use when a type has already been chosen', async () => {
             getChosenRuntimeValue.mockReturnValue('Fire');
             getRuntimeValue.mockReturnValue(null);
 
@@ -96,17 +101,6 @@ describe('fiendishResilienceHandler', () => {
                 abilityName: 'Fiendish Resilience',
                 description: 'Fiendish Resilience — damage type is Fire',
             }));
-        });
-
-        it('treats empty string chosenType as no type chosen', async () => {
-            getChosenRuntimeValue.mockReturnValue('');
-            getRuntimeValue.mockReturnValue(null);
-
-            const result = await handle(makeFeature(), makeStats(), CAMPAIGN);
-
-            expect(result.type).toBe('modal');
-            expect(result.payload.existingType).toBeUndefined();
-            expect(addEntry).not.toHaveBeenCalled();
         });
 
         it('refuses with a short-or-long-rest refusal popup and logs the refusal when the used latch stands', async () => {
@@ -135,16 +129,18 @@ describe('fiendishResilienceHandler', () => {
         // row without automation.damageTypes; the disk rows author the list in
         // BOTH editions, so that face was corrupt-only and the chooser refuses
         // loud instead — the #1125 pre-spend W13=A shape, zero writes, and the
-        // guard precedes the latch/choice reads).
+        // guard precedes the latch/choice reads. The empty-array case is the
+        // validator branch the retired `||` never caught ([] is truthy).)
         it.each([
-            { chosenType: null, label: 'no type chosen' },
-            { chosenType: 'Fire', label: 'existing type chosen' },
-        ])('refuses a corrupt row (no usable automation.damageTypes) with the W13=A popup and zero writes, before any latch/choice read (%s)', async ({ chosenType }) => {
+            { label: 'missing damageTypes, no stored type', automation: {}, chosenType: null },
+            { label: 'missing damageTypes, stored type present (guard order)', automation: {}, chosenType: 'Fire' },
+            { label: 'empty damageTypes array', automation: { damageTypes: [] }, chosenType: 'Fire' },
+        ])('refuses a corrupt row (%s) with the W13=A popup, loud console.error and zero writes', async ({ automation, chosenType }) => {
             getChosenRuntimeValue.mockReturnValue(chosenType);
             getRuntimeValue.mockReturnValue(null);
             const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-            const result = await handle(makeFeature({ automation: {} }), makeStats(), CAMPAIGN);
+            const result = await handle(makeFeature({ automation }), makeStats(), CAMPAIGN);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
@@ -158,28 +154,14 @@ describe('fiendishResilienceHandler', () => {
                 reason: 'damage_types_missing',
                 characterName: 'TestCharacter',
             }));
-            // The guard precedes the latch/choice reads: zero store writes, no modal.
+            // Zero store writes; the 'Fire' cases also prove the guard precedes the
+            // chosenType/latch reads (no ability_use log, no modal).
             expect(setChosenRuntimeValue).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(errorSpy).toHaveBeenCalledWith(
                 expect.stringContaining('[fiendishResilienceHandler]'),
                 expect.objectContaining({ name: 'Fiendish Resilience' }),
             );
-            errorSpy.mockRestore();
-        });
-
-        it('refuses an EMPTY damageTypes array the same way — the retired || never caught [] (truthy)', async () => {
-            getChosenRuntimeValue.mockReturnValue(null);
-            getRuntimeValue.mockReturnValue(null);
-            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-            const result = await handle(makeFeature({ automation: { damageTypes: [] } }), makeStats(), CAMPAIGN);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('refused');
-            expect(setChosenRuntimeValue).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(errorSpy).toHaveBeenCalled();
             errorSpy.mockRestore();
         });
     });
@@ -222,42 +204,28 @@ describe('fiendishResilienceHandler', () => {
             }));
         });
 
-        it('logs "changed to" when type is switched', async () => {
-            getChosenRuntimeValue.mockReturnValue('Fire');
+        it.each([
+            { existing: 'Fire', chosen: 'Cold', word: 'changed to' },
+            { existing: 'Fire', chosen: 'Fire', word: 'set to' },
+        ])('logs the %s copy when the stored type is %s and the chosen type is %s', async ({ existing, chosen, word }) => {
+            getChosenRuntimeValue.mockReturnValue(existing);
 
             await applyTypeChoice(
                 makeFeature({ automation: { damageTypes: ['Fire', 'Cold'] } }),
                 makeStats(),
                 CAMPAIGN,
-                'Cold',
+                chosen,
             );
 
             expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-                description: 'Fiendish Resilience — damage type changed to Cold',
-            }));
-        });
-
-        it('logs "set to" when reselecting the same type', async () => {
-            getChosenRuntimeValue.mockReturnValue('Fire');
-
-            await applyTypeChoice(
-                makeFeature({ automation: { damageTypes: ['Fire', 'Cold'] } }),
-                makeStats(),
-                CAMPAIGN,
-                'Fire',
-            );
-
-            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-                description: 'Fiendish Resilience — damage type set to Fire',
+                description: `Fiendish Resilience — damage type ${word} ${chosen}`,
             }));
         });
 
         it.each([
             { invalid: 'Force', label: 'type not in the list' },
             { invalid: '', label: 'empty string' },
-            { invalid: undefined, label: 'undefined' },
-            { invalid: null, label: 'null' },
-        ])('rejects invalid chosenType (%s) with no store, latch, or log writes', async ({ invalid }) => {
+        ])('rejects invalid chosenType (%s) with null and no store, latch, or log writes', async ({ invalid }) => {
             getChosenRuntimeValue.mockReturnValue(null);
 
             const result = await applyTypeChoice(

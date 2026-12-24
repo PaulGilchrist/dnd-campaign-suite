@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // Nick off-hand latch + Dual Wielder feat lanes of 2024 getAttacks, real builders
 // end-to-end per the #1235-#1239 canon: the wholesale attackCalc.js builder stubbing
 // and the collectWeaponMastery mock are retired — every expectation below is canonical
@@ -156,13 +156,10 @@ const daggerOffRow = (type) => ({
 
 describe('attackCalc2024 - Nick off-hand latch faces', () => {
   let getRuntimeValue;
-  let getCurrentCombatRound;
 
   beforeEach(async () => {
     vi.clearAllMocks();
     getRuntimeValue = (await import('../../../hooks/runtime/useRuntimeState.js')).getRuntimeValue;
-    getCurrentCombatRound = (await import('../../encounters/combatData.js')).getCurrentCombatRound;
-    vi.mocked(getCurrentCombatRound).mockReturnValue(3);
   });
 
   // Handaxe (Vex 1d6, highest) is main-hand Action; the Nick off-hand row's
@@ -200,19 +197,24 @@ describe('attackCalc2024 - Nick off-hand latch faces', () => {
 describe('attackCalc2024 - Dual Wielder feat row faces (FT-104)', () => {
   // No campaignName: off-hand action types come from the pure light-melee seam;
   // these cases pin the feat-row gate, off-hand selection, and magic/negative folds.
+  beforeEach(async () => {
+    // Order-independence: clearAllMocks keeps implementations, so the latch
+    // key-routing mock from the describe above would otherwise leak in here.
+    const { getRuntimeValue } = await import('../../../hooks/runtime/useRuntimeState.js');
+    vi.mocked(getRuntimeValue).mockImplementation(() => null);
+  });
+
   it.each([
     {
       label: 'non-holder gate falsifier: Longsword+Shortsword gets zero Dual Wielder rows',
       equipped: ['Longsword', 'Shortsword'],
       bonusActions: [],
-      abilities: [str(3, 16), dex(0, 10)],
       rows: [LONGSWORD_ACTION, SHORTSWORD_ACTION],
     },
     {
       label: 'holder of Light+non-Light pair: exactly one off-hand Bonus row, dice-only damage (positive STR excluded)',
       equipped: ['Longsword', 'Shortsword'],
       bonusActions: DUAL_WIELDER,
-      abilities: [str(3, 16), dex(0, 10)],
       rows: [
         LONGSWORD_ACTION,
         SHORTSWORD_ACTION,
@@ -231,7 +233,6 @@ describe('attackCalc2024 - Dual Wielder feat row faces (FT-104)', () => {
       label: 'magic off-hand +2 Dagger: magic bonus folds into DW-row damage, hit, and both formula strings',
       equipped: ['Longsword', '+2 Dagger'],
       bonusActions: DUAL_WIELDER,
-      abilities: [str(3, 16), dex(0, 10)],
       rows: [
         LONGSWORD_ACTION,
         {
@@ -295,7 +296,6 @@ describe('attackCalc2024 - Dual Wielder feat row faces (FT-104)', () => {
       label: 'Two-Handed falsifier: DW holder with Shortsword+Greatsword gets no DW row',
       equipped: ['Shortsword', 'Greatsword'],
       bonusActions: DUAL_WIELDER,
-      abilities: [str(3, 16), dex(0, 10)],
       rows: [
         {
           name: 'Greatsword', damage: '2d6+3', damageType: 'Slashing',

@@ -1,12 +1,18 @@
-// fixpass#300 (#22 warMagic trio — ruling A) normal-lane CHOKEPOINT pins: the
-// dynamic spell heal dispatch in handlePlainDamage — AFTER the hit's damage has
-// applied, a 'half_damage' row (Vampiric Touch) heals its caster
-// floor(finalDamage/2) through the canonical applyHealingToTarget chokepoint.
-// The token rides the attack context (noSavePath producer + buildAutoDamage
-// transport pins live in their own files); null/undefined on every non-heal
-// row = byte-inert no-op. Mocks mirror handlePlainDamage.test.js (the base
-// lane's mock census) PLUS the applyHealing chokepoint. Campaign lockdown:
-// 'test-campaign'. NO-CLOCK: no timers.
+// @maintained-by-ai 2026-12-23
+// fixpass#300 (#22 warMagic trio — ruling A) WIRING pins: handlePlainDamage
+// dispatches the dynamic spell heal (handlePlainDamage.js applyDynamicHealAfterDamage
+// call) — the token rides the attack context, the heal amount is floor(appliedDamage/2)
+// dispatched AFTER the hit's damage applied, and the caster is attackerName ||
+// characterName. The capability's own contract (token semantics, floor arithmetic,
+// honest-zero silence, out-of-contract loud refusal, hp_change row byte-shape) is
+// pinned in src/services/rules/combat/dynamicHeal.test.js; the popup transport is
+// pinned in useLoggedDiceRollAttack.test.js. This file therefore keeps ONLY the
+// three integration facts unique to this lane — heal fires from the context token
+// with post-damage ordering; every non-heal row is byte-inert; attackerName wins
+// the caster identity. Zero-heal and out-of-contract-token faces were pruned here
+// as unit duplicates. Mocks mirror handlePlainDamage.test.js (the base lane's mock
+// census) PLUS the applyHealing chokepoint. Campaign lockdown: 'test-campaign'.
+// NO-CLOCK: no timers.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -104,7 +110,7 @@ import { applyHealingToTarget } from '../../../services/rules/combat/applyHealin
 import { addEntry } from '../../../services/ui/logService.js';
 import { createLogDamageAndShow } from '../useLoggedDiceRollDamage.js';
 
-describe('handlePlainDamage — dynamic spell heal dispatch (fixpass#300 #22)', () => {
+describe('handlePlainDamage — dynamic spell heal wiring (fixpass#300 #22)', () => {
     const deps = {
         characterName: 'TestWizard',
         campaignName: 'test-campaign',
@@ -116,14 +122,14 @@ describe('handlePlainDamage — dynamic spell heal dispatch (fixpass#300 #22)', 
     beforeEach(() => {
         vi.clearAllMocks();
         getRuntimeValue.mockImplementation((key) => (key === 'campaign' ? [] : null));
-        applyDamageToTarget.mockReturnValue({ finalDamage: 8, newHp: 5, damageReduced: false });
+        applyDamageToTarget.mockReturnValue({ finalDamage: 7, newHp: 6, damageReduced: false });
         loadCombatSummary.mockResolvedValue({
             creatures: [
                 { name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 },
                 { name: 'TestWizard', type: 'player', currentHp: 10, maxHp: 30 },
             ],
         });
-        applyHealingToTarget.mockReturnValue({ actualHeal: 4, oldHp: 10, newHp: 14, maxHp: 30 });
+        applyHealingToTarget.mockReturnValue({ actualHeal: 3, oldHp: 10, newHp: 13, maxHp: 30 });
     });
 
     // One plain hit; ctx overrides target the dynamic-heal seam.
@@ -137,13 +143,10 @@ describe('handlePlainDamage — dynamic spell heal dispatch (fixpass#300 #22)', 
 
     const healEntries = () => addEntry.mock.calls.filter((c) => c[1]?.type === 'hp_change' && c[1]?.isHealing === true);
 
-    it('heals the caster floor(finalDamage/2) AFTER the damage applied — canonical chokepoint + one hp_change row', async () => {
-        applyDamageToTarget.mockReturnValue({ finalDamage: 7, newHp: 6, damageReduced: false });
-        applyHealingToTarget.mockReturnValue({ actualHeal: 3, oldHp: 10, newHp: 13, maxHp: 30 });
-
+    it('dispatches the context token AFTER the damage applied — floor(appliedDamage/2) through the canonical chokepoint + one hp_change row', async () => {
         await attack({ dynamicHealToken: 'half_damage' });
 
-        // damage first, heal second (order proof: the heal reads finalDamage).
+        // The heal amount derives from the LANDED damage (7 → 3), not the roll total (8).
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
         expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
         expect(applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'TestWizard', 3, 'test-campaign');
@@ -152,33 +155,14 @@ describe('handlePlainDamage — dynamic spell heal dispatch (fixpass#300 #22)', 
 
         expect(healEntries()).toHaveLength(1);
         expect(healEntries()[0][0]).toBe('test-campaign');
-        expect(healEntries()[0][1]).toEqual({
-            type: 'hp_change',
-            targetName: 'TestWizard',
-            delta: 3,
-            currentHp: 13,
-            maxHp: 30,
-            isHealing: true,
-            sourceName: 'TestWizard',
-            note: 'Vampiric Touch',
-            formula: 'half_damage',
-            timestamp: expect.any(Number),
-        });
+        expect(healEntries()[0][1].delta).toBe(3);
+        expect(healEntries()[0][1].formula).toBe('half_damage');
     });
 
     it('is byte-inert without a token — every non-heal attack never touches the heal chokepoint', async () => {
         await attack();
 
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
-        expect(healEntries()).toHaveLength(0);
-    });
-
-    it('writes nothing for an honest zero heal — immune/resistance-floor finalDamage 0', async () => {
-        applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 13, damageReduced: false });
-
-        await attack({ dynamicHealToken: 'half_damage' });
-
         expect(applyHealingToTarget).not.toHaveBeenCalled();
         expect(healEntries()).toHaveLength(0);
     });
@@ -190,17 +174,7 @@ describe('handlePlainDamage — dynamic spell heal dispatch (fixpass#300 #22)', 
         await attack({ dynamicHealToken: 'half_damage', attackerName: 'Ally Wizard' });
 
         expect(applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'Ally Wizard', 4, 'test-campaign');
+        expect(healEntries()).toHaveLength(1);
         expect(healEntries()[0][1].sourceName).toBe('Ally Wizard');
-    });
-
-    it('never dispatches an out-of-contract token (the capability refuses loudly, writes nothing)', async () => {
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-        await attack({ dynamicHealToken: 'max' });
-
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
-        expect(healEntries()).toHaveLength(0);
-        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('out of the dynamic-heal contract'));
-        errorSpy.mockRestore();
     });
 });

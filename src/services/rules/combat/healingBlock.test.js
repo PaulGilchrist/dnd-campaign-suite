@@ -1,14 +1,17 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-24
 // MA-0016 heal-block owner lane: healingBlock.js gate truth table + the REAL
 // refusal shapes of both consumer helpers (applyHealingToTarget +
 // applyHealingDirectly — the only place these run the un-mocked gate).
 // Keyed `${name}.${key}` store stubs (#1057/#1186); guard-falsifier
 // discipline (#1187): every miss passes before the guard fires.
-// Unblocked heals + delta>0 infernal-wound/death-save wiring → applyHealing.test.js (#1210);
-// applyHealingDirectly unblocked arithmetic → healingRoll.test.js (gate mocked there).
-// Registry golden census (no_healing label/group bytes) → targetEffectDefinitions.test.js
-// (#820); Defensive label sort is delegated HERE by that file's header.
-// Aberrant Spirit (Slaad) Claw data row → handlePlainDamage.hitClause.test.js:206.
+// Ownership map — do NOT duplicate here:
+// - Unblocked heals + delta>0 infernal-wound wiring → applyHealing.test.js (#1210)
+// - applyHealingDirectly unblocked arithmetic → healingRoll.test.js (gate mocked there)
+// - Dead-target gate (seamHealRefused's second leg + blockedHealResult monster branch)
+//   → applyHealing.dead.test.js
+// - Registry golden census (no_healing label/group bytes) → targetEffectDefinitions.test.js (#820)
+// - Granted no_healing te shape (producer lane) + the Aberrant Spirit (Slaad) Claw
+//   data row → handlePlainDamage.hitClause.test.js ("no_healing heal-block consumer")
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -20,7 +23,7 @@ vi.mock('../../ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
 }));
 
-import { TARGET_EFFECT_DEFINITIONS, getEffectDefinition } from '../../combat/conditions/targetEffectDefinitions.js';
+import { TARGET_EFFECT_DEFINITIONS } from '../../combat/conditions/targetEffectDefinitions.js';
 import { getHealingBlockEffect, isHealingBlocked } from './healingBlock.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
@@ -31,7 +34,8 @@ const CAMPAIGN = 'test-campaign';
 const TARGET = 'AasimarTest';
 const OTHER = 'FeyRanger';
 const SOURCE = 'Aberrant Spirit (Slaad) 1';
-// Production te shape as the hit-clause lane grants it (handlePlainDamage.hitClause.test.js:335-337).
+// Production te shape as the hit-clause lane grants it (handlePlainDamage.hitClause.test.js
+// "no_healing heal-block consumer" pins that the granted shape is the shape the gate reads).
 const HEAL_BLOCK_TE = { target: TARGET, effect: 'no_healing', source: SOURCE, duration: 'until_start_of_next_turn' };
 
 let store;
@@ -50,13 +54,15 @@ describe('MA-0016 healingBlock gate', () => {
         expect(getHealingBlockEffect(TARGET, CAMPAIGN)).toBeNull(); // non-array store guard
         store['campaign.targetEffects'] = [{ ...HEAL_BLOCK_TE, target: OTHER }];
         expect(isHealingBlocked(TARGET, CAMPAIGN, 9)).toBeNull(); // te names another target
+        store['campaign.targetEffects'] = [{ ...HEAL_BLOCK_TE, effect: 'poisoned' }];
+        expect(isHealingBlocked(TARGET, CAMPAIGN, 9)).toBeNull(); // same target, different effect never blocks
+        store['campaign.targetEffects'] = [HEAL_BLOCK_TE];
         expect(isHealingBlocked(TARGET, CAMPAIGN, 0)).toBeNull(); // zero heal never spams refusal
         expect(isHealingBlocked(TARGET, CAMPAIGN, -3)).toBeNull(); // negative never refuses
         expect(addEntry).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
 
         // Guard fires: te names the target, amount > 0 → refusal returned + logged once, no writes.
-        store['campaign.targetEffects'] = [HEAL_BLOCK_TE];
         expect(getHealingBlockEffect(TARGET, CAMPAIGN)).toMatchObject({ effect: 'no_healing', source: SOURCE });
         expect(getHealingBlockEffect(OTHER, CAMPAIGN)).toBeNull(); // keyed lookup: other target untouched
         expect(isHealingBlocked(TARGET, CAMPAIGN, 9)).toMatchObject({ effect: 'no_healing' });
@@ -72,9 +78,8 @@ describe('MA-0016 healingBlock gate', () => {
     });
 });
 
-describe('MA-0016 registry contract (census owned by targetEffectDefinitions.test.js)', () => {
-    it('no_healing stays registered and Defensive labels stay sorted (sort delegated here)', () => {
-        expect(getEffectDefinition('no_healing')).toBeTruthy();
+describe('MA-0016 registry contract', () => {
+    it('Defensive labels stay alphabetically sorted — the suite\'s only registry-order guard (EffectAdder renders groups in registry order)', () => {
         const labels = TARGET_EFFECT_DEFINITIONS.filter(d => d.group === 'Defensive').map(d => d.label);
         expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
     });
@@ -83,26 +88,22 @@ describe('MA-0016 registry contract (census owned by targetEffectDefinitions.tes
 describe('MA-0016 consumers refuse at the heal choke point', () => {
     beforeEach(() => {
         store['campaign.targetEffects'] = [HEAL_BLOCK_TE];
-        store[`${TARGET}.currentHitPoints`] = 100;
+        store[`${TARGET}.currentHitPoints`] = 100; // player-HP truth lives in the store, not the cs row
     });
 
-    it('applyHealingToTarget refuses: golden zero-heal shape, no HP write, one refusal log', () => {
-        const cs = { creatures: [{ name: TARGET, type: 'player', maxHp: 143 }] };
-        expect(applyHealingToTarget(cs, TARGET, 20, CAMPAIGN)).toEqual({
-            actualHeal: 0, oldHp: 100, newHp: 100, maxHp: 143,
-        });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            automationType: 'healing_blocked',
-            characterName: TARGET,
-        }));
-    });
-
-    it('applyHealingDirectly refuses (Second Wind / hit dice): golden zero-heal shape, no HP write, one refusal log', () => {
-        expect(applyHealingDirectly({ name: TARGET, hitPoints: 143 }, TARGET, 15, CAMPAIGN)).toEqual({
-            maxHp: 143, newHp: 100, actualHeal: 0,
-        });
+    it.each([
+        [
+            'applyHealingToTarget (board choke: player row — oldHp reads the runtime store)',
+            () => applyHealingToTarget({ creatures: [{ name: TARGET, type: 'player', maxHp: 143 }] }, TARGET, 20, CAMPAIGN),
+            { actualHeal: 0, oldHp: 100, newHp: 100, maxHp: 143 },
+        ],
+        [
+            'applyHealingDirectly (bucket choke: Second Wind / hit dice — newHp stays the stored currentHp)',
+            () => applyHealingDirectly({ name: TARGET, hitPoints: 143 }, TARGET, 15, CAMPAIGN),
+            { maxHp: 143, newHp: 100, actualHeal: 0 },
+        ],
+    ])('%s refuses a blocked heal: golden zero shape, no HP write, one refusal log', (_label, invoke, expected) => {
+        expect(invoke()).toEqual(expected);
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({

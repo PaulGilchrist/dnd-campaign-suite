@@ -1,11 +1,20 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-1014 modal seam: handleSpellCast forks the spell_save_dc-only utility
 // row (Ice Devil "Ice Wall") to resolveUtilitySpellCastRow BEFORE the
 // invisibility ender and BEFORE the block-save fork — routing the save seam
 // here would spend then resolve "DC Unknown" (§218/§860: spell_save_dc never
-// reaches the save DC). No picker/sp-modal/attack roll, no monsterSpellUses
-// key (the row authors no N/Day tier). Second press on a spent recharge row
-// refuses (ice_wall_refused) with zero extra records.
+// reaches the save DC). This lane owns the chip→modal→seam press transport
+// for the RECHARGE economy: real-row field→advisory wiring (DC 17/
+// Intelligence from the row's fields, "Level 8 version." from the modal-side
+// castLevel parse), the recharge spend + B4-5 cast-event stamp landing in the
+// modal runtime store, second-press refusal transport (ice_wall_refused +
+// mc-recharge-refusal, zero extra writes), no save/attack route, and no
+// monsterSpellUses key (the row authors no N/Day tier). OWNED elsewhere, not
+// re-driven here: resolver adjudication + advisory bytes verbatim incl. the
+// §-ban/GM-places clauses (services/encounters/
+// monsterUtilitySpellCast.ma1014-ice-wall.test.js), disk fingerprint + chip
+// shapes (MonsterAction.ma1014-ice-wall-chip.test.jsx), the 1/Day sibling
+// economy (MonsterCardModal.ma1016-fog-cloud-spellcast.test.jsx).
 import { readFileSync } from 'node:fs';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -16,7 +25,7 @@ const monsters = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'));
 const spells5e = JSON.parse(readFileSync('public/data/spells.json', 'utf8'));
 
 const ICE_DEVIL = monsters.find(m => m.index === 'ice-devil');
-const ICE_WALL_ROW = ICE_DEVIL.actions[3];
+const ICE_WALL_ROW = ICE_DEVIL.actions.find(a => a.name === 'Ice Wall');
 const MONSTER_NAME = 'Ice Devil 1';
 
 vi.mock('../../services/ui/logService.js', () => ({
@@ -74,7 +83,9 @@ function abilityUses(name) {
 }
 
 function renderDevil() {
-  const m = makeMonster({ name: 'Ice Devil', ability_score_modifiers: { ...makeMonster().ability_score_modifiers, int: 7 }, actions: [ICE_WALL_ROW] });
+  // No ability-score override on purpose: the advisory DC 17 is authored on
+  // the row's spell_save_dc field — never ability arithmetic (§218 family).
+  const m = makeMonster({ name: 'Ice Devil', actions: [ICE_WALL_ROW] });
   const creatures = [
     { name: MONSTER_NAME, type: 'npc', monsterType: 'fiend', targetName: 'Bandit', ac: 18, currentHp: 228, maxHp: 228, conditions: [] },
     { name: 'Bandit', type: 'player', ac: 12, currentHp: 11, maxHp: 11, conditions: [], computedStats: {} },
@@ -101,14 +112,16 @@ describe('MA-1014 modal: Ice Wall chip → recharge-gated advisory cast', () => 
       casterName: MONSTER_NAME, spellName: 'Wall of Ice', round: 1, timestamp: expect.any(Number),
     });
     const cast = abilityUses('Wall of Ice')[0];
+    // Row-authored fields (spell_save_dc 17 + spellcasting_ability) reach the
+    // advisory verbatim — the fork, not the save seam, carries the DC.
     expect(cast.description).toContain('(spell save DC 17, Intelligence)');
-    // modal-side castLevel parse (spellCastLevelFromSpellcasting on the row text)
+    // modal-side castLevel parse (spellCastLevelFromSpellcasting on the row
+    // text — the service test passes castLevel directly, so this parse is
+    // pinned ONLY in this lane).
     expect(cast.description).toContain('Level 8 version.');
-    // BY-family distinct byte: wall variant (§-class banned from the rendered
-    // advisory #656 de-frame — the wall absence is VERIFIED TRUE at current
-    // bytes; the service ma1014 test pins the same bytes, ma1016 the fog sibling).
-    expect(cast.description).not.toContain('§');
-    expect(cast.description).toContain('GM places the wall and adjudicates area placement, positioning saves and duration');
+    // Advisory copy bytes (§-ban, GM-places clause) are service-owned and
+    // pinned verbatim there — not re-driven here. The recharge spend record
+    // ("Ice Wall") stays distinct from the cast record ("Wall of Ice").
     expect(abilityUses('Ice Wall').length).toBe(1);
     expect(_rollSavingThrow).not.toHaveBeenCalled();
     expect(_rollAttack).not.toHaveBeenCalled();
@@ -121,12 +134,15 @@ describe('MA-1014 modal: Ice Wall chip → recharge-gated advisory cast', () => 
     await act(async () => { fireEvent.click(chip()); });
     await waitFor(() => expect(abilityUses('Wall of Ice').length).toBe(1));
     await act(async () => { fireEvent.click(chip()); });
-    await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e => e.automationType === 'ice_wall_refused')).toBe(true));
+    await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).filter(e => e.automationType === 'ice_wall_refused')).toHaveLength(1));
     expect(abilityUses('Wall of Ice').length).toBe(1);
     expect(abilityUses('Ice Wall').length).toBe(1);
     expect(_setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('mc-recharge-refusal'));
     // B4-5: the refusal press stamps NOTHING — the single cast-event write is
     // the first (proceeding) press's (the proceeding-face principle).
     expect(runtime.setRuntimeValue.mock.calls.filter(c => c[1] === 'lastSpellCast')).toHaveLength(1);
+    // Zero-spend ledger: the refusal also rewrites NOTHING on the recharge
+    // map — the single monsterRecharge write is the first press's spend.
+    expect(runtime.setRuntimeValue.mock.calls.filter(c => c[1] === 'monsterRecharge')).toHaveLength(1);
   });
 });

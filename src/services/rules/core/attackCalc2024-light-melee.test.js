@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-24
 // Light-melee seam lane of 2024 getAttacks: row placement by the Light property
 // (non-Light → Action; <2 Light → all Action; ≥2 Light → highest-dice (tie →
 // first) is Action, the rest Bonus Action) plus two_weapon_fighting ability-in-
@@ -21,6 +21,10 @@
 //   attackCalc2024.wm003-nick.test.js
 // - Light ranged seam → attackCalc2024-light-ranged.test.js
 // - MA gate & ladder → attackCalc2024.cla225-martial-arts-gate.test.js
+// - Single-weapon baseline (Light Shortsword, full bytes) → attackCalc2024.test.js;
+//   mixed non-Light+Light pair (no base Bonus row) → attackCalc2024-nick-dual-wielder.test.js
+//   (the no-passive single-Dagger twin was removed as byte-identical to the
+//   TWF falsifier below)
 import { describe, it, expect, vi } from 'vitest';
 import { getAttacks } from './attackCalc2024.js';
 
@@ -94,18 +98,10 @@ const char = (equipped, passives = []) => ({
 describe('attackCalc2024 - light melee weapons', () => {
   it.each([
     {
-      label: 'single light Dagger → one Action row, clean ability-damage bytes',
-      equipped: ['Dagger'], passives: [],
-      rows: [{
-        name: 'Dagger', damage: '1d4+3', damageType: 'Piercing',
-        damageFormula: 'Damage Formula = Weapon (1d4) + Dexterity Bonus (3)',
-        hitBonus: 5,
-        hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (3) + Proficiency (2)',
-        range: 5, type: 'Action', weaponType: 'melee', mastery: 'Nick',
-        properties: ['Finesse', 'Light', 'Thrown', 'Monk'],
-      }],
-    },
-    {
+      // Single-weapon baseline lives in attackCalc2024.test.js (Light Shortsword
+      // tie case, full bytes); the mixed non-Light+Light face is pinned by
+      // attackCalc2024-nick-dual-wielder.test.js "non-holder gate falsifier".
+      // The no-passive Dagger twin was removed as byte-identical to this row.
       label: '<2-light gate falsifier: two_weapon_fighting with one Light weapon fabricates no off-hand row',
       equipped: ['Dagger'], passives: TWF,
       rows: [{

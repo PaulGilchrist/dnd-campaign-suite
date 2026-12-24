@@ -1,14 +1,33 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // combatSuperiorityHandler.test.js — the ONLY lane that calls handle() (the
 // dispatchers.js router barrel). Owns the routing-table contract: maneuverName
-// short-circuit, ACTION_TYPE_DISPATCH / REACTION_TYPE_DISPATCH / TRIGGER_DISPATCH
-// delegation, and the showCombatSuperioritySelection payload contract (empty-data
-// popup, superiority-dice + relentless gate, selectionMode incl. the MN-003
-// "known maneuvers open the USE flow" pins referenced by grantAttack.mn003,
-// maxOptions + level scaling, save/die defaults & overrides, ruleset fallback).
-// Sub-handler/executor internals live in the sibling lanes (HandlerManeuver-*,
-// HandlerNonManeuver, HandlerQuery, HandlerUtils, ActionManeuvers, AttackRider,
-// Choices, MovementManeuvers) — this file only pins WHICH lane handle() routes to.
+// short-circuit (pinned with a DISCRIMINATING counterfactual — the sweeping
+// dispatcher's refusal names the action, the executor's names the maneuver),
+// ACTION_TYPE_DISPATCH / trigger-dispatch delegation (each dispatcher's
+// maneuverName-guard popup, loadManeuvers untouched), and the
+// showCombatSuperioritySelection payload contract (empty-data popup, the
+// superiority-dice + relentless gate incl. the fixpass#338 executor-parity
+// latch table, selectionMode incl. the MN-003 "known maneuvers open the USE
+// flow" pins referenced by grantAttack.mn003, maxOptions override + level
+// scaling, save/die defaults & overrides incl. the numeric-0 saveDc ?? pin,
+// ruleset fallback). Sub-handler/executor internals live in the sibling lanes
+// (HandlerManeuver-*, HandlerNonManeuver, HandlerQuery, HandlerUtils,
+// ActionManeuvers, AttackRider, Choices, MovementManeuvers) — this file only
+// pins WHICH lane handle() routes to.
+//
+// Trim notes (2026-12-24): the four fixpass#338 latch rows (no-stamp modal,
+// same-round block at rounds 1 and 3, stale re-arm) consolidated into ONE
+// table — the campaign-scoped round-read pin now rides every latch row.
+// Dropped the string-round normalization row: a stamp shape the app never
+// writes (setRelentlessUsed stores a Number) and JS `>=` coerces strings
+// anyway, so the Number cast is unobservable there. Dropped 'all maneuvers
+// known → selectionMode false' (the SAME known>0 branch as the MN-003
+// use-flow row; knownManeuvers derivation is pinned by the filter row).
+// Folded the maxOptions override + both scaling rows into ONE threshold-
+// boundary table (below / at / past both thresholds — the boundary rows were
+// previously missing). Strengthened the saveDc override to the numeric-0 ??
+// contract and the maneuverName-priority row to a discriminating
+// sweeping-attack counterfactual.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './combatSuperiorityHandler.js';
@@ -141,154 +160,52 @@ describe('combatSuperiorityHandler.handle', () => {
             });
         });
 
-        it('returns modal when relentless passive exists and dice are zero but not used this round', async () => {
-            dataLoader.loadManeuvers.mockResolvedValue([
-                { name: 'Trip Attack', effect: 'knock_prone' },
-            ]);
-            getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-                if (key === 'superiorityDice') return 0;
-                if (key === SELECTION_KEY) return [];
-                if (key === 'relentlessUsedRound') return undefined;
-                return undefined;
-            });
-
-            const result = await handle(
-                makeAction(),
-                makePlayerStats({
-                    automation: {
-                        passives: [{ type: 'passive_rule', effect: 'relentless', name: 'Relentless' }],
-                    },
-                }),
-                'test-campaign',
-                null
-            );
-
-            expect(result.type).toBe('modal');
-            expect(result.modalName).toBe('combatSuperiority');
-            expect(result.payload.selectionMode).toBe(true);
+        // fixpass#338: the container gate must decide IDENTICALLY to the
+        // executors' canonical CLA-286 latch (checkSuperiorityDice) — the round
+        // is read CAMPAIGN-SCOPED (the old copy's campaign-less read saw the
+        // constant 1) and compared with >= (a stale stamp re-arms; the old
+        // === never did, and a same-round stamp at round >= 2 opened the modal
+        // for the executor to refuse instead). One table, one fixture: every
+        // row FAILS against the old hand-rolled copy, and every row pins the
+        // campaign-scoped round read directly.
+        const RELENTLESS_STATS = makePlayerStats({
+            automation: {
+                passives: [{ type: 'passive_rule', effect: 'relentless', name: 'Relentless' }],
+            },
         });
 
-        it('returns popup when relentless passive exists but already used this round', async () => {
+        it.each([
+            { name: 'opens the modal at 0 dice when Relentless is unused (no stamp)', stamp: undefined, round: 1, opens: true },
+            { name: 'blocks a same-round stamp at round 1', stamp: { round: 1, activeCreature: 'TestFighter' }, round: 1, opens: false },
+            { name: 'blocks a same-round stamp at round 3 (campaign-scoped round read)', stamp: { round: 3, activeCreature: 'TestFighter' }, round: 3, opens: false },
+            { name: 're-arms a stale round-1 stamp at round 3 (canonical >=)', stamp: { round: 1, activeCreature: 'TestFighter' }, round: 3, opens: true },
+        ])('$name', async ({ stamp, round, opens }) => {
             dataLoader.loadManeuvers.mockResolvedValue([
                 { name: 'Trip Attack', effect: 'knock_prone' },
             ]);
             getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
                 if (key === 'superiorityDice') return 0;
                 if (key === SELECTION_KEY) return [];
-                if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'TestFighter' };
+                // W11(a): the stamp is the { round, activeCreature } record.
+                if (key === 'relentlessUsedRound') return stamp;
                 return undefined;
             });
+            vi.mocked(getCurrentCombatRound).mockReturnValueOnce(round);
 
-            const result = await handle(
-                makeAction(),
-                makePlayerStats({
-                    automation: {
-                        passives: [{ type: 'passive_rule', effect: 'relentless', name: 'Relentless' }],
-                    },
-                }),
-                'test-campaign',
-                null
-            );
+            const result = await handle(makeAction(), RELENTLESS_STATS, 'test-campaign', null);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.name).toBe('Combat Superiority');
-            expect(result.payload.description).toBe('No Superiority Dice remaining. Recharges on a Short or Long Rest.');
-        });
-
-        // fixpass#338: normalization pins — the gate decision must be IDENTICAL to
-        // the executors' canonical CLA-286 latch (checkSuperiorityDice) across the
-        // three drift classes the hand-rolled copy carried: === vs >= (future /
-        // stale stamps), missing Number casts (string stamps), and the campaign
-        // scope (getCurrentCombatRound() without campaign read the constant 1).
-        // All three FAIL pre-fix (the old copy opened the modal / never re-armed).
-        it('reads the round campaign-scoped and blocks a same-round stamp at round >= 2 (executor parity)', async () => {
-            dataLoader.loadManeuvers.mockResolvedValue([
-                { name: 'Trip Attack', effect: 'knock_prone' },
-            ]);
-            getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-                if (key === 'superiorityDice') return 0;
-                if (key === SELECTION_KEY) return [];
-                if (key === 'relentlessUsedRound') return { round: 3, activeCreature: 'TestFighter' };
-                return undefined;
-            });
-            vi.mocked(getCurrentCombatRound).mockReturnValueOnce(3);
-
-            const result = await handle(
-                makeAction(),
-                makePlayerStats({
-                    automation: {
-                        passives: [{ type: 'passive_rule', effect: 'relentless', name: 'Relentless' }],
-                    },
-                }),
-                'test-campaign',
-                null
-            );
-
-            // Old copy: 3 === 1 → "unused" → modal → executor refuses (confusing).
-            // Canonical: 3 >= 3 → used → the gate itself refuses, up front.
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe('No Superiority Dice remaining. Recharges on a Short or Long Rest.');
+            // The round is ALWAYS read campaign-scoped — the old copy's
+            // campaign-less getCurrentCombatRound() saw the constant 1.
             expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign');
-        });
 
-        it('re-arms a stale round-1 stamp at a later round (canonical >= — the gate opens the modal)', async () => {
-            dataLoader.loadManeuvers.mockResolvedValue([
-                { name: 'Trip Attack', effect: 'knock_prone' },
-            ]);
-            getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-                if (key === 'superiorityDice') return 0;
-                if (key === SELECTION_KEY) return [];
-                if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'TestFighter' };
-                return undefined;
-            });
-            vi.mocked(getCurrentCombatRound).mockReturnValueOnce(3);
-
-            const result = await handle(
-                makeAction(),
-                makePlayerStats({
-                    automation: {
-                        passives: [{ type: 'passive_rule', effect: 'relentless', name: 'Relentless' }],
-                    },
-                }),
-                'test-campaign',
-                null
-            );
-
-            // Old copy: 1 === 1 → "used" → popup denies a re-armed free roll.
-            // Canonical: 1 < 3 → re-armed → the modal opens, as the executor sees it.
-            expect(result.type).toBe('modal');
-            expect(result.modalName).toBe('combatSuperiority');
-        });
-
-        it('normalizes a string round field through the canonical Number casts', async () => {
-            dataLoader.loadManeuvers.mockResolvedValue([
-                { name: 'Trip Attack', effect: 'knock_prone' },
-            ]);
-            getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-                if (key === 'superiorityDice') return 0;
-                if (key === SELECTION_KEY) return [];
-                // W11(a): the stamp is the { round, activeCreature } record — a
-                // string round field still rides the gate's Number cast.
-                if (key === 'relentlessUsedRound') return { round: '2', activeCreature: 'TestFighter' };
-                return undefined;
-            });
-            vi.mocked(getCurrentCombatRound).mockReturnValueOnce(2);
-
-            const result = await handle(
-                makeAction(),
-                makePlayerStats({
-                    automation: {
-                        passives: [{ type: 'passive_rule', effect: 'relentless', name: 'Relentless' }],
-                    },
-                }),
-                'test-campaign',
-                null
-            );
-
-            // Old copy: '2' === 1 → "unused" → modal. Canonical: Number('2') >=
-            // Number(2) → used → popup (the record's round field tolerates strings).
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe('No Superiority Dice remaining. Recharges on a Short or Long Rest.');
+            if (opens) {
+                expect(result.type).toBe('modal');
+                expect(result.modalName).toBe('combatSuperiority');
+                expect(result.payload.selectionMode).toBe(true);
+            } else {
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe('No Superiority Dice remaining. Recharges on a Short or Long Rest.');
+            }
         });
     });
 
@@ -319,32 +236,11 @@ describe('combatSuperiorityHandler.handle', () => {
             expect(result.payload.dieExpression).toBe('superiority_die');
         });
 
-        it('returns modal without selectionMode when all maneuvers are known', async () => {
-            dataLoader.loadManeuvers.mockResolvedValue([
-                { name: 'Trip Attack', effect: 'knock_prone', saveType: 'STR' },
-                { name: 'Pushing Attack', effect: 'push', saveType: 'STR', value: 15 },
-            ]);
-            getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-                if (key === 'superiorityDice') return 4;
-                if (key === SELECTION_KEY) return ['Trip Attack', 'Pushing Attack'];
-                return undefined;
-            });
-
-            const result = await handle(
-                makeAction(),
-                makePlayerStats(),
-                'test-campaign',
-                null
-            );
-
-            expect(result.type).toBe('modal');
-            expect(result.payload.selectionMode).toBe(false);
-            expect(result.payload.knownManeuvers).toEqual(['Trip Attack', 'Pushing Attack']);
-        });
-
-        // MN-003: known < all no longer pins Select-View — with known maneuvers
-        // the modal opens the USE flow (selection reopens via "Manage Maneuvers"
-        // forceSelectionMode).
+        // MN-003: known < all no longer pins Select-View — with ANY known
+        // maneuvers (all or some) the modal opens the USE flow (selection
+        // reopens via "Manage Maneuvers" forceSelectionMode). The known>0
+        // branch is pinned once here; the all-known variant hit the SAME
+        // branch and was folded in (2026-12-24 trim).
         it('opens the use flow (selectionMode false) when some but not all maneuvers are known', async () => {
             dataLoader.loadManeuvers.mockResolvedValue([
                 { name: 'Trip Attack', effect: 'knock_prone', saveType: 'STR' },
@@ -391,33 +287,16 @@ describe('combatSuperiorityHandler.handle', () => {
             expect(result.payload.selectionMode).toBe(true);
         });
 
-        it('respects maxOptions from automation config', async () => {
-            dataLoader.loadManeuvers.mockResolvedValue([
-                { name: 'Trip Attack', effect: 'knock_prone' },
-                { name: 'Pushing Attack', effect: 'push' },
-                { name: 'Rally', effect: 'temp_hp' },
-                { name: 'Riposte', effect: 'melee_attack_reaction' },
-            ]);
-            getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-                if (key === 'superiorityDice') return 4;
-                if (key === SELECTION_KEY) return ['Trip Attack'];
-                return undefined;
-            });
-
-            const result = await handle(
-                makeAction({ maxOptions: 2 }),
-                makePlayerStats(),
-                'test-campaign',
-                null
-            );
-
-            expect(result.payload.maxOptions).toBe(2);
-            // MN-003: known maneuvers open the USE flow — selectionMode is no
-            // longer derived from known !== all.
-            expect(result.payload.selectionMode).toBe(false);
-        });
-
-        it('applies level-based scaling to maxOptions', async () => {
+        // computeMaxOptions is pinned ONLY here (no sibling lane covers it):
+        // the authored base override rides through (the level-5 row — no
+        // threshold met — would read 3 if the override were ignored), and the
+        // level >= threshold boundary is covered below / at / past both
+        // thresholds (the at-both row catches a first-match-break regression).
+        it.each([
+            [5, 2],
+            [10, 3],
+            [15, 4],
+        ])('scales maxOptions from the authored base by level thresholds (level %i → %i)', async (level, expected) => {
             dataLoader.loadManeuvers.mockResolvedValue([
                 { name: 'Trip Attack', effect: 'knock_prone' },
                 { name: 'Pushing Attack', effect: 'push' },
@@ -430,47 +309,31 @@ describe('combatSuperiorityHandler.handle', () => {
 
             const result = await handle(
                 makeAction({ maxOptions: 2, maxOptionsScaling: { 10: 1, 15: 1 } }),
-                makePlayerStats({ level: 12 }),
+                makePlayerStats({ level }),
                 'test-campaign',
                 null
             );
 
-            expect(result.payload.maxOptions).toBe(3);
+            expect(result.payload.maxOptions).toBe(expected);
         });
 
-        it('uses base maxOptions when below first scaling threshold', async () => {
-            dataLoader.loadManeuvers.mockResolvedValue([
-                { name: 'Trip Attack', effect: 'knock_prone' },
-            ]);
-            getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-                if (key === 'superiorityDice') return 4;
-                if (key === SELECTION_KEY) return [];
-                return undefined;
-            });
-
-            const result = await handle(
-                makeAction({ maxOptions: 2, maxOptionsScaling: { 10: 1, 15: 1 } }),
-                makePlayerStats({ level: 5 }),
-                'test-campaign',
-                null
-            );
-
-            expect(result.payload.maxOptions).toBe(2);
-        });
-
-        it('passes saveDc, saveType and dieExpression overrides from automation into payload', async () => {
+        // ?? not ||: an authored numeric saveDc: 0 must ride through the
+        // payload to the save-DC lane as 0 (savePrompt.js contract — #495
+        // idiom); a || would fabricate 'ability'. saveDc: 16 (the old pin)
+        // could not tell ?? from || — 0 is the discriminating value.
+        it('passes automation overrides into payload — a numeric saveDc 0 rides through (?? not ||)', async () => {
             dataLoader.loadManeuvers.mockResolvedValue([
                 { name: 'Trip Attack', effect: 'knock_prone' },
             ]);
 
             const result = await handle(
-                makeAction({ saveDc: 16, saveType: 'DEX', dieExpression: '2d6' }),
+                makeAction({ saveDc: 0, saveType: 'DEX', dieExpression: '2d6' }),
                 makePlayerStats(),
                 'test-campaign',
                 null
             );
 
-            expect(result.payload.saveDc).toBe(16);
+            expect(result.payload.saveDc).toBe(0);
             expect(result.payload.saveType).toBe('DEX');
             expect(result.payload.dieExpression).toBe('2d6');
         });
@@ -534,64 +397,56 @@ describe('combatSuperiorityHandler.handle', () => {
     describe('routing dispatch', () => {
         // Each guard-routed actionType lands on its dedicated dispatcher, whose
         // maneuverName guard emits this exact popup — and never falls through to
-        // showCombatSuperioritySelection (loadManeuvers stays untouched).
-        it.each(['bonus_action', 'reaction', 'movement', 'skill_check'])(
-            'routes actionType %s to its dispatcher without loading maneuvers',
-            async (actionType) => {
-                const result = await handle(
-                    { name: 'Test', automation: { actionType } },
-                    makePlayerStats(),
-                    'test-campaign',
-                    null
-                );
-
-                expect(result.type).toBe('popup');
-                expect(result.payload.type).toBe('automation_info');
-                expect(result.payload.description).toBe('No maneuver specified.');
-                expect(dataLoader.loadManeuvers).not.toHaveBeenCalled();
-            }
-        );
-
-        it('routes actionType sweeping_attack to the sweeping dispatcher without loading maneuvers', async () => {
+        // showCombatSuperioritySelection (loadManeuvers stays untouched). The
+        // sweeping row carries its own distinct guard copy (no secondary
+        // target). (REACTION_TYPE_DISPATCH is deliberately NOT pinned: it is
+        // dead — no producer anywhere sets automation.reactionType; the
+        // production reaction lanes route by automationType registry key,
+        // automation/index.js.)
+        it.each([
+            ['bonus_action', 'No maneuver specified.'],
+            ['reaction', 'No maneuver specified.'],
+            ['movement', 'No maneuver specified.'],
+            ['skill_check', 'No maneuver specified.'],
+            ['sweeping_attack', 'Sweeping Attack: No secondary target selected.'],
+        ])('routes actionType %s to its dispatcher without loading maneuvers', async (actionType, description) => {
             const result = await handle(
-                { name: 'Test', automation: { actionType: 'sweeping_attack' } },
+                { name: 'Test', automation: { actionType } },
                 makePlayerStats(),
                 'test-campaign',
                 null
             );
 
             expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe('Sweeping Attack: No secondary target selected.');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe(description);
             expect(dataLoader.loadManeuvers).not.toHaveBeenCalled();
         });
 
-        it('routes trigger attack_rider to handleAttackRiderPrompt', async () => {
+        it.each([
+            ['attack_rider', 'handleAttackRiderPrompt'],
+            ['skill_check', 'handleSkillCheckPrompt'],
+        ])('routes trigger %s to %s without loading maneuvers', async (trigger, queryFn) => {
             const result = await handle(
-                { name: 'Test', automation: { trigger: 'attack_rider' } },
+                { name: 'Test', automation: { trigger } },
                 makePlayerStats(),
                 'test-campaign',
                 null
             );
 
-            expect(queries.handleAttackRiderPrompt).toHaveBeenCalledTimes(1);
+            expect(queries[queryFn]).toHaveBeenCalledTimes(1);
             expect(dataLoader.loadManeuvers).not.toHaveBeenCalled();
             expect(result).toBeNull();
         });
 
-        it('routes trigger skill_check to handleSkillCheckPrompt', async () => {
-            const result = await handle(
-                { name: 'Test', automation: { trigger: 'skill_check' } },
-                makePlayerStats(),
-                'test-campaign',
-                null
-            );
-
-            expect(queries.handleSkillCheckPrompt).toHaveBeenCalledTimes(1);
-            expect(dataLoader.loadManeuvers).not.toHaveBeenCalled();
-            expect(result).toBeNull();
-        });
-
-        it('prefers maneuverName over all routing logic', async () => {
+        // Discriminating counterfactual: with actionType 'sweeping_attack', a
+        // handle() that ignored maneuverName would land on the sweeping
+        // dispatcher's no-secondary-target refusal — which names the ACTION
+        // ('Test'). The short-circuit instead runs executeManeuver, whose
+        // popup names the MANEUVER ('Trip Attack'). (The old pin used
+        // 'bonus_action', whose dispatcher behaves identically either way —
+        // it proved nothing.)
+        it('prefers maneuverName over actionType routing', async () => {
             dataLoader.loadManeuvers.mockResolvedValue([
                 { name: 'Trip Attack', effect: 'knock_prone', saveType: 'STR' },
             ]);
@@ -603,13 +458,14 @@ describe('combatSuperiorityHandler.handle', () => {
             });
 
             const result = await handle(
-                { name: 'Test', automation: { maneuverName: 'Trip Attack', type: 'combat_superiority', actionType: 'bonus_action' } },
+                { name: 'Test', automation: { maneuverName: 'Trip Attack', type: 'combat_superiority', actionType: 'sweeping_attack' } },
                 makePlayerStats(),
                 'test-campaign',
                 null
             );
 
             expect(result.type).toBe('popup');
+            expect(result.payload.name).toBe('Trip Attack');
             expect(result.payload.description).toContain('Trip Attack');
         });
     });

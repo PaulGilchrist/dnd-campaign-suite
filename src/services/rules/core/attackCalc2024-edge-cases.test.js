@@ -1,25 +1,28 @@
-// @maintained-by-ai 2026-10-20
-// Degenerate-input lane for 2024 getAttacks: the proficiency ladder and the
-// fallback unarmed strike (no weapons / spells-array ignored / missing ability).
-// Real builders end-to-end per the cla225 pattern — ONLY combatData is stubbed
-// (SSE-backed, unavoidable); attackCalc.js stub echoes are retired per #1235.
-// Lane splits (verified 2026-10-20):
-// - Soulknife Psychic Blade rows → attackCalc2024-class-features.test.js's Soulknife describe
-//   ('Psychic Blade pair' it.each pins name, type, range, damage, damageFormula,
-//   hitBonus, hitBonusFormula, damageType, mastery, properties, abilityName,
-//   isPsychicBlade on both rows — byte pins replacing the deleted
-//   :276 toHaveProperty key-check, folded into #1235)
-// - Swift Quiver rows → attackCalc2024-special-attacks.test.js:98-172
-//   (name/isSwiftQuiver/actionType/type pins :128-135; SP-129 numeric-range
-//   hitBonus/damage byte pins :167-171)
-// - Tavern Brawler / College of Dance / Blessed Warrior → class-features' per-feature describes
-// - MA gate & ladder → attackCalc2024.cla225-martial-arts-gate.test.js
-// - Light melee/ranged seams → attackCalc2024-light-melee/-light-ranged.test.js
-// - Nick / Dual Wielder → attackCalc2024-nick-dual-wielder.test.js, .wm003-nick.test.js
-// - Archery / Dueling / Thrown Weapon Fighting → attackCalc2024-fighting-styles.test.js
-// - Ability select & ranged+melee combination → attackCalc2024.test.js
-//   ('includes both ranged and melee weapon attacks when both are equipped' :193-215
-//   subsumes the retired stub-echo 'combines multiple attack sources' count)
+// @maintained-by-ai 2026-12-24
+// Degenerate-input lane for 2024 getAttacks: the proficiency-ladder wiring and
+// the fallback unarmed strike (spells-array ignored / negative STR). Real
+// builders end-to-end per the cla225 pattern — ONLY combatData is stubbed
+// (SSE-backed, unavoidable); attackCalc.js stub echoes retired per #1235.
+//
+// Ownership map (filename-level — line cites drift as siblings are maintained):
+// - PB ladder FORMULA floor((level-1)/4)+2 is producer-side (e.g.
+//   useCharActionsBaseActions.js); getAttacks reads playerStats.proficiency
+//   (attackCalc2024.js:722). THIS file pins the wiring at every ladder step
+//   PB 2-6 (it.each lv 1/5/9/13/17); other lanes only happen to exercise
+//   PB 2/3/6.
+// - Fallback builder bytes (unit): attackWeaponUtils.test.js
+//   'buildFallbackUnarmedAttacks'.
+// - Positive-STR no-weapon baseline: attackCalc2024.test.js.
+// - Empty-abilities end-to-end (+ no console.error): -abilities-guard.test.js
+//   'empty abilities + NO weapons' — retired from here 2026-12-24 (was
+//   byte-identical to the STR+0 row below; the guard file pins it stronger).
+// - Soulknife Psychic Blade / Tavern Brawler / College of Dance / Blessed
+//   Warrior → -class-features.test.js; Swift Quiver → -special-attacks.test.js;
+//   MA gate & die ladder → .cla225-martial-arts-gate.test.js; light seams →
+//   -light-melee/-light-ranged.test.js; Nick / Dual Wielder →
+//   -nick-dual-wielder/.wm003-nick.test.js; fighting styles →
+//   -fighting-styles.test.js; ability select & ranged+melee combos →
+//   attackCalc2024.test.js.
 import { describe, it, expect, vi } from 'vitest';
 import { getAttacks } from './attackCalc2024.js';
 
@@ -67,11 +70,9 @@ const dex = (bonus) => ({ name: 'Dexterity', bonus });
 const str = (bonus) => ({ name: 'Strength', bonus });
 
 // ---------------------------------------------------------------------------
-// Proficiency ladder — floor((level-1)/4)+2 (attackCalc2024.js:543), pinned
-// as REAL Shortbow row hit bonuses via real buildWeaponAttack (not a stub
-// echo). Fallback-unarmed guard falsifier, silent side: the only row is the
-// Shortbow, never an Unarmed Strike. Ladder steps PB 4/PB 5 are owned here —
-// other lanes only exercise PB 2/3/6 (class-features :38-61, special :156-170).
+// Proficiency ladder — the it.each table is the oracle for each step boundary
+// (lv 5/9/13/17 are the PB increments). A hardcoded or mis-wired PB fails
+// every step but one; a broken formula string fails the hitBonusFormula pin.
 // ---------------------------------------------------------------------------
 
 describe('attackCalc2024 - proficiency ladder (real builder output)', () => {
@@ -102,13 +103,13 @@ describe('attackCalc2024 - proficiency ladder (real builder output)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Fallback unarmed strike — degenerate inputs to the 2024 builder:
-// spells passed but ignored (no spell rows in 2024), empty abilities array,
-// negative STR formatting. Guard falsifier fire side: EVERY row below is the
-// zero/negative-mod fallback row — any throw or wrong byte fails the pin.
-// Positive-STR no-weapon baseline lives in attackCalc2024.test.js:111-121;
-// Blessed Warrior + negative STR lives in class-features' 'Blessed Warrior
-// fighting style on fallback unarmed strikes' describe.
+// Fallback unarmed strike — degenerate inputs to the 2024 builder: a
+// well-formed spell in the spells array is IGNORED (2024 has no spell attack
+// rows — spells go through spellCalc2024), and negative STR flows from the
+// sheet through findAbility into the fallback row (sign-split damage, folded
+// to-hit). Positive-STR baseline: attackCalc2024.test.js; empty-abilities
+// shape: -abilities-guard.test.js; Blessed Warrior + negative STR:
+// -class-features.test.js.
 // ---------------------------------------------------------------------------
 
 describe('attackCalc2024 - fallback unarmed strike degenerate inputs', () => {
@@ -117,15 +118,6 @@ describe('attackCalc2024 - fallback unarmed strike degenerate inputs', () => {
       label: 'spells present but ignored; STR +0 → 1d4+0',
       level: 5,
       abilities: [str(0), dex(2)],
-      damage: '1d4+0',
-      strMod: 0,
-      prof: 3,
-      hitBonus: 3,
-    },
-    {
-      label: 'empty abilities array → zero-mod row, no throw',
-      level: 5,
-      abilities: [],
       damage: '1d4+0',
       strMod: 0,
       prof: 3,

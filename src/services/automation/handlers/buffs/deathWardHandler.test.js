@@ -1,25 +1,26 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Unit tests for the Death Ward automation handler (popup builder, buff applier, active-check).
 // Deterministic: only stable service boundaries are mocked (runtime store, log, combat summary,
-// range parser, map resolver) and the handler is pure over them. Other suites (contextBuilder-sync,
-// CharSummary, handlePlayerSaveDamage) mock this module — this file is the only direct coverage of
-// its exports, so it stays self-contained and needs no churn when consumers change.
-// Class A #1086 (owner adjudication 2026-12-22 — the #1062-fu3 pinned contract is RETIRED): the
-// handler NEVER authors a duration — the disk row is the sole author (the retired `|| '8 hours'`
-// literal was a Class A silent fabrication, removed on that ground — #1092/S16 book-verification
-// CORRECTION: '8 hours' is in fact BOOK-TRUE for Death Ward in BOTH editions [2014 SRD + 2024 SRD
-// 5.2.1: 8 hours, non-concentration, identical to Mage Armor], so the literal was never a
-// book-error, only a fabrication).
-// A missing/empty/non-string row duration REFUSES loudly (console.error + refusal row + popup,
-// ZERO writes) at BOTH faces; the former "defaults to 8 hours" fabrication pins are flipped to
-// refusal.
-// S34/#1105 (Class C follow-on, SP-074 mageArmor twin): applyDeathWard ARMS the owner-duration-law
-// expiration clock in the same pass as the buff stamp — '8 hours' ⇒ FINITE 4800 rounds +
-// until:'rest' (≥1h <24h ladder rung: a short OR long rest drains it, an initiative roll never
-// does); sub-minute "N rounds" stays finite no-marker; unparseable ⇒ NO clock (designed-immortal).
-// The 0-HP intercept (deathWardService.checkDeathWard) stays the ONLY early consumer — the armed
-// clock's remove_active_buff leg is an idempotent name filter against a consumed buff (coexistence
-// pinned below + in the real-queue regression).
+// range parser, map resolver, expiry registrar) and the handler is pure over them. Other suites
+// (contextBuilder-sync, CharSummary, handlePlayerSaveDamage) mock this module — this file is the
+// only direct coverage of its exports, so it stays self-contained and needs no churn when
+// consumers change.
+//
+// PRODUCER-SIDE contract pinned here (owner adjudication 2026-12-22 — the handler NEVER authors a
+// duration; the disk row is the sole author. Book-verified: '8 hours' IS BOOK-TRUE for Death Ward
+// in BOTH editions — 2014 SRD + 2024 SRD 5.2.1, non-concentration, identical to Mage Armor — so
+// the retired `|| '8 hours'` / `|| 'Touch'` fallback tails were pure fabrications, now flipped to
+// loud refusals):
+//   • handle(): validate-first refusals — a missing/empty/non-string row duration OR range refuses
+//     LOUD (console.error + honest popup, ZERO writes); the picker never carries a fabricated value.
+//   • applyDeathWard(): buff stamp (name/effect/duration/sourceCharacter) + per-target ability_use
+//     log + skip-if-exists; the owner-law expiry clock args are pinned EXACTLY ('8 hours' ⇒ 4800
+//     rounds + until:'rest' ladder rung; parser delegation for other durations; unparseable ⇒ NO
+//     clock, buff still lands); S73 clock-replace-on-stamp drop leg.
+// Queue-MACHINE behavior (sweep-ladder seam matrix, count maturity, remove_active_buff
+// consumption) is owned by rules/effects/expirationQueue.test.js, clearExpirationEffects.test.js
+// and addExpiration.test.js — this file pins only the PRODUCED args, never re-verifies the queue.
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyDeathWard, isDeathWardActive } from './deathWardHandler.js';
@@ -49,8 +50,9 @@ vi.mock('../../common/targetResolver.js', () => ({
 
 vi.mock('../../../../services/encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(),
-    // Read by the real-queue seam regression below (real addExpiration
-    // anchors appliedRound at the current round).
+    // Module-graph requirement only: the real zoneDurationClock (imported by the
+    // handler for clauseDurationRounds/clauseDurationClock) imports this too;
+    // the handler itself never calls it.
     getCurrentCombatRound: vi.fn(() => 1),
 }));
 
@@ -136,12 +138,10 @@ describe('deathWardHandler.handle', () => {
 
     // Class A #1086 → S98/#1163 (FLIPPED pin — the retired `|| '8 hours'` tail
     // fabricated the duration for exactly these rows; owner adjudication
-    // 2026-12-22: the literal was doubly wrong — book-wise Death Ward is
-    // Concentration, up to 1 minute): a duration-less row refuses LOUD with
-    // the honest popup (NO spend claim — POST-spend site: the W13=A "Nothing
-    // spent." row would be a FALSE claim, #1119/#1157/#1163 doctrine); the
-    // picker never carries a fabricated duration. Strongest form: addEntry NOT
-    // called.
+    // 2026-12-22): a duration-less row refuses LOUD with the honest popup
+    // (NO spend claim — POST-spend site: the W13=A "Nothing spent." row would
+    // be a FALSE claim, #1119/#1157/#1163 doctrine); the picker never carries
+    // a fabricated duration. Strongest form: addEntry NOT called.
     it.each([
         { label: 'empty spell object', action: { name: 'Death Ward', spell: {} } },
         { label: 'absent spell object', action: { name: 'Death Ward' } },
@@ -344,8 +344,6 @@ describe('deathWardHandler.applyDeathWard', () => {
     // Owner duration law: '8 hours' ⇒ 4800 rounds (8×600 at 1 round = 6 s) +
     // until:'rest' (≥1 h <24 h ladder rung).
     it('SP-074 D3 twin: registers ONE owner-law addExpiration clock (4800 + until:rest) per stamped target', async () => {
-        emptyBuffs();
-
         await applyDeathWard(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter1']);
 
         expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
@@ -360,13 +358,12 @@ describe('deathWardHandler.applyDeathWard', () => {
     });
 
     // mageArmorHandler passthrough twin: the handler delegates the clock class
-    // to the owner-law parsers instead of hardcoding '8 hours'.
+    // to the owner-law parsers instead of hardcoding '8 hours'. (The exact
+    // 100/'combat' and sub-minute encodings are zoneDurationClock.test.js's
+    // pins; here each leg proves the handler's branch reaches the clock.)
     it('spell duration flows to the armed row: ≥1min ⇒ parser finite+ladder class / sub-minute ⇒ finite no-marker / unparseable ⇒ NO clock (designed-immortal)', async () => {
-        emptyBuffs();
-
         // Passthrough proof: a non-default spell duration reaches the clock —
-        // the exact 100/'combat' encoding is zoneDurationClock.test.js's pin;
-        // here it proves the handler delegates instead of hardcoding.
+        // the handler delegates instead of hardcoding.
         await applyDeathWard(makeAction({ spell: { duration: '10 minutes' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter1']);
         expect(expirations.addExpiration.mock.calls[0][0].rounds).toBe(100);
         expect(expirations.addExpiration.mock.calls[0][0].until).toBe('combat');
@@ -415,142 +412,23 @@ describe('deathWardHandler.isDeathWardActive', () => {
         vi.clearAllMocks();
     });
 
-    it('returns true when a Death Ward / death_ward buff is active', () => {
-        runtimeState.getRuntimeValue.mockReturnValue([
-            { name: 'Mage Armor', effect: 'mage_armor' },
-            { name: 'Death Ward', effect: 'death_ward', duration: '8 hours' },
-        ]);
+    // True ONLY for a buff whose name AND effect both match; name/effect
+    // matches split across two entries must NOT cross-match; malformed stores
+    // are false. The store read is pinned on every case (character's
+    // 'activeBuffs' key).
+    it.each([
+        { label: 'a matching buff among others', stored: [{ name: 'Mage Armor', effect: 'mage_armor' }, { name: 'Death Ward', effect: 'death_ward', duration: '8 hours' }], expected: true },
+        { label: 'name and effect split across entries (no cross-match)', stored: [{ name: 'Death Ward', effect: 'shield_of_faith' }, { name: 'Some Other Buff', effect: 'death_ward' }], expected: false },
+        { label: 'an empty list', stored: [], expected: false },
+        { label: 'a null store', stored: null, expected: false },
+        { label: 'an undefined store', stored: undefined, expected: false },
+        { label: 'a malformed (non-array) store', stored: 'invalid', expected: false },
+        { label: 'a non-matching buff', stored: [{ name: 'Mage Armor', effect: 'mage_armor' }], expected: false },
+    ])('returns $expected for $label', ({ stored, expected }) => {
+        runtimeState.getRuntimeValue.mockReturnValue(stored);
 
-        expect(isDeathWardActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(true);
+        expect(isDeathWardActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(expected);
         expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(PLAYER_NAME, 'activeBuffs', CAMPAIGN_NAME);
-    });
-
-    it('requires both name AND effect to match', () => {
-        runtimeState.getRuntimeValue.mockReturnValue([
-            { name: 'Death Ward', effect: 'shield_of_faith' },
-            { name: 'Some Other Buff', effect: 'death_ward' },
-        ]);
-
-        expect(isDeathWardActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
-    });
-
-    it('returns false for empty, missing, or malformed buff lists', () => {
-        for (const stored of [[], null, undefined, 'invalid', [{ name: 'Mage Armor', effect: 'mage_armor' }]]) {
-            runtimeState.getRuntimeValue.mockReturnValue(stored);
-
-            expect(isDeathWardActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
-        }
-    });
-});
-
-// S34/#1105 DURATION POLICY regression (barkskinHandler producer→consumer
-// twin; the queue SEMANTICS of the class ladder itself are canonically owned
-// by rules/effects/expirationQueue.test.js — this proves the PRODUCED Death
-// Ward stamp rides the real consumer): '8 hours' ⇒ 4800 rounds, class 'rest'
-// matures exactly at appliedRound + 4800, SURVIVES a new initiative roll, and
-// drains at BOTH rest seams (universal elapsed-time ladder, lane C).
-describe('deathWard owner-law finite+marker clock (duration-law regression)', () => {
-    it('matures at appliedRound + 4800 (not before), SURVIVES newCombat, and drains at the short- AND long-rest seams', async () => {
-        vi.clearAllMocks();
-        const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
-        // Fresh array PER READ (a shared mockReturnValue([]) instance would
-        // let the handler's buffs.push bleed into the queue's own read).
-        runtimeState.getRuntimeValue.mockImplementation(() => []);
-
-        await applyDeathWard(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter1']);
-
-        const args = expirations.addExpiration.mock.calls[0][0];
-        expect(args.rounds).toBe(4800);
-        expect(args.until).toBe('rest');
-
-        // Producer args feed the real queue (runtime store mocked;
-        // getCurrentCombatRound mock anchors appliedRound at 1).
-        queue.addExpiration(args);
-        const armed = runtimeState.setRuntimeValue.mock.calls
-            .filter(c => c[1] === 'pendingExpirations')
-            .at(-1)[2];
-        expect(armed).toHaveLength(1);
-        expect(armed[0]).toMatchObject({
-            target: 'Fighter1', appliedRound: 1, expiryRounds: 4800, until: 'rest', expireOnCreatureName: null,
-        });
-
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        // 1 + 4800 = 4801 is the maturity seam: round 4800 is still armed.
-        expect(queue.processExpirationList(armed, 4800, PLAYER_NAME, CAMPAIGN_NAME, 'Fighter1'))
-            .toEqual({ processed: armed, expiredCount: 0, changed: false });
-        expect(spy).not.toHaveBeenCalled();
-
-        // The round seam matures the finite clock exactly at 4801.
-        const matured = queue.processExpirationList(armed, 4801, PLAYER_NAME, CAMPAIGN_NAME, 'Fighter1');
-        expect(matured.expiredCount).toBe(1);
-        expect(matured.changed).toBe(true);
-        expect(matured.processed).toEqual([]);
-        expect(spy).not.toHaveBeenCalled();
-        spy.mockRestore();
-
-        runtimeState.getRuntimeValue.mockImplementation((name, key) =>
-            (name === PLAYER_NAME && key === 'pendingExpirations' ? armed : []));
-        // Drain matrix (universal elapsed-time ladder, lane C): 'rest' class
-        // SURVIVES a new initiative roll / board clear, drains at a rest.
-        expect(queue.entryDrainsAtSweepSeam(armed[0], 'newCombat')).toBe(false);
-        expect(queue.entryDrainsAtSweepSeam(armed[0], 'shortRest')).toBe(true);
-        expect(queue.entryDrainsAtSweepSeam(armed[0], 'longRest')).toBe(true);
-        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME })).toBe(0);
-        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME, seam: 'shortRest' })).toBe(1);
-        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME, seam: 'longRest' })).toBe(1);
-        expect(runtimeState.setRuntimeValue.mock.calls
-            .filter(c => c[1] === 'pendingExpirations')
-            .at(-1)[2]).toEqual([]);
-    });
-
-    // Coexistence with the 0-HP intercept (deathWardService.checkDeathWard —
-    // the ONLY early consumer; its consume-the-buff leg stays pinned in
-    // deathWardService.test.js): the clock NEVER eats the buff before its
-    // seam, the maturing remove_active_buff leg consumes the stamp by name,
-    // and a lingering clock over an ALREADY-consumed buff is the idempotent
-    // same-list write (no throw, no resurrection).
-    it('coexists with the 0-HP intercept: no early eat, seam consumes the stamp, consumed-buff leg is benign', async () => {
-        vi.clearAllMocks();
-        const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
-        runtimeState.getRuntimeValue.mockImplementation(() => []);
-
-        await applyDeathWard(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Fighter1']);
-        const args = expirations.addExpiration.mock.calls[0][0];
-        queue.addExpiration(args);
-        const armed = runtimeState.setRuntimeValue.mock.calls
-            .filter(c => c[1] === 'pendingExpirations')
-            .at(-1)[2];
-
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-        // Live stamp on the target (the buff is alive at the ceiling).
-        const LIVE_STAMP = { name: 'Death Ward', effect: 'death_ward', duration: '8 hours', sourceCharacter: PLAYER_NAME };
-        runtimeState.getRuntimeValue.mockImplementation((name, key) =>
-            (name === 'Fighter1' && key === 'activeBuffs' ? [LIVE_STAMP] : []));
-        runtimeState.setRuntimeValue.mockClear();
-
-        // Round 4800: still armed — the clock does NOT eat the buff early.
-        expect(queue.processExpirationList(armed, 4800, PLAYER_NAME, CAMPAIGN_NAME, 'Fighter1'))
-            .toEqual({ processed: armed, expiredCount: 0, changed: false });
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-
-        // Round 4801 = appliedRound + 4800: the ceiling seam fires — the
-        // remove_active_buff leg consumes the stamp by name.
-        const matured = queue.processExpirationList(armed, 4801, PLAYER_NAME, CAMPAIGN_NAME, 'Fighter1');
-        expect(matured.expiredCount).toBe(1);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Fighter1', 'activeBuffs', [], CAMPAIGN_NAME);
-        expect(spy).not.toHaveBeenCalled();
-
-        // Intercept-consumed state (the buff already gone — the 0-HP intercept
-        // lane): the lingering clock's leg writes the same empty list back —
-        // harmless, nothing resurrected.
-        runtimeState.getRuntimeValue.mockImplementation(() => []);
-        runtimeState.setRuntimeValue.mockClear();
-        const afterConsumed = queue.processExpirationList(armed, 4801, PLAYER_NAME, CAMPAIGN_NAME, 'Fighter1');
-        expect(afterConsumed.expiredCount).toBe(1);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Fighter1', 'activeBuffs', [], CAMPAIGN_NAME);
-        expect(spy).not.toHaveBeenCalled();
-        spy.mockRestore();
     });
 });
 
@@ -563,7 +441,7 @@ describe('deathWard owner-law finite+marker clock (duration-law regression)', ()
 // shape). Ruling pins: re-grant after early consumption → exactly ONE live
 // clock; FULL duration on the fresh arm; foreign (other buff name) AND
 // sibling-target clocks survive byte-identical; no lingering entry ⇒ zero-write
-// no-op (the #1105 coexistence trace holds — the idempotent leg is untouched).
+// no-op, the arm proceeds regardless.
 describe('deathWardHandler S73 clock-replace-on-stamp', () => {
     beforeEach(() => {
         vi.clearAllMocks();

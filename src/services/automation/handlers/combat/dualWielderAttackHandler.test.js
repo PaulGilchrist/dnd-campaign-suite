@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // FT-104: Dual Wielder dedicated bonus-attack lane — single off-hand attack,
 // own-turn gate, once-per-turn latch, refusal logs, no Flurry multi-fire.
 // Deterministic contract suite: mocks the four seams (runtime store, damageUtils,
@@ -165,29 +165,21 @@ describe('dualWielderAttackHandler (FT-104)', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('refuses when no off-hand dual-wielder row exists (single weapon)', async () => {
-        const stats = makePlayerStats({
-            attacks: [{ name: 'Shortsword', type: 'Action', weaponType: 'melee', hitBonus: 6, damage: '1d6+2', damageType: 'Piercing', range: 5, properties: ['Light'] }],
-        });
-
-        const result = await handle(makeAction(), stats, CAMPAIGN_NAME);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toMatch(/two melee weapons/);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('refuses when the dual-wielder row is a Two-Handed weapon (handler-side guard)', async () => {
-        // attackCalc2024 never builds such a row, but pickDualWielderRow guards
-        // defensively — pin the handler branch too.
-        const stats = makePlayerStats({
-            attacks: [
-                { name: 'Scimitar', type: 'Action', weaponType: 'melee', hitBonus: 9, damage: '1d6+6', damageType: 'Slashing', range: 5, properties: ['Light', 'Finesse'] },
-                { name: 'Dual Wielder Extra Attack', type: 'Bonus Action', weaponType: 'melee', weaponName: 'Greatsword', hitBonus: 6, damage: '2d6', damageType: 'Slashing', range: 5, properties: ['Two-Handed'] },
-            ],
-        });
-
-        const result = await handle(makeAction(), stats, CAMPAIGN_NAME);
+    // Both ineligible-row causes hit the SAME gate (pickDualWielderRow → null)
+    // with the same refusal output, so one parameterized test pins both
+    // predicates. The Two-Handed case is defensive-only (attackCalc2024 never
+    // builds such a row) — pinned because the handler-side filter is the last
+    // line of defense for it.
+    it.each([
+        ['no Dual Wielder row at all', [
+            { name: 'Shortsword', type: 'Action', weaponType: 'melee', hitBonus: 6, damage: '1d6+2', damageType: 'Piercing', range: 5, properties: ['Light'] },
+        ]],
+        ['a Two-Handed off-hand row', [
+            { name: 'Scimitar', type: 'Action', weaponType: 'melee', hitBonus: 9, damage: '1d6+6', damageType: 'Slashing', range: 5, properties: ['Light', 'Finesse'] },
+            { name: 'Dual Wielder Extra Attack', type: 'Bonus Action', weaponType: 'melee', weaponName: 'Greatsword', hitBonus: 6, damage: '2d6', damageType: 'Slashing', range: 5, properties: ['Two-Handed'] },
+        ]],
+    ])('refuses when there is no eligible off-hand row — %s', async (_label, attacks) => {
+        const result = await handle(makeAction(), makePlayerStats({ attacks }), CAMPAIGN_NAME);
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toMatch(/two melee weapons/);
@@ -230,7 +222,9 @@ describe('dualWielderAttackHandler (FT-104)', () => {
         const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME);
 
         expect(result.type).toBe('popup');
+        expect(result.payload.description).toMatch(/No combat context/);
         const refusal = vi.mocked(addEntry).mock.calls.map(c => c[1]).find(e => e.automationType === 'dual_wielder_refused');
         expect(refusal).toBeTruthy();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 });

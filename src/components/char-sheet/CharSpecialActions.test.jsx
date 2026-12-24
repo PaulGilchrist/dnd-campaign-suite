@@ -1,16 +1,17 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // Root composition-seam lane for CharSpecialActions:
 //   - section header + row composition (names, descriptions, unnamed fallback)
 //   - fresh mount renders NO modals (open-routing → modals.test.jsx,
 //     dismiss/inertness → modalOnClose.* quartet, confirm-stamping → handlers.test.jsx)
-//   - fighting-style async composition (unmount guard → uncovered.edge-cases)
+//   - fighting-style async composition: first-owned-style append + order
+//     precedent + no-shadow (unmount guard → uncovered.edge-cases)
 //   - ruleset featuresToIgnore + 'Level 1 Spell [Instance' row exclusion
 //   - SP-103 Shape-Shift runtime row visibility
 //   - W-COND-OA #30: conditionAttackMode prop → useCombatSuperiorityModal
 //     options-bag threading (the Riposte fold lane; the hook owns the fold)
 // Cross-list action filtering lives in uncovered.edge-cases.test.jsx;
 // per-row clickability/dispatch lanes live in the row-specific siblings.
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mockRuntimeStore } from './CharSpecialActions.modalMocks.jsx';
 import CharSpecialActions from './CharSpecialActions.jsx';
@@ -69,11 +70,10 @@ describe('CharSpecialActions - section composition', () => {
     expect(screen.getByText('An unnamed special action')).toBeInTheDocument();
   });
 
-  it('mounts the modal host with every modal absent', async () => {
+  it('mounts the modal host with every modal absent', () => {
     render(<CharSpecialActions playerStats={createPlayerStats()} campaignName="test" />);
-    await waitFor(() => {
-      expect(screen.getByText('Special Actions')).toBeInTheDocument();
-    });
+    // The header renders synchronously; the modal-absent loop is the point.
+    expect(screen.getByText('Special Actions')).toBeInTheDocument();
     for (const testId of [
       'teleport-modal',
       'signature-spells-modal',
@@ -88,21 +88,24 @@ describe('CharSpecialActions - section composition', () => {
 });
 
 describe('CharSpecialActions - fighting style composition', () => {
-  it.each([
-    { style: 'Great Weapon Fighting', desc: /treat any 1 or 2/ },
-    { style: 'Interception', desc: /reduce the damage by 1d10/ },
-    { style: 'Protection', desc: /impose disadvantage/ },
-    { style: 'Two-Weapon Fighting', desc: /add your ability modifier/ },
-  ])('appends $style from the loaded fighting-styles map', async ({ style, desc }) => {
+  // One general case replaces four per-style cases: the append path, the
+  // FIGHTING_STYLE_NAMES membership, the order precedent (first owned style
+  // wins) and the single-append economy are all pinned by one character that
+  // owns two styles. The per-style description copy lives in the shared mock,
+  // not the component — four near-identical renders added no behavior.
+  it('appends the first owned style from the loaded map, in FIGHTING_STYLE_NAMES order, once', async () => {
     render(
       <CharSpecialActions playerStats={createPlayerStats({
-        class: { fightingStyles: [style] },
+        class: { fightingStyles: ['Two-Weapon Fighting', 'Protection'] },
       })} campaignName="test" />
     );
     await waitFor(() => {
-      expect(screen.getByText(`${style}:`)).toBeInTheDocument();
+      expect(screen.getByText('Protection:')).toBeInTheDocument();
     });
-    expect(screen.getByText(desc)).toBeInTheDocument();
+    expect(screen.getByText(/impose disadvantage/)).toBeInTheDocument();
+    // Order precedent + single-append: the character's OTHER owned style is
+    // never appended (FIGHTING_STYLE_NAMES order decides the winner).
+    expect(screen.queryByText('Two-Weapon Fighting:')).not.toBeInTheDocument();
   });
 
   it('does not duplicate or shadow a style already in specialActions', async () => {
@@ -112,9 +115,11 @@ describe('CharSpecialActions - fighting style composition', () => {
         class: { fightingStyles: ['Great Weapon Fighting'] },
       })} campaignName="test" />
     );
-    await waitFor(() => {
-      expect(screen.getAllByText('Great Weapon Fighting:')).toHaveLength(1);
-    });
+    // Let the fighting-styles map promise settle so an erroneous append would
+    // have landed BEFORE the absence assertions run (the shared mock resolves
+    // immediately; the act flush makes the negative deterministic, not racy).
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getAllByText('Great Weapon Fighting:')).toHaveLength(1);
     // The stored entry survives — the loader map does not overwrite it.
     expect(screen.getByText('Already added.')).toBeInTheDocument();
     expect(screen.queryByText(/treat any 1 or 2/)).not.toBeInTheDocument();
@@ -189,11 +194,13 @@ describe('CharSpecialActions - combat superiority options-bag threading (W-COND-
   // the fold (foldConditionAttackMode — pinned in
   // src/hooks/combat/useCombatSuperiorityModal.confirm-basic.test.js). The bag
   // pin mirrors useCharActionModals.additional.test.js's CharActions threading
-  // pin — same bag shape, same verbatim-thread contract.
+  // pin — same bag shape, same verbatim-thread contract. The absent-prop shape
+  // is NOT re-pinned here: foldConditionAttackMode maps 'normal' → undefined
+  // (contextBuilder-sync.js:32-34), so an absent prop defaulting to 'normal'
+  // would be behaviorally indistinguishable downstream — nothing to pin.
   it.each([
     { mode: 'disadvantage', label: 'blinded attacker rides the bag', expected: 'disadvantage' },
     { mode: 'normal', label: "'normal' rides the bag verbatim (the hook folds it to undefined)", expected: 'normal' },
-    { mode: undefined, label: 'absent prop rides the bag as undefined (byte-identical to the pre-threading shape)', expected: undefined },
   ])('$label', ({ mode, expected }) => {
     const stats = createPlayerStats();
     render(<CharSpecialActions playerStats={stats} campaignName="test" conditionAttackMode={mode} />);

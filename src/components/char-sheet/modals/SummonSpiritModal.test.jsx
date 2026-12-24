@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SummonSpiritModal from './SummonSpiritModal.jsx';
@@ -53,15 +53,16 @@ describe('SummonSpiritModal', () => {
         expect(variantButton('Bestial Spirit \\(Water\\)')).toHaveAccessibleName('Bestial Spirit (Water)');
     });
 
-    it('renders no variant options and keeps Summon disabled when the variants array is empty', () => {
+    it('renders no variant options and keeps Summon disabled when the action carries no variants', () => {
+        // variants key ABSENT — pins the `|| []` fallback branch (an empty-array
+        // fixture would not exercise it: [] is truthy).
         render(
             <SummonSpiritModal
-                {...makeProps({ action: { name: 'Summon Spirit', automation: { variants: [] } } })}
+                {...makeProps({ action: { name: 'Summon Spirit', automation: { type: 'summon_spirit' } } })}
             />
         );
 
-        expect(screen.getByText('Summon Spirit')).toBeInTheDocument();
-        expect(screen.queryByText('Choose the form your summoned creature takes:')).toBeInTheDocument();
+        expect(screen.getByText('Choose the form your summoned creature takes:')).toBeInTheDocument();
         expect(screen.getAllByRole('button')).toHaveLength(2); // Summon + Cancel only
         expect(screen.getByRole('button', { name: /Summon/ })).toBeDisabled();
     });
@@ -82,17 +83,11 @@ describe('SummonSpiritModal', () => {
         expect(summonButton).toBeEnabled();
     });
 
-    // FIXPASS#531 flip: this pin formerly asserted the UNLATCHED shape — a
-    // second same-mount confirm after switching variants re-dispatched
-    // (toHaveBeenNthCalledWith/times(2)). That second dispatch was the
-    // double-commit exposure: the host (SummonConfirmationModals) unmounts
-    // this modal on the first confirm (it nulls the modal state BEFORE
-    // awaiting confirmSummonSpirit), so a second same-mount confirm is
-    // unreachable in the real lane — and the committed latch makes it inert
-    // by design. Now pins the reachable shape: the payload carries the
-    // LATEST selection at the single confirm (description-less variant
-    // included); the exact-name-on-first-selection lane is pinned by the
-    // latch regression below.
+    // FIXPASS#531 flip: the host (SummonConfirmationModals) unmounts this modal
+    // on the first confirm, so a second same-mount confirm is unreachable — the
+    // reachable shape is the single confirm carrying the LATEST selection
+    // (description-less variant included); the exact-name-on-first-selection
+    // lane is pinned by the latch test below.
     it('confirms with the exact variant name of the latest selection, including variants without descriptions', () => {
         const props = makeProps();
         render(<SummonSpiritModal {...props} />);
@@ -106,17 +101,12 @@ describe('SummonSpiritModal', () => {
         expect(props.onConfirm).toHaveBeenCalledWith('Bestial Spirit (Water)');
     });
 
-    // ── Committed latch during dispatch (fixpass#531 B1 undead/summon inline
-    // trio, the ShieldBashChoiceModal fixpass#481 / #511 / #519 idiom): the
-    // Summon button dispatches onConfirm, whose host
-    // (SummonConfirmationModals) NULLS this modal's state FIRST then awaits
-    // confirmSummonSpirit — the same-tick window before React flushes the
-    // unmount is the double-press exposure (double board write + double log
-    // rows). The latch HOLDS: fire-and-forget dispatch, the host await cannot
-    // reject (loadMonsters' loader-body catch, storage.set's combatSummary-
-    // queue try/catch, sync writeTargetEffectsBucket, .catch'd addEntry
-    // legs), so there is no settle this modal could observe to release
-    // against.
+    // ── Committed latch during dispatch (ShieldBashChoiceModal fixpass#481 /
+    // #511 / #519 idiom): the host NULLS this modal's state FIRST then awaits
+    // confirmSummonSpirit — the same-tick window before the unmount flush is
+    // the double-press exposure (double board write + double log rows). The
+    // latch HOLDS: fire-and-forget dispatch with no settle this modal could
+    // observe to release against.
     it('same-tick double-press on Summon dispatches once, commits the Summon face inert, and holds', () => {
         const props = makeProps();
         render(<SummonSpiritModal {...props} />);

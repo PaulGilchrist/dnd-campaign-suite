@@ -1,12 +1,22 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
-// Owner file for the forced-success-save invisibility seam in handlePlayerSaveDamage:
-// the careful-spell and contact-patron routes both converge on applyForcedSuccessSave,
-// where endInvisibilityOnHostileAction fires iff applyDamageToTarget reports
-// finalDamage > 0. A forced save success with dcSuccess 'half' still deals HALF
-// damage (real computeDamageAfterSave semantics — careful-spell targets take half
-// on a successful save), so the invisibility-breaking leg is live in production
-// even on these auto-success lanes. Bail-outs live in handlePlayerSaveDamage.
-// early-paths.test.js; the main save-prompt path lives in the other sibling files.
+// @maintained-by-ai 2026-12-23
+// Owner file for the invisibility GATE of the forced-success save seam in
+// handlePlayerSaveDamage: the careful-spell and contact-patron routes both
+// converge on applyForcedSuccessSave, where endInvisibilityOnHostileAction
+// fires iff resolveAppliedDamage(applyResult, intercepted) > 0. The two
+// mutant discriminators that live here:
+//  • #671 — a Relentless-Rage-shaped intercept row carries the applied amount
+//    under damageDealt with NO finalDamage key; reverting the gate to
+//    `applyResult.finalDamage > 0` reddens the intercept face.
+//  • the negative leg — a zero engine-damage apply or a null refusal (the
+//    engine's #613 no-claim contract) must leave invisibility intact.
+// The gate is ONE shared function for both routes, so the careful-spell route
+// stands in for the pair here. Route-dispatch shapes (ally gate, patron
+// passive, log rows, #52 party-list forwarding) and the happy-path invisibility
+// assertion (damage > 0, BOTH routes) are owned by
+// ../useLoggedDiceRollDamage.{careful-spell,auto-save}.test.js and
+// handlePlayerSaveDamage.{early-paths,logging}.test.js; the popup
+// apply-result claims (incl. the intercept damageDealt stamp) live in
+// handlePlayerSaveDamage.forced-success.test.js.
 
 vi.mock('../../../services/ui/utils.js', () => ({
     default: {
@@ -113,58 +123,21 @@ const makeDeps = () => ({
     pendingSaves: {},
 });
 
-// The two auto-success routes converge on the same applyForcedSuccessSave seam;
-// the table keeps the invisibility assertions identical while each route keeps
-// its own dispatch shape (careful: ally-list gate; contact patron: self-target
-// only). #52: BOTH routes forward the real party list — the patron lane used
-// to suppress characters to null, crashing the engine's player branch
-// (findPlayerStatsForTarget throws on null); a null/empty list is now a loud
-// validate-first refusal (pinned in early-paths.test.js).
-const ROUTES = [
-    {
-        label: 'careful spell',
-        spell: { name: 'Fire Bolt', formula: '1d10', rolls: [6] },
-        context: { saveDc: 11, saveType: 'DEX', dcSuccess: 'half', damageType: 'Fire', targetName: 'Ally1', metamagicCareful: true },
-        targetName: 'Ally1',
-        characters: expect.any(Array),
-        note: 'careful_spell_damage_roll_before_apply',
-        popupFlag: 'carefulSpell',
-    },
-    {
-        label: 'contact patron',
-        spell: { name: 'Contact Other Plane', formula: '4d6', rolls: [3, 5, 2, 4] },
-        context: {
-            saveDc: 13,
-            saveType: 'INT',
-            dcSuccess: 'half',
-            damageType: 'Psychic',
-            targetName: 'TestWizard',
-            playerStats: {
-                automation: {
-                    passives: [{ type: 'passive_rule', effect: 'contact_patron_auto_save' }],
-                },
-            },
-        },
-        targetName: 'TestWizard',
-        characters: expect.any(Array),
-        note: 'contact_patron_damage_roll_before_apply',
-        popupFlag: 'contactPatron',
-    },
-];
-
-const invoke = (handler, route, adjustedTotal) => handler({
-    name: route.spell.name,
-    formula: route.spell.formula,
+// The careful-spell forced-success route: ally-listed player target, dcSuccess
+// 'half' — adjustedTotal 5 → floor(5/2) = 2 pre-apply damage.
+const invoke = (handler, adjustedTotal) => handler({
+    name: 'Fire Bolt',
+    formula: '1d10',
     total: adjustedTotal,
-    rolls: route.spell.rolls,
+    rolls: [6],
     modifier: 0,
-    context: route.context,
+    context: { saveDc: 11, saveType: 'DEX', dcSuccess: 'half', damageType: 'Fire', targetName: 'Ally1', metamagicCareful: true },
     adjustedTotal,
-    combatSummary: { creatures: [{ name: route.targetName, type: 'player' }] },
-    displayRolls: route.spell.rolls,
+    combatSummary: { creatures: [{ name: 'Ally1', type: 'player' }] },
+    displayRolls: [6],
 });
 
-describe('handlePlayerSaveDamage - endInvisibilityOnHostileAction', () => {
+describe('handlePlayerSaveDamage - endInvisibilityOnHostileAction (forced-success gate)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         getRuntimeValue.mockReturnValue(null);
@@ -177,88 +150,49 @@ describe('handlePlayerSaveDamage - endInvisibilityOnHostileAction', () => {
             saveAdvantageCount: 0,
             saveAdvantageAbilities: null,
         });
-        applyDamageToTarget.mockResolvedValue({ newHp: 15, finalDamage: 2 });
     });
 
-    describe.each(ROUTES)('$label forced-success save', (route) => {
-        it('ends invisibility when applied damage > 0', async () => {
-            const deps = makeDeps();
-            const handler = createPlayerSaveDamageHandler(deps);
+    // fixpass#671 (INTERCEPT-BLIND census site 1 pin): the gate must read the
+    // resolveAppliedDamage contract, not the decoy/absent finalDamage of an
+    // INTERCEPTED row — Mutant: revert the gate to `applyResult.finalDamage > 0`
+    // and this pin reddens (the Relentless-Rage shape carries NO finalDamage key
+    // → undefined > 0 is false → invisibility never fires for damage the engine
+    // HAD applied).
+    it('ends invisibility on a zero-HP interception — damageDealt drives the gate, not the absent finalDamage (#671)', async () => {
+        // Relentless-Rage-shaped intercept row (applyDamage.js:852): the applied
+        // amount rides damageDealt.
+        applyDamageToTarget.mockResolvedValue({ intercepted: true, newHp: 1, oldHp: 3, damageDealt: 2, interceptedFeature: 'Relentless Rage' });
 
-            // adjustedTotal 5 with dcSuccess 'half' → floor(5/2) = 2 lands on the target.
-            const result = await invoke(handler, route, 5);
+        const result = await invoke(createPlayerSaveDamageHandler(makeDeps()), 5);
 
-            expect(result).toBe(true);
-            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+        expect(result).toBe(true);
+        expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestWizard', 'test-campaign');
+    });
+
+    it('leaves invisibility intact when nothing lands (zero damage, or null engine refusal)', async () => {
+        const handler = createPlayerSaveDamageHandler(makeDeps());
+        // The null face makes resolveAppliedDamage log its loud #613 no-claim
+        // contract (pinned in handlePlayerSaveDamage.forced-success.test.js) —
+        // silence the known log, do not re-assert it here.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        // adjustedTotal 1 → floor(1/2) = 0 applied damage; a null apply result
+        // is the engine's honest refusal — neither may break invisibility.
+        for (const [adjustedTotal, preApplyDamage, applyResult] of [
+            [1, 0, { newHp: 20, finalDamage: 0 }],
+            [5, 2, null],
+        ]) {
+            applyDamageToTarget.mockResolvedValue(applyResult);
+
+            const result = await invoke(handler, adjustedTotal);
+
+            expect(result).toBe(true); // the lane stops — never falls through to plain damage
+            // Non-vacuity: the apply leg actually ran with the pre-apply input.
             expect(applyDamageToTarget).toHaveBeenCalledWith(
-                expect.any(Object), route.targetName, 2, [route.context.damageType],
-                {
-                    campaignName: 'test-campaign',
-                    characters: route.characters,
-                    ignoreResistance: false,
-                    attackerName: 'TestWizard',
-                    suppressHpLog: false,
-                    isSpellDamage: true,
-                }
+                expect.any(Object), 'Ally1', preApplyDamage, ['Fire'], expect.any(Object)
             );
-            expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestWizard', 'test-campaign');
-            expect(deps.logEntry).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    type: 'roll',
-                    rollType: 'save-damage',
-                    saveResult: 'success',
-                    note: route.note,
-                })
-            );
-            expect(deps.setPopupHtml).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    type: 'save-damage',
-                    [route.popupFlag]: true,
-                    finalDamage: 2,
-                    damageApplied: true,
-                })
-            );
-        });
-
-        it('leaves invisibility intact when nothing lands (zero damage, or null apply result)', async () => {
-            const handler = createPlayerSaveDamageHandler(makeDeps());
-
-            // adjustedTotal 1 → floor(1/2) = 0 applied damage; a null apply
-            // result refuses honestly through resolveAppliedDamage (null > 0 is
-            // false — no claim, #613 contract).
-            for (const [adjustedTotal, applyResult] of [[1, { newHp: 20, finalDamage: 0 }], [5, null]]) {
-                applyDamageToTarget.mockResolvedValue(applyResult);
-
-                const result = await invoke(handler, route, adjustedTotal);
-
-                expect(result).toBe(true);
-                expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
-            }
-        });
-
-        // fixpass#671 (INTERCEPT-BLIND census site 1 pin): the raw gate read the
-        // DECOY/absent finalDamage of an INTERCEPTED row — Mutant: revert the
-        // gate to `applyResult.finalDamage > 0` and this pin reddens (the
-        // Relentless-Rage shape carries NO finalDamage key → undefined > 0 is
-        // false → invisibility never fires for damage the engine HAD applied).
-        it('ends invisibility on a zero-HP interception — damageDealt, not the decoy/absent finalDamage (#671)', async () => {
-            const deps = makeDeps();
-            const handler = createPlayerSaveDamageHandler(deps);
-
-            // Relentless-Rage-shaped intercept row (applyDamage.js:852): NO
-            // finalDamage key — the applied amount rides damageDealt.
-            applyDamageToTarget.mockResolvedValue({ intercepted: true, newHp: 1, oldHp: 3, damageDealt: 2, interceptedFeature: 'Relentless Rage' });
-
-            const result = await invoke(handler, route, 5);
-
-            expect(result).toBe(true);
-            expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestWizard', 'test-campaign');
-            expect(deps.setPopupHtml).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    finalDamage: 2,
-                    damageApplied: true,
-                })
-            );
-        });
+            expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
+        }
+        errSpy.mockRestore();
     });
 });

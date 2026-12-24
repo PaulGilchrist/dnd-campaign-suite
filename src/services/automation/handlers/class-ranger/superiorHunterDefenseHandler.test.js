@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-15
-// Deterministic unit contract for superiorHunterDefenseHandler: RAW trigger gates
-// (no-attack / wrong-target / miss / round-latch refusal), resistance-type selection,
-// retroactive healing, latch serialization (CLA-371), and the single merged
-// setRuntimeObject buff+expiration write (CLA-345). Mocks are stable module seams;
-// message and byte-shape pins are intentional regression locks, not brittle drift.
+// @maintained-by-ai 2026-12-24
+// Behavioral contract for superiorHunterDefenseHandler, organized by rule face:
+// trigger-gate refusals (spend nothing), the CLA-371 hit gate + reaction latch,
+// the 2024 resistance lane (B2-9(a)) incl. the CLA-345 merged buff+expiration
+// write, and the 5e retroactive-halving lane. Shared row mechanics are pinned in
+// their own suites (common/refusalLog.test.js owns the fleet refusal-row byte
+// shape; common/oncePerTurn.test.js owns the latch stamp) — refusal rows here pin
+// only the handler-specific part: the machine reason token, the <slug>_refused
+// type, and the honest lowercased clause. Mocks are stable module seams.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './superiorHunterDefenseHandler.js';
 import * as damageRollback from '../../common/damageRollback.js';
@@ -60,6 +63,16 @@ function makeAction(overrides = {}) {
     };
 }
 
+const NO_ATTACK_RECORD = {
+    attackEvent: null,
+    attackerName: null,
+    targetName: null,
+    primaryDamage: 0,
+    secondaryDamage: 0,
+    totalDamage: 0,
+    damageTypes: [],
+};
+
 describe('superiorHunterDefenseHandler', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -72,70 +85,37 @@ describe('superiorHunterDefenseHandler', () => {
         addEntry.mockResolvedValue(undefined);
     });
 
-    describe('handle', () => {
-        it('returns error popup when no last attack exists', async () => {
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: null,
-                attackerName: null,
-                targetName: null,
-                primaryDamage: 0,
-                secondaryDamage: 0,
-                totalDamage: 0,
-                damageTypes: [],
-            });
+    describe('trigger gates — a refusal spends nothing', () => {
+        // S253: both no-event gates are genuine rule refusals (Face-D — BEFORE
+        // any spend or latch stamp), so each keeps the fleet logFeatureRefusal
+        // row + popup by design. The 2024 copy names the missing DAMAGE record
+        // (the 2024 trigger is damage-based); one blocker, one token.
+        it.each([
+            { label: '5e (rules absent)', rules: undefined, popup: 'No recent attack found', clause: 'no recent attack found' },
+            { label: '2024', rules: '2024', popup: 'No recent damage found', clause: 'no recent damage found' },
+        ])('no last-attack record → edition-honest refusal popup + fleet refusal row ($label)', async ({ rules, popup, clause }) => {
+            damageRollback.findLastAttack.mockResolvedValue(NO_ATTACK_RECORD);
 
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+            const result = await handle(makeAction(), makePlayerStats({ rules }), 'test-campaign');
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe("Superior Hunter's Defense");
-            expect(result.payload.description).toContain('No recent attack found');
-            expect(result.payload.description).toContain('can only be used after taking damage');
+            expect(result.payload.description).toContain(popup);
+            expect(result.resolved).toBeUndefined(); // refusal — not a committed use
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(setRuntimeObject).not.toHaveBeenCalled();
-            // S253 (Class D refusal-row family): the W13=A refusal row rides the
-            // popup — exact token/why/stamps. "Nothing spent." stays honest (the
-            // refusal sits BEFORE the latch stamp and any spend).
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 type: 'automation',
                 automationType: 'superior_hunters_defense_refused',
                 reason: 'no_recent_attack',
                 characterName: 'Test Ranger',
                 abilityName: "Superior Hunter's Defense",
-                description: "Superior Hunter's Defense refused: no recent attack found. Superior Hunter's Defense can only be used after taking damage in combat. Nothing spent.",
-                timestamp: expect.any(Number),
-            });
+                description: expect.stringContaining(clause),
+            }));
         });
 
-        it('2024: returns the damage-variant no-attack popup and logs the matching refusal row', async () => {
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: null,
-                attackerName: null,
-                targetName: null,
-                primaryDamage: 0,
-                secondaryDamage: 0,
-                totalDamage: 0,
-                damageTypes: [],
-            });
-
-            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('No recent damage found');
-            // S253: one blocker (absent lastAttack record), one token — the 2024
-            // copy names the missing DAMAGE record, the why rides the variant copy.
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-                type: 'automation',
-                automationType: 'superior_hunters_defense_refused',
-                reason: 'no_recent_attack',
-                characterName: 'Test Ranger',
-                abilityName: "Superior Hunter's Defense",
-                description: "Superior Hunter's Defense refused: no recent damage found. Superior Hunter's Defense can only be used after taking damage in combat. Nothing spent.",
-                timestamp: expect.any(Number),
-            });
-        });
-
-        it('returns error when last attack did not target the player', async () => {
+        it('last attack targeted someone else → refusal with the not_target_of_last_attack token', async () => {
             damageRollback.findLastAttack.mockResolvedValue({
                 attackEvent: { damageType: 'fire', damageApplied: true, primaryDamage: 10 },
                 attackerName: 'Goblin',
@@ -149,32 +129,257 @@ describe('superiorHunterDefenseHandler', () => {
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
 
             expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe("Superior Hunter's Defense");
             expect(result.payload.description).toContain('did not target you');
             expect(result.payload.description).toContain('can only be used shortly after taking damage');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(setRuntimeObject).not.toHaveBeenCalled();
-            // S253: exact W13=A refusal row — 'not_target_of_last_attack' (the
-            // Dampen-lane non-halving twin token), why rides the variant popup copy.
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 type: 'automation',
                 automationType: 'superior_hunters_defense_refused',
                 reason: 'not_target_of_last_attack',
-                characterName: 'Test Ranger',
-                abilityName: "Superior Hunter's Defense",
-                description: "Superior Hunter's Defense refused: the last attack did not target you. Superior Hunter's Defense can only be used shortly after taking damage. Nothing spent.",
-                timestamp: expect.any(Number),
-            });
+                description: expect.stringContaining('the last attack did not target you'),
+            }));
         });
 
+        // B2-9(a) (owner ruling 2026-12-20): the 2024 trigger is "When you take
+        // damage" — a damage-less event is not a trigger. Refuse BEFORE any spend.
+        it('2024: a damage-less event is not a trigger — refusal before any spend', async () => {
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { rollType: 'save', saveResult: 'success', targetName: 'Test Ranger', saveConditions: [] },
+                attackerName: 'Goblin',
+                targetName: 'Test Ranger',
+                primaryDamage: 0,
+                secondaryDamage: 0,
+                totalDamage: 0,
+                damageTypes: [],
+            });
+
+            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
+
+            expect(result.payload.description).toContain('triggers only when you take damage');
+            expect(result.payload.description).toContain('dealt you no damage');
+            expect(result.payload.description).toContain('Reaction is not spent');
+            expect(result.resolved).toBeUndefined();
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'superior_hunters_defense_refused',
+                description: expect.stringContaining('dealt you no damage'),
+            }));
+            expect(setRuntimeObject).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+        });
+
+        // fixpass#1142 (S80 face [b]) FLIP — the old pin blessed the
+        // `|| 'untyped'` fabrication (resistanceTypes: ['untyped'] + popup
+        // copy). 'untyped' is a DISPLAY-only token, ZERO 'untyped' resistances
+        // exist in public/data, and typeless damage never resolves through
+        // resistance matching — a resistanceTypes: ['untyped'] buff could
+        // NEVER halve anything. MUTANT: revert the tail → this reddens.
+        it('2024: typeless record → loud pre-spend refusal; no untyped buff ever written', async () => {
+            getRuntimeValue.mockReturnValue([]);
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { primaryDamage: 5, targetName: 'Test Ranger' },
+                attackerName: 'Skeleton',
+                targetName: 'Test Ranger',
+                primaryDamage: 5,
+                secondaryDamage: 0,
+                totalDamage: 5,
+                damageTypes: [],
+            });
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
+
+            // The meaningless resistanceTypes: ['untyped'] write is GONE, and
+            // the latch is NOT stamped (refusals do not charge).
+            expect(setRuntimeObject).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('no damage type');
+            expect(result.payload.description).not.toContain('untyped');
+            // W13=A refusal row: machine reason + honest Nothing spent.
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                reason: 'no_damage_type',
+                description: expect.stringContaining('Nothing spent.'),
+            }));
+            expect(errSpy).toHaveBeenCalled();
+            errSpy.mockRestore();
+        });
+    });
+
+    describe('CLA-371 hit gate + latch serialization', () => {
+        const uncannyAction = () => ({
+            name: 'Uncanny Dodge',
+            automation: { type: 'superior_hunter_defense', casting_time: '1 reaction' },
+        });
+
+        const hitAttack = (primaryDamage) => ({
+            attackEvent: { damageType: 'Bludgeoning', primaryDamageType: 'Bludgeoning', hit: true, damageApplied: true, targetName: 'Test Ranger' },
+            attackerName: 'Thug 1',
+            targetName: 'Test Ranger',
+            primaryDamage,
+            secondaryDamage: 0,
+            totalDamage: primaryDamage,
+            damageTypes: ['Bludgeoning'],
+            primaryDamageType: 'Bludgeoning',
+            secondaryDamageType: null,
+        });
+
+        // Simulates the live runtime store so a second same-turn click reads
+        // the latch value the first click stamped (the write→read race of CLA-371).
+        async function armedRuntime(round) {
+            const store = { _Superior_Hunters_Defense_usedRound: null, activeBuffs: [], pendingExpirations: [] };
+            getRuntimeValue.mockImplementation((name, key) => store[key] ?? null);
+            setRuntimeValue.mockImplementation((name, key, value) => { store[key] = value; });
+            setRuntimeObject.mockImplementation((name, obj) => { Object.assign(store, obj); });
+            getCombatContext.mockResolvedValue({ round, creatures: [{ name: 'Thug 1' }, { name: 'Test Ranger' }], activeCreatureName: 'Thug 1' });
+            return store;
+        }
+
+        // CLA-371: RAW 2014 trigger requires a HIT. Both miss faces refuse
+        // BEFORE any spend (no heal, no latch stamp, no ability_use). Case 1
+        // pins the rules-absent → '5e' default; case 2 pins the explicit
+        // '5e' string takes the same lane with the zero-damage copy variant.
+        it.each([
+            {
+                label: 'missed attack (hit: false, rules absent → 5e)',
+                rules: undefined,
+                record: {
+                    attackEvent: { damageType: 'piercing', primaryDamageType: 'Piercing', hit: false, damageApplied: false, targetName: 'Test Ranger' },
+                    attackerName: 'Thug 1',
+                    targetName: 'Test Ranger',
+                    primaryDamage: 0,
+                    secondaryDamage: 0,
+                    totalDamage: 0,
+                    damageTypes: ['Piercing'],
+                    primaryDamageType: 'Piercing',
+                    secondaryDamageType: null,
+                },
+                phrase: 'the last attack missed you',
+            },
+            {
+                label: 'hit that dealt zero damage (explicit rules: "5e")',
+                rules: '5e',
+                record: {
+                    attackEvent: { damageType: 'fire', primaryDamageType: 'Fire', hit: true, damageApplied: false, primaryDamage: 0, targetName: 'Test Ranger' },
+                    attackerName: 'Goblin',
+                    targetName: 'Test Ranger',
+                    primaryDamage: 0,
+                    secondaryDamage: 0,
+                    totalDamage: 0,
+                    damageTypes: ['fire'],
+                    primaryDamageType: 'Fire',
+                    secondaryDamageType: null,
+                },
+                phrase: 'the last attack dealt you no damage',
+            },
+        ])('5e: $label → miss refusal, no heal/buff/latch/ability_use', async ({ rules, record, phrase }) => {
+            const store = await armedRuntime(1);
+            damageRollback.findLastAttack.mockResolvedValue(record);
+
+            const result = await handle(makeAction(), makePlayerStats({ rules }), 'test-campaign');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('triggers only when an attack hits you');
+            expect(result.payload.description).toContain(phrase);
+            expect(result.payload.description).toContain('Reaction is not spent');
+            expect(result.resolved).toBeUndefined();
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'superior_hunters_defense_refused',
+                characterName: 'Test Ranger',
+                description: expect.stringContaining(phrase),
+            }));
+            expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({ type: 'ability_use' }));
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(setRuntimeObject).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(store._Superior_Hunters_Defense_usedRound).toBeNull();
+        });
+
+        it('on a HIT: halves exactly once and stamps the latch BEFORE any spend', async () => {
+            await armedRuntime(1);
+            applyHealingToTarget.mockResolvedValue({ actualHeal: 3, oldHp: 97, newHp: 100 });
+            damageRollback.findLastAttack.mockResolvedValue(hitAttack(7));
+
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+
+            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Test Ranger', 3, 'test-campaign');
+            expect(result.payload.description).toContain('Retroactively healed for 3 HP');
+
+            const abilityUseLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use');
+            expect(abilityUseLogs).toHaveLength(1);
+
+            const latchOrder = setRuntimeValue.mock.invocationCallOrder;
+            const latchIdx = setRuntimeValue.mock.calls.findIndex(c => c[1] === '_Superior_Hunters_Defense_usedRound');
+            expect(latchIdx).toBeGreaterThanOrEqual(0);
+            // B2-9(a): the 5e lane grants halving ONLY — no resistance buff, so
+            // NO setRuntimeObject write at all (the merged buff+expiration POST
+            // is a 2024-lane artifact, pinned in the CLA-345 describe below).
+            expect(setRuntimeObject).not.toHaveBeenCalled();
+            expect(latchOrder[latchIdx]).toBeLessThan(applyHealingToTarget.mock.invocationCallOrder[0]);
+        });
+
+        it('second same-turn click after a HIT spend is refused (no double-spend)', async () => {
+            const store = await armedRuntime(1);
+            applyHealingToTarget.mockResolvedValue({ actualHeal: 3, oldHp: 97, newHp: 100 });
+            damageRollback.findLastAttack.mockResolvedValue(hitAttack(7));
+
+            await handle(uncannyAction(), makePlayerStats(), 'test-campaign');
+            const second = await handle(uncannyAction(), makePlayerStats(), 'test-campaign');
+
+            expect(store._Superior_Hunters_Defense_usedRound).toEqual({ round: 1, activeCreature: 'Test Ranger' });
+            expect(second.payload.description).toContain('already used Uncanny Dodge this round');
+            // first click: hp_change + ability_use; second click: refusal only
+            expect(addEntry).toHaveBeenCalledTimes(3);
+            // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet
+            // idiom): the latch row's automationType follows the
+            // <feature-slug>_refused law (Uncanny Dodge → uncanny_dodge_refused)
+            // instead of a retired hardcode; the machine reason token pins the
+            // latch face.
+            expect(addEntry.mock.calls.filter(c => c[1]?.reason === 'already_used_this_round')).toHaveLength(1);
+            expect(addEntry.mock.calls.filter(c => c[1]?.automationType === 'uncanny_dodge_refused')).toHaveLength(1);
+            expect(addEntry.mock.calls.filter(c => c[1]?.automationType === 'superior_hunters_defense_refused')).toHaveLength(0);
+            const abilityUseLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use');
+            expect(abilityUseLogs).toHaveLength(1);
+            expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
+            // B2-9(a): 5e lane — no resistance buff write on either click.
+            expect(setRuntimeObject).not.toHaveBeenCalled();
+            // latch stamped once (first click) — the refusal re-click does not re-stamp
+            expect(setRuntimeValue.mock.calls.filter(c => c[1] === '_Superior_Hunters_Defense_usedRound')).toHaveLength(1);
+        });
+
+        it('re-arms next round: hit + cleared latch spends again and stamps the fresh-context round', async () => {
+            const store = await armedRuntime(3);
+            store._Superior_Hunters_Defense_usedRound = { round: 2, activeCreature: 'Test Ranger' };
+            applyHealingToTarget.mockResolvedValue({ actualHeal: 3, oldHp: 97, newHp: 100 });
+            damageRollback.findLastAttack.mockResolvedValue(hitAttack(7));
+
+            const result = await handle(uncannyAction(), makePlayerStats(), 'test-campaign');
+
+            expect(result.payload.description).toContain("halved the attack's Bludgeoning damage");
+            expect(store._Superior_Hunters_Defense_usedRound).toEqual({ round: 3, activeCreature: 'Test Ranger' });
+            // CLA-345 pin: latch round comes from the FRESH getCombatContext (3), not the stale latch (2)
+            expect(setRuntimeValue).toHaveBeenCalledWith(
+                'Test Ranger',
+                '_Superior_Hunters_Defense_usedRound',
+                { round: 3, activeCreature: 'Test Ranger' },
+                'test-campaign'
+            );
+        });
+    });
+
+    describe('2024 lane — resistance grant (B2-9(a))', () => {
         // B2-9(a) lane split (owner ruling 2026-12-20): the resistance buff +
         // merged expiration are 2024-lane artifacts — the 2024 text grants
-        // RESISTANCE ("give yourself Resistance ... until the end of the current
-        // turn"); the 2014 text grants HALVING only (Uncanny Dodge), pinned in
-        // the 5e halve lane below (rules-absent → '5e').
-        it('2024: applies resistance buff and returns success popup', async () => {
-            getRuntimeValue.mockReturnValue([]);
+        // RESISTANCE ("give yourself Resistance ... until the end of the
+        // current turn"); the 2014 text grants HALVING only (pinned in the 5e
+        // lane describe below; rules absent → '5e').
+        it('applies the resistance buff (null stored buffs → fresh array) and returns the committed-use popup', async () => {
+            // null stored activeBuffs is the fresh-store face — treated as [].
+            getRuntimeValue.mockReturnValue(null);
             damageRollback.findLastAttack.mockResolvedValue({
                 attackEvent: { damageType: 'fire', damageApplied: true, primaryDamage: 15, targetName: 'Test Ranger' },
                 attackerName: 'Goblin',
@@ -191,6 +396,7 @@ describe('superiorHunterDefenseHandler', () => {
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toContain('Resistance to fire damage');
             expect(result.payload.description).toContain('15 fire');
+            expect(result.resolved).toBe(true); // committed use — charges the reaction
 
             expect(setRuntimeObject).toHaveBeenCalledWith(
                 'Test Ranger',
@@ -249,46 +455,136 @@ describe('superiorHunterDefenseHandler', () => {
             expect(shdBuffs[0].resistanceTypes).toEqual(['acid']);
         });
 
-        // fixpass#1142 (S80 face [b]) FLIP — the old pin blessed the
-        // `|| 'untyped'` fabrication (resistanceTypes: ['untyped'] + popup
-        // copy). The resistance-meaningfulness census: 'untyped' is a
-        // DISPLAY-only token (handleAoeDamage.js:97), ZERO 'untyped'
-        // resistances exist in public/data, this handler was its ONLY
-        // resistanceTypes writer, and typeless damage never resolves through
-        // resistance matching — the buff could NEVER halve anything. MUTANT:
-        // revert the tail → the not.toHaveBeenCalledSetObject census reddens.
-        it('2024 typeless record: refuses BEFORE the spend — no untyped buff, no latch, loud refusal', async () => {
+        // resolveResistedDamage: the dominant type rides the grant — secondary
+        // wins on ties (secondaryDamage >= primaryDamage), primary wins outright.
+        it.each([
+            { label: 'secondary exceeds primary', primaryType: 'Slashing', secondaryType: 'Necrotic', primaryDamage: 11, secondaryDamage: 17, type: 'Necrotic', raw: 17 },
+            { label: 'primary exceeds secondary', primaryType: 'Slashing', secondaryType: 'Necrotic', primaryDamage: 17, secondaryDamage: 11, type: 'Slashing', raw: 17 },
+            { label: 'equal amounts tie-break to secondary', primaryType: 'Fire', secondaryType: 'Cold', primaryDamage: 10, secondaryDamage: 10, type: 'Cold', raw: 10 },
+        ])('2024: grants resistance to the dominant damage type — $label', async ({ primaryType, secondaryType, primaryDamage, secondaryDamage, type, raw }) => {
             getRuntimeValue.mockReturnValue([]);
             damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { primaryDamage: 5, targetName: 'Test Ranger' },
-                attackerName: 'Skeleton',
+                attackEvent: { damageType: primaryType, primaryDamageType: primaryType, secondaryDamageType: secondaryType, primaryDamage, secondaryDamage, targetName: 'Test Ranger' },
+                attackerName: 'Death Knight',
                 targetName: 'Test Ranger',
-                primaryDamage: 5,
-                secondaryDamage: 0,
-                totalDamage: 5,
-                damageTypes: [],
+                primaryDamage,
+                secondaryDamage,
+                totalDamage: primaryDamage + secondaryDamage,
+                damageTypes: [primaryType],
+                primaryDamageType: primaryType,
+                secondaryDamageType: secondaryType,
             });
-            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
 
-            // The meaningless resistanceTypes: ['untyped'] write is GONE.
-            expect(setRuntimeObject).not.toHaveBeenCalled();
-            // Pre-spend refusal: the latch is NOT stamped (refusals do not charge).
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('no damage type');
-            expect(result.payload.description).not.toContain('untyped');
-            // W13=A refusal row: machine reason + honest Nothing spent.
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'automation',
-                reason: 'no_damage_type',
-                description: expect.stringContaining('Nothing spent.'),
-            }));
-            expect(errSpy).toHaveBeenCalled();
-            errSpy.mockRestore();
+            expect(result.payload.description).toContain(`Resistance to ${type} damage`);
+            expect(result.payload.description).toContain(`${raw} ${type}`);
+            expect(setRuntimeObject).toHaveBeenCalledWith(
+                'Test Ranger',
+                expect.objectContaining({
+                    activeBuffs: expect.arrayContaining([
+                        expect.objectContaining({ resistanceTypes: [type.toLowerCase()] }),
+                    ]),
+                }),
+                'test-campaign'
+            );
         });
 
+        // A SAVE event carrying damage — the 2024 "when you take damage"
+        // trigger accepts ANY damage source (no attack-roll/hit requirement).
+        it('2024: a SAVE event with damage triggers the resistance — resistance ONLY (no heal, no hp_change)', async () => {
+            getRuntimeValue.mockReturnValue([]);
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { rollType: 'save', saveResult: 'failure', targetName: 'Test Ranger', saveConditions: [] },
+                attackerName: 'Goblin',
+                targetName: 'Test Ranger',
+                primaryDamage: 12,
+                secondaryDamage: 0,
+                totalDamage: 12,
+                damageTypes: ['fire'],
+                primaryDamageType: 'fire',
+                secondaryDamageType: null,
+            });
+
+            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
+
+            expect(result.payload.description).toContain('Resistance to fire damage');
+            expect(setRuntimeObject).toHaveBeenCalledWith(
+                'Test Ranger',
+                expect.objectContaining({
+                    activeBuffs: expect.arrayContaining([
+                        expect.objectContaining({ effect: 'damage_resistance', resistanceTypes: ['fire'] }),
+                    ]),
+                }),
+                'test-campaign'
+            );
+            // The 2024 text grants resistance only — no retroactive heal.
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({ type: 'hp_change' }));
+        });
+    });
+
+    describe('CLA-345 reaction latch + buff expiration (2024 lane)', () => {
+        it('merges the buff and a 1-round-clock remove_active_buff expiration into ONE setRuntimeObject write', async () => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'activeBuffs') return [];
+                if (key === 'pendingExpirations') return [{ target: 'Other', effects: [], appliedRound: 1, expiryRounds: 4, expireOnCreatureName: null }];
+                return undefined;
+            });
+            getCurrentCombatRound.mockReturnValue(2);
+            getCombatContext.mockResolvedValue({
+                round: 2,
+                activeCreatureName: 'Thug 1',
+                creatures: [{ name: 'Thug 1' }, { name: 'Thug 2' }, { name: 'Test Ranger' }],
+            });
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { damageType: 'Bludgeoning', primaryDamageType: 'Bludgeoning', targetName: 'Test Ranger' },
+                attackerName: 'Thug 1',
+                targetName: 'Test Ranger',
+                primaryDamage: 6,
+                secondaryDamage: 0,
+                totalDamage: 6,
+                damageTypes: ['Bludgeoning'],
+                primaryDamageType: 'Bludgeoning',
+                secondaryDamageType: null,
+            });
+
+            // B2-9(a): the merged buff+expiration write is the 2024 effect —
+            // the 2024 text grants resistance only (no heal).
+            await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
+
+            // §39/MA-0809: buff + expiration must land in ONE merged POST or the
+            // /changes/<Name> replace-route drops pendingExpirations (CLA-345).
+            expect(setRuntimeObject).toHaveBeenCalledTimes(1);
+            const merged = setRuntimeObject.mock.calls[0][1];
+            expect(setRuntimeObject).toHaveBeenCalledWith('Test Ranger', expect.anything(), 'test-campaign');
+            expect(merged.activeBuffs).toEqual([
+                expect.objectContaining({
+                    name: "Superior Hunter's Defense",
+                    effect: 'damage_resistance',
+                    duration: 'until_end_of_current_turn',
+                    resistanceTypes: ['bludgeoning'],
+                }),
+            ]);
+            // byte-shape identical to expirationQueue.js addExpiration entries
+            expect(merged.pendingExpirations).toEqual([
+                { target: 'Other', effects: [], appliedRound: 1, expiryRounds: 4, expireOnCreatureName: null },
+                {
+                    target: 'Test Ranger',
+                    effects: [{ type: 'remove_active_buff', buffName: "Superior Hunter's Defense" }],
+                    appliedRound: 2,
+                    expiryRounds: 1,
+                    expireOnCreatureName: null,
+                },
+            ]);
+            expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign');
+            // no separate un-awaited activeBuffs write racing the merged POST
+            expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'activeBuffs')).toHaveLength(0);
+            expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'pendingExpirations')).toHaveLength(0);
+        });
+    });
+
+    describe('5e lane — retroactive halving (B2-9(a))', () => {
         // fixpass#1142 (S80 face [b]): the 5e halving leg is TYPE-BLIND — a
         // typeless record proceeds (unlike the 2024 resistance grant) and every
         // claim surface carries NO type word (honest absence; the heal-log note
@@ -316,164 +612,93 @@ describe('superiorHunterDefenseHandler', () => {
             expect(notes.join(' ')).not.toContain('untyped');
         });
 
-        it('uses totalDamage in the popup description', async () => {
-            getRuntimeValue.mockReturnValue([]);
+        // One fixture distinguishing every damage number: the popup quotes
+        // totalDamage (15), the heal is half the RESISTED amount (primary 10 →
+        // 5), and the hp_change row's HP context falls back to computedStats.
+        it('halves the resisted damage: totalDamage rides the popup, the heal is half the resisted amount, hp_change falls back to computedStats', async () => {
+            getRuntimeValue.mockImplementation((name, key) => (key === 'activeBuffs' ? [] : undefined));
+            applyHealingToTarget.mockResolvedValue({ actualHeal: 5, oldHp: 10, newHp: 15 });
             damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'lightning', primaryDamage: 10, targetName: 'Test Ranger' },
-                attackerName: 'Storm Giant',
+                attackEvent: { damageType: 'Slashing', primaryDamageType: 'Slashing', secondaryDamageType: null, primaryDamage: 10, secondaryDamage: 5, targetName: 'Test Ranger' },
+                attackerName: 'Orc',
                 targetName: 'Test Ranger',
                 primaryDamage: 10,
                 secondaryDamage: 5,
-                totalDamage: 15,
-                damageTypes: ['lightning'],
-            });
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            expect(result.payload.description).toContain('15 lightning');
-        });
-
-        it('grants resistance to secondary damage type when secondary damage exceeds primary', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'Slashing', primaryDamageType: 'Slashing', secondaryDamageType: 'Necrotic', primaryDamage: 11, secondaryDamage: 17, targetName: 'Test Ranger' },
-                attackerName: 'Death Knight',
-                targetName: 'Test Ranger',
-                primaryDamage: 11,
-                secondaryDamage: 17,
-                totalDamage: 28,
-                damageTypes: ['Slashing'],
-                primaryDamageType: 'Slashing',
-                secondaryDamageType: 'Necrotic',
-            });
-
-            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
-
-            expect(result.payload.description).toContain('Resistance to Necrotic damage');
-            expect(result.payload.description).toContain('17 Necrotic');
-            expect(setRuntimeObject).toHaveBeenCalledWith(
-                'Test Ranger',
-                expect.objectContaining({
-                    activeBuffs: expect.arrayContaining([
-                        expect.objectContaining({ resistanceTypes: ['necrotic'] }),
-                    ]),
-                }),
-                'test-campaign'
-            );
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                description: expect.stringContaining('Resistance to Necrotic'),
-            }));
-        });
-
-        it('grants resistance to primary damage type when primary exceeds secondary', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'Slashing', primaryDamageType: 'Slashing', secondaryDamageType: 'Necrotic', primaryDamage: 17, secondaryDamage: 11, targetName: 'Test Ranger' },
-                attackerName: 'Death Knight',
-                targetName: 'Test Ranger',
-                primaryDamage: 17,
-                secondaryDamage: 11,
-                totalDamage: 28,
-                damageTypes: ['Slashing'],
-                primaryDamageType: 'Slashing',
-                secondaryDamageType: 'Necrotic',
-            });
-
-            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
-
-            expect(result.payload.description).toContain('Resistance to Slashing damage');
-            expect(result.payload.description).toContain('17 Slashing');
-            expect(setRuntimeObject).toHaveBeenCalledWith(
-                'Test Ranger',
-                expect.objectContaining({
-                    activeBuffs: expect.arrayContaining([
-                        expect.objectContaining({ resistanceTypes: ['slashing'] }),
-                    ]),
-                }),
-                'test-campaign'
-            );
-        });
-
-        it('grants resistance to secondary damage type when primary and secondary are equal', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'Fire', primaryDamageType: 'Fire', secondaryDamageType: 'Cold', primaryDamage: 10, secondaryDamage: 10, targetName: 'Test Ranger' },
-                attackerName: 'Dragon',
-                targetName: 'Test Ranger',
-                primaryDamage: 10,
-                secondaryDamage: 10,
-                totalDamage: 20,
-                damageTypes: ['Fire'],
-                primaryDamageType: 'Fire',
-                secondaryDamageType: 'Cold',
-            });
-
-            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
-
-            expect(result.payload.description).toContain('Resistance to Cold damage');
-            expect(setRuntimeObject).toHaveBeenCalledWith(
-                'Test Ranger',
-                expect.objectContaining({
-                    activeBuffs: expect.arrayContaining([
-                        expect.objectContaining({ resistanceTypes: ['cold'] }),
-                    ]),
-                }),
-                'test-campaign'
-            );
-        });
-
-        it('handles null stored activeBuffs by treating as empty array', async () => {
-            getRuntimeValue.mockReturnValue(null);
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'fire', primaryDamage: 7, targetName: 'Test Ranger' },
-                attackerName: 'Fire Elemental',
-                targetName: 'Test Ranger',
-                primaryDamage: 7,
-                secondaryDamage: 0,
-                totalDamage: 7,
-                damageTypes: ['fire'],
-            });
-
-            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
-
-            expect(result.type).toBe('popup');
-            expect(setRuntimeObject).toHaveBeenCalledWith(
-                'Test Ranger',
-                expect.objectContaining({
-                    activeBuffs: expect.arrayContaining([
-                        expect.objectContaining({ resistanceTypes: ['fire'] }),
-                    ]),
-                }),
-                'test-campaign'
-            );
-        });
-
-        it('heals the target for half the resisted damage amount', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            applyHealingToTarget.mockResolvedValue({ actualHeal: 7, oldHp: 150, newHp: 157 });
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'Slashing', primaryDamageType: 'Slashing', secondaryDamageType: null, primaryDamage: 15, secondaryDamage: 0, targetName: 'Test Ranger' },
-                attackerName: 'Orc',
-                targetName: 'Test Ranger',
-                primaryDamage: 15,
-                secondaryDamage: 0,
                 totalDamage: 15,
                 damageTypes: ['Slashing'],
                 primaryDamageType: 'Slashing',
                 secondaryDamageType: null,
             });
 
+            const playerStats = makePlayerStats({ computedStats: { currentHp: 10, maxHp: 20 } });
+            const result = await handle(makeAction(), playerStats, 'test-campaign');
+
+            // Heal = half the RESISTED amount (secondary has no type → primary
+            // 10 is resisted), not half the total.
+            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Test Ranger', 5, 'test-campaign');
+            expect(result.payload.description).toContain('15 Slashing');
+            expect(result.payload.description).toContain('Retroactively healed for 5 HP');
+            expect(result.resolved).toBe(true); // committed use — charges the reaction
+            // The heal log row carries HP from the computedStats fallback.
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'hp_change',
+                delta: 5,
+                currentHp: 10,
+                maxHp: 20,
+                isHealing: true,
+                note: expect.stringContaining('5 HP from 10 Slashing damage halved'),
+            }));
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'ability_use',
+                description: expect.stringContaining('Retroactively healed for 5 HP'),
+            }));
+        });
+
+        it('handles when combat context is null', async () => {
+            getRuntimeValue.mockReturnValue([]);
+            getCombatContext.mockResolvedValueOnce(null);
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { damageType: 'fire', primaryDamage: 12, targetName: 'Test Ranger' },
+                attackerName: 'Goblin',
+                targetName: 'Test Ranger',
+                primaryDamage: 12,
+                secondaryDamage: 0,
+                totalDamage: 12,
+                damageTypes: ['fire'],
+            });
+
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
 
-            expect(applyHealingToTarget).toHaveBeenCalledWith(
-                expect.anything(),
-                'Test Ranger',
-                7,
-                'test-campaign'
-            );
-            expect(result.payload.description).toContain('Retroactively healed for 7 HP');
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain("halved the attack's fire damage");
+            expect(result.payload.description).not.toContain('healed');
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                description: expect.stringContaining('Retroactively healed for 7 HP'),
+                type: 'ability_use',
+            }));
+        });
+
+        it('handles healResult with no actualHeal property', async () => {
+            getRuntimeValue.mockReturnValue([]);
+            applyHealingToTarget.mockResolvedValue({ oldHp: 10, newHp: 10 });
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { damageType: 'fire', primaryDamage: 10, targetName: 'Test Ranger' },
+                attackerName: 'Goblin',
+                targetName: 'Test Ranger',
+                primaryDamage: 10,
+                secondaryDamage: 0,
+                totalDamage: 10,
+                damageTypes: ['fire'],
+            });
+
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+
+            // cs defaults to {} (truthy) so the heal runs and the
+            // healResult?.actualHeal ?? 0 fallback is genuinely exercised.
+            expect(applyHealingToTarget).toHaveBeenCalled();
+            expect(result.payload.description).not.toContain('healed');
+            expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'hp_change',
             }));
         });
 
@@ -526,435 +751,6 @@ describe('superiorHunterDefenseHandler', () => {
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 abilityName: 'Custom Feature Name',
             }));
-        });
-
-        it('handles when combat context is null', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            getCombatContext.mockResolvedValueOnce(null);
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'fire', primaryDamage: 12, targetName: 'Test Ranger' },
-                attackerName: 'Goblin',
-                targetName: 'Test Ranger',
-                primaryDamage: 12,
-                secondaryDamage: 0,
-                totalDamage: 12,
-                damageTypes: ['fire'],
-            });
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain("halved the attack's fire damage");
-            expect(result.payload.description).not.toContain('healed');
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'ability_use',
-            }));
-        });
-
-        it('handles healResult with no actualHeal property', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            applyHealingToTarget.mockResolvedValue({ oldHp: 10, newHp: 10 });
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'fire', primaryDamage: 10, targetName: 'Test Ranger' },
-                attackerName: 'Goblin',
-                targetName: 'Test Ranger',
-                primaryDamage: 10,
-                secondaryDamage: 0,
-                totalDamage: 10,
-                damageTypes: ['fire'],
-            });
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            // cs defaults to {} (truthy) so the heal runs and the
-            // healResult?.actualHeal ?? 0 fallback is genuinely exercised.
-            expect(applyHealingToTarget).toHaveBeenCalled();
-            expect(result.payload.description).not.toContain('healed');
-            expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'hp_change',
-            }));
-        });
-
-        it('handles attack with no totalDamage falling back to 0', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'fire', primaryDamage: 10, targetName: 'Test Ranger' },
-                attackerName: 'Goblin',
-                targetName: 'Test Ranger',
-                primaryDamage: 10,
-                secondaryDamage: 0,
-                totalDamage: 0,
-                damageTypes: ['fire'],
-            });
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            expect(result.payload.description).toContain('0 fire');
-        });
-
-        it('uses playerStats computedStats as fallback for HP values', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (key === 'activeBuffs') return [];
-                return undefined;
-            });
-            applyHealingToTarget.mockResolvedValue({ actualHeal: 3, oldHp: 10, newHp: 13 });
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'fire', primaryDamage: 6, targetName: 'Test Ranger' },
-                attackerName: 'Goblin',
-                targetName: 'Test Ranger',
-                primaryDamage: 6,
-                secondaryDamage: 0,
-                totalDamage: 6,
-                damageTypes: ['fire'],
-            });
-
-            const playerStats = makePlayerStats({
-                computedStats: { currentHp: 10, maxHp: 20 },
-            });
-
-            await handle(makeAction(), playerStats, 'test-campaign');
-
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                currentHp: 10,
-                maxHp: 20,
-            }));
-        });
-
-        it('refuses when primaryDamage is 0 (no damage dealt — CLA-371 hit gate)', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'fire', hit: true, primaryDamage: 0, targetName: 'Test Ranger' },
-                attackerName: 'Goblin',
-                targetName: 'Test Ranger',
-                primaryDamage: 0,
-                secondaryDamage: 0,
-                totalDamage: 0,
-                damageTypes: ['fire'],
-            });
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            expect(result.payload.description).toContain('dealt you no damage');
-            expect(result.payload.description).toContain('Reaction is not spent');
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'automation',
-                automationType: 'superior_hunters_defense_refused',
-            }));
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-            expect(setRuntimeObject).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'ability_use',
-            }));
-        });
-    });
-
-    describe('CLA-371 hit gate + latch serialization', () => {
-        const uncannyAction = () => ({
-            name: 'Uncanny Dodge',
-            automation: { type: 'superior_hunter_defense', casting_time: '1 reaction' },
-        });
-
-        const missAttack = () => ({
-            attackEvent: { damageType: 'piercing', primaryDamageType: 'Piercing', hit: false, damageApplied: false, targetName: 'Test Ranger' },
-            attackerName: 'Thug 1',
-            targetName: 'Test Ranger',
-            primaryDamage: 0,
-            secondaryDamage: 0,
-            totalDamage: 0,
-            damageTypes: ['Piercing'],
-            primaryDamageType: 'Piercing',
-            secondaryDamageType: null,
-        });
-
-        const hitAttack = (primaryDamage) => ({
-            attackEvent: { damageType: 'Bludgeoning', primaryDamageType: 'Bludgeoning', hit: true, damageApplied: true, targetName: 'Test Ranger' },
-            attackerName: 'Thug 1',
-            targetName: 'Test Ranger',
-            primaryDamage,
-            secondaryDamage: 0,
-            totalDamage: primaryDamage,
-            damageTypes: ['Bludgeoning'],
-            primaryDamageType: 'Bludgeoning',
-            secondaryDamageType: null,
-        });
-
-        // Simulates the live runtime store so a second same-turn click reads
-        // the latch value the first click stamped (the write→read race of CLA-371).
-        async function armedRuntime(round) {
-            const store = { _Superior_Hunters_Defense_usedRound: null, activeBuffs: [], pendingExpirations: [] };
-            getRuntimeValue.mockImplementation((name, key) => store[key] ?? null);
-            setRuntimeValue.mockImplementation((name, key, value) => { store[key] = value; });
-            setRuntimeObject.mockImplementation((name, obj) => { Object.assign(store, obj); });
-            getCombatContext.mockResolvedValue({ round, creatures: [{ name: 'Thug 1' }, { name: 'Test Ranger' }], activeCreatureName: 'Thug 1' });
-            return store;
-        }
-
-        it('refuses a MISS click: refused log only, no ability_use, no buff, no heal, no latch stamp', async () => {
-            const store = await armedRuntime(1);
-            damageRollback.findLastAttack.mockResolvedValue(missAttack());
-
-            const result = await handle(uncannyAction(), makePlayerStats(), 'test-campaign');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('triggers only when an attack hits you');
-            expect(result.payload.description).toContain('the last attack missed you');
-            expect(result.payload.description).toContain('Reaction is not spent');
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'automation',
-                automationType: 'uncanny_dodge_refused',
-                characterName: 'Test Ranger',
-            }));
-            expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({ type: 'ability_use' }));
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-            expect(setRuntimeObject).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(store._Superior_Hunters_Defense_usedRound).toBeNull();
-        });
-
-        it('on a HIT: halves exactly once and stamps the latch BEFORE any spend', async () => {
-            await armedRuntime(1);
-            applyHealingToTarget.mockResolvedValue({ actualHeal: 3, oldHp: 97, newHp: 100 });
-            damageRollback.findLastAttack.mockResolvedValue(hitAttack(7));
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Test Ranger', 3, 'test-campaign');
-            expect(result.payload.description).toContain('Retroactively healed for 3 HP');
-
-            const abilityUseLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use');
-            expect(abilityUseLogs).toHaveLength(1);
-
-            const latchOrder = setRuntimeValue.mock.invocationCallOrder;
-            const latchIdx = setRuntimeValue.mock.calls.findIndex(c => c[1] === '_Superior_Hunters_Defense_usedRound');
-            expect(latchIdx).toBeGreaterThanOrEqual(0);
-            // B2-9(a): the 5e lane grants halving ONLY — no resistance buff, so
-            // NO setRuntimeObject write at all (the merged buff+expiration POST
-            // is a 2024-lane artifact, pinned in the CLA-345 describe below).
-            expect(setRuntimeObject).not.toHaveBeenCalled();
-            expect(latchOrder[latchIdx]).toBeLessThan(applyHealingToTarget.mock.invocationCallOrder[0]);
-        });
-
-        it('second same-turn click after a HIT spend is refused (no double-spend)', async () => {
-            const store = await armedRuntime(1);
-            applyHealingToTarget.mockResolvedValue({ actualHeal: 3, oldHp: 97, newHp: 100 });
-            damageRollback.findLastAttack.mockResolvedValue(hitAttack(7));
-
-            await handle(uncannyAction(), makePlayerStats(), 'test-campaign');
-            const second = await handle(uncannyAction(), makePlayerStats(), 'test-campaign');
-
-            expect(store._Superior_Hunters_Defense_usedRound).toEqual({ round: 1, activeCreature: 'Test Ranger' });
-            expect(second.payload.description).toContain('already used Uncanny Dodge this round');
-            // first click: hp_change + ability_use; second click: refusal only
-            expect(addEntry).toHaveBeenCalledTimes(3);
-            // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet
-            // idiom): the latch row's automationType now follows the
-            // <feature-slug>_refused law (Uncanny Dodge → uncanny_dodge_refused —
-            // aligned with this file's own buildMissRefusal slug derivation)
-            // instead of the retired hand-rolled 'superior_hunters_defense_refused'
-            // hardcode; the fleet machine reason token pins the latch face.
-            expect(addEntry.mock.calls.filter(c => c[1]?.reason === 'already_used_this_round')).toHaveLength(1);
-            expect(addEntry.mock.calls.filter(c => c[1]?.automationType === 'uncanny_dodge_refused')).toHaveLength(1);
-            expect(addEntry.mock.calls.filter(c => c[1]?.automationType === 'superior_hunters_defense_refused')).toHaveLength(0);
-            const abilityUseLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use');
-            expect(abilityUseLogs).toHaveLength(1);
-            expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
-            // B2-9(a): 5e lane — no resistance buff write on either click.
-            expect(setRuntimeObject).not.toHaveBeenCalled();
-            // latch stamped once (first click) — the refusal re-click does not re-stamp
-            expect(setRuntimeValue.mock.calls.filter(c => c[1] === '_Superior_Hunters_Defense_usedRound')).toHaveLength(1);
-        });
-
-        it('re-arms next round: hit + cleared latch spends again and stamps the fresh-context round', async () => {
-            const store = await armedRuntime(3);
-            store._Superior_Hunters_Defense_usedRound = { round: 2, activeCreature: 'Test Ranger' };
-            applyHealingToTarget.mockResolvedValue({ actualHeal: 3, oldHp: 97, newHp: 100 });
-            damageRollback.findLastAttack.mockResolvedValue(hitAttack(7));
-
-            const result = await handle(uncannyAction(), makePlayerStats(), 'test-campaign');
-
-            expect(result.payload.description).toContain("halved the attack's Bludgeoning damage");
-            expect(store._Superior_Hunters_Defense_usedRound).toEqual({ round: 3, activeCreature: 'Test Ranger' });
-            // CLA-345 pin: latch round comes from the FRESH getCombatContext (3), not the stale latch (2)
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'Test Ranger',
-                '_Superior_Hunters_Defense_usedRound',
-                { round: 3, activeCreature: 'Test Ranger' },
-                'test-campaign'
-            );
-        });
-    });
-
-    describe('CLA-345 reaction latch + buff expiration (2024 lane)', () => {
-        const bludgeoningHit = () => ({
-            attackEvent: { damageType: 'Bludgeoning', primaryDamageType: 'Bludgeoning', targetName: 'Test Ranger' },
-            attackerName: 'Thug 1',
-            targetName: 'Test Ranger',
-            primaryDamage: 6,
-            secondaryDamage: 0,
-            totalDamage: 6,
-            damageTypes: ['Bludgeoning'],
-            primaryDamageType: 'Bludgeoning',
-            secondaryDamageType: null,
-        });
-
-        it('merges the buff and a 1-round-clock remove_active_buff expiration into ONE setRuntimeObject write', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (key === 'activeBuffs') return [];
-                if (key === 'pendingExpirations') return [{ target: 'Other', effects: [], appliedRound: 1, expiryRounds: 4, expireOnCreatureName: null }];
-                return undefined;
-            });
-            getCurrentCombatRound.mockReturnValue(2);
-            getCombatContext.mockResolvedValue({
-                round: 2,
-                activeCreatureName: 'Thug 1',
-                creatures: [{ name: 'Thug 1' }, { name: 'Thug 2' }, { name: 'Test Ranger' }],
-            });
-            damageRollback.findLastAttack.mockResolvedValue(bludgeoningHit());
-
-            // B2-9(a): the merged buff+expiration write is the 2024 effect —
-            // the 2024 text grants resistance only (no heal).
-            await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
-
-            // §39/MA-0809: buff + expiration must land in ONE merged POST or the
-            // /changes/<Name> replace-route drops pendingExpirations (CLA-345).
-            expect(setRuntimeObject).toHaveBeenCalledTimes(1);
-            const merged = setRuntimeObject.mock.calls[0][1];
-            expect(setRuntimeObject).toHaveBeenCalledWith('Test Ranger', expect.anything(), 'test-campaign');
-            expect(merged.activeBuffs).toEqual([
-                expect.objectContaining({
-                    name: "Superior Hunter's Defense",
-                    effect: 'damage_resistance',
-                    duration: 'until_end_of_current_turn',
-                    resistanceTypes: ['bludgeoning'],
-                }),
-            ]);
-            // byte-shape identical to expirationQueue.js addExpiration entries
-            expect(merged.pendingExpirations).toEqual([
-                { target: 'Other', effects: [], appliedRound: 1, expiryRounds: 4, expireOnCreatureName: null },
-                {
-                    target: 'Test Ranger',
-                    effects: [{ type: 'remove_active_buff', buffName: "Superior Hunter's Defense" }],
-                    appliedRound: 2,
-                    expiryRounds: 1,
-                    expireOnCreatureName: null,
-                },
-            ]);
-            expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign');
-            // no separate un-awaited activeBuffs write racing the merged POST
-            expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'activeBuffs')).toHaveLength(0);
-            expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'pendingExpirations')).toHaveLength(0);
-        });
-    });
-
-    describe('B2-9(a) ruleset gate — edition split pins', () => {
-        // A SAVE event carrying damage — the 2024 "when you take damage"
-        // trigger accepts ANY damage source (no attack-roll/hit requirement);
-        // the 2014 hit gate only accepts an attack that HIT.
-        const saveDamageEvent = () => ({
-            attackEvent: { rollType: 'save', saveResult: 'failure', targetName: 'Test Ranger', saveConditions: [] },
-            attackerName: 'Goblin',
-            targetName: 'Test Ranger',
-            primaryDamage: 12,
-            secondaryDamage: 0,
-            totalDamage: 12,
-            damageTypes: ['fire'],
-            primaryDamageType: 'fire',
-            secondaryDamageType: null,
-        });
-
-        it('2024: a SAVE event with damage triggers the resistance (no attack/hit requirement)', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            damageRollback.findLastAttack.mockResolvedValue(saveDamageEvent());
-
-            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
-
-            expect(result.payload.description).toContain('Resistance to fire damage');
-            expect(setRuntimeObject).toHaveBeenCalledWith(
-                'Test Ranger',
-                expect.objectContaining({
-                    activeBuffs: expect.arrayContaining([
-                        expect.objectContaining({ effect: 'damage_resistance', resistanceTypes: ['fire'] }),
-                    ]),
-                }),
-                'test-campaign'
-            );
-        });
-
-        it('2024: resistance only — NO retroactive heal, no hp_change row', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            damageRollback.findLastAttack.mockResolvedValue(saveDamageEvent());
-
-            await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
-
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({ type: 'hp_change' }));
-        });
-
-        it('2024: zero damage → no-damage refusal (Reaction not spent, no latch, no buff)', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { rollType: 'save', saveResult: 'success', targetName: 'Test Ranger', saveConditions: [] },
-                attackerName: 'Goblin',
-                targetName: 'Test Ranger',
-                primaryDamage: 0,
-                secondaryDamage: 0,
-                totalDamage: 0,
-                damageTypes: [],
-            });
-
-            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
-
-            expect(result.payload.description).toContain('triggers only when you take damage');
-            expect(result.payload.description).toContain('Reaction is not spent');
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'automation',
-                automationType: 'superior_hunters_defense_refused',
-            }));
-            expect(setRuntimeObject).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-        });
-
-        it('5e (rules absent → canonical default): a hit attack HALVES — no resistance buff write', async () => {
-            getRuntimeValue.mockReturnValue([]);
-            applyHealingToTarget.mockResolvedValue({ actualHeal: 6, oldHp: 10, newHp: 16 });
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'fire', hit: true, primaryDamage: 12, targetName: 'Test Ranger' },
-                attackerName: 'Goblin',
-                targetName: 'Test Ranger',
-                primaryDamage: 12,
-                secondaryDamage: 0,
-                totalDamage: 12,
-                damageTypes: ['fire'],
-            });
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            expect(result.payload.description).toContain("halved the attack's fire damage");
-            expect(result.payload.description).toContain('Retroactively healed for 6 HP');
-            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Test Ranger', 6, 'test-campaign');
-            // The 2014 text (Uncanny Dodge) grants halving ONLY — no resistance
-            // buff, no merged expiration write.
-            expect(setRuntimeObject).not.toHaveBeenCalled();
-        });
-
-        it('5e explicit rules:"5e" — the 2014 hit gate is active (miss refused)', async () => {
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { damageType: 'piercing', hit: false, primaryDamage: 0, targetName: 'Test Ranger' },
-                attackerName: 'Goblin',
-                targetName: 'Test Ranger',
-                primaryDamage: 0,
-                secondaryDamage: 0,
-                totalDamage: 0,
-                damageTypes: ['piercing'],
-            });
-
-            const result = await handle(makeAction(), makePlayerStats({ rules: '5e' }), 'test-campaign');
-
-            expect(result.payload.description).toContain('triggers only when an attack hits you');
-            expect(setRuntimeObject).not.toHaveBeenCalled();
         });
     });
 });

@@ -1,6 +1,8 @@
-// @maintained-by-ai 2026-10-16 — deterministic pins over the patient_defense handler contract (sole FP writer,
+// @maintained-by-ai 2026-12-24 — deterministic pins over the patient_defense handler contract (sole FP writer,
 // CLA-247): branch wording, exact FP arithmetic, Dodge toggle/expiration delegation, tempHp max-merge
-// with dice stubbed, popup/log payload composition. Stable unless the handler's own composition changes.
+// with dice stubbed, popup/log payload composition, the Disengage-event census call-sites, and the
+// B4-7 no_opportunity_attacks state rider on all four branch faces. Stable unless the handler's own
+// composition changes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
@@ -97,23 +99,36 @@ afterEach(() => {
 
 describe('patientDefenseHandler — insufficient focus (plain Disengage refusal)', () => {
 
-    it('FP=0 base: popup Disengage-only, no FP write, no Dodge buff', async () => {
+    it.each([
+        {
+            label: 'base',
+            actionName: 'Patient Defense',
+            stats: makePlayerStats(2, 0),
+            popup: 'TestMonk used Patient Defense: Disengage as a bonus action. (No Focus Points available for Dodge. 0/1 Focus Points)',
+            logDesc: 'TestMonk used Patient Defense to Disengage as a bonus action (no Focus Points available for Dodge).',
+        },
+        {
+            label: 'heightened',
+            actionName: 'Heightened Patient Defense',
+            stats: makePlayerStats(10, 0, 6),
+            popup: 'TestMonk used Heightened Patient Defense: Disengage as a bonus action. (No Focus Points available for Dodge + Temporary Hit Points. 0/1 Focus Points)',
+            logDesc: 'TestMonk used Heightened Patient Defense to Disengage as a bonus action (no Focus Points available for Dodge).',
+        },
+    ])('$label refusal: popup Disengage-only, zero FP writes, no Dodge buff', async ({ actionName, stats, popup, logDesc }) => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:test-campaign': 0,
         });
 
-        const result = await handle(makeAction(), makePlayerStats(2, 0), campaignName);
+        const result = await handle(makeAction({ name: actionName }), stats, campaignName);
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.name).toBe('Patient Defense');
-        expect(result.payload.description).toBe(
-            'TestMonk used Patient Defense: Disengage as a bonus action. (No Focus Points available for Dodge. 0/1 Focus Points)'
-        );
+        expect(result.payload.name).toBe(actionName);
+        expect(result.payload.description).toBe(popup);
         // Census extension (owner ruling 2026-12-19): the refusal branch STILL
         // stamps the Disengage event (it grants Disengage) — the pin's intent
         // is ZERO FP SPEND, so filter the focusPoints writes (the CLA-247
-        // idiom the heightened sibling below uses).
+        // idiom the heightened sibling uses).
         const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(
             call => call[1] === 'focusPoints',
         );
@@ -130,43 +145,9 @@ describe('patientDefenseHandler — insufficient focus (plain Disengage refusal)
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
             type: 'ability_use',
             characterName: 'TestMonk',
-            abilityName: 'Patient Defense',
-            description: 'TestMonk used Patient Defense to Disengage as a bonus action (no Focus Points available for Dodge).',
+            abilityName: actionName,
+            description: logDesc,
         });
-    });
-
-    it('FP=0 heightened: refusal wording flags temp HP too, zero FP writes (CLA-247)', async () => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 0,
-        });
-
-        const result = await handle(
-            makeAction({ name: 'Heightened Patient Defense' }),
-            makePlayerStats(10, 0, 6),
-            campaignName
-        );
-
-        expect(result.payload.name).toBe('Heightened Patient Defense');
-        expect(result.payload.description).toBe(
-            'TestMonk used Heightened Patient Defense: Disengage as a bonus action. (No Focus Points available for Dodge + Temporary Hit Points. 0/1 Focus Points)'
-        );
-        const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(
-            call => call[1] === 'focusPoints',
-        );
-        expect(focusWrites).toHaveLength(0);
-        expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
-        // Owner-rider B4-7 (2026-12-20): same flip as the base refusal above —
-        // the no_opportunity_attacks clock rides the Disengage grant; the pin's
-        // intent is NO DODGE expiration.
-        const dodgeExpirations = expirations.addExpiration.mock.calls.filter(
-            call => call[0].effects.some(e => e.type === 'remove_active_buff'),
-        );
-        expect(dodgeExpirations).toHaveLength(0);
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'ability_use',
-            abilityName: 'Heightened Patient Defense',
-            description: 'TestMonk used Heightened Patient Defense to Disengage as a bonus action (no Focus Points available for Dodge).',
-        }));
     });
 });
 
@@ -247,7 +228,7 @@ describe('patientDefenseHandler — base Patient Defense (spend 1 FP)', () => {
 
 describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () => {
 
-    it('spends FP, rolls 2d6 for temp HP, exact popup + log', async () => {
+    it('spends exactly 1 FP once (CLA-247 sole writer), rolls 2d6 for temp HP, exact popup + log rows', async () => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:test-campaign': 2,
             'TestMonk:tempHp:test-campaign': 0,
@@ -264,7 +245,13 @@ describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () =>
         expect(result.payload.description).toBe(
             'TestMonk used Heightened Patient Defense: Disengage and Dodge as a bonus action. Gained 11 temporary hit points (2 × 6-sided die). (1 Focus Points remaining).'
         );
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'focusPoints', 1, campaignName);
+        // CLA-247: the handler is the sole FP writer and spends EXACTLY once —
+        // a double-spend regression fails the length check.
+        const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(
+            call => call[1] === 'focusPoints',
+        );
+        expect(focusWrites).toHaveLength(1);
+        expect(focusWrites[0]).toEqual(['TestMonk', 'focusPoints', 1, campaignName]);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'tempHp', 11, campaignName);
         expect(buffToggle.toggleBuff).toHaveBeenCalled();
         expect(expirations.addExpiration).toHaveBeenCalled();
@@ -289,12 +276,15 @@ describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () =>
         });
     });
 
-    it('keeps higher existing temp HP when new roll is lower', async () => {
+    it.each([
+        { label: 'keeps the higher existing temp HP when the roll is lower', rolls: [0.55, 0.4], existing: 10, expected: 10 },
+        { label: 'replaces the existing temp HP when the roll is higher', rolls: [0.99, 0.99], existing: 10, expected: 12 },
+    ])('tempHp max-merge: $label', async ({ rolls, existing, expected }) => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:test-campaign': 2,
-            'TestMonk:tempHp:test-campaign': 10,
+            'TestMonk:tempHp:test-campaign': existing,
         });
-        stubRolls([0.55, 0.4]); // d6 rolls: 4 + 3 = 7 < 10
+        stubRolls(rolls); // d6: 0.55/0.4 → 4+3 = 7 (< 10); 0.99/0.99 → 6+6 = 12 (> 10)
 
         await handle(
             makeAction({ name: 'Heightened Patient Defense' }),
@@ -302,23 +292,11 @@ describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () =>
             campaignName
         );
 
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'tempHp', 10, campaignName);
-    });
-
-    it('replaces existing temp HP when new roll is higher', async () => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 2,
-            'TestMonk:tempHp:test-campaign': 10,
-        });
-        stubRolls([0.99, 0.99]); // d6 rolls: 6 + 6 = 12 > 10
-
-        await handle(
-            makeAction({ name: 'Heightened Patient Defense' }),
-            makePlayerStats(10, 2, 6),
-            campaignName
+        const tempHpWrites = runtimeState.setRuntimeValue.mock.calls.filter(
+            call => call[1] === 'tempHp',
         );
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'tempHp', 12, campaignName);
+        expect(tempHpWrites).toHaveLength(1);
+        expect(tempHpWrites[0]).toEqual(['TestMonk', 'tempHp', expected, campaignName]);
     });
 
     // No-fallback law (B5-13 / charter Class A — the automationExpressions
@@ -369,30 +347,9 @@ describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () =>
     });
 });
 
-// ── CLA-247: handler is the sole FP writer ─────────────────────
+// ── UI event: the FP refresh bus ───────────────────────────────
 
-describe('patientDefenseHandler — CLA-247 single FP writer', () => {
-
-    it('heightened spends exactly 1 FP once, popup arithmetic matches (17 → 16)', async () => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 17,
-            'TestMonk:tempHp:test-campaign': 0,
-        });
-        stubRolls([0.99, 0.99]); // d12 rolls: 12 + 12 = 24
-
-        const result = await handle(
-            makeAction({ name: 'Heightened Patient Defense' }),
-            makePlayerStats(17, 17, 12),
-            campaignName
-        );
-
-        const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(
-            call => call[1] === 'focusPoints',
-        );
-        expect(focusWrites).toHaveLength(1);
-        expect(focusWrites[0]).toEqual(['TestMonk', 'focusPoints', 16, campaignName]);
-        expect(result.payload.description).toContain('(16 Focus Points remaining)');
-    });
+describe('patientDefenseHandler — focus-points-updated UI event', () => {
 
     it('dispatches focus-points-updated after spending FP', async () => {
         setupRuntimeMocks({
@@ -412,65 +369,37 @@ describe('patientDefenseHandler — CLA-247 single FP writer', () => {
 // Patient Defense grants the Disengage action on BOTH branches ("Take Disengage
 // as Bonus Action, or expend 1 Focus Point for Disengage + Dodge") — each branch
 // stamps the campaign-level lastDisengageAction event ALONGSIDE the branch's
-// existing state writes (common/disengageEvent.js; real combatData cache is
-// cold → round 1, the sibling-lane idiom).
+// existing state writes (common/disengageEvent.js; the record shape itself is
+// pinned in disengageEvent.test.js — these pins verify the handler's two
+// CALL-SITES). Real combatData cache is cold → round 1, the sibling-lane idiom.
+// sourceName is the action's own name (passthrough — the heightened row pins it
+// for the 'Heightened Patient Defense' variant).
 
 describe('patientDefenseHandler — Disengage event census extension (owner ruling 2026-12-19)', () => {
 
-    it('spend branch (FP≥cost) stamps the event alongside the FP spend + Dodge state', async () => {
+    it.each([
+        { label: 'spend branch (FP≥cost)', actionName: 'Patient Defense', stats: makePlayerStats(2, 2), fp: 2, spendWrites: 1 },
+        { label: 'refusal branch (FP<cost)', actionName: 'Patient Defense', stats: makePlayerStats(2, 0), fp: 0, spendWrites: 0 },
+        { label: 'heightened spend branch', actionName: 'Heightened Patient Defense', stats: makePlayerStats(10, 2, 6), fp: 2, spendWrites: 1 },
+    ])('census: $label stamps lastDisengageAction alongside the branch state', async ({ actionName, stats, fp, spendWrites }) => {
         setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 2,
+            'TestMonk:focusPoints:test-campaign': fp,
+            'TestMonk:tempHp:test-campaign': 0,
         });
-        stubRolls([]);
+        stubRolls([0.9, 0.8]); // d6 rolls: 6 + 5 = 11 (heightened spend row only)
 
-        await handle(makeAction(), makePlayerStats(2, 2), campaignName);
+        await handle(makeAction({ name: actionName }), stats, campaignName);
 
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
             'campaign', 'lastDisengageAction',
-            expect.objectContaining({ creatureName: 'TestMonk', sourceName: 'Patient Defense', round: 1 }),
+            expect.objectContaining({ creatureName: 'TestMonk', sourceName: actionName, round: 1 }),
             campaignName,
         );
-        // Alongside, never replacing: the branch's FP spend still lands.
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'focusPoints', 1, campaignName);
-    });
-
-    it('refusal branch (FP<cost) still stamps — the branch grants Disengage without the spend', async () => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 0,
-        });
-
-        await handle(makeAction(), makePlayerStats(2, 0), campaignName);
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'campaign', 'lastDisengageAction',
-            expect.objectContaining({ creatureName: 'TestMonk', sourceName: 'Patient Defense', round: 1 }),
-            campaignName,
-        );
-        // Zero spend: no focusPoints write accompanies the stamp.
+        // Alongside, never replacing: the branch's spend invariant holds.
         const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(
             call => call[1] === 'focusPoints',
         );
-        expect(focusWrites).toHaveLength(0);
-    });
-
-    it('heightened spend branch stamps with the Heightened source name', async () => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 2,
-            'TestMonk:tempHp:test-campaign': 0,
-        });
-        stubRolls([0.9, 0.8]); // d6 rolls: 6 + 5 = 11
-
-        await handle(
-            makeAction({ name: 'Heightened Patient Defense' }),
-            makePlayerStats(10, 2, 6),
-            campaignName
-        );
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'campaign', 'lastDisengageAction',
-            expect.objectContaining({ creatureName: 'TestMonk', sourceName: 'Heightened Patient Defense', round: 1 }),
-            campaignName,
-        );
+        expect(focusWrites).toHaveLength(spendWrites);
     });
 });
 
@@ -482,9 +411,10 @@ describe('patientDefenseHandler — Disengage event census extension (owner ruli
 // follows the duration policy, no game timers). RAW OA enforcement consumes
 // the te (opportunityTrigger / CharReactions buildProtectedRefusal), so after
 // a PD disengage the enforcement sees the state. Byte-shape per the verified
-// bonusActionChoiceHandler.grantDisengage lane.
+// bonusActionChoiceHandler.grantDisengage lane. The rider code is duplicated in
+// BOTH branch functions — all four faces pin both copies.
 
-describe('patientDefenseHandler — B4-7 no_opportunity_attacks state rider (both faces)', () => {
+describe('patientDefenseHandler — B4-7 no_opportunity_attacks state rider (all four faces)', () => {
 
     function expectNoOaRider(sourceName) {
         // Face 1 — the canonical self-target te row appended through the
@@ -504,66 +434,21 @@ describe('patientDefenseHandler — B4-7 no_opportunity_attacks state rider (bot
         });
     }
 
-    it('base spend branch (FP≥cost) writes the state rider alongside the event', async () => {
+    it.each([
+        { label: 'base spend', actionName: 'Patient Defense', fp: 2, stats: makePlayerStats(2, 2) },
+        { label: 'heightened spend', actionName: 'Heightened Patient Defense', fp: 2, stats: makePlayerStats(10, 2, 6) },
+        { label: 'base refusal', actionName: 'Patient Defense', fp: 0, stats: makePlayerStats(2, 0) },
+        { label: 'heightened refusal', actionName: 'Heightened Patient Defense', fp: 0, stats: makePlayerStats(10, 0, 6) },
+    ])('$label writes the state rider', async ({ actionName, fp, stats }) => {
         setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 2,
-        });
-        stubRolls([]);
-
-        await handle(makeAction(), makePlayerStats(2, 2), campaignName);
-
-        expectNoOaRider('Patient Defense');
-        // Alongside, never replacing: the FP spend + Dodge buff still land.
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'focusPoints', 1, campaignName);
-        expect(buffToggle.toggleBuff).toHaveBeenCalledWith('TestMonk', 'Dodge', {
-            effect: 'dodge',
-            duration: 'until_start_of_next_turn',
-        }, campaignName, 'TestMonk');
-    });
-
-    it('heightened spend branch writes the state rider with the Heightened source name', async () => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 2,
+            'TestMonk:focusPoints:test-campaign': fp,
             'TestMonk:tempHp:test-campaign': 0,
         });
-        stubRolls([0.9, 0.8]); // d6 rolls: 6 + 5 = 11
+        stubRolls([0.9, 0.8]); // d6 rolls: 6 + 5 = 11 (heightened spend row only)
 
-        await handle(
-            makeAction({ name: 'Heightened Patient Defense' }),
-            makePlayerStats(10, 2, 6),
-            campaignName
-        );
+        await handle(makeAction({ name: actionName }), stats, campaignName);
 
-        expectNoOaRider('Heightened Patient Defense');
-    });
-
-    it('base refusal branch (FP<cost) writes the state rider — the branch grants Disengage without the spend', async () => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 0,
-        });
-
-        await handle(makeAction(), makePlayerStats(2, 0), campaignName);
-
-        expectNoOaRider('Patient Defense');
-        // Zero spend: no focusPoints write accompanies the rider.
-        const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(
-            call => call[1] === 'focusPoints',
-        );
-        expect(focusWrites).toHaveLength(0);
-    });
-
-    it('heightened refusal branch writes the state rider with the Heightened source name', async () => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 0,
-        });
-
-        await handle(
-            makeAction({ name: 'Heightened Patient Defense' }),
-            makePlayerStats(10, 0, 6),
-            campaignName
-        );
-
-        expectNoOaRider('Heightened Patient Defense');
+        expectNoOaRider(actionName);
     });
 });
 

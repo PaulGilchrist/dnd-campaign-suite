@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // MN-003: Commander's Strike was inert end-to-end — the grant executor had no
 // once-per-turn latch nor 30-ft range gate (die even spent before the no-allies
 // check). These tests pin the MN-003 fixed lanes unique to this file: the
@@ -89,6 +89,7 @@ vi.mock('../../../../services/npcs/monsterUtils.js', () => ({
 
 import { rollExpression } from '../../../../services/dice/diceRoller.js';
 import { addEntry } from '../../../../services/ui/logService.js';
+import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
 
 const store = {};
 const LATCH_KEY = '_Commanders_Strike_usedRound';
@@ -103,6 +104,9 @@ beforeEach(() => {
     vi.clearAllMocks();
     getRuntimeValue.mockImplementation((name, key) => store[`${name}.${key}`]);
     setRuntimeValue.mockImplementation(async (name, key, value) => { store[`${name}.${key}`] = value; });
+    // Round mock reset HERE, not at test end: a mid-test assertion failure must
+    // not leak a mutated round into the next test (order-dependent flake).
+    getCurrentCombatRound.mockReturnValue(1);
     seedStore();
     inRangeAllies.length = 0;
     inRangeAllies.push('Bandit', 'Goblin');
@@ -214,9 +218,10 @@ describe('MN-003 handleCombatSuperiorityGrantAttack row lane', () => {
         // W10(a): the open leg spends nothing — the pool is untouched at open
         // (the spend transports to the picker's confirm leg).
         expect(store['EvasiveFighter.superiorityDice']).toBe(6);
-        vi.clearAllMocks();
-        getRuntimeValue.mockImplementation((name, key) => store[`${name}.${key}`]);
-        setRuntimeValue.mockImplementation(async (name, key, value) => { store[`${name}.${key}`] = value; });
+        // Isolate the SECOND attempt: clear call history only (mock implementations
+        // survive mockClear, so no mid-test re-wiring needed).
+        rollExpression.mockClear();
+        setRuntimeValue.mockClear();
 
         const second = await handleCombatSuperiorityGrantAttack(CS_ROW_ACTION, makePlayerStats(), 'test-campaign', null);
 
@@ -225,22 +230,21 @@ describe('MN-003 handleCombatSuperiorityGrantAttack row lane', () => {
         expect(second.logEntries[0].automationType).toBe('commanders_strike_refused');
         expect(second.logEntries[0].reason).toBe('already_used_this_turn');
         expect(rollExpression).not.toHaveBeenCalled();
-        // W10(a): neither attempt spent — the pool is still whole.
+        // W10(a): neither attempt spent — the pool is still whole, and the
+        // refusal leg itself writes NOTHING (no re-stamp, no spend).
         expect(store['EvasiveFighter.superiorityDice']).toBe(6);
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it('re-arms next round (latch round < current round)', async () => {
         seedStore({ [`EvasiveFighter.${LATCH_KEY}`]: { round: 1, activeCreature: 'EvasiveFighter' } });
-        // fresh round
-        const combatData = await import('../../../../services/encounters/combatData.js');
-        combatData.getCurrentCombatRound.mockReturnValue(2);
+        // fresh round (beforeEach restores round 1 for the next test)
+        getCurrentCombatRound.mockReturnValue(2);
 
         const result = await handleCombatSuperiorityGrantAttack(CS_ROW_ACTION, makePlayerStats(), 'test-campaign', null);
         expect(result.type).toBe('modal');
         // W10(a): the open leg spends nothing — the pool is untouched.
         expect(store['EvasiveFighter.superiorityDice']).toBe(6);
-        combatData.getCurrentCombatRound.mockReturnValue(1);
     });
 
     // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family

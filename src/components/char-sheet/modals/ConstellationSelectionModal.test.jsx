@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // Owns the modal's OWN behavior via its own props: option description rendering
-// per isTwinkled, self-application on Choose with autoApply defaulting to true
-// (the live CharSpecialActionsModals wiring shape), the autoApply={false}
-// confirm-only branch (the live CharActionModals.SecondaryModals wiring shape),
-// runtime restoration of the active constellation from activeBuffs, and the
-// Cancel/Done onClose wiring. The committed-latch lane on BOTH dispatch paths
-// (fixpass#524 A8): same-tick double-press applies/confirms exactly once,
-// both footer faces go inert with the family committed-note, and the held
-// latch survives the settle flush.
+// per isTwinkled, the happy path (Choose applies once via the module-default
+// applier, onConfirm, result-view swap, Done onClose), the committed latch on
+// BOTH dispatch paths (fixpass#524 A8) — which also covers the autoApply={false}
+// confirm-only branch (the live CharActionModals.SecondaryModals wiring shape:
+// confirms once, never applies, never closes) — runtime restoration of the
+// active constellation from activeBuffs, and the Cancel onClose wiring.
+// Per-option apply args end-to-end live in the host lane
+// (CharSpecialActions.twinklingConstellations.test.jsx), so the dispatch
+// contract here is pinned with a single option.
 //
 // Ownership note: the CLA-368 host lane (../CharSpecialActions.twinklingConstellations.test.jsx)
 // pins the grid→modal wiring from outside — Choose disabled until selection
@@ -108,24 +109,35 @@ describe('ConstellationSelectionModal', () => {
   });
 
   describe('Choose flow (autoApply defaults to true)', () => {
-    it.each(['Archer', 'Chalice', 'Dragon'])('clicking %s then Choose applies once via the applier prop and swaps to the result view', async (option) => {
+    // One option suffices for the modal's own dispatch contract: per-option
+    // apply args end-to-end are pinned by the host lane
+    // (CharSpecialActions.twinklingConstellations.test.jsx, all three options
+    // through the real modal), and per-option rendering by the description
+    // it.each above. This pins the module-DEFAULT applier wiring, onConfirm,
+    // the result-view swap, and Done's onClose contract.
+    it('clicking an option then Choose applies once via the module-default applier, swaps to the result view, and Done closes', async () => {
       const props = makeProps();
       render(<ConstellationSelectionModal {...props} />);
 
-      fireEvent.click(optionButton(option));
+      fireEvent.click(optionButton('Archer'));
       fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
 
-      expect(await screen.findByText(chosenText(option))).toBeInTheDocument();
+      expect(await screen.findByText(chosenText('Archer'))).toBeInTheDocument();
       expect(starryFormHandler.applyConstellationOption).toHaveBeenCalledTimes(1);
-      expect(starryFormHandler.applyConstellationOption).toHaveBeenCalledWith(props.action, props.playerStats, props.campaignName, option);
+      expect(starryFormHandler.applyConstellationOption).toHaveBeenCalledWith(props.action, props.playerStats, props.campaignName, 'Archer');
       expect(props.onConfirm).toHaveBeenCalledTimes(1);
-      expect(props.onConfirm).toHaveBeenCalledWith(option);
+      expect(props.onConfirm).toHaveBeenCalledWith('Archer');
 
       // Result view replaces the selection options; header persists.
       expect(screen.queryByText('Choose a constellation:')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Choose' })).not.toBeInTheDocument();
       expect(screen.getByText('Starry Form')).toBeInTheDocument();
+
+      // Uncontrolled modal: the parent owns the unmount (grid lane pins that),
+      // so Done's contract here is exactly one onClose call.
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(props.onClose).toHaveBeenCalledTimes(1);
     });
 
     it('stays inert when Choose is clicked with no selection', () => {
@@ -157,23 +169,9 @@ describe('ConstellationSelectionModal', () => {
       expect(starryFormHandler.applyConstellationOption).not.toHaveBeenCalled();
     });
 
-    it('with autoApply={false}, Choose only confirms once — no apply, no result view', () => {
-      const applyOption = vi.fn();
-      const props = makeProps({ autoApply: false, applyOption });
-      render(<ConstellationSelectionModal {...props} />);
-
-      fireEvent.click(optionButton('Dragon'));
-      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
-
-      // The parent lane owns the single application (apply + log + close), so
-      // the modal must confirm exactly once and stay on the selection view.
-      expect(props.onConfirm).toHaveBeenCalledTimes(1);
-      expect(props.onConfirm).toHaveBeenCalledWith('Dragon');
-      expect(applyOption).not.toHaveBeenCalled();
-      expect(starryFormHandler.applyConstellationOption).not.toHaveBeenCalled();
-      expect(props.onClose).not.toHaveBeenCalled();
-      expect(screen.getByText('Choose a constellation:')).toBeInTheDocument();
-    });
+    // The autoApply={false} confirm-only branch is covered by the committed
+    // latch test below (same dispatch, plus the double-press guard and the
+    // inert footer faces) — no separate single-press case needed here.
   });
 
   // ── Committed latch during dispatch (fixpass#524 A8, the ShieldBashChoiceModal
@@ -247,8 +245,13 @@ describe('ConstellationSelectionModal', () => {
         choose.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         choose.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       });
+      // The parent lane owns the single application (apply + log + close), so
+      // the modal must confirm exactly once, never apply, and never close.
       expect(props.onConfirm).toHaveBeenCalledTimes(1);
       expect(props.onConfirm).toHaveBeenCalledWith('Dragon');
+      expect(applyOption).not.toHaveBeenCalled();
+      expect(starryFormHandler.applyConstellationOption).not.toHaveBeenCalled();
+      expect(props.onClose).not.toHaveBeenCalled();
 
       // Committed face: both footer faces inert plus the family committed-note;
       // the selection view stays (the host owns the apply + the unmount).
@@ -261,8 +264,6 @@ describe('ConstellationSelectionModal', () => {
       // the flush (the host unmount is outside this island).
       fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
       expect(props.onConfirm).toHaveBeenCalledTimes(1);
-      expect(applyOption).not.toHaveBeenCalled();
-      expect(starryFormHandler.applyConstellationOption).not.toHaveBeenCalled();
     });
   });
 
@@ -276,21 +277,6 @@ describe('ConstellationSelectionModal', () => {
       expect(props.onClose).toHaveBeenCalledTimes(1);
       expect(props.onConfirm).not.toHaveBeenCalled();
       expect(starryFormHandler.applyConstellationOption).not.toHaveBeenCalled();
-    });
-
-    it('Done closes the modal from the result view', async () => {
-      const props = makeProps();
-      render(<ConstellationSelectionModal {...props} />);
-
-      fireEvent.click(optionButton('Archer'));
-      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
-      expect(await screen.findByText(chosenText('Archer'))).toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-
-      // Uncontrolled modal: the parent owns the unmount (grid lane pins that),
-      // so Done's contract here is exactly one onClose call.
-      expect(props.onClose).toHaveBeenCalledTimes(1);
     });
 
     // ── Escaped-render regression (Wave D1 #32, injection-audit PLAIN-ESCAPE):

@@ -1,17 +1,12 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15 — deterministic: handle() is pure over mocked
-// getRuntimeValue/getCombatContext/addEntry; every test pins a distinct branch
-// (4 manual-gate refusals, auto-lane bypass/refusal, resolveSchool precedence/
-// fallback/case, CLA-037 unlimited payload, no-counter guard, target filter,
-// null-context grace). No cross-file overlap — the auto
-// trigger's own gating lives in postCastRiderService.test.js with executeHandler mocked.
-// CLA-037: Bewitching Magic is an unlimited free Misty Step rider. These tests
-// flip the old pins that bound it to the Steps of the Fey uses counter
-// (_Steps_of_the_Fey_freeCastCount) — the handler must never read or write it.
-// @maintained-by-ai 2026-12-18: fixpass#621 REMOVED the dead saveDc payload field
-// (#618 adjudication — the bewitching_magic row authors NO saveDc contract and the
-// modal's bewitching mode has NO save lane; the taunt/dreadful lanes own theirs).
-// The save-DC default-table describe block was deleted with it as an HONEST flip
-// (#611 dead-key discipline — a dead-field regression pin would re-bless it).
+// @maintained-by-ai 2026-12-24
+// bewitchingMagicHandler — behavioral coverage. CLA-037: Bewitching Magic is an
+// unlimited free Misty Step rider; it must NEVER read or write the foreign
+// `_Steps_of_the_Fey_freeCastCount` counter. handle() is deterministic over
+// mocked getRuntimeValue/getCombatContext/addEntry (the refusal row flows through
+// the real refusalLog.js helper into the mocked addEntry). Auto-trigger gating
+// (school/slot/casting-time pre-dispatch) is owned by postCastRiderService.test.js
+// with executeHandler mocked; the modal lane by StepsOfTheFeyTauntModal.bewitching
+// .test.jsx, which delegates payload shape here. No cross-file duplication.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './bewitchingMagicHandler.js';
 
@@ -37,15 +32,6 @@ const playerName = 'TestWarlock';
 const goblinCreature = { name: 'Goblin', type: 'npc', currentHp: 5, maxHp: 10 };
 const warlockCreature = { name: playerName, type: 'player', currentHp: 20, maxHp: 20 };
 
-function makePlayerStats(overrides = {}) {
-    return {
-        name: playerName,
-        proficiency: 3,
-        abilities: [{ name: 'Charisma', bonus: 2 }],
-        ...overrides,
-    };
-}
-
 function makeAction(overrides = {}) {
     return {
         name: 'Bewitching Magic',
@@ -55,10 +41,7 @@ function makeAction(overrides = {}) {
 }
 
 function setupManualAttack(lastAttack) {
-    getRuntimeValue.mockImplementation((_name, key) => {
-        if (key === 'lastAttack') return lastAttack;
-        return null;
-    });
+    getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? lastAttack : null));
     getCombatContext.mockResolvedValue({ creatures: [goblinCreature, warlockCreature] });
 }
 
@@ -66,13 +49,11 @@ function stepsCounterReads() {
     return getRuntimeValue.mock.calls.filter(c => String(c[1]).includes('Steps_of_the_Fey'));
 }
 
+// Fleet refusal rows (W13=A conversion, fixpass#804): automationType is the
+// <feature-slug>_refused token; the machine reason sits in the `reason` field.
 function refusalEntries() {
     return addEntry.mock.calls
         .map(c => c[1])
-        // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
-        // the fleet row carries the token as its automationType
-        // ('bewitching_magic_refused' — was the action's type with the token
-        // stuffed into automationDetail).
         .filter(e => e && e.automationType === 'bewitching_magic_refused');
 }
 
@@ -81,136 +62,89 @@ describe('bewitchingMagicHandler', () => {
         vi.resetAllMocks();
     });
 
-    describe('manual lane: lastAttack gate', () => {
-        it('refuses when no lastAttack exists and logs the refusal', async () => {
-            setupManualAttack(null);
+    it('manual lane refuses a non-qualifying lastAttack cast with one fleet refusal row', async () => {
+        const cases = [
+            { lastAttack: null, reason: 'no_recent_spell', why: 'no qualifying spell cast' },
+            { lastAttack: { attackerName: 'Goblin', spellSchool: 'enchantment' }, reason: 'no_recent_spell', why: 'no qualifying spell cast' },
+            { lastAttack: { attackerName: playerName, spellSchool: 'evocation' }, reason: 'wrong_spell_school', why: 'evocation' },
+            { lastAttack: { attackerName: playerName }, reason: 'wrong_spell_school', why: 'unknown' },
+        ];
+        for (const { lastAttack, reason, why } of cases) {
+            setupManualAttack(lastAttack);
+            addEntry.mockClear();
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
+            const result = await handle(makeAction(), { name: playerName }, campaignName, 'map');
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toContain('enchantment or illusion');
-            expect(refusalEntries().length).toBe(1);
-            expect(refusalEntries()[0].reason).toBe('no_recent_spell');
-            expect(refusalEntries()[0].description).toContain('no qualifying spell cast');
-        });
-
-        it('refuses when attacker is not the warlock and logs the refusal', async () => {
-            setupManualAttack({ attackerName: 'Goblin', spellSchool: 'enchantment' });
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
-
-            expect(result.type).toBe('popup');
-            expect(refusalEntries()[0].reason).toBe('no_recent_spell');
-            expect(refusalEntries()[0].description).toContain('no qualifying spell cast');
-        });
-
-        it('refuses when spell school is not enchantment or illusion and logs the school', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'evocation' });
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
-
-            expect(result.type).toBe('popup');
-            expect(refusalEntries()[0].reason).toBe('wrong_spell_school');
-            expect(refusalEntries()[0].description).toContain('evocation');
-        });
-
-        it('refuses when no school is stamped anywhere and logs unknown school', async () => {
-            setupManualAttack({ attackerName: playerName });
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
-
-            expect(result.type).toBe('popup');
-            expect(refusalEntries()[0].reason).toBe('wrong_spell_school');
-            expect(refusalEntries()[0].description).toContain('unknown');
-        });
-
-        it('does NOT gate on lastAttack when autoTrigger is set (school comes from action)', async () => {
-            setupManualAttack(null);
-
-            const result = await handle(makeAction({ autoTrigger: true, school: 'Illusion' }), makePlayerStats(), campaignName, 'map');
-
-            expect(result.type).toBe('modal');
-            expect(getRuntimeValue).not.toHaveBeenCalledWith('campaign', 'lastAttack', campaignName);
-        });
-
-        it('auto lane still refuses a non-qualifying school carried on the action', async () => {
-            setupManualAttack(null);
-
-            const result = await handle(makeAction({ autoTrigger: true, school: 'Transmutation' }), makePlayerStats(), campaignName, 'map');
-
-            expect(result.type).toBe('popup');
-            expect(refusalEntries()[0].reason).toBe('wrong_spell_school');
-            expect(refusalEntries()[0].description).toContain('not an enchantment or illusion');
-        });
+            const rows = refusalEntries();
+            expect(rows).toHaveLength(1);
+            expect(rows[0].reason).toBe(reason);
+            expect(rows[0].description).toContain(why);
+        }
     });
 
-    describe('school field resolution', () => {
-        it('uses lastAttack.spellSchool as primary source', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'enchantment', damageSchool: 'evocation' });
+    it('auto lane trusts the action school: qualifying opens the modal without touching the runtime store, non-qualifying refuses', async () => {
+        const ok = await handle(makeAction({ autoTrigger: true, school: 'Illusion' }), { name: playerName }, campaignName, 'map');
+        expect(ok.type).toBe('modal');
+        expect(getRuntimeValue).not.toHaveBeenCalled();
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
-
-            expect(result.type).toBe('modal');
-        });
-
-        it('falls back to lastAttack.damageSchool when spellSchool is absent', async () => {
-            setupManualAttack({ attackerName: playerName, damageSchool: 'enchantment' });
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
-
-            expect(result.type).toBe('modal');
-        });
-
-        it('is case-insensitive for school comparison', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'ENCHANTMENT' });
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
-
-            expect(result.type).toBe('modal');
-        });
+        addEntry.mockClear();
+        const refused = await handle(makeAction({ autoTrigger: true, school: 'Transmutation' }), { name: playerName }, campaignName, 'map');
+        expect(refused.type).toBe('popup');
+        expect(refusalEntries()[0].reason).toBe('wrong_spell_school');
+        expect(refusalEntries()[0].description).toContain('not an enchantment or illusion');
     });
 
-    describe('modal return: unlimited free rider (CLA-037)', () => {
-        it('returns bewitchingMagic modal with unlimited flag and no uses counter keys', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'illusion' });
+    it('resolves the school from spellSchool first, damageSchool as fallback, case-insensitively', async () => {
+        // Each case would REFUSE if its resolution path broke (priority, fallback,
+        // or case-folding), so a modal return is the discriminating assertion.
+        const cases = [
+            { attackerName: playerName, spellSchool: 'enchantment', damageSchool: 'evocation' },
+            { attackerName: playerName, damageSchool: 'enchantment' },
+            { attackerName: playerName, spellSchool: 'ENCHANTMENT' },
+        ];
+        for (const lastAttack of cases) {
+            setupManualAttack(lastAttack);
+            const result = await handle(makeAction(), { name: playerName }, campaignName, 'map');
+            expect(result.type).toBe('modal');
+        }
+    });
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
+    it('returns the CLA-037 unlimited modal in both lanes and never touches the Steps of the Fey counter', async () => {
+        setupManualAttack({ attackerName: playerName, spellSchool: 'illusion' });
 
+        const manual = await handle(makeAction(), { name: playerName }, campaignName, 'map');
+        const auto = await handle(makeAction({ autoTrigger: true, school: 'Enchantment' }), { name: playerName }, campaignName, 'map');
+
+        for (const result of [manual, auto]) {
             expect(result.type).toBe('modal');
             expect(result.modalName).toBe('stepsOfTheFeyTaunt');
             expect(result.payload.mode).toBe('bewitchingMagic');
             expect(result.payload.unlimited).toBe(true);
             expect(result.payload.freeCastCountKey).toBeUndefined();
             expect(result.payload.newCount).toBeUndefined();
-        });
+        }
+        expect(stepsCounterReads()).toHaveLength(0);
+    });
 
-        it('never reads or writes the Steps of the Fey free-cast counter', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'illusion' });
+    it('filters the caster out of eligible targets', async () => {
+        setupManualAttack({ attackerName: playerName, spellSchool: 'enchantment' });
 
-            await handle(makeAction(), makePlayerStats(), campaignName, 'map');
-            await handle(makeAction({ autoTrigger: true, school: 'Enchantment' }), makePlayerStats(), campaignName, 'map');
+        const result = await handle(makeAction(), { name: playerName }, campaignName, 'map');
 
-            expect(stepsCounterReads().length).toBe(0);
-        });
+        expect(result.payload.targets).toHaveLength(1);
+        expect(result.payload.targets[0].name).toBe('Goblin');
+    });
 
-        it('filters out the warlock from eligible targets', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'enchantment' });
+    it('degrades to an empty target list when combat context is null', async () => {
+        setupManualAttack({ attackerName: playerName, spellSchool: 'enchantment' });
+        getCombatContext.mockResolvedValue(null);
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
+        const result = await handle(makeAction(), { name: playerName }, campaignName, 'map');
 
-            expect(result.payload.targets.length).toBe(1);
-            expect(result.payload.targets[0].name).toBe('Goblin');
-        });
-
-        it('handles getCombatContext returning null gracefully', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'enchantment' });
-            getCombatContext.mockResolvedValue(null);
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
-
-            expect(result.type).toBe('modal');
-            expect(result.payload.targets).toEqual([]);
-        });
+        expect(result.type).toBe('modal');
+        expect(result.payload.targets).toEqual([]);
     });
 });

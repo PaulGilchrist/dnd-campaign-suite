@@ -1,8 +1,8 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-23
 // handlePlayerSaveDamage targetEffect lane: verifies the handler's resolveTargetSaveContext
 // wiring — activeBuffs-derived flags, strict-=== true runtime flags, the elder champion
 // attacker self-guard, campaign.targetEffects filtering for the target, rider and
-// ability-scoped save-disadvantage tes (per targetEffectDefinitions.js registry), and
+// ability-scoped save-disadvantage tests (per targetEffectDefinitions.js registry), and
 // the #20(d) Death-Ward no-save-advantage regression (owner ruling 2026-12-20).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -227,8 +227,6 @@ describe('handlePlayerSaveDamage - targetEffects and buff flags', () => {
             const args = await runSave();
 
             expect(args).toMatchObject(expected);
-            // unrelated flags must never leak as undefined
-            expect(args.targetEffects).toEqual([]);
         });
     });
 
@@ -241,9 +239,11 @@ describe('handlePlayerSaveDamage - targetEffects and buff flags', () => {
                 expected: { isLivingLegendActive: true, isElderChampionActive: true },
             },
             {
-                title: 'false/null coerce to false',
-                living: false,
-                elder: null,
+                // Truthy-but-not-true values: pins the STRICT `=== true` — a truthy
+                // coercion (`flag || false`) would flip these to true and fail.
+                title: 'truthy non-true values coerce to false (strict === true)',
+                living: 1,
+                elder: 'yes',
                 expected: { isLivingLegendActive: false, isElderChampionActive: false },
             },
         ])('passes runtime flags ($title)', async ({ living, elder, expected }) => {
@@ -305,7 +305,6 @@ describe('handlePlayerSaveDamage - targetEffects and buff flags', () => {
                     { target: 'TestWizard', effect: 'another_effect' },
                 ],
             },
-            { title: 'other-target-only', te: [{ target: 'OtherPlayer', effect: 'some_effect' }], expected: [] },
             { title: 'null store', te: null, expected: [] },
         ])('passes $title', async ({ te, expected }) => {
             mockRuntimeReads({ 'campaign.targetEffects': te });

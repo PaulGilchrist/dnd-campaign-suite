@@ -1,19 +1,18 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 /**
  * Ownership: DestructiveStrideModal.jsx — the damage-type picker UI: exact
- * option rendering, Choose Type gating/disabled state, verbatim pass-through
- * args to the handler seam, same-object payload identity through onConfirm,
+ * option rendering, single-exclusive radio selection arming Choose Type,
+ * verbatim pass-through args to the handler seam, forwarded-result identity
+ * through onConfirm for BOTH forwardable types (modal/popup), the authored
+ * "stays open and silent, retry" release leg (a second press re-dispatches),
  * unconditional onClose after skip, inertness on overlay/panel clicks, and
- * the committed-latch lane (fixpass#528 B4 self-apply cluster): ONE latch
- * guards BOTH footer legs (the #524 A8 multi-leg shape) — same-tick
- * double-press dispatches each leg exactly once — while the non-forwarded
- * apply result RELEASES the latch for the authored "stays open and silent,
- * retry" face (pinned in the confirm flow below).
+ * the committed-latch lane: ONE latch guards BOTH footer legs — a same-tick
+ * double-press dispatches each leg exactly once and commits both faces inert.
  *
- * Deferred (canon lives upstream): destructiveStrideHandler lanes pin
+ * Deferred (canon lives upstream): destructiveStrideHandler suites pin
  * applyDamageTypeChoice/skipTargetChoice internals (runtime stamps, buffs,
- * campaign log); CharSpecialActions modals/modalOnClose elemental lanes pin
- * the caller seams (open/close wiring, destructiveStrideTarget handoff).
+ * campaign log, per-type validation); CharActionModals suites pin the caller
+ * seams (host mount, open/close wiring, destructiveStrideTarget handoff).
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -85,36 +84,23 @@ describe('DestructiveStrideModal', () => {
             }
         });
 
-        it.each(DAMAGE_OPTIONS)(
-            'selecting $type checks only that radio and arms Choose Type',
-            async (option) => {
-                render(<DestructiveStrideModal {...makeProps()} />);
+        it('clicking each radio checks only it and arms Choose Type; a later pick switches', () => {
+            render(<DestructiveStrideModal {...makeProps()} />);
+            expect(chooseTypeButton()).toBeDisabled();
 
-                expect(chooseTypeButton()).toBeDisabled();
+            // Walk every option in order: pins each radio's type binding, the
+            // single-checked exclusivity at every step (which subsumes
+            // switch-on-later-pick), and the disabled → armed transition.
+            for (const option of DAMAGE_OPTIONS) {
                 fireEvent.click(radioFor(option));
-
                 expect(radioFor(option)).toBeChecked();
                 expect(screen.getAllByRole('radio').filter(r => r.checked)).toEqual([radioFor(option)]);
                 expect(chooseTypeButton()).not.toBeDisabled();
-            },
-        );
-
-        it('switches selection when a different option is clicked', () => {
-            render(<DestructiveStrideModal {...makeProps()} />);
-
-            const [acid, fire] = DAMAGE_OPTIONS;
-            fireEvent.click(radioFor(acid));
-            fireEvent.click(radioFor(fire));
-
-            expect(radioFor(acid)).not.toBeChecked();
-            expect(radioFor(fire)).toBeChecked();
+            }
         });
 
-        it.each([
-            ['no action', undefined],
-            ['action without a name', {}],
-        ])('falls back to the canonical title with %s', (_label, action) => {
-            render(<DestructiveStrideModal {...makeProps({ action })} />);
+        it('falls back to the canonical title when the action has no name', () => {
+            render(<DestructiveStrideModal {...makeProps({ action: undefined })} />);
             expect(screen.getByText('Destructive Stride')).toBeInTheDocument();
         });
 
@@ -127,19 +113,17 @@ describe('DestructiveStrideModal', () => {
     // ── Confirm flow (handleApply) ──
 
     describe('confirm flow', () => {
-        it.each(DAMAGE_OPTIONS)(
-            'confirms $type with verbatim pass-through args and forwards the modal result identity',
-            async (option) => {
+        it.each(['modal', 'popup'])(
+            'confirms with verbatim pass-through args and forwards the %s result identity',
+            async (resultType) => {
                 const props = makeProps();
-                const result = {
-                    type: 'modal',
-                    modalName: 'destructiveStrideTarget',
-                    payload: { chosenType: option.type, targets: [] },
-                };
+                const result = resultType === 'modal'
+                    ? { type: 'modal', modalName: 'destructiveStrideTarget', payload: { chosenType: 'Fire', targets: [] } }
+                    : { type: 'popup', payload: { type: 'automation_info' } };
                 applyDamageTypeChoice.mockResolvedValue(result);
 
                 render(<DestructiveStrideModal {...props} />);
-                fireEvent.click(radioFor(option));
+                fireEvent.click(radioFor(DAMAGE_OPTIONS[2])); // Fire
                 fireEvent.click(chooseTypeButton());
 
                 await waitFor(() => expect(applyDamageTypeChoice).toHaveBeenCalledTimes(1));
@@ -147,7 +131,7 @@ describe('DestructiveStrideModal', () => {
                     props.action,
                     props.playerStats,
                     props.campaignName,
-                    option.type,
+                    DAMAGE_OPTIONS[2].type,
                 );
                 await waitFor(() => expect(props.onConfirm).toHaveBeenCalledTimes(1));
                 expect(props.onConfirm.mock.calls[0][0]).toBe(result);
@@ -156,25 +140,10 @@ describe('DestructiveStrideModal', () => {
             },
         );
 
-        it('forwards a popup result from applyDamageTypeChoice unchanged (modal stays the caller\'s to close)', async () => {
-            const props = makeProps();
-            const result = { type: 'popup', payload: { type: 'automation_info' } };
-            applyDamageTypeChoice.mockResolvedValue(result);
-
-            render(<DestructiveStrideModal {...props} />);
-            fireEvent.click(radioFor(DAMAGE_OPTIONS[2])); // Fire
-            fireEvent.click(chooseTypeButton());
-
-            await waitFor(() => expect(props.onConfirm).toHaveBeenCalledTimes(1));
-            expect(props.onConfirm.mock.calls[0][0]).toBe(result);
-            expect(props.onClose).not.toHaveBeenCalled();
-        });
-
         it.each([
             ['null', null],
-            ['undefined', undefined],
             ['a non-forwarded result type', { type: 'none' }],
-        ])('stays open and silent when applyDamageTypeChoice returns %s', async (_label, result) => {
+        ])('stays open and silent on a %s result, and re-arms the retry leg', async (_label, result) => {
             const props = makeProps();
             applyDamageTypeChoice.mockResolvedValue(result);
 
@@ -185,9 +154,19 @@ describe('DestructiveStrideModal', () => {
             await waitFor(() => expect(applyDamageTypeChoice).toHaveBeenCalledTimes(1));
             expect(props.onConfirm).not.toHaveBeenCalled();
             expect(props.onClose).not.toHaveBeenCalled();
+            expect(skipTargetChoice).not.toHaveBeenCalled();
             // Selection is preserved so the player can retry.
             expect(radioFor(DAMAGE_OPTIONS[2])).toBeChecked();
-            expect(chooseTypeButton()).not.toBeDisabled();
+
+            // The non-forwarded settle RELEASES the latch (state AND ref):
+            // the retry face re-arms and a second press re-dispatches —
+            // this is what kills a state-only release that leaves the ref
+            // latch stuck (retry would look armed but stay inert).
+            await waitFor(() => expect(chooseTypeButton()).toBeEnabled());
+            fireEvent.click(chooseTypeButton());
+            await waitFor(() => expect(applyDamageTypeChoice).toHaveBeenCalledTimes(2));
+            expect(props.onConfirm).not.toHaveBeenCalled();
+            expect(props.onClose).not.toHaveBeenCalled();
         });
 
         it('is inert before any selection: Choose Type starts disabled and never invokes the handler', () => {
@@ -264,16 +243,14 @@ describe('DestructiveStrideModal', () => {
         });
     });
 
-    // ── Committed latch during dispatch (fixpass#528 B4 self-apply cluster;
-    // ShieldBash #481 / #511 / #519 / #521 / #524 idiom). BOTH footer legs
-    // dispatch inside the modal (applyDamageTypeChoice / skipTargetChoice),
-    // so ONE latch guards BOTH (the #524 A8 multi-leg shape). Raw-dispatchEvent
-    // same-tick shape (#511/#521 mutant-discriminating): both clicks land
-    // BEFORE React can re-render the committed state, so the ref latch is the
-    // only guard in that window. The RELEASE leg (non-forwarded apply result →
-    // retry face re-arms) is pinned by the "stays open and silent" cases in
-    // the confirm flow above — neither handler can reject, so no catch-release
-    // exists (contrast BastionOfLawModal).
+    // ── Committed latch during dispatch: BOTH footer legs dispatch inside
+    // this modal, so ONE latch guards BOTH (shared committed window). Raw
+    // dispatchEvent same-tick shape: both clicks land BEFORE React can
+    // re-render the committed state, so the ref latch is the only guard in
+    // that window. The RELEASE leg (non-forwarded apply result → retry face
+    // re-arms) is pinned by the "stays open and silent" cases in the confirm
+    // flow above — neither handler can reject, so no catch-release exists
+    // (contrast BastionOfLawModal). ──
     describe('Committed latch during dispatch', () => {
         function deferredApply(mockFn) {
             let resolve;

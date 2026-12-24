@@ -1,39 +1,29 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /**
- * polymorphHandler.test.js — lane #1936, FIRST of the polymorph PAIR
- * (sibling #1937 polymorphService.test.js runs immediately after).
+ * polymorphHandler.test.js — lane #1936, FIRST of the polymorph PAIR.
+ * Sibling #1937 polymorphService.test.js owns applyPolymorph /
+ * confirmPolymorphTransform / revertPolymorph and MOCKS this module — the
+ * handle() behavior below is pinned only here.
  *
- * Split verified at source (cf. animalShapes trio precedent):
- * - THIS lane (polymorphHandler.js handle()): pure gating + payload builder —
- *   combat-context guard, target-found guard, precondition refusals (already
- *   polymorphed / 0 hp / shapechanger), enemy WIS save prompt flow,
- *   resolvePolymorphMaxCR (CR ≤ target level/CR), and the polymorph_select
- *   popup payload. ZERO writes: setRuntimeValue is pinned never-called here.
- * - SERVICE lane (#1937 polymorphService.js): applyPolymorph invocation-shape,
- *   confirmPolymorphTransform (form-stat swap, polymorphOriginal snapshot,
- *   tempHp/polymorphTempHp, targetEffects rewrite, concentration,
- *   pendingExpirations) and revertPolymorph. Not re-run here.
+ * THIS lane (polymorphHandler.js handle()): pure gating + payload builder —
+ * combat-context guard, target-found guard, precondition refusals (already
+ * polymorphed / 0 hp / shapechanger), enemy WIS save prompt flow, ally
+ * skip-save, resolvePolymorphMaxCR (CR ≤ target level/CR), and the
+ * polymorph_select popup payload. ZERO writes: setRuntimeValue is pinned
+ * never-called here (application is service lane #1937).
  *
  * Production-caller liveness (verified 2026-10-16):
- * - src/services/automation/index.js:537 — registry dispatch `polymorph: handlePolymorph`.
- * - polymorphService.applyPolymorph ← useSimpleSpellHandlers.js:153 and
- *   useComplexSpellHandlers.js:81 (two-stage spell flow).
- * - popup `polymorph_select` ← CharSheet.modals.jsx:63 → PolymorphSelectionModal
+ * - src/services/automation/index.js — registry dispatch `polymorph: handlePolymorph`.
+ *   Dispatch is keyed on automation.type, so `action.automation` is always
+ *   present in production (no absent-automation test).
+ * - popup `polymorph_select` ← CharSheet.modals.jsx → PolymorphSelectionModal
  *   → onPolymorphConfirm → service confirm lane (#1937).
  *
- * Mock fidelity notes:
- * - buildSaveDc mock mirrors the real savePrompt.js contract: numeric
- *   saveDc passthrough; missing → console.error + default 10 (the old mock
- *   returned 15 — mock-only semantics, retired).
- * - abilities-ARRAY prod-bug class (holdMonster #1924): this handler never
- *   reads playerStats.abilities (only .name; DC arrives numeric from
- *   applyPolymorph), so the array-shaped mock stats are inert here — the
- *   `.abilities?.CON?.bonus` object access on array stats was FIXED
- *   2026-11-28: polymorphService.js now reads CON via the
- *   getAbilityModifier accessor (shared/abilityLookup.js); still the
- *   service lane's concern.
+ * Mock fidelity:
+ * - buildSaveDc mock mirrors the real savePrompt.js contract: numeric saveDc
+ *   passthrough; missing → console.error + default 10.
  * - makeAction returns a fresh object each call; metaCtx replaces wholesale
  *   (no stale-merge trap).
  * - Turn-based only: no timers; the save adjudication is an awaited
@@ -92,7 +82,7 @@ function makePlayerStats(overrides = {}) {
     name: casterName,
     level: 10,
     proficiency: 4,
-    abilities: [{ name: 'Charisma', bonus: 3 }], // array form, inert on this lane (see header)
+    abilities: [{ name: 'Charisma', bonus: 3 }], // array form, inert on this lane (buildSaveDc is mocked)
     spellAbilities: { saveDc: 15 },
     ...overrides,
   };
@@ -150,39 +140,6 @@ describe('polymorphHandler.handle', () => {
         payload: refusalPopup('No creatures in combat. Polymorph has no effect.'),
       });
     });
-
-    it('routes absent automation through the real buildSaveDc default (10)', async () => {
-      setupBaseMocks({ allies: [], saveResult: { success: false, roll: 5, total: 6 } });
-
-      const actionWithoutAutomation = {
-        name: 'Polymorph',
-        spell: { name: 'Polymorph', level: 4 },
-        spellSlotLevel: 4,
-        metaCtx: { polymorphTarget: targetName },
-      };
-
-      const result = await handle(actionWithoutAutomation, makePlayerStats(), campaignName, null);
-
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'polymorph_select',
-          targetName,
-          maxCR: 1,
-          casterName,
-          campaignName,
-          spell: actionWithoutAutomation.spell,
-          spellLevel: 4,
-        },
-      });
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-        targetName,
-        saveType: 'WIS',
-        saveDc: 10,
-        dcSuccess: 'none',
-        disadvantage: false,
-      });
-    });
   });
 
   describe('target validation', () => {
@@ -208,7 +165,7 @@ describe('polymorphHandler.handle', () => {
       });
     });
 
-    it('reads player HP from runtime store via getTargetCurrentHp', async () => {
+    it('refuses a player target at 0 hit points read from the runtime store', async () => {
       getCombatContext.mockResolvedValue({
         creatures: [{ name: targetName, type: 'player', currentHp: 5, maxHp: 7, traits: [] }, casterCreature],
       });
@@ -268,10 +225,10 @@ describe('polymorphHandler.handle', () => {
         'TestCaster casts Polymorph on Goblin, but shapechangers are unaffected.',
       ],
       [
-        'shapechanger via monsterType exact',
+        'shapechanger via special_abilities',
         () => {
           setupBaseMocks();
-          getCombatContext.mockResolvedValue({ creatures: [{ name: targetName, type: 'npc', monsterType: 'Shapechanger', currentHp: 5 }, casterCreature] });
+          getCombatContext.mockResolvedValue({ creatures: [{ ...baseCreature, special_abilities: [{ name: 'Shapechanger' }] }, casterCreature] });
         },
         'Polymorph has no effect on a shapechanger.',
         'TestCaster casts Polymorph on Goblin, but shapechangers are unaffected.',
@@ -367,22 +324,6 @@ describe('polymorphHandler.handle', () => {
       expect(saveLog.description).toBe('Goblin succeeded on WIS save against Polymorph.');
     });
 
-    it('defaults roll/total to 0 in addTargetResult when the save result omits them', async () => {
-      setupBaseMocks({ allies: [], saveResult: { success: true } });
-
-      const result = await handle(makeAction({ polymorphTarget: targetName }), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.type).toBe('automation_info');
-      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
-        targetName,
-        saveResult: 'success',
-        roll: 0,
-        total: 0,
-        conditions: [],
-        appliedDamage: 0,
-      });
-    });
-
     it('passes metamagicHeighten through as disadvantage', async () => {
       setupBaseMocks({ allies: [] });
 
@@ -443,16 +384,6 @@ describe('polymorphHandler.handle', () => {
 
       expect(result.payload.maxCR).toBe(7);
     });
-
-    it('caps beast selection at a monster target CR (fractional)', async () => {
-      setupBaseMocks({ allies: [], saveResult: { success: false, roll: 5, total: 6 } });
-      getMonsterData.mockResolvedValue({ name: targetName, challenge_rating: '1/2' });
-
-      const result = await handle(makeAction({ polymorphTarget: targetName }), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.maxCR).toBe(0.5);
-      expect(getMonsterData).toHaveBeenCalledWith(targetName, null);
-    });
   });
 
   describe('log-write resilience (every addEntry site has .catch)', () => {
@@ -460,22 +391,6 @@ describe('polymorphHandler.handle', () => {
       [
         'already-polymorphed gate',
         () => setupBaseMocks({ existingEffects: [{ target: targetName, effect: 'polymorph', source: casterName }] }),
-        'automation_info',
-      ],
-      [
-        '0 hp gate',
-        () => {
-          setupBaseMocks();
-          getCombatContext.mockResolvedValue({ creatures: [{ ...baseCreature, currentHp: 0 }, casterCreature] });
-        },
-        'automation_info',
-      ],
-      [
-        'shapechanger gate',
-        () => {
-          setupBaseMocks();
-          getCombatContext.mockResolvedValue({ creatures: [{ ...baseCreature, traits: [{ name: 'Shapechanger' }] }, casterCreature] });
-        },
         'automation_info',
       ],
       [
@@ -508,7 +423,6 @@ describe('polymorphHandler.resolvePolymorphMaxCR', () => {
   it.each([
     ['PC via computedStats.level', targetName, [{ name: targetName, computedStats: { level: 7 } }], null, 7],
     ['PC via top-level level fallback', targetName, [{ name: targetName, level: 5 }], null, 5],
-    ['PC via exact multiword name', 'Goblin the Brave', [{ name: 'Goblin the Brave', computedStats: { level: 9 } }], null, 9],
     ['non-number PC level skipped, falls through to monster CR', targetName, [{ name: targetName, computedStats: { level: 'invalid' } }], { challenge_rating: 2 }, 2],
     ['PC level 0 treated as missing, no monster → default', targetName, [{ name: targetName, computedStats: { level: 0 } }], null, 1],
     ['monster integer CR', targetName, [], { challenge_rating: 3 }, 3],

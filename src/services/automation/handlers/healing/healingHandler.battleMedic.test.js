@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 //
 // ── HEALING LANE MAP — healingHandler.js seam coverage ──────────────────
 // SUBJECT of this file: `handleHealersKit` in healingHandler.js (battleMedic
@@ -10,10 +10,11 @@
 // `self_healing:` → handleHealing. LIVE, verified 2026-10-15.
 //
 // This lane owns (only reachable via the requiresHealersKit branch):
-//   - hasHealersKit inventory scan (equipped + backpack, string or {name})
+//   - hasHealersKit inventory scan (equipped + backpack, string or {name} —
+//     both shapes pinned below)
 //   - target-name resolution w/ silent self-default (targetInfo?.target?.name
 //     || playerStats.name) — noted quirk: monk lane removed this in CLA-159,
-//     kit lane keeps it today
+//     kit lane keeps it today (pinned below)
 //   - target hit-die resolution (characters[].computedStats → getHitDieSize;
 //     d8 fallback floor)
 //   - target shortRestHitDice gate + consumption (skipSync=true write)
@@ -46,8 +47,15 @@
 //     only in healingHandler.js:86). Broken in prod; deliberately NOT pinned
 //     here. This file pins only the reachable d8-floor fallback instead.
 //   - handleHealersKit logs a hardcoded `maximize: false` to SSE even when
-//     the roll was maximized (healingHandler.js:135 quirk); the full SSE
-//     pin below captures the current literal — update if prod fixes it.
+//     the roll was maximized (healingHandler.js:290 — the self lane at :869
+//     forwards the real flag). The maximization test's SSE assertion pins
+//     the current literal; update it in lockstep if prod starts forwarding.
+//   - The kit lane bypasses the bonus resolver ENTIRELY (the disk Battle
+//     Medic text reads exhaustive: "equal to the roll plus your Proficiency
+//     Bonus"), but Fortified Health's disk text claims universality ("whenever
+//     you regain Hit Points... additional Hit Points equal to your
+//     Constitution modifier"). Book-vs-book ambiguity → owner short-list;
+//     deliberately NOT pinned here (neither reading is adjudicated).
 //   - Hand of Healing ↔ reactionDamageHandler.handOfHarm (reactions/, later
 //     queue): distinct modules, no shared seam.
 //   - tempHpService has no dedicated suite (earlier flag, still open).
@@ -59,6 +67,12 @@
 //   frame. The runtime mock is key-based (shortRestHitDice + hitPoints) so
 //   the ally max is never the dice count, and the fixture returns / call
 //   censuses / SSE pin carry the ALLY max (ALLY_MAX_HP 14).
+//
+// 2026-12-24 (maintain pass): pinned the two claimed-but-untested seams
+//   ({name}-object kit entry; silent self-default), the maximized-path SSE
+//   literal (hardcoded-false quirk), and the roll-null loud refusal
+//   (console.error spy); trimmed dead mock keys (resolveHealingBonuses /
+//   hasHealingMaximization — never imported by healingHandler.js).
 //
 // Deterministic: all seams mocked, no timers, inert fetch from setup.
 
@@ -85,10 +99,8 @@ vi.mock('../../common/healingRoll.js', () => ({
 }));
 
 vi.mock('../../../combat/automation/automationService.js', () => ({
-  resolveHealingBonuses: vi.fn(),
   resolveHealingBonusesWithDetails: vi.fn(),
   markFortifiedHealthUsed: vi.fn(),
-  hasHealingMaximization: vi.fn(),
   hasHealingMaximizationForTarget: vi.fn(),
   hasRerollHealingOnes: vi.fn(),
   hasTacticalShift: vi.fn(),
@@ -175,9 +187,7 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
     vi.clearAllMocks();
     diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
     diceRoller.rollExpressionMaximized.mockReturnValue({ total: 8, rolls: [8], modifier: 0 });
-    automationService.resolveHealingBonuses.mockReturnValue(0);
     automationService.resolveHealingBonusesWithDetails.mockReturnValue({ totalBonus: 0, details: [] });
-    automationService.hasHealingMaximization.mockReturnValue(false);
     automationService.hasHealingMaximizationForTarget.mockReturnValue(false);
     automationService.hasRerollHealingOnes.mockReturnValue(false);
     healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 13, maxHp: ALLY_MAX_HP, actualHeal: 5 });
@@ -205,9 +215,9 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('accepts a kit found in backpack and consumes the target\'s last hit die', async () => {
+    it('accepts a {name}-object kit found in backpack and consumes the target\'s last hit die', async () => {
       const ps = makePlayerStats({
-        inventory: { equipped: [], backpack: ["Healer's Kit"] },
+        inventory: { equipped: [], backpack: [{ name: "Healer's Kit" }] },
       });
       const action = makeBattleMedicAction();
       kitRuntime(1);
@@ -294,6 +304,25 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Ally', 'shortRestHitDice', 0, campaignName, true,
       );
+    });
+  });
+
+  describe('target resolution', () => {
+    // The silent self-default is a DOCUMENTED divergence: the monk lane
+    // removed it in CLA-159, the kit lane keeps it. Pinned so the divergence
+    // stays visible — unifying the two lanes without a ruling breaks this.
+    it('heals the healer themselves when no target is armed — writes target the HEALER\'s name and bucket', async () => {
+      const ps = makePlayerStats({
+        inventory: { equipped: ["Healer's Kit"], backpack: [] },
+      });
+      const action = makeBattleMedicAction();
+      targetResolver.resolveTarget.mockResolvedValue(null);
+      kitRuntime(3);
+
+      await handle(action, ps, campaignName, null, makeCharacters('Ally', 8));
+
+      expect(healingRoll.applyHealingDirectly).toHaveBeenCalledWith(ps, 'TestHealer', 8, campaignName, ALLY_MAX_HP);
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestHealer', 'shortRestHitDice', 2, campaignName, true);
     });
   });
 
@@ -415,6 +444,14 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
       expect(automationService.hasHealingMaximizationForTarget).toHaveBeenCalledWith(ps, 'Ally', campaignName);
       expect(diceRoller.rollExpressionMaximized).toHaveBeenCalledWith('1d8');
       expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      // Honest pin of the hardcoded-`maximize: false` SSE quirk
+      // (healingHandler.js:290): the row's rollInfo reads '(maximized)'
+      // while this flag stays false. Update in lockstep if prod starts
+      // forwarding the real flag (the self lane already does, :869).
+      expect(healingRoll.logHealingToSSE).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({ targetName: 'Ally', maximize: false }),
+      );
     });
 
     it('returns null without healing or spending when the roll fails', async () => {
@@ -424,12 +461,19 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
       const action = makeBattleMedicAction();
       diceRoller.rollExpression.mockReturnValue(null);
 
-      const result = await handle(action, ps, campaignName, null, makeCharacters('Ally', 8));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, null, makeCharacters('Ally', 8));
 
-      expect(result).toBeNull();
-      expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
+        expect(result).toBeNull();
+        // Loud refusal (no-fallback law): the null return is announced, never silent.
+        expect(consoleErrorSpy).toHaveBeenCalledWith('[healingHandler] Battle Medic: rollExpression returned null for 1d8');
+        expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 

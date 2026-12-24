@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useCombatSuperiorityModal } from './useCombatSuperiorityModal.js';
@@ -64,13 +64,21 @@ function captureModalEvents() {
   return events;
 }
 
-function attackRollResult({ attack, targetName, dieValue, baseDamageFormula }) {
-  return {
+// The production attack_roll result shape (executeManeuver.js Riposte leg):
+// payload + context, optional logEntries/popup alongside. The top-level
+// `popup` is what the single-use lane forwards as the `ripostePopup` roll
+// option (CharSpecialActions shows it after the damage roll).
+function attackRollResult({ attack, targetName, dieValue, baseDamageFormula, popup }) {
+  const result = {
     type: 'attack_roll',
     payload: { attack, targetName },
     context: { superiorityDieValue: dieValue, baseDamageFormula },
   };
+  if (popup !== undefined) result.popup = popup;
+  return result;
 }
+
+const riposteAttack = { name: 'Riposte', hitBonus: 6, damageFormula: '1d6 + 3', damageType: 'Slashing' };
 
 describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
   beforeEach(() => {
@@ -97,7 +105,16 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
   });
 
   describe('multi-maneuver selection path', () => {
-    it('should close the modal and dispatch the selection to onCombatSuperioritySelected', async () => {
+    // The lane's full happy-path wiring in one pin: dispatch args, close,
+    // log-result-entries flush, and the object popup payload rendering.
+    it('should close the modal, dispatch the selection, log result entries and show the popup', async () => {
+      const entry = { type: 'ability_use', characterName: 'Thorin', abilityName: 'Selection', description: 'Selected.' };
+      onCombatSuperioritySelected.mockResolvedValue({
+        logEntries: [entry],
+        type: 'popup',
+        payload: { name: 'Maneuver Selection', description: 'Maneuvers selected.' },
+      });
+
       const result = await openAndConfirm(selectionModal, ['Rally', 'Disarming Attack']);
 
       expect(result.current.combatSuperiorityModal).toBeNull();
@@ -109,18 +126,6 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
         undefined
       );
       expect(executeManeuver).not.toHaveBeenCalled();
-    });
-
-    it('should log result entries and show a formatted popup for an object popup payload', async () => {
-      const entry = { type: 'ability_use', characterName: 'Thorin', abilityName: 'Selection', description: 'Selected.' };
-      onCombatSuperioritySelected.mockResolvedValue({
-        logEntries: [entry],
-        type: 'popup',
-        payload: { name: 'Maneuver Selection', description: 'Maneuvers selected.' },
-      });
-
-      await openAndConfirm(selectionModal, ['Rally']);
-
       expect(addEntry).toHaveBeenCalledWith(mockCampaignName, entry);
       expect(mockOnPopupHtml).toHaveBeenCalledWith(
         '<b><i class="fa-solid fa-bolt"></i> Maneuver Selection</b><br/>Maneuvers selected.<br/><span class="dice-roll-hint">click to dismiss</span>'
@@ -170,45 +175,28 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
       expect(mockRollAttack).not.toHaveBeenCalled();
     });
 
-    it('should route attack_roll results to rollAttack with the superiority die added', async () => {
-      onCombatSuperioritySelected.mockResolvedValue(attackRollResult({
-        attack: { name: 'Riposte', hitBonus: 6, damageFormula: '1d6 + 3', damageType: 'Slashing' },
-        targetName: 'Troll',
-        dieValue: 2,
-        baseDamageFormula: '1d6 + 3',
-      }));
-
-      await openAndConfirm(selectionModal, ['Riposte']);
-
-      expect(mockRollAttack).toHaveBeenCalledWith(
-        'Riposte',
-        8,
-        expect.objectContaining({
-          targetName: 'Troll',
-          isOpportunityAttack: true,
-          autoDamageFormula: '1d6 + 3 + 2 [Superiority]',
-          superiorityDieValue: 2,
-        })
-      );
-    });
-
     // W-COND-OA #30 sibling — the multi-selection lane's dispatchAttackRollResult
-    // call site threads the mode through the SAME shared fold as the single-use
-    // Riposte lane; the exact pins above stay green with the mode absent
-    // (foldConditionAttackMode(undefined) → undefined — byte-identical).
-    it('blinded attacker (conditionAttackMode=disadvantage): the multi-selection attack_roll lane folds the condition face into forcedMode', async () => {
+    // call site threads the sheet's net condition attack mode through the SAME
+    // shared fold as the single-use Riposte lane: a blinded attacker's Riposte
+    // rolls at disadvantage; absent mode folds to undefined (the default
+    // callers' byte-identical shape). Full options-bag equality pins the fold
+    // AND the die-added bonus/formula math in one assertion per row.
+    it.each([
+      { mode: undefined, expected: undefined, label: 'absent mode folds to undefined (default callers)' },
+      { mode: 'disadvantage', expected: 'disadvantage', label: 'blinded attacker folds to disadvantage' },
+    ])('multi-selection attack_roll: $label', async ({ mode, expected }) => {
       onCombatSuperioritySelected.mockResolvedValue(attackRollResult({
-        attack: { name: 'Riposte', hitBonus: 6, damageFormula: '1d6 + 3', damageType: 'Slashing' },
+        attack: riposteAttack,
         targetName: 'Troll',
         dieValue: 2,
         baseDamageFormula: '1d6 + 3',
       }));
 
-      await openAndConfirm(selectionModal, ['Riposte'], undefined, 'disadvantage');
+      await openAndConfirm(selectionModal, ['Riposte'], undefined, mode);
 
       expect(mockRollAttack).toHaveBeenCalledWith('Riposte', 8, {
         targetName: 'Troll',
-        forcedMode: 'disadvantage',
+        forcedMode: expected,
         isOpportunityAttack: true,
         autoDamageFormula: '1d6 + 3 + 2 [Superiority]',
         autoDamageName: 'Riposte (Riposte)',
@@ -220,20 +208,9 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
   });
 
   describe('single-use maneuver path', () => {
-    it('should execute the maneuver with the modal action and close the modal', async () => {
-      const result = await openAndConfirm(singleUseModal, [], 'Precision Strike');
-
-      expect(result.current.combatSuperiorityModal).toBeNull();
-      expect(executeManeuver).toHaveBeenCalledWith(
-        { name: 'Test Maneuver' },
-        mockPlayerStats,
-        mockCampaignName,
-        'Precision Strike'
-      );
-      expect(onCombatSuperioritySelected).not.toHaveBeenCalled();
-    });
-
-    it('should log result entries and show a formatted popup for an object popup payload', async () => {
+    // The lane's full happy-path wiring in one pin: executeManeuver args,
+    // close, log-result-entries flush, and the object popup payload rendering.
+    it('should execute the maneuver, log result entries, show the popup and close the modal', async () => {
       const entry = { type: 'ability_use', characterName: 'Thorin', abilityName: 'Rally', description: 'Rally used.' };
       executeManeuver.mockResolvedValue({
         logEntries: [entry],
@@ -243,6 +220,13 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
 
       const result = await openAndConfirm(singleUseModal, [], 'Disarming Attack');
 
+      expect(executeManeuver).toHaveBeenCalledWith(
+        { name: 'Test Maneuver' },
+        mockPlayerStats,
+        mockCampaignName,
+        'Disarming Attack'
+      );
+      expect(onCombatSuperioritySelected).not.toHaveBeenCalled();
       expect(addEntry).toHaveBeenCalledWith(mockCampaignName, entry);
       expect(mockOnPopupHtml).toHaveBeenCalledWith(
         '<b><i class="fa-solid fa-bolt"></i> Disarming Attack</b><br/>Target drops an item.<br/><span class="dice-roll-hint">click to dismiss</span>'
@@ -259,6 +243,7 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
     });
 
     it('should still close the modal when addEntry rejects', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       addEntry.mockRejectedValue(new Error('Log write failed'));
       executeManeuver.mockResolvedValue({
         logEntries: [{ type: 'ability_use', characterName: 'Thorin', abilityName: 'Rally', description: 'Rally used.' }],
@@ -267,12 +252,16 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
       const result = await openAndConfirm(singleUseModal, [], 'Rally');
 
       expect(result.current.combatSuperiorityModal).toBeNull();
+      // The per-entry catch keeps the lane alive AND logs loudly (no silent loss).
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(String(errSpy.mock.calls[0][0])).toContain('log-error');
     });
 
     it.each([
       ['baitAndSwitchChoice', 'bait-and-switch-modal-show'],
       ['commanderStrikeChoice', 'commander-strike-modal-show'],
       ['rallyChoice', 'rally-choice-modal-show'],
+      ['sweepingAttackTarget', 'sweeping-attack-modal-show'],
     ])('should dispatch %s → %s when executeManeuver returns that choice modal', async (modalName, eventName) => {
       const payload = {
         playerStats: mockPlayerStats,
@@ -289,47 +278,28 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
       expect(events[0].detail).toEqual(payload);
     });
 
-    it('should boost hit bonus and damage formula when the superiority die value is non-zero', async () => {
-      executeManeuver.mockResolvedValue(attackRollResult({
-        attack: { name: 'Riposte', hitBonus: 7, damageFormula: '1d6 + 3', damageType: 'Slashing' },
-        targetName: 'Ogre',
-        dieValue: 3,
-        baseDamageFormula: '1d6 + 3',
-      }));
-
-      await openAndConfirm(singleUseModal, [], 'Riposte');
-
-      expect(mockRollAttack).toHaveBeenCalledWith(
-        'Riposte',
-        10,
-        expect.objectContaining({
-          targetName: 'Ogre',
-          isOpportunityAttack: true,
-          autoDamageFormula: '1d6 + 3 + 3 [Superiority]',
-          autoDamageName: 'Riposte (Riposte)',
-          damageType: 'Slashing',
-          superiorityDieValue: 3,
-        })
-      );
-    });
-
     // W-COND-OA #30 sibling (owner ruling 2026-12-20 — #884's CharReactions
     // OA-roll fold, #891's automation-lane fold): the attacker-own-condition
     // face FOLDS on the Riposte superiority-die roll lane too — a blinded
     // attacker's Riposte rolls at disadvantage (RAW: conditions apply to ALL
     // attack rolls, including OAs/Riposte). The pre-fix `forcedMode:
     // undefined` pin skipped it; the 'normal'/absent rows stay byte-identical
-    // with the fold (foldConditionAttackMode → undefined).
+    // with the fold (foldConditionAttackMode → undefined). The result also
+    // carries the production Riposte popup: it must ride through as the
+    // `ripostePopup` roll option (CharSpecialActions renders it post-damage),
+    // and the lane must NOT also fire an immediate popup for it.
     it.each([
       { mode: 'disadvantage', label: 'blinded attacker folds to disadvantage', expected: 'disadvantage' },
       { mode: 'normal', label: "'normal' folds to undefined (byte-identical to the pre-fix shape)", expected: undefined },
       { mode: undefined, label: 'absent mode folds to undefined (byte-identical to the pre-fix shape)', expected: undefined },
     ])('attack_roll result — $label', async ({ mode, expected }) => {
+      const ripostePopup = { type: 'automation_info', name: 'Riposte', description: 'You riposte the troll!' };
       executeManeuver.mockResolvedValue(attackRollResult({
-        attack: { name: 'Riposte', hitBonus: 6, damageFormula: '1d6 + 3', damageType: 'Slashing' },
+        attack: riposteAttack,
         targetName: 'Troll',
         dieValue: 2,
         baseDamageFormula: '1d6 + 3',
+        popup: ripostePopup,
       }));
 
       await openAndConfirm(singleUseModal, [], 'Riposte', mode);
@@ -343,8 +313,9 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
         damageType: 'Slashing',
         autoDamageRollResult: null,
         superiorityDieValue: 2,
-        ripostePopup: undefined,
+        ripostePopup,
       });
+      expect(mockOnPopupHtml).not.toHaveBeenCalled();
     });
 
     it('should keep the base damage formula without superiority suffix when the die value is zero', async () => {

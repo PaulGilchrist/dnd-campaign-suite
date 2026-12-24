@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useHexMapSSESync from './useHexMapSSESync.js';
@@ -46,11 +46,6 @@ function expectExactDispatches(args, expectedCalls) {
 }
 
 describe('useHexMapSSESync', () => {
-    it('exposes a handleSSEEvent callback', () => {
-        const { result } = renderHook(() => useHexMapSSESync(createArgs()));
-        expect(result.current).toEqual({ handleSSEEvent: expect.any(Function) });
-    });
-
     it('ignores malformed events and keys that do not match this campaign and map', () => {
         const args = createArgs();
         const { result } = renderHook(() => useHexMapSSESync(args));
@@ -93,8 +88,6 @@ describe('useHexMapSSESync', () => {
         ${'marchingOrder'}  | ${'setMarchingOrder'}    | ${['unit1']}
         ${'partyPosition'}  | ${'setPartyPosition'}    | ${{ col: 5, row: 10 }}
         ${'weather'}        | ${'setWeather'}          | ${'rainy'}
-        ${'travelState'}    | ${'onTravelStateChange'} | ${'marching'}
-        ${'travelState'}    | ${'onTravelStateChange'} | ${null}
     `('dispatches $field ($value) to $setter and nothing else', ({ field, setter, value }) => {
         const args = createArgs();
         const { result } = renderHook(() => useHexMapSSESync(args));

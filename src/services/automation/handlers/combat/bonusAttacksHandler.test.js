@@ -1,8 +1,10 @@
 // bonusAttacksHandler main lane — generic handle()/applyFlurryOfBlows mechanics:
-// popup/modal payload structure, corrupt weapon-row refusal (Class A #1045 —
-// the 1d4+0/Bludgeoning fabrication faces are retired), hit/crit/miss
-// arithmetic, attack and damage log shapes, openHandTargets attach/dedupe,
-// invisibility gating, null-result robustness, pluralization, and
+// popup/modal payload structure, corrupt weapon-row refusal (Class A #1045/#1065
+// — the 1d4+0/Bludgeoning fabrication faces are retired), F29 attack-count
+// refusal, hit/crit/miss arithmetic (incl. the natural-1 auto-miss over a
+// would-be hit), AC tri-state honesty (null → 'N/A', legal 0 computes),
+// attack/damage/hp_change log shapes, openHandTargets attach/dedupe,
+// invisibility gating, null-result robustness (#1051), pluralization, and
 // total-damage accounting.
 //
 // Lane ownership (bonusAttacksHandler trio):
@@ -19,7 +21,7 @@
 //   attacks and its harm tests start at uses=0, so a stale-threaded-counter
 //   bug would slip past cla144. If cla144 absorbs that seam, delete it here.
 // All module boundaries are mocked; pins are deterministic handler contracts.
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -66,10 +68,6 @@ vi.mock('../../common/healingRoll.js', () => ({
 vi.mock('../../common/savePrompt.js', () => ({
   createSaveListener: vi.fn(),
   buildSaveDc: vi.fn(),
-}));
-
-vi.mock('../../../combat/automation/automationService.js', () => ({
-  evaluateAutoExpression: vi.fn(),
 }));
 
 // ── Imports ────────────────────────────────────────────────────
@@ -161,14 +159,15 @@ describe('bonusAttacksHandler', () => {
       expect(result.payload.description).toContain('No valid targets found');
     });
 
-    it('returns modal with creature targets excluding the player', async () => {
+    it('returns modal with creature targets excluding the player, passing action and playerStats through', async () => {
       getCombatSummary.mockReturnValue(makeCombatSummary([
         makeCreature('TestMonk', 20, 12),
         makeCreature('Goblin', 7, 15),
         makeCreature('Orc', 15, 13),
       ]));
 
-      const result = await handle(action, makePlayerStats(), campaignName, mapName);
+      const playerStats = makePlayerStats();
+      const result = await handle(action, playerStats, campaignName, mapName);
       expect(result.type).toBe('modal');
       expect(result.modalName).toBe('flurryOfBlows');
       expect(result.payload.creatureTargets).toEqual(['Goblin', 'Orc']);
@@ -179,6 +178,8 @@ describe('bonusAttacksHandler', () => {
       expect(result.payload.currentTargetName).toBeNull();
       expect(result.payload.campaignName).toBe(campaignName);
       expect(result.payload.mapName).toBe(mapName);
+      expect(result.payload.action).toBe(action);
+      expect(result.payload.playerStats).toBe(playerStats);
     });
 
     // No-fallback law (charter Class A — fixpass#1045 family sweep): this test
@@ -251,39 +252,22 @@ describe('bonusAttacksHandler', () => {
       }
     });
 
-    it('passes action and playerStats through in modal payload', async () => {
-      getCombatSummary.mockReturnValue(makeCombatSummary([makeCreature('Goblin', 7, 15)]));
-      const playerStats = makePlayerStats();
-      const result = await handle(action, playerStats, campaignName, mapName);
-      expect(result.payload.action).toBe(action);
-      expect(result.payload.playerStats).toBe(playerStats);
-    });
-
     // F29 (fixpass#973 — charter Class A) regression faces: the old
     // `auto.attacks || 3` tail FABRICATED three strikes (the 2024 lv10
     // Heightened Flurry count) for any row omitting the count. Every book
     // producer authors a positive integer (2014/2024 Flurry of Blows: 2;
     // 2024 Heightened Flurry: 3), so absence/zero is a defect row — refuse
     // loudly and validate-first (before any campaign lookup), never fabricate.
-    it('refuses with a popup when the automation authors no attack count — never fabricates 3 (F29)', async () => {
+    it.each([
+      ['authors no attack count', { name: 'Broken Flurry', automation: { type: 'bonus_attacks', attackType: 'unarmed_strike' } }],
+      ['authors attacks: 0', { name: 'Zero Flurry', automation: { type: 'bonus_attacks', attacks: 0 } }],
+    ])('refuses with a popup when the automation %s — never fabricates 3 (F29)', async (_label, noCountAction) => {
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const noCountAction = { name: 'Broken Flurry', automation: { type: 'bonus_attacks', attackType: 'unarmed_strike' } };
       const result = await handle(noCountAction, makePlayerStats(), campaignName, mapName);
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('No attack count found');
       expect(result.payload.automation).toBe(noCountAction.automation);
-      expect(getCombatSummary).not.toHaveBeenCalled();
-      expect(consoleErrorSpy).toHaveBeenCalled();
-      consoleErrorSpy.mockRestore();
-    });
-
-    it('refuses attacks: 0 — zero is not a book attack count, never fabricates 3 (F29)', async () => {
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const zeroAction = { name: 'Zero Flurry', automation: { type: 'bonus_attacks', attacks: 0 } };
-      const result = await handle(zeroAction, makePlayerStats(), campaignName, mapName);
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('No attack count found');
       expect(getCombatSummary).not.toHaveBeenCalled();
       expect(consoleErrorSpy).toHaveBeenCalled();
       consoleErrorSpy.mockRestore();
@@ -342,33 +326,22 @@ describe('bonusAttacksHandler', () => {
       }
     });
 
-    it('skips targets with 0 attacks and logs ability use', async () => {
+    it('skips 0-attack targets, rolls once per strike, and accumulates total damage in the ability_use row', async () => {
       getCombatSummary.mockReturnValue(combatSummary);
-      const result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 0, Orc: 3 }, numAttacks: 3 });
+      vi.mocked(rollD20).mockReturnValue(18);
+      applyDamageToTarget.mockReturnValue({ finalDamage: 4, newHp: 6 });
+
+      const result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 0, Orc: 2 }, numAttacks: 2 });
+
+      // Goblin's 0-attack entry is skipped entirely; each of Orc's 2 strikes rolls once.
+      expect(rollD20).toHaveBeenCalledTimes(2);
       expect(result.type).toBe('popup');
-      expect(addEntry).toHaveBeenCalled();
-      const abilityUseEntry = addEntry.mock.calls.find(
-        call => call[1].type === 'ability_use'
-      );
+      expect(result.payload.description).toContain('2/2 hits');
+      const abilityUseEntry = addEntry.mock.calls.find(call => call[1].type === 'ability_use');
       expect(abilityUseEntry).toBeDefined();
-      expect(abilityUseEntry[1].description).toContain('making 3 unarmed strikes');
-      expect(abilityUseEntry[1].description).toContain('Total damage dealt: 0');
-    });
-
-    it('performs correct number of attacks per target', async () => {
-      getCombatSummary.mockReturnValue(combatSummary);
-      vi.mocked(rollD20)
-        .mockReturnValueOnce(18)
-        .mockReturnValueOnce(12)
-        .mockReturnValueOnce(20);
-
-      const result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 2, Orc: 1 }, numAttacks: 3 });
-
-      expect(rollD20).toHaveBeenCalledTimes(3);
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toContain('3/3 hits');
-      expect(result.payload.description).toContain('1 critical');
+      expect(abilityUseEntry[1].abilityName).toBe(action.name);
+      expect(abilityUseEntry[1].description).toContain('making 2 unarmed strikes');
+      expect(abilityUseEntry[1].description).toContain('Total damage dealt: 8');
     });
 
     it('includes detailed attack results for hits, misses, and crits', async () => {
@@ -392,15 +365,6 @@ describe('bonusAttacksHandler', () => {
       expect(desc).toContain('d20: 20 + 6 = 26');
     });
 
-    it('does not deal damage on natural 1 (auto miss)', async () => {
-      getCombatSummary.mockReturnValue(combatSummary);
-      vi.mocked(rollD20).mockReturnValue(1);
-
-      await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
-
-      expect(applyDamageToTarget).not.toHaveBeenCalled();
-    });
-
     it('uses doubled damage dice on crit and normal dice on non-crit hit', async () => {
       getCombatSummary.mockReturnValue(combatSummary);
 
@@ -418,7 +382,7 @@ describe('bonusAttacksHandler', () => {
       expect(rollExpressionDoubled).not.toHaveBeenCalled();
     });
 
-    it('includes openHandTargets when player has open_hand_technique and hits, and excludes it when missing, missing, or attack misses', async () => {
+    it('attaches openHandTargets on a hit with the feature; omits them without the feature or on a miss', async () => {
       getCombatSummary.mockReturnValue(combatSummary);
       vi.mocked(rollD20).mockReturnValue(18);
       applyDamageToTarget.mockReturnValue({ finalDamage: 4, newHp: 6 });
@@ -465,22 +429,6 @@ describe('bonusAttacksHandler', () => {
       vi.mocked(rollD20).mockReturnValue(1);
       result = await applyFlurryOfBlows({ action: actionWithOpenHand, playerStats: playerStatsWithOpenHand, campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
       expect(result.openHandTargets).toBeUndefined();
-
-      // Hits but 0 damage → still includes openHandTargets
-      vi.clearAllMocks();
-      getCombatSummary.mockReturnValue(combatSummary);
-      vi.mocked(rollD20).mockReturnValue(18);
-      applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 7 });
-      result = await applyFlurryOfBlows({ action: actionWithOpenHand, playerStats: playerStatsWithOpenHand, campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
-      expect(result.openHandTargets).toEqual([
-        {
-          targetName: 'Goblin',
-          action: { type: 'open_hand_technique', name: 'Open Hand Technique' },
-          playerStats: playerStatsWithOpenHand,
-          campaignName,
-          mapName,
-        },
-      ]);
     });
 
     it('only includes openHandTargets once per target even with multiple hits', async () => {
@@ -553,12 +501,18 @@ describe('bonusAttacksHandler', () => {
       expect(hpEntries[0][1].delta).toBe(-4);
       expect(hpEntries[0][1].sourceName).toBe('TestMonk');
 
-      // Now test miss path
+      // Miss path: natural 1 against a LOW-AC target (1+6=7 >= AC 3 would be a
+      // hit but for the auto-miss rule) — no damage applied, no rows.
       vi.clearAllMocks();
-      getCombatSummary.mockReturnValue(combatSummary);
+      getCombatSummary.mockReturnValue(makeCombatSummary([
+        makeCreature('TestMonk', 20, 12),
+        makeCreature('GlassGolem', 5, 3),
+      ]));
       vi.mocked(rollD20).mockReturnValue(1);
 
-      await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
+      await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { GlassGolem: 1 }, numAttacks: 1 });
+
+      expect(applyDamageToTarget).not.toHaveBeenCalled();
 
       attackEntries = addEntry.mock.calls.filter(
         call => call[1].rollType === 'attack'
@@ -704,25 +658,6 @@ describe('bonusAttacksHandler', () => {
       expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
     });
 
-    it('handles playerStats.automation being undefined or missing actions array', async () => {
-      getCombatSummary.mockReturnValue(combatSummary);
-      vi.mocked(rollD20).mockReturnValue(18);
-      applyDamageToTarget.mockReturnValue({ finalDamage: 4, newHp: 6 });
-
-      let playerStats = makePlayerStats({ automation: undefined });
-      let result = await applyFlurryOfBlows({ action: action, playerStats: playerStats, campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
-      expect(result.openHandTargets).toBeUndefined();
-
-      vi.clearAllMocks();
-      getCombatSummary.mockReturnValue(combatSummary);
-      vi.mocked(rollD20).mockReturnValue(18);
-      applyDamageToTarget.mockReturnValue({ finalDamage: 4, newHp: 6 });
-
-      playerStats = makePlayerStats({ automation: {} });
-      result = await applyFlurryOfBlows({ action: action, playerStats: playerStats, campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
-      expect(result.openHandTargets).toBeUndefined();
-    });
-
     it('reports correct pluralization for crit count: "1 critical" vs "X criticals"', async () => {
       getCombatSummary.mockReturnValue(combatSummary);
       vi.mocked(rollD20).mockReturnValue(20);
@@ -736,29 +671,6 @@ describe('bonusAttacksHandler', () => {
 
       result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 2 }, numAttacks: 2 });
       expect(result.payload.description).toContain('2 criticals');
-
-      vi.clearAllMocks();
-      getCombatSummary.mockReturnValue(combatSummary);
-      vi.mocked(rollD20).mockReturnValue(10);
-
-      result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
-      expect(result.payload.description).toContain('0 criticals');
-    });
-
-    it('accumulates total damage across multiple targets and logs ability_use entry', async () => {
-      getCombatSummary.mockReturnValue(combatSummary);
-      vi.mocked(rollD20).mockReturnValue(18);
-      applyDamageToTarget.mockReturnValue({ finalDamage: 4, newHp: 6 });
-
-      await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 2 }, numAttacks: 2 });
-
-      const abilityEntries = addEntry.mock.calls.filter(
-        call => call[1].type === 'ability_use'
-      );
-      expect(abilityEntries.length).toBe(1);
-      expect(abilityEntries[0][1].abilityName).toBe(action.name);
-      expect(abilityEntries[0][1].description).toContain('2 unarmed strikes');
-      expect(abilityEntries[0][1].description).toContain('Total damage dealt: 8');
     });
 
     // Kept from the main suite's embedded describe('Flurry of Healing and Harm

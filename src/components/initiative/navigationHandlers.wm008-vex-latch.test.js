@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // WM-008 lane: campaign-scope '_Vex_appliedTarget' auto-apply latch at the ROUND-WRAP seam
 // of navigationHandlers. #867 header: "wm008 owns _Vex_appliedTarget" — this file is the
 // owner. Never mock the latch logic; only its collaborators (#791).
@@ -9,16 +9,19 @@
 //                                           itself lives on the consume side (below)
 //   next + roundIncrement:false           → ZERO latch writes (grant persists to the wrap)
 //   previous (rewind, even roundDecrement)→ ZERO latch writes — rewind is not a real wrap
-//                                           seam (CLA-307 philosophy; the only authored clear is
-//                                           the null byte at the forward wrap, #842-style
-//                                           armed-vs-null falsifiability)
+//                                           seam (CLA-307 philosophy; the only authored clear
+//                                           is the null byte at the forward wrap, #842-style
+//                                           armed-vs-null falsifiability). wm008 owns this
+//                                           negative FOR THE FAMILY (mn013 header): the parry
+//                                           clear lives inside the same runRoundWrapHousekeeping
+//                                           call this test proves the handler never enters.
 //
 // Seam table vs siblings (distinct triggers — adjudicated, do NOT duplicate):
-//   initiative-rolled clear (Initiative.jsx:504 — new-initiative event, different trigger)
+//   initiative-rolled clear (Initiative.jsx — new-initiative event, different trigger)
 //                                    → #864 initiative-init-rolled-handler.test.jsx
 //   _Parry_usedRound wrap re-arm   → #867 navigationHandlers.mn013-parry-latch.test.js (exemplar)
 //   combatSummary stamp bytes      → #866 navigationHandlers.active-creature-stamp.test.jsx
-//   base dispatch / canonicals     → navigationHandlers.test.jsx (#868 map :158/:163/:191/:211)
+//   base dispatch / canonicals     → navigationHandlers.test.jsx
 //   latch SET + one-per-round consume → services/automation/contextBuilder-sync.wm008-vex-consume.test.js
 //
 // Turn-based mandate: the latch matures only at these initiative seams — no wall-clock here.
@@ -41,8 +44,7 @@ vi.mock('../../services/rules/effects/expirations.js', () => ({
 }));
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(),
-    // L5-001: navigationHandlers reads enforcement via getRuntimeValue; null ⇒ off (legacy behavior).
-    getRuntimeValue: vi.fn(() => null),
+    getRuntimeValue: vi.fn(),
 }));
 vi.mock('../../services/ui/storage.js', () => ({
     default: { get: vi.fn(), set: vi.fn(), getProperty: vi.fn(), setProperty: vi.fn() },
@@ -50,7 +52,7 @@ vi.mock('../../services/ui/storage.js', () => ({
 
 describe('WM-008 round-wrap clears _Vex_appliedTarget latch', () => {
     const campaignName = 'test-campaign';
-    let combatSummaryRef, roundRef, lastAppliedTurnStartCreatureRef;
+    let combatSummaryRef, roundRef, lastAppliedTurnStartCreatureRef, setActiveCreatureName;
 
     const baseCombatSummary = { round: 1, creatures: [{ name: 'Alice', type: 'player' }] };
 
@@ -60,11 +62,20 @@ describe('WM-008 round-wrap clears _Vex_appliedTarget latch', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        // Fresh default each test: enforcement off (determinism #827).
-        runtimeState.getRuntimeValue.mockImplementation(() => null);
+        // Fresh default each test: enforcement off (determinism #827). Strict read fake
+        // (#2254 template, argument-keyed): the whole off-enforcement seam reads exactly
+        // two keys — the L5-001 enforcement flag (null ⇒ off ⇒ zero turnState writes) and
+        // 'pendingOAs' (turn-seam OA drop guard, null ⇒ empty bucket ⇒ zero writes).
+        // Anything else throws: the latch clear must be an UNCONDITIONAL seam write, never
+        // a read-then-decide on the latch key itself.
+        runtimeState.getRuntimeValue.mockImplementation((owner, key) => {
+            if (owner === 'campaign' && (key === 'enforcement' || key === 'pendingOAs')) return null;
+            throw new Error(`unexpected getRuntimeValue(${owner}, ${key})`);
+        });
         combatSummaryRef = { current: { ...baseCombatSummary } };
         roundRef = { current: 1 };
         lastAppliedTurnStartCreatureRef = { current: null };
+        setActiveCreatureName = vi.fn();
     });
 
     function makeNextHandler() {
@@ -76,7 +87,7 @@ describe('WM-008 round-wrap clears _Vex_appliedTarget latch', () => {
             roundRef,
             lastAppliedTurnStartCreatureRef,
             setCombatSummary: vi.fn(),
-            setActiveCreatureName: vi.fn(),
+            setActiveCreatureName,
             setRuntimeStateTick: vi.fn(),
         });
     }
@@ -90,7 +101,7 @@ describe('WM-008 round-wrap clears _Vex_appliedTarget latch', () => {
             roundRef,
             lastAppliedTurnStartCreatureRef,
             setCombatSummary: vi.fn(),
-            setActiveCreatureName: vi.fn(),
+            setActiveCreatureName,
             setRuntimeStateTick: vi.fn(),
             isPreviousDisabled: false,
         });
@@ -110,6 +121,9 @@ describe('WM-008 round-wrap clears _Vex_appliedTarget latch', () => {
 
         await makeNextHandler()();
 
+        // Liveness first: the step must EXECUTE past the wrap decision — otherwise
+        // "zero writes" would pass vacuously on any early return.
+        expect(setActiveCreatureName).toHaveBeenCalledWith('Alice');
         expect(latchWrites()).toEqual([]);
     });
 
@@ -119,6 +133,9 @@ describe('WM-008 round-wrap clears _Vex_appliedTarget latch', () => {
 
         await makePrevHandler()();
 
+        // Liveness first: the rewind must EXECUTE — the round-1 floor refusal (#868)
+        // returns before the seam and would also show zero latch writes.
+        expect(setActiveCreatureName).toHaveBeenCalledWith('Alice');
         expect(latchWrites()).toEqual([]);
     });
 });

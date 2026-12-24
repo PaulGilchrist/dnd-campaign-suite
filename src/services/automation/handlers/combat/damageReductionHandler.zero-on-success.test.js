@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // damageReductionHandler — ZERO-ON-SUCCESS (Interpose Shield) lane of the damageReduction quint.
 // Owns handle() dispatch into handleZeroOnSuccess, the handleZeroOnSuccess-internal shield
-// gate, the interveneShieldTriggerRefusal gate table, the floor(rawDamage/2) heal maths, and
-// the ability_use + hp_change log composition. Lane map (handle() flow in damageReductionHandler.js):
+// gate, the interveneShieldTriggerRefusal gate table, the floor(rawDamage/2) heal maths, the
+// ability_use + hp_change log composition, and the ledger #21 `resolved: true` charge marker
+// (stamped on success, never on a refusal). Lane map (handle() flow in damageReductionHandler.js):
 //   - equipment gates (requiresShield / requiresShieldOrWeapon, hasShield internals) -> damageReductionHandler.test.js
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
 //   - flat/typed reduction, matchesTrigger, deflect heal/log/popup -> damageReductionHandler.normal.test.js
@@ -89,7 +90,8 @@ function shieldHolder(overrides = {}) {
 }
 
 // A lastAttack attackEvent that passes every interveneShieldTriggerRefusal gate.
-// Overrides MERGE onto the valid default, so each row invalidates one field.
+// Overrides MERGE onto the valid default, so each table row invalidates one
+// field (the multi-break row invalidates three).
 function validSaveEvent(overrides = {}) {
   return {
     rollType: 'save',
@@ -115,6 +117,9 @@ function expectRefusal(result, description) {
   expect(result.payload.type).toBe('automation_info');
   expect(result.payload.name).toBe('Defensive Reaction');
   expect(result.payload.description).toBe(description);
+  // Ledger #21 Design I: refusals never stamp the resolution marker, so the
+  // reaction charge (CharReactions.chargeIfResolved) can never fire for them.
+  expect(result.resolved).toBeUndefined();
   expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
 }
 
@@ -147,14 +152,16 @@ function setupMocks() {
   );
 }
 
+// Shared arming for every test in the file — both describes need the same
+// mock surface.
+beforeEach(() => {
+  vi.resetAllMocks();
+  setupMocks();
+});
+
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('damageReductionHandler — zero_on_success (Interpose Shield)', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    setupMocks();
-  });
-
   describe('internal shield gate', () => {
     it('refuses without a shield, before findLastAttack or any heal', async () => {
       // No requiresShield flag: the outer equipmentRefusal is inert, so this refusal can
@@ -182,6 +189,10 @@ describe('damageReductionHandler — zero_on_success (Interpose Shield)', () => 
       ['not a DEX save', { saveType: 'CON' }, 'The last saving throw was not a Dexterity save.', 'not_a_dexterity_save', 'the last saving throw was not a Dexterity save.'],
       ['save did not succeed', { saveResult: 'failure' }, 'The last saving throw did not succeed.', 'save_failed', 'the last saving throw did not succeed.'],
       ['no damage dealt', { rawDamage: 0 }, 'No damage was dealt by the last attack.', 'no_damage_dealt', 'no damage was dealt by the last attack.'],
+      // Multi-break row: several gates fail at once — the FIRST failing gate
+      // wins, so the popup copy AND the row census carry the rollType gate's
+      // token, not the later target/saveType ones.
+      ['several conditions fail at once', { rollType: 'attack', targetName: 'Ally', saveType: 'CON' }, 'The last roll was not a saving throw.', 'not_a_saving_throw', 'the last roll was not a saving throw.'],
     ];
 
     it.each(rows)('refuses when %s', async (_name, override, message, reason, why) => {
@@ -194,23 +205,14 @@ describe('damageReductionHandler — zero_on_success (Interpose Shield)', () => 
       expectRefusal(result, `Defensive Reaction: ${message}`);
       expectRefusalRow(reason, why);
     });
-
-    it('first failing gate wins when several conditions fail', async () => {
-      armSave({ rollType: 'attack', targetName: 'Ally', saveType: 'CON' });
-
-      const result = await handle(makeAction(), shieldHolder(), campaignName, null);
-
-      expect(result.payload.description).toBe('Defensive Reaction: The last roll was not a saving throw.');
-      // W13=A tail-D: the row censuses the FIRST failing gate's token (rollType),
-      // not the later target/saveType ones.
-      expectRefusalRow('not_a_saving_throw', 'the last roll was not a saving throw.');
-    });
   });
 
   describe('heal and logging', () => {
-    it('heals half rawDamage and logs ability_use plus hp_change', async () => {
+    // Odd rawDamage (21) so the pin proves the FLOOR: an even 20 would also
+    // satisfy round()/ceil() at 10 — only an odd input distinguishes them.
+    it('heals floor(rawDamage / 2) and logs ability_use plus hp_change', async () => {
       const ps = shieldHolder({ computedStats: { currentHp: 20, maxHp: 50 } });
-      armSave({ rawDamage: 20 });
+      armSave({ rawDamage: 21 });
 
       const result = await handle(makeAction(), ps, campaignName, null);
 
@@ -218,6 +220,9 @@ describe('damageReductionHandler — zero_on_success (Interpose Shield)', () => 
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.automationType).toBe('damage_reduction');
       expect(result.payload.description).toBe('Defensive Reaction: You interpose your shield and heal for 10 HP!');
+      // Ledger #21 Design I: the success face stamps the resolution marker —
+      // CharReactions.chargeIfResolved charges the reaction slot ONLY on it.
+      expect(result.resolved).toBe(true);
       expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(
         expect.anything(),
         'TestHero',
@@ -246,20 +251,6 @@ describe('damageReductionHandler — zero_on_success (Interpose Shield)', () => 
           abilityName: 'Defensive Reaction',
         }),
       ]);
-    });
-
-    it('floors odd rawDamage', async () => {
-      armSave({ rawDamage: 11 });
-
-      const result = await handle(makeAction(), shieldHolder(), campaignName, null);
-
-      expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(
-        expect.anything(),
-        'TestHero',
-        5,
-        campaignName,
-      );
-      expect(result.payload.description).toBe('Defensive Reaction: You interpose your shield and heal for 5 HP!');
     });
 
     it('uses primaryDamage fallback through the damage gate and the heal', async () => {
@@ -312,19 +303,8 @@ describe('5e Shield Master disk row — zero_on_success consumption (PP60 row 7)
   const feats5e = JSON.parse(readFileSync('public/data/feats.json', 'utf8'));
   const shieldMaster = feats5e.find(f => f.index === 'shield-master');
 
-  beforeEach(() => {
-    vi.resetAllMocks();
-    logService.addEntry.mockResolvedValue({});
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-    // Pass-through heal (the main suite's idiom): pins exercise the real
-    // floor(rawDamage / 2) arithmetic.
-    applyHealing.applyHealingToTarget.mockImplementation((_cs, _name, amount) =>
-      Promise.resolve({ actualHeal: amount }),
-    );
-    damageRollback.findLastAttack.mockResolvedValue({ attackEvent: validSaveEvent() });
-  });
-
-  it('the row authors the zero_on_success automation mirroring the 2024 Interpose Shield shape', () => {
+  it('collects the row\'s zero_on_success reaction + the retained passive, and handle() heals through the shared lane', async () => {
+    // The disk row as authored (mirrors the 2024 Interpose Shield shape).
     const entries = Array.isArray(shieldMaster.automation) ? shieldMaster.automation : [shieldMaster.automation];
     expect(entries.find(a => a.effect === 'zero_on_success')).toMatchObject({
       type: 'damage_reduction',
@@ -335,9 +315,7 @@ describe('5e Shield Master disk row — zero_on_success consumption (PP60 row 7)
       requiresShield: true,
       casting_time: '1 reaction',
     });
-  });
 
-  it('collects the reaction entry + the retained passive, and handle() heals through the shared lane', async () => {
     const collected = collectAutomationFromFeatures([shieldMaster], shieldHolder());
 
     const zeroAction = collected.reactions.find(r => r.effect === 'zero_on_success');

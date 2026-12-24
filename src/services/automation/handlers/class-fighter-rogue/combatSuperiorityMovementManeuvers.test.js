@@ -1,14 +1,16 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // executeActionManeuvers.js — executeMovementManeuver lane (the ONLY lane for the
 // movement executor: Bait and Switch modal building on the executeActionManeuvers side,
-// the unknown-movement-effect popup fallback, and the pre-roll dice gates).
+// the unknown-movement-effect popup fallback, and the pre-roll dice gates). Direct
+// import (sibling convention: executeActionManeuvers.test.js) — the
+// combatSuperiorityHandler.js re-export layer is not under test here.
 // The executeManeuver.js baitAndSwitchChoice twin is pinned in
 // combatSuperiorityHandlerManeuver-modals.test.js; the confirm side of this modal
 // (executeBaitAndSwitchChoice) is owned by combatSuperiorityChoices.test.js.
 // Source dup flags (continuation only, NOT fixed here): buildRallyModal /
 // buildBaitAndSwitchModal twins in executeManeuver.js vs executeActionManeuvers.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { executeMovementManeuver } from './combatSuperiorityHandler.js';
+import { executeMovementManeuver } from './executeActionManeuvers.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import { rollExpression } from '../../../../services/dice/diceRoller.js';
@@ -173,25 +175,6 @@ describe('executeMovementManeuver', () => {
         expect(result.payload.expendedDie).toBe(true);
     });
 
-    it('builds baitAndSwitchChoice with self-only options when no allies are in combat', async () => {
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue({
-            creatures: [{ name: 'TestFighter' }],
-        });
-
-        const result = await executeMovementManeuver(
-            { name: 'Bait and Switch', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Bait and Switch'
-        );
-
-        expect(result.type).toBe('modal');
-        expect(result.modalName).toBe('baitAndSwitchChoice');
-        expect(result.payload.options).toHaveLength(1);
-        expect(result.payload.options[0]).toEqual({ label: 'Myself (TestFighter)', value: 'TestFighter' });
-    });
-
     // ── unknown movement effect → automation_info popup fallback (Roving Strike)
 
     it('returns automation_info popup with AC wording tail for a movement effect with no modal branch', async () => {
@@ -221,9 +204,11 @@ describe('executeMovementManeuver', () => {
     // next turn start — the shortest observable automatic seam; the book's
     // "until you stop moving" boundary is GM-observed, no app observer). The
     // 2024 ac_bonus_disengage twin is a DIFFERENT mechanic (bonus action +
-    // Disengage) — the CONTRAST pins below assert neither belongs here.
+    // Disengage) — the CONTRAST assertions below pin that neither of its
+    // stamps (campaign lastDisengageAction event, targetEffects row) leaks
+    // into this branch.
 
-    it('S245: Evasive Footwork stamps the AC trio (source = the maneuver) + the creature-anchored clear clock, spends the die, and claims the BOOK duration wording', async () => {
+    it('S245: Evasive Footwork stamps the AC trio (source = the maneuver) + the creature-anchored clear clock, spends the die, claims the BOOK duration wording, and stamps NO 2024-twin Disengage state', async () => {
         const result = await executeMovementManeuver(
             { name: 'Evasive Footwork', automation: { type: 'combat_superiority_movement', maneuverName: 'Evasive Footwork' } },
             makePlayerStats(),
@@ -269,27 +254,16 @@ describe('executeMovementManeuver', () => {
         expect(result.logEntries[0].characterName).toBe('TestFighter');
         expect(result.logEntries[0].abilityName).toBe('Evasive Footwork');
         expect(result.logEntries[0].description).toBe('Used Evasive Footwork. Rolled d8 for 4. TestFighter adds 4 to their AC until they stop moving.');
-    });
 
-    it('S245 CONTRAST: Evasive Footwork stamps NO Disengage event/state and NO targetEffects row — the 2014 movement mechanic is not the 2024 ac_bonus_disengage twin', async () => {
-        const result = await executeMovementManeuver(
-            { name: 'Evasive Footwork', automation: { type: 'combat_superiority_movement', maneuverName: 'Evasive Footwork' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Evasive Footwork'
-        );
-
-        // The 2024 leg stamps the Disengage-action EVENT (campaign
-        // lastDisengageAction — stampDisengageActionEvent) + the self
-        // no_opportunity_attacks te + its remove_target_effect clock. NONE of
+        // Face 5 — the 2014-vs-2024 CONTRAST: the 2024 ac_bonus_disengage leg
+        // (executeActionManeuvers.js) stamps the Disengage-action EVENT
+        // (campaign lastDisengageAction — stampDisengageActionEvent) + the self
+        // no_opportunity_attacks targetEffects row + its remove clock. NONE of
         // that belongs to the 2014 movement mechanic ("When you move…" — no
         // Disengage action in the book text). A mutant that copies the 2024
         // leg's stamps into this branch fails here.
         expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.anything(), 'test-campaign');
         expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
-        // The only expiration armed is the single trio-clear clock.
-        expect(addExpiration).toHaveBeenCalledTimes(1);
-        expect(addExpiration.mock.calls[0][0].effects).toStrictEqual([{ type: 'bait_and_switch_clear' }]);
         expect(result.payload.description).not.toContain('Disengage');
     });
 

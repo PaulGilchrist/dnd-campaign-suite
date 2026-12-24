@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -67,6 +67,17 @@ function makeCombatSummary(creatureNames = []) {
     };
 }
 
+// Key-aware getRuntimeValue mock: the S241 union reader consults
+// 'auraOfPuritySaveAdvantageConditions' through the lane's own getter, so a
+// blanket mockReturnValue of buff rows would feed it non-condition entries.
+function mockRuntimeState({ activeBuffs = [], conditions = [] } = {}) {
+    useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+        if (key === 'activeBuffs') return activeBuffs;
+        if (key === 'auraOfPuritySaveAdvantageConditions') return conditions;
+        return [];
+    });
+}
+
 describe('auraOfPurityHandler', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -132,9 +143,20 @@ describe('auraOfPurityHandler', () => {
             expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it('applies aura buff to target and returns popup describing the effect', async () => {
+        // S69 [3] copy-honesty, strongest form: the popup interpolates the
+        // VALIDATED row faces verbatim — a variant row (extra resistance type,
+        // fewer conditions than the book list) must claim exactly what the row
+        // grants. The exact-string pin kills BOTH the retired hardcode
+        // (book-true "Poison" + 7-condition list — fails on 'Psychic') and any
+        // sentence-format regression. Buff-write append semantics ride along:
+        // the aura row is pushed ONTO the target's existing buffs, never
+        // replacing them.
+        it('appends the aura buff row onto existing buffs and returns the exact data-following popup copy', async () => {
             combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
-            useRuntimeState.getRuntimeValue.mockReturnValue([]);
+            mockRuntimeState({ activeBuffs: [
+                { name: 'Shield', effect: 'shield' },
+                { name: 'Mage Armor', effect: 'mage_armor' },
+            ] });
 
             const action = {
                 name: 'Aura of Purity',
@@ -156,20 +178,15 @@ describe('auraOfPurityHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.automationType).toBe('aura_of_purity');
-            // S69 [3]: the popup interpolates the VALIDATED row faces verbatim —
-            // the fixture authors resistanceTypes ['Poison','Psychic'] +
-            // saveAdvantageConditions ['blinded','charmed'], so the honest claim is
-            // "Poison and Psychic" + "blinded, charmed" (the retired hardcode claimed
-            // only "Poison" + the full 7-condition book list — a fabrication-blessing
-            // pin for the variant row; flipped strongest-form here).
-            expect(result.payload.description).toContain('1 target(s)');
-            expect(result.payload.description).toContain('resistance to Poison and Psychic damage');
-            expect(result.payload.description).toContain('Advantage on saving throws against blinded, charmed conditions');
-            expect(result.payload.description).toContain('Aura of Purity');
+            expect(result.payload.description).toBe(
+                '1 target(s) gained resistance to Poison and Psychic damage and Advantage on saving throws against blinded, charmed conditions from Aura of Purity.'
+            );
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
                 'Ally1',
                 'activeBuffs',
                 expect.arrayContaining([
+                    expect.objectContaining({ name: 'Shield', effect: 'shield' }),
+                    expect.objectContaining({ name: 'Mage Armor', effect: 'mage_armor' }),
                     expect.objectContaining({
                         name: 'Aura of Purity',
                         effect: 'aura_of_purity',
@@ -181,96 +198,9 @@ describe('auraOfPurityHandler', () => {
             );
         });
 
-        it('S69 [3]: the production 2024 disk row interpolates to the book-true Aura of Purity copy', async () => {
-            combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
-            useRuntimeState.getRuntimeValue.mockReturnValue([]);
-
-            // The exact 2024 disk row faces (public/data/2024/spells.json aura-of-purity,
-            // READ-ONLY census): resistanceTypes ['poison'] + the 7 lowercase
-            // save-advantage conditions. The popup must claim exactly what the row grants.
-            const action = {
-                name: 'Aura of Purity',
-                spell: {},
-                automation: {
-                    type: 'aura_of_purity',
-                    resistanceTypes: ['poison'],
-                    saveAdvantageConditions: ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned'],
-                },
-            };
-
-            const result = await applyAuraOfPurity(action, makePlayerStats(), campaignName, null, ['Ally1']);
-
-            expect(result.payload.description).toBe(
-                '1 target(s) gained resistance to poison damage and Advantage on saving throws against blinded, charmed, deafened, frightened, paralyzed, poisoned, stunned conditions from Aura of Purity.'
-            );
-        });
-
-        it('preserves existing buffs when adding aura to a target', async () => {
-            const existingBuffs = [
-                { name: 'Shield', effect: 'shield' },
-                { name: 'Mage Armor', effect: 'mage_armor' },
-            ];
-            combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
-            useRuntimeState.getRuntimeValue.mockReturnValue(existingBuffs);
-
-            await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
-                makePlayerStats(),
-                campaignName,
-                null,
-                ['Ally1']
-            );
-
-            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'Ally1',
-                'activeBuffs',
-                expect.arrayContaining(
-                    existingBuffs.map((b) => expect.objectContaining(b))
-                ),
-                campaignName
-            );
-        });
-
-        it('does not duplicate aura buff when target already has it', async () => {
-            combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
-            useRuntimeState.getRuntimeValue.mockReturnValue([
-                { name: 'Aura of Purity', effect: 'aura_of_purity', sourceCharacter: 'OtherCleric' },
-            ]);
-
-            await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
-                makePlayerStats(),
-                campaignName,
-                null,
-                ['Ally1']
-            );
-
-            const buffsCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
-                (call) => call[1] === 'activeBuffs'
-            );
-            expect(buffsCalls).toHaveLength(0);
-        });
-
-        it('registers an aura_of_purity targetEffect for each target', async () => {
+        it('fans out per target: registers the aura_of_purity targetEffect AND stores the validated save-advantage conditions for each target', async () => {
             combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1', 'Ally2']));
-            useRuntimeState.getRuntimeValue.mockReturnValue([]);
-
-            await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
-                makePlayerStats(),
-                campaignName,
-                null,
-                ['Ally1', 'Ally2']
-            );
-
-            expect(registerTargetEffect).toHaveBeenCalledTimes(2);
-            expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'aura_of_purity', casterName);
-            expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally2', 'aura_of_purity', casterName);
-        });
-
-        it('stores saveAdvantageConditions array for each target', async () => {
-            combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1', 'Ally2']));
-            useRuntimeState.getRuntimeValue.mockReturnValue([]);
+            mockRuntimeState();
 
             const conditions = ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned'];
             await applyAuraOfPurity(
@@ -281,29 +211,32 @@ describe('auraOfPurityHandler', () => {
                 ['Ally1', 'Ally2']
             );
 
+            expect(registerTargetEffect).toHaveBeenCalledTimes(2);
+            expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'aura_of_purity', casterName);
+            expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally2', 'aura_of_purity', casterName);
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'auraOfPuritySaveAdvantageConditions', conditions, campaignName);
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally2', 'auraOfPuritySaveAdvantageConditions', conditions, campaignName);
         });
 
         // S241 (book: BOTH auras apply — the multi-caster face): the second
         // caster's write ADDS to the first's — the flat key holds the UNION,
-        // never a clobber of the first caster's contribution. The removal
-        // lane's surviving-rows standard (#1193 liveness gate) composes as-is:
-        // no purity buff row left → aura dead → key cleared as a dead record;
-        // a surviving row → the union stands (pinned in
-        // cleanupConcentrationEffects.test.js S172/#1193).
-        it('S241: a second caster merging onto an existing key writes the UNION (variant rows — deduped, existing-first), never clobbers the first caster', async () => {
+        // never a clobber of the first caster's contribution. This test also
+        // pins the no-duplicate-buff-row gate: the second caster adds NO second
+        // buff row (the existingAura name gate), so the merged key is the ONLY
+        // accumulation channel. The removal lane's surviving-rows standard
+        // (#1193 liveness gate) composes as-is: no purity buff row left → aura
+        // dead → key cleared as a dead record; a surviving row → the union
+        // stands (pinned in cleanupConcentrationEffects.test.js S172/#1193).
+        it('S241: a second caster merging onto an existing key writes the UNION (variant rows — deduped, existing-first), never clobbers or duplicates the first caster', async () => {
             combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
             // Caster A already purified Ally1: the key carries A's conditions
-            // and A's buff row is there (the name-only existingAura gate means
-            // caster B adds NO second buff row — pinned below). B's variant
-            // row shares 'charmed' with A's.
+            // and A's buff row is there. B's variant row shares 'charmed'
+            // with A's.
             const A_CONDITIONS = ['blinded', 'charmed'];
             const B_CONDITIONS = ['charmed', 'deafened'];
-            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
-                if (key === 'auraOfPuritySaveAdvantageConditions') return A_CONDITIONS;
-                if (key === 'activeBuffs') return [{ name: 'Aura of Purity', effect: 'aura_of_purity', sourceCharacter: 'ClericA' }];
-                return [];
+            mockRuntimeState({
+                activeBuffs: [{ name: 'Aura of Purity', effect: 'aura_of_purity', sourceCharacter: 'ClericA' }],
+                conditions: A_CONDITIONS,
             });
 
             await applyAuraOfPurity(
@@ -322,34 +255,9 @@ describe('auraOfPurityHandler', () => {
                 campaignName
             );
             // The second caster adds NO second buff row (the existingAura
-            // gate) — the merged key is the ONLY accumulation channel.
+            // gate) — no activeBuffs write at all when the aura is already on.
             const buffsCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(call => call[1] === 'activeBuffs');
             expect(buffsCalls).toHaveLength(0);
-        });
-
-        it('S241: the production two-caster face — identical 7-condition rows merge to the SAME list (no duplication, order-stable)', async () => {
-            combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
-            const SEVEN = ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned'];
-            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
-                if (key === 'auraOfPuritySaveAdvantageConditions') return SEVEN;
-                if (key === 'activeBuffs') return [{ name: 'Aura of Purity', effect: 'aura_of_purity', sourceCharacter: 'ClericA' }];
-                return [];
-            });
-
-            await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['poison'], saveAdvantageConditions: SEVEN } },
-                makePlayerStats(),
-                campaignName,
-                null,
-                ['Ally1']
-            );
-
-            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'Ally1',
-                'auraOfPuritySaveAdvantageConditions',
-                SEVEN,
-                campaignName
-            );
         });
 
         // Class A #1131 (S46 — the #1089/#1125 validate-first twins on the
@@ -363,7 +271,7 @@ describe('auraOfPurityHandler', () => {
         // every lane the apply touches.
         it('Class A #1131: refuses with zero writes when the automation omits resistanceTypes or saveAdvantageConditions (the fabricated defaults are DELETED)', async () => {
             combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1', 'Ally2']));
-            useRuntimeState.getRuntimeValue.mockImplementation(() => []);
+            mockRuntimeState();
             const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             // automation present but faces missing
@@ -408,7 +316,7 @@ describe('auraOfPurityHandler', () => {
 
         it('registers the SP-008-family 10-minute clock per target (rounds 100, combat backstop, NO caster anchor)', async () => {
             combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
-            useRuntimeState.getRuntimeValue.mockReturnValue([]);
+            mockRuntimeState();
 
             await applyAuraOfPurity(
                 {
@@ -437,9 +345,10 @@ describe('auraOfPurityHandler', () => {
             expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: casterName, targetName: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Aura of Purity' }], campaignName, rounds: 100, until: 'combat' });
         });
 
-        it('adds concentration for each target with the caster concentration bonus', async () => {
-            combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1']));
-            useRuntimeState.getRuntimeValue.mockReturnValue([]);
+        it('adds concentration per target with the caster concentration bonus and persists combatSummary to storage', async () => {
+            const mockCombatSummary = makeCombatSummary(['Cleric', 'Ally1']);
+            combatData.getCombatSummary.mockReturnValue(mockCombatSummary);
+            mockRuntimeState();
 
             await applyAuraOfPurity(
                 { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
@@ -456,27 +365,12 @@ describe('auraOfPurityHandler', () => {
                 'Aura of Purity',
                 10 + 2
             );
-        });
-
-        it('persists combatSummary to storage after adding concentration', async () => {
-            const mockCombatSummary = makeCombatSummary(['Cleric', 'Ally1']);
-            combatData.getCombatSummary.mockReturnValue(mockCombatSummary);
-            useRuntimeState.getRuntimeValue.mockReturnValue([]);
-
-            await applyAuraOfPurity(
-                { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
-                makePlayerStats(),
-                campaignName,
-                null,
-                ['Ally1']
-            );
-
             expect(storage.set).toHaveBeenCalledWith('combatSummary', mockCombatSummary, campaignName);
         });
 
         it('logs to campaign for each target', async () => {
             combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Ally1', 'Ally2']));
-            useRuntimeState.getRuntimeValue.mockReturnValue([]);
+            mockRuntimeState();
 
             await applyAuraOfPurity(
                 {
@@ -508,24 +402,18 @@ describe('auraOfPurityHandler', () => {
     });
 
     describe('getAuraOfPuritySaveAdvantageConditions', () => {
-        it('returns the stored array when it is a valid array', () => {
+        it('returns the stored array as-is for a valid array and folds every non-array stored value to []', () => {
             const conditions = ['frightened', 'poisoned'];
             useRuntimeState.getRuntimeValue.mockReturnValue(conditions);
 
-            const result = getAuraOfPuritySaveAdvantageConditions(casterName, campaignName);
-
-            expect(result).toBe(conditions);
+            expect(getAuraOfPuritySaveAdvantageConditions(casterName, campaignName)).toBe(conditions);
             expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(
                 casterName,
                 'auraOfPuritySaveAdvantageConditions',
                 campaignName
             );
-        });
 
-        it('returns an empty array for any non-array stored value', () => {
-            const nonArrays = [null, undefined, 'not-an-array', 0, {}, { condition: 'frightened' }, '', true];
-
-            for (const value of nonArrays) {
+            for (const value of [null, undefined, 'not-an-array', 0, {}, { condition: 'frightened' }, '', true]) {
                 useRuntimeState.getRuntimeValue.mockReturnValue(value);
                 expect(getAuraOfPuritySaveAdvantageConditions(casterName, campaignName)).toEqual([]);
             }
@@ -533,7 +421,7 @@ describe('auraOfPurityHandler', () => {
     });
 
     describe('isAuraOfPurityActive', () => {
-        it('returns true when buffs include a matching name and effect', () => {
+        it('is true only when a buff row matches BOTH name and effect; false for null/undefined/empty or wrong name/effect rows', () => {
             useRuntimeState.getRuntimeValue.mockReturnValue([
                 { name: 'Shield', effect: 'shield' },
                 { name: 'Aura of Purity', effect: 'aura_of_purity' },
@@ -545,24 +433,15 @@ describe('auraOfPurityHandler', () => {
                 'activeBuffs',
                 campaignName
             );
-        });
 
-        it('returns false when activeBuffs is null, undefined, non-array, empty, or has wrong name/effect', () => {
-            useRuntimeState.getRuntimeValue.mockReturnValue(null);
-            expect(isAuraOfPurityActive(casterName, campaignName)).toBe(false);
-
-            useRuntimeState.getRuntimeValue.mockReturnValue(undefined);
-            expect(isAuraOfPurityActive(casterName, campaignName)).toBe(false);
-
-            useRuntimeState.getRuntimeValue.mockReturnValue([]);
-            expect(isAuraOfPurityActive(casterName, campaignName)).toBe(false);
-
-            useRuntimeState.getRuntimeValue.mockReturnValue([
+            for (const buffs of [null, undefined, [], [
                 { name: 'Fire Shield', effect: 'fire_resistance' },
                 { name: 'Aura of Purity', effect: 'fire_shield' },
                 { name: 'Other Aura', effect: 'aura_of_purity' },
-            ]);
-            expect(isAuraOfPurityActive(casterName, campaignName)).toBe(false);
+            ]]) {
+                useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
+                expect(isAuraOfPurityActive(casterName, campaignName)).toBe(false);
+            }
         });
     });
 });

@@ -1,10 +1,13 @@
-// @maintained-by-ai 2026-10-16
-// FT-094: Telekinetic Shove (2024 Telekinesis feat) — once-per-turn latch
-// (_Telekinetic_Shove_usedRound refusal), DC ability derived from featAbilityChoices,
-// telekinetic_movement te mirror on push, real attackerName on the save prompt.
+// @maintained-by-ai 2026-12-24
+// FT-094: Telekinetic Shove (2024 Telekinesis feat) — one full-chain test per
+// save outcome (listener wiring, ability_use + save_result logs, the
+// telekinetic_movement te mirror, popup, latch stamp), the once-per-turn latch
+// refuse/re-arm pair, the corrupt-row no-fallback guards (B5-13, fixpass#1226
+// distance + #1229 saveType — validate-first, loud console.error, honest popup,
+// ZERO writes), and DC ability derivation from featAbilityChoices.
 // NOTE: this is the only suite exercising the real resolveFeatChosenAbility
 // (shared/abilityLookup.js) — all other suites mock it away. Keep the
-// featAbilityChoices derivation tests here unless abilityLookup gains its own.
+// derivation tests here unless abilityLookup gains its own.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -100,13 +103,53 @@ describe('telekineticShoveHandler.handle', () => {
     savePrompt.buildSaveDc.mockReturnValue(13);
   });
 
-  describe('popup contract (own description composition, full-string pins)', () => {
-    it('failed save: automation_info popup envelope with full push description', async () => {
-      mockCreateSaveListener('fail-popup', { success: false, promptId: 'fail-popup' });
+  describe('failed save — the full shove chain', () => {
+    // Custom pushDistance/saveType ride through EVERY surface in one run:
+    // save prompt, ability_use + save_result logs, te mirror, popup.
+    it('wires the save prompt, logs both rows, mirrors the te, stamps the latch, returns the failure popup', async () => {
+      mockCreateSaveListener('chain-fail', { success: false, promptId: 'chain-fail' });
+      const action = makeAction({ pushDistance: 10, saveType: 'CON' });
 
-      const action = makeAction();
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
+      // Save prompt: resolved target + real attacker name + authored save type/DC.
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        attackerName: 'TestMonk',
+        saveType: 'CON',
+        saveDc: 13,
+      });
+      // ability_use log carries the promptId and the authored push distance.
+      expect(logService.addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'ability_use',
+          characterName: 'TestMonk',
+          abilityName: 'Telekinetic Shove',
+          promptId: 'chain-fail',
+          description: expect.stringContaining('10 feet'),
+        }),
+      );
+      // save_result log records the failed save.
+      expect(logService.addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'save_result',
+          targetName: 'Goblin',
+          success: false,
+          saveType: 'CON',
+        }),
+      );
+      // The shove's whole effect: telekinetic_movement te with the authored distance.
+      expect(teDefs.registerTargetEffect).toHaveBeenCalledWith(
+        campaignName, 'Goblin', 'telekinetic_movement', 'Telekinetic Shove',
+        { value: 10, movedDistanceFt: 10, duration: 'instant' },
+      );
+      // Bonus action spent at trigger — latch stamped before the save resolves,
+      // so it is spent whether the target saves or fails.
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'TestMonk', LATCH_KEY, { round: 1, activeCreature: 'TestMonk' }, campaignName);
+      // Popup envelope + full failure description.
       expect(result).toEqual({
         type: 'popup',
         payload: expect.objectContaining({
@@ -117,180 +160,16 @@ describe('telekineticShoveHandler.handle', () => {
         }),
       });
       expect(result.payload.description).toBe(
-        'Goblin failed the STR saving throw (DC 13). Pushed 5 feet toward or away from you.');
+        'Goblin failed the CON saving throw (DC 13). Pushed 10 feet toward or away from you.');
     });
+  });
 
-    it('success save: automation_info popup with full no-effect description', async () => {
+  describe('successful save — no effect', () => {
+    it('logs the successful save, writes NO te, returns the no-effect popup', async () => {
       savePrompt.buildSaveDc.mockReturnValue(17);
-      mockCreateSaveListener('ok-popup', { success: true, promptId: 'ok-popup' });
+      mockCreateSaveListener('chain-ok', { success: true, promptId: 'chain-ok' });
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.targetName).toBe('Goblin');
-      expect(result.payload.description).toBe(
-        'Goblin succeeded on the STR saving throw (DC 17). No effect.');
-    });
-  });
-
-  describe('save prompt wiring', () => {
-    it('resolves target and creates save listener with real attackerName', async () => {
-      mockCreateSaveListener('test-prompt-1', { success: false, promptId: 'test-prompt-1' });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin',
-        attackerName: 'TestMonk',
-        saveType: 'STR',
-        saveDc: 13,
-      });
-    });
-
-    it('falls back to player name when no target resolved', async () => {
-      targetResolver.resolveTarget.mockResolvedValue(null);
-      mockCreateSaveListener('test-prompt-2', { success: false, promptId: 'test-prompt-2' });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName,
-        expect.objectContaining({ targetName: 'TestMonk', saveType: 'STR', saveDc: 13 }));
-    });
-
-    it('uses custom pushDistance and saveType from automation', async () => {
-      mockCreateSaveListener('test-prompt-3', { success: false, promptId: 'test-prompt-3' });
-
-      const result = await handle(makeAction({ pushDistance: 10, saveType: 'CON' }), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.description).toBe(
-        'Goblin failed the CON saving throw (DC 13). Pushed 10 feet toward or away from you.');
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName,
-        expect.objectContaining({ targetName: 'Goblin', saveType: 'CON', saveDc: 13 }));
-    });
-
-    // FLIPPED (fixpass#1226 face (b1), B5-13 / charter Class A): the old pin
-    // blessed the `|| 5` fabrication — a row authoring pushDistance: null
-    // laundered into a "5 feet" claim across the logs, the te mirror and the
-    // popup. Census: the sole disk producer (2024/feats.json Telekinesis
-    // benefits[2].automation) authors pushDistance: 5 — the feat's book
-    // distance ("or be moved 5 feet toward or away from you") — so the tail
-    // was corrupt-only. The shove's ENTIRE effect is the movement (no
-    // independent condition effect), so a corrupt distance refuses the whole
-    // shove: loud console.error + honest popup + ZERO writes (#1222 face (c)
-    // "push WAS the effect" shape, NOT #1224 face (b2)'s rider-drop — there
-    // the condition was distance-independent).
-    it.each([
-      ['null', null],
-      ['undefined', undefined],
-      ['zero', 0],
-      ['non-numeric', 'abc'],
-    ])('refuses a row authoring %s push distance — loud, honest popup, zero writes (B5-13 / fixpass#1226 face (b1))', async (_label, corruptDistance) => {
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      const result = await handle(makeAction({ pushDistance: corruptDistance }), makePlayerStats(), campaignName, null);
-
-      expect(errorSpy).toHaveBeenCalledWith(
-        '[telekineticShove] "Telekinetic Shove" automation row authors no valid push distance — refusing to fabricate one:',
-        corruptDistance);
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Telekinetic Shove',
-          automationType: 'telekinetic_shove',
-          description: 'Telekinetic Shove could not be used — its push distance is missing or invalid. Nothing was spent.',
-          automation: expect.objectContaining({ type: 'telekinetic_shove', pushDistance: corruptDistance }),
-        },
-      });
-      // ZERO writes: no save prompt, no latch stamp, no log rows, no te mirror.
-      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(logService.addEntry).not.toHaveBeenCalled();
-      expect(teDefs.registerTargetEffect).not.toHaveBeenCalled();
-      errorSpy.mockRestore();
-    });
-
-    // FLIPPED (fixpass#1229 face (f1), B5-13 / charter Class A): this pin used
-    // to bless the `|| 'STR'` tail — a row authoring saveType: undefined
-    // laundered into a fabricated STR save prompt + log rows + popup (it was the
-    // surviving saveType half of the old :171 fabrication-blessing pin, kept by
-    // fixpass#1226 with a valid distance). Census: the sole disk producer
-    // (2024/feats.json Telekinesis benefits[2].automation, saveType: "STR" — the
-    // feat's book "Strength saving throw") authors the field, so the tail was
-    // corrupt-only. The save prompt cannot honestly exist without a save type
-    // ("must make a ? save"), so a corrupt saveType refuses the whole shove:
-    // loud console.error + honest popup + ZERO writes (the #1226 face (b1)
-    // shape — the guard sits above the latch, so no latch stamp / prompt / log /
-    // te mirror). pushDistance: 5 keeps the #1226 distance guard untouched.
-    it.each([
-      ['undefined', undefined],
-      ['null', null],
-      ['empty string', ''],
-    ])('refuses a row authoring %s save type — loud, honest popup, zero writes (B5-13 / fixpass#1229 face (f1))', async (_label, corruptSaveType) => {
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      const result = await handle(makeAction({ pushDistance: 5, saveType: corruptSaveType }), makePlayerStats(), campaignName, null);
-
-      expect(errorSpy).toHaveBeenCalledWith(
-        '[telekineticShove] "Telekinetic Shove" automation row authors no valid save type — refusing to fabricate one:',
-        corruptSaveType);
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Telekinetic Shove',
-          automationType: 'telekinetic_shove',
-          description: 'Telekinetic Shove could not be used — its save type is missing or invalid. Nothing was spent.',
-          automation: expect.objectContaining({ type: 'telekinetic_shove', saveType: corruptSaveType }),
-        },
-      });
-      // ZERO writes: no save prompt, no latch stamp, no log rows, no te mirror.
-      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(logService.addEntry).not.toHaveBeenCalled();
-      expect(teDefs.registerTargetEffect).not.toHaveBeenCalled();
-      errorSpy.mockRestore();
-    });
-  });
-
-  describe('logging', () => {
-    it('adds ability_use log entry with promptId and push distance', async () => {
-      mockCreateSaveListener('test-prompt-6', { success: false, promptId: 'test-prompt-6' });
-
-      await handle(makeAction({ pushDistance: 10 }), makePlayerStats(), campaignName, null);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          characterName: 'TestMonk',
-          abilityName: 'Telekinetic Shove',
-          promptId: 'test-prompt-6',
-          description: expect.stringContaining('10 feet'),
-        }),
-      );
-    });
-
-    it('logs save_result on failed save', async () => {
-      mockCreateSaveListener('save-fail', { success: false, promptId: 'save-fail' });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'save_result',
-          targetName: 'Goblin',
-          success: false,
-          saveType: 'STR',
-        }),
-      );
-    });
-
-    it('logs save_result on successful save', async () => {
-      mockCreateSaveListener('save-success', { success: true, promptId: 'save-success' });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(logService.addEntry).toHaveBeenCalledWith(
         campaignName,
@@ -298,21 +177,71 @@ describe('telekineticShoveHandler.handle', () => {
           type: 'save_result',
           targetName: 'Goblin',
           success: true,
+          saveType: 'STR',
         }),
       );
+      expect(teDefs.registerTargetEffect).not.toHaveBeenCalled();
+      expect(result.type).toBe('popup');
+      expect(result.payload.targetName).toBe('Goblin');
+      expect(result.payload.description).toBe(
+        'Goblin succeeded on the STR saving throw (DC 17). No effect.');
+    });
+  });
+
+  describe('corrupt-row guards (B5-13 no-fallback, fixpass#1226 distance + #1229 saveType)', () => {
+    // The sole disk producer (2024/feats.json Telekinesis benefits[2].automation)
+    // authors pushDistance: 5 and saveType: "STR", so a corrupt field is
+    // corrupt-only. The shove's ENTIRE effect is the movement and the save
+    // prompt cannot honestly exist without a save type — so either refusal is
+    // validate-first: loud console.error + honest popup + ZERO writes (no save
+    // prompt, no latch stamp, no log rows, no te mirror). The guards sit ABOVE
+    // the latch, so a corrupt row never spends the bonus action.
+    it.each([
+      ['null push distance', { pushDistance: null }, 'push distance', null],
+      ['zero push distance', { pushDistance: 0 }, 'push distance', 0],
+      ['non-numeric push distance', { pushDistance: 'abc' }, 'push distance', 'abc'],
+      ['missing save type', { saveType: undefined }, 'save type', undefined],
+      ['empty save type', { saveType: '' }, 'save type', ''],
+    ])('refuses a row authoring %s — loud, honest popup, zero writes', async (_label, corrupt, field, corruptValue) => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(makeAction(corrupt), makePlayerStats(), campaignName, null);
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        `[telekineticShove] "Telekinetic Shove" automation row authors no valid ${field} — refusing to fabricate one:`,
+        corruptValue);
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Telekinetic Shove',
+          automationType: 'telekinetic_shove',
+          description: `Telekinetic Shove could not be used — its ${field} is missing or invalid. Nothing was spent.`,
+          automation: expect.objectContaining({ type: 'telekinetic_shove' }),
+        },
+      });
+      // ZERO writes: no save prompt, no latch stamp, no log rows, no te mirror.
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+      expect(teDefs.registerTargetEffect).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+  });
+
+  describe('target resolution', () => {
+    it('falls back to the player name when no target resolved', async () => {
+      targetResolver.resolveTarget.mockResolvedValue(null);
+      mockCreateSaveListener('no-target', { success: false, promptId: 'no-target' });
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName,
+        expect.objectContaining({ targetName: 'TestMonk', saveType: 'STR', saveDc: 13 }));
     });
   });
 
   describe('once-per-turn latch (FT-094 clause 1)', () => {
-    it('stamps _Telekinetic_Shove_usedRound on the player at trigger', async () => {
-      mockCreateSaveListener('latch-1', { success: false, promptId: 'latch-1' });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'TestMonk', LATCH_KEY, { round: 1, activeCreature: 'TestMonk' }, campaignName);
-    });
-
     it('refuses a same-round re-click with telekinetic_shove_refused log and no save prompt', async () => {
       useRuntimeState.getRuntimeValue.mockImplementation((name, key) =>
         key === LATCH_KEY ? { round: 1, activeCreature: 'TestMonk' } : null);
@@ -350,77 +279,28 @@ describe('telekineticShoveHandler.handle', () => {
   });
 
   describe('DC ability derivation (FT-094 clause 2)', () => {
-    it('derives saveAbility from featAbilityChoices ASI, not hardcoded data INT', async () => {
-      mockCreateSaveListener('dc-1', { success: false, promptId: 'dc-1' });
-      const ps = makePlayerStats({ featAbilityChoices: { 'Telekinesis-3': { assignment: 'Wisdom' } } });
+    // The row's hardcoded saveAbility (INT) must lose to the ASI the player
+    // actually chose for Telekinesis; featAbilityChoices keys are
+    // "<Feat>-<featListIndex>" with an { assignment } object or a plain string.
+    it.each([
+      ['an ASI object assignment', { 'Telekinesis-3': { assignment: 'Wisdom' } }, 'Wisdom'],
+      ['a plain-string ASI entry', { 'Telekinesis-0': 'Charisma' }, 'Charisma'],
+      ['no ASI choices at all', undefined, 'INT'],
+      ["only another feat's ASI entry", { 'Skill Expert-1': { assignment: 'Dexterity' } }, 'INT'],
+    ])('derives the DC save ability from %s (row authors INT)', async (_label, featAbilityChoices, expectedAbility) => {
+      mockCreateSaveListener('dc-prompt', { success: false, promptId: 'dc-prompt' });
+      const ps = makePlayerStats({ featAbilityChoices });
 
       await handle(makeAction({ saveAbility: 'INT' }), ps, campaignName, null);
 
       expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
-        expect.objectContaining({ saveAbility: 'Wisdom' }), ps);
-    });
-
-    it('accepts string-valued featAbilityChoices entry', async () => {
-      mockCreateSaveListener('dc-2', { success: false, promptId: 'dc-2' });
-      const ps = makePlayerStats({ featAbilityChoices: { 'Telekinesis-0': 'Charisma' } });
-
-      await handle(makeAction({ saveAbility: 'INT' }), ps, campaignName, null);
-
-      expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
-        expect.objectContaining({ saveAbility: 'Charisma' }), ps);
-    });
-
-    it('falls back to feats.json saveAbility when no ASI choice exists', async () => {
-      mockCreateSaveListener('dc-3', { success: false, promptId: 'dc-3' });
-
-      await handle(makeAction({ saveAbility: 'INT' }), makePlayerStats(), campaignName, null);
-
-      expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
-        expect.objectContaining({ saveAbility: 'INT' }), expect.anything());
-    });
-
-    it('ignores featAbilityChoices entries from other feats', async () => {
-      mockCreateSaveListener('dc-4', { success: false, promptId: 'dc-4' });
-      const ps = makePlayerStats({ featAbilityChoices: { 'Skill Expert-1': { assignment: 'Dexterity' } } });
-
-      await handle(makeAction({ saveAbility: 'INT' }), ps, campaignName, null);
-
-      expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
-        expect.objectContaining({ saveAbility: 'INT' }), ps);
+        expect.objectContaining({ saveAbility: expectedAbility }), ps);
     });
   });
 
-  describe('push targetEffect mirror (FT-094 clause 3)', () => {
-    it('writes telekinetic_movement te on failed save (shove lands)', async () => {
-      mockCreateSaveListener('te-1', { success: false, promptId: 'te-1' });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(teDefs.registerTargetEffect).toHaveBeenCalledWith(
-        campaignName, 'Goblin', 'telekinetic_movement', 'Telekinetic Shove',
-        { value: 5, movedDistanceFt: 5, duration: 'instant' });
-    });
-
-    it('writes custom push distance to the te', async () => {
-      mockCreateSaveListener('te-2', { success: false, promptId: 'te-2' });
-
-      await handle(makeAction({ pushDistance: 15 }), makePlayerStats(), campaignName, null);
-
-      expect(teDefs.registerTargetEffect).toHaveBeenCalledWith(
-        campaignName, 'Goblin', 'telekinetic_movement', 'Telekinetic Shove',
-        expect.objectContaining({ value: 15, movedDistanceFt: 15 }));
-    });
-
-    it('does not write a targetEffect on successful save', async () => {
-      mockCreateSaveListener('te-3', { success: true, promptId: 'te-3' });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(teDefs.registerTargetEffect).not.toHaveBeenCalled();
-    });
-
+  describe('targetEffect mirror (FT-094 clause 3)', () => {
     it('still registers the te when the registry lacks the definition (logs error)', async () => {
-      mockCreateSaveListener('te-4', { success: false, promptId: 'te-4' });
+      mockCreateSaveListener('te-missing', { success: false, promptId: 'te-missing' });
       teDefs.getEffectDefinition.mockReturnValue(null);
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 

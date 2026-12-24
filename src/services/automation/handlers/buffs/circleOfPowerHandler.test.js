@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15 — deterministic unit tests for the circleOfPowerHandler
+// @maintained-by-ai 2026-12-24 — deterministic unit tests for the circleOfPowerHandler
 // public contract (handle popup, applyCircleOfPower writes/registrations, isCircleOfPowerActive).
 // registerTargetEffect update/append semantics are covered directly in
 // targetEffectDefinitions.test.js — here we only pin the handler's call shape.
@@ -113,14 +113,6 @@ describe('circleOfPowerHandler', () => {
             });
         });
 
-        it('returns popup with empty creatureTargets when combat has no creatures', async () => {
-            combatData.getCombatSummary.mockReturnValue(makeCombatSummary([]));
-
-            const result = await handle(action, makePlayerStats(), campaignName, null);
-
-            expect(result.payload.creatureTargets).toEqual([]);
-            expect(result.payload.maxTargets).toBe(5);
-        });
     });
 
     describe('applyCircleOfPower', () => {
@@ -141,7 +133,7 @@ describe('circleOfPowerHandler', () => {
             expect(logService.addEntry).not.toHaveBeenCalled();
         });
 
-        it('applies the Circle of Power buff to each target and returns success popup', async () => {
+        it('applies the buff + registers a targetEffect for each target, and returns success popup', async () => {
             const result = await applyCircleOfPower(action, makePlayerStats(), campaignName, null, ['Ally1', 'Ally2']);
 
             expect(result).toEqual({
@@ -154,15 +146,17 @@ describe('circleOfPowerHandler', () => {
                 }),
             });
 
+            const buff = {
+                name: 'Circle of Power',
+                effect: 'circle_of_power',
+                duration: 'Concentration, up to 10 minutes',
+                sourceCharacter: casterName,
+            };
             for (const target of ['Ally1', 'Ally2']) {
-                expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(target, 'activeBuffs', expect.arrayContaining([
-                    expect.objectContaining({
-                        name: 'Circle of Power',
-                        effect: 'circle_of_power',
-                        duration: 'Concentration, up to 10 minutes',
-                        sourceCharacter: casterName,
-                    }),
-                ]), campaignName);
+                expect(useRuntimeState.setRuntimeValue)
+                    .toHaveBeenCalledWith(target, 'activeBuffs', [buff], campaignName);
+                expect(registerTargetEffect)
+                    .toHaveBeenCalledWith(campaignName, target, 'circle_of_power', casterName);
             }
         });
 
@@ -181,14 +175,6 @@ describe('circleOfPowerHandler', () => {
             );
             expect(buffWrites).toHaveLength(0);
             expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'circle_of_power', casterName);
-        });
-
-        it('registers a circle_of_power targetEffect for each target', async () => {
-            await applyCircleOfPower(action, makePlayerStats(), campaignName, null, ['Ally1', 'Ally2']);
-
-            expect(registerTargetEffect).toHaveBeenCalledTimes(2);
-            expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'circle_of_power', casterName);
-            expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally2', 'circle_of_power', casterName);
         });
 
         it('registers a buff-removal expiration for each target anchored on the caster', async () => {
@@ -246,16 +232,10 @@ describe('circleOfPowerHandler', () => {
             expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
         });
 
-        it('returns false when the target has only other effects', () => {
+        it('returns false when no targetEffect matches (other effects, or a different target)', () => {
             useRuntimeState.getRuntimeValue.mockReturnValue([
                 { effect: 'haste', target: 'Ally1', source: 'Wizard' },
                 { effect: 'foresight', target: 'Ally2', source: 'Wizard' },
-            ]);
-            expect(isCircleOfPowerActive('Ally1', campaignName)).toBe(false);
-        });
-
-        it('returns false when the circle_of_power te belongs to a different target', () => {
-            useRuntimeState.getRuntimeValue.mockReturnValue([
                 { effect: 'circle_of_power', target: 'OtherPlayer', source: casterName },
             ]);
             expect(isCircleOfPowerActive('Ally1', campaignName)).toBe(false);

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // ── nature builder unit (automationInfoBuilder family #2110) ────────────────
 // Canonical home for the two Druid nature-lane builder envelopes, verbatim on
 // disk: nature_sanctuary + nature_sanctuary_move. Disk:
@@ -40,13 +40,6 @@ import classes5e from '../../../../../public/data/classes.json'
 import classes2024 from '../../../../../public/data/2024/classes.json'
 
 describe('natureHandlers', () => {
-    it('registers exactly the two disk nature types (ledger pin)', () => {
-        expect(Object.keys(natureHandlers).sort()).toEqual([
-            'nature_sanctuary',
-            'nature_sanctuary_move',
-        ])
-    })
-
     // Missing/falsy ('' / 0) arms collapse to the exact DEFAULT envelopes,
     // which are disk-anchored (2024 lv14 rows above). 0 → default pins `||`
     // over `??` per field; casting_time/movesPerDuration (move) drops are

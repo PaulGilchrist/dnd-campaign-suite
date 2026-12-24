@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Contract tests for the Font of Inspiration automation handler.
 // Deterministic: handle(action, playerStats, campaignName) is a pure function of
 // (action name, charisma bonus, spell slot maxes, runtime state) → popup payload +
 // runtime writes + log entry. Runtime state is mocked as a consistent state map (not
 // positional return sequences) so tests stay stable as long as handler behaviour holds.
-// Note: the handler's "No spell slots of level N available" branch is defensive dead
-// code (findLowestAvailableSpellSlot already guarantees stored > 0 in the same tick),
-// so no test constructs that impossible state.
+// Note: the handler's `slotStored <= 0` refuse branch (fontOfInspirationHandler.js:114)
+// is defensive dead code — findLowestAvailableSpellSlot already guarantees stored > 0
+// in the same tick — so no test constructs that impossible state.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -66,6 +66,22 @@ function mockRuntimeState(state = {}) {
   useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => state[key]);
 }
 
+// Shared assertion for the two validate-first guards (NaN-GATE family): a corrupt
+// bucket must produce a loud console.error, the honest refusal popup, ZERO runtime
+// writes and zero log rows.
+async function expectLoudRefusal(action, playerStats, expectedPopup, expectedErrorArgs) {
+  const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const result = await handle(action, playerStats, campaignName, null);
+    expect(result).toEqual(expectedPopup);
+    expect(consoleErrorSpy).toHaveBeenCalledWith(...expectedErrorArgs);
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(logService.addEntry).not.toHaveBeenCalled();
+  } finally {
+    consoleErrorSpy.mockRestore();
+  }
+}
+
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('fontOfInspirationHandler.handle', () => {
@@ -73,75 +89,53 @@ describe('fontOfInspirationHandler.handle', () => {
     vi.clearAllMocks();
   });
 
-  describe('bardic inspiration at maximum', () => {
-    it('returns info popup and writes nothing when uses are at maximum', async () => {
-      mockRuntimeState({ bardicInspirationUses: 3 });
+  // One gate: `biStored >= biMax` refuses with the (max/max) popup and ZERO writes.
+  // The cases pin its boundary faces — stored == max, stored > max (the display must
+  // cap at biMax, never echo a corrupt stored value), and a missing key (defaults to
+  // max via the `biCurrent != null` leg).
+  describe('at-maximum gate', () => {
+    it.each([
+      ['at maximum', 3],
+      ['above maximum', 5],
+      ['missing from the store', undefined],
+    ])('refuses with the maximum popup when uses are %s', async (_label, stored) => {
+      mockRuntimeState({ bardicInspirationUses: stored });
       const action = makeAction();
 
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.name).toBe('Font of Inspiration');
-      expect(result.payload.description).toBe(
-        'Font of Inspiration: Bardic Inspiration uses are already at maximum (3/3).'
-      );
-      expect(result.payload.automation).toEqual(action.automation);
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Font of Inspiration',
+          description: 'Font of Inspiration: Bardic Inspiration uses are already at maximum (3/3).',
+          automation: action.automation,
+        },
+      });
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('caps the popup display at max when stored uses exceed max', async () => {
-      mockRuntimeState({ bardicInspirationUses: 5 });
-      const ps = makePlayerStats({ abilities: [{ name: 'Charisma', bonus: 2 }] });
-
-      const result = await handle(makeAction(), ps, campaignName, null);
-
-      expect(result.payload.description).toBe(
-        'Font of Inspiration: Bardic Inspiration uses are already at maximum (2/2).'
-      );
-    });
-
-    it('treats null or undefined stored uses as maximum', async () => {
-      for (const stored of [null, undefined]) {
-        mockRuntimeState({ bardicInspirationUses: stored });
-
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-        expect(result.payload.description).toBe(
-          'Font of Inspiration: Bardic Inspiration uses are already at maximum (3/3).'
-        );
-      }
     });
   });
 
   // ── W1(a) minimum-1 floor — CHA≤10 / missing CHA (read-side max) ──
   // Owner ruling SESSION 20 (W1(a)): "uses = max(1, CHA modifier)"; RAW (both
   // rulesets' Bardic Inspiration): "Charisma modifier (minimum of once)".
-  // getBardicInspirationMax was the un-floored `charisma?.bonus || 0` read —
-  // a CHA≤10 bard (or a missing CHA entry) saw "already at maximum (0/0)" and
-  // could NEVER spend a Font of Inspiration slot: fail-closed (honest
-  // direction), but not RAW's "minimum of once". C5 floored the DATA rows
-  // (uses_expression "CHA modifier_min_1" — bardicInspirationHandler.test.js
-  // census) and the short-rest re-seed (restRules-shortRest.js
-  // addFontOfInspirationUpdates); B3-2 floored the reaction read
-  // (reactionDebuffHandler resolveUsesBudget); this lane owns the FoI
-  // spend-gate read — same Math.max(bonus || 0, 1) shape as the sibling
-  // maxGD/maxWP seed floors in trackedResources.js.
+  // getBardicInspirationMax floors with Math.max(charisma?.bonus || 0, 1); C5
+  // floored the data rows, the short-rest re-seed and the reaction read the same
+  // way. The cases pin the two distinct read legs of `charisma?.bonus || 0`: a
+  // truthy negative bonus, and a missing Charisma entry (falsy → 0, floored to 1).
   describe('W1(a) minimum-1 floor — CHA≤10 / missing CHA', () => {
     it.each([
-      ['CHA 10 (bonus 0)', [{ name: 'Charisma', bonus: 0 }]],
       ['CHA 8 (bonus -2)', [{ name: 'Charisma', bonus: -2 }]],
       ['Charisma ability missing', []],
-      ['abilities undefined', undefined],
     ])('%s: a 0-use bard is BELOW the floored max — the slot SPENDS (regain 0→1)', async (_label, abilities) => {
       mockRuntimeState({ bardicInspirationUses: 0, spell_slots_level_1: 4 });
 
       const result = await handle(makeAction(), makePlayerStats({ abilities }), campaignName, null);
 
       // The discriminator vs the un-floored read: `0 >= 0` was TRUE →
-      // "already at maximum (0/0)" refusal, ZERO writes (the old
-      // 'defaults max to 0 when Charisma ability is missing or undefined'
-      // pin). Post-floor the slot spends and the pool regains to the floored 1.
+      // "already at maximum (0/0)" refusal, ZERO writes. Post-floor the slot
+      // spends and the pool regains to the floored 1.
       expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
         1, playerName, 'spell_slots_level_1', 3, campaignName,
       );
@@ -153,13 +147,15 @@ describe('fontOfInspirationHandler.handle', () => {
       );
     });
 
-    it.each([
-      ['CHA 10 (bonus 0)', [{ name: 'Charisma', bonus: 0 }]],
-      ['CHA 8 (bonus -2)', [{ name: 'Charisma', bonus: -2 }]],
-    ])('%s: at the floored max the regain REFUSES — the gate fires at 1/1 where the raw 0 max called EVERY state "maximum"', async (_label, abilities) => {
+    it('at the floored max the regain REFUSES — the gate fires at 1/1', async () => {
       mockRuntimeState({ bardicInspirationUses: 1, spell_slots_level_1: 4 });
 
-      const result = await handle(makeAction(), makePlayerStats({ abilities }), campaignName, null);
+      const result = await handle(
+        makeAction(),
+        makePlayerStats({ abilities: [{ name: 'Charisma', bonus: -2 }] }),
+        campaignName,
+        null,
+      );
 
       expect(result.payload.description).toBe(
         'Font of Inspiration: Bardic Inspiration uses are already at maximum (1/1).'
@@ -187,29 +183,7 @@ describe('fontOfInspirationHandler.handle', () => {
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('expends the lowest available spell slot level, skipping empty lower levels', async () => {
-      mockRuntimeState({
-        bardicInspirationUses: 2,
-        spell_slots_level_1: 0,
-        spell_slots_level_2: 0,
-        spell_slots_level_3: 2,
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
-        1,
-        playerName,
-        'spell_slots_level_3',
-        1,
-        campaignName,
-      );
-      expect(result.payload.description).toBe(
-        'Font of Inspiration: Expended a level 3 spell slot. Bardic Inspiration uses: 3/3.'
-      );
-    });
-
-    it('treats null stored slots as full and skips empty lower levels', async () => {
+    it('expends the lowest available slot — skipping empty levels and treating null as full', async () => {
       mockRuntimeState({
         bardicInspirationUses: 1,
         spell_slots_level_1: 0,
@@ -219,11 +193,7 @@ describe('fontOfInspirationHandler.handle', () => {
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
-        1,
-        playerName,
-        'spell_slots_level_2',
-        2,
-        campaignName,
+        1, playerName, 'spell_slots_level_2', 2, campaignName,
       );
       expect(result.payload.description).toBe(
         'Font of Inspiration: Expended a level 2 spell slot. Bardic Inspiration uses: 2/3.'
@@ -231,45 +201,35 @@ describe('fontOfInspirationHandler.handle', () => {
     });
   });
 
-  describe('successful font of inspiration', () => {
-    it('decrements the spell slot and increments bardic inspiration uses for the given player', async () => {
+  describe('successful expenditure', () => {
+    it('spends the lowest slot, regains one use for the named player, and logs the ability use', async () => {
       const ps = makePlayerStats({ name: 'Eldara the Wise' });
       mockRuntimeState({ bardicInspirationUses: 2, spell_slots_level_1: 4 });
+      const action = makeAction();
 
-      const result = await handle(makeAction(), ps, campaignName, null);
+      const result = await handle(action, ps, campaignName, null);
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Font of Inspiration',
+          description: 'Font of Inspiration: Expended a level 1 spell slot. Bardic Inspiration uses: 3/3.',
+          automation: action.automation,
+        },
+      });
       expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
-        1,
-        'Eldara the Wise',
-        'spell_slots_level_1',
-        3,
-        campaignName,
+        1, 'Eldara the Wise', 'spell_slots_level_1', 3, campaignName,
       );
       expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
-        2,
-        'Eldara the Wise',
-        'bardicInspirationUses',
-        3,
-        campaignName,
+        2, 'Eldara the Wise', 'bardicInspirationUses', 3, campaignName,
       );
-      expect(result.payload.description).toBe(
-        'Font of Inspiration: Expended a level 1 spell slot. Bardic Inspiration uses: 3/3.'
-      );
-      expect(result.payload.automation).toEqual(makeAction().automation);
-    });
-
-    it('logs the ability use with correct data', async () => {
-      mockRuntimeState({ bardicInspirationUses: 2, spell_slots_level_1: 4 });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
+      // Every automation must log to the campaign log when triggered.
       expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'ability_use',
-        characterName: playerName,
+        characterName: 'Eldara the Wise',
         abilityName: 'Font of Inspiration',
-        description: 'TestBard used Font of Inspiration: expended a level 1 spell slot to regain 1 Bardic Inspiration use.',
+        description: 'Eldara the Wise used Font of Inspiration: expended a level 1 spell slot to regain 1 Bardic Inspiration use.',
         timestamp: expect.any(Number),
       });
     });
@@ -280,36 +240,29 @@ describe('fontOfInspirationHandler.handle', () => {
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
-        1,
-        playerName,
-        'spell_slots_level_1',
-        2,
-        campaignName,
+        1, playerName, 'spell_slots_level_1', 2, campaignName,
       );
       expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
-        2,
-        playerName,
-        'bardicInspirationUses',
-        3,
-        campaignName,
+        2, playerName, 'bardicInspirationUses', 3, campaignName,
       );
       expect(result.payload.description).toBe(
         'Font of Inspiration: Expended a level 1 spell slot. Bardic Inspiration uses: 3/3.'
       );
     });
 
-    it('treats negative stored bardic inspiration uses as below maximum', async () => {
+    it('treats negative stored uses as below maximum — regain lands on 0, unclamped', async () => {
       mockRuntimeState({ bardicInspirationUses: -1, spell_slots_level_1: 4 });
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('popup');
       expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
-        2,
-        playerName,
-        'bardicInspirationUses',
-        0,
-        campaignName,
+        1, playerName, 'spell_slots_level_1', 3, campaignName,
+      );
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
+        2, playerName, 'bardicInspirationUses', 0, campaignName,
+      );
+      expect(result.payload.description).toBe(
+        'Font of Inspiration: Expended a level 1 spell slot. Bardic Inspiration uses: 0/3.'
       );
     });
   });
@@ -346,26 +299,25 @@ describe('fontOfInspirationHandler.handle', () => {
   });
 
   // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): two coupled leaks in the
-  // SAME :73-74 write batch (slot spend + BI regain commit together). Finite
-  // faces are already covered by 'converts string runtime values to numbers'
-  // above — the guard checks finiteness, not typeof.
+  // SAME write batch (slot spend + BI regain commit together). The guard is the
+  // FIRST check, so every corrupt face reaches it. Finiteness, not typeof — the
+  // finite string faces are covered by 'converts string runtime values to numbers'
+  // above; these pin the two non-finite input classes.
   describe('NaN-GATE corrupt stored buckets', () => {
-    // biStored leak: a non-numeric bardicInspirationUses coerces to NaN, and
+    // biStored leak: a non-numeric bucket coerces to NaN through Number(), and
     // `NaN >= biMax` is FALSE — the at-maximum gate would PASS and the regain
-    // write would store NaN+1. The guard is the FIRST check, so every corrupt
-    // face reaches it. Loud console.error, ZERO writes, no log rows.
+    // write would store NaN+1.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses the regain loudly when bardicInspirationUses is %s', async (_label, uses) => {
       mockRuntimeState({ bardicInspirationUses: uses, spell_slots_level_1: 4 });
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const action = makeAction();
-        const result = await handle(action, makePlayerStats(), campaignName, null);
-        expect(result).toEqual({
+      const action = makeAction();
+
+      await expectLoudRefusal(
+        action,
+        makePlayerStats(),
+        {
           type: 'popup',
           payload: {
             type: 'automation_info',
@@ -373,30 +325,27 @@ describe('fontOfInspirationHandler.handle', () => {
             description: 'Font of Inspiration: stored Bardic Inspiration uses are invalid — nothing was expended.',
             automation: action.automation,
           },
-        });
-        expect(consoleErrorSpy).toHaveBeenCalledWith(
+        },
+        [
           '[fontOfInspirationHandler] Refusing regain — stored bardicInspirationUses is not a finite number:',
           playerName,
-        );
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(logService.addEntry).not.toHaveBeenCalled();
-      } finally {
-        consoleErrorSpy.mockRestore();
-      }
+        ],
+      );
     });
 
     // slotStored leak: findLowestAvailableSpellSlot's `stored > 0` select filter
-    // BLOCKS a NaN bucket (NaN > 0 is FALSE — it skips to a lower level or
-    // returns null) but PASSES Infinity, and `Infinity <= 0` is also FALSE — so
-    // an infinite stored slot would spend Infinity−1. Only the Infinity face
-    // leaks here (NaN is filtered upstream). Loud console.error, ZERO writes.
+    // BLOCKS a NaN bucket (NaN > 0 is FALSE — it skips or returns null) but PASSES
+    // Infinity, and `Infinity <= 0` is also FALSE — so an infinite stored slot
+    // would spend Infinity−1. Only the Infinity face leaks here (NaN is filtered
+    // upstream).
     it('refuses the slot spend loudly when the stored slot counter is Infinity', async () => {
       mockRuntimeState({ bardicInspirationUses: 0, spell_slots_level_1: Infinity });
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const action = makeAction();
-        const result = await handle(action, makePlayerStats(), campaignName, null);
-        expect(result).toEqual({
+      const action = makeAction();
+
+      await expectLoudRefusal(
+        action,
+        makePlayerStats(),
+        {
           type: 'popup',
           payload: {
             type: 'automation_info',
@@ -404,17 +353,13 @@ describe('fontOfInspirationHandler.handle', () => {
             description: 'Font of Inspiration: No spell slots of level 1 available.',
             automation: action.automation,
           },
-        });
-        expect(consoleErrorSpy).toHaveBeenCalledWith(
+        },
+        [
           '[fontOfInspirationHandler] Refusing slot spend — stored spell-slot counter is not a finite number:',
           playerName,
           'spell_slots_level_1',
-        );
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(logService.addEntry).not.toHaveBeenCalled();
-      } finally {
-        consoleErrorSpy.mockRestore();
-      }
+        ],
+      );
     });
   });
 });

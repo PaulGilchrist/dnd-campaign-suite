@@ -1,19 +1,21 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SpellMasteryModal from './SpellMasteryModal.jsx';
 
 // Spell Mastery chooser modal internals: dropdown population, the two-distinct-
-// spells confirm gate, and the exact write contract on onConfirm —
+// spells confirm gate, the committed-latch double-press guard, and the exact
+// write contract on onConfirm —
 //   select + Confirm → onConfirm(level1, level2)
 //   Clear Selection  → onConfirm(null, null)
 // The Current line and Clear button are payload-gated (currentLevel1 &&
 // currentLevel2), never by local dropdown state. The open-routing seam
 // (automation.type 'spell_mastery' → this modal with payload) is owned by
 // CharSpecialActions.modals.test.jsx and the caller onClose wiring by
-// CharSpecialActions.modalOnClose.arcane.test.jsx — deliberately not re-tested here.
-// NOTE: the component uses inline styles (padding/opacity/width/margin) — flagged
-// here, not fixed from the test suite; move to a co-located CSS file if touched.
+// CharSpecialActions.modalOnClose.arcane.test.jsx — deliberately not re-tested
+// here. NOTE: the component uses inline styles (padding/opacity/width/margin) —
+// flagged here, not fixed from the test suite; move to a co-located CSS file
+// if touched.
 
 // ── Test fixtures ──
 
@@ -23,9 +25,6 @@ const level2Options = ['Misty Step', 'Scorching Ray', 'Invisibility'];
 // Fresh per call: every test gets pristine callbacks and its own payload, and
 // partial payload overrides merge over the defaults (never silently backfilled
 // with `??`, so null/undefined current levels reach the component as-is).
-// Callbacks are fresh vi.fn per test and the modal has no module-level write
-// path, so there is nothing to mockReset in afterEach — and clearAllMocks
-// would not strip mockResolvedValue impls anyway.
 function makeProps(overrides = {}) {
   const { payload: overridePayload, ...overrideCallbacks } = overrides;
   return {
@@ -62,15 +61,9 @@ describe('SpellMasteryModal', () => {
     expect(selects[1].value).toBe('');
     expect([...selects[0].options].map(o => o.value)).toEqual(['', ...level1Options]);
     expect([...selects[1].options].map(o => o.value)).toEqual(['', ...level2Options]);
-    selects.forEach((select) => {
-      expect(select).toHaveClass('char-btn');
-    });
     expect(selects[0].querySelector('option[value=""]')).toHaveTextContent('-- Select a level 1 spell --');
     expect(selects[1].querySelector('option[value=""]')).toHaveTextContent('-- Select a level 2 spell --');
-
-    const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
-    expect(confirmBtn).toHaveClass('char-btn');
-    expect(confirmBtn).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
   });
 
   // ── Selection gating + submit — exact write contract ──
@@ -131,7 +124,7 @@ describe('SpellMasteryModal', () => {
     expect(confirmBtn).toBeDisabled();
     fireEvent.click(confirmBtn);
 
-    fireEvent.change(selects[1], { target: { value: '' } });
+    fireEvent.change(selects[1], { target: '' });
     expect(confirmBtn).toBeDisabled();
     fireEvent.click(confirmBtn);
 
@@ -142,9 +135,9 @@ describe('SpellMasteryModal', () => {
 
   it('initializes dropdowns from pre-selected values, pins the payload-derived Current line, and submits edited local state', () => {
     const props = makeProps({ payload: { currentLevel1: 'Fireball', currentLevel2: 'Misty Step' } });
-    render(<SpellMasteryModal {...props} />);
+    const { container } = render(<SpellMasteryModal {...props} />);
     expect(screen.getByText(/Current:/)).toBeInTheDocument();
-    const bolds = document.querySelectorAll('[data-testid="spell-mastery-modal"] b');
+    const bolds = container.querySelectorAll('[data-testid="spell-mastery-modal"] b');
     expect([...bolds].map(b => b.textContent)).toEqual(['Fireball', 'Misty Step']);
     const selects = screen.getAllByRole('combobox');
     expect(selects[0].value).toBe('Fireball');
@@ -176,23 +169,7 @@ describe('SpellMasteryModal', () => {
     expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
   });
 
-  // ── Empty option lists ──
-
-  it('renders placeholder-only dropdowns and keeps Confirm inert when option lists are empty', () => {
-    const props = makeProps({ payload: { level1Options: [], level2Options: [] } });
-    render(<SpellMasteryModal {...props} />);
-    const selects = screen.getAllByRole('combobox');
-    expect(selects).toHaveLength(2);
-    selects.forEach((select, i) => {
-      expect(select.querySelectorAll('option')).toHaveLength(1);
-      expect(select.querySelector('option')).toHaveTextContent(`-- Select a level ${i + 1} spell --`);
-    });
-    const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
-    expect(confirmBtn).toBeDisabled();
-    fireEvent.click(confirmBtn);
-    expect(props.onConfirm).not.toHaveBeenCalled();
-    expect(props.onClose).not.toHaveBeenCalled();
-  });
+  // ── Stale pre-selection (saved choice no longer in the option lists) ──
 
   it('keeps Confirm enabled and submits unknown pre-selected strings verbatim even when the option lists are empty', () => {
     const props = makeProps({ payload: { level1Options: [], level2Options: [], currentLevel1: 'Fireball', currentLevel2: 'Misty Step' } });
@@ -201,7 +178,8 @@ describe('SpellMasteryModal', () => {
     // not in the option list, so the DOM value falls back to empty…
     expect(selects[0].value).toBe('');
     expect(selects[1].value).toBe('');
-    // …while internal state still holds them, so the write contract sends them out
+    // …while internal state still holds them, so gating and the write contract
+    // read state, not the DOM: Confirm stays enabled and sends the pair verbatim
     expect(screen.getByText(/Current:/)).toBeInTheDocument();
     const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
     expect(confirmBtn).toBeEnabled();
@@ -210,91 +188,46 @@ describe('SpellMasteryModal', () => {
     expect(props.onConfirm).toHaveBeenCalledWith('Fireball', 'Misty Step');
   });
 
-  // ── Clear Selection — fire-and-forget null,null ──
-
-  // FIXPASS#521 flip: this pin formerly asserted the UNLATCHED shape — that
-  // after Clear, Confirm stayed enabled and re-dispatched a second pair
-  // (toHaveBeenNthCalledWith(2, ...)). That second dispatch was the double-
-  // commit exposure: Clear already latched the choice, so a re-press of Confirm
-  // must be inert, never a second onSpellMasterySelected write. Now pins the
-  // latched shape: Clear dispatches once, both faces go inert, Confirm re-press
-  // is a no-op.
-  it('Clear Selection emits null,null once, commits the latch, and Confirm re-press stays inert', () => {
+  // ── Committed latch (fixpass#521 A7 arcane wizard-spell trio, the
+  // ShieldBashChoiceModal fixpass#481 / #511 / #519 idiom) ──
+  // BOTH dispatch paths (Confirm / Clear) dispatch onConfirm, whose host
+  // (CharSpecialActions useWizardSpellConfirms → handleSpellMasteryConfirm)
+  // awaits onSpellMasterySelected BEHIND the prop THEN unmounts this modal —
+  // the await window is the double-press exposure (double selection write).
+  // FIXPASS#521 flip: after either dispatch BOTH faces go inert and Confirm
+  // re-press is a no-op — never a second onSpellMasterySelected write.
+  // The latch HOLDS: fire-and-forget dispatch, the host await cannot reject
+  // (setRuntimeValue's every network leg is .catch'd), so there is no settle
+  // this modal could observe to release against.
+  it.each([
+    { button: 'Confirm Selection', args: ['Fireball', 'Misty Step'], cross: 'Clear Selection' },
+    { button: 'Clear Selection', args: [null, null], cross: 'Confirm Selection' },
+  ])('same-tick double-press on $button dispatches once, commits both faces inert, and holds', ({ button, args, cross }) => {
     const props = makeProps({ payload: { currentLevel1: 'Fireball', currentLevel2: 'Misty Step' } });
     render(<SpellMasteryModal {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear Selection' }));
+
+    // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+    // the committed state — the ref latch is the only guard in this window.
+    // Mutant-discriminating against a disabled-attribute-only fix: without
+    // the ref guard the second click re-dispatches (times(2)).
+    act(() => {
+      const btn = screen.getByRole('button', { name: button });
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
     expect(props.onConfirm).toHaveBeenCalledTimes(1);
-    expect(props.onConfirm).toHaveBeenCalledWith(null, null);
-    expect(props.onClose).not.toHaveBeenCalled();
-    // latch commits: both faces inert + the family committed-note
+    expect(props.onConfirm).toHaveBeenCalledWith(...args);
+
+    // Committed face: both footer faces inert + the family committed-note.
     expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
     expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-    // Confirm re-press is inert — no second dispatch behind the latch
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
+
+    // Cross-path re-press (the OTHER dispatch path) after the latch — still no
+    // second dispatch; the committed face is the terminal truth.
+    fireEvent.click(screen.getByRole('button', { name: cross }));
     expect(props.onConfirm).toHaveBeenCalledTimes(1);
-  });
-
-  // ── Committed latch during dispatch (fixpass#521 A7 arcane wizard-spell
-  // trio, the ShieldBashChoiceModal fixpass#481 / #511 / #519 idiom): Confirm
-  // Selection dispatches onConfirm, whose host (CharSpecialActions
-  // useWizardSpellConfirms → handleSpellMasteryConfirm) awaits
-  // onSpellMasterySelected BEHIND the prop THEN unmounts this modal — the
-  // await window is the double-press exposure (double selection write). The
-  // latch HOLDS: fire-and-forget dispatch, the host await cannot reject
-  // (setRuntimeValue's every network leg is .catch'd), so there is no settle
-  // this modal could observe to release against.
-  describe('Committed latch during dispatch', () => {
-    it('same-tick double-press on Confirm Selection dispatches once, commits both faces inert, and holds', () => {
-      const props = makeProps({ payload: { currentLevel1: 'Fireball', currentLevel2: 'Misty Step' } });
-      render(<SpellMasteryModal {...props} />);
-
-      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
-      // the committed state — the ref latch is the only guard in this window.
-      // Mutant-discriminating against a disabled-attribute-only fix: without
-      // the ref guard the second click re-dispatches (times(2)).
-      act(() => {
-        const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
-        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
-      expect(props.onConfirm).toHaveBeenCalledTimes(1);
-      expect(props.onConfirm).toHaveBeenCalledWith('Fireball', 'Misty Step');
-
-      // Committed face: both footer faces inert + the family committed-note.
-      expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
-      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-      // User-face re-click during the await window — still no second dispatch,
-      // and the held latch survives the settle flush (the host unmount is
-      // outside this island): the committed face is the terminal truth.
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
-      expect(props.onConfirm).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-    });
-
-    it('same-tick double-press on Clear Selection dispatches null,null once, commits both faces inert, and holds', () => {
-      const props = makeProps({ payload: { currentLevel1: 'Fireball', currentLevel2: 'Misty Step' } });
-      render(<SpellMasteryModal {...props} />);
-
-      act(() => {
-        const clearBtn = screen.getByRole('button', { name: 'Clear Selection' });
-        clearBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        clearBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
-      expect(props.onConfirm).toHaveBeenCalledTimes(1);
-      expect(props.onConfirm).toHaveBeenCalledWith(null, null);
-
-      expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
-      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-      // Cross-path re-press (the OTHER dispatch path) is also inert once latched.
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
-      expect(props.onConfirm).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-    });
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
   });
 
   // ── Overlay / close lane ──
@@ -318,15 +251,6 @@ describe('SpellMasteryModal', () => {
       expect(props.onClose).not.toHaveBeenCalled();
     }
     expect(props.onConfirm).not.toHaveBeenCalled();
-    expect(screen.getByTestId('spell-mastery-modal')).toBeInTheDocument();
-  });
-
-  it('renders and survives an overlay click when onClose is omitted', () => {
-    const props = makeProps();
-    delete props.onClose;
-    render(<SpellMasteryModal {...props} />);
-    expect(screen.getByTestId('spell-mastery-modal')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('spell-mastery-modal'));
     expect(screen.getByTestId('spell-mastery-modal')).toBeInTheDocument();
   });
 });

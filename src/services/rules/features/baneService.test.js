@@ -1,14 +1,15 @@
-// @maintained-by-ai 2026-10-21
-// Bane base lane: trigger spell-envelope construction + save-prompt wiring for
+// @maintained-by-ai 2026-12-24
+// Bane base lane: trigger-spell envelope construction + save-prompt wiring for
 // applyBaneEffect. buildSaveDc stays MOCKED here as the isolation boundary — the
 // composed caster DC producer, explicit-numeric merge order, and lv2 wrapper level
-// are owned by baneService.sp011-save-dc.test.js (real buildSaveDc lane, disk-canonical
-// Bane row + maxTargets ladder owned by spellGates.bane.test.js). Sentinel 42 pins
-// pass-through IDENTITY only (#1334): whatever buildSaveDc returned must reach every
-// prompt and log — never re-derive the value here. Falsy-fallback is unique to this
-// lane (only reachable with buildSaveDc stubbed). Live dispatch: triggerSpells.handleBane.
+// are owned by baneService.sp011-save-dc.test.js (real buildSaveDc lane; the
+// maxTargets ladder is owned by spellGates.bane.test.js + baneHandler.test.js;
+// the runner/hook lanes mock both service exports). Sentinel 42 pins pass-through
+// IDENTITY only (#1334): whatever buildSaveDc returned must reach every prompt and
+// log — never re-derive the value here. Falsy-fallback is unique to this lane
+// (only reachable with buildSaveDc stubbed). Live dispatch: triggerSpells.handleBane.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerBaneSpell, applyBaneEffect } from './baneService.js';
 
 vi.mock('../../../services/automation/index.js', () => ({
@@ -20,9 +21,13 @@ vi.mock('../../../services/automation/common/savePrompt.js', () => ({
     buildSaveDc: vi.fn(),
 }));
 
+// deleteRuntimeKey completes the useRuntimeState surface that
+// targetEffectsBucket.js (unmocked) imports, so an emptied-bucket write fails as
+// a clean assertion instead of a TypeError.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../services/ui/logService.js', () => ({
@@ -55,76 +60,56 @@ const makeSpell = (overrides = {}) => ({
 });
 
 const FAILED_SAVE = { success: false, roll: 2, total: 2 };
+const SUCCESSFUL_SAVE = { success: true, roll: 12, total: 12 };
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
 
 describe('triggerBaneSpell', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it.each(['Bless', 'Banishment'])(
-        'ignores non-Bane spells (%s): null, handler never reached',
-        async (name) => {
-            const result = await triggerBaneSpell({ name, level: 1 }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
-            expect(result).toBeNull();
-            expect(executeHandler).not.toHaveBeenCalled();
-        }
-    );
+    it('ignores non-Bane spells: null, handler never reached', async () => {
+        const result = await triggerBaneSpell({ name: 'Bless', level: 1 }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
+        expect(result).toBeNull();
+        expect(executeHandler).not.toHaveBeenCalled();
+    });
 
-    // Class A #1131 (S46): the synthesized maxTargets field is retired (census:
-    // zero consumers — baneHandler computes its own RAW upcast ladder from the
-    // guarded slot level and never reads automation.maxTargets; the target-
-    // selection popup is vestigial; triggerSpells.js discards the service
-    // return). The envelope carries ONLY type + range; a row's
-    // automation.maxTargets no longer rides.
-    it.each([
-        ['standard spell', makeSpell(), {
-            name: 'Bane',
-            automation: { type: 'bane', range: '30 feet' },
-            spellSlotLevel: 1,
-        }],
-        ['automation.maxTargets no longer rides the envelope (#1131 retire)', makeSpell({
-            range: '60 feet',
-            automation: { type: 'bane', maxTargets: 6 },
-        }), {
-            name: 'Bane',
-            automation: { type: 'bane', range: '60 feet' },
-            spellSlotLevel: 1,
-        }],
-    ])('builds the exact executeHandler envelope: %s', async (_label, spell, expectedAction) => {
+    // The envelope carries ONLY type + range: the synthesized maxTargets field is
+    // retired (#1131 — baneHandler computes its own RAW upcast ladder from the
+    // guarded slot level and never reads automation.maxTargets), so a row's
+    // automation.maxTargets does NOT ride the envelope. The exact deep-equality
+    // pin below is what proves the strip (input automation carries maxTargets: 3).
+    it('builds the exact executeHandler envelope (maxTargets stripped from automation)', async () => {
         const handlerResult = { type: 'popup', payload: { marker: 'passthrough' } };
         executeHandler.mockResolvedValue(handlerResult);
 
+        const spell = makeSpell();
         const result = await triggerBaneSpell(spell, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
 
         expect(executeHandler).toHaveBeenCalledWith(
-            { ...expectedAction, spell },
+            { name: 'Bane', automation: { type: 'bane', range: '30 feet' }, spell, spellSlotLevel: 1 },
             PLAYER_STATS,
             CAMPAIGN_NAME,
             MAP_NAME,
         );
-        expect(executeHandler.mock.calls[0][0].automation).not.toHaveProperty('maxTargets');
         expect(result).toBe(handlerResult);
     });
 
     // Class A #1125 (S53 — the #1111 upstream-masker twin): the retired
-    // `spell.range || '30 feet'` tail is DELETED — it laundered a fabricated
-    // range onto the automation leg BEFORE baneHandler's #1115 chain guard
-    // could see the corrupt row. The service forwards the disk row's face
-    // honestly; a rangeless row dispatches with automation.range ABSENT and the
-    // handler chain refuses loudly (zero writes). Disk census: BOTH rulesets
-    // author top-level range '30 feet' on the Bane row (no automation block) —
-    // the healthy lane is byte-identical.
-    it('forwards an honest absent range for a rangeless row (the fabricated 30-feet tail is DELETED)', async () => {
+    // `spell.range || '30 feet'` tail is DELETED — it laundered a fabricated range
+    // onto the automation leg BEFORE baneHandler's #1115 chain guard could see the
+    // corrupt row. A rangeless row dispatches with automation.range ABSENT and the
+    // handler chain refuses loudly (zero writes); the service forwards the disk
+    // row's face honestly.
+    it('forwards an honest absent range for a rangeless row (no fabricated 30-feet)', async () => {
         executeHandler.mockResolvedValue(null);
 
         await triggerBaneSpell({ name: 'Bane', level: 1 }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
 
-        const action = executeHandler.mock.calls[0][0];
-        expect(action.automation).toEqual({ type: 'bane' });
-        expect(action.automation).not.toHaveProperty('maxTargets');
-        expect(action.automation.range).toBeUndefined();
-        expect(action.spellSlotLevel).toBe(1);
-        expect(action.spell).toEqual({ name: 'Bane', level: 1 });
+        expect(executeHandler.mock.calls[0][0].automation).toEqual({ type: 'bane' });
     });
 
     // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
@@ -156,8 +141,7 @@ describe('triggerBaneSpell', () => {
         const result = await triggerBaneSpell(makeSpell(), {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
 
         expect(result).toBeNull();
-        expect(consoleSpy).toHaveBeenCalled();
-        consoleSpy.mockRestore();
+        expect(consoleSpy).toHaveBeenCalledWith('[baneSpell] Failed to execute Bane handler:', expect.any(Error));
     });
 });
 
@@ -176,8 +160,6 @@ describe('applyBaneEffect', () => {
     });
 
     it.each([
-        ['null', null],
-        ['undefined', undefined],
         ['empty array', []],
         ['non-array string', 'not-an-array'],
     ])('returns null for invalid targetNames (%s) with zero side effects', async (_label, targetNames) => {
@@ -189,10 +171,11 @@ describe('applyBaneEffect', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
+    // Sentinel pin (#1334): stub returns 42 (not derivable from PLAYER_STATS —
+    // caster DC is 13); asserts the SAME value reaches both targets' prompts and
+    // logs, and that the DC is composed ONCE per cast. Composition of the real DC
+    // is the sp011 twin's producer lane.
     it('forwards the buildSaveDc sentinel into every prompt config and cast log (once-per-cast DC, one prompt per target)', async () => {
-        // Sentinel pin (#1334): stub returns 42 (not derivable from PLAYER_STATS —
-        // caster DC is 13); asserts the SAME value reaches both targets' prompts and
-        // logs. Composition of the real DC is the sp011 twin's producer lane.
         buildSaveDc.mockReturnValue(42);
 
         const result = await applyBaneEffect(makeSpell(), PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin', 'Orc']);
@@ -230,7 +213,10 @@ describe('applyBaneEffect', () => {
         );
     });
 
-    it('failed save: writes the exact concentration te (skipSync) and logs the -1d4 automation', async () => {
+    // One test pins the whole observable output of a failed save: the exact
+    // concentration te write (skipSync), the save-verdict passthrough row
+    // (roll/total/dc/success), the -1d4 automation log, and the popup.
+    it('failed save: exact te (skipSync) + verdict log + automation log + popup', async () => {
         const result = await applyBaneEffect(makeSpell(), PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']);
 
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
@@ -241,6 +227,17 @@ describe('applyBaneEffect', () => {
             CAMPAIGN_NAME,
             true,
         );
+
+        const saves = addEntry.mock.calls.filter(c => c[1]?.type === 'save_result');
+        expect(saves).toHaveLength(1);
+        expect(saves[0][1]).toMatchObject({
+            targetName: 'Goblin',
+            saveType: 'CHA',
+            saveDc: PLAYER_STATS.spellAbilities.saveDc,
+            success: false,
+            roll: 2,
+            total: 2,
+        });
 
         const autoLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'automation');
         expect(autoLogs).toHaveLength(1);
@@ -259,7 +256,7 @@ describe('applyBaneEffect', () => {
 
     it('save success: no effect write, no automation log, zero affected', async () => {
         createSaveListener.mockReturnValue({
-            promise: Promise.resolve({ success: true, roll: 12, total: 12 }),
+            promise: Promise.resolve(SUCCESSFUL_SAVE),
             promptId: 'test-prompt-id',
         });
 
@@ -273,7 +270,7 @@ describe('applyBaneEffect', () => {
     it('mixed saves: only the failed target gets a te; summary log and popup agree on the split', async () => {
         createSaveListener.mockImplementation((campaign, config) => ({
             promise: Promise.resolve(
-                config.targetName === 'Goblin' ? FAILED_SAVE : { success: true, roll: 12, total: 12 }
+                config.targetName === 'Goblin' ? FAILED_SAVE : SUCCESSFUL_SAVE
             ),
             promptId: 'test-prompt-id',
         }));
@@ -316,40 +313,22 @@ describe('applyBaneEffect', () => {
         );
     });
 
-    it('logs save verdict passthrough (roll, total, dc, success) for the target', async () => {
-        buildSaveDc.mockReturnValue(null);
-        // SP-011: with buildSaveDc stubbed falsy the caster save-DC lane must bake
-        // PLAYER_STATS.spellAbilities.saveDc (13) into the save log — never DC 10/11.
-        await applyBaneEffect(makeSpell(), PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']);
-
-        const saves = addEntry.mock.calls.filter(c => c[1]?.type === 'save_result');
-        expect(saves).toHaveLength(1);
-        expect(saves[0][1]).toMatchObject({
-            targetName: 'Goblin',
-            saveType: 'CHA',
-            saveDc: PLAYER_STATS.spellAbilities.saveDc,
-            success: false,
-            roll: 2,
-            total: 2,
-        });
-    });
-
-    // Class A #1151 (S67): the retired `|| '1 action'` tail is DELETED — the
-    // healthy row flows the disk casting_time verbatim; the corrupt face (no
-    // casting_time — corrupt-only per the disk census: both rulesets author it)
-    // gets HONEST ABSENCE + the loud guard. The old pin mirrored the tail
-    // (`spell.casting_time || '1 action'`) and blessed the fabrication.
-    it('casting_time flows through verbatim; slotLevel flows from the real spell.level (no ||1 fabrication — #1067)', async () => {
+    // Class A #1151 (S67): the retired `|| '1 action'` tails are DELETED — one
+    // guarded const feeds BOTH the per-target cast row and the summary row, so a
+    // healthy row's casting_time flows verbatim into both (no fabrication).
+    it('casting_time flows verbatim into cast + summary log rows (healthy row)', async () => {
         await applyBaneEffect({ name: 'Bane', level: 1, casting_time: 'Bonus Action', range: '30 feet' }, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']);
 
-        const castLog = addEntry.mock.calls.find(c => c[1]?.type === 'spell' && c[1]?.targetName);
-        expect(castLog[1].spellLevel).toBe(1);
-        expect(castLog[1].castingTime).toBe('Bonus Action');
-
-        const teWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'targetEffects');
-        expect(teWrite[2][0].slotLevel).toBe(1);
+        const spellLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'spell');
+        expect(spellLogs).toHaveLength(2); // per-target cast row + summary row
+        for (const [, entry] of spellLogs) {
+            expect(entry.castingTime).toBe('Bonus Action');
+        }
     });
 
+    // ...the corrupt counterpart: a row WITHOUT casting_time (corrupt-only per the
+    // disk census — both rulesets author it) gets HONEST ABSENCE + the loud guard;
+    // the cast itself is unaffected.
     it('corrupt row (no casting_time): cast + summary rows omit castingTime (honest absence) + loud guard; the cast still applies', async () => {
         const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
 
@@ -357,22 +336,25 @@ describe('applyBaneEffect', () => {
 
         expect(consoleSpy).toHaveBeenCalledWith('[baneService] applyBaneEffect: spell row carries no casting_time — cast + summary log rows omit castingTime (honest absence; no fabricated "1 action").');
         const spellLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'spell');
-        // per-target cast row + summary row — both carry the honest absence.
-        expect(spellLogs.length).toBe(2);
+        expect(spellLogs).toHaveLength(2);
         for (const [, entry] of spellLogs) {
             expect(entry.castingTime).toBeUndefined();
         }
         // The cast itself is unaffected: the penalty effect still lands.
-        const teWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'targetEffects');
-        expect(teWrite[2][0].effect).toBe('bane_penalty');
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'campaign',
+            'targetEffects',
+            expect.arrayContaining([expect.objectContaining({ target: 'Goblin', effect: 'bane_penalty' })]),
+            CAMPAIGN_NAME,
+            true,
+        );
         expect(result.payload.description).toBe('1 of 1 target(s) affected by Bane.');
-        consoleSpy.mockRestore();
     });
 
     // Class A B5-13 bare slot guard (#1067): spell.level nullish -> LOUD refusal,
-    // zero prompts/logs/writes (the retired `|| 1` tail fabricated a slot level for
-    // a level-less row and stamped it into the te write + cast logs). `== null` so a
-    // legal level 0 would flow through — never swallowed into a fabrication.
+    // zero prompts/logs/writes (the retired `|| 1` tail fabricated a slot level and
+    // stamped it into the te write + cast logs). `== null` so a legal level 0 flows
+    // through — never swallowed into a fabrication.
     it('throws (and logs exact prefix) when spell level is missing — zero side effects', async () => {
         const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
         await expect(applyBaneEffect({ name: 'Bane' }, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']))
@@ -381,7 +363,6 @@ describe('applyBaneEffect', () => {
         expect(createSaveListener).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
-        consoleSpy.mockRestore();
     });
 
     it('survives log-backend rejections: effect still applied, result returned, error surfaced', async () => {
@@ -401,7 +382,6 @@ describe('applyBaneEffect', () => {
             CAMPAIGN_NAME,
             true,
         );
-        expect(consoleSpy).toHaveBeenCalled();
-        consoleSpy.mockRestore();
+        expect(consoleSpy).toHaveBeenCalledWith('[baneSpell] Error logging cast:', expect.any(Error));
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-0875: Gnoll Demoniac "Hunger of Yeenoghu" — 30-foot Cube of Darkness at a
 // point within 60 feet. The Cube token was unparsed (picker-inert, chip degraded
 // to the inline single-target block save), so cubeCoverageFeet/radiusAoeFallback's
@@ -15,6 +15,15 @@
 // such row exists in monsters.json. Cone rows: MonsterCardModal.save-variant-shape
 // .test.jsx :21 owner. Recharge spend at picker-open: MA-0031 recharge-cone
 // .test.jsx owner.
+// 2026-12-24 audit: both tests KEPT unchanged — this file's unique coverage is
+// the cube parser leg (shape/feet/null-gate/shapeNote), the spellInfo-cast and
+// range-null eye-ray inertness legs, and the picker-open integration (advisory
+// log + THP-rides-picker + no-inline-save negative). Siblings own the THP clause
+// parse (MonsterCardHelpers.ma0875-thp-clause), the THP grant consumers
+// (saveProcessing / SaveAttackAoeModal .ma0875-thp-grant), and the generic
+// dcSuccess 'half' picker threading (line-breath / lair-lightning-arcs /
+// demilich-howl lanes) — none re-pinned here. Dead _setPopupHtml mock export
+// removed.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal, { breathAoeShape } from './MonsterCardModal.jsx';
@@ -51,7 +60,7 @@ vi.mock('../../hooks/combat/useLoggedDiceRoll.js', () => {
     rollInitiative: vi.fn(),
     quickRollPlayerSave: vi.fn(),
   }));
-  return { default: mockHook, _rollSavingThrow, _setPopupHtml: vi.fn() };
+  return { default: mockHook, _rollSavingThrow };
 });
 
 const ctx = vi.hoisted(() => ({ value: { round: 1, activeCreatureName: 'Bandit 1', creatures: [] } }));

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import CharClassFeatures from './CharClassFeatures.jsx';
@@ -116,9 +116,11 @@ describe('WarlockFeatures', () => {
     it.each([
       [4, 'Eldritch Invocations: 4'],
       [0, 'Invocations Known: 0'],
-      // undefined takes the identical ?? path as null (shown); the 0 row
-      // pins the ?? vs || distinction (raw 0 must still render).
+      // null and undefined take the identical ?? path (generic label, value
+      // renders as nothing); the 0 row pins the ?? vs || distinction (raw 0
+      // must still render).
       [null, 'Invocations Known: '],
+      [undefined, 'Invocations Known: '],
     ])('labels known-count %p and renders the raw value as "%s"', (_known, expectedText) => {
       mockWarlockFeatures({ invocationsKnown: _known });
       renderWarlock(warlockStats());
@@ -138,6 +140,9 @@ describe('WarlockFeatures', () => {
     it.each([
       ['nullish (undefined takes the identical path)', null],
       ['an empty array (sorts and joins to a falsy empty string)', []],
+      // Without the Array.isArray guard a truthy string would spread into
+      // characters and render a garbage "Invocations:" list row.
+      ['a non-array truthy value', 'Agonizing Blast'],
     ])('omits the invocations list row when invocations is %s', (_label, invocations) => {
       mockWarlockFeatures({ invocations });
       const section = renderWarlock(warlockStats());
@@ -156,12 +161,13 @@ describe('WarlockFeatures', () => {
       expect(button).toHaveAttribute('title', 'Pact Boon: Pact of the Blade');
     });
 
-    it('omits the pact boon row and button entirely when pactBoon is falsy (null, undefined, empty string)', () => {
-      mockWarlockFeatures({ pactBoon: '' });
-      const section = renderWarlock(warlockStats());
-      expect(section.textContent).not.toContain('Pact Boon');
-      expect(screen.queryByRole('button', { name: /Pact of the Blade/ })).not.toBeInTheDocument();
-    });
+    it.each([['empty string', ''], ['null', null], ['undefined', undefined]])(
+      'omits the pact boon row and button entirely when pactBoon is %s', (_label, pactBoon) => {
+        mockWarlockFeatures({ pactBoon });
+        const section = renderWarlock(warlockStats());
+        expect(section.textContent).not.toContain('Pact Boon');
+        expect(screen.queryByRole('button', { name: /Pact of the Blade/ })).not.toBeInTheDocument();
+      });
   });
 
   describe('arcanum', () => {
@@ -241,7 +247,7 @@ describe('WarlockFeatures', () => {
     });
   });
 
-  it('keeps each patron feature exclusive to its patron', () => {
+  it('renders each patron feature only for its patron, and none for a patronless warlock', () => {
     mockRuntime({ awakenedMindTarget: 'A goblin' });
     // Fiend: own feature present, celestial + great-old-one features absent.
     const { unmount } = render(
@@ -251,9 +257,15 @@ describe('WarlockFeatures', () => {
     expect(screen.queryByText(/Awakened Mind/)).not.toBeInTheDocument();
     unmount();
     // Celestial: own feature present, fiend feature absent.
-    render(<CharClassFeatures playerStats={patronStats('major', 'Celestial Patron')} campaignName={CAMPAIGN} />);
+    const celestialRender = render(<CharClassFeatures playerStats={patronStats('major', 'Celestial Patron')} campaignName={CAMPAIGN} />);
     expect(screen.getByTestId('tracked-resource-healinglightPool')).toBeInTheDocument();
     expect(screen.queryByTestId('tracked-resource-darkOnesLuckUses')).not.toBeInTheDocument();
+    celestialRender.unmount();
+    // No patron (empty major + subclass slots): every patron-gated feature absent.
+    render(<CharClassFeatures playerStats={warlockStats()} campaignName={CAMPAIGN} />);
+    expect(screen.queryByTestId('tracked-resource-healinglightPool')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('tracked-resource-darkOnesLuckUses')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Awakened Mind/)).not.toBeInTheDocument();
   });
 
   describe('steps of the fey', () => {

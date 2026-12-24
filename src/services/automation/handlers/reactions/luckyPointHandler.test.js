@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-10-16: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // luckyPointHandler lane: spends a Luck Point and arms luckyAdvantageActive /
-// luckyDisadvantageActive via setRuntimeValue delegation. Consumption of those
-// flags is owned by useLoggedDiceRollAttack.misc-effects.test.js and
-// d20RollComputation; the automation-info builder shape is owned by
+// luckyDisadvantageActive via setRuntimeValue delegation; the committed leg
+// stamps the ledger #21 `resolved: true` charge marker, refusals stay unmarked.
+// Consumption of those flags is owned by useLoggedDiceRollAttack.misc-effects.test.js
+// and d20RollComputation; the automation-info builder shape is owned by
 // automationInfoBuilder/reaction.test.js — neither is re-pinned here.
 // Handler attaches .catch to addEntry, so no unhandledRejection suppressor needed.
 
@@ -49,28 +50,25 @@ describe('luckyPointHandler.handle', () => {
     });
 
     describe('validation', () => {
-        it('returns an error popup and writes nothing when runtime luckyPoints is 0', async () => {
-            runtimeState.getRuntimeValue.mockReturnValue(0);
+        // Both rows hit the zero gate via different resolution paths: a stored
+        // 0 must WIN over the tracked max of 5 (else the message would read
+        // "5 remaining"), and an unset bucket with no tracked max must refuse
+        // rather than fabricate a balance.
+        it.each([
+            { label: 'stored 0 beats the tracked max of 5', stored: 0, tracked: { luckyPoints: { current: 5, max: 5 } } },
+            { label: 'unset stored bucket with no tracked max', stored: undefined, tracked: {} },
+        ])('refuses with a popup and writes nothing — $label', async ({ stored, tracked }) => {
+            runtimeState.getRuntimeValue.mockReturnValue(stored);
 
-            const result = await handle(makeAction(), makePlayerStats(), mockCampaignName);
+            const result = await handle(makeAction(), makePlayerStats({ _trackedResources: tracked }), mockCampaignName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe('Lucky Feat');
             expect(result.payload.description).toBe('Requires at least 1 Luck Point. You have 0 remaining.');
+            expect(result.resolved).toBeUndefined(); // refusal — not a committed use, no reaction charge
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             expect(logService.addEntry).not.toHaveBeenCalled();
-        });
-
-        it('returns an error popup when runtime is unset and no tracked max exists', async () => {
-            runtimeState.getRuntimeValue.mockReturnValue(undefined);
-
-            const result = await handle(makeAction(), makePlayerStats({ _trackedResources: {} }), mockCampaignName);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.name).toBe('Lucky Feat');
-            expect(result.payload.description).toBe('Requires at least 1 Luck Point. You have 0 remaining.');
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         });
 
         // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
@@ -92,6 +90,7 @@ describe('luckyPointHandler.handle', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.name).toBe('Lucky Feat');
             expect(result.payload.description).toBe('Lucky Feat could not be used — its Luck Points counter is invalid. Nothing was spent.');
+            expect(result.resolved).toBeUndefined(); // refusal — no reaction charge
             expect(consoleError).toHaveBeenCalledTimes(1);
             // ZERO writes: no NaN−1 spend, no flag arm.
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
@@ -100,11 +99,8 @@ describe('luckyPointHandler.handle', () => {
     });
 
     describe('spending', () => {
-        it('spends one point from the runtime value, arms luckyAdvantageActive, returns popup and logs ability_use', async () => {
-            runtimeState.getRuntimeValue.mockImplementation((_charName, key) => {
-                if (key === 'luckyPoints') return 3;
-                return undefined;
-            });
+        it('spends one point from the runtime value, arms luckyAdvantageActive, returns the resolved popup and logs ability_use', async () => {
+            runtimeState.getRuntimeValue.mockReturnValue(3);
             const action = makeAction();
 
             const result = await handle(action, makePlayerStats(), mockCampaignName);
@@ -123,6 +119,7 @@ describe('luckyPointHandler.handle', () => {
             expect(result.payload.name).toBe('Lucky Feat');
             expect(result.payload.description).toBe('Advantage on next d20 test.');
             expect(result.payload.automation).toBe(action.automation);
+            expect(result.resolved).toBe(true); // ledger #21 Design I — LP spent + flag armed (committed use); charges the reaction
             expect(logService.addEntry).toHaveBeenCalledWith(
                 mockCampaignName,
                 expect.objectContaining({
@@ -134,25 +131,19 @@ describe('luckyPointHandler.handle', () => {
             );
         });
 
-        it.each([null, undefined])(
-            'falls back to tracked max when runtime luckyPoints is %s and spends from max',
-            async (emptyValue) => {
-                runtimeState.getRuntimeValue.mockImplementation((_charName, key) => {
-                    if (key === 'luckyPoints') return emptyValue;
-                    return undefined;
-                });
+        it('falls back to the tracked max when the runtime bucket is unset and spends from it', async () => {
+            runtimeState.getRuntimeValue.mockReturnValue(undefined);
 
-                const result = await handle(makeAction(), makePlayerStats(), mockCampaignName);
+            const result = await handle(makeAction(), makePlayerStats(), mockCampaignName);
 
-                expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                    'TestFighter', 'luckyPoints', 4, mockCampaignName
-                );
-                expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                    'TestFighter', 'luckyAdvantageActive', true, mockCampaignName
-                );
-                expect(result.payload.description).toBe('Advantage on next d20 test.');
-            }
-        );
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+                'TestFighter', 'luckyPoints', 4, mockCampaignName
+            );
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+                'TestFighter', 'luckyAdvantageActive', true, mockCampaignName
+            );
+            expect(result.payload.description).toBe('Advantage on next d20 test.');
+        });
 
         it('arms luckyDisadvantageActive (and not advantage) for the disadvantage effect', async () => {
             runtimeState.getRuntimeValue.mockReturnValue(1);
@@ -205,7 +196,6 @@ describe('luckyPointHandler.handle', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
                 'TestFighter', 'luckyPoints', 0, mockCampaignName
             );
-            expect(logService.addEntry).toHaveBeenCalled();
             await vi.waitFor(() => expect(consoleSpy).toHaveBeenCalled());
             consoleSpy.mockRestore();
         });

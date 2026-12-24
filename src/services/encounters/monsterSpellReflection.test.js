@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-24
 // MA-1488 lane: Spectator "Spell Reflection" gated reaction — disk row
 // automation {type:"reaction", effect:"spell_reflection", dcSuccess:"none"}
 // arms the chip; press runs round-latch → two-faced spell identity → uses →
@@ -15,16 +15,15 @@
 // shape; getGatedMonsterReaction(spell_reflection) arm-key owned HERE.
 // Round-latch-before-identity order cites turnState seams #1070/#0013 shape
 // (round is a round counter, never wall-clock — no timers, per app MANDATE).
-// Refusal-zero-write census is the #1133 exemplar shape; stamp re-press
-// double-fire refusal is the store-backed replaces-not-stacks #949 shape;
-// attacker-vs-caster identity distinguishability #1022/#1036 shape.
 //
-// old → new map (11 → 6):
-//  old1 disk-byte-pin + old2 chip-arm + old3 spec-read → T1 row/arms/spec
-//  old4 both-faces-accept → T3 (fold-press + alt spell-origin stamps)
-//  old5 non-trigger-refusals + old6 gate-order + old9 refusal-zero-spend → T4 it.each census
-//  old7 miss-full-press → T2 | old8 save-success-zero → T3
-//  old10 re-press-reacted → T5 | old11 byte-inert → T6 (+archlich decoy)
+// Coverage map (7 blocks / 23 runs):
+//  T1 row identity + arm-key + spec leg + admitted identity faces (unit)
+//  T2 full miss+FAILED-save press — incl. the CLA-361 write-order pin
+//  T3 save-SUCCESS pays ZERO — top-level + AoE targetResults fold (§893)
+//  T4 refusal census it.each — every reason token: log-only, zero writes
+//  T5 corrupt-round finiteness guard — NaN / 'abc' / undefined ride RAW
+//  T6 re-press of the stamped attack refuses reacted, spend stays 1
+//  T7 non-reflection rows byte-inert, default transports never touched
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isMonsterSpellReflectionRow,
@@ -99,29 +98,41 @@ function makeCs({ casterActive = true } = {}) {
 }
 
 function makeDeps() {
-  const store = { latches: {}, uses: {}, campaign: {}, logs: [] };
+  // store.ops is the WRITE/PROMPT LEDGER — one token per setRuntimeValue /
+  // save-prompt / roll call, in call order. T2 pins the CLA-361 sequence with
+  // it (latch+spend BEFORE the prompt); refusals assert nothing else moved.
+  const store = { latches: {}, uses: {}, campaign: {}, ops: [], logs: [] };
   const setRV = vi.fn((key, prop, value) => {
     if (prop === LATCH_KEY) store.latches[key] = value;
     if (prop === 'monsterReactionUses') store.uses[key] = value;
     if (key === 'campaign') store.campaign[prop] = value;
+    store.ops.push(prop === LATCH_KEY ? 'latch' : prop === 'monsterReactionUses' ? 'spend' : prop === 'lastAttack' ? 'stamp' : `write:${prop}`);
     return Promise.resolve();
   });
   const log = vi.fn((campaign, entry) => { store.logs.push(entry); return Promise.resolve(); });
-  const createSaveListener = vi.fn((campaign, config) => ({
+  const createSaveListener = vi.fn(() => ({
     promptId: 'p1',
-    promise: Promise.resolve({ success: false, roll: 4, saveBonus: 0, total: 4, saveDc: config.saveDc, saveType: config.saveType }),
+    promise: Promise.resolve({ success: false, roll: 4, saveBonus: 0, total: 4, saveDc: 12, saveType: 'DEX' }),
   }));
-  const rollExpression = vi.fn(() => ({ total: 11, rolls: [3, 4, 4] }));
+  const rollExpression = vi.fn(() => { store.ops.push('roll'); return { total: 11, rolls: [3, 4, 4] }; });
   const applyDamageToTarget = vi.fn(() => Promise.resolve({ ok: true }));
   return { store, setRV, log, createSaveListener, rollExpression, applyDamageToTarget };
 }
 
 function resolveCall(deps = makeDeps()) {
-  const call = (lastAttack, { cs = makeCs(), currentRound = 3, storedUses = {}, usedRound = 2, saveSuccess = false, action = REFLECT_ROW } = {}) => {
-    deps.createSaveListener.mockImplementationOnce((campaign, config) => ({
-      promptId: 'p1',
-      promise: Promise.resolve({ success: saveSuccess, roll: saveSuccess ? 16 : 4, saveBonus: 0, total: saveSuccess ? 16 : 4, saveDc: config.saveDc, saveType: config.saveType }),
-    }));
+  const call = (lastAttack, opts = {}) => {
+    const { cs = makeCs(), storedUses = {}, usedRound = 2, saveSuccess = false, action = REFLECT_ROW } = opts;
+    // currentRound rides RAW through an `in` check, NOT a destructuring
+    // default — a default would LAUNCH undefined → 3, laundering the exact
+    // corrupt face (#1166[a] fixture-launder shape) T5 needs to pin.
+    const currentRound = 'currentRound' in opts ? opts.currentRound : 3;
+    deps.createSaveListener.mockImplementationOnce(() => {
+      deps.store.ops.push('save');
+      return {
+        promptId: 'p1',
+        promise: Promise.resolve({ success: saveSuccess, roll: saveSuccess ? 16 : 4, saveBonus: 0, total: saveSuccess ? 16 : 4, saveDc: 12, saveType: 'DEX' }),
+      };
+    });
     return resolveMonsterSpellReflectionRow({
       action,
       monsterName: SPECTATOR,
@@ -146,7 +157,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('MA-1488 disk row arms the gated chip', () => {
+describe('MA-1488 row identity arms the gated chip', () => {
   it('disk row carries the effect-keyed automation, dc_success "none" half-leak kill, and spec numerics the press reads', () => {
     expect(REFLECT_ROW.automation).toMatchObject({ type: 'reaction', trigger: 'spell_miss_or_save_success', effect: 'spell_reflection' });
     expect(REFLECT_ROW.automation.dcSuccess).toBe('none'); // the old default "half" is the MV-20 leak
@@ -161,8 +172,15 @@ describe('MA-1488 disk row arms the gated chip', () => {
     expect(getGatedMonsterReaction(REFLECT_ROW)).toEqual({ effect: 'spell_reflection', trigger: 'spell_miss_or_save_success', label: 'Spell Reflection', icon: 'fa-arrows-turn-right' });
     expect(getGatedMonsterReaction({ name: 'Spell Reflection' })).toBeNull();
 
-    expect(spellReflectionSpec({ automation: { type: 'reaction', effect: 'spell_reflection', damageExpression: '3d6' } }).reason).toBe('spec'); // never a baked DC
-    expect(spellReflectionSpec({ automation: { type: 'reaction', effect: 'spell_reflection', save_dc: 12 } }).reason).toBe('spec'); // never a baked formula
+    // The automation-level save_dc key does NOT stand in for automation.saveDc
+    // — never a baked DC (the missing-DC 'spec' refusal leg is censused T4).
+    expect(spellReflectionSpec({ automation: { type: 'reaction', effect: 'spell_reflection', save_dc: 12 } }).reason).toBe('spec');
+
+    // Admitted identity faces beyond rollType (byte-mirror of the MA-0013
+    // isSpellOriginLastAttack seam): attackType 'spell' and a damageSchool
+    // both mark spell-origin even on a plain weapon rollType.
+    expect(spellReflectionIdentityRefusal({ attackType: 'spell', targetName: SPECTATOR, hit: false, attackerName: CASTER }, SPECTATOR)).toBeNull();
+    expect(spellReflectionIdentityRefusal({ rollType: 'attack', damageSchool: 'necrotic', targetName: SPECTATOR, hit: false, attackerName: CASTER }, SPECTATOR)).toBeNull();
   });
 });
 
@@ -176,6 +194,11 @@ describe('MA-1488 press flow', () => {
     expect(result).not.toHaveProperty('saveSuccess');
     expect(result.finalDamage).toBe(11);
     expect(result.remaining).toBe(998);
+
+    // CLA-361 order: latch + spend land BEFORE the save prompt is even
+    // created, so a thrown save/damage step cannot leave the Reaction
+    // refirable within the round (the write ledger, in call order).
+    expect(store.ops).toEqual(['latch', 'spend', 'save', 'roll', 'stamp']);
 
     expect(createSaveListener.mock.calls[0][1]).toMatchObject({ targetName: CASTER, attackerName: SPECTATOR, saveType: 'DEX', saveDc: 12, dcSuccess: 'none', damageFormula: '3d6', damageType: 'Force', sourceName: 'Spell Reflection' });
 
@@ -195,9 +218,6 @@ describe('MA-1488 press flow', () => {
     const top = resolveCall();
     const r1 = await top.call(spellSaveSuccess(), { saveSuccess: true });
     expect(r1.ok).toBe(true);
-    // saveSuccess return field removed (saveSuccess-unification ruling): the
-    // save outcome is carried by the damage log row + lastAttack stamp.
-    expect(r1).not.toHaveProperty('saveSuccess');
     expect(r1.finalDamage).toBe(0);
     expect(top.applyDamageToTarget).not.toHaveBeenCalled();
     expect(top.store.uses[SPECTATOR].spell_reflection).toBe(1);
@@ -212,10 +232,6 @@ describe('MA-1488 press flow', () => {
     expect(r2.ok).toBe(true);
     expect(r2.finalDamage).toBe(0);
     expect(aoe.applyDamageToTarget).not.toHaveBeenCalled();
-
-    // Alt spell-origin stamps (byte-mirror OR faces) are admitted too.
-    expect(spellReflectionIdentityRefusal({ attackType: 'spell', targetName: SPECTATOR, hit: false, attackerName: CASTER }, SPECTATOR)).toBeNull();
-    expect(spellReflectionIdentityRefusal({ rollType: 'attack', damageSchool: 'necrotic', targetName: SPECTATOR, hit: false, attackerName: CASTER }, SPECTATOR)).toBeNull();
   });
 
   it.each([
@@ -239,102 +255,53 @@ describe('MA-1488 press flow', () => {
     { name: 'row missing damageType', lastAttack: spellAttackMiss(), ctx: { action: { name: 'Spell Reflection', automation: { type: 'reaction', effect: 'spell_reflection', saveDc: 12, damageExpression: '3d6', saveType: 'DEX', dcSuccess: 'none' } } }, reason: 'damageType' },
     { name: 'row missing dcSuccess', lastAttack: spellAttackMiss(), ctx: { action: { name: 'Spell Reflection', automation: { type: 'reaction', effect: 'spell_reflection', saveDc: 12, damageExpression: '3d6', saveType: 'DEX', damageType: 'Force' } } }, reason: 'dcSuccess' },
   ])('refusal — $name: log-only $reason, ZERO write (no latch, no spend, no stamp, no prompt)', async ({ lastAttack, ctx, reason }) => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {}); // the spec legs log loud; afterEach restores
     const { store, call, setRV, createSaveListener } = resolveCall();
     const result = await call(lastAttack, ctx);
     expect(result.ok).toBe(false);
     expect(result.reason).toBe(reason);
     expect(result.popupHtml).toBeUndefined();
 
-    expect(setRV).not.toHaveBeenCalled(); // latch/uses/stamp all untouched
-    expect(store.latches[SPECTATOR]).toBeUndefined();
-    expect(store.uses[SPECTATOR]).toBeUndefined();
-    expect(createSaveListener).not.toHaveBeenCalled();
+    expect(setRV).not.toHaveBeenCalled(); // zero writes — latch/uses/stamp all untouched
+    expect(createSaveListener).not.toHaveBeenCalled(); // no prompt
 
-    expect(store.logs).toHaveLength(1);
+    expect(store.logs).toHaveLength(1); // the §235d log-only refusal transport
     expect(store.logs[0]).toMatchObject({ type: 'automation', automationType: 'spell_reflection_refused', automationDetail: reason, characterName: SPECTATOR });
     expect(store.logs[0].popupHtml).toBeUndefined();
-    expect(store.logs.every(l => l.popupHtml === undefined)).toBe(true);
-    errSpy.mockRestore();
   });
 
   // fixpass#1170 S106 — the corrupt-round data hole refuses LOUD across every
   // non-finite face (the gate's finiteness leg; the #1166[a] NaN-GATE family).
-  // Census: the sole producer (MonsterCardHelpers dispatcher :2452 `Number(cs?.round
-  // ?? 1)`) never hands a non-finite round on a healthy face — a non-numeric cs.round
-  // is a runtime-store hole. The retired `|| 0` tail laundered NaN → 0: `round > 0`
-  // FALSE → the round-latch gate SKIPPED (fail-open: the press PROCEEDED to a second
-  // Reaction) and the raw corrupt round rode the latch. Mutant: restore `|| 0` → the
-  // corrupt rows proceed (ok:true) → every assertion below reddens.
+  // Census: the sole producer (MonsterCardHelpers dispatcher `Number(cs?.round
+  // ?? 1)`) never hands a non-finite round on a healthy face — a non-numeric
+  // cs.round is a runtime-store hole. The retired `|| 0` tail laundered NaN →
+  // 0: `round > 0` FALSE → the round-latch gate SKIPPED (fail-open: the press
+  // PROCEEDED to a second Reaction) and the raw corrupt round rode the latch.
+  // Mutant: restore `|| 0` → the corrupt rows proceed (ok:true) → every
+  // assertion below reddens. The undefined face rides the helper RAW (the
+  // `in` check, not a destructuring default — a default would launder it).
   it.each([
     ['NaN', NaN],
     ['non-numeric string', 'abc'],
+    ['undefined', undefined],
   ])('corrupt currentRound (%s) — loud console.error + log-only round_corrupt refusal, zero writes', async (_label, currentRound) => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const { store, call, setRV, createSaveListener } = resolveCall();
-      const result = await call(spellAttackMiss(), { currentRound });
-      expect(result.ok).toBe(false);
-      expect(result.reason).toBe('round_corrupt');
-      expect(result.popupHtml).toBeUndefined();
-      // Loud (the guard's console.error — the data hole is never silent).
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(
-        '[MA-1488] Spell Reflection — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: SPECTATOR, currentRound },
-      );
-      // Zero writes — the refusal precedes the latch+spend (CLA-361).
-      expect(setRV).not.toHaveBeenCalled();
-      expect(store.latches[SPECTATOR]).toBeUndefined();
-      expect(store.uses[SPECTATOR]).toBeUndefined();
-      expect(createSaveListener).not.toHaveBeenCalled();
-      // The §235d log-only refusal transport: exactly ONE row, the face's own token.
-      expect(store.logs).toHaveLength(1);
-      expect(store.logs[0]).toMatchObject({ type: 'automation', automationType: 'spell_reflection_refused', automationDetail: 'round_corrupt', characterName: SPECTATOR });
-      expect(store.logs[0].popupHtml).toBeUndefined();
-    } finally {
-      errSpy.mockRestore();
-    }
-  });
-
-  // The undefined face rides the RAW resolver call — the helper's
-  // `currentRound = 3` destructuring default LAUNDERS undefined → 3 (the
-  // exact fixture-launder shape #1166[a] recorded for totalDamage; the S49
-  // discipline: the absent face rides the raw shape, pinning the GUARD's
-  // finiteness coverage — Number(undefined) === NaN — not the producer's).
-  it('corrupt currentRound (undefined, raw call) — loud console.error + log-only round_corrupt refusal, zero writes', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const deps = makeDeps();
-      const result = await resolveMonsterSpellReflectionRow({
-        action: REFLECT_ROW,
-        monsterName: SPECTATOR,
-        campaignName: CAMPAIGN,
-        lastAttack: spellAttackMiss(),
-        cs: makeCs(),
-        currentRound: undefined,
-        storedUses: {},
-        usedRound: 2,
-        latchKey: LATCH_KEY,
-        deps: { setRuntimeValue: deps.setRV, addEntry: deps.log, createSaveListener: deps.createSaveListener, rollExpression: deps.rollExpression, applyDamageToTarget: deps.applyDamageToTarget },
-      });
-      expect(result.ok).toBe(false);
-      expect(result.reason).toBe('round_corrupt');
-      expect(result.popupHtml).toBeUndefined();
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(
-        '[MA-1488] Spell Reflection — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: SPECTATOR, currentRound: undefined },
-      );
-      expect(deps.setRV).not.toHaveBeenCalled();
-      expect(deps.store.latches[SPECTATOR]).toBeUndefined();
-      expect(deps.createSaveListener).not.toHaveBeenCalled();
-      expect(deps.store.logs).toHaveLength(1);
-      expect(deps.store.logs[0]).toMatchObject({ type: 'automation', automationType: 'spell_reflection_refused', automationDetail: 'round_corrupt', characterName: SPECTATOR });
-      expect(deps.store.logs[0].popupHtml).toBeUndefined();
-    } finally {
-      errSpy.mockRestore();
-    }
+    const { store, call, setRV, createSaveListener } = resolveCall();
+    const result = await call(spellAttackMiss(), { currentRound });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('round_corrupt');
+    expect(result.popupHtml).toBeUndefined();
+    // Loud (the guard's console.error — the data hole is never silent) and
+    // carrying the corrupt context; the message prose itself is not pinned.
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(errSpy.mock.calls[0][1]).toEqual({ monsterName: SPECTATOR, currentRound });
+    // Zero writes — the refusal precedes the latch+spend (CLA-361).
+    expect(setRV).not.toHaveBeenCalled();
+    expect(createSaveListener).not.toHaveBeenCalled();
+    // The §235d log-only refusal transport: exactly ONE row, the face's own token.
+    expect(store.logs).toHaveLength(1);
+    expect(store.logs[0]).toMatchObject({ type: 'automation', automationType: 'spell_reflection_refused', automationDetail: 'round_corrupt', characterName: SPECTATOR });
+    expect(store.logs[0].popupHtml).toBeUndefined();
   });
 
   it('re-press of the stamped lastAttack refuses reacted even on a fresh round — spend stays at 1 (#949 replaces-not-stacks)', async () => {

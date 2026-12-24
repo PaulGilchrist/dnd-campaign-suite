@@ -1,6 +1,6 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import SignatureSpellsModal from './SignatureSpellsModal.jsx';
 
 // Signature Spells chooser modal internals: dropdown population, the two-distinct-
@@ -27,8 +27,7 @@ const level3Options = [
 // Fresh per call: every test gets pristine callbacks and its own payload, and
 // partial payload overrides merge over the defaults (never silently backfilled
 // with `??`, so selectedSpells: null/undefined reach the component as-is).
-// There are no module-level mocks to mockReset in afterEach — the fresh-per-call
-// makeProps makes resetAllMocks unnecessary.
+// There are no module-level mocks, so no mock-reset hook is needed.
 function makeProps(overrides = {}) {
   const { payload: overridePayload, ...overrideCallbacks } = overrides;
   return {
@@ -45,21 +44,15 @@ function makeProps(overrides = {}) {
 // ── Tests ──
 
 describe('SignatureSpellsModal', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   // ── Initial render ──
 
-  it('renders title, description, two labelled dropdowns populated with every option, and a disabled Confirm button with no Clear Selection', () => {
+  it('renders title, description, two labelled dropdowns populated with every option, and a disabled Confirm button', () => {
     render(<SignatureSpellsModal {...makeProps()} />);
     expect(screen.getByTestId('signature-spells-modal')).toBeInTheDocument();
     expect(screen.getByText('Signature Spells')).toBeInTheDocument();
     expect(screen.getByText(/Choose two level 3 spells in your spellbook/)).toBeInTheDocument();
     expect(screen.getByText('Signature spell 1:')).toBeInTheDocument();
     expect(screen.getByText('Signature spell 2:')).toBeInTheDocument();
-    expect(screen.queryByText(/Current:/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Clear Selection' })).not.toBeInTheDocument();
 
     const selects = screen.getAllByRole('combobox');
     expect(selects).toHaveLength(2);
@@ -131,15 +124,13 @@ describe('SignatureSpellsModal', () => {
     expect(onConfirm).toHaveBeenCalledWith('Misty Step', 'Shield');
   });
 
-  it('shows Current line and submits pre-selected values unchanged when Confirm is clicked without edits', () => {
+  it('shows the Current line and submits pre-selected values unchanged when Confirm is clicked without edits', () => {
     const onConfirm = vi.fn();
     render(
       <SignatureSpellsModal {...makeProps({ payload: { selectedSpells: ['Bane', 'Hypnotic Pattern'] }, onConfirm })} />,
     );
-    expect(screen.getByText(/Current:/)).toBeInTheDocument();
-    const bolds = document.querySelectorAll('[data-testid="signature-spells-modal"] b');
-    expect(bolds[0].textContent).toBe('Bane');
-    expect(bolds[1].textContent).toBe('Hypnotic Pattern');
+    // The Current line names both pre-selected spells — rendered text, not tag shape.
+    expect(screen.getByText(/Current:/)).toHaveTextContent('Current: Bane and Hypnotic Pattern');
     const selects = screen.getAllByRole('combobox');
     expect(selects[0].value).toBe('Bane');
     expect(selects[1].value).toBe('Hypnotic Pattern');
@@ -196,98 +187,51 @@ describe('SignatureSpellsModal', () => {
     expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeInTheDocument();
   });
 
-  // ── Clear Selection — fire-and-forget null,null ──
-
-  // FIXPASS#521 flip: this pin formerly asserted the UNLATCHED shape — that
-  // after Clear, Confirm stayed enabled and re-dispatched a second pair
-  // (toHaveBeenNthCalledWith(2, ...)). That second dispatch was the double-
-  // commit exposure: Clear already latched the choice, so a re-press of Confirm
-  // must be inert, never a second onSignatureSpellsSelected write. Now pins the
-  // latched shape: Clear dispatches once, both faces go inert, Confirm re-press
-  // is a no-op.
-  it('Clear Selection emits null,null once, commits the latch, and Confirm re-press stays inert', () => {
+  // ── Committed latch on both dispatch paths ──
+  // Both faces dispatch onConfirm, whose host (CharSpecialActions
+  // useWizardSpellConfirms → handleSignatureSpellsConfirm) awaits
+  // onSignatureSpellsSelected BEHIND the prop THEN unmounts this modal — the
+  // await window is the double-press exposure. The latch HOLDS on both paths:
+  // fire-and-forget dispatch and a host await that cannot reject (setRuntimeValue's
+  // every network leg is .catch'd), so there is no settle this modal could observe
+  // to release against. State drives both buttons' disabled faces; the ref guards
+  // same-tick re-entry — mutant-discriminating against a disabled-attribute-only
+  // fix: without the ref guard the second same-tick click re-dispatches (times(2)).
+  // History: fixpass#521 A7 (the ShieldBashChoiceModal fixpass#481/#511/#519
+  // idiom). The pre-#521 unlatched pin (Clear leaving Confirm re-dispatching a
+  // second pair) was the double-commit exposure and is retired.
+  it.each([
+    ['Confirm Selection', ['Bane', 'Hypnotic Pattern']],
+    ['Clear Selection', [null, null]],
+  ])('same-tick double-press on %s dispatches once, commits both faces inert, and holds', (buttonName, expectedArgs) => {
     const onConfirm = vi.fn();
     const onClose = vi.fn();
     render(
-      <SignatureSpellsModal {...makeProps({ payload: { selectedSpells: ['Shield', 'Magic Missile'] }, onConfirm, onClose })} />,
+      <SignatureSpellsModal {...makeProps({ payload: { selectedSpells: ['Bane', 'Hypnotic Pattern'] }, onConfirm, onClose })} />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Clear Selection' }));
+
+    // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+    // the committed state — the ref latch is the only guard in this window.
+    act(() => {
+      const btn = screen.getByRole('button', { name: buttonName });
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onConfirm).toHaveBeenCalledWith(null, null);
+    expect(onConfirm).toHaveBeenCalledWith(...expectedArgs);
     expect(onClose).not.toHaveBeenCalled();
-    // latch commits: both faces inert + the family committed-note
+
+    // Committed face: both footer faces inert + the family committed-note.
     expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
     expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-    // Confirm re-press is inert — no second dispatch behind the latch
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
+
+    // Cross-path re-press (the OTHER dispatch path) after the settle flush is
+    // also inert — the held latch is the terminal truth.
+    const otherName = buttonName === 'Confirm Selection' ? 'Clear Selection' : 'Confirm Selection';
+    fireEvent.click(screen.getByRole('button', { name: otherName }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
-  });
-
-  // ── Committed latch during dispatch (fixpass#521 A7 arcane wizard-spell
-  // trio, the ShieldBashChoiceModal fixpass#481 / #511 / #519 idiom): Confirm
-  // Selection dispatches onConfirm, whose host (CharSpecialActions
-  // useWizardSpellConfirms → handleSignatureSpellsConfirm) awaits
-  // onSignatureSpellsSelected BEHIND the prop THEN unmounts this modal — the
-  // await window is the double-press exposure (double selection write). The
-  // latch HOLDS: fire-and-forget dispatch, the host await cannot reject
-  // (setRuntimeValue's every network leg is .catch'd), so there is no settle
-  // this modal could observe to release against.
-  describe('Committed latch during dispatch', () => {
-    it('same-tick double-press on Confirm Selection dispatches once, commits both faces inert, and holds', () => {
-      const onConfirm = vi.fn();
-      render(
-        <SignatureSpellsModal {...makeProps({ payload: { selectedSpells: ['Bane', 'Hypnotic Pattern'] }, onConfirm })} />,
-      );
-
-      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
-      // the committed state — the ref latch is the only guard in this window.
-      // Mutant-discriminating against a disabled-attribute-only fix: without
-      // the ref guard the second click re-dispatches (times(2)).
-      act(() => {
-        const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
-        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
-      expect(onConfirm).toHaveBeenCalledTimes(1);
-      expect(onConfirm).toHaveBeenCalledWith('Bane', 'Hypnotic Pattern');
-
-      // Committed face: both footer faces inert + the family committed-note.
-      expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
-      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-      // User-face re-click during the await window — still no second dispatch,
-      // and the held latch survives the settle flush (the host unmount is
-      // outside this island): the committed face is the terminal truth.
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
-      expect(onConfirm).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-    });
-
-    it('same-tick double-press on Clear Selection dispatches null,null once, commits both faces inert, and holds', () => {
-      const onConfirm = vi.fn();
-      render(
-        <SignatureSpellsModal {...makeProps({ payload: { selectedSpells: ['Bane', 'Hypnotic Pattern'] }, onConfirm })} />,
-      );
-
-      act(() => {
-        const clearBtn = screen.getByRole('button', { name: 'Clear Selection' });
-        clearBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        clearBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
-      expect(onConfirm).toHaveBeenCalledTimes(1);
-      expect(onConfirm).toHaveBeenCalledWith(null, null);
-
-      expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
-      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-      // Cross-path re-press (the OTHER dispatch path) is also inert once latched.
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
-      expect(onConfirm).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-    });
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
   });
 
   // ── Overlay / close lane ──

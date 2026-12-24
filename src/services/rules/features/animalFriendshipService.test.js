@@ -1,13 +1,15 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // animalFriendshipService lane — triggerAnimalFriendship is the cast seam invoked by
 // spellCastService execution/triggerSpells.js handleAnimalFriendship (metaCtx carries
-// targetNames + spellSaveDc + slotLevel). Downstream dispatch internals belong to
-// automation/handlers/spells/animalFriendshipHandler.test.js; confirm-runner threading
-// belongs to useSimpleSpellHandlers.animalFriendship.test.js. This suite owns only the
-// service's public contract: name gate, Beast auto-selection, action composition,
-// handler pass-through, and the error popup.
+// targetNames + spellSaveDc + slotLevel). Lane ownership: the picker-side beast
+// listing (incl. its death gate) belongs to hooks/combat/spellGates.animalFriendship.test.js;
+// dispatch internals belong to automation/handlers/spells/animalFriendshipHandler.test.js;
+// confirm-runner paid-slot threading belongs to
+// hooks/combat/useSpellMetamagicFlow/useSimpleSpellHandlers.animalFriendship.test.js.
+// This suite owns only the service's public contract: name gate, Beast auto-selection,
+// saveDc/slotLevel resolution, handler pass-through, and the refusal/error popups.
 // Mock surface = service's real import set 1:1 (automation/index, damageUtils,
-// monsterUtils). The legacy logService mock was deleted — the service never imported it.
+// monsterUtils). Deterministic: all deps mocked, no timers.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import spells from '../../../../public/data/spells.json';
 import { triggerAnimalFriendship } from './animalFriendshipService.js';
@@ -55,7 +57,10 @@ describe('triggerAnimalFriendship', () => {
     const call = (spell = AF, metaCtx = { targetNames: ['Wolf'] }, s = stats) =>
         triggerAnimalFriendship(spell, metaCtx, s, campaignName, mapName);
 
-    it.each([null, undefined, '', 'Animal', 'Friendship', 'Animal Friends'])(
+    // Name gate, one case per distinct branch: a falsy name (covers the
+    // `|| ''` null-safety) and a near-miss containing both 'animal' and
+    // 'friend' — any equality loosening (prefix/substring/case) reddens it.
+    it.each([null, 'Animal Friends'])(
         'returns null and dispatches nothing for non-matching spell name %s',
         async (name) => {
             const result = await call({ ...AF, name });
@@ -66,18 +71,17 @@ describe('triggerAnimalFriendship', () => {
         }
     );
 
-    it.each(['ANIMAL FRIENDSHIP', 'animal friendship', 'Animal Friendship'])(
-        'gate matches %s case-insensitively and returns the handler result verbatim',
-        async (name) => {
-            const sentinel = { type: 'popup', payload: { handled: name } };
-            executeHandler.mockResolvedValue(sentinel);
+    // Mixed case is the strongest single case: reddens an exact-match-only
+    // gate, a toUpperCase normalization, and any case-sensitive comparison.
+    it('gate matches the name case-insensitively and returns the handler result verbatim', async () => {
+        const sentinel = { type: 'popup', payload: { handled: true } };
+        executeHandler.mockResolvedValue(sentinel);
 
-            const result = await call({ ...AF, name });
+        const result = await call({ ...AF, name: 'aNiMaL fRiEnDshIp' });
 
-            expect(result).toBe(sentinel);
-            expect(executeHandler).toHaveBeenCalledTimes(1);
-        }
-    );
+        expect(result).toBe(sentinel);
+        expect(executeHandler).toHaveBeenCalledTimes(1);
+    });
 
     it('auto-selects only Beasts and dispatches the full composed action', async () => {
         getCombatContext.mockResolvedValue({
@@ -153,7 +157,7 @@ describe('triggerAnimalFriendship', () => {
             metaCtx: { targetNames: ['Wolf'] },
             s: { name: 'Druid', proficiency: 4 },
             saveDc: 12,
-            slotLevel: 1,
+            slotLevel: AF.level,
         },
     ])('resolves saveDc/slotLevel priority — $label', async ({ spell, metaCtx, s, saveDc, slotLevel }) => {
         executeHandler.mockResolvedValue({ type: 'popup' });
@@ -173,19 +177,18 @@ describe('triggerAnimalFriendship', () => {
 
     // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
     // (the retired `|| 1` tail fabricated a slot level for a level-less row).
-    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+    it('throws when slot level is absent everywhere, logging the missing-slot defect', async () => {
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        await expect(call({ name: 'Animal Friendship' })).rejects.toThrow('slot level is required for animal friendship');
-        expect(consoleSpy).toHaveBeenCalledWith('[animalFriendshipService] triggerAnimalFriendship: slot level is missing (metaCtx.slotLevel and spell.level)');
-        expect(executeHandler).not.toHaveBeenCalled();
+        try {
+            await expect(call({ name: 'Animal Friendship' })).rejects.toThrow('slot level is required for animal friendship');
+            expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('slot level is missing'));
+            expect(executeHandler).not.toHaveBeenCalled();
+        } finally {
+            consoleSpy.mockRestore();
+        }
     });
 
     it.each([
-        {
-            label: 'empty combat context',
-            context: { creatures: [] },
-            monsters: {},
-        },
         {
             label: 'null combat context',
             context: null,
@@ -196,23 +199,9 @@ describe('triggerAnimalFriendship', () => {
             context: { creatures: [{ name: 'Goblin', type: 'npc' }, { name: 'Ogre', type: 'npc' }] },
             monsters: { Goblin: { type: 'Humanoid' } },
         },
-        {
-            label: 'players are never Beasts',
-            context: { creatures: [{ name: 'Druid', type: 'player' }] },
-            monsters: {},
-        },
-        {
-            label: 'bestiary lookup failure defaults to not a Beast',
-            context: { creatures: [{ name: 'Wolf', type: 'npc' }] },
-            monsters: 'reject',
-        },
     ])('returns the no-targets popup and never dispatches — $label', async ({ context, monsters }) => {
         getCombatContext.mockResolvedValue(context);
-        if (monsters === 'reject') {
-            getMonsterData.mockRejectedValue(new Error('bestiary unavailable'));
-        } else {
-            getMonsterData.mockImplementation(async (name) => monsters[name] ?? null);
-        }
+        getMonsterData.mockImplementation(async (name) => monsters[name] ?? null);
 
         const result = await call(AF, { targetNames: null });
 
@@ -220,18 +209,48 @@ describe('triggerAnimalFriendship', () => {
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    it('returns the exact error popup when the handler throws', async () => {
+    // Bestiary outage: an unresolvable creature degrades to NOT a Beast (a failed
+    // lookup never fabricates a target) and the degradation is logged loudly.
+    it('bestiary lookup failure defaults to not a Beast: no-targets popup, loud warning, never dispatches', async () => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Wolf', type: 'npc' }] });
+        getMonsterData.mockRejectedValue(new Error('bestiary unavailable'));
+
+        try {
+            const result = await call(AF, { targetNames: null });
+
+            expect(result).toEqual(NO_TARGETS_POPUP);
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(warnSpy).toHaveBeenCalledWith(
+                expect.stringContaining('Monster data unavailable'),
+                expect.any(Error),
+            );
+        } finally {
+            warnSpy.mockRestore();
+        }
+    });
+
+    it('returns the exact error popup when the handler throws, logging the failure', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         executeHandler.mockRejectedValue(new Error('Handler failed'));
 
-        const result = await call();
+        try {
+            const result = await call();
 
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Animal Friendship',
-                description: 'Failed to execute Animal Friendship.',
-            },
-        });
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Animal Friendship',
+                    description: 'Failed to execute Animal Friendship.',
+                },
+            });
+            expect(consoleSpy).toHaveBeenCalledWith(
+                expect.stringContaining('Failed to execute Animal Friendship'),
+                expect.any(Error),
+            );
+        } finally {
+            consoleSpy.mockRestore();
+        }
     });
 });

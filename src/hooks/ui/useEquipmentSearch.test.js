@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Deterministic unit tests for the pure useEquipmentSearch hook. All data loading
 // is mocked; assertions cover the stable filter/select contract and should not
 // churn as the app UI evolves.
@@ -45,17 +45,15 @@ const flush = () =>
 describe('useEquipmentSearch', () => {
   let onTempInventoryChange;
   let onInventoryChange;
-  let tempInventory;
 
   beforeEach(() => {
     vi.clearAllMocks();
     loadEquipment.mockResolvedValue([]);
     onTempInventoryChange = vi.fn();
     onInventoryChange = vi.fn();
-    tempInventory = { backpack: [], equipped: [] };
   });
 
-  function renderSearchHook(inventory = tempInventory) {
+  function renderSearchHook(inventory = { backpack: [], equipped: [] }) {
     return renderHook(() =>
       useEquipmentSearch(inventory, onTempInventoryChange, onInventoryChange)
     );
@@ -87,17 +85,19 @@ describe('useEquipmentSearch', () => {
         result.current.setSearchQuery('SHIELD');
       });
       expect(result.current.filteredEquipment).toEqual([MOCK_EQUIPMENT[1]]);
+
+      // 'Light Crossbow' (name) has no hyphen; only its index 'light-crossbow'
+      // matches, proving the index leg of the matcher independently.
+      act(() => {
+        result.current.setSearchQuery('t-cross');
+      });
+      expect(result.current.filteredEquipment).toEqual([MOCK_EQUIPMENT[7]]);
     });
 
     it('returns no results for whitespace-only or non-matching queries', async () => {
       loadEquipment.mockResolvedValue(MOCK_EQUIPMENT);
       const { result } = renderSearchHook();
       await flush();
-
-      act(() => {
-        result.current.setSearchQuery('long');
-      });
-      expect(result.current.filteredEquipment).toEqual([MOCK_EQUIPMENT[0]]);
 
       act(() => {
         result.current.setSearchQuery('   ');
@@ -184,51 +184,28 @@ describe('useEquipmentSearch', () => {
   });
 
   describe('selected-inventory filtering', () => {
-    it('filters to backpack items when showOnlySelectedBackpack is true', async () => {
+    it.each([
+      ['backpack', 'setShowOnlySelectedBackpack', ['Longsword', 'Shield'], 'long', [MOCK_EQUIPMENT[0]]],
+      ['equipped', 'setShowOnlySelectedEquipped', ['Dagger', 'Rapier'], 'a', [MOCK_EQUIPMENT[4], MOCK_EQUIPMENT[5]]],
+    ])('filters to %s inventory items when the showOnlySelected toggle is on', async (field, setter, items, query, expected) => {
       loadEquipment.mockResolvedValue(MOCK_EQUIPMENT);
-      const inventory = { backpack: ['Longsword', 'Shield'], equipped: [] };
+      const inventory = { backpack: [], equipped: [] };
+      inventory[field] = items;
       const { result } = renderSearchHook(inventory);
       await flush();
 
       act(() => {
-        result.current.handleSearchFieldFocus('backpack');
+        result.current.handleSearchFieldFocus(field);
+        result.current.setSearchQuery(query);
       });
       await flush();
 
       act(() => {
-        result.current.setSearchQuery('long');
+        result.current[setter](true);
       });
       await flush();
 
-      act(() => {
-        result.current.setShowOnlySelectedBackpack(true);
-      });
-      await flush();
-
-      expect(result.current.filteredEquipment).toEqual([MOCK_EQUIPMENT[0]]);
-    });
-
-    it('filters to equipped items when showOnlySelectedEquipped is true', async () => {
-      loadEquipment.mockResolvedValue(MOCK_EQUIPMENT);
-      const inventory = { backpack: [], equipped: ['Dagger', 'Rapier'] };
-      const { result } = renderSearchHook(inventory);
-      await flush();
-
-      act(() => {
-        result.current.handleSearchFieldFocus('equipped');
-        result.current.setSearchQuery('a');
-      });
-      await flush();
-
-      act(() => {
-        result.current.setShowOnlySelectedEquipped(true);
-      });
-      await flush();
-
-      expect(result.current.filteredEquipment).toEqual([
-        MOCK_EQUIPMENT[4], // Dagger
-        MOCK_EQUIPMENT[5], // Rapier
-      ]);
+      expect(result.current.filteredEquipment).toEqual(expected);
     });
   });
 
@@ -254,79 +231,51 @@ describe('useEquipmentSearch', () => {
   });
 
   describe('handleEquipmentSelect', () => {
-    it('adds item to backpack and clears search state', async () => {
-      const item = MOCK_EQUIPMENT[0]; // Longsword
+    it.each([
+      ['backpack', MOCK_EQUIPMENT[0], 'Longsword'],
+      ['equipped', MOCK_EQUIPMENT[1], 'Shield'],
+    ])('appends the selected item to %s and clears search state', async (field, item, name) => {
+      loadEquipment.mockResolvedValue(MOCK_EQUIPMENT);
       const { result } = renderSearchHook();
+      await flush();
 
       act(() => {
-        result.current.handleSearchFieldFocus('backpack');
+        result.current.handleSearchFieldFocus(field);
       });
-      await flush();
 
       act(() => {
         result.current.handleEquipmentSelect(item);
       });
 
-      expect(onTempInventoryChange).toHaveBeenCalledWith('backpack', ['Longsword']);
-      expect(onInventoryChange).toHaveBeenCalledWith('backpack', ['Longsword']);
+      expect(onTempInventoryChange).toHaveBeenCalledWith(field, [name]);
+      expect(onInventoryChange).toHaveBeenCalledWith(field, [name]);
       expect(result.current.searchField).toBeNull();
       expect(result.current.searchQuery).toBe('');
       expect(result.current.filteredEquipment).toEqual([]);
     });
-
-    it('adds item to equipped and clears search state', async () => {
-      const item = MOCK_EQUIPMENT[1]; // Shield
-      const { result } = renderSearchHook();
-
-      act(() => {
-        result.current.handleSearchFieldFocus('equipped');
-      });
-      await flush();
-
-      act(() => {
-        result.current.handleEquipmentSelect(item);
-      });
-
-      expect(onTempInventoryChange).toHaveBeenCalledWith('equipped', ['Shield']);
-      expect(onInventoryChange).toHaveBeenCalledWith('equipped', ['Shield']);
-      expect(result.current.searchField).toBeNull();
-    });
   });
 
   describe('handleAddCustomItem', () => {
-    it('adds custom item to backpack and clears search state', async () => {
+    it.each([
+      ['backpack', 'Magic Sword'],
+      ['equipped', 'Magic Shield'],
+    ])('appends the custom item to %s and clears search state', async (field, name) => {
+      loadEquipment.mockResolvedValue(MOCK_EQUIPMENT);
       const { result } = renderSearchHook();
-
-      act(() => {
-        result.current.handleSearchFieldFocus('backpack');
-      });
       await flush();
 
       act(() => {
-        result.current.handleAddCustomItem('Magic Sword');
+        result.current.handleSearchFieldFocus(field);
       });
 
-      expect(onTempInventoryChange).toHaveBeenCalledWith('backpack', ['Magic Sword']);
-      expect(onInventoryChange).toHaveBeenCalledWith('backpack', ['Magic Sword']);
+      act(() => {
+        result.current.handleAddCustomItem(name);
+      });
+
+      expect(onTempInventoryChange).toHaveBeenCalledWith(field, [name]);
+      expect(onInventoryChange).toHaveBeenCalledWith(field, [name]);
       expect(result.current.searchField).toBeNull();
       expect(result.current.searchQuery).toBe('');
-    });
-
-    it('adds custom item to equipped', async () => {
-      const { result } = renderSearchHook();
-
-      act(() => {
-        result.current.handleSearchFieldFocus('equipped');
-      });
-      await flush();
-
-      act(() => {
-        result.current.handleAddCustomItem('Magic Shield');
-      });
-
-      expect(onTempInventoryChange).toHaveBeenCalledWith('equipped', ['Magic Shield']);
-      expect(onInventoryChange).toHaveBeenCalledWith('equipped', ['Magic Shield']);
-      expect(result.current.searchField).toBeNull();
     });
   });
 

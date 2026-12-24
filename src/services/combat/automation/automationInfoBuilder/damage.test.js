@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // ── Canonical unit home for the damage lane (family split map:
 // automationInfoBuilder.test.js — damage_bonus / damage feat-gate / GWF
 // feat-shape are pinned HERE; automationCollector.coverage.test.js cites
@@ -23,29 +23,65 @@ vi.mock('../automationExpressions.js', () => ({
 }))
 
 describe('damageHandlers – damage_bonus', () => {
-    it('returns damage_bonus envelope with documented defaults', () => {
-        const result = damageHandlers.damage_bonus(makeFeature({ type: 'damage_bonus' }), BASE_STATS)
-        expect(result.type).toBe('damage_bonus')
-        expect(result.name).toBe('Test Feature')
-        expect(result.trigger).toBe('')
-        expect(result.damageExpression).toBe('')
-        expect(result.damageType).toBe('')
-        expect(result.maxDamage).toBe('')
-        expect(result.extraVs).toBeNull()
-        expect(result.extraDamage).toBe('')
-        expect(result.extraDamageExpression).toBe('')
-        expect(result.extraDamageType).toBe('')
-        expect(result.resourceType).toBe('spell_slot')
-        expect(result.oncePerTurn).toBe(false)
-        expect(result.options).toEqual([])
-        expect(result.tempHpExpression).toBe('')
-        expect(result.upgrades).toBe('')
-        expect(result.rangeBonusCantrip).toBe('')
-        expect(result.uses_expression).toBe('')
-        expect(result.usesMax).toBe(0)
-        expect(result.recharge).toBe('')
-        expect(result.abilityIncreased).toBe('')
-        expect(result.hasAutomation).toBe(true)
+    it('envelope: documented defaults on a bare feature; custom fields pass through verbatim; oncePerTurn coerced to boolean', () => {
+        const bare = damageHandlers.damage_bonus(makeFeature({ type: 'damage_bonus' }), BASE_STATS)
+        expect(bare.type).toBe('damage_bonus')
+        expect(bare.name).toBe('Test Feature')
+        expect(bare.trigger).toBe('')
+        expect(bare.damageExpression).toBe('')
+        expect(bare.damageType).toBe('')
+        expect(bare.maxDamage).toBe('')
+        expect(bare.extraVs).toBeNull()
+        expect(bare.extraDamage).toBe('')
+        expect(bare.extraDamageExpression).toBe('')
+        expect(bare.extraDamageType).toBe('')
+        expect(bare.resourceType).toBe('spell_slot')
+        expect(bare.oncePerTurn).toBe(false)
+        expect(bare.options).toEqual([])
+        expect(bare.tempHpExpression).toBe('')
+        expect(bare.upgrades).toBe('')
+        expect(bare.rangeBonusCantrip).toBe('')
+        expect(bare.uses_expression).toBe('')
+        expect(bare.usesMax).toBe(0)
+        expect(bare.recharge).toBe('')
+        expect(bare.abilityIncreased).toBe('')
+        expect(bare.hasAutomation).toBe(true)
+
+        const custom = damageHandlers.damage_bonus(makeFeature({
+            type: 'damage_bonus',
+            damageExpression: '8d6',
+            trigger: 'hit',
+            damageType: 'Fire',
+            maxDamage: '20',
+            extraVs: 'undead',
+            extraDamage: '1d6',
+            extraDamageExpression: '2d6',
+            extraDamageType: 'Thunder',
+            resourceType: 'ki_pool',
+            oncePerTurn: 'yes',
+            options: ['option1'],
+            tempHpExpression: '2d8',
+            upgrades: 'upgrade_v2',
+            rangeBonusCantrip: '+10ft',
+            recharge: 'short_rest',
+            abilityIncreased: 'STR'
+        }), BASE_STATS)
+        expect(custom.damageExpression).toBe('8d6')
+        expect(custom.trigger).toBe('hit')
+        expect(custom.damageType).toBe('Fire')
+        expect(custom.maxDamage).toBe('20')
+        expect(custom.extraVs).toBe('undead')
+        expect(custom.extraDamage).toBe('1d6')
+        expect(custom.extraDamageExpression).toBe('2d6')
+        expect(custom.extraDamageType).toBe('Thunder')
+        expect(custom.resourceType).toBe('ki_pool')
+        expect(custom.oncePerTurn).toBe(true)
+        expect(custom.options).toEqual(['option1'])
+        expect(custom.tempHpExpression).toBe('2d8')
+        expect(custom.upgrades).toBe('upgrade_v2')
+        expect(custom.rangeBonusCantrip).toBe('+10ft')
+        expect(custom.recharge).toBe('short_rest')
+        expect(custom.abilityIncreased).toBe('STR')
     })
 
     it('resolves damageExpression through level tiers, highest matching tier wins', () => {
@@ -72,45 +108,6 @@ describe('damageHandlers – damage_bonus', () => {
         const fallback = damageHandlers.damage_bonus(
             makeFeature({ type: 'damage_bonus', uses_expression: 'unknown_expr' }), BASE_STATS)
         expect(fallback.usesMax).toBe(1)
-    })
-
-    it('passes through every custom field verbatim and coerces oncePerTurn to boolean', () => {
-        const feature = makeFeature({
-            type: 'damage_bonus',
-            damageExpression: '8d6',
-            trigger: 'hit',
-            damageType: 'Fire',
-            maxDamage: '20',
-            extraVs: 'undead',
-            extraDamage: '1d6',
-            extraDamageExpression: '2d6',
-            extraDamageType: 'Thunder',
-            resourceType: 'ki_pool',
-            oncePerTurn: 'yes',
-            options: ['option1'],
-            tempHpExpression: '2d8',
-            upgrades: 'upgrade_v2',
-            rangeBonusCantrip: '+10ft',
-            recharge: 'short_rest',
-            abilityIncreased: 'STR'
-        })
-        const result = damageHandlers.damage_bonus(feature, BASE_STATS)
-        expect(result.damageExpression).toBe('8d6')
-        expect(result.trigger).toBe('hit')
-        expect(result.damageType).toBe('Fire')
-        expect(result.maxDamage).toBe('20')
-        expect(result.extraVs).toBe('undead')
-        expect(result.extraDamage).toBe('1d6')
-        expect(result.extraDamageExpression).toBe('2d6')
-        expect(result.extraDamageType).toBe('Thunder')
-        expect(result.resourceType).toBe('ki_pool')
-        expect(result.oncePerTurn).toBe(true)
-        expect(result.options).toEqual(['option1'])
-        expect(result.tempHpExpression).toBe('2d8')
-        expect(result.upgrades).toBe('upgrade_v2')
-        expect(result.rangeBonusCantrip).toBe('+10ft')
-        expect(result.recharge).toBe('short_rest')
-        expect(result.abilityIncreased).toBe('STR')
     })
 })
 
@@ -191,32 +188,30 @@ describe('damageHandlers – weapon_mastery_choice', () => {
 })
 
 describe('damageHandlers – damage_reduction', () => {
-    it('returns damage_reduction info with defaults', () => {
-        const result = damageHandlers.damage_reduction(makeFeature({ type: 'damage_reduction' }), BASE_STATS)
-        expect(result.type).toBe('damage_reduction')
-        expect(result.name).toBe('Test Feature')
-        expect(result.reductionExpression).toBe('')
-        expect(result.trigger).toBe('')
-        expect(result.reaction).toBe(false)
-        expect(result.redirect).toBe(false)
-        expect(result.redirectCost).toBeNull()
-        expect(result.redirectDamage).toBe('')
+    it('defaults carry honest absence (no fabricated save/attack models); custom fields pass through verbatim', () => {
+        const bare = damageHandlers.damage_reduction(makeFeature({ type: 'damage_reduction' }), BASE_STATS)
+        expect(bare.type).toBe('damage_reduction')
+        expect(bare.name).toBe('Test Feature')
+        expect(bare.reductionExpression).toBe('')
+        expect(bare.trigger).toBe('')
+        expect(bare.reaction).toBe(false)
+        expect(bare.redirect).toBe(false)
+        expect(bare.redirectCost).toBeNull()
+        expect(bare.redirectDamage).toBe('')
         // Q11/#725: no fabricated 'DEX' default — a row authoring no redirect
         // save model (the 5e Deflect Missiles shape) passes through as null.
-        expect(result.redirectSave).toBeNull()
+        expect(bare.redirectSave).toBeNull()
         // BATCH-3 (:1110): the 2014 ki→ranged-attack leg passes through as
         // null when the row authors no redirectAttack model.
-        expect(result.redirectAttack).toBeNull()
-        expect(result.cost).toBeNull()
-        expect(result.damageTypes).toEqual([])
-        expect(result.condition).toBe('')
-        expect(result.effect).toBe('')
-        expect(result.requiresShield).toBe(false)
-        expect(result.hasAutomation).toBe(true)
-    })
+        expect(bare.redirectAttack).toBeNull()
+        expect(bare.cost).toBeNull()
+        expect(bare.damageTypes).toEqual([])
+        expect(bare.condition).toBe('')
+        expect(bare.effect).toBe('')
+        expect(bare.requiresShield).toBe(false)
+        expect(bare.hasAutomation).toBe(true)
 
-    it('passes through custom fields and coerces requiresShield to boolean', () => {
-        const feature = makeFeature({
+        const custom = damageHandlers.damage_reduction(makeFeature({
             type: 'damage_reduction',
             reductionExpression: '2d8',
             trigger: 'damage_taken',
@@ -232,21 +227,20 @@ describe('damageHandlers – damage_reduction', () => {
             condition: 'wearing_heavy_armor',
             effect: 'shield_wall',
             requiresShield: 'yes'
-        })
-        const result = damageHandlers.damage_reduction(feature, BASE_STATS)
-        expect(result.reductionExpression).toBe('2d8')
-        expect(result.trigger).toBe('damage_taken')
-        expect(result.reaction).toBe(true)
-        expect(result.redirect).toBe(true)
-        expect(result.redirectCost).toBe(1)
-        expect(result.redirectDamage).toBe('1d6')
-        expect(result.redirectSave).toBe('CON')
-        expect(result.redirectAttack).toEqual({ range: '20/60 ft.', damage: '1d6 + DEX modifier' })
-        expect(result.cost).toBe(2)
-        expect(result.damageTypes).toEqual(['fire', 'cold'])
-        expect(result.condition).toBe('wearing_heavy_armor')
-        expect(result.effect).toBe('shield_wall')
-        expect(result.requiresShield).toBe(true)
+        }), BASE_STATS)
+        expect(custom.reductionExpression).toBe('2d8')
+        expect(custom.trigger).toBe('damage_taken')
+        expect(custom.reaction).toBe(true)
+        expect(custom.redirect).toBe(true)
+        expect(custom.redirectCost).toBe(1)
+        expect(custom.redirectDamage).toBe('1d6')
+        expect(custom.redirectSave).toBe('CON')
+        expect(custom.redirectAttack).toEqual({ range: '20/60 ft.', damage: '1d6 + DEX modifier' })
+        expect(custom.cost).toBe(2)
+        expect(custom.damageTypes).toEqual(['fire', 'cold'])
+        expect(custom.condition).toBe('wearing_heavy_armor')
+        expect(custom.effect).toBe('shield_wall')
+        expect(custom.requiresShield).toBe(true)
     })
 })
 
@@ -292,33 +286,30 @@ describe('damageHandlers – damage_aura', () => {
 })
 
 describe('damageHandlers – psionic_strike', () => {
-    it('returns psionic_strike info with defaults', () => {
-        const result = damageHandlers.psionic_strike(makeFeature({ type: 'psionic_strike' }), BASE_STATS)
-        expect(result.type).toBe('psionic_strike')
-        expect(result.name).toBe('Test Feature')
-        expect(result.resource).toBe('psionicEnergy')
-        expect(result.damageExpression).toBe('')
-        expect(result.damageType).toBe('Force')
-        expect(result.oncePerTurn).toBe(false)
-        expect(result.trigger).toBe('after_attack_hit')
-        expect(result.hasAutomation).toBe(true)
-    })
+    it('defaults to psionicEnergy/Force/after_attack_hit; custom fields pass through, oncePerTurn coerced', () => {
+        const bare = damageHandlers.psionic_strike(makeFeature({ type: 'psionic_strike' }), BASE_STATS)
+        expect(bare.type).toBe('psionic_strike')
+        expect(bare.name).toBe('Test Feature')
+        expect(bare.resource).toBe('psionicEnergy')
+        expect(bare.damageExpression).toBe('')
+        expect(bare.damageType).toBe('Force')
+        expect(bare.oncePerTurn).toBe(false)
+        expect(bare.trigger).toBe('after_attack_hit')
+        expect(bare.hasAutomation).toBe(true)
 
-    it('passes through custom fields and coerces oncePerTurn to boolean', () => {
-        const feature = makeFeature({
+        const custom = damageHandlers.psionic_strike(makeFeature({
             type: 'psionic_strike',
             resource: 'psionicPoints',
             damageExpression: '2d8',
             damageType: 'Psychic',
             oncePerTurn: 'yes',
             trigger: 'on_kill'
-        })
-        const result = damageHandlers.psionic_strike(feature, BASE_STATS)
-        expect(result.resource).toBe('psionicPoints')
-        expect(result.damageExpression).toBe('2d8')
-        expect(result.damageType).toBe('Psychic')
-        expect(result.oncePerTurn).toBe(true)
-        expect(result.trigger).toBe('on_kill')
+        }), BASE_STATS)
+        expect(custom.resource).toBe('psionicPoints')
+        expect(custom.damageExpression).toBe('2d8')
+        expect(custom.damageType).toBe('Psychic')
+        expect(custom.oncePerTurn).toBe(true)
+        expect(custom.trigger).toBe('on_kill')
     })
 })
 
@@ -368,16 +359,11 @@ describe('damageHandlers – primal_companion_double_strike_damage', () => {
         ['3rd-level slot', 11, { spell_slots_level_1: 0, spell_slots_level_3: 2 }, '1d8'],
         ['5th-level slot', 15, { spell_slots_level_5: 1 }, '1d10'],
         ['7th-level slot', 17, { spell_slots_level_7: 1 }, '1d12'],
-    ])('scales Hunter\'s Mark strike with highest slot: %s at level %i → %s', (_label, level, slots, expected) => {
+        // Foe Slayer cap: a 7th-level slot would scale to 1d12 — level 20 caps at 1d10.
+        ['level-20 Foe Slayer cap beats slot scaling', 20, { spell_slots_level_7: 1 }, '1d10'],
+    ])('scales Hunter\'s Mark strike with highest slot: %s at level %i', (_label, level, slots, expected) => {
         const result = damageHandlers.primal_companion_double_strike_damage(doubleStrike(), rangerWithHunterMark(level, slots))
         expect(result.damageExpression).toBe(expected)
-    })
-
-    it('caps the strike at 1d10 for level-20 Foe Slayer regardless of slot level', () => {
-        // 7th-level slot would scale to 1d12 — the level-20 cap must win.
-        const result = damageHandlers.primal_companion_double_strike_damage(
-            doubleStrike(), rangerWithHunterMark(20, { spell_slots_level_7: 1 }))
-        expect(result.damageExpression).toBe('1d10')
     })
 
     it('does not apply Hunter\'s Mark logic for non-Ranger classes', () => {

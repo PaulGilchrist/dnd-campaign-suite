@@ -1,20 +1,24 @@
-// @maintained-by-ai 2026-10-15: 2026-12-22
+// @maintained-by-ai 2026-12-24
 // executeAttackRider.js lane — executeAttackRiderManeuver() direct contracts:
-// guard short-circuits (not-found / no-dice), the #27 ally_movement pre-roll
-// ally gate (Rally MN-016 gateRallyAllies shape), die roll + expend, each
-// save-outcome effect branch (prone / push / goad / frightened / disarm /
-// distracting / ally_movement), the Brutal Strike attack_rider-options branch
-// (fixpass#1150 S74: the automation.damageType disk read + the pre-roll
-// damageType gate + the handle-time spend on the immediate options lane),
-// the Sweeping Attack chooser (modal + payload-name + no-candidates popup +
-// the fixpass#1164 S85 third-chain-leg automation.damageType read-shape pin),
-// and the null-combatSummary guard.
-// Deliberately NOT duplicated here: the size gate (executeAttackRider.mn015 +
-// validateSizeLimit.mn015), save-DC resolution and the MN-020 success-branch log
-// (executeAttackRider.mn020), the Maneuvering grant internals
-// (executeAttackRider.maneuveringGrant), and the executeManeuver router's own
-// effect implementations (combatSuperiorityHandlerManeuver-attack).
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// guard short-circuits (not-found / no-dice W13=A refusal row), the immediate
+// save lanes (roll + handle-time spend; prone / frightened+expiration / push /
+// goad / disarm / distracting_strike_advantage outcome copies, the no-target
+// save prompt, the null-combatSummary guard), the two PICKER lanes (W10(a)
+// B4-4/B4-4b deferred spend — Sweeping chooser modal + custom-name payload +
+// the damageType resolver chain [attackInfo → stashed lastAttack → authored
+// maneuver.automation.damageType] + loud no-type refusal + no-secondary-target
+// popup; the #27 ally_movement pre-roll gate), and the Brutal Strike options
+// lane (immediate handle-time spend, resolved-type application incl. the
+// 'same_as_weapon' token, the #667/#669 claim-what-was-applied family, the
+// pre-roll/pre-spend damageType refusal).
+// Deliberately NOT duplicated here: the size gate (executeAttackRider.mn015),
+// save-DC resolution + the MN-020 success-branch log (executeAttackRider.mn020),
+// the Maneuvering grant internals (executeAttackRider.maneuveringGrant), the
+// processManeuverSaveResult unit contracts (combatSuperiorityUtils.test.js),
+// the executeManeuver router + its Sweeping twin (combatSuperiorityHandler-
+// Maneuver-attack / executeManeuver.mn018), and the Rally ally gate
+// (executeActionManeuvers.rally).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { executeAttackRiderManeuver } from './combatSuperiorityHandler.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -29,6 +33,10 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../../../services/ui/dataLoader.js', () => ({
     loadManeuvers: vi.fn(async (_rules) => [
+        // Only the rows this lane's tests select. MN-015 real-data rows carry
+        // sizeLimit — omitted here so these lanes never hit the size gate
+        // (getMonsterData is unmocked); the gate itself is pinned in
+        // executeAttackRider.mn015 / validateSizeLimit.mn015.
         { name: 'Trip Attack', effect: 'prone', trigger: 'weapon_attack_hit', saveType: 'STR', conditionInflicted: 'Prone', damageBonus: true, actionType: 'attack_rider' },
         { name: 'Pushing Attack', effect: 'push', trigger: 'weapon_attack_hit', saveType: 'STR', value: 15, damageBonus: true, actionType: 'attack_rider' },
         { name: 'Goading Attack', effect: 'goad', trigger: 'weapon_attack_hit', saveType: 'WIS', damageBonus: true, actionType: 'attack_rider' },
@@ -36,56 +44,27 @@ vi.mock('../../../../services/ui/dataLoader.js', () => ({
         { name: 'Menacing Attack', effect: 'frightened', trigger: 'weapon_attack_hit', saveType: 'WIS', damageBonus: true, actionType: 'attack_rider' },
         { name: 'Distracting Strike', effect: 'distracting_strike_advantage', trigger: 'weapon_attack_hit', damageBonus: true, actionType: 'attack_rider' },
         { name: 'Maneuvering Attack', effect: 'ally_movement', trigger: 'weapon_attack_hit', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Precision Attack', effect: 'attack_roll_bonus', trigger: 'attack_roll_miss', actionType: 'attack_rider' },
         { name: 'Sweeping Attack', effect: 'secondary_damage', trigger: 'melee_weapon_attack_hit', damageBonus: false, actionType: 'attack_rider' },
-        // fixpass#327: custom-named sibling row — proves the rider chooser
-        // payload carries the maneuver's OWN name end-to-end (PP95 reader contract).
+        // fixpass#327: custom-named sibling row — proves the chooser payload
+        // carries the maneuver's OWN name end-to-end (PP95 reader contract).
         { name: 'Custom Sweep', effect: 'secondary_damage', trigger: 'melee_weapon_attack_hit', damageBonus: false, actionType: 'attack_rider' },
-        // fixpass#1164 (S85): the Sweeping leg's THIRD chain leg reads
+        // fixpass#1164 (S85): the Sweeping resolver's THIRD chain leg reads
         // maneuver.automation?.damageType (the #1150[a] disk shape — census:
-        // zero maneuvers.json rows carry a top-level damageType or an
-        // automation field on current disk). This row pins the leg's read:
-        // typeless production attack legs + no lastAttack ⇒ the authored
-        // nested type is the resolver's last leg. A faithful belt pin for a
-        // future authored row, not a production shape.
+        // zero maneuvers.json rows carry it on current disk; a faithful belt
+        // pin for a future authored row, not a production shape).
         { name: 'Sweeping Authored', effect: 'secondary_damage', trigger: 'melee_weapon_attack_hit', damageBonus: false, actionType: 'attack_rider', automation: { damageType: 'slashing' } },
-        // MN-015 real-data shape carries sizeLimit ("large_or_smaller") — omitted here
-        // so these lane's Trip/Push tests never hit the size gate (getMonsterData is
-        // unmocked); the gate itself is pinned in executeAttackRider.mn015 /
-        // validateSizeLimit.mn015.
-        // fixpass#1150 (S74 [a] — the read-shape fix): the options-lane rows
-        // author damageType at the disk class-feature shape the executor
-        // consumes — maneuver.automation.damageType (the ONLY attack_rider
-        // options shape the app authors: 2024/classes.json:399-418 census;
-        // zero maneuvers.json rows carry an automation field on current disk —
-        // the lane is production-dead, kept honest per owner ruling #5). The
-        // fixtures' retired top-level damageType fields were the legacy shape
-        // — migrated with the read, per the no-legacy law.
-        // Class A healthy control: the rider row authors its OWN explicit type
-        // at the read — the retired `|| 'force'` tail's bytes are replaced by
-        // an authored type (byte-identity control).
+        // fixpass#1150 (S74 [a]): the options-lane rows author damageType at
+        // maneuver.automation.damageType — the ONLY attack_rider-options shape
+        // the app authors (2024/classes.json census; zero maneuvers.json rows
+        // carry an automation field on current disk — production-dead lane,
+        // kept honest per owner ruling #5). Class A explicit type / Class C
+        // 'same_as_weapon' token (resolves against the attack row's type, the
+        // frenzyDamageLabel shape) / corrupt typeless face (the one the retired
+        // `|| 'force'` tail used to launder).
         { name: 'Brutal Strike', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', damageType: 'slashing', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
-        // Class C token sibling: authors the 'same_as_weapon' token at the read
-        // — resolves against the attack row's authored type (the
-        // frenzyDamageLabel shape), or refuses when the attack row has none.
         { name: 'Brutal Strike Token', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', damageType: 'same_as_weapon', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
-        // Corrupt-face sibling: the disk maneuvers.json shape (no authored
-        // damageType anywhere) — the face the retired `|| 'force'` tail used
-        // to launder; now a loud PRE-ROLL refusal with zero writes.
         { name: 'Brutal Strike Typeless', effect: 'secondary_damage', trigger: 'strength_attack_hit_after_reckless', damageBonus: true, actionType: 'attack_rider', automation: { type: 'attack_rider', options: [{ name: 'Forceful Blow', effect: 'push_15ft' }] } },
-        { name: 'Evasive Footwork', effect: 'ac_bonus_disengage', actionType: 'bonus_action' },
-        { name: 'Feinting Attack', effect: 'advantage_and_damage', actionType: 'bonus_action' },
-        { name: 'Lunging Attack', effect: 'dash_and_damage', actionType: 'bonus_action' },
-        { name: 'Rally', effect: 'temp_hp', actionType: 'bonus_action', extraHpExpression: '1d4' },
-        { name: "Commander's Strike", effect: null, actionType: 'grant_attack' },
-        { name: 'Bait and Switch', effect: 'ac_bonus_and_swap', actionType: 'movement' },
-        { name: 'Ambush', actionType: 'skill_check', skills: ['Stealth'], initiativeBonus: true, dieExpression: 'superiority_die' },
-        { name: 'Tactical Assessment', actionType: 'skill_check', skills: ['Insight'], ability: 'Wisdom', dieExpression: 'superiority_die' },
-        { name: 'Commanding Presence', actionType: 'skill_check', reactionSaveType: 'WIS', reactionEffect: 'disadvantage_next_attack', reactionDuration: 'until_end_of_next_turn' },
-        { name: 'Parry', effect: 'damage_reduction', actionType: 'reaction' },
-        { name: 'Riposte', effect: 'melee_attack_reaction', actionType: 'reaction' },
     ]),
-    loadWildMagicSurgeTable: vi.fn(async () => []),
 }));
 
 vi.mock('../../../../services/encounters/combatData.js', () => ({
@@ -178,52 +157,81 @@ const withDice = (selection, extra = {}) =>
         return extra[key];
     };
 
+// Every test in this file presses the same action shape on the same
+// character/campaign — only the maneuver name and the attack info vary.
+const HIT = { weaponType: 'melee', hit: true, targetName: 'Goblin' };
+const runRider = (maneuverName, attackInfo = HIT) =>
+    executeAttackRiderManeuver(
+        { name: 'Test', automation: { type: 'combat_superiority' } },
+        makePlayerStats(),
+        'test-campaign',
+        maneuverName,
+        attackInfo
+    );
+
 // clearAllMocks does not restore mockResolvedValue implementations, so tests
-// that mutate getCombatContext (null combatSummary, sweeping candidates) would
+// that mutate getCombatContext (null combatSummary, picker candidates) would
 // leak into later tests — re-arm the default combat context before every test.
-const resetCombatContext = async () => {
+// Takes the WHOLE resolved context (null means a null combatSummary — the
+// guard face — not { creatures: null }, which is truthy).
+const setCombatContext = async (context) => {
     const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }] });
+    damageUtils.getCombatContext.mockResolvedValue(context);
 };
 
-// ── executeAttackRiderManeuver ─────────────────────────────────────────
+const resetCombatContext = () => setCombatContext({ creatures: [{ name: 'Goblin' }] });
 
-describe('executeAttackRiderManeuver', () => {
+// A second creature within 5 feet (isWithinRange is mocked true) so the
+// Sweeping chooser has a candidate to offer.
+const withSweepingCandidate = () =>
+    setCombatContext({
+        creatures: [
+            { name: 'Goblin', position: { gridX: 1, gridY: 1 } },
+            { name: 'Skeleton', position: { gridX: 2, gridY: 1 } },
+        ],
+    });
+
+// The #27 gate's offer set: a player-type companion on the board.
+const withAllyCompanion = () =>
+    setCombatContext({
+        creatures: [
+            { name: 'Goblin', type: 'npc' },
+            { name: 'HeroesFeastBard', type: 'player' },
+        ],
+    });
+
+const sweepingStash = () => setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
+
+// ── guards + immediate save lanes ───────────────────────────────────────
+
+describe('executeAttackRiderManeuver — guards + immediate save lanes', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
         await resetCombatContext();
     });
 
-    it('returns error popup when maneuver not found', async () => {
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Nonexistent Maneuver',
-            { weaponType: 'melee', hit: true }
-        );
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('returns a not-found popup for an unknown maneuver', async () => {
+        const result = await runRider('Nonexistent Maneuver');
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.description).toContain('not found');
     });
 
-    it('returns error popup when no dice and no relentless', async () => {
+    it('refuses with the W13=A no-dice refusal row when the pool is exhausted', async () => {
         getRuntimeValue.mockImplementation(withDice('Trip Attack', { superiorityDice: 0 }));
 
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Trip Attack',
-            { weaponType: 'melee', hit: true }
-        );
+        const result = await runRider('Trip Attack');
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('No Superiority Dice remaining');
         // S262 (refusal-row family closure): the press-time exhaustion gate is a
         // genuine Face-D denial (before the size/ally/damageType gates and the
-        // roll/spend) — it now carries the fleet W13=A row (token
+        // roll/spend) — it carries the fleet W13=A row (token
         // 'no_dice_remaining' REUSED from the maneuver lane's confirm-spend twin).
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith('test-campaign', {
@@ -237,16 +245,10 @@ describe('executeAttackRiderManeuver', () => {
         });
     });
 
-    it('rolls die, deducts superiority die, and returns popup with description', async () => {
+    it('immediate lane: rolls the die, spends at handle-time, and stamps no expendedDie', async () => {
         getRuntimeValue.mockImplementation(withDice('Trip Attack'));
 
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Trip Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
+        const result = await runRider('Trip Attack', { ...HIT, damageType: 'slashing' });
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
@@ -260,83 +262,48 @@ describe('executeAttackRiderManeuver', () => {
         expect(result.expendedDie).toBeUndefined();
     });
 
-    it('handles save failure with prone effect', async () => {
-        getRuntimeValue.mockImplementation(withDice('Trip Attack'));
+    it.each([
+        { row: 'Trip Attack', saveType: 'STR', copy: 'fell Prone', condition: 'prone', expiration: null },
+        {
+            row: 'Menacing Attack', saveType: 'WIS', copy: 'Frightened', condition: 'frightened',
+            expiration: {
+                targetName: 'Goblin',
+                effects: [{ type: 'condition', condition: 'frightened' }],
+                rounds: 2,
+            },
+        },
+    ])('save failure with $row applies the $condition condition', async ({ row, saveType, copy, condition, expiration }) => {
+        getRuntimeValue.mockImplementation(withDice(row));
 
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Trip Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
+        const result = await runRider(row);
 
-        expect(result.payload.description).toContain('Target made STR save DC 15: Failure');
-        expect(result.payload.description).toContain('fell Prone');
-        expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', expect.arrayContaining(['prone']), 'test-campaign');
+        expect(result.payload.description).toContain(`Target made ${saveType} save DC 15: Failure`);
+        expect(result.payload.description).toContain(copy);
+        expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', expect.arrayContaining([condition]), 'test-campaign');
+        if (expiration) {
+            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining(expiration));
+        } else {
+            expect(addExpiration).not.toHaveBeenCalled();
+        }
     });
 
-    it('handles save failure with push effect', async () => {
-        getRuntimeValue.mockImplementation(withDice('Pushing Attack'));
+    it.each([
+        { row: 'Pushing Attack', saveType: 'STR', copy: 'was pushed 15 feet' },
+        { row: 'Goading Attack', saveType: 'WIS', copy: 'Disadvantage on attacks against targets other than you' },
+        { row: 'Disarming Attack', saveType: 'STR', copy: 'dropped the object' },
+    ])('save failure with $row appends its effect-specific copy', async ({ row, saveType, copy }) => {
+        getRuntimeValue.mockImplementation(withDice(row));
 
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Pushing Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
+        const result = await runRider(row);
 
-        expect(result.payload.description).toContain('was pushed 15 feet');
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.arrayContaining([
-            expect.objectContaining({ effect: 'push', value: 15 }),
-        ]), 'test-campaign');
+        expect(result.payload.description).toContain(`Target made ${saveType} save DC 15: Failure`);
+        expect(result.payload.description).toContain(copy);
     });
 
-    it('handles save failure with goad effect', async () => {
-        getRuntimeValue.mockImplementation(withDice('Goading Attack'));
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Goading Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
-
-        expect(result.payload.description).toContain('Disadvantage on attacks against targets other than you');
-    });
-
-    it('handles save failure with frightened effect and expiration', async () => {
-        getRuntimeValue.mockImplementation(withDice('Menacing Attack'));
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Menacing Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
-
-        expect(result.payload.description).toContain('Frightened');
-        expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', expect.arrayContaining(['frightened']), 'test-campaign');
-        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-            targetName: 'Goblin',
-            effects: [{ type: 'condition', condition: 'frightened' }],
-            rounds: 2,
-        }));
-    });
-
-    it('handles distracting_strike_advantage effect', async () => {
+    it('distracting_strike_advantage writes the te row and names the target', async () => {
         getRuntimeValue.mockImplementation(withDice('Distracting Strike'));
 
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Distracting Strike',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
+        const result = await runRider('Distracting Strike');
 
         expect(result.payload.description).toContain('next attack against Goblin');
         expect(result.payload.description).toContain('Advantage');
@@ -345,284 +312,85 @@ describe('executeAttackRiderManeuver', () => {
         ]), 'test-campaign');
     });
 
-    it('returns sweeping chooser modal for secondary_damage effect', async () => {
-        getRuntimeValue.mockImplementation(withDice('Sweeping Attack'));
+    it('with no target, appends the save-prompt copy and the damage-bonus line', async () => {
+        getRuntimeValue.mockImplementation(withDice('Trip Attack'));
 
-        const combatContext = {
-            creatures: [
-                { name: 'Goblin', position: { gridX: 1, gridY: 1 } },
-                { name: 'Skeleton', position: { gridX: 2, gridY: 1 } },
-            ],
-        };
-
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue(combatContext);
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Sweeping Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
-
-        expect(result.type).toBe('modal');
-        expect(result.modalName).toBe('sweepingAttackTarget');
-        // W10(a) spend-on-confirm (owner ruling 2026-12-20 B4-4): the open leg
-        // rolls + displays the face but spends NOTHING — the spend intent rides
-        // the payload to the picker's confirm leg (spendSuperiorityDieOnConfirm,
-        // shared with the executeManeuver.js runSweepingAttack producer); a
-        // cancelled pick wastes nothing. The open log row makes NO spend claim
-        // (it flushes while the picker is open and the die is not yet spent —
-        // the #866 Commander's Strike precedent).
-        expect(result.payload.expendedDie).toBe(true);
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
-        expect(result.logEntries[0].description).not.toContain('Expend 1 Superiority Die');
-    });
-
-    // Class C twin pin (#1106 — the executeManeuver.js runSweepingAttack
-    // guard, pinned in executeManeuver.mn018.test.js): the PRODUCTION
-    // attackInfo shape (buildRiderAttackInfo / the attackContext writer stamp
-    // NO damageType) falls through to the stashed lastAttack — the #1106
-    // census's authored source (the attack pipeline stamps damageType beside
-    // the roll). The chooser + stash carry the lastAttack's real type.
-    it('Sweeping Attack: a typeless attackInfo falls through to the stashed lastAttack damageType', async () => {
-        getRuntimeValue.mockImplementation(withDice('Sweeping Attack', {
-            lastAttack: { hit: true, damageType: 'slashing', targetName: 'Goblin', d20Roll: 15, bonus: 7, total: 22 },
-        }));
-
-        const combatContext = {
-            creatures: [
-                { name: 'Goblin', position: { gridX: 1, gridY: 1 } },
-                { name: 'Skeleton', position: { gridX: 2, gridY: 1 } },
-            ],
-        };
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue(combatContext);
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Sweeping Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
-
-        expect(result.type).toBe('modal');
-        expect(result.modalName).toBe('sweepingAttackTarget');
-        expect(result.payload.damageType).toBe('slashing');
-        const stash = setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
-        expect(stash[2].damageType).toBe('slashing');
-    });
-
-    // Class A corrupt-face refusal pin (the #1106 twin — executeManeuver.mn018
-    // test: the retired `(console.error(...), 'Slashing')` tail was
-    // LOUD-BUT-FABRICATING — it logged the defect and then still fabricated a
-    // type into the stash + chooser payload + confirm-leg damage). No
-    // damageType on ANY leg (typeless production attackInfo, no lastAttack,
-    // the maneuvers.json row authors none): refuse LOUDLY, ZERO fabricated
-    // writes (no stash, no chooser, no spend — 'secondary_damage' spend
-    // defers to the picker confirm).
-    it('Sweeping Attack: no damageType on any leg refuses loud — no stash, no chooser, no spend', async () => {
-        getRuntimeValue.mockImplementation(withDice('Sweeping Attack'));
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Sweeping Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
+        const result = await runRider('Trip Attack', { weaponType: 'melee', hit: true });
 
         expect(result.type).toBe('popup');
-        expect(result.modalName).toBeUndefined();
-        expect(result.payload.description).toContain('damage type could not be resolved');
-        const stash = setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
-        expect(stash).toBeFalsy();
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
-        const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'sweeping_attack_refused');
-        expect(refusal).toBeTruthy();
-        expect(refusal.reason).toBe('damage_type_missing');
-        expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(String(errSpy.mock.calls[0][0])).toContain('damageType');
-        errSpy.mockRestore();
+        expect(result.payload.description).toContain('Target must make a STR save DC 15 or gain Prone condition');
+        expect(result.payload.description).toContain('Added 4 to the damage roll');
     });
 
-    // fixpass#1164 (S85): the third chain leg's READ-SHAPE pin — the row
-    // authors damageType at maneuver.automation.damageType (the #1150[a]
-    // disk shape); with BOTH attack legs typeless (the production
-    // buildRiderAttackInfo / attackContext writer shape) and no lastAttack
-    // stash, the nested read is the resolver's last leg — the picker opens
-    // carrying the authored type. Closes the regression hole: every other
-    // Sweeping fixture is typeless, so a revert to the retired top-level
-    // read (or a deletion of the leg) would pass all other pins silently.
-    it('Sweeping Attack: an automation.damageType row resolves via the third chain leg', async () => {
-        getRuntimeValue.mockImplementation(withDice('Sweeping Authored'));
+    it('null combatSummary: loud console error, save copy intact, condition write skipped', async () => {
+        await setCombatContext(null);
+        getRuntimeValue.mockImplementation(withDice('Trip Attack'));
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const combatContext = {
-            creatures: [
-                { name: 'Goblin', position: { gridX: 1, gridY: 1 } },
-                { name: 'Skeleton', position: { gridX: 2, gridY: 1 } },
-            ],
-        };
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue(combatContext);
+        const result = await runRider('Trip Attack');
 
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Sweeping Authored',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
+        expect(result.payload.description).toContain('Target made STR save DC 15: Failure');
+        expect(result.payload.description).toContain('fell Prone');
+        expect(consoleSpy).toHaveBeenCalledWith(
+            expect.stringContaining('[combatSuperiority] Failed to get combatSummary')
         );
+        // The guard's point: with no combatSummary the condition write is
+        // SKIPPED — the save copy still lands.
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeConditions', expect.anything(), 'test-campaign');
+    });
+});
 
-        expect(result.type).toBe('modal');
-        expect(result.modalName).toBe('sweepingAttackTarget');
-        expect(result.payload.damageType).toBe('slashing');
-        expect(result.payload.description).toContain('4 slashing damage');
-        const stash = setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
-        expect(stash[2].damageType).toBe('slashing');
-        // W10(a) spend-on-confirm: the open leg spends NOTHING — the spend
-        // intent rides the payload to the picker's confirm leg.
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+// ── picker lanes: Sweeping Attack + Maneuvering Attack ──────────────────
+
+describe('executeAttackRiderManeuver — picker lanes (deferred spend + gates)', () => {
+    beforeEach(async () => {
+        vi.clearAllMocks();
+        await resetCombatContext();
     });
 
-    // fixpass#327: the rider chooser payload must carry the maneuver's OWN name
-    // (maneuverName) so handleSweepingAttackConfirm can forward it to
-    // executeSweepingAttack — the bait/commander/rally sibling idiom.
-    it('carries the maneuver name on the sweeping chooser payload (custom-name lane)', async () => {
-        getRuntimeValue.mockImplementation(withDice('Custom Sweep'));
-
-        const combatContext = {
-            creatures: [
-                { name: 'Goblin', position: { gridX: 1, gridY: 1 } },
-                { name: 'Skeleton', position: { gridX: 2, gridY: 1 } },
-            ],
-        };
-
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue(combatContext);
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Custom Sweep',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
-
-        expect(result.type).toBe('modal');
-        expect(result.modalName).toBe('sweepingAttackTarget');
-        expect(result.payload.maneuverName).toBe('Custom Sweep');
-    });
-
-    it('handles disarm effect description', async () => {
-        getRuntimeValue.mockImplementation(withDice('Disarming Attack'));
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Disarming Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
-
-        expect(result.payload.description).toContain('dropped the object');
-    });
-
-    it('appends ally movement reaction text for ally_movement effect', async () => {
-        getRuntimeValue.mockImplementation(withDice('Maneuvering Attack'));
-
-        // #27 gate: the fired lane needs the picker's offer set — a
-        // player-type companion on the board (the default monster-only
-        // context would refuse BEFORE the roll; pinned below).
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue({
-            creatures: [
-                { name: 'Goblin', type: 'npc' },
-                { name: 'HeroesFeastBard', type: 'player' },
-            ],
-        });
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Maneuvering Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('Reaction to move');
+    afterEach(() => {
+        vi.restoreAllMocks();
     });
 
     // W10(a) spend-on-confirm (owner ruling 2026-12-20 B4-4b — the B4-4 shape
     // extended to the host-opened ally picker): the ally_movement open leg
     // rolls + displays the face but spends NOTHING — the spend intent rides
-    // the result (expendedDie) to openManeuveringAllyModal's confirm leg
-    // (spendSuperiorityDieOnConfirm); a cancelled pick wastes nothing. The
-    // open log row makes NO spend claim (it flushes while the picker is open
-    // and the die is not yet spent — the #866 Commander's Strike precedent).
-    it('defers the ally_movement die spend to the picker confirm — no handle-time spend, transported spend intent', async () => {
+    // the result (expendedDie) into openManeuveringAllyModal's confirm leg;
+    // a cancelled pick wastes nothing. The open log row makes NO spend claim
+    // (it flushes while the picker is open and the die is not yet spent —
+    // the #866 Commander's Strike precedent).
+    it('ally_movement happy: reaction copy + transported spend intent, no handle-time spend', async () => {
         getRuntimeValue.mockImplementation(withDice('Maneuvering Attack'));
+        await withAllyCompanion();
 
-        // #27 gate: a player-type companion on the board (see above).
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue({
-            creatures: [
-                { name: 'Goblin', type: 'npc' },
-                { name: 'HeroesFeastBard', type: 'player' },
-            ],
-        });
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Maneuvering Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
+        const result = await runRider('Maneuvering Attack');
 
         expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('Reaction to move');
         expect(result.expendedDie).toBe(true);
         expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
         expect(result.logEntries[0].description).not.toContain('Expend 1 Superiority Die');
     });
 
     // Owner ruling 2026-12-20 W-MISC #27 (mirrors the Rally MN-016 pre-roll
-    // gate pin in executeActionManeuvers.rally.test.js): the ally_movement
-    // lane gates ally availability BEFORE the roll. The witnessed defect face
-    // was roll-then-discard: the executor rolled, the host's no-allies branch
-    // then discarded the ALREADY-ROLLED die with zero spend — the player saw
-    // "Rolled d8 for X" then nothing. The gate refuses with the Rally shape:
-    // automation_info popup + ability_use log row, no die, no spend, no
-    // stamp. The picker's offer set is non-self player-type companions — a
-    // monster-only board (the witnessed face) has none.
-    it('with no player-type allies: refusal BEFORE the roll — no roll, no spend, no "Rolled" copy, refusal log entry', async () => {
+    // gate): the ally_movement lane gates ally availability BEFORE the roll —
+    // the witnessed defect face was roll-then-discard. The picker's offer set
+    // is non-self player-type companions, so BOTH a monster-only board and a
+    // self-only board (the rider is NOT their own companion) refuse exactly
+    // the same way: no roll, no spend, no stamp, refusal log row.
+    it.each([
+        { label: 'a monster-only board', creatures: [{ name: 'Goblin', type: 'npc' }] },
+        { label: 'a board with only the rider', creatures: [{ name: 'TestFighter', type: 'player' }] },
+    ])('with no allies ($label): the #27 gate refuses BEFORE the roll', async ({ creatures }) => {
         getRuntimeValue.mockImplementation(withDice('Maneuvering Attack'));
+        await setCombatContext({ creatures });
 
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue({
-            creatures: [{ name: 'Goblin', type: 'npc' }],
-        });
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Maneuvering Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
+        const result = await runRider('Maneuvering Attack');
 
         expect(result.type).toBe('popup');
         expect(result.payload).toMatchObject({ type: 'automation_info', name: 'Maneuvering Attack' });
         expect(result.payload.description).toBe('Maneuvering Attack: No allies available to receive the movement grant.');
         expect(result.payload.description).not.toContain('Rolled');
-        // Gate-at-handle (Rally MN-016 shape): nothing rolls, nothing spends,
-        // nothing stamps — the refusal carries its own log row (flushed by the
-        // host's log lane); no dieValue means the picker gate AND the
-        // damage-fold gate both decline it (producer-mirroring refusal shape).
         expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(result.dieValue).toBeUndefined();
@@ -636,342 +404,206 @@ describe('executeAttackRiderManeuver', () => {
         });
     });
 
-    // The gate's self-exclusion leg: the rider alone on the board is NOT their
-    // own companion — a self-only context refuses exactly like a monster-only
-    // one (no roll, no spend).
-    it('with only the rider on the board: the self-exclusion leg refuses — no roll, no spend', async () => {
-        getRuntimeValue.mockImplementation(withDice('Maneuvering Attack'));
+    // fixpass#327: the chooser payload must carry the maneuver's OWN name
+    // (maneuverName) so handleSweepingAttackConfirm can forward it to
+    // executeSweepingAttack — pinned on a CUSTOM-named row so a hardcoded
+    // stock name cannot pass. W10(a) spend-on-confirm (B4-4): the open leg
+    // rolls + displays the face but spends NOTHING — the spend intent rides
+    // the payload (expendedDie) to the picker's confirm leg.
+    it('Sweeping chooser opens on a custom-named row: modal + own-name payload + no open-time spend', async () => {
+        getRuntimeValue.mockImplementation(withDice('Custom Sweep'));
+        await withSweepingCandidate();
 
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue({
-            creatures: [{ name: 'TestFighter', type: 'player' }],
-        });
+        const result = await runRider('Custom Sweep', { ...HIT, damageType: 'slashing' });
 
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Maneuvering Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe('Maneuvering Attack: No allies available to receive the movement grant.');
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(result.type).toBe('modal');
+        expect(result.modalName).toBe('sweepingAttackTarget');
+        expect(result.payload.maneuverName).toBe('Custom Sweep');
+        expect(result.payload.expendedDie).toBe(true);
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+        expect(result.logEntries[0].description).not.toContain('Expend 1 Superiority Die');
     });
 
-    it('logs console error but still resolves when getCombatContext returns null', async () => {
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue(null);
+    // The Sweeping damageType resolver chain, both live legs (leg 1, the live
+    // attackInfo type, is exercised by the chooser test above): the #1106
+    // census's authored source is the pipeline-stashed lastAttack; fixpass#1164
+    // (S85) pins the third leg's read shape — maneuver.automation.damageType,
+    // NOT top-level (every other Sweeping fixture is typeless, so a revert to
+    // the retired top-level read would pass all other pins silently).
+    it.each([
+        {
+            label: 'the stashed lastAttack',
+            row: 'Sweeping Attack',
+            extra: { lastAttack: { hit: true, damageType: 'slashing', targetName: 'Goblin', d20Roll: 15, bonus: 7, total: 22 } },
+        },
+        { label: 'the authored automation.damageType leg', row: 'Sweeping Authored', extra: {} },
+    ])('Sweeping damageType resolves from $label — chooser + stash carry the real type', async ({ row, extra }) => {
+        getRuntimeValue.mockImplementation(withDice(row, extra));
+        await withSweepingCandidate();
 
-        getRuntimeValue.mockImplementation(withDice('Trip Attack'));
+        const result = await runRider(row);
 
-        const consoleSpy = vi.spyOn(console, 'error');
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Trip Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
-
-        expect(result.payload.description).toContain('Target made STR save DC 15: Failure');
-        expect(result.payload.description).toContain('fell Prone');
-        expect(consoleSpy).toHaveBeenCalledWith(
-            expect.stringContaining('[combatSuperiority] Failed to get combatSummary')
-        );
-        consoleSpy.mockRestore();
+        expect(result.type).toBe('modal');
+        expect(result.modalName).toBe('sweepingAttackTarget');
+        expect(result.payload.damageType).toBe('slashing');
+        expect(result.payload.description).toContain('4 slashing damage');
+        const stash = sweepingStash();
+        expect(stash).toBeTruthy();
+        expect(stash[2].damageType).toBe('slashing');
     });
 
-    it('saveType with no target appends the save prompt description with conditionInflicted', async () => {
-        getRuntimeValue.mockImplementation(withDice('Trip Attack'));
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Trip Attack',
-            { weaponType: 'melee', hit: true }
-        );
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('Target must make a STR save DC 15 or gain Prone condition');
-        expect(result.payload.description).toContain('Added 4 to the damage roll');
-    });
-});
-
-// ── executeAttackRiderManeuver - attack_rider options (Brutal Strike) ─
-
-describe('executeAttackRiderManeuver - attack_rider options', () => {
-    beforeEach(async () => {
-        vi.clearAllMocks();
-        await resetCombatContext();
-    });
-
-    it('Brutal Strike: writes secondary_damage targetEffect and applies rider damage', async () => {
-        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Brutal Strike',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('Rolled d8 for 4');
-        // Class A flip: the retired `|| 'force'` fabrication is replaced by the
-        // row's OWN authored type — the mechanics bytes are unchanged.
-        expect(result.payload.description).toContain('Goblin takes 4 slashing damage');
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', expect.arrayContaining([
-            expect.objectContaining({ effect: 'secondary_damage', target: 'Goblin', value: 4, damageType: 'slashing' }),
-        ]), 'test-campaign');
-        expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin', 4, ['slashing'], expect.objectContaining({ campaignName: 'test-campaign' }));
-        // fixpass#1150 (S74 [b] — the spend gap, honest): the options lane is
-        // IMMEDIATE (no picker, no cancel face) — it keeps the handle-time
-        // spend like every other immediate effect; the die is not free. The
-        // deferred-spend sides (Sweeping open / ally_movement open) stay
-        // pinned in their own tests above.
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
-        expect(result.logEntries?.[0]).toMatchObject({
-            type: 'ability_use',
-            characterName: 'TestFighter',
-            abilityName: 'Brutal Strike',
-        });
-    });
-
-    // fixpass#667 (INTERCEPT-BLIND face class): the Brutal Strike rider on an
-    // INTERCEPTED row — the engine APPLIED the die damage, then a feature
-    // intercepted the drop-to-0 (applyDamage.js:852 stamps damageDealt on
-    // every intercept row; the synchronous interceptors' spread leaves a DECOY
-    // finalDamage: 0). The retired `result?.finalDamage > 0` gate read the
-    // decoy and dropped the rider's damage sentence for damage that WAS
-    // applied — the dealt amount belongs to the claim.
-    it('Brutal Strike on an INTERCEPTED row claims the dealt damageDealt — never the decoy finalDamage: 0', async () => {
-        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
-        applyDamageToTarget.mockResolvedValueOnce({ newHp: 1, intercepted: true, finalDamage: 0, damageDealt: 4, oldHp: 12, interceptedFeature: 'Relentless Endurance' });
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Brutal Strike',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
-
-        // The intercept mitigated the drop-to-0, NOT the application: the
-        // sentence claims the DEALT 4 (damageDealt), not the decoy 0.
-        expect(result.payload.description).toContain('Goblin takes 4 slashing damage');
-    });
-
-    // fixpass#667: the null-refusal leg of the same face — the honest-null
-    // contract speaks loudly and the rider claims NO damage sentence.
-    it('Brutal Strike on an engine refusal makes no damage claim — loud null contract, no sentence', async () => {
-        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
-        applyDamageToTarget.mockResolvedValueOnce(null);
-        const consoleSpy = vi.spyOn(console, 'error');
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Brutal Strike',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
-
-        expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
-        expect(result.payload.description).not.toContain('Goblin takes');
-
-        consoleSpy.mockRestore();
-    });
-
-    // fixpass#669 (OVER-CLAIM face — the #628 family law): the base LOG entry
-    // used to claim `${targetName} takes ${dieValue} … damage` UNCONDITIONALLY
-    // — an over-claim on engine refusal. The row claims exactly what was
-    // APPLIED: refusal ⇒ NO claim in the log either.
-    it('Brutal Strike LOG entry makes NO damage claim on an engine refusal — the #628 row-claims-what-was-applied law', async () => {
-        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
-        applyDamageToTarget.mockResolvedValueOnce(null);
-        const consoleSpy = vi.spyOn(console, 'error');
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Brutal Strike',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
-
-        expect(result.logEntries[0].description).not.toContain('takes');
-
-        consoleSpy.mockRestore();
-    });
-
-    // fixpass#669: the same law on an INTERCEPTED row — the log claims the
-    // APPLIED amount (damageDealt; resistance shrank the die 4 → 2 before
-    // Relentless Endurance intercepted the drop-to-0), never the die value
-    // nor the decoy finalDamage: 0.
-    it('Brutal Strike LOG entry claims the applied damageDealt on an INTERCEPTED row — never the die value nor the decoy 0', async () => {
-        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
-        applyDamageToTarget.mockResolvedValueOnce({ newHp: 1, intercepted: true, finalDamage: 0, damageDealt: 2, oldHp: 12, interceptedFeature: 'Relentless Endurance' });
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Brutal Strike',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
-
-        expect(result.logEntries[0].description).toContain('Goblin takes 2 slashing damage');
-        expect(result.payload.description).toContain('Goblin takes 2 slashing damage');
-    });
-
-    // fixpass#669: the honest engine-resolved 0 (immunity/resistance floor) —
-    // neither lane claims damage (the old LOG entry claimed the die regardless).
-    it('Brutal Strike makes NO damage claim on an honest engine 0 — neither lane claims', async () => {
-        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
-        applyDamageToTarget.mockResolvedValueOnce({ finalDamage: 0, newHp: 27 });
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Brutal Strike',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
-
-        expect(result.payload.description).not.toContain('takes');
-        expect(result.logEntries[0].description).not.toContain('takes');
-    });
-
-    // Class C token-resolution pin (the frenzyDamageLabel shape —
-    // attackRollBonuses.js): the rider authors the 'same_as_weapon' token at
-    // the read; the type resolves against the attack row's OWN authored type
-    // (the disk census: attack rows derive damage_type from equipment.json).
-    // The raw token never flows into the damage lane.
-    it('Brutal Strike same_as_weapon resolves against the attack row type — never leaks the token', async () => {
-        getRuntimeValue.mockImplementation(withDice('Brutal Strike Token'));
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Brutal Strike Token',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
-
-        expect(result.payload.description).toContain('Goblin takes 4 slashing damage');
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', expect.arrayContaining([
-            expect.objectContaining({ effect: 'secondary_damage', target: 'Goblin', value: 4, damageType: 'slashing' }),
-        ]), 'test-campaign');
-        expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin', 4, ['slashing'], expect.objectContaining({ campaignName: 'test-campaign' }));
-    });
-
-    // Corrupt-face refusal pin (the PRODUCTION producer shape — neither
-    // buildRiderAttackInfo nor the attackContext writer stamps damageType):
-    // the token is declared but the attack row carries no type → refuse LOUDLY
-    // with zero fabricated writes (no effect bucket, no damage, no claim; the
-    // fleet logFeatureRefusal row is the log face).
-    it('Brutal Strike same_as_weapon with a typeless attack row declines loud — zero writes', async () => {
-        getRuntimeValue.mockImplementation(withDice('Brutal Strike Token'));
+    // No-fallback law (charter Class A — the #1106 executeManeuver twin): the
+    // retired `(console.error(...), 'Slashing')` tail was LOUD-BUT-FABRICATING.
+    // No damageType on ANY leg (typeless attackInfo, no lastAttack, row authors
+    // none): refuse LOUDLY, ZERO fabricated writes (no stash, no chooser, no
+    // spend — 'secondary_damage' spend defers to the picker confirm).
+    it('Sweeping with no resolvable damageType refuses loud — no stash, no chooser, no spend', async () => {
+        getRuntimeValue.mockImplementation(withDice('Sweeping Attack'));
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Brutal Strike Token',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
-        );
+        const result = await runRider('Sweeping Attack');
 
         expect(result.type).toBe('popup');
+        expect(result.modalName).toBeUndefined();
         expect(result.payload.description).toContain('damage type could not be resolved');
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-        // fixpass#1150 (S74 [b]): the refusal is PRE-ROLL + PRE-SPEND — no die
-        // rolled, no die spent (the MN-015/#27 doctrine: a refusal never
-        // expends a die; refusalLog.js:44's "Nothing spent." is TRUE at this
-        // site — the #1119 pre-spend-true requirement).
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'brutal_strike_token_refused');
+        expect(sweepingStash()).toBeFalsy();
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+        const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'sweeping_attack_refused');
         expect(refusal).toBeTruthy();
         expect(refusal.reason).toBe('damage_type_missing');
         expect(errSpy).toHaveBeenCalledTimes(1);
         expect(String(errSpy.mock.calls[0][0])).toContain('damageType');
-        errSpy.mockRestore();
     });
 
-    // Corrupt-face refusal pin (the disk maneuvers.json shape): the rider row
-    // authors NO damageType anywhere — the face the retired `|| 'force'` tail
-    // used to launder. Loud refusal, zero writes — no inference from the
-    // attack row's type (the token, not its absence, is what authorizes the
-    // attack-type resolution). The healthy explicit-type control above is the
-    // byte-identity counterpart.
-    it('Brutal Strike with no authored damageType declines loud — zero writes, never the fabricated force', async () => {
-        getRuntimeValue.mockImplementation(withDice('Brutal Strike Typeless'));
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    it('Sweeping with no secondary target in range returns a popup and stashes nothing', async () => {
+        getRuntimeValue.mockImplementation(withDice('Sweeping Attack'));
+        await setCombatContext({
+            creatures: [
+                { name: 'Goblin' },
+                { name: 'TestFighter' },
+            ],
+        });
 
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Brutal Strike Typeless',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
+        const result = await runRider('Sweeping Attack', { ...HIT, damageType: 'slashing' });
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('damage type could not be resolved');
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-        // fixpass#1150 (S74 [b]): the refusal is PRE-ROLL + PRE-SPEND — no die
-        // rolled, no die spent (the MN-015/#27 doctrine: a refusal never
-        // expends a die; refusalLog.js:44's "Nothing spent." is TRUE at this
-        // site — the #1119 pre-spend-true requirement).
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'brutal_strike_typeless_refused');
-        expect(refusal).toBeTruthy();
-        expect(refusal.reason).toBe('damage_type_missing');
-        expect(errSpy).toHaveBeenCalledTimes(1);
-        errSpy.mockRestore();
+        expect(result.payload.description).toMatch(/No other creature is within 5 feet of Goblin/);
+        expect(sweepingStash()).toBeFalsy();
     });
 });
 
-// ── executeAttackRiderManeuver - no secondary targets ──────────────────
+// ── Brutal Strike options lane ───────────────────────────────────────────
 
-describe('executeAttackRiderManeuver - no secondary targets', () => {
+describe('executeAttackRiderManeuver — Brutal Strike options lane', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
         await resetCombatContext();
     });
 
-    it('returns popup when no secondary targets available', async () => {
-        getRuntimeValue.mockImplementation(withDice('Sweeping Attack'));
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
 
-        const combatContext = {
-            creatures: [
-                { name: 'Goblin' },
-                { name: 'TestFighter' },
-            ],
-        };
+    // The options lane is IMMEDIATE (no picker, no cancel face) — it keeps the
+    // handle-time spend like every other immediate effect (fixpass#1150 S74
+    // [b]: the spend rule mirrors the dispatch rule). The damageType resolves
+    // from the row's OWN authored type (Class A flip of the retired
+    // `|| 'force'` fabrication) or, for the 'same_as_weapon' token, against
+    // the attack row's authored type (the frenzyDamageLabel shape) — the raw
+    // token never flows into the damage lane.
+    it.each([
+        { label: 'an authored damageType', row: 'Brutal Strike' },
+        { label: "the 'same_as_weapon' token resolving against the attack row", row: 'Brutal Strike Token' },
+    ])('Brutal Strike rider applies the resolved type and spends at handle-time — $label', async ({ row }) => {
+        getRuntimeValue.mockImplementation(withDice(row));
 
-        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
-        damageUtils.getCombatContext.mockResolvedValue(combatContext);
-
-        const result = await executeAttackRiderManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Sweeping Attack',
-            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
-        );
+        const result = await runRider(row, { ...HIT, damageType: 'slashing' });
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toMatch(/No other creature is within 5 feet of Goblin/);
+        expect(result.payload.description).toContain('Rolled d8 for 4');
+        expect(result.payload.description).toContain('Goblin takes 4 slashing damage');
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', expect.arrayContaining([
+            expect.objectContaining({ effect: 'secondary_damage', target: 'Goblin', value: 4, damageType: 'slashing' }),
+        ]), 'test-campaign');
+        expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin', 4, ['slashing'], expect.objectContaining({ campaignName: 'test-campaign' }));
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
+        expect(result.logEntries?.[0]).toMatchObject({
+            type: 'ability_use',
+            characterName: 'TestFighter',
+            abilityName: row,
+        });
+    });
+
+    // fixpass#667 (INTERCEPT-BLIND face class — the #628 family law): the
+    // synchronous interceptors' spread stamps a DECOY finalDamage: 0 on an
+    // intercepted row; the applied amount rides damageDealt. Both claim lanes
+    // (popup + log) must claim the DEALT amount — never the die value nor the
+    // decoy 0. (damageDealt 2 ≠ die 4: a die-value read cannot pass.)
+    it('Brutal Strike on an INTERCEPTED row: payload AND log claim the applied damageDealt', async () => {
+        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
+        applyDamageToTarget.mockResolvedValueOnce({ newHp: 1, intercepted: true, finalDamage: 0, damageDealt: 2, oldHp: 12, interceptedFeature: 'Relentless Endurance' });
+
+        const result = await runRider('Brutal Strike', { ...HIT, damageType: 'slashing' });
+
+        expect(result.payload.description).toContain('Goblin takes 2 slashing damage');
+        expect(result.logEntries[0].description).toContain('Goblin takes 2 slashing damage');
+    });
+
+    // fixpass#669 (OVER-CLAIM face — the #628 row-claims-what-was-applied
+    // law): one honest claim sentence derived once from the APPLIED value
+    // feeds BOTH lanes — an engine refusal (loud null contract) or an honest
+    // engine 0 (immunity/resistance floor) claims NOTHING in either lane.
+    it.each([
+        { label: 'an engine refusal (null)', engineResult: null, expectLoudNullContract: true },
+        { label: 'an honest engine 0', engineResult: { finalDamage: 0, newHp: 27 }, expectLoudNullContract: false },
+    ])('Brutal Strike makes NO damage claim on $label — neither lane claims', async ({ engineResult, expectLoudNullContract }) => {
+        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
+        applyDamageToTarget.mockResolvedValueOnce(engineResult);
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await runRider('Brutal Strike', { ...HIT, damageType: 'slashing' });
+
+        if (expectLoudNullContract) {
+            expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        }
+        expect(result.payload.description).not.toContain('takes');
+        expect(result.logEntries[0].description).not.toContain('takes');
+    });
+
+    // fixpass#1150 (S74 [b]): the options-lane damageType refusal is ONE shape
+    // at both of its pre-spend faces — the token declared against a typeless
+    // attack row, and the row authoring no damageType at all (no inference
+    // from the attack row's type; the token, not its absence, authorizes the
+    // attack-type resolution). Both refuse LOUDLY and PRE-ROLL + PRE-SPEND
+    // (refusalLog.js:44's "Nothing spent." is TRUE at this site).
+    it.each([
+        {
+            label: 'the token faces a typeless attack row',
+            row: 'Brutal Strike Token',
+            attackInfo: HIT,
+            refusalType: 'brutal_strike_token_refused',
+        },
+        {
+            label: 'the row authors no damageType at all',
+            row: 'Brutal Strike Typeless',
+            attackInfo: { ...HIT, damageType: 'slashing' },
+            refusalType: 'brutal_strike_typeless_refused',
+        },
+    ])('Brutal Strike damageType refusal is loud, PRE-ROLL and PRE-SPEND — $label', async ({ row, attackInfo, refusalType }) => {
+        getRuntimeValue.mockImplementation(withDice(row));
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await runRider(row, attackInfo);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('damage type could not be resolved');
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === refusalType);
+        expect(refusal).toBeTruthy();
+        expect(refusal.reason).toBe('damage_type_missing');
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('damageType');
     });
 });

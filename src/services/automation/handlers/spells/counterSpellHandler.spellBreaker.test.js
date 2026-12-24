@@ -1,33 +1,37 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // ── QUAD seam map — counterSpellHandler.js ─────────────────────────────
 // Subject is LIVE: automation/index.js imports `handle` (l.201) and registers
 // it as `reaction_counterspell` in the dispatch table (l.525).
 //
 // THIS FILE (#1895) — SPELL BREAKER lane (War Magic): refund/spend economy
 // plus the CLA-322 reaction-spent round latch.
-//   • refund keyed by the ACTUAL cast slot level (upcast-safe): level,
-//     isUpcast+upcastLevel, and the no-spell-data default
+//   • refund keyed by the ACTUAL cast slot level (upcast-safe): the plain
+//     spell.level leg, the isUpcast+upcastLevel leg, and the corrupt
+//     (no-spell-metadata) face — which must FAIL LOUD with zero writes
+//     (B5-13 no-fallback law, fixpass#1254: the retired `|| 3` tail
+//     fabricated a level-3 refund on a corrupt row)
 //   • refund log is the lane's own composition — abilityName 'Spell Breaker',
 //     full description string, exactly one ledger write per resolution
 //     (one-shot listener disarms; duplicate save-result never double-refunds)
-//   • 5e regression gate: no refund without the spell_breaker passive, nor
-//     when slotRetentionSpells omits Counterspell
+//   • no refund on a failed save (counterspell worked), nor when the Spell
+//     Breaker gate fails (passive absent / slotRetentionSpells omits
+//     Counterspell / different-type passive) — one it.each over the gate
 //   • CLA-322 latch lifecycle: refuses a second same-round trigger (returns
 //     the paid slot at the refused cast level; nothing for a refused free
-//     cast), stamps on a fresh round, re-arms when the round advances —
-//     turn-based round counter at initiative seams, never a clock
+//     cast), stamps/re-arms at the round seam — turn-based round counter,
+//     never a clock
 //   • fixpass#401: the corrupt-bucket validate-first guard (#369/#373 idiom,
-//     #399 spec shape) — a NaN/Infinity/string/object latch FAILS CLOSED
-//     (loud console.error + defect-naming popup + the slot return; no latch
-//     write, no prompt, no logs) where the pre-fix inverted reader FAILED OPEN
+//     #399 spec shape) — a non-finite stored latch FAILS CLOSED (loud
+//     console.error + defect-naming popup + the slot return; no latch write,
+//     no prompt, no logs) where the pre-fix inverted reader FAILED OPEN
 // Not re-pinned here (owned elsewhere): save_result shapes, rollback args,
 // 'counterspell-save-result' broadcast and promptId guard stay canonical in
 // #1893 (handleResults); addEntry rejections and getRuntimeValue
 // null/undefined/negative slot guards live in #1894 (rejections); handle()
 // validation, spell detection and the prompt popup stay in #1896 (main).
 // HANDOFF honoured — the three #1893 Spell Breaker tests removed there are
-// superseded by the exact-named trio below. No game timers — captured
-// listener awaits only.
+// superseded by the tests below. No game timers — captured listener awaits
+// only.
 // ─────────────────────────────────────────────────────────────────────────
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -154,7 +158,8 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
 
     await savedCallback({ detail: { promptId: 'sb-prompt-1', success: true } });
 
-    // Upcast refund: the level-5 charge is returned, not a level-3 charge
+    // Upcast-safe refund: the level-5 charge is returned, not a level-3
+    // charge (the plain spell.level leg; the isUpcast leg is pinned below).
     expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'spell_slots_level_5', 3, campaignName);
     // Spend economy: exactly one ledger write per resolution
     expect(saveSlotCalls()).toHaveLength(1);
@@ -179,20 +184,6 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
     }));
     expect(saveSlotCalls()).toHaveLength(1);
     expect(spellBreakerLogs()).toHaveLength(1);
-
-    addEventListenerSpy.mockRestore();
-    removeEventListenerSpy.mockRestore();
-  });
-
-  it('refunds base level 3 when no upcast info is present', async () => {
-    armHappyPath({ slots: 1 });
-
-    const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
-      await armListener(makeAction(), makePlayerStats());
-    await savedCallback({ detail: { promptId: 'sb-prompt-1', success: true } });
-
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'spell_slots_level_3', 2, campaignName);
-    expect(saveSlotCalls()).toHaveLength(1);
 
     addEventListenerSpy.mockRestore();
     removeEventListenerSpy.mockRestore();
@@ -268,27 +259,17 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
     removeEventListenerSpy.mockRestore();
   });
 
-  it('does not refund without the Spell Breaker passive (5e regression gate)', async () => {
-    armHappyPath();
-
-    const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
-      await armListener(makeAction(), makePlayerStats({ automation: { passives: [] } }));
-    await savedCallback({ detail: { promptId: 'sb-prompt-1', success: true } });
-
-    expect(saveSlotCalls()).toHaveLength(0);
-    expect(spellBreakerLogs()).toHaveLength(0);
-
-    addEventListenerSpy.mockRestore();
-    removeEventListenerSpy.mockRestore();
-  });
-
-  // Gate matches TWO ways: passive type AND slotRetentionSpells membership.
+  // Gate matches TWO ways: passive type AND slotRetentionSpells membership —
+  // all three faces hit the same `return` in refundSpellBreakerSlot, pinned
+  // as one parameterized gate (consolidated from the standalone
+  // "no Spell Breaker passive" test + the two-row retention it.each).
   it.each([
+    ['no spell_breaker passive at all (5e regression gate)', []],
     ['spell_breaker that omits Counterspell from slotRetentionSpells',
       [{ type: 'spell_breaker', name: 'Spell Breaker', slotRetentionSpells: ['Dispel Magic'] }]],
     ['a same-retention passive of a different type',
       [{ type: 'war_magic', name: 'War Magic', slotRetentionSpells: ['Counterspell'] }]],
-  ])('does not refund for %s', async (_label, passives) => {
+  ])('does not refund when the Spell Breaker gate fails: %s', async (_label, passives) => {
     armHappyPath();
 
     const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
@@ -302,36 +283,32 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
     removeEventListenerSpy.mockRestore();
   });
 
-  it('refuses a second trigger in the same round (reaction-spent latch) and returns the paid slot', async () => {
-    armHappyPath({ usedRound: { round: 1, activeCreature: 'TestCaster' } });
+  // The refusal pays the lane's slot-return canon at the REFUSED CAST level —
+  // base level 3 and the upcast level are the same refusal path with the same
+  // B5-13 level derivation, pinned as one parameterized test.
+  it.each([
+    ['base', { usedRound: { round: 1, activeCreature: 'TestCaster' }, slots: 2 },
+      makeAction(), 3, 3],
+    ['upcast', { usedRound: { round: 2, activeCreature: 'TestCaster' }, round: 2, slots: 1 },
+      makeAction({ spell: { level: 3, isUpcast: true, upcastLevel: 7 } }), 7, 2],
+  ])('refuses a second trigger in the same round and returns the %s-level slot',
+    async (_label, overrides, action, expectedLevel, expectedRefund) => {
+      armHappyPath(overrides);
 
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const result = await handle(action, makePlayerStats(), campaignName, null);
 
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toBe(
-      `Counterspell — Reaction already used this round. Spell slot level 3 returned.`);
-    // Refusal is side-effect-free apart from the slot return: no save
-    // prompt, no logs, and the latch stamp stays put.
-    expect(result.payload.description).toContain('level 3 returned');
-    expect(createSaveListener).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'spell_slots_level_3', 3, campaignName);
-    expect(getRuntimeValue).toHaveBeenCalledWith('TestCaster', LATCH_KEY, campaignName);
-  });
-
-  it('returns the upcast-level slot on a refused second trigger, not base level 3', async () => {
-    armHappyPath({ usedRound: { round: 2, activeCreature: 'TestCaster' }, round: 2, slots: 1 });
-
-    const action = makeAction({ spell: { level: 3, isUpcast: true, upcastLevel: 7 } });
-    const result = await handle(action, makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toBe(
-      `Counterspell — Reaction already used this round. Spell slot level 7 returned.`);
-    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'spell_slots_level_7', 2, campaignName);
-    expect(createSaveListener).not.toHaveBeenCalled();
-  });
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe(
+        `Counterspell — Reaction already used this round. Spell slot level ${expectedLevel} returned.`);
+      // Refusal is side-effect-free apart from the slot return: no save
+      // prompt, no logs, and the latch stamp stays put.
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith(
+        'TestCaster', `spell_slots_level_${expectedLevel}`, expectedRefund, campaignName);
+      expect(getRuntimeValue).toHaveBeenCalledWith('TestCaster', LATCH_KEY, campaignName);
+    });
 
   it('does not return a slot for a refused free cast', async () => {
     armHappyPath({ usedRound: { round: 1, activeCreature: 'TestCaster' } });
@@ -349,36 +326,26 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('stamps the reaction-spent latch when triggered in a fresh round', async () => {
-    armHappyPath({ usedRound: null, round: 4 });
+  // Latch stamp lifecycle (consolidated from the standalone "fresh round"
+  // stamp + "re-arms when the round advances" tests — both are the same
+  // non-refusal path): a spent stamp from an EARLIER round must not block the
+  // current round; the latch re-stamps to the current round and the save
+  // prompt arms. The null-stamp leg is covered implicitly by every happy-path
+  // test above (a broken null leg throws on .round).
+  it('stamps the reaction-spent latch at the round seam — re-arms when the round advances (turn-based, never a clock)', async () => {
+    armHappyPath({ usedRound: { round: 3, activeCreature: 'TestCaster' }, round: 4 });
 
     const { result, savedCallback, addEventListenerSpy, removeEventListenerSpy } =
       await armListener(makeAction(), makePlayerStats());
 
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', LATCH_KEY, { round: 4, activeCreature: 'TestCaster' }, campaignName);
-    expect(createSaveListener).toHaveBeenCalled();
-    // Fresh trigger pays no refund — ledger untouched, popup is the prompt
     expect(result.type).toBe('popup');
-    expect(saveSlotCalls()).toHaveLength(0);
-
-    // Unresolved save — de-arm so the listener can't fire into the next test
-    window.removeEventListener('save-result', savedCallback);
-    addEventListenerSpy.mockRestore();
-    removeEventListenerSpy.mockRestore();
-  });
-
-  it('re-arms when the round advances past the stamped round (turn-based latch, never a clock)', async () => {
-    armHappyPath({ usedRound: { round: 3, activeCreature: 'TestCaster' }, round: 4 });
-
-    const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
-      await armListener(makeAction(), makePlayerStats());
-
     // Round 3 spent does not refuse round 4: latch re-stamped to current,
-    // new CON save prompt armed
+    // new CON save prompt armed, no slot writes on a fresh trigger.
     expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', LATCH_KEY, { round: 4, activeCreature: 'TestCaster' }, campaignName);
-    expect(createSaveListener).toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalledWith(
       'TestCaster', LATCH_KEY, expect.objectContaining({ round: 3 }), campaignName);
+    expect(createSaveListener).toHaveBeenCalled();
+    expect(saveSlotCalls()).toHaveLength(0);
 
     // Unresolved save — de-arm so the listener can't fire into the next test
     window.removeEventListener('save-result', savedCallback);
@@ -388,21 +355,19 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
 
   // fixpass#401: corrupt-store FAIL-OPEN LATCH family (#369/#373 validate-first
   // idiom, landed unanimously 4/4 in the reactionDamage family at #399 — this
-  // it.each mirrors that spec shape): a corrupt stored _Counterspell_usedRound
-  // coerces to NaN/±Infinity through Number(), and the lane's INVERTED
-  // `usedRound !== currentRound` reader FAILS OPEN — same-round re-use admitted.
-  // The guard FAILS CLOSED: loud console.error + defect-naming popup; the
-  // refusal still pays the lane's slot-return canon (the cast path prepaid the
-  // slot and the reaction was not used — ledger-neutral), and the latch key is
-  // NEVER written. Pre-fix: the corrupt bucket returned null (not spent) and
-  // the press FIRED — the exact fail-open this row pins closed.
-  it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
-    ['an infinite number', Infinity],
-  ])('corrupt round latch (%s): refuses loudly, returns the slot, never writes the latch', async (_label, stored) => {
-    armHappyPath({ usedRound: stored });
+  // test mirrors that spec shape): the lane's INVERTED `usedRound !==
+  // currentRound` reader FAILS OPEN on a corrupt bucket — same-round re-use
+  // admitted. The guard FAILS CLOSED: loud console.error + defect-naming
+  // popup; the refusal still pays the lane's slot-return canon (the cast path
+  // prepaid the slot and the reaction was not used — ledger-neutral), and the
+  // latch key is NEVER written. Pruned from a 4-row it.each ('abc'/{}/NaN/
+  // Infinity): EVERY non-record bucket resolves usedRound to the same
+  // non-finite value — any bucket lacking a finite `.round` hits the identical
+  // `!Number.isFinite` guard leg — so one representative row pins it closed.
+  // Pre-fix: the corrupt bucket returned null (not spent) and the press
+  // FIRED — the exact fail-open this test pins closed.
+  it('corrupt round latch refuses loudly, returns the slot, never writes the latch', async () => {
+    armHappyPath({ usedRound: 'abc' });
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);

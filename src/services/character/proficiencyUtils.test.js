@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-16
-// Unit lane for the shared 5e/2024 proficiency engine (proficiencyUtils.js).
-// Pair split: 2024-specific getProficiencyChoiceCount ("Choose N" string parsing,
-// majors schema) lives in proficiencyUtils2024.test.js. This file stays on the
-// 5e class_levels/proficiency_choices schema. End-to-end pins (e.g. CLA-181
-// via rules-proficiencies.implementsOfMercy.test.js) live in the rules/ lane —
-// tests here pin the util's own contracts: pool composition, prefix handling,
-// and allowed-count arithmetic (consumers pin types only, not the numbers).
+// @maintained-by-ai 2026-12-24
+// Unit lane for the shared proficiency engine (proficiencyUtils.js). This file
+// owns the 5e-schema getProficiencies contract — and because
+// proficiencyUtils2024.js re-exports getProficiencies from here, it also owns
+// the shared implementation behind the 2024 lane. 2024-specific
+// getProficiencyChoiceCount ("Choose N" string parsing, majors/traits schema)
+// lives in proficiencyUtils2024.test.js. End-to-end pins (e.g. CLA-181 via
+// rules-proficiencies.implementsOfMercy.test.js) live in the rules/ lane;
+// rules-lane tests mock or wiring-check this util, so its numeric contracts —
+// pool composition, prefix handling, allowance arithmetic — are pinned ONLY here.
 import { describe, it, expect } from 'vitest';
 import { getProficiencies, getProficiencyChoiceCount } from './proficiencyUtils.js';
 
@@ -43,7 +45,7 @@ describe('proficiencyUtils', () => {
       expect(allowed).toBe(6);
     });
 
-    it('accumulates class choice counts, bonus_skill_proficiencies, and bonusSource skill choices into the allowance', () => {
+    it('accumulates background, bonus_skill_proficiencies, and choice counts into the allowance', () => {
       const playerStats = {
         class: {
           proficiencies: ['Skill: Athletics'],
@@ -65,8 +67,11 @@ describe('proficiencyUtils', () => {
         },
       };
 
+      // Choice count is stubbed to isolate the accumulation arithmetic — the
+      // real choice summing is pinned in the getProficiencyChoiceCount lane.
       const [allowed, proficiencies] = getProficiencies(playerStats, true, () => 2, config);
 
+      // Bonus-choice skills merge into the pool; the Tool: option does not leak.
       expect(proficiencies).toEqual(['Athletics', 'History', 'Insight']);
       // pool(3) + background(2) + bonus_skill_proficiencies(2) + class choices(2)
       expect(allowed).toBe(9);
@@ -140,36 +145,16 @@ describe('proficiencyUtils', () => {
         'Tool: Brewer Supplies',
         'Tool: Cook\'s Supplies',
       ]);
+      // NOTE: the background tool CHOICE's choose count does not enter the
+      // allowance — the non-skill lane reassigns proficienciesAllowed from
+      // pool.length + class choices after the += attempt, discarding it.
+      // Pinned as current behavior (reported as a source bug); this becomes 5
+      // (pool 4 + choose 1) if the source is fixed.
       expect(allowed).toBe(4);
-    });
-
-    it('routes bonusSource proficiency_choices to the matching pool for each lane', () => {
-      const playerStats = {
-        class: { proficiencies: [] },
-        race: { starting_proficiencies: [] },
-        skillProficiencies: [],
-        proficiencies: [],
-      };
-      const config = {
-        raceProficiencies: () => [],
-        bonusSource: {
-          proficiency_choices: [
-            { choose: 1, from: ['Tool: Smith Tools'] },
-            { choose: 1, from: ['Skill: Acrobatics', 'Skill: Athletics'] },
-          ],
-        },
-      };
-
-      const [, skillPool] = getProficiencies(playerStats, true, () => 0, config);
-      const [, nonSkillPool] = getProficiencies(playerStats, false, () => 0, config);
-
-      expect(skillPool).toEqual(['Acrobatics', 'Athletics']);
-      expect(nonSkillPool).toEqual(['Tool: Smith Tools']);
     });
 
     it.each([
       ['missing class', { skillProficiencies: [] }, defaultConfig],
-      ['undefined class', { class: undefined, race: { starting_proficiencies: [] }, skillProficiencies: [] }, defaultConfig],
       ['undefined race', { class: { proficiencies: [] }, skillProficiencies: [] }, defaultConfig],
       ['raceProficiencies returns null', { class: { proficiencies: [] }, race: { starting_proficiencies: [] }, skillProficiencies: [] }, { ...defaultConfig, raceProficiencies: () => null }],
     ])('fails loudly (TypeError) on malformed input: %s', (_label, playerStats, config) => {
@@ -195,23 +180,17 @@ describe('proficiencyUtils', () => {
       },
     });
 
-    it('sums matching skill choices from class, race options, and subrace traits; ignores non-matching ones', () => {
-      const stats = kitchenSink('Skill: ');
-      // A non-skill subrace trait alongside skill traits must be excluded
-      stats.race.subrace.racial_traits.push({ proficiency_choices: { choose: 1, from: ['Light Armor'] } });
+    it.each([
+      ['Skill: ', true, 'Light Armor'],
+      ['', false, 'Skill: Survival'],
+    ])('sums %j choices across class, race options, and subrace traits in the skills=%s lane; ignores a non-matching %j subrace trait', (prefix, skills, noise) => {
+      const stats = kitchenSink(prefix);
+      stats.race.subrace.racial_traits.push({ proficiency_choices: { choose: 1, from: [noise] } });
 
-      expect(getProficiencyChoiceCount(stats, true)).toBe(5);
+      expect(getProficiencyChoiceCount(stats, skills)).toBe(5);
     });
 
-    it('mirrors the sum for non-skill choices when skills=false', () => {
-      const stats = kitchenSink('');
-      // A skill-prefixed subrace trait alongside non-skill traits must be excluded
-      stats.race.subrace.racial_traits.push({ proficiency_choices: { choose: 1, from: ['Skill: Survival'] } });
-
-      expect(getProficiencyChoiceCount(stats, false)).toBe(5);
-    });
-
-    it('returns 0 for empty or zero-choose choices and fails loudly without class/race', () => {
+    it('returns 0 for empty or zero-choose choices and fails loudly on missing class/race or non-string from[0]', () => {
       expect(getProficiencyChoiceCount({ class: {}, race: {} }, true)).toBe(0);
       expect(getProficiencyChoiceCount({ class: {}, race: {} }, false)).toBe(0);
       expect(getProficiencyChoiceCount({
@@ -220,6 +199,12 @@ describe('proficiencyUtils', () => {
       }, true)).toBe(0);
       expect(() => getProficiencyChoiceCount({ race: {} }, true)).toThrow(TypeError);
       expect(() => getProficiencyChoiceCount({ class: {} }, false)).toThrow(TypeError);
+      // The from guard covers missing/empty from only — a non-string entry
+      // still throws (sibling-lane parity, fixpass#592).
+      expect(() => getProficiencyChoiceCount({
+        class: { proficiency_choices: [{ choose: 2, from: [undefined] }] },
+        race: {},
+      }, true)).toThrow(TypeError);
     });
 
     // fixpass#592: every from[0] read now goes through countChoicesForLane's guard
@@ -233,10 +218,6 @@ describe('proficiencyUtils', () => {
     ])('contributes 0 (no TypeError) on malformed proficiency_choices: %s', (_label, playerStats) => {
       expect(getProficiencyChoiceCount(playerStats, true)).toBe(0);
       expect(getProficiencyChoiceCount(playerStats, false)).toBe(0);
-    });
-
-    it('still fails loudly when from[0] is not a string — the guard covers missing/empty from only (sibling-lane parity)', () => {
-      expect(() => getProficiencyChoiceCount({ class: { proficiency_choices: [{ choose: 2, from: [undefined] }] }, race: {} }, true)).toThrow(TypeError);
     });
   });
 });

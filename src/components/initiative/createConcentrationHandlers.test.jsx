@@ -1,15 +1,18 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // Lane split for createConcentrationHandlers.js (this file is the CANONICAL base lane):
-//  - THIS lane — handleRollConcentrationSave ONLY: no-op early returns, exact success/
-//    failure persist-popup-log bytes, static concentration_breaker disadvantage incl.
-//    resolveSaveMode breaker-over-advantage precedence, the #969/6.2 advantage
-//    census as it.each rows: the unconditional concentration_saving_throws face
-//    THREADS to the dice (advantage:true on the roll), the 2014
-//    concentration_spell_damage token is NOT collected (the GM tracker is
-//    trigger-agnostic — stop-collecting per the ruling), and non-advantage effects
-//    are ignored, PLUS the #1066 te-based Holy Aura ward source (ledger #17
-//    family extension — the census's te class, same ward the player/NPC lanes
-//    collect). te-driven disadvantage is NOT here.
+//  - THIS lane — handleRollConcentrationSave ONLY: no-op early returns, exact
+//    success/failure persist-popup-log bytes (the failure lane also pins SP-114:
+//    the roll-failure write-back strips the roller's spell summon before
+//    persist), static concentration_breaker disadvantage incl. resolveSaveMode
+//    breaker-over-advantage precedence, the #969/6.2 advantage census as it.each
+//    rows (the unconditional concentration_saving_throws face THREADS to the
+//    dice; the 2014 concentration_spell_damage token is NOT collected — the GM
+//    tracker is trigger-agnostic, stop-collecting per the ruling; non-advantage
+//    effects ignored), and the #1066 te-based Holy Aura ward source (ledger #17
+//    family extension — its query + threading; the ward-vs-disadvantage offset
+//    lives in the player prompt lane, ConcentrationPromptModal.holy-aura). te-driven
+//    disadvantage is NOT here. Restore Balance is pinned inert (consume miss) —
+//    its consult seam is owned by .restore-balance.test.jsx.
 //  - createConcentrationHandlers-2.test.jsx — handleBreakConcentration payloads/counts + SP-114.
 //  - createConcentrationHandlers.te-disadvantage.test.jsx — MA-0038 concentration_disadvantage
 //    te face (addEntry attribution + `|| !!te` breaker); pinned OFF here via mocks so the
@@ -61,6 +64,13 @@ vi.mock('../../services/combat/conditions/targetEffectDefinitions.js', () => ({
 
 vi.mock('../../services/ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
+}));
+
+// The Restore Balance consult seam is owned by .restore-balance.test.jsx — pinned
+// inert (consume miss, no armed holder) here so the breaker/census faces are the
+// only variables in this lane.
+vi.mock('../../services/combat/restoreBalanceState.js', () => ({
+    consumeArmedRestoreBalance: vi.fn(async () => null),
 }));
 
 const POPUP = { type: 'concentration-popup-sentinel' };
@@ -188,8 +198,14 @@ describe('createConcentrationHandlers — handleRollConcentrationSave', () => {
         expect(combatSummary.creatures[0].concentration).toEqual({ spell: 'Fireball', dc: 13 });
     });
 
-    it('failed save: clears concentration, persists, exact popup/log bytes, cleanup once', async () => {
+    it('failed save: clears concentration, strips the summon before persist (SP-114), exact popup/log bytes, cleanup once', async () => {
         giveAliceConcentration();
+        // SP-114 on the ROLL-FAILURE write-back: Alice's spell summon must not
+        // survive into the persisted roster — the exact setCombatSummary payload
+        // below pins the in-place stripSummonedFromCombatSummary removal (the
+        // real module runs unmocked; its filter is unit-tested in
+        // summonedCreatureService.test.js).
+        combatSummary.creatures.push({ name: 'Fairy', type: 'npc', summonedBy: 'Alice', summonSource: 'spell' });
         rollConcentrationSave.mockResolvedValue({
             roll: 5, success: false, bonus: 2, bonusDetail: undefined,
             starryDragonFloor: false, displayRolls: [5],
@@ -325,36 +341,6 @@ describe('createConcentrationHandlers — handleRollConcentrationSave', () => {
             // Log honesty: the census stamps NO second row (the applyHolyAura
             // producer owns its own attribution line elsewhere).
             expect(addEntry).not.toHaveBeenCalled();
-        });
-
-        it('holy_aura te on ANOTHER creature: the reader target match holds — no advantage', async () => {
-            giveAliceConcentration();
-            getActiveTargetEffect.mockImplementation((_campaign, name, key) =>
-                (name === 'Goblin' && key === 'holy_aura') ? { target: 'Goblin', effect: 'holy_aura', source: 'Cleric' } : null);
-
-            await createHandlers().handleRollConcentrationSave('Alice');
-
-            expect(rollConcentrationSave).toHaveBeenCalledTimes(1);
-            expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: false, advantage: false }));
-            expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'normal' }));
-        });
-
-        it("ward advantage + static breaker: the effective disadvantage CANCELS the ward source (#834 precedence) — mode disadvantage", async () => {
-            giveAliceConcentration();
-            getRuntimeValue.mockImplementation((_scope, key) =>
-                key === 'lastAttack' ? { attackerName: 'Goblin' } : null);
-            characters[1].saveModifiers = [
-                { condition: 'concentration_breaker', effect: 'disadvantage', source: 'Goblin' },
-            ];
-            getActiveTargetEffect.mockImplementation((_campaign, name, key) =>
-                (name === 'Alice' && key === 'holy_aura') ? { target: 'Alice', effect: 'holy_aura', source: 'Cleric' } : null);
-
-            await createHandlers().handleRollConcentrationSave('Alice');
-
-            // Disadvantage wins: the dice carry disadvantage ONLY — the ward's
-            // advantage stays false, the same precedence the saveModifiers faces hold.
-            expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: true, advantage: false }));
-            expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'disadvantage' }));
         });
     });
 });

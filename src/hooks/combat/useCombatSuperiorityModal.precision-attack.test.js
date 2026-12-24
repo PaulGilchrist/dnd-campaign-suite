@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useCombatSuperiorityModal } from './useCombatSuperiorityModal.js';
@@ -194,16 +194,21 @@ describe('useCombatSuperiorityModal - Precision Attack', () => {
     );
   });
 
-  it('still misses: records hit:false, popups the miss, no damage roll, prompt kept', async () => {
+  // Miss branch + the log-entry contract in one seam: the exact ability_use
+  // row shape and the characterName threading ride a NON-default character
+  // (Grimjaw), so the rewrite/log/write lanes are proven to key off the
+  // confirmed playerStats rather than a hardcoded name.
+  it('still misses: records hit:false, logs the exact ability_use entry for the confirmed character, pops the miss, no damage, prompt kept', async () => {
     const rollDamage = vi.fn();
     const { onPopupHtml } = await openAndConfirmPrecision({
       roll: lastAttackRoll({ d20: 8, bonus: 2, targetAc: 18 }),
       dieValue: 3,
       rollDamage,
+      playerStats: { name: 'Grimjaw', level: 7 },
     });
 
     expect(setRuntimeValue).toHaveBeenCalledWith(
-      'Thorin',
+      'Grimjaw',
       'lastAttackRoll',
       expect.objectContaining({ hit: false, total: 13 }),
       mockCampaignName
@@ -214,6 +219,12 @@ describe('useCombatSuperiorityModal - Precision Attack', () => {
       expect.objectContaining({ hit: false, total: 13 }),
       mockCampaignName
     );
+    expect(addEntry).toHaveBeenCalledWith(mockCampaignName, {
+      type: 'ability_use',
+      characterName: 'Grimjaw',
+      abilityName: 'Precision Attack',
+      description: 'Precision Attack: Added 3 to the attack roll (8 + 2 + 3 = 13). The attack still misses.',
+    });
     expect(onPopupHtml).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'automation_info',
@@ -223,13 +234,17 @@ describe('useCombatSuperiorityModal - Precision Attack', () => {
     );
     expect(rollDamage).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalledWith(
-      'Thorin',
+      'Grimjaw',
       'pendingCombatSuperiorityPrompt',
       null,
       mockCampaignName
     );
   });
 
+  // Honest pin of the current buildPrecisionRolls shape: a missing bonus is
+  // treated as 0 (`bonus || 0`) rather than refused — Class A no-fallback
+  // candidate (reported, not fixed here). Production writers always stamp a
+  // numeric bonus, so this lane is corrupt-cache-only.
   it('defaults an undefined bonus to 0', async () => {
     await openAndConfirmPrecision({ roll: lastAttackRoll({ bonus: undefined }) });
 
@@ -293,48 +308,5 @@ describe('useCombatSuperiorityModal - Precision Attack', () => {
     // The damage leg declines on its own guard — no formula, no fabricated roll.
     expect(rollExpression).not.toHaveBeenCalled();
     expect(rollDamage).not.toHaveBeenCalled();
-  });
-
-  it('re-resolves a still-miss when damageFormula is missing: amended miss + popup land (the formula never mattered)', async () => {
-    const rollDamage = vi.fn();
-    const { onPopupHtml } = await openAndConfirmPrecision({
-      roll: lastAttackRoll({ d20: 8, bonus: 2, targetAc: 18 }),
-      attack: { ...lastAttack, damageFormula: null },
-      dieValue: 3,
-      rollDamage,
-    });
-
-    expect(setRuntimeValue).toHaveBeenCalledWith(
-      'Thorin',
-      'lastAttackRoll',
-      expect.objectContaining({ hit: false, total: 13 }),
-      mockCampaignName
-    );
-    expect(onPopupHtml).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'automation_info',
-        name: 'Precision Attack',
-        description: 'Precision Attack: Added 3 to the attack roll (8 + 2 + 3 = 13). The attack still misses.',
-      })
-    );
-    expect(rollDamage).not.toHaveBeenCalled();
-  });
-
-  it('logs the ability_use entry with full description for the confirmed character', async () => {
-    await openAndConfirmPrecision({
-      roll: lastAttackRoll({ d20: 8, bonus: 2, targetAc: 18 }),
-      dieValue: 3,
-      playerStats: { name: 'Grimjaw', level: 7 },
-    });
-
-    expect(addEntry).toHaveBeenCalledWith(
-      mockCampaignName,
-      {
-        type: 'ability_use',
-        characterName: 'Grimjaw',
-        abilityName: 'Precision Attack',
-        description: 'Precision Attack: Added 3 to the attack roll (8 + 2 + 3 = 13). The attack still misses.',
-      }
-    );
   });
 });

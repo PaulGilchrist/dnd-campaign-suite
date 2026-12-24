@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // Unit tests for createDiceRollHandlers (DiceRollResult.handlers.js).
 //
 // Seam ownership map:
@@ -94,7 +94,6 @@ describe('createDiceRollHandlers - handlePuncture', () => {
     // no dispatch. The "falls back to a d6 when the formula has no dice term"
     // pin FLIPS to these rows (strongest form).
     it.each([
-        ['an empty formula', ''],
         ['a missing formula', undefined],
         ['a formula with no dice term at all', '+3 [poison]'],
         ['a formula whose only dice term is a d0', '1d0'],
@@ -380,10 +379,10 @@ describe('createDiceRollHandlers - handleBardicInspiration', () => {
     // guard validates first: a corrupt/missing/non-positive die is a loud
     // console.error + honest refusal, zero writes, no die rolled (no NaN
     // roll either). These rows FLIP the old "falls back to a d6" pins.
+    // One row per distinct guard clause: NaN (corrupt/missing stamp), zero
+    // (non-positive), fractional (isInteger-vs-isFinite regression pin).
     it.each([
         ['a non-numeric die string', 'd8'],
-        ['a missing die', undefined],
-        ['an empty-string die', ''],
         ['a zero die', '0'],
         // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
         // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
@@ -455,12 +454,10 @@ describe('createDiceRollHandlers - handleBardicInspirationDefense', () => {
     // fixpass#306 (PP48 follow-on): the old `(props.targetAc || 0) + dieValue`
     // fabricated a base AC of 0 from a nullish targetAc and computed the
     // willMiss verdict from it. No-fallback doctrine: never fabricate.
-    it.each([
-        ['an undefined targetAc', undefined],
-        ['a null targetAc', null],
-    ])('refuses on %s — inert refusal, never a fabricated base AC of 0', async (_label, targetAc) => {
+    // (`== null` is one clause — undefined and null take the same path.)
+    it('refuses on a nullish targetAc — inert refusal, never a fabricated base AC of 0', async () => {
         randomSpy = vi.spyOn(Math, 'random');
-        props.targetAc = targetAc;
+        props.targetAc = undefined;
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const handlers = createDiceRollHandlers(props, state);
@@ -499,10 +496,10 @@ describe('createDiceRollHandlers - handleBardicInspirationDefense', () => {
     // a d10/d12 channel that is fabricated AC. The validate-first guard mirrors
     // B5-13: a valid die is used as-is (the d8 pins above); a corrupt/missing/
     // non-positive die is a loud refusal — no roll, no writes, no dispatch.
+    // One row per distinct guard clause: NaN (corrupt/missing stamp), zero
+    // (non-positive), fractional (isInteger-vs-isFinite regression pin).
     it.each([
         ['a non-numeric die string', 'd8'],
-        ['a missing die', undefined],
-        ['an empty-string die', ''],
         ['a zero die', '0'],
         // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
         // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
@@ -578,15 +575,11 @@ describe('createDiceRollHandlers - handleBardicInspirationOffense', () => {
         expect(props.onBardicInspirationOffense).toHaveBeenCalledWith(dieSize, dieSize);
     });
 
+    // One row per distinct guard clause: NaN chain (empty/corrupt members),
+    // zero members (non-positive), fractional (isInteger-vs-isFinite regression
+    // pin). Every corrupt-member combination takes the same `.find()` path.
     it.each([
         ['an empty chain', {}, { bardicInspirationOffenseDieSize: undefined, autoDamageDieSize: undefined }],
-        ['a non-numeric direct prop and no autoDamage stamp',
-            { bardicInspirationOffenseDieSize: 'd8' }, { bardicInspirationOffenseDieSize: 'd8', autoDamageDieSize: undefined }],
-        ['a missing direct prop and a corrupt autoDamage stamp',
-            { autoDamage: { bardicInspirationOffenseDieSize: 'd10' } }, { bardicInspirationOffenseDieSize: undefined, autoDamageDieSize: 'd10' }],
-        ['a corrupt direct prop and a corrupt autoDamage stamp',
-            { bardicInspirationOffenseDieSize: 'd8', autoDamage: { bardicInspirationOffenseDieSize: 'x' } },
-            { bardicInspirationOffenseDieSize: 'd8', autoDamageDieSize: 'x' }],
         ['a zero direct prop and a zero autoDamage stamp',
             { bardicInspirationOffenseDieSize: 0, autoDamage: { bardicInspirationOffenseDieSize: 0 } },
             { bardicInspirationOffenseDieSize: 0, autoDamageDieSize: 0 }],

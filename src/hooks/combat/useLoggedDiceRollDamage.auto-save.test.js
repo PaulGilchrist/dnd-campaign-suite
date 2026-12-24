@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/rules/features/viciousMockeryService.js', () => ({
@@ -128,10 +128,15 @@ import { createLogDamageAndShow } from './useLoggedDiceRollDamage.js';
 import { sendSavePrompt } from '../../services/combat/conditions/savePromptService.js';
 
 // Contact Other Plane auto-save lane (INT save, psychic, half on "save" per
-// rules data). Owns the createLogDamageAndShow-level contract of the forced
-// success leg in handlePlayerSaveDamage: note, forwarded party-list arg
-// (#52 — was null, which crashed the engine's player branch), contactPatron
-// popup flag, invisibility end, and no save prompt.
+// rules data). Owns the createLogDamageAndShow-level (wrapper) contract of the
+// forced success leg in handlePlayerSaveDamage: end-to-end routing into the
+// lane, the forwarded party-list arg (#52 FORWARDING side — the refusal side
+// lives in handlers/handlePlayerSaveDamage.early-paths.test.js), the
+// contactPatron popup flag, invisibility end, and no save prompt. The three
+// fall-through cases pin each leg of the gate (passive present AND spell name
+// AND target === caster) — drop any leg and a case reddens. The save-damage
+// log ROW shape is owned by handlers/handlePlayerSaveDamage.logging.test.js
+// (exact match), so the row assertion here stays slim.
 describe('Contact Other Plane auto-save', () => {
     const warlock = { name: 'Warlock1', computedStats: { armorClass: 14 } };
     const contactPassiveStats = {
@@ -173,18 +178,13 @@ describe('Contact Other Plane auto-save', () => {
     it('auto-succeeds when the caster is the target: half damage, contactPatron popup, no prompt', async () => {
         await createLogDamageAndShow(deps)({ ...rollData, context: autoSaveContext });
 
+        // Integration wiring only — the wrapper's logEntry reaches the handler
+        // and the forced-success row is emitted. Exact row shape is pinned in
+        // handlePlayerSaveDamage.logging.test.js (not duplicated here).
         expect(deps.logEntry).toHaveBeenCalledWith(
             expect.objectContaining({
-                type: 'roll',
                 rollType: 'save-damage',
-                name: 'Contact Other Plane',
-                saveResult: 'success',
-                saveRoll: 20,
                 note: 'contact_patron_damage_roll_before_apply',
-                targetName: 'Warlock1',
-                damageType: 'psychic',
-                formula: '6d6',
-                total: 21,
             })
         );
 

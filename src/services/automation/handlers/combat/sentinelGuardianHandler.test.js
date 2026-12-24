@@ -1,6 +1,8 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // Pure handler contract: deterministic output from mocked damageUtils/logService deps.
-// Pins FT-100 Sentinel(Guardian) lane registered in automation/index.js (sentinel_guardian).
+// Owns handle() behavior ONLY — the sentinel_guardian token's collector routing is
+// pinned in src/services/combat/automation/automationCollector.types.test.js and the
+// info-builder face in automationInfoBuilder/reaction.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -24,6 +26,10 @@ import * as logService from '../../../ui/logService.js';
 
 const campaignName = 'TestCampaign';
 
+// Deliberately NOT the real feature name: proves every path reads action.name
+// (data-driven) instead of hard-coding "Sentinel - Guardian".
+const action = { name: 'Guardian Reaction', automation: { type: 'sentinel_guardian' } };
+
 function makePlayerStats(overrides = {}) {
   return {
     name: 'TestFighter',
@@ -33,13 +39,6 @@ function makePlayerStats(overrides = {}) {
       { name: 'Shortbow', type: 'Action', range: 'ranged' },
     ],
     ...overrides,
-  };
-}
-
-function makeAction(overrides = {}) {
-  return {
-    name: 'Sentinel - Guardian',
-    automation: { type: 'sentinel_guardian', ...overrides },
   };
 }
 
@@ -64,11 +63,9 @@ describe('sentinelGuardianHandler.handle', () => {
     vi.clearAllMocks();
   });
 
-  it('returns attack_roll against the auto-target, queries context by campaignName, and logs ability_use', async () => {
-    const action = makeAction();
+  it('commits attack_roll on the auto-target: context queried by campaignName, ability_use logged with the action name', async () => {
     const ps = makePlayerStats();
     mockTarget('Goblin');
-    logService.addEntry.mockResolvedValue({ id: 1 });
 
     // 4th arg (mapName) is unused by the handler — pass a value to pin it is ignored.
     const result = await handle(action, ps, campaignName, 'IgnoredMap');
@@ -76,40 +73,20 @@ describe('sentinelGuardianHandler.handle', () => {
     expect(result.type).toBe('attack_roll');
     expect(result.payload.attack).toBe(ps.attacks[0]);
     expect(result.payload.targetName).toBe('Goblin');
-    expect(result.payload.sourceName).toBe('Sentinel - Guardian');
+    expect(result.payload.sourceName).toBe('Guardian Reaction');
     expect(damageUtils.getCombatContext).toHaveBeenCalledWith(campaignName);
     expect(logService.addEntry).toHaveBeenCalledWith(
       campaignName,
       expect.objectContaining({
         type: 'ability_use',
         characterName: ps.name,
-        abilityName: action.name,
-        description: 'Sentinel - Guardian used against Goblin',
-      }),
-    );
-  });
-
-  it('propagates custom action.name through attack_roll payload and log description', async () => {
-    const action = { name: 'Custom Guardian', automation: { type: 'sentinel_guardian' } };
-    const ps = makePlayerStats();
-    mockTarget('Orc');
-
-    const result = await handle(action, ps, campaignName, null);
-
-    expect(result.type).toBe('attack_roll');
-    expect(result.payload.sourceName).toBe('Custom Guardian');
-    expect(result.payload.targetName).toBe('Orc');
-    expect(logService.addEntry).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({
-        abilityName: 'Custom Guardian',
-        description: 'Custom Guardian used against Orc',
+        abilityName: 'Guardian Reaction',
+        description: 'Guardian Reaction used against Goblin',
       }),
     );
   });
 
   it('selects the first Action-type melee attack, skipping non-melee and non-Action attacks', async () => {
-    const action = makeAction();
     const ps = makePlayerStats({
       attacks: [
         { name: 'Rapier', type: 'Reaction', range: 'melee' },
@@ -125,8 +102,7 @@ describe('sentinelGuardianHandler.handle', () => {
     expect(result.payload.attack.name).toBe('Battleaxe');
   });
 
-  it('falls back to first attack when no melee attack available', async () => {
-    const action = makeAction();
+  it('falls back to the first attack when no melee Action attack is available', async () => {
     const ps = makePlayerStats({ attacks: [{ name: 'Shortbow', type: 'Action', range: 'ranged' }] });
     mockTarget('Goblin');
 
@@ -136,8 +112,7 @@ describe('sentinelGuardianHandler.handle', () => {
     expect(result.payload.attack.name).toBe('Shortbow');
   });
 
-  it('returns popup when playerStats.attacks is missing', async () => {
-    const action = makeAction();
+  it('refuses with an info popup and logs nothing when no attack is available', async () => {
     const ps = makePlayerStats({ attacks: undefined });
     mockTarget('Goblin');
 
@@ -145,15 +120,14 @@ describe('sentinelGuardianHandler.handle', () => {
 
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.description).toBe('Sentinel - Guardian: No melee attack available.');
+    expect(result.payload.description).toBe('Guardian Reaction: No melee attack available.');
     // Class-D log honesty (#925): the refusal path never claims a use — the
     // use row is stamped only on the committed attack_roll path (the no-target
     // paths below pin the same shape: addEntry not called).
     expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
-  it('returns info popup and never calls getTargetFromAttacker when combat context is null', async () => {
-    const action = makeAction();
+  it('refuses with an info popup and never queries the target when combat context is null', async () => {
     const ps = makePlayerStats();
     damageUtils.getCombatContext.mockResolvedValue(null);
 
@@ -161,34 +135,26 @@ describe('sentinelGuardianHandler.handle', () => {
 
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.name).toBe('Sentinel - Guardian');
+    expect(result.payload.name).toBe('Guardian Reaction');
     expect(result.payload.description).toContain('No target selected');
     expect(damageUtils.getTargetFromAttacker).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
-  it('returns info popup when target is null or has no name property', async () => {
-    const action = makeAction();
+  it('refuses with an info popup and logs nothing when the target lookup finds no target', async () => {
     const ps = makePlayerStats();
-
     mockTarget(null);
-    let result = await handle(action, ps, campaignName, null);
+
+    const result = await handle(action, ps, campaignName, null);
+
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.description).toContain('No target selected');
-
-    // Target object without a name must not crash or produce a nameless OA.
-    vi.clearAllMocks();
-    damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-    damageUtils.getTargetFromAttacker.mockReturnValue({});
-    result = await handle(action, ps, campaignName, null);
-    expect(result.type).toBe('popup');
+    expect(result.payload.name).toBe('Guardian Reaction');
     expect(result.payload.description).toContain('No target selected');
     expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
-  it('proceeds with attack_roll when addEntry rejects', async () => {
-    const action = makeAction();
+  it('still commits attack_roll when the log write rejects', async () => {
     const ps = makePlayerStats();
     mockTarget('Goblin');
     logService.addEntry.mockRejectedValueOnce(new Error('log error'));

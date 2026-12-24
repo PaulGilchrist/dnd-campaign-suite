@@ -1,5 +1,5 @@
-// @maintained-by-ai 2026-10-21
-// AUDITED 2026-10-20 — falseLife lane: minimal behavioral suite (guard table, exact envelope + slot chain, error passthrough). Expression selection owned by falseLifeHandler (own lane).
+// @maintained-by-ai 2026-12-24
+// AUDITED 2026-12-24 — falseLife lane: minimal behavioral suite (guard table, exact envelope + slot chain, error passthrough). Expression selection owned by falseLifeHandler (own lane); hub routing covered by spellCastService/execution/aoeHealingSpecial.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerFalseLife } from './falseLifeService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -19,21 +19,26 @@ describe('falseLifeService.triggerFalseLife', () => {
         errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     });
 
+    // One truthy near-miss row (equality reject) + one falsy-name row
+    // (`(spell.name || '')` coercion must not throw on undefined). {} covers
+    // the falsy branch for undefined/null/'' alike — same code path.
     it.each([
         ['real-disk near-miss Fire Bolt', { name: 'Fire Bolt', level: 0 }],
-        ['missing name', {}],
-        ['null name', { name: null }],
-        ['empty name', { name: '' }],
+        ['missing name (falsy coercion must not throw)', {}],
     ])('returns null without touching executeHandler for %s', async (_label, spell) => {
         const result = await triggerFalseLife(spell, {}, playerStats, campaignName, mapName);
         expect(result).toBeNull();
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
+    // Spell levels mirror the disk rows (public/data*/spells.json: False Life
+    // is level 1 on both editions). Each row pins a distinct slot-resolution
+    // edge: slotLevel wins · non-zero fallback + lowercase match · zero
+    // preserved (no `|| 1` fabrication) + UPPERCASE match.
     it.each([
-        ['metaCtx.slotLevel wins over spell.level', { slotLevel: 5 }, { name: 'False Life', level: 2 }, 5],
-        ['null metaCtx falls back to spell.level (and matches lowercase)', null, { name: 'false life', level: 2 }, 2],
-        ['spell.level 0 flows as the real level 0 (and matches UPPERCASE)', {}, { name: 'FALSE LIFE', level: 0 }, 0],
+        ['metaCtx.slotLevel wins over spell.level', { slotLevel: 5 }, { name: 'False Life', level: 1 }, 5],
+        ['null metaCtx falls back to spell.level (and matches lowercase)', null, { name: 'false life', level: 1 }, 1],
+        ['synthetic spell.level 0 flows as the real 0 (and matches UPPERCASE)', {}, { name: 'FALSE LIFE', level: 0 }, 0],
     ])('builds exact envelope and forwards args verbatim — %s', async (_label, metaCtx, spell, expectedSlot) => {
         const handlerResult = { type: 'popup', payload: { type: 'automation_info', description: 'Gained temp HP' } };
         executeHandler.mockResolvedValue(handlerResult);

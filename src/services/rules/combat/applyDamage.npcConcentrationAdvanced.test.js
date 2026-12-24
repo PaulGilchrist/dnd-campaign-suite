@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { applyDamageToTarget } from './applyDamage.js';
@@ -7,15 +7,14 @@ import { rollConcentrationSave } from '../../combat/concentration/concentrationR
 import { addEntry } from '../../ui/logService.js';
 
 // NPC concentration auto-roll lane only — handleNpcConcentrationBreak (applyDamage.js
-// :644-699): advantage/disadvantage arming, Relentless Hunter exemption (NPC side),
+// :1117-1189): advantage/disadvantage arming, Relentless Hunter exemption (NPC side),
 // broken/intact concentration state, and log bytes.
 // Owned elsewhere, never re-driven here:
 //   - generic arithmetic / spent / floor / resistance math → applyDamage.helpers.test.js
-//     (computeDamageAfterResistances :53-86, computeDamageAfterSave :88-104,
-//      rollSaveForCreature :106-166, hasEvasionForSave :168-182,
-//      computeDamageAfterEvasion :184-196)
-//   - concentration DC recalc after damage → applyDamage.test.js :241-285
+//   - concentration DC recalc after damage → applyDamage.test.js
 //   - player prompt lane + PC Relentless Hunter exemption → applyDamage.relentlessHunter.test.js
+//   - Restore Balance (CLA-295/B4-2) consume seam → applyDamage.npcConcentrationBreak.restore-balance.test.js
+//     (its pins ride the consume-miss bytes; the census faces + MA-0038 attribution live HERE)
 
 // ── Mocks ──────────────────────────────────────────────────────
 
@@ -123,6 +122,10 @@ function clearRollMocks() {
   addEntry.mockClear();
 }
 
+function concentrator(name = 'Orc', extra = {}) {
+  return makeCreature(name, 30, { concentration: { spell: 'Haste', dc: 10 }, ...extra });
+}
+
 const ROLL_SUCCESS = { success: true, roll: 10, total: 10 };
 
 // ── Tests ───────────────────────────────────────────────────────
@@ -212,7 +215,7 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
   });
 
   it('MA-0038: forces disadvantage from a live concentration_disadvantage te or an attacker concentration_breaker — silent when neither', async () => {
-    const orc = makeCreature('Orc', 30, { concentration: { spell: 'Haste', dc: 10 } });
+    const orc = concentrator();
     const cs = { round: 1, creatures: [orc] };
     rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
 
@@ -322,11 +325,17 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
   // concentration_spell_damage token, the 2024 unconditional face, and the
   // #834 doctrine (an effective disadvantage cancels the passive sources). ──
 
-  it('F30: the 2014 concentration_spell_damage token threads to the dice — damage-triggered auto-roll CARRIES the advantage', async () => {
-    const orc = makeCreature('Orc', 30, {
-      concentration: { spell: 'Haste', dc: 10 },
+  it.each([
+    {
+      label: 'the 2014 damage-scoped face (concentration_spell_damage)',
       saveModifiers: [{ source: 'War Caster', target: 'saving_throw', condition: 'concentration_spell_damage', effect: 'advantage', abilities: ['Constitution'] }],
-    });
+    },
+    {
+      label: 'the 2024 unconditional face (concentration_saving_throws)',
+      saveModifiers: [{ source: 'War Caster', target: 'concentration_saving_throws', effect: 'advantage' }],
+    },
+  ])('F30: $label threads to the dice — the damage-triggered auto-roll CARRIES the advantage', async ({ saveModifiers }) => {
+    const orc = concentrator('Orc', { saveModifiers });
     const cs = { round: 1, creatures: [orc] };
     stubRuntime(30);
     rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
@@ -343,33 +352,25 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
     }));
   });
 
-  it('F30: the 2024 unconditional concentration_saving_throws face threads to the dice (advantage regardless of trigger)', async () => {
-    const orc = makeCreature('Orc', 30, {
-      concentration: { spell: 'Haste', dc: 10 },
-      saveModifiers: [{ source: 'War Caster', target: 'concentration_saving_throws', effect: 'advantage' }],
-    });
+  it.each([
+    {
+      label: 'a saveModifiers advantage source',
+      creatureExtra: { saveModifiers: [{ source: 'War Caster', target: 'saving_throw', condition: 'concentration_spell_damage', effect: 'advantage', abilities: ['Constitution'] }] },
+      targetEffects: [{ target: 'Orc', effect: 'concentration_disadvantage', source: 'Adult Black Dragon' }],
+    },
+    {
+      label: 'a Holy Aura te ward (#1030)',
+      creatureExtra: {},
+      targetEffects: [
+        { target: 'Orc', effect: 'holy_aura', source: 'Cleric' },
+        { target: 'Orc', effect: 'concentration_disadvantage', source: 'Adult Black Dragon' },
+      ],
+    },
+  ])('#834: an effective disadvantage CANCELS the collected advantage source ($label) — the dice carry disadvantage, not advantage', async ({ creatureExtra, targetEffects }) => {
+    const orc = concentrator('Orc', creatureExtra);
     const cs = { round: 1, creatures: [orc] };
-    stubRuntime(30);
-    rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
-
-    await apply(cs, 'Orc', 10);
-
-    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, true);
-    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
-      type: 'roll',
-      name: 'Concentration Save',
-      mode: 'advantage',
-    }));
-  });
-
-  it('F30: an effective disadvantage CANCELS the collected advantage sources (#834 precedence) — the dice carry disadvantage, not advantage', async () => {
-    const orc = makeCreature('Orc', 30, {
-      concentration: { spell: 'Haste', dc: 10 },
-      saveModifiers: [{ source: 'War Caster', target: 'saving_throw', condition: 'concentration_spell_damage', effect: 'advantage', abilities: ['Constitution'] }],
-    });
-    const cs = { round: 1, creatures: [orc] };
-    // te breaker arms the disadvantage on top of the advantage source.
-    stubRuntime(30, { 'campaign.targetEffects': [{ target: 'Orc', effect: 'concentration_disadvantage', source: 'Adult Black Dragon' }] });
+    // The advantage source + the te breaker arm together.
+    stubRuntime(30, { 'campaign.targetEffects': targetEffects });
     rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
 
     await apply(cs, 'Orc', 10);
@@ -392,16 +393,15 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
   // every chosen target). Reader shape: getActiveTargetEffect (target+effect
   // match) — the registry reader this lane already uses for the MA-0038 te. ──
 
-  it("#1030: an NPC under Holy Aura (te-based source, no saveModifiers) threads the ward's advantage to the dice", async () => {
-    const orc = makeCreature('Orc', 30, { concentration: { spell: 'Haste', dc: 10 } });
+  it('#1030: a holy_aura te threads the ward advantage to the warded NPC\'s dice — the reader\'s target match holds', async () => {
+    // warded target: the ward's advantage rides the dice (5th arg true)
+    const orc = concentrator();
     const cs = { round: 1, creatures: [orc] };
     stubRuntime(30, { 'campaign.targetEffects': [{ target: 'Orc', effect: 'holy_aura', source: 'Cleric' }] });
     rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
 
     await apply(cs, 'Orc', 10);
 
-    // THE ruling face: the ward's advantage rides the dice (5th arg true) —
-    // consistent with the player lane's warded-creature protection.
     expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, true);
     // Log honesty: the roll row's mode reflects what the dice actually got.
     expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
@@ -409,40 +409,15 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
       name: 'Concentration Save',
       mode: 'advantage',
     }));
-  });
 
-  it("#1030: a holy_aura te on ANOTHER creature does not protect this NPC — the reader's target match holds", async () => {
-    const orc = makeCreature('Orc', 30, { concentration: { spell: 'Haste', dc: 10 } });
-    const cs = { round: 1, creatures: [orc] };
+    // a holy_aura te on ANOTHER creature does not protect this NPC
+    clearRollMocks();
     stubRuntime(30, { 'campaign.targetEffects': [{ target: 'Goblin', effect: 'holy_aura', source: 'Cleric' }] });
     rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
+    const unwarded = concentrator('Orc');
 
-    await apply(cs, 'Orc', 10);
+    await apply({ round: 1, creatures: [unwarded] }, 'Orc', 10);
 
     expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, false);
-  });
-
-  it("#1030: the ward's advantage is a passive source — an effective disadvantage still CANCELS it (#834 precedence)", async () => {
-    const orc = makeCreature('Orc', 30, { concentration: { spell: 'Haste', dc: 10 } });
-    const cs = { round: 1, creatures: [orc] };
-    // The ward advantage + the MA-0038 te breaker arm together.
-    stubRuntime(30, {
-      'campaign.targetEffects': [
-        { target: 'Orc', effect: 'holy_aura', source: 'Cleric' },
-        { target: 'Orc', effect: 'concentration_disadvantage', source: 'Adult Black Dragon' },
-      ],
-    });
-    rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
-
-    await apply(cs, 'Orc', 10);
-
-    // Disadvantage wins: the roll carries disadvantage (4th arg), the ward's
-    // advantage stays false — the same precedence the saveModifiers faces hold.
-    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, true, false);
-    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
-      type: 'roll',
-      name: 'Concentration Save',
-      mode: 'disadvantage',
-    }));
   });
 });

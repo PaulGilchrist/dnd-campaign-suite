@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // WM-003 sheet seam only: CharSheet's compute effect subscribes to the Nick latch
 // (_Nick_UsedRound) and the weapon-kind mastery bucket
 // (_Weapon_Kind_Mastery_chosenWeapons). Stamping either key must re-run
@@ -157,10 +157,14 @@ vi.mock('../../services/rules/rulesFactory.js', () => ({
         getPlayerStats: vi.fn(async () => {
             const rt = await import('../../hooks/runtime/useRuntimeState.js');
             const nickLatched = rt.getRuntimeValue('Test Character', '_Nick_UsedRound')?.round === 1;
+            // Echo the armed kind-bucket into the stats so a test can prove the
+            // re-run CONSUMED the new bucket, not merely fired on some other trigger.
+            const kindBucket = rt.getRuntimeValue('Test Character', '_Weapon_Kind_Mastery_chosenWeapons') ?? null;
             computeState.seq += 1;
             return createMockPlayerStats({
                 rules: '2024',
                 computeSeq: computeState.seq,
+                kindBucket,
                 attacks: [
                     { name: 'Scimitar', type: 'Action', mastery: 'Nick', properties: ['Finesse', 'Light'], hitBonus: 8, damage: '1d6+2', damageType: 'Slashing', range: 5 },
                     { name: 'Dagger', type: nickLatched ? 'Action' : 'Bonus Action', mastery: 'Nick', properties: ['Finesse', 'Light'], hitBonus: 8, damage: '1d4+2', damageType: 'Piercing', range: 5 },
@@ -175,6 +179,7 @@ vi.mock('./CharActions.jsx', () => ({
         <div data-testid="char-actions">
             <span>{playerStats?.name || 'none'}</span>
             <span data-testid="compute-seq">{playerStats?.computeSeq}</span>
+            <span data-testid="kind-bucket">{playerStats?.kindBucket ? playerStats.kindBucket.join(',') : 'null'}</span>
         </div>
     )),
 }));
@@ -235,16 +240,20 @@ describe('CharSheet WM-003 recompute seam — Nick latch re-derives attacks', ()
         expect(rulesFactory.getPlayerStats.mock.calls.at(-1)[0].playerSummary.campaignName).toBe('test-campaign');
     });
 
-    it('re-runs getPlayerStats when the weapon-kind mastery bucket is armed', async () => {
+    it('re-runs getPlayerStats when the weapon-kind mastery bucket is armed and delivers bucket-aware stats to CharActions', async () => {
         render(<CharSheet {...createDefaultProps({ playerSummary: { name: 'Test Character', rules: '2024' } })} />);
 
         await waitFor(() => expect(screen.getByTestId('compute-seq').textContent).toBe('1'));
+        expect(screen.getByTestId('kind-bucket').textContent).toBe('null');
 
         setRuntimeValue('Test Character', '_Weapon_Kind_Mastery_chosenWeapons', ['Scimitar', 'Dagger'], 'test-campaign');
 
-        // The bucket is the only input written here, so the advanced seq rendered
-        // on the sheet attributes the recompute to the kind-bucket subscription.
-        await waitFor(() => expect(screen.getByTestId('compute-seq').textContent).not.toBe('1'));
-        expect(screen.getByTestId('compute-seq').textContent).toBe(String(computeState.seq));
+        // The re-run consumed the armed bucket (echoed into the stats) AND its
+        // output reached the consumed playerStats prop — not merely that some
+        // unrelated trigger fired getPlayerStats.
+        await waitFor(() => {
+            expect(screen.getByTestId('kind-bucket').textContent).toBe('Scimitar,Dagger');
+            expect(screen.getByTestId('compute-seq').textContent).toBe(String(computeState.seq));
+        });
     });
 });

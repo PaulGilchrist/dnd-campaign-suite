@@ -1,41 +1,43 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // featBuffService.computeAllFeatBuffs.2024.test.js — LANE #3/9 of the featBuffService
 // nine-lane cluster (queue #2016-2024). Subject: src/services/character/featBuffService.js
-// computeAllFeatBuffs (L583-633). Canonical seam map lives in the lane #1 header
+// computeAllFeatBuffs (L590-649). Canonical seam map lives in the lane #1 header
 // (featBuffService.applyFeatBuffsToFormData.test.js) — READ FIRST.
 //
 // THIS LANE CONTRACT (#2018): computeAllFeatBuffs is the AGGREGATION ENVELOPE on the
 // 2024 structured path — four-category object ({abilityScoreIncreases, proficiencies,
-// resistances, features}), featName/featDescription stamped onto every increase and
-// featName onto every feature post-parse, items concatenated in feat-selection order.
-//   - PURE-RETURN: formData is read-only here (rules/feats/featAbilityChoices); unlike
-//     the #2016 writer there is NO in-place mutation and NO accumulation across calls
-//     (that seam's non-idempotency + #2017 reset do not apply to this lane — pinned).
+// resistances, features}); featName/featDescription stamped onto every increase,
+// featName onto every feature; items concatenated in feat-selection order; formData
+// read-only; disk rows left pristine.
 //   - findFeat is intentionally NOT mocked (featFinder.js is a pure lookup over the
-//     passed allFeats — it has no internal disk cache). Fixtures are verbatim rows from
-//     public/data/2024/feats.json; expected envelopes are actual observed outputs of the
-//     real parser for those rows (as-is canon, verified 2026-10-16).
+//     passed allFeats — no internal disk cache). Fixtures are verbatim rows from
+//     public/data/2024/feats.json; expected envelope strings/automation derive from
+//     the disk rows themselves (as-is canon — the per-benefit PARSER shapes are
+//     #2022's exact pins, not re-pinned here).
 //   - Resistances stay [] on the 2024 structured path: parse2024Resistance routes
 //     resistance benefits into `features`, never the `resistances` array (the 5e twin
 //     #2019 fills `resistances` from text). Structural pin here; per-benefit parsing
 //     canon is #2022.
 //
-// SHED HERE (duplicates elsewhere): benefits-without-type / null filtering and
-// single-feat multi-benefit parsing → #2022 computeFeatBuffs.2024 (its `ASI Feat`/
-// `Prof Feat`/Feat A-B fabricated fixtures were also near-clones of this lane's old
-// body — now replaced by disk-verbatim rows). Empty-formData envelope + not-found
-// null tolerance → #2020 edge-cases. saveType resolution + the SPA-cache mutation
-// quirk (#2021: featBuffService.js old :626-627 mutated rows in place for
-// automation.type === 'save_proficiency' with fallbackTypes — FIXED 2026-11-29,
-// fresh copy at :635-636; owned by .resilient) — the rows selected here
-// (free_spell/passive/utility/proficiency/bonus_action) deliberately never enter that
-// resolver, so no cache mutation is triggered or sanitized in this lane.
+// SHED HERE (trimmed 2026-12-24 — duplicates elsewhere): per-benefit parse envelopes
+// (Observant Quick Search/Keen Observer, Fey Magic free_spell, Lucky utility shapes)
+// → #2022 computeFeatBuffs.2024 pins them exactly; the separate single-feat stamping
+// and multi-feat featName-threading legs → subsumed by the aggregation test's stamped
+// exact envelopes; not-found skip → #2020 edge-cases owns the miss seam (the findFeat
+// miss path is ruleset-independent and its console.error bound is pinned there);
+// benefits-without-type / null filtering → #2022; empty-formData envelope → #2020;
+// saveType resolution + the SPA-cache mutation quirk (#2021: in-place mutation for
+// automation.type === 'save_proficiency' with fallbackTypes — FIXED 2026-11-29, fresh
+// copy at :642-643) — the rows selected here (free_spell/passive/utility/proficiency)
+// deliberately never enter that resolver; disk-row purity (no dataCache pollution) is
+// pinned in the purity test below.
 //
-// LIVENESS (verified by grep 2026-10-16): computeAllFeatBuffs is LIVE canon —
-// useWizardFeatBuffs.js:83, useWizardFeatAbilityChoices.js:117/182,
-// WizardStepAbilities.jsx:300, rules.js:255 (PlayerStats build). No timers.
+// LIVENESS (re-verified by grep 2026-12-24): computeAllFeatBuffs is LIVE canon —
+// useWizardFeatBuffs.js:83, useWizardFeatAbilityChoices.js:117/182, rules.js:246
+// (PlayerStats build). No timers, no spies (parser + lookup are pure — nothing to
+// restore), exact envelopes only, disk-derived strings (no fabricated literals).
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 
 import feats2024 from '../../../public/data/2024/feats.json' with { type: 'json' };
 
@@ -47,39 +49,35 @@ const pickFeat = name => {
   return row;
 };
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+// Import-time snapshot of the disk module: the purity test asserts the aggregate
+// leaves every disk row pristine (no dataCache pollution — the #2021 mutation family).
+const DISK_SNAPSHOT = JSON.parse(JSON.stringify(feats2024));
 
 describe('computeAllFeatBuffs — 2024 structured path (aggregation envelope)', () => {
-  it('aggregates disk feats into the four-category envelope, concatenated in selection order', () => {
+  it('aggregates disk feats into the four-category envelope — stamps, selection-order concatenation, resistances untouched', () => {
     const feyTouched = pickFeat('Fey Touched');
     const feyMagic = feyTouched.benefits.find(b => b.name === 'Fey Magic');
+    const lucky = pickFeat('Lucky');
+    const luckPoints = lucky.benefits.find(b => b.name === 'Luck Points');
+    const advantage = lucky.benefits.find(b => b.name === 'Advantage');
+    const disadvantage = lucky.benefits.find(b => b.name === 'Disadvantage');
 
     const result = computeAllFeatBuffs(
       { rules: '2024', feats: ['Fey Touched', 'Skilled', 'Lucky'] },
       feats2024
     );
 
-    expect(Object.keys(result).sort()).toEqual([
-      'abilityScoreIncreases',
-      'features',
-      'proficiencies',
-      'resistances',
-    ]);
-
-    // Fey Touched is the only ASI contributor; its multi-score choice shape
-    // (amount:[1]) is #2022 parser canon — the stamp fields are this lane's.
+    // Fey Touched is the only ASI contributor; its amount:[1] multi-score choice shape
+    // is #2022 parser canon — this lane pins the stamp fields (featName + disk-verbatim
+    // featDescription) and the count (nothing fabricated by the other two feats).
     expect(result.abilityScoreIncreases).toHaveLength(1);
     expect(result.abilityScoreIncreases[0]).toMatchObject({
-      name: 'any',
-      isChoice: true,
       featName: 'Fey Touched',
       featDescription: feyTouched.description,
     });
 
     // Skilled contributes exactly one proficiency; proficiencies carry NO featName
-    // stamp — threading here is by position/count only (stamps live on increases + features).
+    // stamp — the exact shape forbids any extra key (stamps live on increases + features).
     expect(result.proficiencies).toEqual([
       {
         name: 'Proficiency',
@@ -93,92 +91,41 @@ describe('computeAllFeatBuffs — 2024 structured path (aggregation envelope)', 
     // 2024 structured path never populates `resistances` (→ features) — see header.
     expect(result.resistances).toEqual([]);
 
-    // Selection order threaded: Fey Touched's feature precedes Lucky's three.
+    // Selection order threaded: Fey Touched's feature precedes Lucky's three; every
+    // feature carries featName; descriptions and automation pass through from the disk
+    // rows verbatim (per-benefit parser shapes are #2022's exact pins).
     expect(result.features).toEqual([
       {
         name: 'Fey Magic',
         description: feyMagic.description,
         type: 'free_spell',
-        automation: {
-          type: 'free_spell',
-          spell: ['Misty Step'],
-          perSpellTracking: true,
-          recharge: 'long_rest',
-          casting_time: '1 bonus action',
-        },
+        automation: feyMagic.automation,
         featName: 'Fey Touched',
       },
       {
         name: 'Luck Points',
-        description: 'You have a number of Luck Points equal to your Proficiency Bonus and can spend the points on the benefits below. You regain your expended Luck Points when you finish a Long Rest.',
+        description: luckPoints.description,
         type: 'passive',
         featName: 'Lucky',
       },
       {
         name: 'Advantage',
-        description: 'When you roll a d20 for a D20 Test, you can spend 1 Luck Point to give yourself Advantage on the roll.',
+        description: advantage.description,
         type: 'utility',
-        automation: { type: 'lucky_point', effect: 'advantage', target: 'd20', cost: 1, casting_time: '1 reaction' },
+        automation: advantage.automation,
         featName: 'Lucky',
       },
       {
         name: 'Disadvantage',
-        description: 'When a creature rolls a d20 for an attack roll against you, you can spend 1 Luck Point to impose Disadvantage on that roll.',
+        description: disadvantage.description,
         type: 'utility',
-        automation: { type: 'lucky_point', effect: 'disadvantage', target: 'attack_roll', cost: 1, casting_time: '1 reaction' },
+        automation: disadvantage.automation,
         featName: 'Lucky',
       },
     ]);
   });
 
-  it('stamps featName and featDescription verbatim from the disk row onto every increase and feature', () => {
-    const observant = pickFeat('Observant');
-
-    const result = computeAllFeatBuffs({ rules: '2024', feats: ['Observant'] }, feats2024);
-
-    // Shape of the two-score ASI is pinned verbatim in #2022; here: stamp semantics.
-    expect(result.abilityScoreIncreases).toHaveLength(1);
-    expect(result.abilityScoreIncreases[0]).toMatchObject({
-      name: 'any',
-      amount: 1,
-      isChoice: true,
-      featName: 'Observant',
-      featDescription: observant.description,
-    });
-    expect(result.abilityScoreIncreases[0].featDescription).toBe(observant.description);
-
-    expect(result.proficiencies.map(p => p.name)).toEqual(['Keen Observer']);
-    expect(result.resistances).toEqual([]);
-
-    const quickSearch = observant.benefits.find(b => b.name === 'Quick Search');
-    expect(result.features).toHaveLength(1);
-    expect(result.features[0]).toEqual({
-      name: 'Quick Search',
-      description: quickSearch.description,
-      type: 'bonus_action',
-      isBonusAction: true,
-      featName: 'Observant',
-    });
-  });
-
-  it('attaches featName to every feature from every feat (real findFeat, disk rows)', () => {
-    const result = computeAllFeatBuffs({ rules: '2024', feats: ['Observant', 'Lucky'] }, feats2024);
-
-    expect(result.features.map(f => f.featName)).toEqual([
-      'Observant',
-      'Lucky',
-      'Lucky',
-      'Lucky',
-    ]);
-    expect(result.features.map(f => f.name)).toEqual([
-      'Quick Search',
-      'Luck Points',
-      'Advantage',
-      'Disadvantage',
-    ]);
-  });
-
-  it('is pure: does not mutate formData, returns a fresh envelope, stable across repeated calls', () => {
+  it('is pure: does not mutate formData or disk rows, returns a fresh envelope, stable across repeated calls', () => {
     const formData = {
       rules: '2024',
       feats: ['Fey Touched', 'Skilled'],
@@ -194,28 +141,17 @@ describe('computeAllFeatBuffs — 2024 structured path (aggregation envelope)', 
     const second = computeAllFeatBuffs(formData, feats2024);
 
     // Contrast with the #2016 writer (featIncrease doubles, resistances merge-append,
-    // undo via #2017 reset): this lane writes nothing and needs no reset seam.
+    // undo via #2017 reset): this lane writes nothing — neither formData (the
+    // abilities/resistances fields above are exactly what the writer mutates) nor the
+    // dataCache-backed disk rows — and needs no reset seam.
     expect(JSON.parse(JSON.stringify(formData))).toEqual(snapshot);
+    expect(feats2024).toEqual(DISK_SNAPSHOT);
     expect(first).not.toBe(formData);
     expect(second).not.toBe(first);
     expect(second).toEqual(first);
+    // Non-vacuity guards: the envelope is actually populated (Fey Touched ASI +
+    // Skilled proficiency) — a broken stub returning empty envelopes would fail.
+    expect(first.abilityScoreIncreases).toHaveLength(1);
     expect(first.proficiencies).toHaveLength(1);
-    expect(formData.resistances).toEqual(['cold']);
-  });
-
-  it('skips feat names that findFeat cannot resolve and aggregates the rest', () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const result = computeAllFeatBuffs(
-      { rules: '2024', feats: ['Fey Touched', 'Nonexistent Feat', 'Skilled'] },
-      feats2024
-    );
-
-    expect(result.abilityScoreIncreases.map(i => i.featName)).toEqual(['Fey Touched']);
-    expect(result.proficiencies.map(p => p.name)).toEqual(['Proficiency']);
-    expect(result.resistances).toEqual([]);
-    expect(result.features.map(f => f.featName)).toEqual(['Fey Touched']);
-    // One miss on the real findFeat lookup path (its NOT FOUND log is featFinder's lane).
-    expect(errSpy).toHaveBeenCalledTimes(1);
   });
 });

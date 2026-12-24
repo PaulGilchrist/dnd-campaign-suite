@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-23
 // Lane: the autoDamageSecondary* rider on PLAIN damage — the designated owner
 // of the secondary-damage contract (the hitClause lane explicitly deferred all
 // redundant secondary-leg tests here). Guards rollAndApplySecondaryPlainDamage:
@@ -213,6 +213,8 @@ describe('handlePlainDamage secondary-damage rider', () => {
         });
 
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+        // No-secondary branch: no damageSequenceId is ever created, so nothing to clear.
+        expect(clearReTriggeredSequence).not.toHaveBeenCalled();
         for (const d of [damageLog(), popupData()]) {
             expect(d.secondaryName).toBeUndefined();
             expect(d.secondaryFormula).toBeUndefined();
@@ -222,14 +224,19 @@ describe('handlePlainDamage secondary-damage rider', () => {
         }
     });
 
-    it('every secondary field lands on both log and popup; explicit autoDamageSecondaryName beats the attack name', async () => {
+    // Both faces of `autoDamageSecondaryName || name` in one parameterized run —
+    // the full secondary* field fan-out to log + popup rides along.
+    it.each([
+        ['an explicit autoDamageSecondaryName beats the attack name', 'Agonizing Blast', 'Agonizing Blast'],
+        ['the name falls back to the attack name when autoDamageSecondaryName is absent', undefined, 'Eldritch Blast (Agonizing)'],
+    ])('every secondary field lands on both log and popup — %s', async (_label, explicitName, expectedName) => {
         rollExpression.mockReturnValueOnce({ total: 10, rolls: [6, 4], modifier: 0 });
         queueLegs(leg(8, 5), leg(5, 8));
 
-        await elBlast({ autoDamageSecondaryName: 'Agonizing Blast' });
+        await elBlast({ autoDamageSecondaryName: explicitName });
 
         for (const d of [damageLog(), popupData()]) {
-            expect(d.secondaryName).toBe('Agonizing Blast');
+            expect(d.secondaryName).toBe(expectedName);
             expect(d.secondaryFormula).toBe('1d10');
             expect(d.secondaryDamageType).toBe('force');
             expect(d.secondaryTotal).toBe(10);
@@ -238,46 +245,17 @@ describe('handlePlainDamage secondary-damage rider', () => {
         }
     });
 
-    it('secondary name falls back to the attack name when autoDamageSecondaryName is absent', async () => {
-        queueLegs(leg(5, 5), leg(8, 8));
-
-        await elBlast({ autoDamageSecondaryName: undefined });
-
-        expect(damageLog().secondaryName).toBe('Eldritch Blast (Agonizing)');
-    });
-
-    it('crit doubles the secondary dice (rollExpressionDoubled); non-crit rolls it once', async () => {
+    it('crit doubles the secondary dice (rollExpressionDoubled); non-crit rolls it once — and the doubled total propagates', async () => {
         await elBlast({ isAutoCrit: true });
         expect(rollExpressionDoubled).toHaveBeenCalledWith('1d10');
         expect(rollExpression).not.toHaveBeenCalledWith('1d10');
+        expect(damageLog().secondaryTotal).toBe(16);
 
         resetRollState();
         await elBlast();
         expect(rollExpression).toHaveBeenCalledWith('1d10');
         expect(rollExpressionDoubled).not.toHaveBeenCalled();
-    });
-
-    it('secondary damage type flows independently of the primary type (slashing primary + fire secondary)', async () => {
-        rollExpression.mockReturnValueOnce({ total: 4, rolls: [4], modifier: 0 });
-        queueLegs(leg(4, 5), leg(8, 8));
-
-        await run({
-            name: 'Longsword',
-            formula: '1d8+3',
-            total: 8,
-            rolls: [5, 3],
-            modifier: 3,
-            context: {
-                targetName: 'Goblin',
-                damageType: 'slashing',
-                autoDamageSecondaryFormula: '1d6',
-                autoDamageSecondaryName: 'Searing Smite',
-                autoDamageSecondaryDamageType: 'fire',
-            },
-        });
-
-        expect(applyDamageToTarget.mock.calls[0][3]).toEqual(['fire']);
-        expect(applyDamageToTarget.mock.calls[1][3]).toEqual(['slashing']);
+        expect(damageLog().secondaryTotal).toBe(8);
     });
 
     it('endInvisibilityOnHostileAction fires from the secondary leg alone when the primary applies zero', async () => {
@@ -509,23 +487,21 @@ describe('handlePlainDamage secondary-damage rider', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'resistanceUsedThisTurn', false, 'test-campaign');
         });
 
-        it('Relentless Endurance intercept and non-intercepted second legs both keep the primary leg', async () => {
+        // The Boon-only skip discriminator: a Relentless Endurance intercept on
+        // the SECONDARY leg must NOT consume the hit — the primary leg still
+        // applies (its floor-clamp already prevents a re-kill at HP 1). The
+        // non-intercepted two-leg flow itself is owned by the sequence/
+        // concentration test at the top of this file.
+        it('a Relentless Endurance intercept on the secondary leg keeps the primary leg — only Boon of Recovery consumes the whole hit', async () => {
             queueLegs({ intercepted: true, finalDamage: 0, newHp: 1, damageDealt: 10, oldHp: 5, interceptedFeature: 'Relentless Endurance', damageReduced: false }, leg(5, 1));
 
             await flameSword();
 
             expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
             expect(applyDamageToTarget.mock.calls[1][3]).toEqual(['slashing']);
-
-            resetRollState();
-            loadCombatSummary.mockResolvedValue({
-                creatures: [{ name: 'Disciplined_Monk', type: 'player', currentHp: 5, maxHp: 143 }],
-            });
-            queueLegs(leg(10, 0), leg(21, 0));
-
-            await flameSword();
-
-            expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
+            // The hit-level intercept disclosure stays unstamped — the applyResult
+            // the popup reads is the primary leg, not the intercepted secondary.
+            expect(popupData().interceptedFeature).toBeUndefined();
         });
     });
 

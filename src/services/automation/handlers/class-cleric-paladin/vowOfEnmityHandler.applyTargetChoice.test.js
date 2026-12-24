@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Deterministic: mocks the runtime-state and combat-context seams at module
 // boundaries, no timers/DOM/network. Pins the stable applyTargetChoice
-// contract (empty-target guard popup; vowOfEnmityTarget / vowOfEnmityCostPaid /
-// activeBuffs runtime writes) consumed by restRules, useInitiativeEffects,
-// soulOfVengeanceHandler, and ConditionEffectBadges.
+// contract (empty-target guard popup; stored-charge coercion + paid-activation
+// runtime writes; corrupt-bucket loud refusal with zero writes) consumed by
+// restRules, useInitiativeEffects, soulOfVengeanceHandler, and
+// ConditionEffectBadges.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { applyTargetChoice } from './vowOfEnmityHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -17,26 +18,19 @@ import { addEntry } from '../../../ui/logService.js';
 
 const campaignName = 'test-campaign';
 
-function makePlayerStats(overrides = {}) {
+// Level-matched row authoring channel_divinity: 2 — the fixture MUST author
+// charges at the matched level, or resolveMaxChannelDivinityCharges logs a
+// loud refusal and the silence assertions fail.
+function makePlayerStats() {
     return {
         name: 'Paladin1',
         level: 7,
-        class: {
-            class_levels: [
-                { level: 1 }, { level: 2 }, { level: 3 }, { level: 4 },
-                { level: 5 }, { level: 6 }, { level: 7, channel_divinity: 2 },
-            ],
-        },
-        ...overrides,
+        class: { class_levels: [{ level: 7, channel_divinity: 2 }] },
     };
 }
 
-function makeAction(overrides = {}) {
-    return {
-        name: 'Vow of Enmity',
-        automation: { type: 'vow_of_enmity', ...overrides.automation },
-        ...(overrides.name ? { name: overrides.name } : {}),
-    };
+function makeAction() {
+    return { name: 'Vow of Enmity', automation: { type: 'vow_of_enmity' } };
 }
 
 function mockRuntimeValues(getters, state = {}) {
@@ -51,15 +45,17 @@ function mockRuntimeValues(getters, state = {}) {
         state[`${targetName}:${key}:${campaign}`] = value;
         state[key] = value;
     });
-    return state;
 }
 
 // ─── applyTargetChoice ───
 //
 // Coverage split across the vowOfEnmity trio:
-// - vowOfEnmityHandler.test.js          → handle() entry (charges, modal, activation, transfers)
-// - vowOfEnmityHandler.listeners.test.js → setupVowTransferListener + level/maxCharge fallbacks
-// - this file                            → applyTargetChoice contract (the modal-selection lane)
+// - vowOfEnmityHandler.test.js           → handle() entry (charges, modal, activation, transfers)
+// - vowOfEnmityHandler.listeners.test.js → setupVowTransferListener, level/maxCharge fallbacks,
+//                                          applyTargetChoice stored-null → maxCharges fallback
+// - this file                            → applyTargetChoice contract (the modal-selection lane):
+//                                          empty-target guard, paid-activation writes,
+//                                          corrupt-bucket refusal
 
 describe('vowOfEnmityHandler.applyTargetChoice', () => {
     beforeEach(() => {
@@ -81,45 +77,45 @@ describe('vowOfEnmityHandler.applyTargetChoice', () => {
         expect(result.payload.description).toBe('No target selected.');
     });
 
-    it('activates vow with chosen target: consumes charge, stores target, cost flag, and buff', async () => {
-        mockRuntimeValues({ channelDivinityCharges: 2, activeBuffs: [] });
+    it('activates vow with chosen target: a finite numeric-string bucket coerces, spends one charge, stores target/cost/buff silently', async () => {
+        // '2' is the strongest single fixture: it rides the guard's FINITENESS-
+        // not-typeof contract (a typeof-based guard would over-refuse it) AND
+        // pins the Number() coercion + decrement + full paid write-set of
+        // activateVowOfEnmity. The numeric-bucket and stored-null → maxCharges
+        // twins live in the sibling files (handle() lane / listeners lane).
+        mockRuntimeValues({ channelDivinityCharges: '2', activeBuffs: [] });
         vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
             creatures: [{ name: 'Orc' }],
         });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await applyTargetChoice(makeAction(), makePlayerStats(), campaignName, 'Orc');
 
-        const result = await applyTargetChoice(makeAction(), makePlayerStats(), campaignName, 'Orc');
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('activated against Orc');
-        expect(result.payload.automation).toEqual({ type: 'vow_of_enmity' });
-
-        // Stored charges (2) are read and decremented on the paid path
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Paladin1',
-            'channelDivinityCharges',
-            1,
-            campaignName,
-        );
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Paladin1',
-            'vowOfEnmityTarget',
-            'Orc',
-            campaignName,
-        );
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Paladin1',
-            'vowOfEnmityCostPaid',
-            true,
-            campaignName,
-        );
-
-        const targetBuffsCall = vi.mocked(runtimeState.setRuntimeValue).mock.calls.find(
-            (c) => c[0] === 'Orc' && c[1] === 'activeBuffs' && Array.isArray(c[2]),
-        );
-        expect(targetBuffsCall).toBeDefined();
-        expect(targetBuffsCall[2][0].effect).toBe('vow_of_enmity');
-        expect(targetBuffsCall[2][0].source).toBe('Paladin1');
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Vow of Enmity',
+                    automationType: 'vow_of_enmity',
+                    description: 'Vow of Enmity activated against Orc. (1 Channel Divinity charge remaining).',
+                    automation: { type: 'vow_of_enmity' },
+                },
+            });
+            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+                ['Paladin1', 'channelDivinityCharges', 1, campaignName],
+                ['Paladin1', 'vowOfEnmityTarget', 'Orc', campaignName],
+                ['Paladin1', 'vowOfEnmityCostPaid', true, campaignName],
+                ['Orc', 'activeBuffs', [{
+                    name: 'Vow of Enmity',
+                    effect: 'vow_of_enmity',
+                    duration: '1_minute',
+                    source: 'Paladin1',
+                }], campaignName],
+            ]);
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     // ── Corrupt channelDivinityCharges bucket (validate-first, NaN-GATE family face) ───
@@ -127,13 +123,13 @@ describe('vowOfEnmityHandler.applyTargetChoice', () => {
     // fixpass#18 landed the same validate-first guard here (#360): a corrupt
     // bucket would sail straight into activateVowOfEnmity's `currentCharges - 1`
     // write. Loud console.error, the same refusal popup, ZERO writes, no
-    // refusal-log row (a corrupt store is NOT a W13=A exhaustion row). Finite
-    // faces untouched. (The handle() twin guard is pinned in
-    // vowOfEnmityHandler.test.js.)
+    // refusal-log row (a corrupt store is NOT a W13=A exhaustion row). Two
+    // representative faces suffice: a non-numeric string (Number() → NaN) and a
+    // finite-type non-finite number (catches an isFinite→isNaN regression);
+    // {} and NaN-literal reduce to the same NaN branch as 'abc'. (The handle()
+    // twin guard is pinned in vowOfEnmityHandler.test.js.)
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
         mockRuntimeValues({ channelDivinityCharges: corrupt });
@@ -159,26 +155,6 @@ describe('vowOfEnmityHandler.applyTargetChoice', () => {
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
             expect(addEntry).not.toHaveBeenCalled();
-        } finally {
-            consoleErrorSpy.mockRestore();
-        }
-    });
-
-    it('finite coercion faces are untouched: a numeric-string bucket still decrements by exactly one, silently', async () => {
-        // The guard checks FINITENESS, not typeof — '2' coerces finite and must
-        // ride the historical path exactly (no over-refusal).
-        mockRuntimeValues({ channelDivinityCharges: '2', activeBuffs: [] });
-        vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
-            creatures: [{ name: 'Orc' }],
-        });
-        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            await applyTargetChoice(makeAction(), makePlayerStats(), campaignName, 'Orc');
-
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'Paladin1', 'channelDivinityCharges', 1, campaignName,
-            );
-            expect(consoleErrorSpy).not.toHaveBeenCalled();
         } finally {
             consoleErrorSpy.mockRestore();
         }

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // Branch-coverage lane for CharSpecialActions — pins ONLY the branches no
 // other CharSpecialActions.* test reaches:
 //   1. buildUniqueSpecialActions cross-list collision guards: name filtering
@@ -38,7 +38,7 @@
 //   - Confirm/skip handler paths incl. creature-selection flows → .handlers,
 //     .modalsInline, .combatHandlers, .craftingHandlers, .uncovered.handlers
 //
-// Removed in this pass:
+// Removed in earlier passes (do not re-add):
 //   - "does not render creature selection when $name handler returns popup"
 //     (Bolstering Performance / Encouraging Song): both automation types fall
 //     through to the identical handleAutomationClick popup branch already
@@ -46,6 +46,13 @@
 //     distinct branch and the no-modal assertion was vacuous there.
 //   - Standalone "unique names" test: folded into the collision table's
 //     positive controls plus a kept-all test with all four lists populated.
+//
+// 2026-12-24 pass: no tests added or removed (all branches re-verified as
+// uniquely covered here). Hardened: file-level vi.clearAllMocks — the
+// kit_stabilize toHaveBeenCalledWith dispatch pin can no longer be satisfied
+// by stale call history from an earlier test in this file (family pattern per
+// CharSpecialActions.test.jsx) — and the Portent row click tightened from
+// getAllByText(/Portent/)[0] to the exact 'Portent:' family matcher.
 //
 // Mocks come from the shared CharSpecialActions.modalMocks.jsx family module.
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
@@ -75,6 +82,13 @@ function createPlayerStats(overrides = {}) {
 // Rows render their name as the exact "<Name>:" label — use it for
 // role-free exact-match queries (family pattern, per CharSpecialActions.test.jsx).
 const CONTROL_ACTION = { name: 'Control Action', description: 'Stays visible.' };
+
+// Family pattern (CharSpecialActions.test.jsx): clear mock call history
+// before EVERY test so dispatch pins (kit_stabilize toHaveBeenCalledWith)
+// can never be satisfied by stale history from an earlier test in this file.
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 describe('CharSpecialActions - useEffect cancelled guard', () => {
   it('survives loadFightingStyles resolving after unmount', async () => {
@@ -229,13 +243,11 @@ describe('CharSpecialActions - Portent event display label', () => {
         campaignName="test"
       />
     );
-    fireEvent.click(screen.getAllByText(/Portent/)[0]);
+    // Exact family matcher: the row label node is "<Name>:" (rendered by
+    // CharSpecialActions.jsx) — strict, fails loudly if the row is ambiguous.
+    fireEvent.click(screen.getByText('Portent:'));
     return screen.findByTestId('portent-modal');
   }
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
 
   it.each([
     {

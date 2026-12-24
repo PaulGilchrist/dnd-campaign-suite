@@ -1,8 +1,11 @@
-// @maintained-by-ai 2026-10-18
-// Committed-latch lane (fixpass#528 B4 self-apply cluster): handleSelect awaits
-// applyWeaponMasteryChoice INLINE and both hosts are close-only onConfirm —
-// the latch lives in the modal (triage anomaly 4); same-tick double-press on
-// Select applies/confirms exactly once with both footer faces committed inert.
+// @maintained-by-ai 2026-12-24
+// Behavioral coverage for WeaponMasteryChoiceModal: chooser render/gating,
+// selection tracking, Skip, the full Select→apply→result→Done cycle, the
+// committed-latch lane (fixpass#528 B4: handleSelect awaits
+// applyWeaponMasteryChoice INLINE and both hosts are close-only onConfirm, so
+// the latch lives in the modal — same-tick double-press applies/confirms
+// exactly once with both footer faces inert), and the escaped-render
+// regression (Wave D1 #26 PLAIN-ESCAPE) for the result description.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import WeaponMasteryChoiceModal from './WeaponMasteryChoiceModal.jsx';
@@ -84,10 +87,11 @@ describe('WeaponMasteryChoiceModal', () => {
     expect(automation.applyWeaponMasteryChoice).not.toHaveBeenCalled();
   });
 
-  it('Select dispatches the exact choice, notifies onConfirm, and swaps the view to the rendered result', async () => {
+  it('Select applies the exact choice once, notifies onConfirm, swaps to the rendered result, and Done closes', async () => {
     const onConfirm = vi.fn();
+    const onClose = vi.fn();
     automation.applyWeaponMasteryChoice.mockResolvedValue(popupFor('Heavy'));
-    render(<WeaponMasteryChoiceModal {...makeProps({ onConfirm })} />);
+    render(<WeaponMasteryChoiceModal {...makeProps({ onConfirm, onClose })} />);
 
     fireEvent.click(screen.getByRole('radio', { name: 'Heavy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Select' }));
@@ -95,11 +99,13 @@ describe('WeaponMasteryChoiceModal', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     });
+    expect(automation.applyWeaponMasteryChoice).toHaveBeenCalledTimes(1);
     expect(automation.applyWeaponMasteryChoice).toHaveBeenCalledWith(
       'Heavy',
       baseProps.playerStats,
       baseProps.campaignName
     );
+    expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith('Heavy');
 
     // Result view: header + plain-text description rendered as JSX text
@@ -111,34 +117,17 @@ describe('WeaponMasteryChoiceModal', () => {
     expect(screen.queryByRole('button', { name: 'Select' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument();
     expect(screen.queryByText('Choose a mastery property to activate with your weapon attacks:')).not.toBeInTheDocument();
-  });
 
-  it('Done closes the result view', async () => {
-    const onClose = vi.fn();
-    automation.applyWeaponMasteryChoice.mockResolvedValue(popupFor('Piercing'));
-    render(<WeaponMasteryChoiceModal {...makeProps({ onClose })} />);
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Piercing' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-    });
+    // Done closes the result view via onClose
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  // ── Committed latch during dispatch (fixpass#528 B4 self-apply cluster;
-  // ShieldBash #481 / #511 / #519 / #521 / #524 idiom). handleSelect awaits
-  // applyWeaponMasteryChoice INLINE (the modal self-applies) and BOTH hosts
-  // are close-only onConfirm (useModalHandlers + CharSpecialActionsModals),
-  // so the latch belongs in the modal (triage anomaly 4 — a host-side latch
-  // would be misplaced). HELD verdict: applyMasterySelection cannot reject
-  // (setRuntimeValue sync mirror + caught addEntry) and post-await onConfirm
-  // fires (host closes) or the result view replaces this UI — no surviving
-  // retry face. Raw-dispatchEvent same-tick shape (#511/#521
-  // mutant-discriminating): the ref latch is the only guard in the window.
+  // HELD verdict: applyMasterySelection cannot reject (setRuntimeValue sync
+  // mirror + caught addEntry) and post-await onConfirm fires (host closes) or
+  // the result view replaces this UI — no surviving retry face. Raw
+  // dispatchEvent same-tick shape (#511/#521 mutant-discriminating): the ref
+  // latch is the only guard in the window.
   it('same-tick double-press on Select applies once, commits both footer faces inert, and swaps to the result view', async () => {
     let resolveApply;
     automation.applyWeaponMasteryChoice.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));

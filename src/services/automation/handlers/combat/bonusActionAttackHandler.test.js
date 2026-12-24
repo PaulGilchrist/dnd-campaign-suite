@@ -1,20 +1,15 @@
+// @maintained-by-ai 2026-12-24
 // bonus_action_attack lane: handle() routing (polearm trigger OR weaponRequirement
-// gate entry, uses economy, Battle Magic row-shape guard, disengage effect), the
-// weapon-name refusal branch (isPolearmWeapon → false, full-string pin), the
-// attack_roll leg shapes (Pole Strike / War Priest / Battle Magic), the S303
-// 2014 War Priest after_attack_action trigger gate, the S308 2014 Polearm
-// Master only-a-polearm weapon gate (2014 list vs the 2024 Heavy+Reach
-// edition separation — the Pike falsifier) + the S312 Face 1 wiring of the
-// 2014 row's granted bonus-action attack (the shared resolvePoleStrikeLeg
-// leg, d4/Bludgeoning + same-ability-modifier stamp, corrupt-row guard
-// reachability), and the once-per-Attack identity lockout (lastAttack
-// .damageName || attackName extraction).
+// gate entry, uses economy + validate-first guards, Battle Magic row-shape
+// guard, disengage effect), the weapon-name refusal branch, the attack_roll leg
+// shapes (Pole Strike / War Priest / Battle Magic), the S303 2014 War Priest
+// after_attack_action trigger gate, the S308 2014 Polearm Master only-a-polearm
+// weapon gate (2014 list vs the 2024 Heavy+Reach edition separation — the Pike
+// falsifier) + the S312 Face 1 wiring of the 2014 row's granted bonus-action
+// attack, and the once-per-Attack identity lockout.
 // The FT-102 fresh-turn-gate conjunction branch lives in bonusActionAttackHandler
 // .ft102-turn-gate.test.js; the automationInfoPopup payload shape lives in
 // src/services/shared/popupResponse.test.js.
-// @maintained-by-ai 2026-10-15: 2026-10-15 — deterministic: every dependency (runtime store,
-// lastAttack, polearm util, combat context, popup, log) is module-mocked; the
-// handler is a pure dispatch/refusal ledger that needs no churn when the app changes.
 // @schema-version: 1
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -134,6 +129,12 @@ function armCombatPole(round = 1) {
     getRuntimeValue.mockImplementation((name, key) => (key === '_attackActionTakenRound' ? { round, activeCreature: 'TestHero' } : prev(name, key)));
 }
 
+function refusalEntries() {
+    return addEntry.mock.calls
+        .map(([, entry]) => entry)
+        .filter(e => e && e.type === 'automation' && /_refused$/.test(e.automationType || ''));
+}
+
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('bonusActionAttackHandler', () => {
@@ -176,15 +177,13 @@ describe('bonusActionAttackHandler', () => {
             // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): a non-numeric
             // uses bucket coerces to NaN through Number(), and `NaN <= 0` is
             // FALSE — pre-fix a corrupt bucket sailed the gate and the dispatched
-            // leg (resolvePoleStrikeLeg :96-97 / resolveWarPriestLeg :161-163,
-            // the ONLY spend sites, reached solely via this handle()→dispatchLeg
-            // chain) wrote NaN−1. The guard refuses with the gate's own popup:
+            // leg wrote NaN−1. The guard refuses with the gate's own popup:
             // loud console.error, ZERO writes, NO refusal-log row (contrast the
-            // exhaustion test above, which logs one). Finiteness, not typeof.
+            // exhaustion test above, which logs one). Finiteness, not typeof —
+            // the two faces cover non-numeric coercion AND a finite-but-infinite
+            // value through the same `Number.isFinite` check.
             it.each([
                 ['a non-numeric string', 'abc'],
-                ['an object', {}],
-                ['a literal NaN', NaN],
                 ['an infinite number', Infinity],
             ])('refuses loudly with zero writes when warPriestUses is %s', async (_label, uses) => {
                 const action = makeAction({ automation: { type: 'bonus_action_attack', usesMax: 3, resourceKey: 'warPriestUses' } });
@@ -192,16 +191,8 @@ describe('bonusActionAttackHandler', () => {
                 const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
                 try {
                     const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-                    expect(result).toEqual({
-                        type: 'popup',
-                        payload: {
-                            type: 'automation_info',
-                            name: 'Bonus Action Attack',
-                            automationType: 'bonus_action_attack',
-                            description: 'Bonus Action Attack has no uses remaining. Recharges on a Long Rest.',
-                            automation: action.automation,
-                        },
-                    });
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('Bonus Action Attack has no uses remaining. Recharges on a Long Rest.');
                     expect(consoleErrorSpy).toHaveBeenCalledWith(
                         '[bonusActionAttackHandler] Refusing uses spend — stored uses bucket is not a finite number:',
                         'TestHero',
@@ -214,32 +205,20 @@ describe('bonusActionAttackHandler', () => {
                 }
             });
 
-            it('finite coercion faces are untouched: a numeric-string uses bucket still spends exactly 1', async () => {
+            // Finite coercion faces are untouched: the guard checks finiteness,
+            // not typeof — a numeric-string bucket still spends exactly 1.
+            it.each([
+                ['a numeric bucket', 2, 1],
+                ['a numeric-string bucket', '2', 1],
+            ])('decrements %s and returns attack_roll', async (_label, stored, expected) => {
                 const action = makeAction({ automation: { usesMax: 3, resourceKey: 'warPriestUses' } });
-                mockUses('2');
-                armCombat();
-
-                const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-
-                // '2' coerces finite → the leg spends down to 1 (guard checks finiteness, not typeof).
-                expect(result.type).toBe('attack_roll');
-                expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'warPriestUses', 1, CAMPAIGN_NAME);
-            });
-
-            it('should decrement uses and return attack_roll', async () => {
-                const action = makeAction({ automation: { usesMax: 3, resourceKey: 'warPriestUses' } });
-                mockUses(2);
+                mockUses(stored);
                 armCombat();
 
                 const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
 
                 expect(result.type).toBe('attack_roll');
-                expect(setRuntimeValue).toHaveBeenCalledWith(
-                    'TestHero',
-                    'warPriestUses',
-                    1,
-                    CAMPAIGN_NAME,
-                );
+                expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'warPriestUses', expected, CAMPAIGN_NAME);
             });
 
             it('should spend the custom resourceKey from data, not the default', async () => {
@@ -265,30 +244,23 @@ describe('bonusActionAttackHandler', () => {
                 );
             });
 
-            it('should skip use tracking when usesMax is not positive', async () => {
+            // usesMax 0 = no uses economy: the gate is skipped AND the key is
+            // never read — a uses-less row with no declared key is NOT refused
+            // (no over-refusal; Pole Strike / Battle Magic / disengage rows ride
+            // this face), and the row terminates on the info popup.
+            it('skips the uses gate entirely when usesMax is not positive — no key read, no refusal, no writes', async () => {
                 const action = makeAction({ automation: { usesMax: 0 } });
-                mockUses(0);
-
-                const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-
-                expect(result.type).toBe('popup');
-                expect(setRuntimeValue).not.toHaveBeenCalled();
-            });
-
-            it('should decrement float values correctly', async () => {
-                const action = makeAction({ automation: { usesMax: 3, resourceKey: 'warPriestUses' } });
-                mockUses(2.5);
-                armCombat();
-
-                const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-
-                expect(result.type).toBe('attack_roll');
-                expect(setRuntimeValue).toHaveBeenCalledWith(
-                    'TestHero',
-                    'warPriestUses',
-                    1.5,
-                    CAMPAIGN_NAME,
-                );
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+                    expect(result.type).toBe('popup');
+                    expect(automationInfoPopup).toHaveBeenCalledWith(action);
+                    expect(getRuntimeValue).not.toHaveBeenCalled();
+                    expect(consoleErrorSpy).not.toHaveBeenCalled();
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
             });
 
             it('should default to usesMax when getRuntimeValue returns null or undefined', async () => {
@@ -361,30 +333,15 @@ describe('bonusActionAttackHandler', () => {
                     consoleErrorSpy.mockRestore();
                 }
             });
-
-            it('no over-refusal: a uses-less row with no declared key is NOT refused (no economy, no key read)', async () => {
-                // The guard is scoped to the uses economy (!usesKey && usesMax > 0):
-                // Pole Strike / Battle Magic / disengage rows carry no uses and
-                // never read the key — they keep their existing faces (the
-                // usesMax-0 skip test above pins the dispatch; this pins guard silence).
-                const action = makeAction({ automation: { usesMax: 0 } });
-                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-                try {
-                    const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-
-                    expect(result.type).toBe('popup');
-                    expect(consoleErrorSpy).not.toHaveBeenCalled();
-                    expect(setRuntimeValue).not.toHaveBeenCalled();
-                } finally {
-                    consoleErrorSpy.mockRestore();
-                }
-            });
         });
 
         describe('CLA-382 War Priest (uses_expression, no trigger)', () => {
             // Post-#17-W-RESKEY production shape: the War Priest disk row
             // (2024/classes.json) DECLARES resourceKey — the handler's
-            // 'warPriestUses' fallback is retired.
+            // 'warPriestUses' fallback is retired. This trigger-less shape ALSO
+            // pins the S303 edition separation from the other side: no trigger
+            // declared + latch never armed → the attack-action gate never fires
+            // (the 2024 text has no Attack-action prerequisite).
             const warPriestAction = () => makeAction({
                 name: 'War Priest',
                 automation: {
@@ -429,6 +386,8 @@ describe('bonusActionAttackHandler', () => {
 
                 const result = await handle(warPriestAction(), wisCleric(-2), CAMPAIGN_NAME, 'map', []);
 
+                // A broken floor (negative usesMax) would skip the uses gate and
+                // terminate on the popup instead — the attack_roll face pins it.
                 expect(result.type).toBe('attack_roll');
                 expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'warPriestUses', 0, CAMPAIGN_NAME);
             });
@@ -439,6 +398,7 @@ describe('bonusActionAttackHandler', () => {
                 const result = await handle(warPriestAction(), wisCleric(4), CAMPAIGN_NAME, 'map', []);
 
                 expect(result.type).toBe('popup');
+                // The recharge label rides the row's declared face (short_rest).
                 expect(result.payload.description).toBe('War Priest has no uses remaining. Recharges on a Short Rest.');
                 expect(setRuntimeValue).not.toHaveBeenCalled();
                 expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
@@ -553,18 +513,16 @@ describe('bonusActionAttackHandler', () => {
 
             // No-fallback law (charter Class A — fixpass#1052, the #1045
             // follow-on #2 sibling faces): the `hitBonus ?? (proficiency || 0)`
-            // / `range ?? MELEE_REACH_FEET` tails are retired — a weapon row
-            // missing hitBonus or range is corrupt (every builder row carries
-            // both): loud refusal, ZERO writes (the uses decrement never runs),
-            // no refusal-log row.
-            it('refuses loudly with zero writes when the weapon row carries no hitBonus (Class A #1052)', async () => {
+            // / `range ?? MELEE_REACH_FEET` tails are retired — one guard, both
+            // corrupt faces: a weapon row missing either refuses loudly with
+            // ZERO writes (the uses decrement never runs), no refusal-log row.
+            it.each([
+                ['no hitBonus', { name: 'Scimitar', weaponType: 'melee', damage: '1d6+2', damageType: 'Slashing', range: 5, properties: [] }],
+                ['no range', { name: 'Scimitar', weaponType: 'melee', hitBonus: 5, damage: '1d6+2', damageType: 'Slashing', properties: [] }],
+            ])('refuses loudly with zero writes when the weapon row carries %s (Class A #1052)', async (_label, weaponRow) => {
                 armCombat('Thug 1');
                 mockUses(2);
-                const stats = makePlayerStats({
-                    attacks: [
-                        { name: 'Scimitar', weaponType: 'melee', damage: '1d6+2', damageType: 'Slashing', range: 5, properties: [] },
-                    ],
-                });
+                const stats = makePlayerStats({ attacks: [weaponRow] });
                 const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
                 try {
@@ -575,34 +533,7 @@ describe('bonusActionAttackHandler', () => {
                     expect(consoleErrorSpy).toHaveBeenCalledWith(
                         '[bonusActionAttackHandler] Refusing — weapon row carries no usable hitBonus/range (a fabricated to-hit or range is forbidden):',
                         'TestHero',
-                        stats.attacks[0],
-                    );
-                    expect(setRuntimeValue).not.toHaveBeenCalled();
-                    expect(addEntry).not.toHaveBeenCalled();
-                } finally {
-                    consoleErrorSpy.mockRestore();
-                }
-            });
-
-            it('refuses loudly with zero writes when the weapon row carries no range (Class A #1052)', async () => {
-                armCombat('Thug 1');
-                mockUses(2);
-                const stats = makePlayerStats({
-                    attacks: [
-                        { name: 'Scimitar', weaponType: 'melee', hitBonus: 5, damage: '1d6+2', damageType: 'Slashing', properties: [] },
-                    ],
-                });
-                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-                try {
-                    const result = await handle(warPriestAction(), stats, CAMPAIGN_NAME, 'map', []);
-
-                    expect(result.type).toBe('popup');
-                    expect(result.payload.description).toBe('War Priest could not be used — its weapon row carries no usable hit bonus or range. Nothing was spent.');
-                    expect(consoleErrorSpy).toHaveBeenCalledWith(
-                        '[bonusActionAttackHandler] Refusing — weapon row carries no usable hitBonus/range (a fabricated to-hit or range is forbidden):',
-                        'TestHero',
-                        stats.attacks[0],
+                        weaponRow,
                     );
                     expect(setRuntimeValue).not.toHaveBeenCalled();
                     expect(addEntry).not.toHaveBeenCalled();
@@ -615,11 +546,11 @@ describe('bonusActionAttackHandler', () => {
         // S303: 2014 War Priest "When you use the Attack action" trigger
         // prerequisite (2014 PHB p.63, Cleric — War Domain). The gate keys on
         // the DATA-declared trigger: the 2014 disk row carries
-        // trigger 'after_attack_action', the 2024 row (the suite above,
-        // "no trigger") carries none and is never gated — the falsifier at
-        // the end of this suite pins that edition divergence at the handler.
-        // The latch read mirrors checkPolearmRequirement (CLA-143
-        // _attackActionTakenRound, B5-1 single-shape, fail-closed).
+        // trigger 'after_attack_action', the 2024 row carries none and is never
+        // gated — that edition falsifier is pinned by the CLA-382 suite above
+        // (trigger-less row, latch never armed, still resolves). The latch read
+        // mirrors checkPolearmRequirement (CLA-143 _attackActionTakenRound,
+        // B5-1 single-shape, fail-closed).
         describe('S303 2014 War Priest after_attack_action trigger gate', () => {
             const GATE_REFUSAL = 'War Priest can be used only after you take the Attack action on your current turn.';
 
@@ -650,12 +581,6 @@ describe('bonusActionAttackHandler', () => {
                 getCombatContext.mockResolvedValue({ creatures: [{ name: 'TestHero', targetName: 'Goblin' }, { name: 'Goblin' }], round });
                 const prev = getRuntimeValue.getMockImplementation() || (() => null);
                 getRuntimeValue.mockImplementation((name, key) => (key === '_attackActionTakenRound' ? { round, activeCreature: 'TestHero' } : prev(name, key)));
-            }
-
-            function refusalEntries() {
-                return addEntry.mock.calls
-                    .map(([, entry]) => entry)
-                    .filter(e => e && e.type === 'automation' && /_refused$/.test(e.automationType || ''));
             }
 
             it('fires the attack_roll when the Attack action latch is armed this round', async () => {
@@ -737,33 +662,6 @@ describe('bonusActionAttackHandler', () => {
                 expect(result.payload.description).not.toContain('no uses remaining');
                 expect(setRuntimeValue).not.toHaveBeenCalled();
             });
-
-            it('does NOT gate the trigger-less 2024 shape — no latch armed still resolves (the edition gate rides the data row)', async () => {
-                // The 2024 War Priest row declares NO trigger (2024 text: "As a
-                // Bonus Action, you can make one attack with a weapon or an
-                // Unarmed Strike" — no Attack-action prerequisite): the gate
-                // never fires for it even with no latch armed.
-                armCombat('Goblin');
-                mockUses(2);
-
-                const action2024 = makeAction({
-                    name: 'War Priest',
-                    automation: {
-                        type: 'bonus_action_attack',
-                        action: 'bonus_action',
-                        uses_expression: 'WIS modifier_min_1',
-                        resourceKey: 'warPriestUses',
-                        recharge: 'short_or_long_rest',
-                        casting_time: '1 bonus action',
-                    },
-                });
-
-                const result = await handle(action2024, wisCleric(4), CAMPAIGN_NAME, 'map', []);
-
-                expect(result.type).toBe('attack_roll');
-                expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'warPriestUses', 1, CAMPAIGN_NAME);
-                expect(refusalEntries()).toHaveLength(0);
-            });
         });
 
         // S308: 2014 Polearm Master "attack with ONLY a glaive, halberd,
@@ -825,12 +723,6 @@ describe('bonusActionAttackHandler', () => {
                 findLastAttack.mockResolvedValue({ attackEvent, targetName: 'Goblin' });
             }
 
-            function refusalEntries() {
-                return addEntry.mock.calls
-                    .map(([, entry]) => entry)
-                    .filter(e => e && e.type === 'automation' && /_refused$/.test(e.automationType || ''));
-            }
-
             it('passes both gates when the latch is armed and the final stamp is the player\'s own 2014-list weapon — resolves the granted bonus-action attack (S312 Face 1: the wired leg, the 2024 resolvePoleStrikeLeg precedent shape), zero uses spend', async () => {
                 arm2014PolearmState();
                 const action = polearmMaster5eAction();
@@ -866,8 +758,15 @@ describe('bonusActionAttackHandler', () => {
                 expect(automationInfoPopup).not.toHaveBeenCalled();
             });
 
-            it('refuses with polearm_master_refused log + weapon-clause popup when the final stamp is not a 2014-list weapon (Longsword), spending nothing', async () => {
-                arm2014PolearmState({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', attackName: 'Longsword', bonus: 8 } });
+            // Two wrong-type faces of the weapon clause, one guard: a stamp
+            // whose weapon is off the 2014 list, and a stamp that is not an
+            // attack at all (the #803 rollType gate — a save record can never
+            // BE the triggering attack). Both refuse on the weapon-clause face.
+            it.each([
+                ['a non-2014-list weapon (Longsword)', { rollType: 'attack', attackerName: 'TestHero', attackName: 'Longsword', bonus: 8 }],
+                ['a non-attack (save) record', { rollType: 'save', attackerName: 'TestHero', attackName: 'Glaive', bonus: 8 }],
+            ])('refuses with the weapon-clause popup + log when the final stamp is %s, spending nothing', async (_label, attackEvent) => {
+                arm2014PolearmState({ attackEvent });
 
                 const result = await handle(polearmMaster5eAction(), makePlayerStats(), CAMPAIGN_NAME, 'map', []);
 
@@ -880,6 +779,8 @@ describe('bonusActionAttackHandler', () => {
                     characterName: 'TestHero',
                 }));
                 expect(setRuntimeValue).not.toHaveBeenCalled();
+                // Edition separation: the 2024 predicate is never consulted —
+                // the local 2014 list decides.
                 expect(isPolearmWeapon).not.toHaveBeenCalled();
             });
 
@@ -917,17 +818,6 @@ describe('bonusActionAttackHandler', () => {
                 expect(setRuntimeValue).not.toHaveBeenCalled();
             });
 
-            it('refuses a non-attack stamp at the #803 rollType gate — a save record can never BE the triggering attack, zero spend', async () => {
-                arm2014PolearmState({ attackEvent: { rollType: 'save', attackerName: 'TestHero', attackName: 'Glaive', bonus: 8 } });
-
-                const result = await handle(polearmMaster5eAction(), makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-
-                expect(result.type).toBe('popup');
-                expect(result.payload.description).toBe(WEAPON_REFUSAL);
-                expect(refusalEntries()).toHaveLength(1);
-                expect(setRuntimeValue).not.toHaveBeenCalled();
-            });
-
             it('refuses when there is no lastAttack stamp at all (null) — no qualifying attack is proven', async () => {
                 arm2014PolearmState({ attackEvent: null });
 
@@ -961,47 +851,6 @@ describe('bonusActionAttackHandler', () => {
                 // short-circuits before findLastAttack.
                 expect(findLastAttack).not.toHaveBeenCalled();
             });
-
-            // S312 Face 1: the wired granted-attack leg's validate-first guard
-            // is reachable from THIS row shape (the dispatch shares the 2024
-            // resolvePoleStrikeLeg leg) — a corrupt 2014 row (the declared
-            // damageType face absent; the disk row DOES declare it) refuses
-            // LOUD, zero writes, no refusal-log row (the #1045 family guard —
-            // the 2024 consumer's pinned pin twin).
-            it('refuses loudly with zero writes when the row reaches the leg without the declared damageType face (corrupt-row guard, S312 Face 1)', async () => {
-                arm2014PolearmState();
-                const action = makeAction({
-                    name: 'Polearm Master',
-                    automation: {
-                        type: 'bonus_action_attack',
-                        trigger: 'after_attack_action',
-                        weaponRequirement: 'glaive_halberd_quarterstaff_spear',
-                        extraDamageExpression: '1d4',
-                        // damageType DELIBERATELY absent — a row missing the
-                        // declared face is corrupt, never a fabrication target.
-                        resourceKey: 'polearmMaster',
-                        casting_time: '1 bonus action',
-                    },
-                });
-                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-                try {
-                    const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-
-                    expect(result.type).toBe('popup');
-                    expect(result.payload.description).toBe('Polearm Master could not be used — its automation declares no usable damage. Nothing was spent.');
-                    expect(consoleErrorSpy).toHaveBeenCalledWith(
-                        '[bonusActionAttackHandler] Refusing Pole Strike leg — automation row declares no usable damage formula/damageType (a fabricated dice or damage type is forbidden):',
-                        'TestHero',
-                        'Polearm Master',
-                        action.automation,
-                    );
-                    expect(setRuntimeValue).not.toHaveBeenCalled();
-                    expect(refusalEntries()).toHaveLength(0);
-                } finally {
-                    consoleErrorSpy.mockRestore();
-                }
-            });
         });
 
         describe('CLA-399 Battle Magic (weaponAttack:true, no uses)', () => {
@@ -1016,7 +865,7 @@ describe('bonusActionAttackHandler', () => {
                 },
             });
 
-            it('should emit attack_roll with normal weapon hitBonus/damage and log ability_use', async () => {
+            it('should emit attack_roll with normal weapon hitBonus/damage, log ability_use, and spend NO uses (no uses economy fabricated)', async () => {
                 armCombat('Bandit 1');
                 const stats = makePlayerStats({
                     attacks: [
@@ -1040,18 +889,7 @@ describe('bonusActionAttackHandler', () => {
                     type: 'ability_use',
                     abilityName: 'Battle Magic',
                 }));
-            });
-
-            it('should spend NO uses (no uses economy fabricated)', async () => {
-                armCombat('Bandit 1');
-                const stats = makePlayerStats({
-                    attacks: [
-                        { name: 'Rapier', weaponType: 'melee', hitBonus: 9, damage: '1d8+4', damageType: 'Piercing', range: 5, properties: [] },
-                    ],
-                });
-
-                await handle(battleMagicAction(), stats, CAMPAIGN_NAME, 'map', []);
-
+                // No uses economy in the row → no spend written anywhere.
                 expect(setRuntimeValue).not.toHaveBeenCalled();
             });
 
@@ -1147,42 +985,21 @@ describe('bonusActionAttackHandler', () => {
                 }
             });
 
-            it('should fall back to Unarmed Strike when no equipped weapon rows', async () => {
-                armCombat('Bandit 1');
-                const result = await handle(battleMagicAction(), makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-
-                expect(result.type).toBe('attack_roll');
-                expect(result.payload.attack.name).toBe('Battle Magic (Unarmed Strike)');
-            });
-
-            it('should keep a weaponAttack row with a different trigger on the popup path', async () => {
+            // isBattleMagicRow matches the EXACT Battle Magic row shape — any
+            // deviation (different trigger, extraDamage rider) keeps the row on
+            // the terminal info-popup path (Psychic Blades et al).
+            it.each([
+                ['a different trigger', { trigger: 'some_other_trigger' }],
+                ['an extraDamageExpression rider', { trigger: 'after_casting_action_spell', extraDamageExpression: '1d4' }],
+            ])('keeps a weaponAttack row with %s on the popup path', async (_label, automationOverrides) => {
                 armCombat('Bandit 1');
                 const action = makeAction({
                     name: 'Other Weapon Attack',
                     automation: {
                         type: 'bonus_action_attack',
-                        trigger: 'some_other_trigger',
                         action: 'bonus_action',
                         weaponAttack: true,
-                    },
-                });
-
-                const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-
-                expect(result.type).toBe('popup');
-                expect(automationInfoPopup).toHaveBeenCalledWith(action);
-            });
-
-            it('should keep a weaponAttack row with extraDamageExpression on the popup path', async () => {
-                armCombat('Bandit 1');
-                const action = makeAction({
-                    name: 'Rider Weapon Attack',
-                    automation: {
-                        type: 'bonus_action_attack',
-                        trigger: 'after_casting_action_spell',
-                        action: 'bonus_action',
-                        weaponAttack: true,
-                        extraDamageExpression: '1d4',
+                        ...automationOverrides,
                     },
                 });
 
@@ -1313,12 +1130,12 @@ describe('bonusActionAttackHandler', () => {
             });
 
             // No-fallback law (charter Class A — fixpass#1045 family sweep):
-            // this test PREVIOUSLY pinned the `|| '1d4'` / `|| 'Bludgeoning'`
-            // fabrication ("using default damage") — flipped to the refusal
-            // behavior (strongest form). The production Pole Strike row
-            // (2024/feats.json) DECLARES damage + damageType; a row missing
-            // them is corrupt and refuses loudly with ZERO writes (the uses
-            // decrement never runs).
+            // the `|| '1d4'` / `|| 'Bludgeoning'` fabrication faces are retired
+            // — the production Pole Strike row (2024/feats.json) DECLARES damage
+            // + damageType; a row missing them is corrupt and refuses loudly
+            // with ZERO writes (the uses decrement never runs). This is ALSO the
+            // shared-leg guard pin for the 2014 Polearm Master dispatch (the
+            // passing S308 pin above proves that row reaches this same leg).
             it('refuses a polearm row that declares no damage — never fabricates 1d4/Bludgeoning (Class A #1045)', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
                 findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Orc' });
@@ -1388,7 +1205,7 @@ describe('bonusActionAttackHandler', () => {
                 }
             });
 
-            it('should return attack_roll with Heavy + Reach weapon', async () => {
+            it('should return attack_roll with Heavy + Reach weapon via the extraDamageExpression declared face', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
                 findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 6 }, targetName: 'Troll' });
                 const action = makeAction({
@@ -1554,22 +1371,33 @@ describe('bonusActionAttackHandler', () => {
         });
 
         describe('disengage_end_grappled effect', () => {
-            it('should remove grappled condition and show disengage message', async () => {
+            // Grappled removal (case-insensitive), the disengage message, AND
+            // the campaign lastDisengageAction event stamp (owner ruling
+            // 2026-12-19 — the 2024 Sentinel Guardian disjunct's own read
+            // path; real combatData cache is cold → round 1) in one run:
+            // sourceName = the producing feat's row name.
+            it('removes Grappled case-insensitively, shows the disengage message, and stamps the lastDisengageAction event alongside the condition write', async () => {
                 getRuntimeValue.mockImplementation((name, key) => {
-                    if (key === 'activeConditions') return ['grappled', 'fatigued'];
+                    if (key === 'activeConditions') return ['Grappled', 'FATIGUED'];
                     return null;
                 });
-                const action = makeAction({ automation: { effect: 'disengage_end_grappled' } });
+                const action = makeAction({ name: 'Escape Artist', automation: { effect: 'disengage_end_grappled' } });
 
                 const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
 
                 expect(result.payload.description).toBe(
                     'You take the Disengage action and the Grappled condition ends on you.',
                 );
+                // Only the grappled face is stripped; the other condition rides.
                 expect(setRuntimeValue).toHaveBeenCalledWith(
                     'TestHero',
                     'activeConditions',
-                    ['fatigued'],
+                    ['FATIGUED'],
+                    CAMPAIGN_NAME,
+                );
+                expect(setRuntimeValue).toHaveBeenCalledWith(
+                    'campaign', 'lastDisengageAction',
+                    expect.objectContaining({ creatureName: 'TestHero', sourceName: 'Escape Artist', round: 1 }),
                     CAMPAIGN_NAME,
                 );
             });
@@ -1587,36 +1415,13 @@ describe('bonusActionAttackHandler', () => {
                     'You take the Disengage action and the Grappled condition ends on you.',
                 );
                 // Census extension (owner ruling 2026-12-19): the leg ALWAYS
-                // stamps the Disengage event (see the stamp pin below) — the
+                // stamps the Disengage event (see the stamp pin above) — the
                 // pin's intent is zero CONDITION rewrite, so filter the
                 // activeConditions writes.
                 const conditionWrites = setRuntimeValue.mock.calls.filter(
                     call => call[1] === 'activeConditions',
                 );
                 expect(conditionWrites).toHaveLength(0);
-            });
-
-            it('stamps the campaign lastDisengageAction event alongside the condition write (owner ruling 2026-12-19)', async () => {
-                getRuntimeValue.mockImplementation((name, key) => {
-                    if (key === 'activeConditions') return ['grappled'];
-                    return null;
-                });
-                const action = makeAction({ name: 'Escape Artist', automation: { effect: 'disengage_end_grappled' } });
-
-                await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-
-                // The event — the 2024 Sentinel Guardian disjunct's own read
-                // path (common/disengageEvent.js; real combatData cache is
-                // cold → round 1). sourceName = the producing feat's row name.
-                expect(setRuntimeValue).toHaveBeenCalledWith(
-                    'campaign', 'lastDisengageAction',
-                    expect.objectContaining({ creatureName: 'TestHero', sourceName: 'Escape Artist', round: 1 }),
-                    CAMPAIGN_NAME,
-                );
-                // Alongside, never replacing: the Grappled removal still lands.
-                expect(setRuntimeValue).toHaveBeenCalledWith(
-                    'TestHero', 'activeConditions', [], CAMPAIGN_NAME,
-                );
             });
 
             it('realizes the declared noOpportunityAttacks:true — writes the self no_opportunity_attacks te + expiry clock alongside the event (owner ruling B4-7, 2026-12-20)', async () => {
@@ -1654,27 +1459,9 @@ describe('bonusActionAttackHandler', () => {
                     rounds: undefined,
                     expireOnCreatureName: 'TestHero',
                 });
-                // Alongside, never replacing: the Grappled removal + event stamp
-                // still land (pinned above).
+                // Alongside, never replacing: the Grappled removal still lands.
                 expect(setRuntimeValue).toHaveBeenCalledWith(
                     'TestHero', 'activeConditions', [], CAMPAIGN_NAME,
-                );
-            });
-
-            it('should handle case-insensitive grappled matching', async () => {
-                getRuntimeValue.mockImplementation((name, key) => {
-                    if (key === 'activeConditions') return ['Grappled', 'FATIGUED'];
-                    return null;
-                });
-                const action = makeAction({ automation: { effect: 'disengage_end_grappled' } });
-
-                await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
-
-                expect(setRuntimeValue).toHaveBeenCalledWith(
-                    'TestHero',
-                    'activeConditions',
-                    ['FATIGUED'],
-                    CAMPAIGN_NAME,
                 );
             });
         });

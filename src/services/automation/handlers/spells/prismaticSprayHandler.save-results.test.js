@@ -1,26 +1,30 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // #1943 .save-results lane — save-result event flow for prismaticSprayHandler.js.
 // SEXTET seam map lives in prismaticSprayHandler.damage-regression.test.js — READ FIRST.
-// Owns: immunity-skip plumbing, dead heightenTarget byte inert (B7-A #30/S268),
-// save_result/addTargetResult log
-// wiring, zero/null-damage guards, ability_use entries, per-target save-outcome flow.
-// Does NOT pin: 12d6 fix sites (damage-regression lane), ray-table payloads / status
-// writes (#1942 rays), dispatch counts (#1940 handle), summary prose (#1944).
+// Owns: per-ray elemental immunity skip (damage rows 1-5, case-insensitive —
+// the rays lane delegates this half of the table contract here), dead
+// heightenTarget byte inert (B7-A #30/S268), the mixed-cast save-outcome flow
+// through the REAL computeDamageAfterSave (saveIndex ↔ saveResults ↔ promises
+// correlation + save_result/addTargetResult wiring), zero/null-damage guards,
+// ability_use entries.
+// Does NOT pin: 12d6 fix sites (damage-regression lane), ray-table payloads /
+// status writes (#1942 rays), dispatch counts (#1940 handle), summary prose
+// (#1944 summaries — the immunity sentence and '1 ray(s) immune.' note are
+// pinned there as part of the full summary strings; do not re-pin them here).
 //
-// DECISION on #1939 handoff rec (canned computeDamageAfterSave stubs): REBUILT, not shed.
-// The old 'applies half/full damage on save' pins stubbed computeDamageAfterSave to
-// canned totals whose ARGS were ignored — a wrong `succeeded` argument at either
-// applyRayDamage call site was uncatchable here. Both pins are replaced by ONE
-// mixed-outcome flow test running the REAL computeDamageAfterSave (importActual partial
-// mock — keep-real, no re-implementation of #1939's floor pin; partial-mock feasibility
-// proven by charmSpellUtils.metamagic-disadvantage.test.js on this same module).
-// Unique flow value kept in THIS lane: single-cast multi-target processSpraySaves
-// correlation (saveIndex ↔ saveResults ↔ promises) — Goblin SAVES while Orc FAILS, so
-// per-target damage amounts, per-target save_result/addTargetResult dispatch, and the
-// damage-ray condition-absence guards all diverge in one cast; #1939's single-target
-// two-cast pin cannot catch target-misbinding. The zero/null not.toHaveBeenCalled
-// guards are retained — they now prove the REAL floor path (saved raw 1 →
-// floor(1/2)=0, failed raw 0 → 0) never reaching applyDamageToTarget.
+// DECISION on #1939 handoff rec (canned computeDamageAfterSave stubs): REBUILT,
+// not shed. The old 'applies half/full damage on save' pins stubbed
+// computeDamageAfterSave to canned totals whose ARGS were ignored — a wrong
+// `succeeded` argument at either applyRayDamage call site was uncatchable.
+// The replacement mixed-outcome test runs the REAL computeDamageAfterSave
+// (importActual partial mock — keep-real, no re-implementation of #1939's
+// floor pin) with Goblin SAVING while Orc FAILS, so per-target damage amounts,
+// per-target save_result/addTargetResult dispatch, and the damage-ray
+// condition-absence guards all diverge in ONE cast — a single-target pin
+// cannot catch target-misbinding in processSpraySaves. The zero/null
+// not.toHaveBeenCalled guards prove the real floor path (saved raw 1 →
+// floor(1/2)=0) never reaches applyDamageToTarget; the raw-0-on-failure twin
+// was shed as the same `finalDamage > 0` gate line.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -153,64 +157,36 @@ describe('prismaticSprayHandler.handle - save results', () => {
   });
 
   describe('immunity handling for damage rays', () => {
-    it('skips save for targets immune to the damage type', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
+    // The #1942 rays lane pins the OTHER half of the table contract (rows 6-7
+    // never consult immunity); the damage-row gate is pinned HERE.
+    it.each([
+      {
+        label: 'a fire-immune target is skipped for the Red ray — no save queued',
+        context: baseCombatContext,
+        expectedTargets: ['Goblin', 'Orc'],
+      },
+      {
+        label: 'the immunity check is case-insensitive',
+        context: {
+          creatures: [
+            { name: 'Goblin', type: 'monster', weaknessesAndResistivities: { immunities: ['FIRE'] } },
+            { name: casterName, gridX: 5, gridY: 10 },
+          ],
+        },
+        expectedTargets: [],
+      },
+    ])('$label', async ({ context, expectedTargets }) => {
+      damageUtils.getCombatContext.mockResolvedValue(context);
       savePrompt.buildSaveDc.mockReturnValue(15);
       diceRoller.rollExpression.mockReturnValue({ total: 30 });
 
-      forceRoll(1, 8); // Red (fire) — Dragon is immune
+      forceRoll(1, 8); // Red (fire)
       savePrompt.createSaveListener.mockReturnValue(failSaveListener());
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      // Dragon should be skipped, only Goblin and Orc get save listeners
-      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
       const targetNames = savePrompt.createSaveListener.mock.calls.map(c => c[1].targetName);
-      expect(targetNames).toEqual(['Goblin', 'Orc']);
-    });
-
-    it('includes immunity message in results summary', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-
-      forceRoll(1, 8); // Red (fire)
-      savePrompt.createSaveListener.mockReturnValue(failSaveListener());
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.description).toContain('immune');
-      expect(result.payload.description).toContain('Fire immunity');
-    });
-
-    it('handles case-insensitive immunity check', async () => {
-      damageUtils.getCombatContext.mockResolvedValue({
-        creatures: [
-          { name: 'Goblin', type: 'monster', weaknessesAndResistivities: { immunities: ['FIRE'] } },
-          { name: casterName, gridX: 5, gridY: 10 },
-        ],
-      });
-      savePrompt.buildSaveDc.mockReturnValue(15);
-
-      forceRoll(1, 8); // Red (fire)
-      savePrompt.createSaveListener.mockReturnValue(failSaveListener());
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      // Goblin should be skipped
-      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('counts immune targets in summary', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      diceRoller.rollExpression.mockReturnValue({ total: 30 });
-
-      forceRoll(1, 8); // Red (fire)
-      savePrompt.createSaveListener.mockReturnValue(failSaveListener());
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.description).toContain('1 ray(s) immune');
+      expect(targetNames).toEqual(expectedTargets);
     });
   });
 
@@ -218,9 +194,9 @@ describe('prismaticSprayHandler.handle - save results', () => {
     // B7-A #30 (S268 family sweep): the metaCtx.heightenTarget disadvantage read
     // was DELETED as dead — the lane's producer (useSimpleSpellHandlers
     // prismatic_spray spec → handleGenericAutomation) stamps metaCtx
-    // { selectedTargets } only — so the prompts carry NO disadvantage key even
-    // when a fixture stamps the dead byte.
-    it('dead heightenTarget byte never reaches the prompts (match AND non-match fixtures)', async () => {
+    // { selectedTargets } only — so a stale heightenTarget byte must never add
+    // a key to the save-prompt config.
+    it('dead heightenTarget byte never reaches the prompts', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
       diceRoller.rollExpression.mockReturnValue({ total: 30 });
@@ -233,78 +209,21 @@ describe('prismaticSprayHandler.handle - save results', () => {
         campaignName,
         null,
       );
-      vi.mocked(savePrompt.createSaveListener).mockClear();
 
-      forceRoll(1, 8); // Red (fire)
-      await handle(
-        { ...makeAction(), metaCtx: { selectedTargets: ['Goblin'], heightenTarget: 'Orc' } },
-        makePlayerStats(),
-        campaignName,
-        null,
-      );
-
-      const exactConfig = {
+      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
         saveType: 'DEX',
         saveDc: 15,
         dcSuccess: 'half',
         damageFormula: '12d6',
         damageType: 'fire',
-      };
-      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, exactConfig);
+      });
     });
   });
 
-  describe('on successful save', () => {
-    it('posts save_result entry with success=true', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      diceRoller.rollExpression.mockReturnValue({ total: 30 });
-      savePrompt.createSaveListener.mockReturnValue(successSaveListener());
-
-      forceRoll(1, 8); // Red (fire)
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const saveResultCall = logService.addEntry.mock.calls.find(
-        c => c[1].type === 'save_result',
-      );
-      expect(saveResultCall).toBeDefined();
-      expect(saveResultCall[1]).toEqual(
-        expect.objectContaining({
-          type: 'save_result',
-          targetName: 'Goblin',
-          success: true,
-          saveDc: 15,
-          saveType: 'DEX',
-          rollType: 'save-prismatic-spray',
-        }),
-      );
-    });
-
-    it('calls addTargetResult with success', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      diceRoller.rollExpression.mockReturnValue({ total: 30 });
-      savePrompt.createSaveListener.mockReturnValue(successSaveListener());
-
-      forceRoll(1, 8); // Red (fire)
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(damageRollback.addTargetResult).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          targetName: 'Goblin',
-          saveResult: 'success',
-          roll: 14,
-          total: 14,
-          conditions: [],
-          appliedDamage: 0,
-        }),
-      );
-    });
-
-    it('does not apply half damage when rollExpression returns null', async () => {
+  describe('damage-roll guards on a successful save', () => {
+    it('skips the damage step when rollExpression returns null — the save still lands in the ledger', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
       diceRoller.rollExpression.mockReturnValue(null);
@@ -313,9 +232,14 @@ describe('prismaticSprayHandler.handle - save results', () => {
       forceRoll(1, 8); // Red (fire)
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      // The null-roll early-return happens BEFORE the damage computation.
+      // The null-roll early-return happens BEFORE the damage computation...
       expect(applyDamage.computeDamageAfterSave).not.toHaveBeenCalled();
       expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+      // ...but must NOT swallow the save outcome itself.
+      expect(damageRollback.addTargetResult).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({ targetName: 'Goblin', saveResult: 'success' }),
+      );
     });
 
     it('does not apply damage when real half of raw 1 floors to 0', async () => {
@@ -328,27 +252,10 @@ describe('prismaticSprayHandler.handle - save results', () => {
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       // REAL computeDamageAfterSave: floor(1/2) = 0 — the zero-on-save semantics
-      // is now proven through the real function, not a canned stub.
+      // is proven through the real function, and the `finalDamage > 0` gate keeps
+      // the zero away from applyDamageToTarget.
       expect(applyDamage.computeDamageAfterSave).toHaveBeenCalledWith(1, true, 'half');
       expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
-    });
-
-    it('does not apply conditions on successful save for damage rays', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      diceRoller.rollExpression.mockReturnValue({ total: 30 });
-      savePrompt.createSaveListener.mockReturnValue(successSaveListener());
-
-      forceRoll(1, 8); // Red (fire)
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        expect.anything(),
-        campaignName,
-      );
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
   });
 
@@ -437,156 +344,51 @@ describe('prismaticSprayHandler.handle - save results', () => {
     });
   });
 
-  describe('on failed save for damage rays', () => {
-    it('posts save_result entry with success=false', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      diceRoller.rollExpression.mockReturnValue({ total: 30 });
-      useRuntimeState.getRuntimeValue.mockReturnValue([]);
-      savePrompt.createSaveListener.mockReturnValue(failSaveListener());
-
-      forceRoll(1, 8); // Red (fire)
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const saveResultCall = logService.addEntry.mock.calls.find(
-        c => c[1].type === 'save_result',
-      );
-      expect(saveResultCall).toBeDefined();
-      expect(saveResultCall[1]).toEqual(
-        expect.objectContaining({
-          type: 'save_result',
-          targetName: 'Goblin',
-          success: false,
-          saveDc: 15,
-          saveType: 'DEX',
-          rollType: 'save-prismatic-spray',
-        }),
-      );
-    });
-
-    it('does not apply damage when full damage is 0', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      diceRoller.rollExpression.mockReturnValue({ total: 0 });
-      useRuntimeState.getRuntimeValue.mockReturnValue([]);
-      savePrompt.createSaveListener.mockReturnValue(failSaveListener());
-
-      forceRoll(1, 8); // Red (fire)
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      // Real function returns raw 0 on failure — the `finalDamage > 0` gate holds.
-      expect(applyDamage.computeDamageAfterSave).toHaveBeenCalledWith(0, false, 'half');
-      expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
-    });
-
-    it('calls addTargetResult with failure', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      diceRoller.rollExpression.mockReturnValue({ total: 30 });
-      useRuntimeState.getRuntimeValue.mockReturnValue([]);
-      savePrompt.createSaveListener.mockReturnValue(failSaveListener());
-
-      forceRoll(1, 8); // Red (fire)
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(damageRollback.addTargetResult).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          targetName: 'Goblin',
-          saveResult: 'failure',
-          roll: 5,
-          total: 5,
-        }),
-      );
-    });
-  });
-
   describe('ability_use log entries', () => {
-    it('posts ability_use entry for each target on each ray', async () => {
+    it('posts one ability_use entry per prompted target, carrying the promptId', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
       diceRoller.rollExpression.mockReturnValue({ total: 30 });
       savePrompt.createSaveListener.mockReturnValue(failSaveListener());
 
-      forceRoll(3, 8); // Yellow (lightning) for all targets — damage rays
+      forceRoll(3, 8); // Yellow (lightning) for all targets — damage rays, nobody immune
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       const abilityEntries = logService.addEntry.mock.calls.filter(
         c => c[1].type === 'ability_use',
       );
-      expect(abilityEntries.length).toBe(3);
+      expect(abilityEntries).toHaveLength(3);
       abilityEntries.forEach(entry => {
         expect(entry[1]).toEqual(
           expect.objectContaining({
             type: 'ability_use',
             characterName: casterName,
             abilityName: 'Prismatic Spray',
+            promptId: 'prismatic-prompt',
           }),
         );
       });
     });
 
-    it('includes promptId in ability_use entry', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      diceRoller.rollExpression.mockReturnValue({ total: 30 });
-      savePrompt.createSaveListener.mockReturnValue({
-        promptId: 'prismatic-test-prompt',
-        promise: Promise.resolve({ success: false, roll: 5, total: 5 }),
-      });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const abilityEntry = logService.addEntry.mock.calls.find(
-        c => c[1].type === 'ability_use',
-      );
-      expect(abilityEntry[1].promptId).toBe('prismatic-test-prompt');
-    });
-
-    it('includes roll description in log for damage rays', async () => {
+    it.each([
+      { roll: 1, name: 'Red', tail: 'or take 12d6 fire damage' },
+      { roll: 6, name: 'Indigo', tail: 'or become Restrained' },
+      { roll: 7, name: 'Violet', tail: 'or become Blinded' },
+    ])('$name ray description names the ray, the roll and the outcome', async ({ roll, name, tail }) => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
       diceRoller.rollExpression.mockReturnValue({ total: 30 });
       savePrompt.createSaveListener.mockReturnValue(failSaveListener());
 
-      forceRoll(1, 8); // Red
+      forceRoll(roll, 8);
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       const abilityEntry = logService.addEntry.mock.calls.find(
         c => c[1].type === 'ability_use',
       );
-      expect(abilityEntry[1].description).toContain('Red ray');
-      expect(abilityEntry[1].description).toContain('rolled 1');
-    });
-
-    it('includes roll description in log for indigo ray', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      savePrompt.createSaveListener.mockReturnValue(failSaveListener());
-
-      forceRoll(6, 8); // Indigo
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const abilityEntry = logService.addEntry.mock.calls.find(
-        c => c[1].type === 'ability_use',
-      );
-      expect(abilityEntry[1].description).toContain('Indigo ray');
-      expect(abilityEntry[1].description).toContain('rolled 6');
-    });
-
-    it('includes roll description in log for violet ray', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      savePrompt.createSaveListener.mockReturnValue(failSaveListener());
-
-      forceRoll(7, 8); // Violet
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const abilityEntry = logService.addEntry.mock.calls.find(
-        c => c[1].type === 'ability_use',
-      );
-      expect(abilityEntry[1].description).toContain('Violet ray');
-      expect(abilityEntry[1].description).toContain('rolled 7');
+      expect(abilityEntry[1].description).toContain(`${name} ray`);
+      expect(abilityEntry[1].description).toContain(`rolled ${roll}`);
+      expect(abilityEntry[1].description).toContain(tail);
     });
   });
 });

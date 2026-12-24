@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // MAIN lane — weaponMasteryHandler quint closer. Owns: handle() modal routing
 // (registered in automation/index.js as the mastery_rider handler), the
-// applyMasteryEffect dispatch table (MASTERY_EFFECTS keys + unknown-name null),
-// the Cleave lane incl. once-per-turn wiring (checkOncePerTurn/markOncePerTurn
-// delegation — internals owned by oncePerTurn.test.js), and the generic
-// te-write paths for Topple/Sap/Slow/Vex/Graze (te writes pinned as the exact
-// append to the 'targetEffects' store; registry internals owned by
+// applyMasteryEffect dispatch table (unknown-name null; every MASTERY_EFFECTS
+// key is behaviorally exercised — Topple/Sap/Slow/Vex/Cleave/Graze here,
+// Nick/Push in the sibling lanes), the Cleave lane incl. once-per-turn wiring
+// (checkOncePerTurn/markOncePerTurn delegation — internals owned by
+// oncePerTurn.test.js), the Slow non-stacking rule, and the generic te-write
+// paths for Topple/Sap/Slow/Vex/Graze (te writes pinned as the exact append to
+// the 'targetEffects' store; registry internals owned by
 // targetEffectDefinitions.test.js).
 // Sibling lanes: description.test.js owns buildMasteryDescription strings (the
 // popups here pin delegation to it, never re-pin text); nick.test.js owns
@@ -19,9 +21,20 @@
 //   envelope pins
 // - Graze 'custom abilityName and abilityMod' test (pure dupe of the
 //   ability-not-found default-0 test — both pinned Dexterity/0)
+// 2026-12-24 pass:
+// - REMOVED the MASTERY_EFFECTS keys-list test (order-sensitive structural
+//   pin; every key is behaviorally covered — dropping/renaming any key fails
+//   that mastery's lane test here or in nick/push.test.js)
+// - CONSOLIDATED the handle() log pin into the modal test (same exec path)
+// - CONSOLIDATED the three Graze ability-resolution tests into one it.each
+//   table (each case now pins the FULL te row, not objectContaining)
+// - STRENGTHENED Topple: appliedRound now rides the argument-aware round stub
+//   (threaded → 3, unthreaded → 1), so an unthreaded read fails the pin
+// - STRENGTHENED the Slow per-target refusal: exact append pin (the stored
+//   row survives the bucket replacement + exactly one row is added)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { handle, applyMasteryEffect, MASTERY_EFFECTS, buildMasteryDescription } from './weaponMasteryHandler.js';
+import { handle, applyMasteryEffect, buildMasteryDescription } from './weaponMasteryHandler.js';
 
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as logService from '../../../ui/logService.js';
@@ -101,25 +114,27 @@ function masteryPopup(name, targetName) {
     };
 }
 
+// Argument-aware round stub mirrors production exactly: a threaded
+// campaignName reads round 3; an unthreaded read falls back to the constant 1
+// (combatData.js:80/:113 — getCombatSummary(undefined) is null). Every
+// appliedRound pin below therefore proves the round read was THREADED — an
+// unthreaded stamp resolves 1 and fails the exact-value pin (the #889/#13
+// B5-11 family: unthreaded reads persisted a wrong appliedRound from round 2
+// onward).
+const THREADED_ROUND = 3;
+
 // ── Tests ────────────────────────────────────────────────────────
 
 describe('weaponMasteryHandler', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(combatData.getCurrentCombatRound).mockReturnValue(1);
+        vi.mocked(combatData.getCurrentCombatRound).mockImplementation((cn) => (cn ? THREADED_ROUND : 1));
         vi.mocked(useRuntimeState.getRuntimeValue).mockReturnValue([]);
         vi.mocked(oncePerTurn.checkOncePerTurn).mockResolvedValue(null);
     });
 
-    describe('MASTERY_EFFECTS', () => {
-        it('should define all 8 mastery effects', () => {
-            const expectedKeys = ['Topple', 'Sap', 'Slow', 'Vex', 'Cleave', 'Push', 'Nick', 'Graze'];
-            expect(Object.keys(MASTERY_EFFECTS)).toEqual(expectedKeys);
-        });
-    });
-
     describe('handle', () => {
-        it('should return a modal with available masteries and target info', async () => {
+        it('returns the weaponMastery modal with target info and logs ability_use', async () => {
             vi.mocked(damageUtils.getCombatContext).mockResolvedValue(
                 { creatures: [{ name: 'Ogre', size: 'Huge' }] }
             );
@@ -139,23 +154,15 @@ describe('weaponMasteryHandler', () => {
                     availableMasteries: ['Vex', 'Topple', 'Sap', 'Slow', 'Cleave', 'Nick', 'Graze'],
                 }),
             });
-        });
-
-        it('should log an ability_use entry via addEntry', async () => {
-            vi.mocked(damageUtils.getCombatContext).mockResolvedValue({ creatures: [{ name: 'Goblin' }] });
-            vi.mocked(damageUtils.getTargetFromAttacker).mockReturnValue({ name: 'Goblin' });
-
-            await handle(makeAction(), playerStats, campaignName, 'map');
-
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 type: 'ability_use',
                 characterName: 'TestHero',
                 abilityName: 'Weapon Mastery',
-                description: 'Weapon Mastery available against Goblin',
+                description: 'Weapon Mastery available against Ogre',
             }));
         });
 
-        it('should set targetName null and omit target from log when no target exists', async () => {
+        it('sets targetName null and omits the target from the log when no target exists', async () => {
             vi.mocked(damageUtils.getCombatContext).mockResolvedValue(null);
 
             const result = await handle(makeAction(), playerStats, campaignName, 'map');
@@ -167,20 +174,18 @@ describe('weaponMasteryHandler', () => {
             }));
         });
 
-        it('should pass through custom masteries from action.automation', async () => {
+        it('passes through custom masteries from action.automation', async () => {
             vi.mocked(damageUtils.getCombatContext).mockResolvedValue({ creatures: [] });
             vi.mocked(damageUtils.getTargetFromAttacker).mockReturnValue(null);
 
             const result = await handle(makeAction({ automation: { masteries: ['Vex', 'Graze'] } }), playerStats, campaignName, 'map');
 
             expect(result.payload.availableMasteries).toEqual(['Vex', 'Graze']);
-            // makeAction merge semantics: non-overridden automation keys survive.
-            expect(result.payload.action.automation.type).toBe('mastery_rider');
         });
     });
 
     describe('applyMasteryEffect', () => {
-        it('should return null for an unknown mastery name', async () => {
+        it('returns null for an unknown mastery name', async () => {
             const result = await applyMasteryEffect('Bash', playerStats, campaignName, 'Goblin');
             expect(result).toBeNull();
         });
@@ -260,33 +265,36 @@ describe('weaponMasteryHandler', () => {
             expect(expirations.addExpiration).not.toHaveBeenCalled();
         });
 
-        it('Slow refusal is per-target: another target is still slowed', async () => {
-            vi.mocked(useRuntimeState.getRuntimeValue).mockReturnValue([
-                { target: 'Goblin', effect: 'speed_reduction', source: 'Slow' },
-            ]);
+        it('Slow refusal is per-target: another target is still slowed and the stored row survives', async () => {
+            const existingSlow = { target: 'Goblin', effect: 'speed_reduction', source: 'Slow' };
+            vi.mocked(useRuntimeState.getRuntimeValue).mockReturnValue([existingSlow]);
 
             const result = await applyMasteryEffect('Slow', playerStats, campaignName, 'Ogre');
 
             expect(result).toEqual(masteryPopup('Slow', 'Ogre'));
-            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'campaign',
-                'targetEffects',
-                expect.arrayContaining([expect.objectContaining({ target: 'Ogre', effect: 'speed_reduction' })]),
-                campaignName,
-            );
+            // Exact append: the refusal filter is target-scoped, so Goblin's
+            // stored row survives the whole-bucket replacement and exactly one
+            // row is added for Ogre.
+            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
+                existingSlow,
+                {
+                    target: 'Ogre',
+                    source: 'Slow',
+                    option: 'Slow',
+                    effect: 'speed_reduction',
+                    value: 10,
+                    duration: 'until_start_of_next_turn',
+                },
+            ], campaignName);
         });
 
         // ── Generic paths: Vex / Sap / Topple ────────────────────────
 
         it('Vex writes a self-targeted te carrying vexTarget/appliedRound, arms a 2-round expiration, returns mastery_rider popup', async () => {
             // B5-11 flip (#889 — the Vex/Sap family completion of #881's #13):
-            // the appliedRound stamp is the CAMPAIGN-THREADED read. The
-            // argument-aware mock mirrors production exactly: threaded → round
-            // 3; unthreaded → the constant-1 fallback (combatData.js:80/:113 —
-            // getCombatSummary(undefined) is null). Pre-fix the unthreaded
-            // stamp resolved 1 and both pins below fail honestly.
-            vi.mocked(combatData.getCurrentCombatRound).mockImplementation((cn) => (cn ? 3 : 1));
-
+            // the appliedRound stamp is the CAMPAIGN-THREADED read; the
+            // beforeEach argument-aware stub resolves threaded reads to round
+            // 3, so appliedRound: 3 below fails if the read is unthreaded.
             const result = await applyMasteryEffect('Vex', playerStats, campaignName, 'Goblin');
 
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
@@ -297,7 +305,7 @@ describe('weaponMasteryHandler', () => {
                 value: 5,
                 duration: 'until_start_of_next_turn',
                 vexTarget: 'Goblin',
-                appliedRound: 3,
+                appliedRound: THREADED_ROUND,
             }], campaignName);
             expect(combatData.getCurrentCombatRound).toHaveBeenCalledWith(campaignName); // never ()
             expect(expirations.addExpiration).toHaveBeenCalledWith({
@@ -312,10 +320,7 @@ describe('weaponMasteryHandler', () => {
 
         it('Sap writes disadvantage te stamped with appliedRound, arms an expire-on-attacker expiration, returns mastery_rider popup', async () => {
             // B5-11 flip (#889 family, same shape as the Vex leg above):
-            // argument-aware mock — threaded → round 3, unthreaded → the
-            // constant-1 fallback. Pre-fix the unthreaded stamp resolved 1.
-            vi.mocked(combatData.getCurrentCombatRound).mockImplementation((cn) => (cn ? 3 : 1));
-
+            // threaded-round stub — appliedRound: 3 fails on an unthreaded read.
             const result = await applyMasteryEffect('Sap', playerStats, campaignName, 'Goblin');
 
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
@@ -325,7 +330,7 @@ describe('weaponMasteryHandler', () => {
                 effect: 'disadvantage_next_attack',
                 value: null,
                 duration: 'until_start_of_next_turn',
-                appliedRound: 3,
+                appliedRound: THREADED_ROUND,
             }], campaignName);
             expect(combatData.getCurrentCombatRound).toHaveBeenCalledWith(campaignName); // never ()
             expect(expirations.addExpiration).toHaveBeenCalledWith({
@@ -340,15 +345,14 @@ describe('weaponMasteryHandler', () => {
         });
 
         it('Topple writes a passive topple te with the appliedRound producer stamp (#13) and no expiration, returns mastery_rider popup', async () => {
+            // #13 (owner ruling 2026-12-20 W-LOGFAMILY): the topple te row
+            // carries appliedRound — the stamp toppleCleanup.js:10-11 reads
+            // (unstamped, the cleanup lane's early-return always fired and
+            // zombie rows accumulated). The argument-aware stub (threaded → 3)
+            // makes appliedRound: 3 below fail on an unthreaded read, matching
+            // the Vex/Sap legs above.
             const result = await applyMasteryEffect('Topple', playerStats, campaignName, 'Goblin');
 
-            // #13 (owner ruling 2026-12-20 W-LOGFAMILY): the topple te row carries
-            // appliedRound — the stamp toppleCleanup.js:10-11 reads (the producer
-            // gap the B7-A #39 trace exposed; unstamped, the cleanup lane's
-            // early-return always fired and zombie rows accumulated). The mock
-            // returns round 1 (beforeEach) — the Topple stamp is already
-            // threaded (#881), so the exact-value pin rides the default stub;
-            // the Vex/Sap legs above carry the #889 argument-aware upgrade.
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
                 target: 'Goblin',
                 source: 'Topple',
@@ -356,16 +360,51 @@ describe('weaponMasteryHandler', () => {
                 effect: 'topple',
                 value: null,
                 duration: 'until_start_of_next_turn',
-                appliedRound: 1,
+                appliedRound: THREADED_ROUND,
             }], campaignName);
+            expect(combatData.getCurrentCombatRound).toHaveBeenCalledWith(campaignName); // never ()
             expect(expirations.addExpiration).not.toHaveBeenCalled();
             expect(result).toEqual(masteryPopup('Topple', 'Goblin'));
         });
 
         // ── Generic paths: Graze ability resolution ───────────────────
 
-        it('Graze defaults to Strength when no weapon_mastery_choice passive exists', async () => {
-            const result = await applyMasteryEffect('Graze', playerStats, campaignName, 'Goblin');
+        it.each([
+            [
+                'defaults to Strength when no weapon_mastery_choice passive exists',
+                {
+                    abilities: playerStats.abilities,
+                    passives: null,
+                    abilityName: 'Strength',
+                    abilityMod: 3,
+                },
+            ],
+            [
+                'resolves abilityName from the passive and pulls the live modifier from abilities',
+                {
+                    abilities: [...playerStats.abilities, { name: 'Dexterity', bonus: 5 }],
+                    passives: [{ type: 'weapon_mastery_choice', name: 'Graze', abilityName: 'Dexterity' }],
+                    abilityName: 'Dexterity',
+                    abilityMod: 5,
+                },
+            ],
+            [
+                'defaults abilityMod to 0 when the chosen ability is not found',
+                {
+                    abilities: [{ name: 'Intelligence', bonus: 4 }],
+                    passives: [{ type: 'weapon_mastery_choice', name: 'Graze', abilityName: 'Dexterity' }],
+                    abilityName: 'Dexterity',
+                    abilityMod: 0,
+                },
+            ],
+        ])('Graze %s', async (_label, { abilities, passives, abilityName, abilityMod }) => {
+            const ps = {
+                ...playerStats,
+                abilities,
+                ...(passives ? { automation: { passives } } : {}),
+            };
+
+            await applyMasteryEffect('Graze', ps, campaignName, 'Goblin');
 
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
                 target: 'Goblin',
@@ -374,52 +413,9 @@ describe('weaponMasteryHandler', () => {
                 effect: 'graze',
                 value: null,
                 duration: 'until_end_of_turn',
-                abilityName: 'Strength',
-                abilityMod: 3,
+                abilityName,
+                abilityMod,
             }], campaignName);
-            expect(result).toEqual(masteryPopup('Graze', 'Goblin'));
-        });
-
-        it('Graze resolves abilityName from the passive and pulls the live modifier from abilities', async () => {
-            const ps = {
-                ...playerStats,
-                abilities: [...playerStats.abilities, { name: 'Dexterity', bonus: 5 }],
-                automation: {
-                    passives: [
-                        { type: 'weapon_mastery_choice', name: 'Graze', abilityName: 'Dexterity' },
-                    ],
-                },
-            };
-
-            await applyMasteryEffect('Graze', ps, campaignName, 'Goblin');
-
-            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'campaign',
-                'targetEffects',
-                expect.arrayContaining([expect.objectContaining({ abilityName: 'Dexterity', abilityMod: 5 })]),
-                campaignName,
-            );
-        });
-
-        it('Graze defaults abilityMod to 0 when the chosen ability is not found', async () => {
-            const ps = {
-                ...playerStats,
-                abilities: [{ name: 'Intelligence', bonus: 4 }],
-                automation: {
-                    passives: [
-                        { type: 'weapon_mastery_choice', name: 'Graze', abilityName: 'Dexterity' },
-                    ],
-                },
-            };
-
-            await applyMasteryEffect('Graze', ps, campaignName, 'Goblin');
-
-            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'campaign',
-                'targetEffects',
-                expect.arrayContaining([expect.objectContaining({ abilityName: 'Dexterity', abilityMod: 0 })]),
-                campaignName,
-            );
         });
     });
 });

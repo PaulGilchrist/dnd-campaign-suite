@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // modalOnClose quartet seam map (#76-79):
 //   elemental (this file) — Elemental Affinity / Wild Magic Surge:
 //                           Close-dismiss rows (unmount + inertness: no executeHandler
@@ -35,6 +35,11 @@ const basePlayerStats = {
 function createPlayerStats(overrides = {}) {
   return { ...basePlayerStats, ...overrides };
 }
+
+// CharSpecialActions renders each clickable row label as `<b>Name:</b>` — the
+// exact-label match targets the row, never the description span (which also
+// contains the action name in these fixtures).
+const rowLabel = (name) => `${name}:`;
 
 const elementalModalTests = [
   {
@@ -73,7 +78,7 @@ describe('CharSpecialActions - Elemental modal onClose handlers', () => {
 
       render(<CharSpecialActions playerStats={playerStats} campaignName="test" />);
 
-      fireEvent.click(screen.getAllByText(new RegExp(actionName))[0]);
+      fireEvent.click(screen.getByText(rowLabel(actionName)));
 
       await waitFor(() => {
         expect(screen.getByTestId(testId)).toBeInTheDocument();
@@ -117,7 +122,7 @@ describe('CharSpecialActions - Elemental modal onClose handlers', () => {
     render(<CharSpecialActions playerStats={playerStats} campaignName="test" />);
 
     // Open first modal
-    fireEvent.click(screen.getByText(/Elemental Affinity/));
+    fireEvent.click(screen.getByText(rowLabel('Elemental Affinity')));
     await waitFor(() => {
       expect(screen.getByTestId('elemental-affinity-modal')).toBeInTheDocument();
     });
@@ -130,11 +135,13 @@ describe('CharSpecialActions - Elemental modal onClose handlers', () => {
     expect(mockRuntimeStore).toEqual({});
 
     // Open second modal: re-dispatched, and the closed modal stays gone
-    fireEvent.click(screen.getByText(/Wild Magic Surge/));
+    fireEvent.click(screen.getByText(rowLabel('Wild Magic Surge')));
     await waitFor(() => {
       expect(screen.getByTestId('wild-magic-surge-modal')).toBeInTheDocument();
     });
     expect(executeHandler).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('elemental-affinity-modal')).not.toBeInTheDocument();
+    // The full open → close → open cycle wrote nothing to the runtime store.
+    expect(mockRuntimeStore).toEqual({});
   });
 });

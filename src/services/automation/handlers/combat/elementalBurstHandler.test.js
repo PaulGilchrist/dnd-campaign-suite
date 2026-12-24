@@ -1,5 +1,5 @@
-// @maintained-by-ai 2026-10-15 — deterministic: handler is a pure FP-gate (stored FP →
-// _trackedResources → maxFP fallback, < 2 blocks, else deduct 2 + open modal).
+// @maintained-by-ai 2026-12-24 — deterministic: handler is a pure FP-gate (stored FP →
+// _trackedResources → maxFP fallback, < 2 blocks, else deduct 2 + open modal + dispatch).
 // All deps mocked at module boundary; modal internals owned by ElementalBurstModal.test.jsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -81,7 +81,7 @@ describe('elementalBurstHandler', () => {
             expect(dispatchSpy).not.toHaveBeenCalled();
         });
 
-        it('blocks when stored FP is null, tracked resources are absent, and no class level matches (maxFP 0)', async () => {
+        it('blocks when the ladder bottoms out at maxFP 0 — stored FP null, no tracked resources, and no class level matches playerStats.level', async () => {
             mockFP(null);
 
             const ps = makePlayerStats({
@@ -101,12 +101,14 @@ describe('elementalBurstHandler', () => {
         // bucket coerces to NaN through Number(), and `NaN < 2` is FALSE —
         // pre-fix a corrupt bucket sailed the gate and the spend wrote NaN−2.
         // The guard refuses with the leg's own popup: loud console.error, ZERO
-        // writes, no dispatch. Finiteness, not typeof. (The finite-face leg —
+        // writes, no dispatch. Finiteness, not typeof: 'abc' is the realistic
+        // string face, the NaN literal kills a typeof-only rewrite (typeof NaN
+        // is 'number'), Infinity kills an isNaN-only rewrite. (`{}` is omitted
+        // — Number({}) is the same NaN path as 'abc'.) The finite-face leg —
         // a numeric-string bucket still deducts — is pinned by the
-        // 'coerces a string-stored FP before deducting' test below.)
+        // 'coerces a string-stored FP before deducting' ladder row below.
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
             ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('refuses loudly with zero writes when focusPoints is %s — NaN would sail past `< 2` into the spend', async (_label, fp) => {
@@ -139,13 +141,29 @@ describe('elementalBurstHandler', () => {
     });
 
     describe('sufficient FP — modal contract and deduction', () => {
-        it('opens at the FP = 2 boundary with full modal payload and deducts to 0', async () => {
+        it('at the FP = 2 boundary: reads the canonical key, deducts to 0, dispatches focus-points-updated, and opens the modal with the full payload', async () => {
             mockFP(2);
 
             const action = makeAction();
             const ps = makePlayerStats();
             const result = await handle(action, ps, campaignName, mapName);
 
+            expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(
+                'TestSorcerer',
+                'focusPoints',
+                campaignName,
+            );
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+                'TestSorcerer',
+                'focusPoints',
+                0,
+                campaignName,
+            );
+            expect(dispatchSpy).toHaveBeenCalledTimes(1);
+            expect(dispatchSpy).toHaveBeenCalledWith(
+                expect.objectContaining({ type: 'focus-points-updated' }),
+            );
             expect(result).toEqual({
                 type: 'modal',
                 modalName: 'elementalBurst',
@@ -156,131 +174,33 @@ describe('elementalBurstHandler', () => {
                     mapName,
                 },
             });
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'TestSorcerer',
-                'focusPoints',
-                0,
-                campaignName,
-            );
         });
 
-        it('reads the canonical focusPoints key and deducts 2 from stored FP', async () => {
-            mockFP(5);
+        // The currentFP ladder — stored → _trackedResources.current → maxFP —
+        // including the finite coercion face and level-matched maxFP
+        // resolution (table style: handOfUltimateMercyHandler.test.js, same
+        // chain). A wrong read key would fall through to maxFP and miss the
+        // expected remaining, so the canonical-key contract stays pinned here.
+        it.each([
+            ['prefers stored FP over _trackedResources (3, not 100)', { fp: 3, tracked: { focusPoints: { current: 100 } } }, 1],
+            ['coerces a string-stored FP before deducting (8 → 6)', { fp: '8' }, 6],
+            ['prefers _trackedResources.current over maxFP when stored FP is absent (3, not 6)', { tracked: { focusPoints: { current: 3 } } }, 1],
+            ['falls back to maxFP (6) when stored FP and _trackedResources are both absent', {}, 4],
+            ['resolves maxFP from the class_levels entry matching playerStats.level (level 1 → 2 FP)', { level: 1 }, 0],
+        ])('spend ladder: %s', async (_label, { fp, tracked, level = 6 }, expectedRemaining) => {
+            mockFP(fp);
 
-            const action = makeAction();
-            await handle(action, makePlayerStats(), campaignName, mapName);
-
-            expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(
-                'TestSorcerer',
-                'focusPoints',
-                campaignName,
-            );
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'TestSorcerer',
-                'focusPoints',
-                3,
-                campaignName,
-            );
-        });
-
-        it('prefers stored FP over _trackedResources when both exist', async () => {
-            mockFP(3);
-
-            const ps = makePlayerStats({
-                _trackedResources: { focusPoints: { current: 100 } },
-            });
-
-            const action = makeAction();
-            await handle(action, ps, campaignName, mapName);
-
-            // stored 3 wins over tracked 100 — deducts to 1, not 98
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'TestSorcerer',
-                'focusPoints',
-                1,
-                campaignName,
-            );
-        });
-
-        it('coerces a string-stored FP before deducting', async () => {
-            mockFP('8');
-
-            const action = makeAction();
-            await handle(action, makePlayerStats(), campaignName, mapName);
-
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'TestSorcerer',
-                'focusPoints',
-                6,
-                campaignName,
-            );
-        });
-
-        it('prefers _trackedResources.current over maxFP when stored FP is absent', async () => {
-            mockFP(undefined);
-
-            const ps = makePlayerStats({
-                _trackedResources: { focusPoints: { current: 3 } },
-            });
+            const ps = makePlayerStats({ level, _trackedResources: tracked });
 
             const action = makeAction();
             const result = await handle(action, ps, campaignName, mapName);
 
-            // tracked 3 wins over maxFP 6 — deducts to 1, not 4
             expect(result.type).toBe('modal');
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
                 'TestSorcerer',
                 'focusPoints',
-                1,
+                expectedRemaining,
                 campaignName,
-            );
-        });
-
-        it('falls back to maxFP when stored FP and _trackedResources are both absent', async () => {
-            mockFP(undefined);
-
-            const ps = makePlayerStats({ _trackedResources: null });
-
-            const action = makeAction();
-            const result = await handle(action, ps, campaignName, mapName);
-
-            // maxFP is 6, so 6 - 2 = 4
-            expect(result.type).toBe('modal');
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'TestSorcerer',
-                'focusPoints',
-                4,
-                campaignName,
-            );
-        });
-
-        it('resolves maxFP from the class_levels entry matching playerStats.level', async () => {
-            mockFP(undefined);
-
-            const ps = makePlayerStats({ level: 1, _trackedResources: null });
-
-            const action = makeAction();
-            await handle(action, ps, campaignName, mapName);
-
-            // level 1 -> focus_points 2, so 2 - 2 = 0
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'TestSorcerer',
-                'focusPoints',
-                0,
-                campaignName,
-            );
-        });
-
-        it('dispatches focus-points-updated on window after deducting', async () => {
-            mockFP(5);
-
-            const action = makeAction();
-            await handle(action, makePlayerStats(), campaignName, mapName);
-
-            expect(dispatchSpy).toHaveBeenCalledTimes(1);
-            expect(dispatchSpy).toHaveBeenCalledWith(
-                expect.objectContaining({ type: 'focus-points-updated' }),
             );
         });
     });

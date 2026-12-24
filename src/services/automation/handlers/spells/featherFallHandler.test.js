@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // CLA-315 lane companion: Feather Fall reaction — retroactive undo of a stamped
 // trigger:'falling' lastAttack (heal through the applyHealingToTarget chokepoint)
 // behind a reaction-economy latch (`_Feather_Fall_negatedStamp`, latch-before-write).
@@ -15,6 +15,10 @@
 // unmocked for byte-exact payloads (#829).
 // old→new: 5 flat tests → 1 success (partial-heal falsifier) | it.each×3 guards
 // (zero-write pinned) | 1 faithful-store two-call latch (replaces mock-stamp leg).
+// 2026-12-24 pass: +1 new-fall re-arm test (latch is per-fall timestamp equality,
+// not a permanent boolean — a permanent-latch regression passed all prior tests);
+// dropped the success-test store.get re-assert (redundant with the setRuntimeValue
+// call pin + the two-call test's read-back refusal).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/damageRollback.js', () => ({
@@ -119,7 +123,6 @@ describe('featherFallHandler', () => {
     }));
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestHero', '_Feather_Fall_negatedStamp', STAMP, campaignName);
-    expect(store.get('TestHero|_Feather_Fall_negatedStamp')).toBe(STAMP);
   });
 
   it.each([
@@ -149,5 +152,24 @@ describe('featherFallHandler', () => {
     expect(applyHealing.applyHealingToTarget).toHaveBeenCalledTimes(1);
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenLastCalledWith(campaignName, refusalLog('You have already negated this fall.'));
+  });
+
+  it('a NEW fall re-arms the reaction: different stamp heals again and re-stamps (latch is per-fall, not permanent)', async () => {
+    damageRollback.findLastAttack.mockResolvedValue(fallingAttack());
+    await handle(action, caster, campaignName);
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+
+    const newStamp = STAMP + 500;
+    damageRollback.findLastAttack.mockResolvedValue(fallingAttack({ attackEvent: { trigger: 'falling', timestamp: newStamp } }));
+
+    const second = await handle(action, caster, campaignName);
+
+    expect(second.payload.description).toBe('Feather Fall: falling damage negated — healed 27 HP of the 27 falling damage taken.');
+    expect(applyHealing.applyHealingToTarget).toHaveBeenCalledTimes(2);
+    expect(runtimeState.setRuntimeValue).toHaveBeenLastCalledWith('TestHero', '_Feather_Fall_negatedStamp', newStamp, campaignName);
+    expect(addEntry).toHaveBeenLastCalledWith(campaignName, expect.objectContaining({
+      type: 'ability_use',
+      description: 'TestHero casts Feather Fall — falling damage retroactively negated: healed 27 HP (fall damage 27).',
+    }));
   });
 });

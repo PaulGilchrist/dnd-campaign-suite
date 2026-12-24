@@ -1,18 +1,22 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // SP-125: Warding Bond confirm lane — pay-at-confirm (SP-013 barkskin template)
 // and thread the CHOSEN target name onto the handler metaCtx (the production
 // producer for metaCtx.wardingBondTargetName, previously set only in tests).
 // This is the custom-handler confirm seam: gate wiring lives in
 // spellGates.wardingBond / useSpellMetamagicGates tests; the buff byte-shape
 // (+1 AC/+1 saves/resistance×12, bondTarget/sourceCharacter), recast-break,
-// and 600-round clocks are pinned in the heavily-maintained wardingBondHandler
-// lane — here we only verify the CHOSEN target survives the hook→handler→store
-// round trip. Pins: one executeHandler dispatch, one lv2 slot burned, refusal-free
-// dispatch, cast logged once, popup handoff, skip-lane inertness, and the
-// nullish-confirm zero-write EA park (guard BEFORE the clear — pending parked
-// recoverable, never silently dismissed; landed EA idiom,
-// useTwoStageHandlers.enhanceAbility.test.js no-target pin).
-import { readFileSync } from 'fs'
+// 600-round clocks, and the handler's loud no-duration refusal (exact console
+// .error bytes) are pinned in the heavily-maintained wardingBondHandler lane —
+// here we only verify the CHOSEN target survives the hook→handler→store round
+// trip. The spell fixture IS the public/data/2024/spells.json row (loaded at
+// module scope — Data Authority: the JSON is canonical, so the fixture can
+// never drift and no fixture-vs-published pin test is needed). Pins: one
+// executeHandler dispatch carrying the bare disk automation, one lv2 slot
+// burned, refusal-free dispatch, cast logged once, popup handoff, skip-lane
+// inertness, array-result flattening, and the nullish-confirm zero-write EA
+// park (guard BEFORE the clear — pending parked recoverable, never silently
+// dismissed; landed EA idiom, useTwoStageHandlers.enhanceAbility.test.js
+// no-target pin).
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useCustomHandlers } from './useCustomHandlers.js'
@@ -21,6 +25,7 @@ import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
 import { addEntry } from '../../../services/ui/logService.js'
 import { addConcentration } from '../../../services/combat/concentration/concentrationService.js'
 import { handle as realWardingBondHandle } from '../../../services/automation/handlers/spells/wardingBondHandler.js'
+import spells2024 from '../../../../public/data/2024/spells.json'
 
 const CAMPAIGN = 'test-campaign'
 const CASTER = 'War_Cleric'
@@ -84,21 +89,13 @@ vi.mock('../../../services/rules/features/primalCompanionSpellShareService.js', 
   triggerPrimalCompanionSpellShare: vi.fn(),
 }))
 
-// 2024 Warding Bond byte-shape (pinned to public/data/2024/spells.json below):
-// Action, NOT concentration, 1 hour, lv2.
-const wardingBondSpell = {
-  name: 'Warding Bond',
-  level: 2,
-  concentration: false,
-  casting_time: 'Action',
-  range: 'Touch',
-  duration: '1 hour',
-  automation: { type: 'warding_bond', duration: '1 hour', target: 'willing_creature', casting_time: '1 action' },
-}
+// 2024 Warding Bond byte-shape — the DISK row itself (Data Authority:
+// public/data/** is canonical). Action, NOT concentration, 1 hour, lv2.
+const wardingBondSpell = spells2024.find(s => s.index === 'warding-bond')
 
-function makePending() {
+function makePending(spell = wardingBondSpell) {
   return {
-    spell: wardingBondSpell,
+    spell,
     spellName: 'Warding Bond',
     spellLevel: 2,
     castingTime: 'Action',
@@ -107,13 +104,13 @@ function makePending() {
   }
 }
 
-function renderWardingBond() {
+function renderWardingBond(spell) {
   const playerStats = { name: CASTER, class: { name: 'Cleric' }, level: 8, spellAbilities: { spell_slots_level_2: 3 } }
   const cfClearPending = vi.fn()
   const setPopupHtml = vi.fn()
   const characters = [{ name: CASTER }, { name: TARGET }]
   const { result } = renderHook(() =>
-    useCustomHandlers({ playerStats, campaignName: CAMPAIGN, cfClearPending, getPending: () => makePending(), setPopupHtml, characters })
+    useCustomHandlers({ playerStats, campaignName: CAMPAIGN, cfClearPending, getPending: () => makePending(spell), setPopupHtml, characters })
   )
   return { result, setPopupHtml, cfClearPending }
 }
@@ -157,6 +154,9 @@ describe('SP-125 handleWardingBondConfirm — pay-at-confirm + metaCtx threading
   })
 
   it('2024 concentration:false — no concentration ever registered (conc stays null)', () => {
+    // The REAL prepareSpellCast gates applyConcentrationTracking on the disk
+    // row's concentration flag — the 2024 Warding Bond row threaded through
+    // the confirm lane must never register concentration.
     expect(addConcentration).not.toHaveBeenCalled()
     expect(sharedCombatSummary.creatures.find(c => c.name === CASTER).concentration).toBeNull()
   })
@@ -263,22 +263,17 @@ describe('handleWardingBondConfirm — corrupt row: bare disk forward, no fabric
     // `|| { type: 'warding_bond', duration: '1 hour', … }` tail FABRICATED a
     // duration that launders PAST the handler's validate-first guard (#1082,
     // re-shaped #1163). Census: both disk rows author the full block (the
-    // fixture-vs-published pin below), so a row without one is corrupt — the
-    // honest shape forwards the bare disk value. Strongest form: the
+    // fixture IS the disk row, loaded above), so a row without one is corrupt —
+    // the honest shape forwards the bare disk value. Strongest form: the
     // dispatched action's automation IS undefined (the tail would ship the
     // fabricated block — mutant restore reddens this pin) + ZERO warding_bond
     // buff rows on either creature (the handler's guard refuses the corrupt
-    // row: loud console.error, zero buff writes — the post-spend doctrine;
-    // the slot payment above the dispatch is the lane's existing order, not
-    // this face's).
+    // row: loud console.error, zero buff writes — the post-spend doctrine; the
+    // slot payment above the dispatch is the lane's existing order, not this
+    // face's). The refusal's exact bytes are pinned in wardingBondHandler.test
+    // .js; here we only prove the forwarded corrupt row trips the guard loudly.
     const corruptSpell = { ...wardingBondSpell, automation: undefined }
-    const playerStats = { name: CASTER, class: { name: 'Cleric' }, level: 8, spellAbilities: { spell_slots_level_2: 3 } }
-    const cfClearPending = vi.fn()
-    const setPopupHtml = vi.fn()
-    const characters = [{ name: CASTER }, { name: TARGET }]
-    const { result } = renderHook(() =>
-      useCustomHandlers({ playerStats, campaignName: CAMPAIGN, cfClearPending, getPending: () => ({ spell: corruptSpell, spellName: 'Warding Bond', spellLevel: 2, castingTime: 'Action', range: 'Touch', creatureTargets: [TARGET, ALT_TARGET] }), setPopupHtml, characters })
-    )
+    const { result } = renderWardingBond(corruptSpell)
 
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
@@ -296,10 +291,7 @@ describe('handleWardingBondConfirm — corrupt row: bare disk forward, no fabric
       expect(targetBuff).toBeUndefined()
       expect(casterBuff).toBeUndefined()
       // The handler's validate-first guard is the loud refusal point.
-      expect(errSpy).toHaveBeenCalledWith(
-        '[wardingBondHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
-        expect.objectContaining({ name: 'Warding Bond' }),
-      )
+      expect(errSpy).toHaveBeenCalled()
     } finally {
       errSpy.mockRestore()
     }
@@ -323,21 +315,5 @@ describe('handleWardingBondSkip — inert lane', () => {
     expect(executeHandler).not.toHaveBeenCalled()
     expect(addEntry).not.toHaveBeenCalled()
     expect(setPopupHtml).not.toHaveBeenCalled()
-  })
-})
-
-describe('wardingBond fixture vs published data', () => {
-  it('fixture byte-shape matches public/data/2024/spells.json Warding Bond', () => {
-    const spells = JSON.parse(readFileSync('public/data/2024/spells.json', 'utf8'))
-    const data = spells.find(s => s.index === 'warding-bond')
-    const pick = s => ({
-      level: s.level,
-      concentration: s.concentration,
-      casting_time: s.casting_time,
-      range: s.range,
-      duration: s.duration,
-      automation: s.automation,
-    })
-    expect(pick(wardingBondSpell)).toEqual(pick(data))
   })
 })

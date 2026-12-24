@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-0524 data lock: Couatl Spellcasting rode the MA-0454 double-defect
 // template (markup + row save fields). Pre-fix the row marked ONLY the tier
 // headers plus prose emphasis "**Concentration**" / "**Temporary Hit
@@ -11,18 +11,21 @@
 // <strong> removed from the prose emphasis, MA-0237 numeric save_dc 15 +
 // save_type "Wisdom" trailing pair (bogus chip gone).
 // GENERIC legs cite-skipped (behavioral coverage lives in the spellcasting
-// family): cast-click advisory record → MonsterCardModal.spellcasting.test.jsx
-// :195/:419; save routing with dc_success :226; 1/Day spend + second-cast
-// refusal :281/:306 (+ usage.test.js:17-38 #571 spend-log owner); At Will
-// ungated repeat casts :317/:432/:552/:639; per-day counter on limited only
-// :275/:628; extractSpellcastingSpellUses parsing :332/:340 + tier split
-// :604; save-pair byte-shape precedent → ma0421-bone-naga:161 /
-// ma0452-bog-sage. Couatl poison-bite hit_conditions + constrict save row →
+// family, MonsterCardModal.spellcasting.test.jsx): cast-click advisory record
+// :196 (Gust of Wind) / :393 (Minor Illusion); save routing with dc_success
+// :227 (Lightning Bolt half); 1/Day spend + second-cast refusal :282/:307;
+// At Will ungated repeat casts :318/:542/:601; per-day counter on limited
+// only :276; extractSpellcastingSpellUses parsing :334/:341 + tier split
+// :485; save-pair byte-shape precedent → ma0421-bone-naga:161 /
+// ma0452-bog-sage:137. Couatl poison-bite hit_conditions + constrict save row →
 // owned by MonsterAction.ma1153/ma0795-bite-hit-conditions (couatl cited).
 // Kept here: couatl's nine-name BY-name extraction fingerprint (zero fake
-// chips), the markup-strip-diff proof, the save_dc byte-shape + DC math,
-// gated-counters render split (5 gated / 4 At Will), Sleep advisory-vs-Dream
-// save-seam adjudication pair at row DC 15.
+// chips), the save_dc byte-shape + DC math fused with the markup-strip-diff
+// proof, gated-counters render split (5 gated / 4 At Will), Sleep
+// advisory-vs-Dream save-seam adjudication pair at row DC 15 — the pair also
+// behaviorally enforces the spells.json pins (SLEEP damageless + dc-null is
+// the #1257 fallback source; DREAM 3d6 Psychic / WIS dc_success none rides
+// the Dream save-leg assertions), so the standalone data pin was dropped.
 // Dead mocks purged by empirical bisect (throwing-probe green): diceRoller
 // rollExpression/rollExpressionDoubled (spell chips never enter the damage-
 // roll lane, MonsterCardModal.jsx:1484/:2431). dataLoader kept LIVE (#632).
@@ -175,30 +178,20 @@ describe('MA-0524 monsters.json data lock: Couatl Spellcasting row', () => {
     expect(extractSpellNamesFromSpellcasting(couRow.description)).toEqual(REAL_SPELLS);
   });
 
-  it('authors the MA-0454 save seam: numeric save_dc 15 + save_type Wisdom pair, DC 15 = 8 + WIS 5 + PB 2 (CR4)', () => {
+  it('authors the MA-0454 save seam: numeric save_dc 15 + save_type Wisdom pair, DC 15 = 8 + WIS mod + PB; markup-only diff — stripped text equals the pre-fix description byte-for-byte', () => {
     const cou = monsters.find(m => m.index === 'couatl');
     expect(couRow.save_dc).toBe(15);
     expect(couRow.save_type).toBe('Wisdom');
     expect(couRow.spell_save_dc).toBe(15);
     expect(couRow.spellcasting_ability).toBe('Wisdom');
-    expect(cou.ability_score_modifiers.wis).toBe(5);
-    expect(cou.proficiency_bonus).toBe(2);
-    expect(couRow.description).toMatch(/spell save DC 15/);
-    expect(couRow.description).not.toMatch(/<strong>Concentration<\/strong>|<strong>Temporary Hit Points<\/strong>/);
-  });
-
-  it('markup-only diff proof: stripped text equals the pre-fix description byte-for-byte', () => {
+    // DC math as a RELATION (spellcasting.test.jsx integrity-test style):
+    // with save_dc pinned at 15, a corrupted wis mod or PB breaks the sum.
+    expect(8 + cou.ability_score_modifiers.wis + cou.proficiency_bonus).toBe(couRow.save_dc);
+    // The strip-diff subsumes the description-level pins: COU_PLAIN_ORIGINAL
+    // carries "spell save DC 15" and no <strong> prose tags, and the
+    // extraction fingerprint above fails if <strong>Concentration</strong>
+    // ever returns (the extractor would yield a fake chip).
     expect(stripTags(couRow.description)).toBe(COU_PLAIN_ORIGINAL);
-  });
-
-  it('5e Sleep is damageless + sphere → advisory by MA-0348 design; Dream carries the row\'s DC-15 WIS save leg (3d6 Psychic, dc_success none)', () => {
-    expect(SLEEP.damage).toBeNull();
-    expect(SLEEP.area_of_effect).toBeTruthy();
-    expect(DREAM.level).toBe(5);
-    expect(DREAM.damage.damage_at_slot_level['5']).toBe('3d6');
-    expect(DREAM.damage.damage_type).toBe('Psychic');
-    expect(DREAM.dc).toEqual(expect.objectContaining({ dc_type: 'WIS', dc_success: 'none' }));
-    expect(DREAM.area_of_effect ?? null).toBeNull();
   });
 });
 

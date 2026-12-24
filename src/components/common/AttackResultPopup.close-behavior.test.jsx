@@ -1,18 +1,23 @@
-// @maintained-by-ai 2026-10-17
-// @improved-by-ai
+// @maintained-by-ai 2026-12-24
 // Close-behavior seam: AttackResultPopup owns WHICH close control the popup shows
 // and WHAT each close path does. The contract is behavioral:
-//   • auto-damage hit  → DiceRollResult's own Done dispatches dice-roll-done
-//     (autoDamage payload unmodified) and then closes; the footer close is suppressed
-//     so exactly one Done exists.
-//   • any other state  → the plain footer Done closes WITHOUT dispatching
-//     (no auto-damage to apply), including auto-damage that became an auto-miss.
+//   • auto-damage hit  → DiceRollResult's own Done is the ONLY close control
+//     (the footer close is suppressed), nothing is dispatched until the click,
+//     and the click dispatches dice-roll-done exactly once with the autoDamage
+//     payload unmodified — the isCrit channel rides through intact — then closes.
 //   • damage-type choices act as the Done click, merging the chosen type into the
 //     autoDamage payload before dispatch.
-//   • offer clicks (Stroke of Luck / Boon) never close the popup or dispatch —
-//     only Done closes. The popup is fully synchronous: no timers, no clock.
-// Vision/label visibility of the offers is covered by the stroke-of-luck and
-// bi-defense sibling files; this file pins only the close paths.
+//   • offer clicks (Boon) never close the popup or dispatch: a conversion alone
+//     must never apply the staged damage — only Done pays out.
+// The popup is fully synchronous: no timers, no clock.
+// Deliberately NOT repeated here (sibling files own those seams):
+//   • staged-cancel       — dismiss-safe faces (plain hit/miss, auto-miss, string)
+//                           close via footer Done with zero dispatch; guard wiring.
+//   • footer-button-names — byte-exact Done/Cancel labels; non-staged footer Done.
+//   • ma1363-...          — charge-offer coexistence; miss-with-autoDamage Done.
+//   • stroke-of-luck-crit — Done after a miss→hit conversion pays the converted
+//                           hit (isCrit channels).
+//   • stroke-of-luck      — offer visibility + click routing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import AttackResultPopup from './AttackResultPopup.jsx';
@@ -95,89 +100,48 @@ describe('AttackResultPopup close behavior', () => {
 
   // ── Auto-damage hit: the popup's own Done dispatches, then closes ──
 
-  describe('auto-damage hit', () => {
-    it('shows exactly one Done button (footer close suppressed) and dispatches nothing until clicked', () => {
-      renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
+  it('staged hit: exactly one Done (footer close suppressed) and zero dispatch until clicked — then one dice-roll-done with the payload unmodified and the isCrit channel intact, then one close', () => {
+    renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE, isCrit: true }));
 
-      // One Done means DiceRollResult's action button replaced the footer close —
-      // a regression in showCloseButton={!showsOwnDone} would render a second Done.
-      expect(screen.getAllByRole('button', { name: /Done/i })).toHaveLength(1);
-      expect(captured).toHaveLength(0);
+    // One Done means DiceRollResult's action button replaced the footer close —
+    // a regression in showCloseButton={!showsOwnDone} would render a second Done.
+    // Staged damage is Done-gated: rendering alone must never pay it out.
+    expect(screen.getAllByRole('button', { name: /Done/i })).toHaveLength(1);
+    expect(captured).toHaveLength(0);
 
-      clickDone();
-      expect(captured).toHaveLength(1);
-    });
+    clickDone();
 
-    it('clicking Done dispatches dice-roll-done once with the autoDamage payload unmodified, then closes', () => {
-      renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE, isCrit: true }));
-
-      clickDone();
-
-      expect(captured).toHaveLength(1);
-      expect(captured[0]).toEqual({ autoDamage: AUTO_DAMAGE, isCrit: true, hit: true });
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-
-    it('a damage-type choice acts as the Done click, merging the chosen type into the payload', () => {
-      renderPopup(attackPopup({
-        autoDamage: { ...AUTO_DAMAGE, damageTypeChoices: ['Piercing', 'Radiant'] },
-      }));
-
-      fireEvent.click(screen.getByRole('button', { name: 'Radiant' }));
-
-      expect(captured).toHaveLength(1);
-      // Chosen type overrides the base type; formula/name/source ride along unchanged
-      // (damageTypeChoices is carried through the spread — transport metadata only).
-      expect(captured[0].autoDamage).toMatchObject({ ...AUTO_DAMAGE, damageType: 'Radiant' });
-      expect(captured[0].hit).toBe(true);
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toEqual({ autoDamage: AUTO_DAMAGE, isCrit: true, hit: true });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  // ── Non-dispatching close paths: footer Done only closes ──
+  it('a damage-type choice acts as the Done click, merging the chosen type into the payload', () => {
+    renderPopup(attackPopup({
+      autoDamage: { ...AUTO_DAMAGE, damageTypeChoices: ['Piercing', 'Radiant'] },
+    }));
 
-  describe('footer Done (no auto-damage to apply)', () => {
-    it.each([
-      { label: 'hit', popup: attackPopup({ hit: true }) },
-      { label: 'miss', popup: attackPopup({ rolls: [3], hit: false }) },
-    ])('closes on Done without dispatching dice-roll-done ($label)', ({ popup }) => {
-      renderPopup(popup);
+    fireEvent.click(screen.getByRole('button', { name: 'Radiant' }));
 
-      clickDone();
-
-      expect(onClose).toHaveBeenCalledTimes(1);
-      expect(captured).toHaveLength(0);
-    });
-
-    it('closes on Done without dispatching when auto-damage was overridden to an auto-miss', () => {
-      // BI-defense can rewrite a hit into { hit: false, isAutoMiss: true } while
-      // keeping autoDamage — nothing may auto-apply on close.
-      renderPopup(attackPopup({ hit: false, isAutoMiss: true, autoDamage: AUTO_DAMAGE }));
-
-      clickDone();
-
-      expect(onClose).toHaveBeenCalledTimes(1);
-      expect(captured).toHaveLength(0);
-    });
+    expect(captured).toHaveLength(1);
+    // Chosen type overrides the base type; formula/name/source ride along unchanged
+    // (damageTypeChoices is carried through the spread — transport metadata only).
+    expect(captured[0].autoDamage).toMatchObject({ ...AUTO_DAMAGE, damageType: 'Radiant' });
+    expect(captured[0].hit).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  // ── Miss converted to hit: Done dispatches on the converted hit ──
+  // ── Offer clicks pay nothing: a conversion alone never applies staged damage ──
 
-  describe('miss converted to hit via Boon of Combat Prowess', () => {
-    it('the boon click neither closes nor dispatches; Done then dispatches the hit and closes', () => {
-      renderPopup(attackPopup({ rolls: [3], hit: false, autoDamage: AUTO_DAMAGE, autoRerollForAttack: true }));
+  it('the boon click on a popup carrying staged damage neither closes nor dispatches — only Done pays out', () => {
+    // Miss (boon offer live) WITH staged autoDamage: the conversion must not
+    // auto-apply the damage. The Done-after-conversion payout leg is pinned by
+    // the stroke-of-luck-crit sibling (boon twin, isCrit:undefined).
+    renderPopup(attackPopup({ rolls: [3], hit: false, autoDamage: AUTO_DAMAGE, autoRerollForAttack: true }));
 
-      fireEvent.click(screen.getByRole('button', { name: /Boon of Combat Prowess/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Boon of Combat Prowess/i }));
 
-      // Conversion alone must not close the popup or pay out damage.
-      expect(onClose).not.toHaveBeenCalled();
-      expect(captured).toHaveLength(0);
-
-      clickDone();
-
-      expect(captured).toHaveLength(1);
-      expect(captured[0]).toEqual({ autoDamage: AUTO_DAMAGE, isCrit: undefined, hit: true });
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(captured).toHaveLength(0);
   });
 });

@@ -1,17 +1,22 @@
-// @maintained-by-ai 2026-10-17
-// CombatSuperiorityModal — EDGE-CASE lane. Renders only; no runtime-store writes.
+// @maintained-by-ai 2026-12-24
+// CombatSuperiorityModal — EDGE-CASE lane. Renders only; no runtime-store writes
+// (every payload here leaves playerStats absent, so the dice gate short-circuits
+// before any getRuntimeValue call — the seam itself is owned by .runtime.test.jsx).
 //
 // Ownership map (siblings own the rest — do NOT re-test here):
 // .test.jsx ........... selection/use happy paths, toggling & confirm/clear/cancel at
-//                       maxOptions 3/5, Select-header & Use-header without context,
-//                       "no maneuvers selected" prefix notice, onClose via Cancel.
+//                       maxOptions 3, Select-header & Use-header without context,
+//                       onClose via Cancel, committed-latch family (fixpass#511).
 // .runtime.test.jsx ... superiority-dice resolution (getRuntimeValue / _trackedResources
-//                       fallback / missing playerStats), no-dice notice + its Close button.
+//                       fallback / anonymous short-circuit), no-dice notice + its Close,
+//                       selectionMode dice-bypass, live-store rerender semantics.
 // .triggers.test.jsx .. trigger predicates, MN-014 group labels & hints, availableManeuvers
 //                       override, prompt headers WITH attackContext (both modes), skillContext
 //                       equivalence, lastAttack fallback, onReopenSelection invoke/fallback/
-//                       reject, handleUseManeuver reject, descriptions present (both modes).
-// .mn003UseMode ....... use-mode reachability, Grant Attack single-use confirm.
+//                       reject, handleUseManeuver reject, descriptions present (both modes),
+//                       prompt-filter empty-notice variant.
+// .mn003UseMode ....... use-mode reachability, Grant Attack single-use confirm,
+//                       null-resolve half of the applied state machine.
 //
 // This lane owns edge cases only:
 //  - null/undefined payload renders nothing
@@ -20,20 +25,22 @@
 //  - exact action-type group ORDER (siblings check membership only)
 //  - description OMISSION branch (missing / empty-string) in both views
 //  - duplicate maneuver names share one selection; confirm sends the name once
+//  - knownManeuvers seeding: checked faces, toggle-off, untouched-seed confirm tuple
 //  - known ∩ allManeuvers intersection cardinality in use mode
-//  - applied-result-view transition after a RESOLVED use (the success half of the state
-//    machine — triggers covers only the reject half "no Done"; mn003 resolves null)
+//  - non-prompt no-maneuvers empty notice (full sentence + Close→onClose; triggers
+//    owns the prompt-filter variant of the same notice)
+//  - applied-result-view transition after a RESOLVED use: the truthy-result swap AND
+//    the literal-rendering escape census in ONE render (the success half of the state
+//    machine — triggers covers the reject half "no Done"; mn003 the null-resolve half)
 //
-// Trimmed from this file (ownership now noted above):
-//  - prompt-mode header variants → triggers.test.jsx (Choose/Use w/ attackContext) +
-//    test.jsx (Select/Use w/o context) — every variant there, deleted here.
-//  - use-maneuver reject & onReopenSelection reject → triggers.test.jsx (identical
-//    scenarios with stricter objectContaining message match; old reopen test also had a
-//    never-awaited waitFor). Deleted.
-//  - "missing prop" null-payload row → same code path as payload=undefined, merged.
-//  - "no maneuvers empty state" variant 1 → folded into the it.each below as the
-//    empty-knownManeuvers row (test.jsx owns the prefix match; this lane pins the
-//    FULL sentence — new exactness).
+// Trimmed in the 2026-12-24 audit (coverage verified in siblings / same branch):
+//  - empty-state it.each "match nothing in allManeuvers" row → identical branch
+//    (knownManeuverObjects.length === 0) as the empty-known row, and the
+//    known-not-listed exclusion is pinned by the intersection test below. One
+//    row remains.
+//  - applied-result pair (benign swap + markup-escape regression) → one test: the
+//    escape census (getByText(hostile), '&lt;' in innerHTML, element census) is a
+//    strict refinement of the SAME swapped view — same setup, same execution path.
 //
 // Conventions: fresh vi.fn per makeProps call; afterEach restoreAllMocks (not
 // clearAllMocks) so spy impls never leak; findBy idiom for the async applied screen;
@@ -324,15 +331,14 @@ describe('CombatSuperiorityModal - duplicate maneuver names', () => {
   });
 });
 
-// ── No-maneuvers empty state (use mode) ──
+// ── No-maneuvers empty state (use mode, non-prompt) ──
+// Triggers owns the prompt-filter variant of this same notice; here the empty list
+// comes straight from a fresh (never-confirmed) knownManeuvers seed.
 
 describe('CombatSuperiorityModal - no maneuvers empty state', () => {
-  it.each([
-    ['knownManeuvers is empty', []],
-    ['knownManeuvers match nothing in allManeuvers', ['Nonexistent Maneuver']],
-  ])('shows the full select-first notice when %s', (_label, knownManeuvers) => {
+  it('shows the full select-first notice when no known maneuvers are listed, and Close fires onClose', () => {
     const onClose = vi.fn();
-    renderModal({ selectionMode: false, knownManeuvers }, { onClose });
+    renderModal({ selectionMode: false, knownManeuvers: [] }, { onClose });
     expect(screen.getByText('No maneuvers selected. Use Combat Superiority again to select your maneuvers.')).toBeInTheDocument();
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: /Use Maneuver/ })).not.toBeInTheDocument();
@@ -364,26 +370,6 @@ describe('CombatSuperiorityModal - known maneuver intersection in use mode', () 
 // ── Applied result view (success half of the use flow) ──
 
 describe('CombatSuperiorityModal - applied result view after resolved use', () => {
-  it('swaps the use list for the result view and closes via Done', async () => {
-    const onClose = vi.fn();
-    const result = { payload: { name: 'Ki-Fueled Attack', description: 'Take an additional bonus action move.' } };
-    const onConfirm = vi.fn().mockResolvedValue(result);
-    renderModal(
-      { selectionMode: false, knownManeuvers: ['Ki-Fueled Attack'] },
-      { onConfirm, onClose },
-    );
-    fireEvent.click(screen.getByRole('radio', { name: /Ki-Fueled Attack/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Use Maneuver/ }));
-
-    const done = await screen.findByRole('button', { name: 'Done' });
-    expect(screen.getByText('Ki-Fueled Attack')).toBeInTheDocument();
-    expect(screen.getByText('Take an additional bonus action move.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Use Maneuver/ })).not.toBeInTheDocument();
-
-    fireEvent.click(done);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
   // Escaped-render regression (injection-audit Wave C #20, 2026-12-15): the
   // AppliedResultView face renders the payload description as JSX text (the
   // old dangerouslySetInnerHTML sink is gone) — a markup-laden targetName
@@ -391,23 +377,33 @@ describe('CombatSuperiorityModal - applied result view after resolved use', () =
   // render LITERALLY, never as injected elements. Mutant-discriminating
   // against a sink regression: the raw literal copy fails getByText (text
   // split across injected elements) and the element census bites
-  // independently.
-  it('result copy escapes markup in the description — literal text, zero element injection', async () => {
+  // independently. The hostile copy also carries the swap assertions, so one
+  // render covers the transition AND the escape census (same execution path).
+  it('swaps the use list for the result view — literal copy, zero element injection — and closes via Done', async () => {
     const hostile = 'Ki-Fueled Attack: Rolled d8 for 5. Target: <b>Bolgor</b>. The next attack against <b>Bolgor</b> by an ally has Advantage.';
     const result = { payload: { name: 'Ki-Fueled Attack', description: hostile } };
     const onConfirm = vi.fn().mockResolvedValue(result);
+    const onClose = vi.fn();
     const { container } = renderModal(
       { selectionMode: false, knownManeuvers: ['Ki-Fueled Attack'] },
-      { onConfirm },
+      { onConfirm, onClose },
     );
     fireEvent.click(screen.getByRole('radio', { name: /Ki-Fueled Attack/ }));
     fireEvent.click(screen.getByRole('button', { name: /Use Maneuver/ }));
 
-    await screen.findByRole('button', { name: 'Done' });
+    const done = await screen.findByRole('button', { name: 'Done' });
+    // Swap happened: the use list is gone, the result face shows name + copy.
+    expect(screen.queryByRole('button', { name: /Use Maneuver/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Ki-Fueled Attack')).toBeInTheDocument();
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+
+    // Escape census: the raw markup stays literal text, nothing injected.
     const body = container.querySelector('.sp-body');
     expect(body).not.toBeNull();
-    expect(screen.getByText(hostile)).toBeInTheDocument();
     expect(body.innerHTML).toContain('&lt;');
     expect(body.querySelector('b, i, img, script')).toBeNull();
+
+    fireEvent.click(done);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

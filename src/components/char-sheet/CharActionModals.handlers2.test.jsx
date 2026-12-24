@@ -1,13 +1,16 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 // Side-effect behavioral tests for CharActionModals internal handlers.
 //
 // Scope — observable side effects of two async handlers defined inside
 // CharActionModals.jsx (not exported separately):
-//   - handleInvokeDuplicityConfirm: stores advantage targets, logs ability
-//     use, dispatches buffs-updated, closes modal
+//   - handleInvokeDuplicityConfirm: stores the selected allies as advantage
+//     targets, logs the ability use, dispatches buffs-updated, closes modal
 //   - handleHealingIllusionConfirm: filters the buff out of activeBuffs,
 //     clears invokeDuplicityAdvantageTargets, sets target HP (heal = caster
-//     level, capped at max), logs healing via SSE, closes modal
+//     level, capped at max; self-cast cap comes from playerStats.hitPoints),
+//     logs healing via SSE, closes modal; unresolved target HP refuses loudly
+//     with zero writes (NaN-GATE W2(c) no-fallback law)
+//   - both pickers' skip lanes close with zero writes and zero logs
 //
 // Rendering / display tests for these handlers are in
 // CharActionModals.internal-handlers.test.jsx and
@@ -30,7 +33,9 @@ const { logHealingToSSE } = await import('../../services/automation/common/heali
 // Only the services whose behavior these flows exercise (or that run at
 // mount) plus the two modal surfaces these tests click are mocked. All
 // other modals in the import chain load for real but never mount because
-// their modalState keys are absent.
+// their modalState keys are absent. The picker mocks are trimmed to the
+// surface this file drives (target selection / confirm / skip); the real
+// modals' own contracts belong to their component tests.
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => {
   const store = new Map();
@@ -59,35 +64,26 @@ vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('./modals/shared/SecondaryTargetModal.jsx', () => ({
-  default: function TestModal({ title, targets, onTargetSelected, onSkip, confirmLabel, description, showHp }) {
+  default: function TestModal({ targets, onTargetSelected, onSkip }) {
     return (
       <div data-testid="secondary-target-modal">
-        <div data-testid="secondary-title">{title}</div>
-        {description && <div data-testid="secondary-desc">{description}</div>}
-        {showHp && <div data-testid="secondary-show-hp">true</div>}
         {targets.map((target, i) => (
           <label key={i} data-testid={`secondary-target-${target.name}`} onClick={() => onTargetSelected(target.name)}>
             {target.name}
           </label>
         ))}
-        <button data-testid="secondary-confirm" onClick={() => onTargetSelected(targets[0]?.name)}>{confirmLabel}</button>
         <button data-testid="secondary-skip" onClick={onSkip}>Skip</button>
       </div>
     );
   },
 }));
 vi.mock('./modals/shared/CreatureSelectionModal.jsx', () => ({
-  default: function TestModal({ title, targets, onConfirm, onSkip, confirmLabel, note }) {
+  // Deterministic stand-in for the real picker: confirm emits every rendered
+  // target name at once (the real modal emits its checked set).
+  default: function TestModal({ targets, onConfirm, onSkip }) {
     return (
       <div data-testid="creature-selection-modal">
-        <div data-testid="creature-title">{title}</div>
-        {note && <div data-testid="creature-note">{note}</div>}
-        {targets.map((target, i) => (
-          <label key={i} data-testid={`creature-target-${target.name}`} onClick={() => onConfirm([target.name])}>
-            {target.name}
-          </label>
-        ))}
-        <button data-testid="creature-confirm" onClick={() => onConfirm(targets.map(t => t.name))}>{confirmLabel}</button>
+        <button data-testid="creature-confirm" onClick={() => onConfirm(targets.map(t => t.name))}>Confirm</button>
         <button data-testid="creature-skip" onClick={onSkip}>Skip</button>
       </div>
     );
@@ -119,19 +115,21 @@ function renderWithModalState(modalState, { playerStats = { name: 'Test Characte
 
 describe('CharActionModals — Invoke Duplicity and Healing Illusion handlers', () => {
   beforeEach(() => {
+    // restoreAllMocks undoes the previous test's vi.spyOn(window/console)
+    // spies; clearAllMocks resets the module mocks' call logs.
+    vi.restoreAllMocks();
     vi.clearAllMocks();
     getStore().clear();
   });
 
   describe('handleInvokeDuplicityConfirm', () => {
-    it('stores selected allies as advantage targets, logs the ability use, dispatches buffs-updated, and closes the modal', async () => {
+    it('stores the selected allies as advantage targets, logs the ability use, dispatches buffs-updated, and closes the modal', async () => {
       const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
       const setModalState = renderWithModalState(
         { invokeDuplicityModal: { action: {}, playerStats: { name: 'Test Character' } } },
         { playerStats: { name: 'Test Character' }, characters: [{ name: 'Ally1', type: 'humanoid', size: 'M', currentHp: 30, maxHp: 50 }] },
       );
 
-      // CreatureSelectionModal mock confirms with all rendered target names
       fireEvent.click(screen.getByTestId('creature-confirm'));
 
       await waitFor(() => {
@@ -151,30 +149,10 @@ describe('CharActionModals — Invoke Duplicity and Healing Illusion handlers', 
         expect(setModalState).toHaveBeenCalledWith({ invokeDuplicityModal: null });
       });
     });
-
-    it('closes the modal without granting advantage or logging when skipped', async () => {
-      const setModalState = renderWithModalState(
-        { invokeDuplicityModal: { action: {}, playerStats: { name: 'Test Character' } } },
-        { playerStats: { name: 'Test Character' } },
-      );
-
-      fireEvent.click(screen.getByTestId('creature-skip'));
-
-      await waitFor(() => {
-        expect(setModalState).toHaveBeenCalledWith({ invokeDuplicityModal: null });
-      });
-      expect(setRuntimeValue).not.toHaveBeenCalledWith(
-        'Test Character',
-        'invokeDuplicityAdvantageTargets',
-        expect.anything(),
-        'test-campaign',
-      );
-      expect(addEntry).not.toHaveBeenCalled();
-    });
   });
 
   describe('handleHealingIllusionConfirm', () => {
-    it('removes only the Healing Illusion buff, heals the ally by caster level, logs the heal, and closes the modal', async () => {
+    it('removes only the Healing Illusion buff, heals the ally by caster level capped at max, clears duplicity targets, logs the heal, and closes the modal', async () => {
       seed('Caster', 'activeBuffs', [{ name: 'Bless' }, { name: 'Healing Illusion' }]);
       // NaN-GATE W2(c): the heal resolves the target's HP from the runtime
       // store — an EXPLICITLY stored 0 HP is honest (the retired `||` fold
@@ -216,27 +194,22 @@ describe('CharActionModals — Invoke Duplicity and Healing Illusion handlers', 
         { playerStats: { name: 'Caster', level: 5 }, characters: [{ name: 'Target1', maxHp: 100 }] },
       );
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        fireEvent.click(screen.getByTestId('secondary-target-Target1'));
 
-        await waitFor(() => {
-          expect(consoleErrorSpy).toHaveBeenCalledWith(
-            expect.stringContaining('[CharActionModals] Refusing Healing Illusion heal for Target1'),
-          );
-        });
-        // Zero writes: no HP write, no buff removal, no close — the modal
-        // stays open for a re-confirm after GM repair of the target HP.
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('Target1', 'currentHitPoints', expect.anything(), 'test-campaign');
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('Caster', 'activeBuffs', expect.anything(), 'test-campaign');
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('Caster', 'invokeDuplicityAdvantageTargets', expect.anything(), 'test-campaign');
-        expect(logHealingToSSE).not.toHaveBeenCalled();
-        expect(setModalState).not.toHaveBeenCalledWith({ healingIllusionModal: null });
-      } finally {
-        consoleErrorSpy.mockRestore();
-      }
+      fireEvent.click(screen.getByTestId('secondary-target-Target1'));
+
+      await waitFor(() => {
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining('[CharActionModals] Refusing Healing Illusion heal for Target1'),
+        );
+      });
+      // Zero writes: no HP write, no buff removal, no close — the modal
+      // stays open for a re-confirm after GM repair of the target HP.
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(logHealingToSSE).not.toHaveBeenCalled();
+      expect(setModalState).not.toHaveBeenCalledWith({ healingIllusionModal: null });
     });
 
-    it('caps self-healing at playerStats.hitPoints when the caster is the only target', async () => {
+    it('caps self-healing at playerStats.hitPoints, not the characters entry', async () => {
       seed('Caster', 'activeBuffs', [{ name: 'Healing Illusion' }]);
       seed('Caster', 'currentHitPoints', 48);
       const setModalState = renderWithModalState(
@@ -259,22 +232,36 @@ describe('CharActionModals — Invoke Duplicity and Healing Illusion handlers', 
         expect(setModalState).toHaveBeenCalledWith({ healingIllusionModal: null });
       });
     });
+  });
 
-    it('closes the modal without healing or removing buffs on skip', async () => {
-      seed('Caster', 'activeBuffs', [{ name: 'Healing Illusion' }]);
-      const setModalState = renderWithModalState(
-        { healingIllusionModal: { action: { name: 'Healing Illusion' }, playerStats: { name: 'Caster', level: 5 } } },
-        { playerStats: { name: 'Caster', level: 5 } },
-      );
+  describe('skip lanes', () => {
+    // Both pickers' skip lanes are pure close arrows in SecondaryModals.jsx:
+    // the buff must stay in place, no advantage targets granted, nothing
+    // logged. Asserted as ZERO runtime writes (the blanket form subsumes the
+    // per-key negatives and survives key renames).
+    it.each([
+      {
+        label: 'Invoke Duplicity',
+        modalState: { invokeDuplicityModal: { action: {}, playerStats: { name: 'Test Character' } } },
+        skipTestId: 'creature-skip',
+        closeArg: { invokeDuplicityModal: null },
+      },
+      {
+        label: 'Healing Illusion',
+        modalState: { healingIllusionModal: { action: { name: 'Healing Illusion' }, playerStats: { name: 'Caster', level: 5 } } },
+        skipTestId: 'secondary-skip',
+        closeArg: { healingIllusionModal: null },
+      },
+    ])('$label skip closes the modal with zero writes and zero logs', async ({ modalState, skipTestId, closeArg }) => {
+      const setModalState = renderWithModalState(modalState);
 
-      fireEvent.click(screen.getByTestId('secondary-skip'));
+      fireEvent.click(screen.getByTestId(skipTestId));
 
       await waitFor(() => {
-        expect(setModalState).toHaveBeenCalledWith({ healingIllusionModal: null });
+        expect(setModalState).toHaveBeenCalledWith(closeArg);
       });
-      // Skipping must leave the buff in place (empty array = removal signal)
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('Caster', 'activeBuffs', [], 'test-campaign');
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('Caster', 'invokeDuplicityAdvantageTargets', [], 'test-campaign');
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
       expect(logHealingToSSE).not.toHaveBeenCalled();
     });
   });

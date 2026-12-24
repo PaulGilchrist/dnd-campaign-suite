@@ -1,13 +1,17 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // executeManeuver.js lane — the pending-prompt executor's own RUNNER_STEPS
-// effect branches: ally_movement / attack_roll_bonus / secondary_damage
-// (no-candidates popup; chooser + stash pinned in executeManeuver.mn018) /
-// ac_bonus_disengage / dash_and_damage / advantage_and_damage (MN-008) and
-// the executor-level Relentless free-roll wiring (rollManeuverDie internals
-// pinned in combatSuperiorityUtils + combatSuperiorityHandlerUtils).
-// Condition/save outcomes and the popup+logEntries+expend envelope are NOT
-// duplicated here — combatSuperiorityHandlerManeuver-conditions owns them via
-// the same entry. AttackRider string twins live in that lane's own file.
+// effect branches: ally_movement / attack_roll_bonus (parameterized copy +
+// handle-time spend), secondary_damage no-candidates popup (chooser + stash
+// pinned in executeManeuver.mn018 — that file delegates the popup wording
+// pin here), ac_bonus_disengage (2024 full leg), ac_bonus_while_moving (5e,
+// S245), dash_and_damage, advantage_and_damage (MN-008), plus the
+// executor-level Relentless free-roll wiring and the press-time no-dice
+// refusal (rollManeuverDie internals pinned in combatSuperiorityUtils +
+// combatSuperiorityHandlerUtils; the bonus-action seam twins in
+// executeActionManeuvers.test.js). Condition/save outcomes and the
+// popup+logEntries+expend envelope are NOT duplicated here —
+// combatSuperiorityHandlerManeuver-conditions owns them via the same entry.
+// AttackRider string twins live in that lane's own file.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { executeManeuver } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -118,8 +122,6 @@ vi.mock('../../../../services/ui/logService.js', () => ({
     addEntry: vi.fn(async () => {}),
 }));
 
-const SELECTION_KEY = 'BattleMasterManeuvers_selection';
-
 const makePlayerStats = (overrides = {}) => ({
     name: 'TestFighter',
     proficiency: 3,
@@ -152,10 +154,10 @@ describe('executeManeuver — attack/bonus action effects', () => {
     // non-damage_reduction lane) is a genuine Face-D denial — economy exhausted
     // AT PRESS, before the roll/spend. Token 'no_dice_remaining' REUSED — the
     // maneuver lane's landed confirm-spend twin (executeActionManeuvers.js:80)
-    // + the S258 reaction pool-0 gate. This runner gate had NO no-dice pin
-    // before; added strongest-form.
+    // + the S258 reaction pool-0 gate. The runner seam's own pin (the bonus-
+    // action + movement twins pin their seams in their own files).
     it('refuses with zero spend when no superiority dice remain', async () => {
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+        getRuntimeValue.mockImplementation((_playerName, key) => {
             if (key === 'superiorityDice') return 0;
             return undefined;
         });
@@ -182,10 +184,15 @@ describe('executeManeuver — attack/bonus action effects', () => {
         });
     });
 
-    it('handles ally_movement effect', async () => {
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+    // The two thin RUNNER_STEPS copy legs — pure description appends with the
+    // handle-time spend ('ally_movement' / 'attack_roll_bonus' ∉ PICKER_EFFECTS).
+    // Only coverage for both branches (no sibling file pins the runner copy).
+    it.each([
+        ['Maneuvering Attack', 'An ally can use its Reaction to move'],
+        ['Precision Attack', 'Add 4 to the attack roll'],
+    ])('%s — appends its outcome copy and spends the die at handle time', async (maneuverName, expectedCopy) => {
+        getRuntimeValue.mockImplementation((_playerName, key) => {
             if (key === 'superiorityDice') return 4;
-            if (key === SELECTION_KEY) return ['Maneuvering Attack'];
             return undefined;
         });
 
@@ -193,33 +200,21 @@ describe('executeManeuver — attack/bonus action effects', () => {
             { name: 'Test', automation: { type: 'combat_superiority' } },
             makePlayerStats(),
             'test-campaign',
-            'Maneuvering Attack'
+            maneuverName
         );
 
-        expect(result.payload.description).toContain('Reaction to move');
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain(expectedCopy);
+        // Non-picker effect → the die is spent at handle time (4 → 3).
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
     });
 
-    it('handles attack_roll_bonus effect', async () => {
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+    // MN-018 no-candidates face. executeManeuver.mn018.test.js pins the
+    // chooser/stash refusals and explicitly delegates THIS popup (type + exact
+    // wording) to this lane — do not remove.
+    it('handles secondary_damage with no candidates — popup wording', async () => {
+        getRuntimeValue.mockImplementation((_playerName, key) => {
             if (key === 'superiorityDice') return 4;
-            if (key === SELECTION_KEY) return ['Precision Attack'];
-            return undefined;
-        });
-
-        const result = await executeManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Precision Attack'
-        );
-
-        expect(result.payload.description).toContain('Add 4 to the attack roll');
-    });
-
-    it('handles secondary_damage effect', async () => {
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-            if (key === 'superiorityDice') return 4;
-            if (key === SELECTION_KEY) return ['Sweeping Attack'];
             // Class A #1098 (MN-018): the open leg validate-firsts the ORIGINAL
             // attack's damageType — a typeless lastAttack refuses before the
             // candidates gate. This test owns the NO-CANDIDATES popup contract,
@@ -240,49 +235,21 @@ describe('executeManeuver — attack/bonus action effects', () => {
         expect(result.payload.description).toMatch(/No other creature is within 5 feet of Goblin/);
     });
 
-    it('handles ac_bonus_disengage effect', async () => {
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-            if (key === 'superiorityDice') return 4;
-            if (key === SELECTION_KEY) return ['Evasive Footwork'];
-            return undefined;
-        });
-
-        const result = await executeManeuver(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Evasive Footwork'
-        );
-
-        expect(result.payload.description).toContain('Disengage action');
-        expect(result.payload.description).toContain('+4 AC');
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'baitAndSwitchActive', true, 'test-campaign');
-        // PP173/#402: the Disengage-action EVENT — RAW "take the Disengage
-        // action" (the 2024 Sentinel Guardian disjunct's read path), stamped
-        // ALONGSIDE the baitAndSwitch state writes (common/disengageEvent.js;
-        // cold-cache round 1).
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.objectContaining({
-            creatureName: 'TestFighter',
-            sourceName: 'Evasive Footwork',
-            round: 1,
-        }), 'test-campaign');
-    });
-
-    // Owner-rider B4-7b (Charter Class-C AUTO-WAVE — B4-7 follow-on #1,
-    // disengage-state family completion 2026-12-20): the pending-prompt RUNNER
-    // seam of Evasive Footwork — RAW "take the Disengage action" (2024
-    // maneuvers.json ac_bonus_disengage) — writes the no_opportunity_attacks
-    // STATE alongside the event (byte-mirror of the verified
-    // bonusActionChoiceHandler.grantDisengage lane; the bonus-action seam in
-    // executeActionManeuvers.test.js pins the identical contract). The te is
-    // what RAW OA enforcement consumes (opportunityTrigger / CharReactions
-    // buildProtectedRefusal); UNCONDITIONAL within the leg (a gated skip = the
-    // Class-A silent-fail-open shape).
-    it('B4-7b: ac_bonus_disengage writes the self no_opportunity_attacks te + single expiry clock alongside the event', async () => {
+    // 2024 Evasive Footwork (ac_bonus_disengage) — the RUNNER leg's full
+    // contract in ONE execution (consolidated from the former copy-only +
+    // B4-7b state tests). RAW "take the Disengage action": the AC trio +
+    // clear clock, the no_opportunity_attacks te appended through the
+    // canonical bucket seam (byte-mirror of the bonus-action seam pinned in
+    // executeActionManeuvers.test.js), the turn-start remove clock, and the
+    // Disengage-event stamp all land ALONGSIDE — never replacing (the
+    // pre-existing te row survives). UNCONDITIONAL within the leg (a gated
+    // skip = the Class-A silent-fail-open shape); the te is what RAW OA
+    // enforcement consumes (opportunityTrigger / CharReactions
+    // buildProtectedRefusal), the event stays the Guardian disjunct's read path.
+    it('ac_bonus_disengage: AC trio + clear clock, appended no_opportunity_attacks te + remove clock, Disengage event', async () => {
         const existingRow = { target: 'ExistingRow', source: 'Step of the Wind', effect: 'no_opportunity_attacks', duration: 'until_start_of_next_turn' };
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+        getRuntimeValue.mockImplementation((_playerName, key) => {
             if (key === 'superiorityDice') return 4;
-            if (key === SELECTION_KEY) return ['Evasive Footwork'];
             if (key === 'targetEffects') return [existingRow];
             return undefined;
         });
@@ -294,16 +261,31 @@ describe('executeManeuver — attack/bonus action effects', () => {
             'Evasive Footwork'
         );
 
-        expect(result.payload.description).toContain('Disengage action');
-        // Face 1 — the canonical self-target te row APPENDED through the
-        // canonical bucket seam (forwarded to setRuntimeValue; the pre-existing
-        // row SURVIVES — alongside, never replacing).
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('Evasive Footwork: Rolled d8 for 4. You take the Disengage action and gain +4 AC until the start of your next turn.');
+
+        // The canonical temporary-AC surface (the rolled face + the maneuver as
+        // the display source) + the creature-anchored clear clock.
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'baitAndSwitchActive', true, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'baitAndSwitchBonus', 4, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'baitAndSwitchSource', 'Evasive Footwork', 'test-campaign');
+        expect(addExpiration).toHaveBeenCalledWith({
+            attackerName: 'TestFighter',
+            targetName: 'TestFighter',
+            effects: [{ type: 'bait_and_switch_clear' }],
+            campaignName: 'test-campaign',
+            rounds: undefined,
+            expireOnCreatureName: 'TestFighter',
+        });
+
+        // B4-7b: the canonical self-target te row APPENDED through the
+        // canonical bucket seam — the pre-existing row SURVIVES (alongside,
+        // never replacing) — + the single remove_target_effect expiry clock.
         expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
             existingRow,
             { target: 'TestFighter', source: 'Evasive Footwork', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
         ], 'test-campaign');
-        // Face 2 — the single expiry clock: remove_target_effect at turn start.
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: 'TestFighter',
             targetName: 'TestFighter',
@@ -312,9 +294,11 @@ describe('executeManeuver — attack/bonus action effects', () => {
             rounds: undefined,
             expireOnCreatureName: 'TestFighter',
         });
-        // Alongside, never replacing: the baitAndSwitch AC write + the event
-        // stamp still land (the rider ADDS state; it replaces nothing).
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'baitAndSwitchActive', true, 'test-campaign');
+
+        // PP173/#402: the Disengage-action EVENT — RAW "take the Disengage
+        // action" (the 2024 Sentinel Guardian disjunct's read path), stamped
+        // alongside the state writes (common/disengageEvent.js; cold-cache
+        // round 1).
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.objectContaining({
             creatureName: 'TestFighter',
             sourceName: 'Evasive Footwork',
@@ -334,9 +318,8 @@ describe('executeManeuver — attack/bonus action effects', () => {
     // movement-lane twin (executeMovementManeuver) is pinned in
     // combatSuperiorityMovementManeuvers.test.js.
     it('S245: 5e Evasive Footwork (ac_bonus_while_moving) stamps the AC trio + clear clock, targetless description, NO Disengage event/state', async () => {
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+        getRuntimeValue.mockImplementation((_playerName, key) => {
             if (key === 'superiorityDice') return 4;
-            if (key === SELECTION_KEY) return ['Evasive Footwork'];
             return undefined;
         });
 
@@ -381,10 +364,9 @@ describe('executeManeuver — attack/bonus action effects', () => {
         expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
     });
 
-    it('handles dash_and_damage effect', async () => {
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+    it('dash_and_damage stamps the pending die value and claims the Dash copy', async () => {
+        getRuntimeValue.mockImplementation((_playerName, key) => {
             if (key === 'superiorityDice') return 4;
-            if (key === SELECTION_KEY) return ['Lunging Attack'];
             return undefined;
         });
 
@@ -399,11 +381,16 @@ describe('executeManeuver — attack/bonus action effects', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'lungingAttackDieValue', 4, 'test-campaign');
     });
 
+    // Executor-level Relentless wiring: a 0-dice 2024 holder with the passive
+    // is NOT refused at the press gate (checkSuperiorityDice's freeRollFace
+    // rescue) — the runner rolls the free d8, stamps the round latch, and the
+    // popup carries the Relentless face. rollManeuverDie internals are pinned
+    // in combatSuperiorityUtils.test.js; the handler-level modal gate in
+    // combatSuperiorityHandler.test.js — this test owns the executeManeuver
+    // seam between them.
     it('uses Relentless when passive exists and not used this round', async () => {
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+        getRuntimeValue.mockImplementation((_playerName, key) => {
             if (key === 'superiorityDice') return 0;
-            if (key === SELECTION_KEY) return ['Trip Attack'];
-            if (key === 'relentlessUsedRound') return undefined;
             return undefined;
         });
 
@@ -430,11 +417,9 @@ describe('executeManeuver — attack/bonus action effects', () => {
         // getCombatSummary(undefined) is null). Pre-fix the unthreaded stamp
         // resolved 1 and the appliedRound pin below fails honestly.
         vi.mocked(getCurrentCombatRound).mockImplementation((cn) => (cn ? 3 : 1));
-        const mockTargetEffects = [];
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+        getRuntimeValue.mockImplementation((_playerName, key) => {
             if (key === 'superiorityDice') return 4;
-            if (key === SELECTION_KEY) return ['Feinting Attack'];
-            if (key === 'targetEffects') return mockTargetEffects;
+            if (key === 'targetEffects') return [];
             return undefined;
         });
 

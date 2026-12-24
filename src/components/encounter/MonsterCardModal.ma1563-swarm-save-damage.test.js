@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-1563: Swarm of Poisonous Snakes "Bites" save transport — the DC-chip
 // press routes ActionSaveRoll → saveChipPlan.formula → executeBlockSaveRoll →
 // buildAbilitySaveRollContext → saveProcessing.applySaveDamage, which rolls
@@ -11,8 +11,16 @@
 // • swarm Bites disk row byte-lock + file-wide 4d6 uniqueness:
 //   MonsterCardModal.ma1578-tarrasque-swallow.test.jsx 'MA-1578 disk data
 //   locks' describe
-// • parseSaveDamageFields structured-key helper (incl. legacy byte-inert null):
-//   MonsterCardHelpers.ma1563-swarm-save-damage.test.js
+// • parseSaveDamageFields structured-key helper + byte-inert null for the
+//   legacy swarm row: MonsterCardHelpers.ma1563-swarm-save-damage.test.js
+// • byte-inert legacy faces downstream (pruned here 2026-12-24 — every leg
+//   pinned by a stronger/more general test): chip fallthrough to
+//   damage_dice_primary = extractDamageDiceFromDescription existingDamageDice
+//   short-circuit (MonsterCardModal.jsx :1002), pinned by
+//   MonsterCardModal.ma1329-poisonous-snake-bite.test.js; ctx legacy
+//   passthrough (saveDamageFormula + primaryDamageType verbatim) pinned by
+//   MonsterCardModal.secondary-save-transport.test.js 'threads secondary onto
+//   the block-save context' (brazen gorgon, non-null formula + type)
 // • predicate truth tables + generic dc/type/secondary transport:
 //   MonsterCardModal.secondary-save-transport.test.js :111-128
 // • full-on-fail/zero-on-success half math: applyDamage.save-full.test.js (MA-0218)
@@ -30,18 +38,14 @@ const getDamageTypesForAction = (action) => [action?.damage_type_primary || 'Pie
 const swarmRow = JSON.parse(readFileSync(resolve(__dirname, '../../../public/data/monsters.json'), 'utf8'))
   .find((m) => m.index === 'swarm-of-poisonous-snakes').actions[0];
 
-const legacyRow = (() => {
-  const row = { ...swarmRow };
-  delete row.save_damage_dice;
-  delete row.save_damage_type;
-  return row;
-})();
-
-describe('MA-1563 swarm Bites save chip plan', () => {
+describe('MA-1563 swarm Bites save damage transport', () => {
   it('authored save_damage_dice owns the chip formula — exact plan shape, 4d6 pool rollable', () => {
     // clickable:false is byte-correct here: it only gates the UNROLLABLE fallback
     // chip; the rollable:true branch renders the dice + "DC 10 Constitution"
     // spans unconditionally clickable (ActionSaveRoll), so the press works.
+    // (The pure-save SWALLOW clickable:true face + attackerCannotAct gate are
+    // pinned by ma1578-tarrasque-swallow.test.jsx; this is the attack_bonus
+    // row's face.)
     expect(saveChipPlan(swarmRow, false)).toEqual({
       riderOnly: false,
       formula: '4d6',
@@ -49,9 +53,7 @@ describe('MA-1563 swarm Bites save chip plan', () => {
       clickable: false,
     });
   });
-});
 
-describe('MA-1563 swarm Bites save roll context transport', () => {
   it('save context overrides with authored 4d6 Poison — discriminating legacy "2d6" formula input never rolls/logs the attack pool', () => {
     const ctx = buildAbilitySaveRollContext({
       monsterName: 'Swarm of Poisonous Snakes 1',
@@ -74,27 +76,6 @@ describe('MA-1563 swarm Bites save roll context transport', () => {
     // no fabricated second leg — the save pool rides the primary save leg alone
     expect(ctx.autoDamageSecondaryFormula).toBeNull();
     expect(ctx.autoDamageSecondaryDamageType).toBeNull();
-  });
-
-  it('byte-inert face: legacy swarm row without the keys — chip AND context keep the pre-fix 2d6 piercing transport', () => {
-    const plan = saveChipPlan(legacyRow, false);
-    expect(plan.formula).toBe('2d6');
-    expect(plan.rollable).toBe(true);
-    const ctx = buildAbilitySaveRollContext({
-      monsterName: 'Swarm of Poisonous Snakes 1',
-      target: { name: 'Bandit 1', type: 'monster' },
-      spellName: null,
-      action: legacyRow,
-      saveType: 'CON',
-      dcSuccess: 'half',
-      saveDamageFormula: plan.formula, // ActionSaveRoll hands off the chip plan
-      saveConditions: [],
-      usesGate: null,
-      prerequisite: null,
-      getDamageTypesForAction,
-    });
-    expect(ctx.autoDamageFormula).toBe('2d6');
-    expect(ctx.autoDamageDamageType).toBe('piercing');
   });
 
   it('attack chip stays 2d6 Piercing — save_damage keys never bleed to the attack side', () => {

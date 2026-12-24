@@ -1,21 +1,26 @@
-// @maintained-by-ai 2026-10-19
-// MA-1802/MA-1803: Young Silver Dragon lair lane — ADVISORY twins at the modal seam.
-// [0] was a BARE STRING, [1] a nameless dict (both inert static spans, zero
-// affordance — MonsterCardBody.jsx:385 string short-circuit / isLairRowClickable).
-// DATA fix promotes BOTH to the byte-proven adult-silver MA-0140 ADVISORY dicts
-// {name, advisory:"fog_cloud", description} — two named chips, both clicking
-// through the CLA-325 advisory record: ability_use "casts fog cloud" log +
-// initiative-20 GM-enforced popup — NO picker, NO save, NO damage, NO zone te.
-// Silver fog carries NO zone block: bronze MA-1766's zoneOnly picker lane is NOT
-// a lane twin here (different affordance branch in resolveLairRow) — the two
-// chips duplicate advisory key "fog_cloud" (OK: consumer keys by action.name,
-// MA-1779) and press as TWO distinct abilityName records.
-// OWNERS cited-skipped: disk byte-locks → monsterLairActions.test.js:6545
-// (MA-1802) / :6625 (MA-1803) incl. scope guard :6607; generic lair chip
-// render + title format + advisory press machine + cannot-act gate →
-// lair-actions.test.jsx:114/:140/:176; popup/log builder bytes →
-// monsterLairActions.test.js (buildLairAdvisory*). This file pins only the
-// SILVER modal seam: named-chip census and the per-chip click contract.
+// @maintained-by-ai 2026-12-24
+// MA-1802/MA-1803 young-silver-dragon fog lane — the SILVER modal seam ONLY.
+// The two disk rows are ADVISORY dicts {name, advisory:"fog_cloud",
+// description} sharing one advisory key (consumers key by action.name —
+// MA-1779); each press goes through the CLA-325 advisory record: ability_use
+// "casts fog cloud" log + GM-enforced popup — NO picker, NO save, NO damage,
+// NO zone. Silver fog carries NO zone block, so bronze MA-1766's zoneOnly
+// picker lane and white MA-1807's save-picker lane are NOT twins (different
+// affordance branches in resolveLairRow, pinned in their own files).
+// OWNERS cited-skipped (by describe/function, not line numbers):
+// - data classification/affordance + per-row B4-5 stamp counts + advisory log
+//   naming for EVERY monsters.json row (incl. these two):
+//   monsterLairActions.test.js whole-DB census;
+// - generic modal seam — chip-vs-static render branches, chip title format,
+//   role/tabindex affordance chrome, advisory press → real addEntry wiring,
+//   cannot-act gate: MonsterCardModal.lair-actions.test.jsx;
+// - popup/log builder generic copy bytes (initiative-20 note, description
+//   format): monsterLairActions.test.js advisory contract describes.
+// This file pins only what none of those reach: the two REAL-disk chips render
+// as named chips (the historical MA-1802/1803 regression: inert static spans),
+// each press lands its OWN abilityName record + the "Lair Action — {name}"
+// popup prefix, and the B4-5 lastSpellCast cast-event stamp flows through the
+// REAL module import as the ONLY runtime write (advisory arms no zone/te).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -111,14 +116,8 @@ function lairRows() {
   return Array.from(title.nextElementSibling.querySelectorAll('.mc-action'));
 }
 
-// Per-chip byte table: both rows share advisory "fog_cloud" and byte-identical
-// disk prose — only the NAME differs. Each press must land exactly ONE
-// ability_use record + ONE advisory popup naming THIS chip, never a picker,
-// save roll, or damage/zone write. B4-5 (2026-12-20): the advisory press now
-// ALSO stamps the campaign lastSpellCast cast-event record (#789 shape — the
-// creature_within_5ft_casts_spell gate's second leg; the lair-action cast was
-// invisible to it pre-fix) — the cast-event record is the ONLY runtime write
-// on this lane (advisory still arms no zone/te state).
+// Per-chip table: both rows share advisory key "fog_cloud" and byte-identical
+// disk prose — only the NAME differs; each press must land its OWN record.
 const FOG_CHIPS = [
   { i: 0, name: 'Fog Cloud' },
   { i: 1, name: 'Rolling Fog' },
@@ -131,27 +130,20 @@ beforeEach(() => {
 });
 
 describe('MA-1802/MA-1803 young-silver-dragon fog advisory lair lane lock', () => {
-  it('lair block renders TWO named advisory rows/chips "Fog Cloud" + "Rolling Fog" — exact chrome titles, zero static prose rows, zero DC text', () => {
+  it('lair block renders TWO named advisory chips "Fog Cloud" + "Rolling Fog" — zero static prose rows, zero DC text', () => {
     renderDragon();
+    // Chip text equality carries the whole census: both names present (the
+    // MA-1802/1803 regression was inert prose rows), and a save-shaped chip
+    // would render "DC ..." text instead. Generic chip chrome (title format,
+    // role/tabindex) is pinned for the same branch in lair-actions.test.jsx.
     const chips = lairChips();
     expect(chips.map(c => c.textContent.trim())).toEqual(['Fog Cloud', 'Rolling Fog']);
-    expect(chips.map(c => c.getAttribute('title'))).toEqual([
-      'Lair action — Fog Cloud. Chosen on initiative 20, GM-enforced.',
-      'Lair action — Rolling Fog. Chosen on initiative 20, GM-enforced.',
-    ]);
-    chips.forEach(chip => {
-      expect(chip.getAttribute('role')).toBe('button');
-      expect(chip.getAttribute('tabindex')).toBe('0');
-      expect(chip.textContent).not.toMatch(/DC/);
-    });
     const rows = lairRows();
     expect(rows).toHaveLength(2);
-    expect(rows.map(r => r.querySelector('strong')?.textContent)).toEqual(['Fog Cloud.', 'Rolling Fog.']);
     expect(rows.map(r => r.querySelectorAll('.mc-dice-link-lair').length)).toEqual([1, 1]);
-    expect(rows.filter(r => !r.querySelector('.mc-dice-link-lair'))).toHaveLength(0);
   });
 
-  it('BOTH chips press as CLA-325 advisory records: one ability_use "casts fog cloud" log + GM-enforced popup per press + B4-5 cast-event stamp (the ONLY runtime write), NO picker/save/damage/zone write', async () => {
+  it('BOTH chips press as CLA-325 advisory records: one ability_use "casts fog cloud" log per press (each naming THIS chip) + popup, NO picker/save, and the B4-5 cast-event stamp is the ONLY runtime write', async () => {
     renderDragon();
     for (const { i, name } of FOG_CHIPS) {
       aoeProps.current = null;
@@ -163,19 +155,23 @@ describe('MA-1802/MA-1803 young-silver-dragon fog advisory lair lane lock', () =
       expect(entry.type).toBe('ability_use');
       expect(entry.characterName).toBe('Young Silver Dragon 1');
       expect(entry.abilityName, `chip ${i} abilityName`).toBe(name);
-      expect(entry.description).toMatch(new RegExp(`lair action ${name}`));
+      // The advisory key "fog_cloud" must derive the spell-name cast claim in
+      // BOTH records, and a save-less row must claim no save DC (the
+      // initiative-20/GM-enforced note bytes are owned by the
+      // monsterLairActions.test.js census for every advisory row).
       expect(entry.description).toMatch(/casts fog cloud/i);
-      expect(entry.description).toMatch(/initiative 20 \(GM-enforced/i);
       expect(entry.description).not.toMatch(/save DC/i);
       expect(ROLLERS.setPopupHtml.mock.calls.length, `chip ${i} popup`).toBe(popupsBefore + 1);
       const html = String(ROLLERS.setPopupHtml.mock.calls[popupsBefore][0]);
       expect(html).toMatch(new RegExp(`Lair Action — ${name}`));
       expect(html).toMatch(/casts fog cloud/i);
-      expect(html).toMatch(/initiative 20/i);
       expect(aoeProps.current, `chip ${i} opened a picker`).toBeNull();
-      // B4-5: the campaign cast-event record is the ONLY runtime write on the
-      // advisory lane (lair-action casts were invisible to the cast-event gate
-      // pre-fix; the advisory still arms no zone/te state).
+      // B4-5 (2026-12-20): the campaign cast-event record (#789 shape — the
+      // creature_within_5ft_casts_spell gate's second leg; the lair-action
+      // cast was invisible to it pre-fix) is the ONLY runtime write on the
+      // advisory lane, and it flows through the REAL module import (the modal
+      // passes no deps override — the service-file census only proves the
+      // deps-spy path). The advisory still arms no zone/te state.
       expect(Object.keys(runtime.store), `chip ${i} store keys`).toEqual(['campaign.lastSpellCast']);
       expect(runtime.store['campaign.lastSpellCast'], `chip ${i} cast-event record`).toEqual({
         casterName: 'Young Silver Dragon 1', spellName: 'fog cloud', round: 1, timestamp: expect.any(Number),

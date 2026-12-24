@@ -1,17 +1,21 @@
-// @maintained-by-ai 2026-10-14
-// Tests for CharActionModals.jsx close/confirm wiring:
+// @maintained-by-ai 2026-12-23
+// Tests for CharActionModals.jsx close/confirm HOST wiring — the modal
+// components themselves are mocked to minimal test doubles (their own
+// behavior lives in modals/**.test.jsx):
 // - attackRiderModal generic close (clears modal, refreshes target effects,
 //   does NOT resume the attack pipeline for non-resuming actions)
-// - openHandFromFlurry renders the current flurry target and its close/confirm
-//   handlers (skip vs confirm + refresh events)
+// - openHandFromFlurry host wiring: renders the current queue target, and the
+//   skip-vs-confirm lanes (handler args, returned promise, refresh events).
+//   Queue advance/clear belongs to the hook — the host never unmounts it.
 //
 // Covered elsewhere (NOT duplicated here):
 // - shieldBashModal, quiveringPalmModal close → modal-closes-2.test.jsx
 // - openHandTechniqueModal close → CharActionModals.handler-callbacks.test.jsx
 // - Stalker's Flurry / Charger / Cunning Strike resume-on-close → *-resume.test.jsx
-// - useCharActionModals flurry handler logic → useModalHandlers-flurry.test.js
+// - openHandFromFlurry handler logic (queue advance, roster gate, latch)
+//   → useModalHandlers-flurry.test.js
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import CharActionModals from './CharActionModals.jsx';
 import { createBaseProps } from './CharActionModals.test-utils.jsx';
@@ -70,7 +74,13 @@ describe('CharActionModals — modal close handlers', () => {
     vi.clearAllMocks();
   });
 
-  it('closes attackRiderModal, refreshes target effects, and does not resume the pipeline for a plain action', () => {
+  afterEach(() => {
+    // Failure-safe spy cleanup (a mid-test assertion failure must not leak
+    // the window.dispatchEvent spy into later tests).
+    vi.restoreAllMocks();
+  });
+
+  it('closes attackRiderModal, refreshes target effects exactly once, and does not resume the pipeline for a plain action', () => {
     const setModalState = vi.fn();
     const resumeAttackPipeline = vi.fn();
     const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
@@ -83,17 +93,22 @@ describe('CharActionModals — modal close handlers', () => {
     );
     fireEvent.click(screen.getByTestId('attack-rider-close'));
     expect(setModalState).toHaveBeenCalledWith({ attackRiderModal: null });
-    expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'target-effects-updated' }));
+    // Close is the app-wide signal that target effects changed — exactly one
+    // dispatch, so downstream listeners don't double-refresh.
+    const refreshes = dispatchSpy.mock.calls
+      .map(([event]) => event.type)
+      .filter(type => type === 'target-effects-updated');
+    expect(refreshes).toHaveLength(1);
     // Only resume-capable riders (Stalker's Flurry, Charger, Cunning Strike)
     // resume on close — a plain action must leave the pipeline paused state alone.
     expect(resumeAttackPipeline).not.toHaveBeenCalled();
-    dispatchSpy.mockRestore();
   });
 
-  it('openHandFromFlurry shows the current target; close skips, confirm confirms — both refresh effects and combat summary', () => {
+  it('openHandFromFlurry shows the current target; close skips, confirm confirms — both refresh and neither unmounts the queue', () => {
     const handleSkip = vi.fn();
     const dispatchSentinel = Promise.resolve();
     const handleConfirm = vi.fn(() => dispatchSentinel);
+    const setModalState = vi.fn();
     const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
     // fixpass#1073 — ruling #34(i): the host threads its `characters` roster
     // through the confirm argument (the useModalHandlers hook has no characters
@@ -116,7 +131,7 @@ describe('CharActionModals — modal close handlers', () => {
             saveDc: 15,
           },
         }}
-        setModalState={vi.fn()}
+        setModalState={setModalState}
       />
     );
 
@@ -139,9 +154,13 @@ describe('CharActionModals — modal close handlers', () => {
     // Close declines via the skip handler.
     dispatchSpy.mockClear();
     fireEvent.click(screen.getByTestId('open-hand-close'));
-    expect(handleSkip).toHaveBeenCalled();
+    expect(handleSkip).toHaveBeenCalledTimes(1);
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'target-effects-updated' }));
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'combat-summary-updated' }));
-    dispatchSpy.mockRestore();
+
+    // Neither lane unmounts the queue itself — advancing/clearing targets is
+    // the hook's job (useModalHandlers-flurry.test.js); a host-side clear here
+    // would destroy the remaining targets mid-flurry.
+    expect(setModalState).not.toHaveBeenCalled();
   });
 });

@@ -1,15 +1,18 @@
-// @maintained-by-ai 2026-10-19: 2026-10-19
-// MN-017 lane (clearRiposteDieOnMiss, attackPostProcessing.js:167-189): an armed
+// @maintained-by-ai 2026-12-24
+// MN-017 lane (clearRiposteDieOnMiss, attackPostProcessing.js:173-195): an armed
 // pendingRiposteDieValue proves a Riposte press rides this attack — the damage
 // pipeline consumes it on HITS only (attackRollDamageSteps-bonuses-basic pins that
 // consume there), so a resolved MISS must clear the die here in ONE merged,
 // campaign-pinned setRuntimeBatch and log the spent reaction with exact bytes.
-// Falsified by a hit-only gate flip (miss leg fails), by dropping the
-// `finalHit !== false` gate (unresolved leg wrongly clears), by dropping the
-// `Number(die) > 0` armed guard (zero-die leg wrongly clears), by splitting the
-// defect-1 heal into a second racy write, and by rewriting the log bytes.
-// Auto-miss is NOT a separate face: this branch reads finalHit only (:168), so an
-// auto-miss miss resolves through the identical miss-path bytes — cited, not covered.
+// Falsified by a hit-only gate flip (the zero-bytes legs fail), by dropping the
+// `finalHit !== false` gate (the unresolved leg wrongly clears), by dropping the
+// `Number(die) > 0` armed guard (the zero-die leg wrongly clears), by splitting the
+// merged heal into a racy setRuntimeValue, by recomputing the latch instead of
+// reading it (7 ≠ round-1 fallback), by dropping identity preservation, and by
+// rewriting the log bytes.
+// Auto-miss is NOT a separate face: resolveHit stamps hit:false on an auto-miss
+// (hitResolution.js) and this branch reads finalHit only, so an auto-miss miss
+// resolves through the identical miss-path bytes — cited, not covered.
 // Turn-based mandate: the _Riposte_usedRound latch is round-stamped, never clocked.
 // Family map: generic attack dispatch gates owned by
 // useLoggedDiceRollAttack.potent-cantrip.test.js; MA-1170 shield
@@ -18,16 +21,12 @@
 // re-litigated here. Grant-side arming owned by executeActionManeuvers.riposte.test.js
 // — cited, not duplicated.
 // MA-1463 adjudication: no guardian_protection face in this lane — that activeBuffs
-// stamp is consumed by consumeGuardianProtectionAcBonus (source :256-278), still
-// lane-less app-wide; cited here, not claimed (riposte ticket stays ticket-distinct).
-// Old→new: t1 miss-clear fuzzy toContain log → armed miss leg (exact write+log
-// bytes, campaign pinned, stateful final-store, no identity key fabricated);
-// t2 hit-no-clear + new finalHit-undefined → survives it.each (zero riposte bytes,
-// store byte-identical); t3 no-die control + new die=0 → unarmed it.each (both
-// armed guards falsifiable); t4 auto-miss-clear → REMOVED (branch reads finalHit
-// only — same code path as t1, zero coverage delta); t5 defect-1 merged write →
-// kept (exact single-batch bytes, latch READ not recomputed: 7 ≠ fallback round 1,
-// no split setRuntimeValue).
+// stamp is consumed by consumeGuardianProtectionAcBonus, still lane-less app-wide;
+// cited here, not claimed (riposte ticket stays ticket-distinct).
+// Old→new: t1 miss-clear + t4 defect-1 heal CONSOLIDATED into one it.each — same
+// merged-write + exact-log face, legs differ only in seeded latch/identity state,
+// and each leg now carries the other's falsifiers (split-write check on the
+// unstamped leg, log bytes on the stamped leg). t2/t3 zero-byte legs kept as-is.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
@@ -153,14 +152,30 @@ describe('processAttackAfterResult — MN-017 Riposte pending-die miss cleanup',
         });
     });
 
-    it('armed riposte MISS: ONE campaign-pinned merged clear + exact die-expended log bytes', async () => {
-        armStore({ pendingRiposteDieValue: 2 });
+    it.each([
+        [
+            'unstamped face — latch falls back to the round; no identity key fabricated',
+            { pendingRiposteDieValue: 2 },
+            { pendingRiposteDieValue: null, _Riposte_usedRound: 1 },
+            false,
+        ],
+        [
+            'stamped face — latch READ (7 ≠ round-1 fallback) + attack identity preserved',
+            { pendingRiposteDieValue: 3, _Riposte_usedRound: 7, _Riposte_appliedAttack: 'd20:2+3:Bandit 2' },
+            { pendingRiposteDieValue: null, _Riposte_usedRound: 7, _Riposte_appliedAttack: 'd20:2+3:Bandit 2' },
+            true,
+        ],
+    ])('armed riposte MISS (%s): ONE campaign-pinned merged clear + exact die-expended log bytes', async (_label, arm, expectedHeal, identityInStore) => {
+        armStore(arm);
 
         await runAttack(false);
 
-        expect(riposteWrites()).toEqual([[HOLDER, { pendingRiposteDieValue: null, _Riposte_usedRound: 1 }, CAMPAIGN]]);
-        // No stamp was ever granted — the heal must not fabricate an identity key.
-        expect('_Riposte_appliedAttack' in store[HOLDER]).toBe(false);
+        // ONE batch carries the whole heal — never a racy split setRuntimeValue.
+        expect(riposteWrites()).toEqual([[HOLDER, expectedHeal, CAMPAIGN]]);
+        expect(setRuntimeValue).not.toHaveBeenCalledWith(HOLDER, 'pendingRiposteDieValue', null, CAMPAIGN);
+        // The heal never fabricates (unstamped leg) nor erases (stamped leg) the identity key.
+        expect('_Riposte_appliedAttack' in store[HOLDER]).toBe(identityInStore);
+        expect(riposteState()).toEqual(expectedHeal);
         const logs = riposteLogCalls();
         expect(logs).toHaveLength(1);
         const [campaign, entry] = logs[0];
@@ -200,25 +215,5 @@ describe('processAttackAfterResult — MN-017 Riposte pending-die miss cleanup',
         expect(riposteWrites()).toHaveLength(0);
         expect(riposteState()).toEqual({ pendingRiposteDieValue: die });
         expect(riposteLogCalls()).toHaveLength(0);
-    });
-
-    it('defect-1 heal: re-stamps the existing latch and preserves attack identity in the SAME single write', async () => {
-        armStore({ pendingRiposteDieValue: 3, _Riposte_usedRound: 7, _Riposte_appliedAttack: 'd20:2+3:Bandit 2' });
-
-        await runAttack(false);
-
-        // Latch is READ (7), not recomputed from the round-1 fallback; identity is
-        // preserved; ONE batch carries everything — no racy split write.
-        expect(riposteWrites()).toEqual([[HOLDER, {
-            pendingRiposteDieValue: null,
-            _Riposte_usedRound: 7,
-            _Riposte_appliedAttack: 'd20:2+3:Bandit 2',
-        }, CAMPAIGN]]);
-        expect(setRuntimeValue).not.toHaveBeenCalledWith(HOLDER, 'pendingRiposteDieValue', null, CAMPAIGN);
-        expect(riposteState()).toEqual({
-            pendingRiposteDieValue: null,
-            _Riposte_usedRound: 7,
-            _Riposte_appliedAttack: 'd20:2+3:Bandit 2',
-        });
     });
 });

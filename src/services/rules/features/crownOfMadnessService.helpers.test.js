@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerCrownOfMadness } from './crownOfMadnessService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -18,13 +18,15 @@ vi.mock('../../npcs/monsterUtils.js', () => ({
     getMonsterData: vi.fn(),
 }));
 
-// Branches of the private helpers (isTargetHumanoid, resolveCrownSaveDc,
-// spellSlotLevel composition, advantage flag) that the base lane
-// crownOfMadnessService.test.js does NOT reach through triggerCrownOfMadness.
-// The base lane pins: name matching, target resolution, the happy-path action
-// (type/saveDc 15/targetName/advantage true), spellSlotLevel 2 (from the
-// disk-canon fixture level), return passthrough, and mapName passthrough —
-// not repeated here.
+// Branches of the triggerCrownOfMadness private helpers that the base lane
+// crownOfMadnessService.test.js does NOT reach through the trigger: the
+// non-Humanoid rejection, the Humanoid-default paths (player-type short-circuit,
+// absent/null combat context, typeless or failed monster data), the self-cast
+// advantage-false, the saveDc override/fallback tiers, and the metaCtx.slotLevel
+// precedence. The base lane pins the happy-path envelope (name gate, target
+// resolution, saveDc 15 from spellAbilities, spellSlotLevel from spell.level,
+// advantage true, slot-guard throw, result/error handling) — not repeated here;
+// the turn-END repeat-save consumer lives in crownOfMadnessService.turnEnd.test.js.
 describe('crownOfMadnessService helper branches', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -42,224 +44,214 @@ describe('crownOfMadnessService helper branches', () => {
         proficiency: 4,
     };
 
-    describe('isTargetHumanoid rejection', () => {
-        it.each([
-            ['Wolf', 'Beast'],
-            ['Oozy', 'Ooze'],
-        ])('returns automation_info popup naming %s and skips the handler when target type is %s', async (targetName, type) => {
-            getCombatContext.mockResolvedValue({
-                creatures: [
-                    { name: 'Wizard', type: 'player' },
-                    { name: targetName, type: 'npc' },
-                ],
-            });
-            getMonsterData.mockResolvedValue({ type });
-
-            const result = await triggerCrownOfMadness(
-                baseSpell,
-                { targetName },
-                baseStats,
-                campaignName,
-                mapName,
-            );
-
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Crown of Madness',
-                    description: `No effect. ${targetName} is not a Humanoid.`,
-                },
-            });
-            expect(executeHandler).not.toHaveBeenCalled();
+    it('returns the automation_info popup naming a non-Humanoid target and skips the handler', async () => {
+        getCombatContext.mockResolvedValue({
+            creatures: [
+                { name: 'Wizard', type: 'player' },
+                { name: 'Wolf', type: 'npc' },
+            ],
         });
+        getMonsterData.mockResolvedValue({ type: 'Beast' });
+
+        const result = await triggerCrownOfMadness(
+            baseSpell,
+            { targetName: 'Wolf' },
+            baseStats,
+            campaignName,
+            mapName,
+        );
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Crown of Madness',
+                description: 'No effect. Wolf is not a Humanoid.',
+            },
+        });
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    describe('isTargetHumanoid defaults', () => {
-        it('treats player-type creatures as Humanoid without consulting monster data', async () => {
-            executeHandler.mockResolvedValue({ type: 'popup' });
-            getCombatContext.mockResolvedValue({
-                creatures: [
-                    { name: 'Wizard', type: 'player' },
-                    { name: 'Cleric', type: 'player' },
-                ],
-            });
-
-            const result = await triggerCrownOfMadness(
-                baseSpell,
-                { targetName: 'Cleric' },
-                baseStats,
-                campaignName,
-                mapName,
-            );
-
-            expect(result).toEqual({ type: 'popup' });
-            expect(getMonsterData).not.toHaveBeenCalled();
-            expect(executeHandler).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    automation: expect.objectContaining({ targetName: 'Cleric' }),
-                }),
-                baseStats,
-                campaignName,
-                mapName,
-            );
+    it('treats player-type creatures as Humanoid without consulting monster data', async () => {
+        executeHandler.mockResolvedValue({ type: 'popup' });
+        getCombatContext.mockResolvedValue({
+            creatures: [
+                { name: 'Wizard', type: 'player' },
+                { name: 'Cleric', type: 'player' },
+            ],
         });
 
-        it.each([
-            ['target absent from a populated combat context', { creatures: [{ name: 'Wizard', type: 'player' }] }, 'UnknownTarget', undefined, false],
-            ['combat context has no creatures', { creatures: [] }, 'Unknown', undefined, false],
-            ['combat context is null', null, 'Unknown', undefined, false],
-            ['monster data resolves without a type', { creatures: [{ name: 'Mystery', type: 'npc' }] }, 'Mystery', { challenge_rating: 5 }, true],
-        ])('defaults to Humanoid when %s', async (_label, context, targetName, monsterData, expectedAdvantage) => {
-            executeHandler.mockResolvedValue({ type: 'popup' });
-            getCombatContext.mockResolvedValue(context);
-            if (monsterData) {
-                getMonsterData.mockResolvedValue(monsterData);
-            }
+        const result = await triggerCrownOfMadness(
+            baseSpell,
+            { targetName: 'Cleric' },
+            baseStats,
+            campaignName,
+            mapName,
+        );
 
-            const result = await triggerCrownOfMadness(
-                baseSpell,
-                { targetName },
-                baseStats,
-                campaignName,
-                mapName,
-            );
-
-            expect(result).toEqual({ type: 'popup' });
-            expect(executeHandler).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    automation: expect.objectContaining({
-                        type: 'crown_of_madness',
-                        saveDc: 15,
-                        targetName,
-                        advantage: expectedAdvantage,
-                    }),
-                }),
-                baseStats,
-                campaignName,
-                mapName,
-            );
-        });
-
-        it('defaults to Humanoid and logs a warning when monster data fails to load', async () => {
-            executeHandler.mockResolvedValue({ type: 'popup' });
-            getCombatContext.mockResolvedValue({
-                creatures: [{ name: 'Mystery', type: 'npc' }],
-            });
-            getMonsterData.mockRejectedValue(new Error('Failed to load'));
-            const consoleSpy = vi.spyOn(console, 'warn');
-
-            const result = await triggerCrownOfMadness(
-                baseSpell,
-                { targetName: 'Mystery' },
-                baseStats,
-                campaignName,
-                mapName,
-            );
-
-            expect(result).toEqual({ type: 'popup' });
-            expect(consoleSpy).toHaveBeenCalledWith(
-                expect.stringContaining('[crownOfMadnessService] Monster type unavailable, defaulting to Humanoid:'),
-                expect.any(Error),
-            );
-            expect(executeHandler).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    automation: expect.objectContaining({ targetName: 'Mystery', advantage: true }),
-                }),
-                baseStats,
-                campaignName,
-                mapName,
-            );
-            consoleSpy.mockRestore();
-        });
+        expect(result).toEqual({ type: 'popup' });
+        expect(getMonsterData).not.toHaveBeenCalled();
+        expect(executeHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+                automation: expect.objectContaining({ targetName: 'Cleric' }),
+            }),
+            baseStats,
+            campaignName,
+            mapName,
+        );
     });
 
-    describe('advantage flag', () => {
-        it('is false when the target is the caster themself', async () => {
-            executeHandler.mockResolvedValue({ type: 'popup' });
-            getCombatContext.mockResolvedValue({
-                creatures: [
-                    { name: 'Wizard', type: 'player' },
-                    { name: 'Goblin', type: 'npc' },
-                ],
-            });
+    // One row per DISTINCT default-to-Humanoid path: the creature-absent find
+    // miss, the null-context guard, and the typeless monster-data fall-through.
+    // (An empty creatures list rides the same find miss as row 1 — not repeated.)
+    it.each([
+        ['target absent from a populated combat context', { creatures: [{ name: 'Wizard', type: 'player' }] }, 'UnknownTarget', undefined, false],
+        ['combat context is null', null, 'Unknown', undefined, false],
+        ['monster data resolves without a type', { creatures: [{ name: 'Mystery', type: 'npc' }] }, 'Mystery', { challenge_rating: 5 }, true],
+    ])('defaults to Humanoid when %s', async (_label, context, targetName, monsterData, expectedAdvantage) => {
+        executeHandler.mockResolvedValue({ type: 'popup' });
+        getCombatContext.mockResolvedValue(context);
+        if (monsterData) {
+            getMonsterData.mockResolvedValue(monsterData);
+        }
 
-            await triggerCrownOfMadness(
-                baseSpell,
-                { targetName: 'Wizard' },
-                baseStats,
-                campaignName,
-                mapName,
-            );
+        const result = await triggerCrownOfMadness(
+            baseSpell,
+            { targetName },
+            baseStats,
+            campaignName,
+            mapName,
+        );
 
-            expect(executeHandler).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    automation: expect.objectContaining({
-                        targetName: 'Wizard',
-                        advantage: false,
-                    }),
+        expect(result).toEqual({ type: 'popup' });
+        expect(executeHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+                automation: expect.objectContaining({
+                    type: 'crown_of_madness',
+                    saveDc: 15,
+                    targetName,
+                    advantage: expectedAdvantage,
                 }),
-                baseStats,
-                campaignName,
-                mapName,
-            );
-        });
+            }),
+            baseStats,
+            campaignName,
+            mapName,
+        );
     });
 
-    describe('save DC resolution', () => {
-        it.each([
-            ['metaCtx.spellSaveDc overrides spellAbilities', { spellSaveDc: 18 }, baseStats, 18],
-            ['spellAbilities.saveDc is used when no override', {}, baseStats, 15],
-            ['8 + proficiency when spellAbilities exists without saveDc', {}, { name: 'Wizard', spellAbilities: {}, proficiency: 4 }, 12],
-            ['8 + proficiency when spellAbilities is missing', {}, { name: 'Wizard', proficiency: 3 }, 11],
-            ['8 + default proficiency 2 on minimal stats', {}, {}, 10],
-        ])('%s resolves to %i', async (_label, metaCtx, stats, expectedDc) => {
-            executeHandler.mockResolvedValue({ type: 'popup' });
-            getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }] });
-            getMonsterData.mockResolvedValue({ type: 'Humanoid' });
-
-            await triggerCrownOfMadness(
-                baseSpell,
-                { targetName: 'Goblin', ...metaCtx },
-                stats,
-                campaignName,
-                mapName,
-            );
-
-            expect(executeHandler).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    automation: expect.objectContaining({ saveDc: expectedDc }),
-                }),
-                stats,
-                campaignName,
-                mapName,
-            );
+    it('defaults to Humanoid and logs a warning when monster data fails to load', async () => {
+        executeHandler.mockResolvedValue({ type: 'popup' });
+        getCombatContext.mockResolvedValue({
+            creatures: [{ name: 'Mystery', type: 'npc' }],
         });
+        getMonsterData.mockRejectedValue(new Error('Failed to load'));
+        const consoleSpy = vi.spyOn(console, 'warn');
+
+        const result = await triggerCrownOfMadness(
+            baseSpell,
+            { targetName: 'Mystery' },
+            baseStats,
+            campaignName,
+            mapName,
+        );
+
+        expect(result).toEqual({ type: 'popup' });
+        expect(consoleSpy).toHaveBeenCalledWith(
+            expect.stringContaining('[crownOfMadnessService] Monster type unavailable, defaulting to Humanoid:'),
+            expect.any(Error),
+        );
+        expect(executeHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+                automation: expect.objectContaining({ targetName: 'Mystery', advantage: true }),
+            }),
+            baseStats,
+            campaignName,
+            mapName,
+        );
+        consoleSpy.mockRestore();
     });
 
-    describe('slot level resolution', () => {
-        it.each([
-            ['metaCtx.slotLevel wins over spell.level', { slotLevel: 5 }, { name: 'Crown of Madness', level: 3 }, 5],
-            ['spell.level used when metaCtx has no slotLevel', {}, { name: 'Crown of Madness', level: 3 }, 3],
-        ])('%s resolves to slot %i', async (_label, metaCtx, spell, expectedSlot) => {
-            executeHandler.mockResolvedValue({ type: 'popup' });
-            getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }] });
-            getMonsterData.mockResolvedValue({ type: 'Humanoid' });
-
-            await triggerCrownOfMadness(
-                spell,
-                { targetName: 'Goblin', ...metaCtx },
-                baseStats,
-                campaignName,
-                mapName,
-            );
-
-            expect(executeHandler).toHaveBeenCalledWith(
-                expect.objectContaining({ spellSlotLevel: expectedSlot }),
-                baseStats,
-                campaignName,
-                mapName,
-            );
+    it('sets advantage false when the target is the caster themself', async () => {
+        executeHandler.mockResolvedValue({ type: 'popup' });
+        getCombatContext.mockResolvedValue({
+            creatures: [
+                { name: 'Wizard', type: 'player' },
+                { name: 'Goblin', type: 'npc' },
+            ],
         });
+
+        await triggerCrownOfMadness(
+            baseSpell,
+            { targetName: 'Wizard' },
+            baseStats,
+            campaignName,
+            mapName,
+        );
+
+        expect(executeHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+                automation: expect.objectContaining({
+                    targetName: 'Wizard',
+                    advantage: false,
+                }),
+            }),
+            baseStats,
+            campaignName,
+            mapName,
+        );
+    });
+
+    // resolveCrownSaveDc tiers. The spellAbilities.saveDc tier (no override → 15)
+    // is pinned by the base lane envelope test; the "spellAbilities present but
+    // without saveDc" shape rides the same optional-chaining miss as the missing
+    // shape below. Pinned here: the override tier and both 8 + proficiency tails.
+    it.each([
+        ['metaCtx.spellSaveDc overrides spellAbilities', { spellSaveDc: 18 }, baseStats, 18],
+        ['8 + proficiency when spellAbilities is missing', {}, { name: 'Wizard', proficiency: 3 }, 11],
+        ['8 + default proficiency 2 on minimal stats', {}, {}, 10],
+    ])('%s resolves to %i', async (_label, metaCtx, stats, expectedDc) => {
+        executeHandler.mockResolvedValue({ type: 'popup' });
+        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }] });
+        getMonsterData.mockResolvedValue({ type: 'Humanoid' });
+
+        await triggerCrownOfMadness(
+            baseSpell,
+            { targetName: 'Goblin', ...metaCtx },
+            stats,
+            campaignName,
+            mapName,
+        );
+
+        expect(executeHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+                automation: expect.objectContaining({ saveDc: expectedDc }),
+            }),
+            stats,
+            campaignName,
+            mapName,
+        );
+    });
+
+    // The spell.level fallback is pinned by the base lane envelope
+    // (spellSlotLevel 2); pinned here: the metaCtx.slotLevel precedence.
+    it('metaCtx.slotLevel wins over spell.level', async () => {
+        executeHandler.mockResolvedValue({ type: 'popup' });
+        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }] });
+        getMonsterData.mockResolvedValue({ type: 'Humanoid' });
+
+        await triggerCrownOfMadness(
+            { name: 'Crown of Madness', level: 3 },
+            { targetName: 'Goblin', slotLevel: 5 },
+            baseStats,
+            campaignName,
+            mapName,
+        );
+
+        expect(executeHandler).toHaveBeenCalledWith(
+            expect.objectContaining({ spellSlotLevel: 5 }),
+            baseStats,
+            campaignName,
+            mapName,
+        );
     });
 });

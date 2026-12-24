@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import CreateUndeadModal from './CreateUndeadModal.jsx';
@@ -84,14 +84,6 @@ describe('CreateUndeadModal', () => {
       expect(getConfirmButton()).toHaveTextContent('Create Undead (1)');
     });
 
-    it('minus floors at 1 even when maxTargets is 0 (min clamp beats zero cap)', () => {
-      renderModal({ maxTargets: 0 });
-      fireEvent.click(adjustButton('minus'));
-      fireEvent.click(adjustButton('minus'));
-      expect(countFor()).toBe('1');
-      expect(getTotalDisplay()).toHaveTextContent('Total creatures: 1 / 0');
-    });
-
     it('plus clamps at maxTargets and stays inert past the cap', () => {
       renderModal({ maxTargets: 2 });
       fireEvent.click(adjustButton('plus')); // 1 → 2
@@ -106,19 +98,19 @@ describe('CreateUndeadModal', () => {
   // ── Confirm ──
 
   describe('confirm', () => {
-    it.each([0, 2, 4])(
-      'calls onConfirm once with the exact ghoulCount after %i plus clicks',
-      (clicks) => {
-        const { onConfirm } = renderModal({ maxTargets: 5 });
-        for (let i = 0; i < clicks; i++) {
-          fireEvent.click(adjustButton('plus'));
-        }
-        expect(countFor()).toBe(String(1 + clicks));
-        fireEvent.click(getConfirmButton());
-        expect(onConfirm).toHaveBeenCalledTimes(1);
-        expect(onConfirm).toHaveBeenCalledWith({ ghoulCount: 1 + clicks });
-      }
-    );
+    // One dispatch instance at a NON-initial count (3): catches a hard-coded
+    // ghoulCount and a stale mount-time closure. The count-1 dispatch path is
+    // pinned by the committed-latch test below; count tracking (1↔2, label +
+    // total) is pinned by the count-adjustment tests above.
+    it('calls onConfirm once with the exact adjusted ghoulCount', () => {
+      const { onConfirm } = renderModal({ maxTargets: 5 });
+      fireEvent.click(adjustButton('plus')); // 1 → 2
+      fireEvent.click(adjustButton('plus')); // 2 → 3
+      expect(countFor()).toBe('3');
+      fireEvent.click(getConfirmButton());
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onConfirm).toHaveBeenCalledWith({ ghoulCount: 3 });
+    });
   });
 
   // ── Committed latch during dispatch (fixpass#531 B1 undead/summon inline
@@ -183,18 +175,28 @@ describe('CreateUndeadModal', () => {
   // ── Edge cases ──
 
   describe('edge cases', () => {
-    // Pins current product behaviour: unlike AnimateDeadModal, confirm has no
-    // zero-cap disable lane (only the committed latch disables it) and the
-    // min-1 clamp lets a zero-cap confirm through.
-    it('handles maxTargets of 0: inert controls, enabled confirm summing one ghoul', () => {
+    // Pins current product behaviour: unlike AnimateDeadModal (zero-total
+    // disable lane owned by AnimateDeadModal.test.jsx), confirm here has NO
+    // zero-cap disable lane — only the committed latch disables it — and the
+    // min-1 clamp pins the count at 1 and lets a zero-cap confirm through.
+    it('handles maxTargets of 0: min clamp pins the count at 1, confirm enabled and dispatches one ghoul', () => {
       const { onConfirm } = renderModal({ maxTargets: 0 });
-      expect(screen.getByText(/You can create up to/)).toHaveTextContent('0');
+      expect(screen.getByText(/You can create up to/)).toHaveTextContent(
+        'You can create up to 0 ghoul(s)'
+      );
       expect(getTotalDisplay()).toHaveTextContent('Total creatures: 1 / 0');
+
+      // Both controls inert at the zero cap: minus floors at 1, plus cannot
+      // exceed maxTargets (the min-1 clamp wins) — the count stays pinned.
+      fireEvent.click(adjustButton('minus'));
+      fireEvent.click(adjustButton('minus'));
       fireEvent.click(adjustButton('plus'));
       expect(countFor()).toBe('1');
+
       const confirm = getConfirmButton();
       expect(confirm).toBeEnabled();
       fireEvent.click(confirm);
+      expect(onConfirm).toHaveBeenCalledTimes(1);
       expect(onConfirm).toHaveBeenCalledWith({ ghoulCount: 1 });
     });
   });

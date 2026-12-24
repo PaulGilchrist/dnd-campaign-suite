@@ -1,40 +1,39 @@
+// @maintained-by-ai 2026-12-23
 // S121 (owner ruling item 30=A, 2026-12-22, fixpass #1203) — monsterSpellcastingMod
-// derive-from-row. The retired hardcode read ability_score_modifiers.wis for
-// EVERY monster: an INT-casting monster's Counterspell check (MA-0013) read
-// WIS in production — the Arcanaloth's INT +5 check read as WIS +3 (the INT
-// face was test-injected only; the helper tests inject deps.spellAbilityMod
-// directly). The derivation now reads the row's AUTHORED casting face: the
-// Spellcasting master row's structured `spellcasting_ability`, else its prose
-// ("using X as the spellcasting ability" / "Its spellcasting ability is X").
-//
+// derives from the Spellcasting row's AUTHORED face, never a WIS hardcode. The
+// retired hardcode read ability_score_modifiers.wis for EVERY monster: an
+// INT-casting monster's Counterspell check (MA-0013) read WIS in production —
+// the Arcanaloth's INT +5 check read as WIS +3 (the helper tests inject
+// deps.spellAbilityMod directly, so the derivation was test-injected only).
 // Book (multi-source): SRD 5.1 Counterspell — "make an ability check using
-// your spellcasting ability. The DC equals 10 + the spell's level" (the
-// counter's OWN spellcasting ability; ability modifier only, no PB); SRD 5.1
-// Spellcasting Ability — spell save DC = 8 + PB + ability modifier, spell
-// attack = PB + ability modifier (one named ability drives both); MM stat-block
-// convention — "Its spellcasting ability is Intelligence (spell save DC 18,
-// +10 to hit with spell attacks)" = 8+5+5 / 5+5. The app's reaction rows defer
-// to the same face: "using the same spellcasting ability as Spellcasting".
+// your spellcasting ability" (the counter's OWN casting ability; modifier
+// only, no PB); one named ability drives save DC + spell attack (MM
+// convention — full citation in the MonsterCardModal.jsx derivation comment).
+// B5-13: no silent default — a row with no derivable face refuses loudly at
+// the press (console.error + popup + counterspell_refused row; zero spend).
 //
-// B5-13: no silent WIS default — a row with no derivable face refuses loudly
-// (console.error + honest popup + counterspell_refused audit row; zero spend,
-// no roll, the resolver never runs). A derived face with modifier 0 still
-// rolls +0 — an honest authored value, not a fabrication.
+// Ownership: THIS file owns the derivation (monsterSpellcastingAbility/Mod),
+// the modal→resolver wiring (deps.spellAbilityMod), and the no-face refusal
+// face. Siblings own: the helper's CLA-322 check arithmetic (gated-reaction
+// 'MA-0013 Counterspell registry + pure check'); per-monster reaction disk
+// locks (ma0300/ma0305/ma0314/ma1120); the corrupt-level boundary lane
+// (s186-level-tails); bone-naga's spellcasting lane (ma0421).
 //
 // Pins (queue line, strongest form):
-//  1. Production falsifier — INT casters read INT, NOT WIS (Arcanaloth disk
-//     row +5 int, not +3 wis; Archmage +5 int, not +2 wis); WIS caster
-//     unchanged (Aberrant Cultist +4); CHA caster reads CHA (Arch-hag +7).
-//  2. Face sources — structured field beats prose; both prose forms parse
-//     (Planetar's "as spellcasting ability" variant; Archlich's "ability is
-//     X" form); Bone Naga structured face.
-//  3. Honest absence — no Spellcasting row / no face / unknown face name /
-//     missing modifier key ⇒ null (never 0, never a WIS default).
+//  1. Face table — every face source authored on disk: prose canonical
+//     ("using X as the spellcasting ability"), the no-"the" variant
+//     (Planetar), the "ability is X" form (Archlich), the structured field
+//     (Bone Naga, census 37 of 110 rows). INT casters read INT, not the
+//     retired WIS hardcode; the WIS caster is the control where the
+//     hardcode was right.
+//  2. Structured face beats conflicting prose (precedence is defined).
+//  3. Honest absence (B5-13) — no row / no face / unknown name / missing
+//     modifier key ⇒ null (never 0, never a WIS default); a derived face
+//     with modifier 0 is an honest value, not a refusal.
 //  4. Wiring falsifier — a derivable-face monster's Counterspell press hands
-//     the resolver deps.spellAbilityMod === the INT modifier (the value the
-//     production check reads), never the WIS modifier.
-//  5. Missing-face refusal face — the press refuses loudly: resolver never
-//     runs, zero spend, counterspell_refused row + popup + console.error.
+//     the resolver deps.spellAbilityMod === the INT modifier, never WIS.
+//  5. Missing-face refusal — the press refuses loudly: resolver never runs,
+//     zero spend, counterspell_refused row + popup + console.error.
 import { render, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal, { monsterSpellcastingAbility, monsterSpellcastingMod } from './MonsterCardModal.jsx';
@@ -161,53 +160,29 @@ function linkByText(text) {
   return Array.from(document.querySelectorAll('.mc-dice-link')).find(el => el.textContent.includes(text)) || null;
 }
 
-// ── 1+2+3: the derivation itself ────────────────────────────────────────────
+// ── 1+2: the derivation itself ──────────────────────────────────────────────
 
 describe('S121 monsterSpellcastingAbility/Mod — derive from the row AUTHORED face', () => {
-  it('PRODUCTION FALSIFIER: the INT-casting Arcanaloth reads INT +5, NOT its WIS +3', () => {
-    expect(monsterSpellcastingAbility(ARCANALOTH)).toBe('int');
-    const mod = monsterSpellcastingMod(ARCANALOTH);
-    expect(mod).toBe(ARCANALOTH.ability_score_modifiers.int);
-    expect(mod).not.toBe(ARCANALOTH.ability_score_modifiers.wis);
-    expect(mod).toBe(5);
+  // Every face source authored on disk, one row each. The assertion pair IS
+  // the behavior: the named ability key (a WIS hardcode or a parse miss
+  // reddens it) and the modifier looked up under THAT key (a wrong-key
+  // lookup reddens it). Falsifier numbers live in the labels — the
+  // production bug was the Arcanaloth's INT +5 reading as WIS +3.
+  const faces = [
+    ['Arcanaloth — prose "using Intelligence as the spellcasting ability": INT +5, NOT the retired WIS +3 hardcode', ARCANALOTH, 'int'],
+    ['Archmage — prose canonical: INT +5, not WIS +2', ARCHMAGE, 'int'],
+    ['Aberrant Cultist — prose canonical WIS +4 (the hardcode was right HERE only)', ABERRANT_CULTIST, 'wis'],
+    ['Arch-hag — prose canonical CHA +7 (the hardcode read WIS +4)', ARCH_HAG, 'cha'],
+    ['Planetar — prose variant "using X as spellcasting ability" (no "the"): CHA +7', PLANETAR, 'cha'],
+    ['Archlich — prose form "Its spellcasting ability is X": INT +10', ARCHLICH, 'int'],
+    ['Bone Naga — structured spellcasting_ability field (census: 37 of 110 rows): INT +3', BONE_NAGA, 'int'],
+  ];
+  it.each(faces)('%s', (_label, monster, expectedAbility) => {
+    expect(monsterSpellcastingAbility(monster)).toBe(expectedAbility);
+    expect(monsterSpellcastingMod(monster)).toBe(monster.ability_score_modifiers[expectedAbility]);
   });
 
-  it('Archmage (INT prose caster) reads INT +5, not WIS +2', () => {
-    expect(monsterSpellcastingAbility(ARCHMAGE)).toBe('int');
-    expect(monsterSpellcastingMod(ARCHMAGE)).toBe(ARCHMAGE.ability_score_modifiers.int);
-    expect(monsterSpellcastingMod(ARCHMAGE)).not.toBe(ARCHMAGE.ability_score_modifiers.wis);
-  });
-
-  it('WIS caster unchanged: Aberrant Cultist reads WIS +4 (the hardcode was right HERE only)', () => {
-    expect(monsterSpellcastingAbility(ABERRANT_CULTIST)).toBe('wis');
-    expect(monsterSpellcastingMod(ABERRANT_CULTIST)).toBe(ABERRANT_CULTIST.ability_score_modifiers.wis);
-    expect(monsterSpellcastingMod(ABERRANT_CULTIST)).toBe(4);
-  });
-
-  it('CHA caster reads CHA: Arch-hag +7', () => {
-    expect(monsterSpellcastingAbility(ARCH_HAG)).toBe('cha');
-    expect(monsterSpellcastingMod(ARCH_HAG)).toBe(ARCH_HAG.ability_score_modifiers.cha);
-    expect(monsterSpellcastingMod(ARCH_HAG)).toBe(7);
-  });
-
-  it('prose variant "using X as spellcasting ability" (no "the") parses: Planetar CHA', () => {
-    expect(monsterSpellcastingAbility(PLANETAR)).toBe('cha');
-    expect(monsterSpellcastingMod(PLANETAR)).toBe(PLANETAR.ability_score_modifiers.cha);
-  });
-
-  it('prose form "Its spellcasting ability is X" parses: Archlich INT', () => {
-    expect(monsterSpellcastingAbility(ARCHLICH)).toBe('int');
-    expect(monsterSpellcastingMod(ARCHLICH)).toBe(ARCHLICH.ability_score_modifiers.int);
-    expect(monsterSpellcastingMod(ARCHLICH)).toBe(10);
-  });
-
-  it('structured spellcasting_ability field reads: Bone Naga INT (census: 37 of 110 rows)', () => {
-    expect(BONE_NAGA.actions.find(a => /^spellcasting$/i.test(a.name)).spellcasting_ability).toBe('Intelligence');
-    expect(monsterSpellcastingAbility(BONE_NAGA)).toBe('int');
-    expect(monsterSpellcastingMod(BONE_NAGA)).toBe(BONE_NAGA.ability_score_modifiers.int);
-  });
-
-  it('structured face beats conflicting prose (no dataset conflict exists; precedence is defined)', () => {
+  it('structured spellcasting_ability beats conflicting prose (no dataset conflict exists; precedence is defined)', () => {
     const m = makeMonster({
       actions: [{ name: 'Spellcasting', spellcasting_ability: 'Intelligence', description: 'using Wisdom as the spellcasting ability' }],
     });
@@ -215,44 +190,22 @@ describe('S121 monsterSpellcastingAbility/Mod — derive from the row AUTHORED f
   });
 });
 
+// ── 3: honest absence ───────────────────────────────────────────────────────
+
 describe('S121 monsterSpellcastingAbility/Mod — honest absence (B5-13, never a silent default)', () => {
-  it('no Spellcasting row ⇒ null (never a WIS default, never 0)', () => {
-    const m = makeMonster({ name: 'Tarrasque-like brute' });
-    expect(monsterSpellcastingAbility(m)).toBeNull();
-    expect(monsterSpellcastingMod(m)).toBeNull();
-  });
-
-  it('Spellcasting row with no authored face ⇒ null', () => {
-    const m = makeMonster({
-      actions: [{ name: 'Spellcasting', description: 'The creature casts one of the following spells.' }],
-    });
-    expect(monsterSpellcastingAbility(m)).toBeNull();
-    expect(monsterSpellcastingMod(m)).toBeNull();
-  });
-
-  it('unknown face name ⇒ null (toAbbr must not fabricate a key)', () => {
-    const m = makeMonster({
-      actions: [{ name: 'Spellcasting', description: 'using Frobnication as the spellcasting ability' }],
-    });
-    expect(monsterSpellcastingAbility(m)).toBeNull();
-    expect(monsterSpellcastingMod(m)).toBeNull();
-  });
-
-  it('face authored but the modifier key missing ⇒ null', () => {
-    const m = makeMonster({
-      ability_score_modifiers: { str: 2 },
-      actions: [{ name: 'Spellcasting', spellcasting_ability: 'Intelligence' }],
-    });
-    expect(monsterSpellcastingAbility(m)).toBe('int');
-    expect(monsterSpellcastingMod(m)).toBeNull();
-  });
-
-  it('a derived face with modifier 0 is an honest value, not a refusal', () => {
-    const m = makeMonster({
-      ability_score_modifiers: { wis: 0 },
-      actions: [{ name: 'Spellcasting', spellcasting_ability: 'Wisdom' }],
-    });
-    expect(monsterSpellcastingMod(m)).toBe(0);
+  // One row per absence branch of the derivation: each yields null (never a
+  // WIS default, never 0) — except a derived modifier 0, which is an honest
+  // authored value (toBe pins it against null, the two failure shapes).
+  const absences = [
+    ['no Spellcasting row at all (a Tarrasque-like brute)', makeMonster({ name: 'Tarrasque-like brute' }), null, null],
+    ['Spellcasting row with no authored face', makeMonster({ actions: [{ name: 'Spellcasting', description: 'The creature casts one of the following spells.' }] }), null, null],
+    ['unknown face name — toAbbr must not fabricate a key', makeMonster({ actions: [{ name: 'Spellcasting', description: 'using Frobnication as the spellcasting ability' }] }), null, null],
+    ['face authored but the modifier key missing', makeMonster({ ability_score_modifiers: { str: 2 }, actions: [{ name: 'Spellcasting', spellcasting_ability: 'Intelligence' }] }), 'int', null],
+    ['a derived face with modifier 0 is an honest value, not a refusal', makeMonster({ ability_score_modifiers: { wis: 0 }, actions: [{ name: 'Spellcasting', spellcasting_ability: 'Wisdom' }] }), 'wis', 0],
+  ];
+  it.each(absences)('%s', (_label, monster, expectedAbility, expectedMod) => {
+    expect(monsterSpellcastingAbility(monster)).toBe(expectedAbility);
+    expect(monsterSpellcastingMod(monster)).toBe(expectedMod);
   });
 });
 

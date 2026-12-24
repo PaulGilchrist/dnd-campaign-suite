@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-10-18
-// CLA-279: Radiant Soul save-AoE one-target model — +CHA folds onto the FIRST eligible
-// selected target's damage roll exactly once per cast, and the once-per-turn stamp plus
-// pending-target pointer are consumed at application (cla120 Empowered Evocation shape).
-// Q13 faces added 2026-12-19 (owner ruling — signed-CHA-floor class): the CHA fold is
-// SIGNED — the :637/:1817 gates are NONZERO (never `> 0`) and a negative chaMod prop
-// folds ' - N' onto the stamped target (fix#1468(a) EE twin idiom).
+// @maintained-by-ai 2026-12-24
+// CLA-279: Radiant Soul save-AoE one-target model — SIGNED CHA folds onto the FIRST
+// eligible selected target's damage roll exactly once per cast, and the once-per-turn
+// stamp plus pending-target pointer are consumed at application (cla120 Empowered
+// Evocation shape). Q13 owner ruling 2026-12-19 (signed-CHA-floor class): the :637/
+// :1817 gates are NONZERO (never `> 0`), so a negative chaMod prop folds ' - N' onto
+// the stamped target (fix#1468(a) EE twin idiom) — both signs share one parameterized leg.
+// ' - N' rendering is load-bearing: diceRoller.js:87 parses [+-]\d+ segments only.
 import { render, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -159,22 +160,25 @@ describe('SaveAttackAoeModal — CLA-279 Radiant Soul one-target model', () => {
     diceRoller.rollExpression.mockReturnValue({ total: 10, rolls: [7, 3], modifier: 0 });
   });
 
-  it('folds +CHA onto the FIRST selected target roll exactly once per cast, then consumes the Radiant Soul stamps', async () => {
-    render(<SaveAttackAoeModal {...baseProps} radiantSoulChaMod={3} />);
+  it.each([
+    { chaMod: 3, term: '+ 3', folded: '7d6 + 3 [Radiant Soul]' },
+    { chaMod: -2, term: '- 2', folded: '7d6 - 2 [Radiant Soul]' },
+  ])('folds SIGNED CHA ($term) onto the FIRST selected target roll exactly once per cast, then consumes the Radiant Soul stamps', async ({ chaMod, term, folded }) => {
+    render(<SaveAttackAoeModal {...baseProps} radiantSoulChaMod={chaMod} />);
     await confirmTargets(['Zombie 1', 'Zombie 2']);
 
     // Dice level: two rolls for two targets — the CHA-folded formula is rolled ONCE.
-    const folded = diceRoller.rollExpression.mock.calls.filter(c => c[0] === '7d6 + 3 [Radiant Soul]');
-    expect(folded).toHaveLength(1);
+    expect(diceRoller.rollExpression.mock.calls.filter(c => c[0] === folded)).toHaveLength(1);
     expect(diceRoller.rollExpression).toHaveBeenCalledTimes(2);
     expect(diceRoller.rollExpression).toHaveBeenCalledWith('7d6');
 
-    // Log level: exactly one [Radiant Soul] save-damage row, on the stamped first target.
+    // Log level: exactly one [Radiant Soul] save-damage row, on the stamped first
+    // target; the second target logs a plain dice-only row.
     const entries = damageLogEntries();
     expect(entries).toHaveLength(2);
     const radiant = entries.filter(e => String(e.formula).includes('[Radiant Soul]'));
     expect(radiant).toHaveLength(1);
-    expect(radiant[0]).toMatchObject({ formula: '7d6 + 3 [Radiant Soul]', targetName: 'Zombie 1' });
+    expect(radiant[0]).toMatchObject({ formula: folded, targetName: 'Zombie 1' });
     const diceOnly = entries.filter(e => e.formula === '7d6');
     expect(diceOnly).toHaveLength(1);
     expect(diceOnly[0].targetName).toBe('Zombie 2');
@@ -191,10 +195,10 @@ describe('SaveAttackAoeModal — CLA-279 Radiant Soul one-target model', () => {
     expect(runtimeRef.pendingTarget).toBeNull();
     expect(runtimeRef.radiantFlag).toBe(true);
 
-    // Ability log cites the adder and the chosen target (Q13 signed term renders '+ N').
+    // Ability log cites the (possibly subtracted) adder and the chosen target.
     const radiantLog = radiantAbilityLogEntries();
     expect(radiantLog).toHaveLength(1);
-    expect(radiantLog[0].description).toContain('+ 3');
+    expect(radiantLog[0].description).toContain(term);
     expect(radiantLog[0].description).toContain('Zombie 1');
   });
 
@@ -219,37 +223,5 @@ describe('SaveAttackAoeModal — CLA-279 Radiant Soul one-target model', () => {
     expect(radiantAbilityLogEntries()).toHaveLength(0);
     expect(runtimeRef.pendingTarget).toBeUndefined();
     expect(runtimeRef.radiantFlag).toBe(flagArmed);
-  });
-
-  it('Q13 signed fold: a negative CHA prop stamps the first target, folds " - N", and logs the subtracted adder', async () => {
-    // RAW (2024 PHB Celestial Patron lv6, public/data/2024/classes.json:12306): "add
-    // Charisma modifier to that spell's damage" — the modifier is SIGNED (owner ruling
-    // 2026-12-19); a negative CHA SUBTRACTS. ' - N' rendering is load-bearing:
-    // diceRoller.js:87 parses [+-]\d+ segments only ('+-2' never rolls).
-    render(<SaveAttackAoeModal {...baseProps} radiantSoulChaMod={-2} />);
-    await confirmTargets(['Zombie 1', 'Zombie 2']);
-
-    // The stamped first target rolls the signed-folded formula exactly once.
-    const folded = diceRoller.rollExpression.mock.calls.filter(c => c[0] === '7d6 - 2 [Radiant Soul]');
-    expect(folded).toHaveLength(1);
-    expect(diceRoller.rollExpression).toHaveBeenCalledTimes(2);
-    expect(diceRoller.rollExpression).toHaveBeenCalledWith('7d6');
-
-    // Log level: exactly one [Radiant Soul] save-damage row, on the stamped first target.
-    const entries = damageLogEntries();
-    const radiant = entries.filter(e => String(e.formula).includes('[Radiant Soul]'));
-    expect(radiant).toHaveLength(1);
-    expect(radiant[0]).toMatchObject({ formula: '7d6 - 2 [Radiant Soul]', targetName: 'Zombie 1' });
-
-    // Stamp lifecycle identical to the positive leg: flag burns, pending pointer clears.
-    expect(runtime.setRuntimeValue).toHaveBeenCalledWith('HexWarlock', 'pendingRadiantSoulTarget', 'Zombie 1', 'test-campaign');
-    expect(runtime.setRuntimeValue).toHaveBeenCalledWith('HexWarlock', FLAG_KEY, true, 'test-campaign');
-    expect(runtimeRef.radiantFlag).toBe(true);
-
-    // Ability log cites the SUBTRACTED adder.
-    const radiantLog = radiantAbilityLogEntries();
-    expect(radiantLog).toHaveLength(1);
-    expect(radiantLog[0].description).toContain('- 2');
-    expect(radiantLog[0].description).toContain('Zombie 1');
   });
 });

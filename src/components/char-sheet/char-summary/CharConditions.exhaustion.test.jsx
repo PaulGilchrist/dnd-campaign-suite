@@ -1,13 +1,13 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharConditions — exhaustion +/- controls.
  *
  * Scope (owned by this suite):
  * - badge/controls absent at level 0 (and no side effects)
  * - minus: rolls a CON save vs the CURRENT level's DC, logs it, decrements
- *   only on success (boundary inclusive), never on failure
- * - minus still rescues at level 6 (dead) vs DC 16 — also proves the DC
- *   scales with level (vs DC 13 at level 3)
+ *   only on success (boundary inclusive), never on failure — parameterized
+ *   over level 3 (DC 13, boundary-equal success) and level 6 (dead, DC 16
+ *   rescue), which together also prove the DC scales with the level
  * - plus: increments without rolling, reaches the level-6 cap
  *
  * Covered by sibling suites (intentionally NOT re-tested here):
@@ -61,7 +61,7 @@ vi.mock('../../../hooks/combat/usePopup.js', () => ({
   })),
 }));
 
-vi.mock('../../common/Popup.jsx', () => ({
+vi.mock('../../common/popup.jsx', () => ({
   default: vi.fn(({ children }) => (
     <div data-testid="popup">{children}</div>
   )),
@@ -159,14 +159,21 @@ describe('CharConditions exhaustion', () => {
     expect(exhaustionWrites()).toEqual([]);
   });
 
-  it('minus succeeds when the CON save meets the DC exactly — rolls once, logs, decrements', async () => {
-    // DC for level 3 is 13; roll 11 + bonus 2 = 13 → RAW, meets DC succeeds.
-    rollD20.mockReturnValueOnce(11);
-    renderAt(3);
+  // Parameterized over the two success points of the same branch: level 3 is
+  // the RAW boundary (roll 11 + bonus 2 = 13 exactly meets DC 13 → success);
+  // level 6 proves the DC scales with the level (DC 16) and that the minus
+  // lane rescues a DEAD character back to 5. The exact addEntry payload is
+  // asserted at both levels.
+  it.each([
+    { level: 3, roll: 11, nextLevel: 2, dc: 13 },
+    { level: 6, roll: 15, nextLevel: 5, dc: 16 },
+  ])('minus at level $level: roll $roll + bonus 2 vs DC $dc succeeds, decrements to $nextLevel', async ({ level, roll, nextLevel, dc }) => {
+    rollD20.mockReturnValueOnce(roll);
+    renderAt(level);
     clickMinus();
 
     await waitFor(() => {
-      expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, 'exhaustionLevel', 2, CAMPAIGN);
+      expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, 'exhaustionLevel', nextLevel, CAMPAIGN);
     });
     expect(rollD20).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
@@ -174,15 +181,15 @@ describe('CharConditions exhaustion', () => {
       characterName: CHAR,
       rollType: 'save',
       name: 'Constitution Save (Exhaustion)',
-      rolls: [11],
+      rolls: [roll],
       mode: 'normal',
-      total: 11,
+      total: roll,
       bonus: 2,
-      dc: 13,
+      dc,
       success: true,
       condition: 'Exhaustion',
     });
-    expect(mockSetPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ dc: 13, success: true }));
+    expect(mockSetPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ dc, success: true }));
   });
 
   it('minus fails by one — logs the failure but never decrements', async () => {
@@ -197,19 +204,6 @@ describe('CharConditions exhaustion', () => {
     expect(mockSetPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ success: false, dc: 13 }));
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ success: false, dc: 13 }));
     expect(exhaustionWrites()).toEqual([]);
-  });
-
-  it('minus can rescue a dead character at level 6, rolls vs the level-6 DC 16', async () => {
-    // DC for level 6 is 16; roll 15 + bonus 2 = 17 >= 16 → success, back to 5.
-    renderAt(6);
-    expect(screen.getByText('Exhaustion (6)')).toBeInTheDocument();
-
-    clickMinus();
-
-    await waitFor(() => {
-      expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, 'exhaustionLevel', 5, CAMPAIGN);
-    });
-    expect(mockSetPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ dc: 16, success: true }));
   });
 
   it('plus increments to the level-6 cap without rolling or logging', () => {

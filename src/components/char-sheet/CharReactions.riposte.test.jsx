@@ -1,9 +1,13 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // MN-017: CharReactions.handleAutomationReaction must flush handler logEntries to the
 // campaign log on EVERY handled result type (the drop shared with MN-013 Parry / CLA-228) —
-// mirror of the MN-016 Rally flush. Three lanes, three pins:
-//   attack_roll → flush + rollAttack; popup refusal → no flush, no roll (reaction unspent,
-//   unique pin vs reactiveStrike #47); popup WITH logEntries → flush, still no roll.
+// mirror of the MN-016 Rally flush. Two pins (the rollAttack shape / no-roll-on-refusal
+// lanes are also pinned in CharReactions.reactiveStrike.test.jsx; the logEntries and
+// forcedMode assertions are unique to this file):
+//   attack_roll → flush + OA roll, with the W-COND-OA #30 blinded-attacker
+//     conditionAttackMode → forcedMode fold on the same lane (owner ruling 2026-12-20);
+//   popup faces (one table) → the flush follows logEntries, not the type branch:
+//     refusal → popup, no roll, NO flush; committed use WITH logEntries → flush once.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -173,20 +177,27 @@ describe('CharReactions — MN-017 automation handler logEntries flush', () => {
         hasAutomation.mockImplementation((r) => r.name === 'Riposte');
     });
 
-    it('attack_roll result: flushes the ability_use entry AND arms rollAttack vs the attacker with auto damage', async () => {
+    // MN-017 flush + W-COND-OA #30 fold share ONE execution path — the automation
+    // attack_roll result — so both pins ride one press: the logEntries flush to the
+    // campaign log, AND the attacker-own-condition face folded into the OA roll
+    // options (a blinded attacker's OA rolls at disadvantage — RAW: conditions apply
+    // to ALL attack rolls, including OAs; the pre-fix `forcedMode: undefined` shape
+    // skipped the fold).
+    it('attack_roll result: flushes the ability_use entry AND arms the OA roll with auto damage + the folded condition mode', async () => {
         executeHandler.mockResolvedValue({
             type: 'attack_roll',
             payload: { attack: basePlayerStats.attacks[0], targetName: 'Thug 1' },
             logEntries: [{ type: 'ability_use', characterName: 'EvasiveFighter', abilityName: 'Riposte', targetName: 'Thug 1', description: 'EvasiveFighter used Riposte (Reaction) — melee attack against Thug 1.' }],
         });
 
-        render(<CharReactions {...createProps()} />);
+        render(<CharReactions {...createProps()} conditionAttackMode="disadvantage" />);
         fireEvent.click(screen.getByText('Riposte:'));
 
         await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
         expect(rollAttack).toHaveBeenCalledWith('Shortsword', 9, expect.objectContaining({
             targetName: 'Thug 1',
             isOpportunityAttack: true,
+            forcedMode: 'disadvantage',
             autoDamageFormula: '1d6+4',
             autoDamageName: 'Shortsword',
             damageType: 'Piercing',
@@ -200,35 +211,27 @@ describe('CharReactions — MN-017 automation handler logEntries flush', () => {
         }));
     });
 
-    // W-COND-OA #30 (owner ruling 2026-12-20): the OA roll lane (automation
-    // attack_roll, isOpportunityAttack) FOLDS the attacker-own-condition face —
-    // a blinded attacker's OA rolls at disadvantage (RAW: conditions apply to
-    // ALL attack rolls, including OAs). The pre-fix `forcedMode: undefined`
-    // pin skipped the fold; the objectContaining pin above stays green with
-    // the prop absent (forcedMode folds to undefined — byte-identical shape).
-    it('blinded attacker (conditionAttackMode=disadvantage): the OA roll lane folds the condition face into forcedMode', async () => {
-        executeHandler.mockResolvedValue({
-            type: 'attack_roll',
-            payload: { attack: basePlayerStats.attacks[0], targetName: 'Thug 1' },
-            logEntries: [],
-        });
-
-        render(<CharReactions {...createProps()} conditionAttackMode="disadvantage" />);
-        fireEvent.click(screen.getByText('Riposte:'));
-
-        await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
-        expect(rollAttack).toHaveBeenCalledWith('Shortsword', 9, expect.objectContaining({
-            targetName: 'Thug 1',
-            isOpportunityAttack: true,
-            forcedMode: 'disadvantage',
-        }));
-    });
-
-    it('popup refusal (ungated click refused): refusal payload reaches the popup, no roll, NO log flush', async () => {
-        executeHandler.mockResolvedValue({
-            type: 'popup',
-            payload: { type: 'automation_info', name: 'Riposte', description: 'The last attack against you was not a miss.' },
-        });
+    // MN-017's two popup faces, one table: the flush sits BEFORE the type branch, so
+    // it follows logEntries — a refusal (nothing committed) flushes nothing and rolls
+    // nothing (reaction unspent, unique pin vs reactiveStrike's no-roll-only check);
+    // a committed use that returns logEntries (e.g. Parry) still flushes exactly once.
+    it.each([
+        {
+            title: 'refusal (no logEntries): refusal payload reaches the popup — no roll, NO log flush',
+            result: { type: 'popup', payload: { type: 'automation_info', name: 'Riposte', description: 'The last attack against you was not a miss.' } },
+            flushed: false,
+        },
+        {
+            title: 'committed use WITH logEntries (e.g. Parry): still flushes once — no roll',
+            result: {
+                type: 'popup',
+                payload: { type: 'automation_info', name: 'Riposte', description: 'Riposte resolved.' },
+                logEntries: [{ type: 'ability_use', characterName: 'EvasiveFighter', abilityName: 'Riposte', description: 'Riposte: Superiority Die expended.' }],
+            },
+            flushed: true,
+        },
+    ])('popup $title', async ({ result, flushed }) => {
+        executeHandler.mockResolvedValue(result);
 
         render(<CharReactions {...createProps()} />);
         fireEvent.click(screen.getByText('Riposte:'));
@@ -236,29 +239,18 @@ describe('CharReactions — MN-017 automation handler logEntries flush', () => {
         await waitFor(() => expect(executeHandler).toHaveBeenCalledTimes(1));
         expect(mockSetPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
             type: 'automation_info',
-            description: 'The last attack against you was not a miss.',
+            description: result.payload.description,
         }));
         expect(rollAttack).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('popup result WITH logEntries (e.g. Parry use) still flushes once — flush precedes the type branch', async () => {
-        executeHandler.mockResolvedValue({
-            type: 'popup',
-            payload: { type: 'automation_info', name: 'Riposte', description: 'Riposte resolved.' },
-            logEntries: [{ type: 'ability_use', characterName: 'EvasiveFighter', abilityName: 'Riposte', description: 'Riposte: Superiority Die expended.' }],
-        });
-
-        render(<CharReactions {...createProps()} />);
-        fireEvent.click(screen.getByText('Riposte:'));
-
-        await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'ability_use',
-            characterName: 'EvasiveFighter',
-            abilityName: 'Riposte',
-        }));
-        expect(mockSetPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ description: 'Riposte resolved.' }));
-        expect(rollAttack).not.toHaveBeenCalled();
+        if (flushed) {
+            await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'ability_use',
+                characterName: 'EvasiveFighter',
+                abilityName: 'Riposte',
+            }));
+        } else {
+            expect(addEntry).not.toHaveBeenCalled();
+        }
     });
 });

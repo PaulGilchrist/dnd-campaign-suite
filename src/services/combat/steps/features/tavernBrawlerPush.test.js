@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 /**
  * Tavern Brawler PUSH lane (owner of src/services/combat/steps/features/tavernBrawlerPush.js).
  * Contract: condition is a coarse gate (unarmed weaponType + hit !== false +
@@ -24,10 +24,14 @@
  * per-row re-arm), strict-=== latch suite, zero-side-effect gates (#936/#1026),
  * distinguishable target bytes (#1022: combat-context target ≠ ctx fallback),
  * #945 unplaced/junk targets honest, #910 honest titles, #1012 registry-cited:
- * 'push' te key is real (targetEffectDefinitions.js:1385, fields source+value);
+ * 'push' te key is real (targetEffectDefinitions.js, fields source+value);
  * value 5 = hardcoded tavern-brawler push distance (seam math, no wall clock).
  *
  * Mock audit (#1049): all 4 mocked modules are live imports of the source.
+ * The source's 5th live import, writeTargetEffectsBucket (the canonical
+ * drain-to-evict te write seam), is DELIBERATELY NOT mocked: the tests assert
+ * the real helper's resulting setRuntimeValue tuple, so the te-drain-writer-
+ * parity wiring is observable behavior, not mocked-away plumbing.
  *
  * Old→new map (16 → 8 tests):
  *   condition ×6 (incl. dishonest 'fails without passive' that asserted true)
@@ -44,6 +48,14 @@
  *     missing-passive falsifier, null, zero reads
  *   'appends without clobbering' → kept, by-reference append pin
  *   'no target resolved' → target-resolution table (fallback/junk/unresolvable)
+ *
+ * 2026-12-24 pass: full re-audit against the post-te-drain-writer-parity
+ * source — latch-state matrix (null/used/stale/corrupt), coarse-gate truth
+ * table, and fail-closed NaN gate all verified unique and kept; no test
+ * removed or merged (current shape: 9 it blocks / 17 cases). Dropped a
+ * redundant stubStore() reset from the target table; de-linenumbered the
+ * registry citation; documented the deliberate writeTargetEffectsBucket
+ * passthrough.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -271,7 +283,7 @@ describe('tavernBrawlerPush.handler', () => {
   ])('target resolution: %s', async (_label, cs, resolved, finalTarget) => {
     getCombatContext.mockResolvedValue(cs);
     getTargetFromAttacker.mockReturnValue(resolved);
-    stubStore();
+    // Store left at the beforeEach default (empty campaign-faithful stub).
     const ctx = makeCtx({ targetName: finalTarget });
 
     const result = await tavernBrawlerPush.handler(ctx, PREV_DATA);

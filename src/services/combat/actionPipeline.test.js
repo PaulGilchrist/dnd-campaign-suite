@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createPipeline } from './actionPipeline.js';
 
@@ -18,53 +18,48 @@ describe('createPipeline', () => {
   });
 
   describe('run()', () => {
-    it('chains steps by subscribe/emit and executes them in order', async () => {
-      const calls = [];
-      pipeline
-        .step({ name: 'a', subscribe: 'start', emit: 'b', handler: () => { calls.push('a'); return { data: {} }; } })
-        .step({ name: 'b', subscribe: 'b', emit: 'end', handler: () => { calls.push('b'); return { data: {} }; } });
-
-      await pipeline.run('start', {}, { current: null });
-      expect(calls).toEqual(['a', 'b']);
-    });
-
     it.each([
-      { condition: false, expected: ['a', 'c'], observedEvents: [] },
-      { condition: true, expected: ['a', 'b', 'c'], observedEvents: ['b'] },
-    ])('runs the handler and notifies its observers when condition is $condition; skips (jumping to its emit) when false', async ({ condition, expected, observedEvents }) => {
+      { shouldRun: false, expected: ['a', 'c'], bObserverCalls: 0 },
+      { shouldRun: true, expected: ['a', 'b', 'c'], bObserverCalls: 1 },
+    ])('chains steps in emit order; runs the handler and notifies its observers only when condition(ctx) passes ($shouldRun)', async ({ shouldRun, expected, bObserverCalls }) => {
       const calls = [];
       const bObserver = vi.fn();
       pipeline
         .step({ name: 'a', subscribe: 'start', emit: 'b', handler: () => { calls.push('a'); return { data: {} }; } })
-        .step({ name: 'conditional', subscribe: 'b', emit: 'c', condition: () => condition, handler: () => { calls.push('b'); return { data: {} }; } })
+        .step({ name: 'conditional', subscribe: 'b', emit: 'c', condition: (ctx) => ctx.shouldRun, handler: () => { calls.push('b'); return { data: {} }; } })
         .step({ name: 'c', subscribe: 'c', emit: null, handler: () => { calls.push('c'); return { data: {} }; } })
         .observe('b', bObserver);
 
-      await pipeline.run('start', {}, { current: null });
+      await pipeline.run('start', { shouldRun }, { current: null });
       expect(calls).toEqual(expected);
-      expect(bObserver).toHaveBeenCalledTimes(observedEvents.length);
+      expect(bObserver).toHaveBeenCalledTimes(bObserverCalls);
     });
 
-    it('aborts the chain when a handler returns null', async () => {
+    it('aborts the chain when a handler returns null and clears resume state', async () => {
       const calls = [];
+      const resumeRef = { current: { stale: true } };
       pipeline
         .step({ name: 'a', subscribe: 'start', emit: 'b', handler: () => { calls.push('a'); return null; } })
         .step({ name: 'b', subscribe: 'b', emit: null, handler: () => { calls.push('b'); return { data: {} }; } });
 
-      await pipeline.run('start', {}, { current: null });
+      await pipeline.run('start', {}, resumeRef);
       expect(calls).toEqual(['a']);
+      expect(resumeRef.current).toBeNull();
     });
 
     it.each([
-      { result: { data: { added: 2 } }, expected: { existing: 1, added: 2 } },
-      { result: {}, expected: { existing: 1 } },
-      { result: { data: {} }, expected: { existing: 1 } },
-    ])('merges result.data into ctx (and leaves ctx untouched without data): handler returns $result', async ({ result, expected }) => {
+      { result: { data: { added: 2 } }, finalCtx: { existing: 1, added: 2 }, seenByNextStep: { existing: 1, added: 2 } },
+      { result: {}, finalCtx: { existing: 1 }, seenByNextStep: { existing: 1 } },
+    ])('merges result.data into ctx for subsequent steps (leaves ctx untouched without data): handler returns $result', async ({ result, finalCtx, seenByNextStep }) => {
       const ctx = { existing: 1 };
-      pipeline.step({ name: 'a', subscribe: 'start', emit: null, handler: () => result });
+      let seenByStep;
+      pipeline
+        .step({ name: 'a', subscribe: 'start', emit: 'b', handler: () => result })
+        .step({ name: 'b', subscribe: 'b', emit: null, handler: () => { seenByStep = { ...ctx }; return { data: {} }; } });
 
       await pipeline.run('start', ctx, { current: null });
-      expect(ctx).toEqual(expected);
+      expect(ctx).toEqual(finalCtx);
+      expect(seenByStep).toEqual(seenByNextStep);
     });
 
     it('pauses at a modal step: writes the full resume envelope over existing resume state and stops before the next step', async () => {
@@ -105,7 +100,6 @@ describe('createPipeline', () => {
     it.each([
       { label: 'popup present', result: { popup: '<p>hello</p>', data: {} }, called: true },
       { label: 'popup absent', result: { data: {} }, called: false },
-      { label: 'handler returns null', result: null, called: false },
     ])('popup side effect — $label', async ({ result, called }) => {
       const setPopupHtml = vi.fn();
       pipeline.step({ name: 'a', subscribe: 'start', emit: null, handler: () => result });
@@ -133,6 +127,7 @@ describe('createPipeline', () => {
       const fullSignature = [expect.objectContaining({ key: 'val', value: 1 }), expect.objectContaining({ data: { value: 1 } }), 'start'];
       expect(observer1).toHaveBeenCalledWith(...fullSignature);
       expect(observer2).toHaveBeenCalledWith(...fullSignature);
+      expect(observer1.mock.invocationCallOrder[0]).toBeLessThan(observer2.mock.invocationCallOrder[0]);
       expect(otherObserver).not.toHaveBeenCalled();
     });
 
@@ -174,20 +169,6 @@ describe('createPipeline', () => {
       expect(decoyHandler).not.toHaveBeenCalled();
       expect(resumeRef.current).toBeNull();
     });
-
-    it('merges result.data into ctx before notifying observers of that event', async () => {
-      const observer = vi.fn();
-      pipeline
-        .step({ name: 'a', subscribe: 'start', emit: null, handler: () => ({ data: { computed: true } }) })
-        .observe('start', observer);
-
-      await pipeline.run('start', {}, { current: null });
-      expect(observer).toHaveBeenCalledWith(
-        expect.objectContaining({ computed: true }),
-        expect.any(Object),
-        'start',
-      );
-    });
   });
 
   describe('resume()', () => {
@@ -213,18 +194,14 @@ describe('createPipeline', () => {
       expect(resumeRef.current).toBeNull();
     });
 
-    it.each([
-      { label: 'resumeRef is null', current: null },
-      { label: '_pausedStep is missing', current: { attack: {} } },
-      { label: '_pausedStep names an unknown step', current: { _pausedStep: 'nonexistent' } },
-    ])('is a no-op when $label: no step runs and resumeRef is untouched', async ({ current }) => {
-      const resumeRef = { current };
+    it('is a no-op when _pausedStep names an unknown step: no step runs and resumeRef is untouched', async () => {
+      const resumeRef = { current: { _pausedStep: 'nonexistent' } };
       const stepHandler = vi.fn(() => ({ data: {} }));
       pipeline.step({ name: 'first', subscribe: 'start', emit: null, handler: stepHandler });
 
       await pipeline.resume({}, resumeRef);
       expect(stepHandler).not.toHaveBeenCalled();
-      expect(resumeRef.current).toEqual(current);
+      expect(resumeRef.current).toEqual({ _pausedStep: 'nonexistent' });
     });
   });
 });

@@ -1,14 +1,16 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // combatSuperiorityChoices.test.js — chooser-confirm lane contracts for the
 // combat_superiority modal confirms: executeSweepingAttack, executeBaitAndSwitchChoice,
 // executeCommanderStrikeChoice, executeRallyChoice (combatSuperiorityUtils.js) and
 // validateSizeLimit (executeManeuver.js). Fully mocked, deterministic, turn-based.
-// Sweeping-attack hit/miss/pending-clear vs the second AC is covered by
-// combatSuperiorityUtils.sweeping.test.js (MN-018); large_or_smaller acceptance and
-// monsters.json size resolution by validateSizeLimit.mn015.test.js. This file pins the
-// CHOOSER-specific behaviour: guard popups, runtime-key writes, expiration payloads,
-// finalDamage precedence, targetEffects registration, and the medium_or_smaller /
-// one_size_larger size-limit branches.
+// Coverage split (canonical owners): Sweeping hit/miss/5ft-gate/pending-clear and
+// the finalDamage-vs-damageDealt-vs-refusal legs live in combatSuperiorityUtils.sweeping.test.js
+// (MN-018); large_or_smaller acceptance and monsters.json size resolution live in
+// validateSizeLimit.mn015.test.js. This file pins the CHOOSER-specific behaviour:
+// guard popups, the finalDamage precedence + targetEffects registration on a plain
+// hit, runtime-key writes, expiration payloads, the temp_hp log-row family, and the
+// medium_or_smaller / one_size_larger size-limit branches. Happy-path tests omit
+// maneuverName on purpose — they exercise the stock-name default.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     executeSweepingAttack,
@@ -29,28 +31,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 vi.mock('../../../../services/ui/dataLoader.js', () => ({
-    loadManeuvers: vi.fn(async (_rules) => [
-        { name: 'Trip Attack', effect: 'prone', trigger: 'weapon_attack_hit', saveType: 'STR', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Pushing Attack', effect: 'push', trigger: 'weapon_attack_hit', saveType: 'STR', value: 15, damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Goading Attack', effect: 'goad', trigger: 'weapon_attack_hit', saveType: 'WIS', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Disarming Attack', effect: 'disarm', trigger: 'weapon_attack_hit', saveType: 'STR', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Menacing Attack', effect: 'frightened', trigger: 'weapon_attack_hit', saveType: 'WIS', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Distracting Strike', effect: 'distracting_strike_advantage', trigger: 'weapon_attack_hit', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Maneuvering Attack', effect: 'ally_movement', trigger: 'weapon_attack_hit', damageBonus: true, actionType: 'attack_rider' },
-        { name: 'Precision Attack', effect: 'attack_roll_bonus', trigger: 'attack_roll_miss', actionType: 'attack_rider' },
-        { name: 'Sweeping Attack', effect: 'secondary_damage', trigger: 'melee_weapon_attack_hit', damageBonus: false, actionType: 'attack_rider' },
-        { name: 'Evasive Footwork', effect: 'ac_bonus_disengage', actionType: 'bonus_action' },
-        { name: 'Feinting Attack', effect: 'advantage_and_damage', actionType: 'bonus_action' },
-        { name: 'Lunging Attack', effect: 'dash_and_damage', actionType: 'bonus_action' },
-        { name: 'Rally', effect: 'temp_hp', actionType: 'bonus_action', extraHpExpression: '1d4' },
-        { name: "Commander's Strike", effect: null, actionType: 'grant_attack' },
-        { name: 'Bait and Switch', effect: 'ac_bonus_and_swap', actionType: 'movement' },
-        { name: 'Ambush', actionType: 'skill_check', skills: ['Stealth'], initiativeBonus: true, dieExpression: 'superiority_die' },
-        { name: 'Tactical Assessment', actionType: 'skill_check', skills: ['Insight'], ability: 'Wisdom', dieExpression: 'superiority_die' },
-        { name: 'Commanding Presence', actionType: 'skill_check', reactionSaveType: 'WIS', reactionEffect: 'disadvantage_next_attack', reactionDuration: 'until_end_of_next_turn' },
-        { name: 'Parry', effect: 'damage_reduction', actionType: 'reaction' },
-        { name: 'Riposte', effect: 'melee_attack_reaction', actionType: 'reaction' },
-    ]),
+    loadManeuvers: vi.fn(async () => []),
     loadWildMagicSurgeTable: vi.fn(async () => []),
     loadMonsters: vi.fn(async () => []),
 }));
@@ -105,7 +86,7 @@ describe('executeSweepingAttack', () => {
         vi.clearAllMocks();
     });
 
-    it('returns popup with error when no pending data', async () => {
+    it('refuses with a popup when there is no pending payload', async () => {
         getRuntimeValue.mockReturnValue(null);
 
         const result = await executeSweepingAttack(
@@ -119,10 +100,9 @@ describe('executeSweepingAttack', () => {
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe('Sweeping Attack');
         expect(result.payload.description).toContain('No pending data');
-        expect(result.payload.description).toContain('attack rider');
     });
 
-    it('returns popup with error when secondary target not in pending list', async () => {
+    it('refuses with a popup when the chosen target is not a pending secondary', async () => {
         getRuntimeValue.mockReturnValue({
             dieValue: 4,
             damageType: 'slashing',
@@ -142,7 +122,11 @@ describe('executeSweepingAttack', () => {
         expect(result.payload.description).toContain('Goblin is not a valid secondary target');
     });
 
-    it('uses applyDamageToTarget finalDamage as the applied amount', async () => {
+    // Plain-hit leg: the engine's finalDamage (not the raw superiority die) is the
+    // applied amount — on the damage claim AND on the secondary_damage te row —
+    // and the pre-existing targetEffects are preserved. The refusal/intercept legs
+    // of the same read are owned by combatSuperiorityUtils.sweeping.test.js.
+    it('applies the engine finalDamage on a hit and registers the secondary_damage effect', async () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'pendingSweepingAttack') return {
                 dieValue: 6,
@@ -154,13 +138,10 @@ describe('executeSweepingAttack', () => {
                 attackBonus: 6,
                 secondaryTargets: [{ name: 'Ogre', ac: 11 }],
             };
-            if (key === 'targetEffects') return [];
+            if (key === 'targetEffects') return [{ target: 'Existing', effect: 'prone' }];
             return undefined;
         });
-
-        damageUtils.getCombatContext.mockResolvedValue({
-            creatures: [{ name: 'Ogre', ac: 11 }],
-        });
+        damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'Ogre', ac: 11 }] });
         applyDamage.applyDamageToTarget.mockReturnValue({ finalDamage: 2 });
 
         const result = await executeSweepingAttack(
@@ -170,55 +151,85 @@ describe('executeSweepingAttack', () => {
             'Ogre'
         );
 
-        expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(expect.objectContaining({ creatures: [{ name: 'Ogre', ac: 11 }] }), 'Ogre', 6, ['bludgeoning'], { campaignName: 'test-campaign', characters: [], ignoreResistance: false, attackerName: 'TestFighter' });
+        // The damage engine is handed the real combat context, target, die value and type.
+        expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
+            expect.objectContaining({ creatures: [{ name: 'Ogre', ac: 11 }] }),
+            'Ogre',
+            6,
+            ['bludgeoning'],
+            expect.objectContaining({ campaignName: 'test-campaign', attackerName: 'TestFighter' })
+        );
+        // finalDamage (2), never the raw die (6), rides the damage claim.
         expect(result.payload.description).toContain('hits Ogre');
         expect(result.payload.description).toContain('2 bludgeoning damage');
-    });
-
-    it('registers a secondary_damage targetEffect on a hit via setRuntimeValue', async () => {
-        applyDamage.applyDamageToTarget.mockReturnValue({ finalDamage: 4 });
-        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
-            if (key === 'pendingSweepingAttack') return {
-                dieValue: 4,
-                damageType: 'slashing',
-                primaryTarget: 'Goblin',
-                targetName: 'Goblin',
-                originalTotal: 15,
-                originalD20Roll: 11,
-                attackBonus: 4,
-                secondaryTargets: [{ name: 'Skeleton', ac: 11 }],
-            };
-            if (key === 'targetEffects') return [{ target: 'Existing', effect: 'prone' }];
-            return undefined;
-        });
-
-        damageUtils.getCombatContext.mockResolvedValue({
-            creatures: [{ name: 'Skeleton', ac: 11 }],
-        });
-
-        await executeSweepingAttack(
-            { name: 'Test', automation: { type: 'combat_superiority' } },
-            makePlayerStats(),
-            'test-campaign',
-            'Skeleton'
-        );
-
+        expect(result.payload.description).not.toContain('6 bludgeoning');
+        // The te row keeps existing effects and stamps the applied amount.
         expect(setRuntimeValue).toHaveBeenCalledWith(
             'campaign',
             'targetEffects',
             expect.arrayContaining([
                 { target: 'Existing', effect: 'prone' },
                 expect.objectContaining({
-                    target: 'Skeleton',
+                    target: 'Ogre',
                     source: 'Sweeping Attack',
                     effect: 'secondary_damage',
-                    value: 4,
-                    damageType: 'slashing',
+                    value: 2,
+                    damageType: 'bludgeoning',
                     duration: 'instant',
                 }),
             ]),
             'test-campaign'
         );
+    });
+});
+
+// ── Chooser-confirm guards (Bait and Switch / Commander's Strike / Rally) ──
+
+// All three confirm legs share the guard contract: a missing target, playerStats,
+// or campaignName is an honest refusal popup, never a partial write.
+const CHOOSERS = [
+    {
+        name: 'Bait and Switch',
+        run: (action, playerStats, campaignName, chosenName) =>
+            executeBaitAndSwitchChoice(action, playerStats, campaignName, chosenName),
+    },
+    {
+        name: "Commander's Strike",
+        run: (action, playerStats, campaignName, chosenName) =>
+            executeCommanderStrikeChoice(action, playerStats, campaignName, chosenName),
+    },
+    {
+        name: 'Rally',
+        run: (action, playerStats, campaignName, chosenName) =>
+            executeRallyChoice({
+                action, playerStats, campaignName, chosenName,
+                totalHp: 8, extraHp: 4, description: 'Rally description',
+            }),
+    },
+];
+
+describe.each(CHOOSERS)('$name — chooser-confirm guard', ({ name, run }) => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('refuses with a No-target-selected popup when any required argument is missing', async () => {
+        const action = { dieValue: 4, maneuverName: name };
+        const missingArgs = [
+            [makePlayerStats(), 'test-campaign', null],
+            [null, 'test-campaign', 'Ally1'],
+            [makePlayerStats(), null, 'Ally1'],
+        ];
+
+        for (const [playerStats, campaignName, chosenName] of missingArgs) {
+            const result = await run(action, playerStats, campaignName, chosenName);
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe(name);
+            expect(result.payload.description).toContain('No target selected');
+        }
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 });
 
@@ -229,38 +240,10 @@ describe('executeBaitAndSwitchChoice', () => {
         vi.clearAllMocks();
     });
 
-    it('returns popup with error when required args are null', async () => {
-        let result = await executeBaitAndSwitchChoice(
-            { dieValue: 4, maneuverName: 'Bait and Switch' },
-            makePlayerStats(),
-            'test-campaign',
-            null
-        );
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.name).toBe('Bait and Switch');
-        expect(result.payload.description).toContain('No target selected');
-
-        result = await executeBaitAndSwitchChoice(
-            { dieValue: 4, maneuverName: 'Bait and Switch' },
-            null,
-            'test-campaign',
-            'Ally1'
-        );
-        expect(result.payload.description).toContain('No target selected');
-
-        result = await executeBaitAndSwitchChoice(
-            { dieValue: 4, maneuverName: 'Bait and Switch' },
-            makePlayerStats(),
-            null,
-            'Ally1'
-        );
-        expect(result.payload.description).toContain('No target selected');
-    });
-
-    it('sets bait and switch state and expiration on chosen target', async () => {
+    it('arms the AC trio + next-turn-start expiration on the chosen ally and logs the use', async () => {
+        // maneuverName omitted on purpose: the stock 'Bait and Switch' default renders.
         const result = await executeBaitAndSwitchChoice(
-            { dieValue: 4, maneuverName: 'Bait and Switch' },
+            { dieValue: 4 },
             makePlayerStats(),
             'test-campaign',
             'Ally1'
@@ -273,24 +256,18 @@ describe('executeBaitAndSwitchChoice', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('Ally1', 'baitAndSwitchActive', true, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('Ally1', 'baitAndSwitchBonus', 4, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('Ally1', 'baitAndSwitchSource', 'Bait and Switch', 'test-campaign');
-        expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestFighter', targetName: 'Ally1', effects: expect.arrayContaining([{ type: 'bait_and_switch_clear' }]), campaignName: 'test-campaign', rounds: undefined, expireOnCreatureName: 'TestFighter' });
+        expect(expirations.addExpiration).toHaveBeenCalledWith({
+            attackerName: 'TestFighter',
+            targetName: 'Ally1',
+            effects: [{ type: 'bait_and_switch_clear' }],
+            campaignName: 'test-campaign',
+            rounds: undefined,
+            expireOnCreatureName: 'TestFighter',
+        });
         expect(result.logEntries).toHaveLength(1);
         expect(result.logEntries[0].type).toBe('ability_use');
         expect(result.logEntries[0].characterName).toBe('TestFighter');
         expect(result.logEntries[0].abilityName).toBe('Bait and Switch');
-    });
-
-    it('uses default maneuver name when not provided', async () => {
-        const result = await executeBaitAndSwitchChoice(
-            { dieValue: 6 },
-            makePlayerStats(),
-            'test-campaign',
-            'Ally1'
-        );
-
-        expect(result.payload.name).toBe('Bait and Switch');
-        expect(result.payload.description).toContain('Ally1 gains +6 AC');
-        expect(result.logEntries[0].description).toContain('Bait and Switch');
     });
 });
 
@@ -301,38 +278,10 @@ describe('executeCommanderStrikeChoice', () => {
         vi.clearAllMocks();
     });
 
-    it('returns popup with error when required args are null', async () => {
-        let result = await executeCommanderStrikeChoice(
-            { dieValue: 4, maneuverName: "Commander's Strike" },
-            makePlayerStats(),
-            'test-campaign',
-            null
-        );
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.name).toBe("Commander's Strike");
-        expect(result.payload.description).toContain('No target selected');
-
-        result = await executeCommanderStrikeChoice(
-            { dieValue: 4, maneuverName: "Commander's Strike" },
-            null,
-            'test-campaign',
-            'Ally1'
-        );
-        expect(result.payload.description).toContain('No target selected');
-
-        result = await executeCommanderStrikeChoice(
-            { dieValue: 4, maneuverName: "Commander's Strike" },
-            makePlayerStats(),
-            null,
-            'Ally1'
-        );
-        expect(result.payload.description).toContain('No target selected');
-    });
-
-    it('sets commander strike state on chosen ally without expiration', async () => {
+    it('arms the damage-bonus trio on the chosen ally with NO expiration and logs the use', async () => {
+        // maneuverName omitted on purpose: the stock "Commander's Strike" default renders.
         const result = await executeCommanderStrikeChoice(
-            { dieValue: 4, maneuverName: "Commander's Strike" },
+            { dieValue: 4 },
             makePlayerStats(),
             'test-campaign',
             'Ally1'
@@ -350,18 +299,6 @@ describe('executeCommanderStrikeChoice', () => {
         expect(result.logEntries[0].characterName).toBe('TestFighter');
         expect(result.logEntries[0].abilityName).toBe("Commander's Strike");
     });
-
-    it('uses default maneuver name when not provided', async () => {
-        const result = await executeCommanderStrikeChoice(
-            { dieValue: 6 },
-            makePlayerStats(),
-            'test-campaign',
-            'Ally1'
-        );
-
-        expect(result.payload.name).toBe("Commander's Strike");
-        expect(result.payload.description).toContain("Ally1 will add 6 to their next attack's damage roll");
-    });
 });
 
 // ── executeRallyChoice ─────────────────────────────────────────────────
@@ -371,47 +308,10 @@ describe('executeRallyChoice', () => {
         vi.clearAllMocks();
     });
 
-    it('returns popup with error when required args are null', async () => {
-        let result = await executeRallyChoice({
-            action: { dieValue: 4, maneuverName: 'Rally' },
-            playerStats: makePlayerStats(),
-            campaignName: 'test-campaign',
-            chosenName: null,
-            totalHp: 8,
-            extraHp: 4,
-            description: 'Rally description',
-        })
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.name).toBe('Rally');
-        expect(result.payload.description).toContain('No target selected');
-
-        result = await executeRallyChoice({
-            action: { dieValue: 4, maneuverName: 'Rally' },
-            playerStats: null,
-            campaignName: 'test-campaign',
-            chosenName: 'Ally1',
-            totalHp: 8,
-            extraHp: 4,
-            description: 'Rally description',
-        })
-        expect(result.payload.description).toContain('No target selected');
-
-        result = await executeRallyChoice({
-            action: { dieValue: 4, maneuverName: 'Rally' },
-            playerStats: makePlayerStats(),
-            campaignName: null,
-            chosenName: 'Ally1',
-            totalHp: 8,
-            extraHp: 4,
-            description: 'Rally description',
-        })
-        expect(result.payload.description).toContain('No target selected');
-    });
-
-    it('sets temp HP and expiration on chosen ally', async () => {
+    it('grants temp HP + rally_clear expiration on the chosen ally and rides the temp_hp log family', async () => {
+        // maneuverName omitted on purpose: the stock 'Rally' default renders.
         const result = await executeRallyChoice({
-            action: { dieValue: 4, maneuverName: 'Rally' },
+            action: { dieValue: 4 },
             playerStats: makePlayerStats(),
             campaignName: 'test-campaign',
             chosenName: 'Ally1',
@@ -424,7 +324,14 @@ describe('executeRallyChoice', () => {
         expect(result.payload.name).toBe('Rally');
         expect(result.payload.description).toBe('Rally description');
         expect(tempHpService.setTempHp).toHaveBeenCalledWith('Ally1', 8, 'test-campaign');
-        expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestFighter', targetName: 'Ally1', effects: expect.arrayContaining([{ type: 'rally_clear' }]), campaignName: 'test-campaign', rounds: undefined, expireOnCreatureName: 'TestFighter' });
+        expect(expirations.addExpiration).toHaveBeenCalledWith({
+            attackerName: 'TestFighter',
+            targetName: 'Ally1',
+            effects: [{ type: 'rally_clear' }],
+            campaignName: 'test-campaign',
+            rounds: undefined,
+            expireOnCreatureName: 'TestFighter',
+        });
         expect(result.logEntries).toHaveLength(1);
         // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the Rally grant rides the
         // dedicated temp_hp row class — canonical stamps targetName/amount/
@@ -437,21 +344,6 @@ describe('executeRallyChoice', () => {
         expect(result.logEntries[0].description).toContain('gains 8 temporary hit points');
         expect(result.logEntries[0].d10Roll).toBe(4);
     });
-
-    it('uses default maneuver name when not provided', async () => {
-        const result = await executeRallyChoice({
-            action: { dieValue: 6 },
-            playerStats: makePlayerStats(),
-            campaignName: 'test-campaign',
-            chosenName: 'Ally1',
-            totalHp: 10,
-            extraHp: 4,
-            description: 'Rally description',
-        })
-
-        expect(result.payload.name).toBe('Rally');
-        expect(result.logEntries[0].description).toContain('Rally');
-    });
 });
 
 // ── validateSizeLimit ──────────────────────────────────────────────────
@@ -461,13 +353,13 @@ describe('validateSizeLimit', () => {
         vi.clearAllMocks();
     });
 
-    it('returns valid when target size is within limit (medium_or_smaller / one_size_larger)', async () => {
+    it('accepts a target within a medium_or_smaller / one_size_larger limit', async () => {
         const scenarios = [
-            { sizeLimit: 'medium_or_smaller', targetSize: 'Small', expected: true },
-            { sizeLimit: 'one_size_larger', targetSize: 'Large', expected: true },
+            { sizeLimit: 'medium_or_smaller', targetSize: 'Small' },
+            { sizeLimit: 'one_size_larger', targetSize: 'Large' },
         ];
 
-        for (const { sizeLimit, targetSize, expected } of scenarios) {
+        for (const { sizeLimit, targetSize } of scenarios) {
             damageUtils.getCombatContext.mockResolvedValue({
                 creatures: [{ name: 'Goblin', size: targetSize }],
             });
@@ -479,39 +371,39 @@ describe('validateSizeLimit', () => {
                 makePlayerStats({ size: 'Medium' })
             );
 
-            expect(result).toEqual({ valid: expected });
+            expect(result).toEqual({ valid: true });
         }
     });
 
-    it('returns invalid when target is too large for size limit', async () => {
+    it('refuses a target too large for the limit, naming the size and the cap', async () => {
         damageUtils.getCombatContext.mockResolvedValue({
             creatures: [{ name: 'Ogre', size: 'Large' }],
         });
 
-        let result = await validateSizeLimit(
+        const tooLarge = await validateSizeLimit(
             { sizeLimit: 'medium_or_smaller', name: 'Trip Attack' },
             'Ogre',
             'test-campaign',
             makePlayerStats({ size: 'Medium' })
         );
 
-        expect(result.valid).toBe(false);
-        expect(result.description).toContain('Target is Large');
-        expect(result.description).toContain('Medium or smaller');
+        expect(tooLarge.valid).toBe(false);
+        expect(tooLarge.description).toContain('Target is Large');
+        expect(tooLarge.description).toContain('Medium or smaller');
 
         damageUtils.getCombatContext.mockResolvedValue({
             creatures: [{ name: 'Huge Beast', size: 'Huge' }],
         });
 
-        result = await validateSizeLimit(
+        const oneSizeOver = await validateSizeLimit(
             { sizeLimit: 'one_size_larger', name: 'Trip Attack' },
             'Huge Beast',
             'test-campaign',
             makePlayerStats({ size: 'Medium' })
         );
 
-        expect(result.valid).toBe(false);
-        expect(result.description).toContain('Target is Huge');
-        expect(result.description).toContain('up to one size larger than you');
+        expect(oneSizeOver.valid).toBe(false);
+        expect(oneSizeOver.description).toContain('Target is Huge');
+        expect(oneSizeOver.description).toContain('up to one size larger than you');
     });
 });

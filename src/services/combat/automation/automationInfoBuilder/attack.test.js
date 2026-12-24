@@ -1,9 +1,13 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // Unit lane (canonical home) for attackHandlers in ./attack.js — exact envelopes,
 // defaults, and calcs, invoked DIRECTLY (facade dispatch is pinned by the flat
 // automationInfoBuilder.test.js delegation table — not re-pinned here).
 // Strings are passed through unevaluated ('1d6' stays '1d6'); bonus_action_attack
 // uses_expression is the one real-evaluated field (real automationExpressions.js).
+// Simple pass-through handlers get ONE consolidated default+custom test each;
+// the absent-field null pins (F2/F28/F29 no-fabrication faces) ride the default
+// envelope toEqual on the same code path — reverting any `|| <fabricated>` tail
+// reddens that envelope.
 import { describe, it, expect, vi } from 'vitest'
 import { attackHandlers } from './attack.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
@@ -56,9 +60,7 @@ describe('attackHandlers – attack_rider', () => {
         // push the target 5 feet from you or cause it to have the Prone
         // condition (your choice)"). Push mirrors Lane 1 byte-for-byte
         // ({name:'Push', effect:'push', value:5}); Prone keeps the row's save
-        // face (?? not || — numeric saveDc 0 rides through). The pre-#1222
-        // Prone-only pin was collateral of batch e385d0a85, not an
-        // adjudication (#1220 record).
+        // face (?? not || — numeric saveDc 0 rides through).
         const plain = attackHandlers.attack_rider(makeFeature({ type: 'attack_rider', effect: 'push_or_prone' }), BASE_STATS)
         expect(plain.options).toEqual([
             { name: 'Push', effect: 'push', value: 5 },
@@ -107,8 +109,9 @@ describe('attackHandlers – attack_rider', () => {
 
     it('maps every effects-array option type to its exact option shape in one pass', () => {
         // One table covering every branch of mapAutomationEffectOption:
-        // damage_bonus explicit + defaults, push custom distance / custom name / defaults,
-        // condition saves explicit + registry defaults, unknown-option fallback.
+        // damage_bonus explicit + defaults, push custom distance / custom name /
+        // distanceless honest null, condition saves explicit + registry defaults,
+        // unknown-option fallback.
         const feature = makeFeature({
             type: 'attack_rider',
             effects: [
@@ -126,10 +129,10 @@ describe('attackHandlers – attack_rider', () => {
         const result = attackHandlers.attack_rider(feature, BASE_STATS)
         expect(result.options).toEqual([
             { name: 'Fire', effect: 'damage_bonus', damageExpression: '2d6', damageType: 'Fire' },
-            { name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d6', damageType: '' },            { name: 'Push 15 ft', effect: 'push', value: 15, sizeLimit: null },
+            { name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d6', damageType: '' },
+            { name: 'Push 15 ft', effect: 'push', value: 15, sizeLimit: null },
             // fixpass#1224 face (b): a distanceless push row rides an HONEST
-            // null value — the old `|| 10` tail fabricated value: 10 (pinned
-            // here until this pass).
+            // null value — the old `|| 10` tail fabricated value: 10.
             { name: 'Thunder Push', effect: 'push', value: null, sizeLimit: 'one_size_larger' },
             { name: 'Poisoned', effect: 'poisoned', saveType: 'CON', saveDc: 'ability', saveAbility: 'CON' },
             { name: 'Prone', effect: 'prone', saveType: 'DEX', saveDc: 'ability', saveAbility: 'DEX' },
@@ -227,8 +230,7 @@ describe('attackHandlers – attack_rider', () => {
     it('passes the row saveDcExpression through for the data-driven DC lane (ruling 13b)', () => {
         // The shieldBash bake lane evaluates this field through the real
         // expression engine (reaction.js resolveReactionSaveDc idiom) — the
-        // collector must not drop it. The 2024 Shield Master row authors
-        // exactly this expression; a row that authors nothing carries null.
+        // collector must not drop it. A row that authors nothing carries null.
         const feature = makeFeature({ type: 'attack_rider', saveDcExpression: '8 + STR modifier + proficiency_bonus' })
         expect(attackHandlers.attack_rider(feature, BASE_STATS).saveDcExpression).toBe('8 + STR modifier + proficiency_bonus')
         expect(attackHandlers.attack_rider(makeFeature({ type: 'attack_rider' }), BASE_STATS).saveDcExpression).toBeNull()
@@ -236,9 +238,8 @@ describe('attackHandlers – attack_rider', () => {
 })
 
 describe('attackHandlers – open_hand_technique', () => {
-    it('returns default envelope with STR save against WIS DC', () => {
-        const feature = makeFeature({ type: 'open_hand_technique' })
-        expect(attackHandlers.open_hand_technique(feature, BASE_STATS)).toEqual({
+    it('defaults to a STR save against WIS DC and passes custom save fields and options through', () => {
+        expect(attackHandlers.open_hand_technique(makeFeature({ type: 'open_hand_technique' }), BASE_STATS)).toEqual({
             type: 'open_hand_technique',
             name: 'Test Feature',
             options: [],
@@ -247,17 +248,13 @@ describe('attackHandlers – open_hand_technique', () => {
             saveAbility: 'WIS',
             hasAutomation: true,
         })
-    })
-
-    it('passes through custom save fields and options', () => {
-        const feature = makeFeature({
+        expect(attackHandlers.open_hand_technique(makeFeature({
             type: 'open_hand_technique',
             saveType: 'DEX',
             saveDc: 16,
             saveAbility: 'CHA',
             options: [{ effect: 'shove' }],
-        })
-        expect(attackHandlers.open_hand_technique(feature, BASE_STATS)).toEqual({
+        }), BASE_STATS)).toEqual({
             type: 'open_hand_technique',
             name: 'Test Feature',
             options: [{ effect: 'shove' }],
@@ -270,9 +267,8 @@ describe('attackHandlers – open_hand_technique', () => {
 })
 
 describe('attackHandlers – mastery_rider', () => {
-    it('returns default envelope triggering on hit', () => {
-        const feature = makeFeature({ type: 'mastery_rider' })
-        expect(attackHandlers.mastery_rider(feature, BASE_STATS)).toEqual({
+    it('defaults to triggering on hit and passes custom masteries and trigger verbatim', () => {
+        expect(attackHandlers.mastery_rider(makeFeature({ type: 'mastery_rider' }), BASE_STATS)).toEqual({
             type: 'mastery_rider',
             name: 'Test Feature',
             masteries: [],
@@ -280,16 +276,12 @@ describe('attackHandlers – mastery_rider', () => {
             trigger: 'hit',
             hasAutomation: true,
         })
-    })
-
-    it('passes through custom masteries and trigger verbatim', () => {
-        const feature = makeFeature({
+        expect(attackHandlers.mastery_rider(makeFeature({
             type: 'mastery_rider',
             masteries: ['push', 'topple'],
             extraMastery: ['trip'],
             trigger: 'miss',
-        })
-        expect(attackHandlers.mastery_rider(feature, BASE_STATS)).toEqual({
+        }), BASE_STATS)).toEqual({
             type: 'mastery_rider',
             name: 'Test Feature',
             masteries: ['push', 'topple'],
@@ -301,9 +293,8 @@ describe('attackHandlers – mastery_rider', () => {
 })
 
 describe('attackHandlers – weapon_kind_mastery', () => {
-    it('returns default envelope with maxKinds 2', () => {
-        const feature = makeFeature({ type: 'weapon_kind_mastery' })
-        expect(attackHandlers.weapon_kind_mastery(feature, BASE_STATS)).toEqual({
+    it('defaults to maxKinds 2 and passes custom maxKinds, meleeOnly, and feature description through', () => {
+        expect(attackHandlers.weapon_kind_mastery(makeFeature({ type: 'weapon_kind_mastery' }), BASE_STATS)).toEqual({
             type: 'weapon_kind_mastery',
             name: 'Test Feature',
             description: '',
@@ -311,9 +302,6 @@ describe('attackHandlers – weapon_kind_mastery', () => {
             maxKinds: 2,
             hasAutomation: true,
         })
-    })
-
-    it('passes through custom maxKinds, meleeOnly, and feature description', () => {
         const feature = {
             ...makeFeature({ type: 'weapon_kind_mastery', maxKinds: 4, meleeOnly: true }),
             description: 'Pick your weapon kinds.',
@@ -328,7 +316,7 @@ describe('attackHandlers – weapon_kind_mastery', () => {
         })
     })
 
-    it("resolves maxKinds 'class_level_scaling' from the matching class level", () => {
+    it("resolves maxKinds 'class_level_scaling' from the matching class level, falling back to 2 on no match or missing class data", () => {
         const feature = makeFeature({ type: 'weapon_kind_mastery', maxKinds: 'class_level_scaling' })
         const stats = {
             ...BASE_STATS,
@@ -341,28 +329,16 @@ describe('attackHandlers – weapon_kind_mastery', () => {
             }
         }
         expect(attackHandlers.weapon_kind_mastery(feature, { ...stats, level: 9 }).maxKinds).toBe(4)
-    })
-
-    it("falls back to 2 when 'class_level_scaling' finds no exact level match or class data is missing", () => {
-        const feature = makeFeature({ type: 'weapon_kind_mastery', maxKinds: 'class_level_scaling' })
-        const stats = {
-            ...BASE_STATS,
-            class: {
-                class_levels: [
-                    { level: 1, weapon_mastery: 2 },
-                    { level: 5, weapon_mastery: 3 },
-                ]
-            }
-        }
-        expect(attackHandlers.weapon_kind_mastery(feature, { ...stats, level: 9 }).maxKinds).toBe(2)
+        // No exact level match → 2.
+        expect(attackHandlers.weapon_kind_mastery(feature, { ...stats, level: 7 }).maxKinds).toBe(2)
+        // Class data missing entirely → 2.
         expect(attackHandlers.weapon_kind_mastery(feature, BASE_STATS).maxKinds).toBe(2)
     })
 })
 
 describe('attackHandlers – bonus_action_attack', () => {
-    it('returns default envelope with usesMax 0 and canonical warPriestUses resource key', () => {
-        const feature = makeFeature({ type: 'bonus_action_attack' })
-        expect(attackHandlers.bonus_action_attack(feature, BASE_STATS)).toEqual({
+    it('defaults usesMax to 0 with the canonical warPriestUses resource key and passes custom fields through (resourceKey stays hardcoded)', () => {
+        expect(attackHandlers.bonus_action_attack(makeFeature({ type: 'bonus_action_attack' }), BASE_STATS)).toEqual({
             type: 'bonus_action_attack',
             name: 'Test Feature',
             trigger: '',
@@ -376,16 +352,7 @@ describe('attackHandlers – bonus_action_attack', () => {
             weaponRequirement: null,
             hasAutomation: true,
         })
-    })
-
-    it('evaluates uses_expression through the real expression engine', () => {
-        const feature = makeFeature({ type: 'bonus_action_attack', uses_expression: 'proficiency_bonus' })
-        // BASE_STATS.proficiency = 3 — discriminates real evaluation from the 0 default.
-        expect(attackHandlers.bonus_action_attack(feature, BASE_STATS).usesMax).toBe(3)
-    })
-
-    it('passes through custom fields but keeps resourceKey hardcoded', () => {
-        const feature = makeFeature({
+        expect(attackHandlers.bonus_action_attack(makeFeature({
             type: 'bonus_action_attack',
             trigger: 'after_hit',
             action: 'action',
@@ -395,8 +362,7 @@ describe('attackHandlers – bonus_action_attack', () => {
             recharge: '5-6',
             resourceKey: 'customKey',
             weaponRequirement: 'melee',
-        })
-        expect(attackHandlers.bonus_action_attack(feature, BASE_STATS)).toEqual({
+        }), BASE_STATS)).toEqual({
             type: 'bonus_action_attack',
             name: 'Test Feature',
             trigger: 'after_hit',
@@ -411,12 +377,17 @@ describe('attackHandlers – bonus_action_attack', () => {
             hasAutomation: true,
         })
     })
+
+    it('evaluates uses_expression through the real expression engine', () => {
+        const feature = makeFeature({ type: 'bonus_action_attack', uses_expression: 'proficiency_bonus' })
+        // BASE_STATS.proficiency = 3 — discriminates real evaluation from the 0 default.
+        expect(attackHandlers.bonus_action_attack(feature, BASE_STATS).usesMax).toBe(3)
+    })
 })
 
 describe('attackHandlers – bonus_attacks', () => {
-    it('returns default envelope', () => {
-        const feature = makeFeature({ type: 'bonus_attacks' })
-        expect(attackHandlers.bonus_attacks(feature, BASE_STATS)).toEqual({
+    it('defaults the envelope and passes custom fields verbatim (casting_time drives action)', () => {
+        expect(attackHandlers.bonus_attacks(makeFeature({ type: 'bonus_attacks' }), BASE_STATS)).toEqual({
             type: 'bonus_attacks',
             name: 'Test Feature',
             attacks: null,
@@ -427,6 +398,28 @@ describe('attackHandlers – bonus_attacks', () => {
             casting_time: null,
             weaponRequirements: null,
             weaponRestriction: null,
+            hasAutomation: true,
+        })
+        expect(attackHandlers.bonus_attacks(makeFeature({
+            type: 'bonus_attacks',
+            attacks: 3,
+            attackType: 'fist',
+            cost: '1d4',
+            trigger: 'on_hit',
+            casting_time: '1 action',
+            weaponRequirements: ['finesse'],
+            weaponRestriction: 'melee',
+        }), BASE_STATS)).toEqual({
+            type: 'bonus_attacks',
+            name: 'Test Feature',
+            attacks: 3,
+            attackType: 'fist',
+            cost: '1d4',
+            trigger: 'on_hit',
+            action: 'action',
+            casting_time: '1 action',
+            weaponRequirements: ['finesse'],
+            weaponRestriction: 'melee',
             hasAutomation: true,
         })
     })
@@ -443,48 +436,17 @@ describe('attackHandlers – bonus_attacks', () => {
         }
     })
 
-    it('prefers explicit attacks, then extraAttacks — the `|| 2` fabrication tail is dead (F29)', () => {
+    it('resolves attacks explicit > extraAttacks > null — never fabricates a count (F29)', () => {
+        // F29 (fixpass#973): the old `|| 2` tail fabricated TWO strikes for any
+        // row omitting attacks — every book producer authors the count on disk.
         expect(attackHandlers.bonus_attacks(makeFeature({ type: 'bonus_attacks', extraAttacks: 3 }), BASE_STATS).attacks).toBe(3)
         expect(attackHandlers.bonus_attacks(makeFeature({ type: 'bonus_attacks', attacks: 4, extraAttacks: 1 }), BASE_STATS).attacks).toBe(4)
-    })
-
-    // F29 (fixpass#973) regression face: the old `|| 2` tail fabricated TWO
-    // strikes for any row omitting attacks — every book producer (2014/2024
-    // Flurry of Blows: 2; 2024 Heightened Flurry: 3) authors the count on
-    // disk. An absent attacks must carry null, never a fabricated count.
-    it('carries null for an absent attacks — never fabricates 2 (F29)', () => {
         expect(attackHandlers.bonus_attacks(makeFeature({ type: 'bonus_attacks' }), BASE_STATS).attacks).toBeNull()
-    })
-
-    it('passes through custom fields verbatim', () => {
-        const feature = makeFeature({
-            type: 'bonus_attacks',
-            attacks: 3,
-            attackType: 'fist',
-            cost: '1d4',
-            trigger: 'on_hit',
-            casting_time: '1 action',
-            weaponRequirements: ['finesse'],
-            weaponRestriction: 'melee',
-        })
-        expect(attackHandlers.bonus_attacks(feature, BASE_STATS)).toEqual({
-            type: 'bonus_attacks',
-            name: 'Test Feature',
-            attacks: 3,
-            attackType: 'fist',
-            cost: '1d4',
-            trigger: 'on_hit',
-            action: 'action',
-            casting_time: '1 action',
-            weaponRequirements: ['finesse'],
-            weaponRestriction: 'melee',
-            hasAutomation: true,
-        })
     })
 })
 
 describe('attackHandlers – concentration_bonus_attack', () => {
-    it('returns default envelope carrying the automation object through', () => {
+    it('defaults the envelope (null attacks/attack_type — never fabricated, F28/F2) and passes authored fields verbatim', () => {
         const auto = { type: 'concentration_bonus_attack' }
         expect(attackHandlers.concentration_bonus_attack(makeFeature(auto), BASE_STATS)).toEqual({
             type: 'concentration_bonus_attack',
@@ -500,46 +462,7 @@ describe('attackHandlers – concentration_bonus_attack', () => {
             hasAutomation: true,
             automation: auto,
         })
-    })
-
-    // F2 (fixpass#970) regression face: the disk Telekinetic Master row (2024
-    // classes.json) omits attack_type — book-faithfully (2024 PHB: "you can make
-    // one attack with a weapon as a Bonus Action" — no shape fixed) — so the
-    // builder must carry null, never the fabricated 'ranged' the old `|| 'ranged'`
-    // tail invented. Swift Quiver's authored 'ranged' passes through verbatim (the
-    // authored-value pass-through is pinned by the verbatim test below).
-    it('carries null for an absent attack_type — never fabricates "ranged" (F2)', () => {
-        const auto = {
-            type: 'concentration_bonus_attack',
-            trigger: 'each_turn',
-            action: 'bonus_action',
-            weaponAttack: true,
-            concentrationSpell: 'Telekinesis',
-            casting_time: '1 bonus action',
-        }
-        expect(attackHandlers.concentration_bonus_attack(makeFeature(auto), BASE_STATS).attack_type).toBeNull()
-    })
-
-    // F28 (fixpass#972) regression face: the old `|| 2` tail fabricated TWO
-    // strikes for any row omitting attacks — 2024 PHB fixes ONE for Telekinetic
-    // Master ("you can make one attack with a weapon as a Bonus Action", now
-    // authored attacks: 1 on disk) and TWO for Swift Quiver ("two attacks with a
-    // weapon that fires Arrows or Bolts", authored attacks: 2 on disk). An
-    // absent attacks must carry null, never a fabricated count.
-    it('carries null for an absent attacks — never fabricates 2 (F28)', () => {
-        const auto = {
-            type: 'concentration_bonus_attack',
-            trigger: 'each_turn',
-            action: 'bonus_action',
-            weaponAttack: true,
-            concentrationSpell: 'Telekinesis',
-            casting_time: '1 bonus action',
-        }
-        expect(attackHandlers.concentration_bonus_attack(makeFeature(auto), BASE_STATS).attacks).toBeNull()
-    })
-
-    it('passes through custom fields verbatim', () => {
-        const auto = {
+        const verbatim = {
             type: 'concentration_bonus_attack',
             trigger: 'on_cast',
             action: 'action',
@@ -550,27 +473,19 @@ describe('attackHandlers – concentration_bonus_attack', () => {
             weaponRequirement: 'staff',
             attack_type: 'melee',
         }
-        expect(attackHandlers.concentration_bonus_attack(makeFeature(auto), BASE_STATS)).toEqual({
+        expect(attackHandlers.concentration_bonus_attack(makeFeature(verbatim), BASE_STATS)).toEqual({
             type: 'concentration_bonus_attack',
             name: 'Test Feature',
-            trigger: 'on_cast',
-            action: 'action',
-            weaponAttack: true,
-            concentrationSpell: 'spirit_guardians',
-            casting_time: '1 action',
-            attacks: 3,
-            weaponRequirement: 'staff',
-            attack_type: 'melee',
+            ...verbatim,
             hasAutomation: true,
-            automation: auto,
+            automation: verbatim,
         })
     })
 })
 
 describe('attackHandlers – quivering_palm', () => {
-    it('returns default envelope with canonical 10d12 Force', () => {
-        const feature = makeFeature({ type: 'quivering_palm' })
-        expect(attackHandlers.quivering_palm(feature, BASE_STATS)).toEqual({
+    it('defaults to canonical 10d12 Force passive and passes custom damage and casting time through', () => {
+        expect(attackHandlers.quivering_palm(makeFeature({ type: 'quivering_palm' }), BASE_STATS)).toEqual({
             type: 'quivering_palm',
             name: 'Test Feature',
             damageExpression: '10d12',
@@ -578,16 +493,12 @@ describe('attackHandlers – quivering_palm', () => {
             casting_time: 'passive',
             hasAutomation: true,
         })
-    })
-
-    it('passes through custom damage and casting time', () => {
-        const feature = makeFeature({
+        expect(attackHandlers.quivering_palm(makeFeature({
             type: 'quivering_palm',
             damageExpression: '8d10',
             damageType: 'Necrotic',
             casting_time: '1 action',
-        })
-        expect(attackHandlers.quivering_palm(feature, BASE_STATS)).toEqual({
+        }), BASE_STATS)).toEqual({
             type: 'quivering_palm',
             name: 'Test Feature',
             damageExpression: '8d10',
@@ -599,11 +510,10 @@ describe('attackHandlers – quivering_palm', () => {
 })
 
 describe('attackHandlers – dual_wielder_attack', () => {
-    // FT-104: dedicated effect key (was mis-routed through bonus_attacks);
-    // action is hardcoded to bonus_action regardless of casting_time.
-    it('returns default single off-hand envelope locked to bonus_action', () => {
-        const feature = makeFeature({ type: 'dual_wielder_attack' })
-        expect(attackHandlers.dual_wielder_attack(feature, BASE_STATS)).toEqual({
+    it('defaults to a single off-hand envelope locked to bonus_action, falls back to extraAttacks, and never fabricates a count when absent (F29)', () => {
+        // FT-104: dedicated effect key (was mis-routed through bonus_attacks);
+        // action is hardcoded to bonus_action regardless of casting_time.
+        expect(attackHandlers.dual_wielder_attack(makeFeature({ type: 'dual_wielder_attack' }), BASE_STATS)).toEqual({
             type: 'dual_wielder_attack',
             name: 'Test Feature',
             attacks: null,
@@ -616,10 +526,7 @@ describe('attackHandlers – dual_wielder_attack', () => {
             weaponRestriction: null,
             hasAutomation: true,
         })
-    })
-
-    it('falls back to extraAttacks and keeps action hardcoded despite custom casting_time', () => {
-        const feature = makeFeature({
+        expect(attackHandlers.dual_wielder_attack(makeFeature({
             type: 'dual_wielder_attack',
             extraAttacks: 2,
             attackType: 'ranged',
@@ -627,8 +534,7 @@ describe('attackHandlers – dual_wielder_attack', () => {
             casting_time: '1 reaction',
             weaponRequirements: ['light'],
             weaponRestriction: 'one_handened',
-        })
-        expect(attackHandlers.dual_wielder_attack(feature, BASE_STATS)).toEqual({
+        }), BASE_STATS)).toEqual({
             type: 'dual_wielder_attack',
             name: 'Test Feature',
             attacks: 2,
@@ -642,32 +548,18 @@ describe('attackHandlers – dual_wielder_attack', () => {
             hasAutomation: true,
         })
     })
-
-    // F29 (fixpass#973) regression face: the old `|| 1` tail fabricated ONE
-    // off-hand attack for any row omitting the count — the sole book producer
-    // (2024 feats.json Dual Wielder, "Enhanced Dual Wielding": "one extra
-    // attack as a Bonus Action") authors extraAttacks: 1 on disk. An absent
-    // count must carry null, never a fabricated 1.
-    it('carries null for an absent attacks — never fabricates 1 (F29)', () => {
-        expect(attackHandlers.dual_wielder_attack(makeFeature({ type: 'dual_wielder_attack' }), BASE_STATS).attacks).toBeNull()
-    })
 })
 
 describe('attackHandlers – stealth_attack', () => {
-    it('returns default envelope with 1d6 passive cost', () => {
-        const feature = makeFeature({ type: 'stealth_attack' })
-        expect(attackHandlers.stealth_attack(feature, BASE_STATS)).toEqual({
+    it('defaults to 1d6 passive cost and passes custom cost and casting time through', () => {
+        expect(attackHandlers.stealth_attack(makeFeature({ type: 'stealth_attack' }), BASE_STATS)).toEqual({
             type: 'stealth_attack',
             name: 'Test Feature',
             cost: '1d6',
             casting_time: 'passive',
             hasAutomation: true,
         })
-    })
-
-    it('passes through custom cost and casting time', () => {
-        const feature = makeFeature({ type: 'stealth_attack', cost: '2d6', casting_time: '1 action' })
-        expect(attackHandlers.stealth_attack(feature, BASE_STATS)).toEqual({
+        expect(attackHandlers.stealth_attack(makeFeature({ type: 'stealth_attack', cost: '2d6', casting_time: '1 action' }), BASE_STATS)).toEqual({
             type: 'stealth_attack',
             name: 'Test Feature',
             cost: '2d6',
@@ -678,9 +570,8 @@ describe('attackHandlers – stealth_attack', () => {
 })
 
 describe('attackHandlers – war_bond_summon', () => {
-    it('returns default envelope bonding 2 weapons as a bonus action', () => {
-        const feature = makeFeature({ type: 'war_bond_summon' })
-        expect(attackHandlers.war_bond_summon(feature, BASE_STATS)).toEqual({
+    it('defaults to bonding 2 weapons as a bonus action and passes custom action, count, and casting time through', () => {
+        expect(attackHandlers.war_bond_summon(makeFeature({ type: 'war_bond_summon' }), BASE_STATS)).toEqual({
             type: 'war_bond_summon',
             name: 'Test Feature',
             action: 'bonus_action',
@@ -688,16 +579,12 @@ describe('attackHandlers – war_bond_summon', () => {
             casting_time: '1 bonus action',
             hasAutomation: true,
         })
-    })
-
-    it('passes through custom action, count, and casting time', () => {
-        const feature = makeFeature({
+        expect(attackHandlers.war_bond_summon(makeFeature({
             type: 'war_bond_summon',
             action: 'action',
             bondedWeaponCount: 3,
             casting_time: '1 reaction',
-        })
-        expect(attackHandlers.war_bond_summon(feature, BASE_STATS)).toEqual({
+        }), BASE_STATS)).toEqual({
             type: 'war_bond_summon',
             name: 'Test Feature',
             action: 'action',

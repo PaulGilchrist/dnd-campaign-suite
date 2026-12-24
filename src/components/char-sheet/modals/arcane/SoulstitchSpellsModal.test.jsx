@@ -1,37 +1,22 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SoulstitchSpellsModal from './SoulstitchSpellsModal.jsx';
 
-// CLA-321 write contract owned by this modal (it is the single writer for the
-// soulstitch stamp):
+// CLA-321 write contract owned by this modal (single writer for the soulstitch stamp):
 //   Apply → applySoulstitchSelection(action, playerStats, campaignName, selected)
 //     resolves → confirmSoulstitchSelection(selected) — stamp strictly before the
 //     cast is released — then the result view shows, and Done closes WITHOUT
-//     re-resolving the confirmation.
-//   Cancel → confirmSoulstitchSelection([]) exactly once (decline, no deadlock),
-//     even when targets were already chosen; applySoulstitchSelection never runs.
+//     re-resolving. Cancel → confirmSoulstitchSelection([]) exactly once (decline,
+//     no deadlock), even with targets chosen; applySoulstitchSelection never runs.
 //   Overlay/modal-surface clicks are inert — .sp-overlay carries no handler.
-// Dropped from the old file: the "No creatures chosen" echo case only asserted the
-// mock's own resolved payload back at itself (vacuous), and the per-fragment
-// description/header/Done cases are consolidated into the result-view test below.
 //
-// Defect ledger (fixpass#551 SUB-BATCH B, B4-FAMILY SELF-APPLY FLEET):
-// 1. No in-flight guard (FIXED): handleApply awaited applySoulstitchSelection
-//    with NO dispatchedRef latch — a same-tick double-press re-fired the stamp
-//    over the await window (double runtime write + double log rows), and a
-//    decline-close inside the pending window could resolve the cast with [].
-//    The committed latch + the handleClose committed-dispatch guard pin below
-//    cover both legs (HOLD verdict — no retry face exists; the result view is
-//    the terminal truth).
-// 2. #39 BUTTON-COPY ALIGNMENT (owner ruling, digest #39; B1-1 rename
-//    2026-12-20 follow-through): the Apply face hardcoded 'Apply Soulstitch
-//    (N chosen)' while the header renders {featureName} — post-rename the
-//    header reads 'Sculpt Spells' and the button was the last misnomer face.
-//    The button now derives its copy from the SAME featureName prop as the
-//    header (aligned by construction); every button-copy pin below flips to
-//    the featureName-derived string. The 'Rite of the Stitch' case is the
-//    natural mutant discriminator: a re-hardcoded button fails its click pin.
+// The latch/race tests pin the fixpass#551 SUB-BATCH B committed-latch family
+// (dispatchedRef guard: same-tick double-press, decline-close race, null settle →
+// held-latch committed-inert faces; HOLD verdict — no retry face exists). Every
+// button-copy pin derives from the featureName prop (#39 copy alignment / B1-1
+// rename) — the 'Rite of the Stitch' case is the mutant discriminator: a
+// re-hardcoded button copy fails its click pin.
 
 // ── Mocked modules ──
 
@@ -130,33 +115,24 @@ describe('SoulstitchSpellsModal', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
-  // ── Target selection ──
+  // ── Target selection + cap (consolidated: toggle-sync and maxSelections cap
+  // are the same execution lane — every toggle walks the counter and Apply
+  // label, and the cap is what the sync pins must survive) ──
 
-  it('toggles targets via their checkboxes and keeps the counter and Apply label in step', () => {
-    render(<SoulstitchSpellsModal {...makeProps()} />);
-    const goblin = screen.getByRole('checkbox', { name: 'Goblin Acolyte' });
-
-    fireEvent.click(goblin);
-    expect(goblin).toBeChecked();
-    expect(screen.getByText('Selected: 1 / 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' })).toBeEnabled();
-
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Bugbear' }));
-    expect(screen.getByRole('button', { name: 'Apply Sculpt Spells (2 chosen)' })).toBeEnabled();
-
-    fireEvent.click(goblin);
-    expect(goblin).not.toBeChecked();
-    expect(screen.getByText('Selected: 1 / 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' })).toBeEnabled();
-  });
-
-  it.each([1, 2])('caps selection at maxSelections=%s: unselected boxes are disabled with tooltip and inert until one is freed, then selectable again', (maxSelections) => {
+  it.each([1, 2])('selection at maxSelections=%s: counter and Apply label track every toggle (check AND uncheck); at the cap, unselected boxes are disabled with tooltip and inert until one is freed, then selectable again', (maxSelections) => {
     render(<SoulstitchSpellsModal {...makeProps({ maxSelections })} />);
     const all = ['Orc Warrior', 'Goblin Acolyte', 'Bugbear'];
     const chosen = all.slice(0, maxSelections);
     const free = all.slice(maxSelections);
 
-    chosen.forEach((name) => fireEvent.click(screen.getByRole('checkbox', { name })));
+    // Each selection steps the counter and the Apply label up in lockstep.
+    chosen.forEach((name, i) => {
+      const box = screen.getByRole('checkbox', { name });
+      fireEvent.click(box);
+      expect(box).toBeChecked();
+      expect(screen.getByText(`Selected: ${i + 1} / ${maxSelections}`)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Apply Sculpt Spells (${i + 1} chosen)` })).toBeEnabled();
+    });
     expect(screen.getByText(`Selected: ${maxSelections} / ${maxSelections}`)).toBeInTheDocument();
 
     free.forEach((name) => {
@@ -168,8 +144,13 @@ describe('SoulstitchSpellsModal', () => {
     });
     expect(screen.getByText(`Selected: ${maxSelections} / ${maxSelections}`)).toBeInTheDocument();
 
-    // freeing a slot re-enables and accepts the overflow target
+    // Deselecting walks the counter/label back down; freeing a slot re-enables
+    // and accepts the overflow target.
     fireEvent.click(screen.getByRole('checkbox', { name: chosen[0] }));
+    expect(screen.getByRole('checkbox', { name: chosen[0] })).not.toBeChecked();
+    expect(screen.getByText(`Selected: ${maxSelections - 1} / ${maxSelections}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Apply Sculpt Spells (${maxSelections - 1} chosen)` })).toBeInTheDocument();
+
     const refilled = screen.getByRole('checkbox', { name: free[0] });
     expect(refilled).toBeEnabled();
     expect(refilled.closest('label')).not.toHaveAttribute('title');

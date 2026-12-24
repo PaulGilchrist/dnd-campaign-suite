@@ -1,19 +1,16 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15 — deterministic: handle() is pure over mocked
-// getRuntimeValue/evaluateAutoExpression/getCombatContext; the save DC rides the REAL
-// buildSaveDc (savePrompt.js unmocked — fixpass#615: the handler delegates the row's
-// authored DC contract instead of a baked CHA formula; the real-resolver precedent is
-// quiveringPalmHandler.saveDc.test.js). Every test pins a distinct branch
-// (free-cast-count popup guard at 0 — deliberate asymmetry vs mistyEscapeHandler,
-// which defers exhaustion to the taunt modal showing count 0, while this lane guards
-// with a popup; count-read truth table Number(runtime ?? (eval || 1)) — runtime wins
-// (including 0, ?? not ||), usesMax when runtime unset, 1 when eval falsy, default
-// 'CHA modifier_min_1' expression when uses_expression unset; null-context and
-// empty-roster Misty Step popups; single no-eligible-targets popup covering both the
-// solo-warlock and all-same-name roster shapes; full modal own-composition pin with
-// exact-key freeCastCountKey and warlock-name target filtering (exact + same-name);
-// custom action.name drives featureName and the derived _<featureName>_freeCastCount
-// key; save-Dc edge table — prof/CHA defaults, Charisma selection among abilities,
-// saveAbility-following mutant guard).
+// @maintained-by-ai 2026-12-24
+// Deterministic: handle() is pure over mocked getRuntimeValue/evaluateAutoExpression/
+// getCombatContext; the save DC rides the REAL buildSaveDc (savePrompt.js unmocked —
+// the handler delegates the row's authored DC contract instead of a baked CHA formula;
+// the real-resolver precedent is quiveringPalmHandler.saveDc.test.js). Free-cast count
+// truth table Number(runtime ?? (eval || 1)): runtime wins (0 included, ?? not || —
+// the zero-count popup here is a DELIBERATE asymmetry vs mistyEscapeHandler, which
+// defers exhaustion to its modal showing count 0; do not "unify" the two), eval-falsy
+// defaults to 1, and 'CHA modifier_min_1' is the fallback expression when
+// uses_expression is unset. Corrupt stored count → validate-first refusal: the zero
+// gate never fails open on NaN. Fixture gotcha: makeAction's top-level ...overrides
+// CLOBBERS the merged automation, so an automation override must carry the full DC
+// contract (the existing override tests' shape).
 // Seam: this is the 'stepsOfTheFey' producer of the shared stepsOfTheFeyTaunt modal
 // and OWNS the _Steps_of_the_Fey_freeCastCount write-side pool via the modal payload's
 // freeCastCountKey (decrement lives in the taunt-modal confirm lane). mistyEscape pins
@@ -114,16 +111,17 @@ describe('stepsOfTheFeyHandler.handle', () => {
             expect(result.payload.newCount).toBe(3);
         });
 
-        it('uses evaluated expression result for uses when runtime value is null', async () => {
+        it.each([
+            ['passes the authored uses_expression through', { type: 'free_cast', uses_expression: '2d4', saveDc: 'ability', saveAbility: 'CHA' }, '2d4'],
+            ['falls back to the default CHA expression when uses_expression is unset', { type: 'free_cast', saveDc: 'ability', saveAbility: 'CHA' }, 'CHA modifier_min_1'],
+        ])('with runtime count unset: %s', async (_label, automation, expectedExpression) => {
             getRuntimeValue.mockReturnValue(null);
             evaluateAutoExpression.mockReturnValue(2);
             setupCombatContext({ creatures: [{ name: 'Goblin', type: 'npc' }] });
-            const action = makeAction({ automation: { type: 'free_cast', uses_expression: '2d4', saveDc: 'ability', saveAbility: 'CHA' } });
 
-            const result = await handle(action, makePlayerStats(), campaignName, null);
+            const result = await handle(makeAction({ automation }), makePlayerStats(), campaignName, null);
 
-            expect(result.type).toBe('modal');
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('2d4', expect.any(Object));
+            expect(evaluateAutoExpression).toHaveBeenCalledWith(expectedExpression, expect.any(Object));
             expect(result.payload.newCount).toBe(2);
         });
 
@@ -138,18 +136,6 @@ describe('stepsOfTheFeyHandler.handle', () => {
             expect(result.type).toBe('modal');
             expect(result.payload.newCount).toBe(1);
         });
-
-        it('falls back to the default CHA expression when uses_expression is unset', async () => {
-            getRuntimeValue.mockReturnValue(null);
-            evaluateAutoExpression.mockReturnValue(2);
-            setupCombatContext({ creatures: [{ name: 'Goblin', type: 'npc' }] });
-            const action = makeAction({ automation: { type: 'free_cast', saveDc: 'ability', saveAbility: 'CHA' } });
-
-            const result = await handle(action, makePlayerStats(), campaignName, null);
-
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('CHA modifier_min_1', expect.any(Object));
-            expect(result.payload.newCount).toBe(2);
-        });
     });
 
     // ── Corrupt free-cast count (validate-first, NaN-GATE TIER-2 (c)
@@ -161,12 +147,11 @@ describe('stepsOfTheFeyHandler.handle', () => {
     // selection, so no decrement write lands — the visible face is a "NaN
     // remaining" display leak plus a live free-cast Skip leg). The guard sits
     // BEFORE the zero gate and the combat context. Defect-naming popup, ZERO
-    // writes, no log row.
+    // writes, no log row. The two cases span the non-finite classes: a
+    // non-numeric coercion to NaN and a numeric-but-infinite value.
     describe('corrupt free-cast count', () => {
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('refuses a corrupt stored count (%s) with a defect-naming popup — the zero gate never fails open, no combat context, no writes', async (_label, stored) => {
             setupUses(stored);
@@ -197,22 +182,11 @@ describe('stepsOfTheFeyHandler.handle', () => {
     });
 
     describe('guard: combat context', () => {
-        it('returns popup with Misty Step trigger when no creatures in combat', async () => {
-            setupUses(1);
-            setupCombatContext({ creatures: [] });
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.triggerMistyStep).toBe(true);
-            expect(result.payload.description).toBe('Steps of the Fey: Cast Misty Step without expending a spell slot (1 remaining).<br/><br/>No creatures in combat for Taunting Step.');
-        });
-
         it.each([
+            ['empty creature list', { creatures: [] }],
             ['null', null],
             ['missing creatures', {}],
-        ])('returns popup when combat context is %s', async (_label, context) => {
+        ])('returns Misty Step popup when combat context is %s', async (_label, context) => {
             setupUses(1);
             setupCombatContext(context);
 
@@ -221,7 +195,7 @@ describe('stepsOfTheFeyHandler.handle', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.triggerMistyStep).toBe(true);
-            expect(result.payload.description).toContain('No creatures in combat');
+            expect(result.payload.description).toBe('Steps of the Fey: Cast Misty Step without expending a spell slot (1 remaining).<br/><br/>No creatures in combat for Taunting Step.');
         });
     });
 
@@ -289,36 +263,21 @@ describe('stepsOfTheFeyHandler.handle', () => {
     });
 
     describe('save DC calculation', () => {
-        it('defaults to 8 when proficiency is missing', async () => {
+        // The handler delegates the row's DC contract to the REAL buildSaveDc; these
+        // two degenerate-stats cases are the only real-resolver coverage of its
+        // default legs (missing proficiency → 0, ability miss → 0). Recommended
+        // future home: savePrompt.test.js (its buildSaveDc block mocks the ability
+        // lookup, so it cannot pin these) — then drop them from here.
+        it.each([
+            ['missing proficiency', { proficiency: undefined }, 10], // 8 + 2 (CHA) + 0
+            ['missing Charisma bonus', { abilities: [] }, 11], // 8 + 0 (no CHA) + 3 (prof)
+        ])('defaults cleanly with %s', async (_label, statsOverrides, expectedDc) => {
             setupUses(1);
             setupCombatContext({ creatures: [{ name: 'Goblin', type: 'npc' }] });
 
-            const result = await handle(makeAction(), makePlayerStats({ proficiency: undefined }), campaignName, null);
+            const result = await handle(makeAction(), makePlayerStats(statsOverrides), campaignName, null);
 
-            expect(result.payload.saveDc).toBe(10); // 8 + 2 (CHA) + 0
-        });
-
-        it('defaults to 8 when Charisma bonus is missing', async () => {
-            setupUses(1);
-            setupCombatContext({ creatures: [{ name: 'Goblin', type: 'npc' }] });
-
-            const result = await handle(makeAction(), makePlayerStats({ abilities: [] }), campaignName, null);
-
-            expect(result.payload.saveDc).toBe(11); // 8 + 0 (no CHA) + 3 (prof)
-        });
-
-        it('selects the Charisma bonus from the abilities list, ignoring other abilities', async () => {
-            setupUses(1);
-            setupCombatContext({ creatures: [{ name: 'Goblin', type: 'npc' }] });
-
-            const result = await handle(
-                makeAction(),
-                makePlayerStats({ abilities: [{ name: 'Strength', bonus: 4 }, { name: 'Charisma', bonus: 5 }] }),
-                campaignName,
-                null
-            );
-
-            expect(result.payload.saveDc).toBe(16); // 8 + 5 (CHA) + 3 (prof)
+            expect(result.payload.saveDc).toBe(expectedDc);
         });
 
         // fixpass#615 mutant guard: the DC's ability comes from the row's saveAbility

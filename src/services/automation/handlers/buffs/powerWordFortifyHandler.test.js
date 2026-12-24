@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Hermetic unit suite for powerWordFortifyHandler: all deps mocked, no timers/network/server state.
 // Pins stable contracts — slot-level substitution precedence, dice/arith expression evaluation,
 // eligible-target filtering, guard refusals (zero side effects), confirm popup/log payloads.
+// One test per observable execution path; Class A (B5-13 no-fallback) refusals stay pinned.
 // Deterministic: no churn needed unless the handler's own behaviour or message copy changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -71,9 +72,14 @@ function makeAction(automation = {}, extra = {}) {
   };
 }
 
-function makeCombatContext(creatureNames) {
+function makeCombatContext(creatures) {
   return {
-    creatures: creatureNames.map((name) => ({ name, type: 'creature', currentHp: 10, maxHp: 20 })),
+    creatures: creatures.map((c) => ({
+      name: c.name,
+      type: c.type || 'creature',
+      currentHp: c.currentHp ?? 10,
+      maxHp: c.maxHp ?? 20,
+    })),
     players: [{ name: playerName }],
     placedItems: [],
   };
@@ -89,20 +95,18 @@ describe('powerWordFortifyHandler', () => {
     diceRoller.rollExpression.mockReturnValue({ total: 30, rolls: [15, 15], modifier: 0 });
     allySelection.getAllyList.mockReturnValue([playerName, 'Ally1', 'Ally2']);
     damageUtils.getCombatContext.mockResolvedValue(
-      makeCombatContext([playerName, 'Ally1', 'Ally2']),
+      makeCombatContext([{ name: playerName }, { name: 'Ally1' }, { name: 'Ally2' }]),
     );
   });
 
-  // ── handle: temp HP expression resolution ────────────────────
+  // ── handle: temp HP pool resolution ──────────────────────────
 
-  describe('temp HP expression resolution', () => {
+  describe('temp HP pool resolution', () => {
     // Charter Class A (B5-13 no-fallback law — the expression-family face, the
     // #1076-fu4 slot-level sibling): the retired `return '120'` tail FABRICATED
     // the temp-HP pool for a corrupt cast row. The disk row AUTHORS
     // tempHpExpression ('120 + ((spellSlotLevel - 7) * 5)'), so a row without
-    // one is corrupt: loud console.error + honest refusal, ZERO writes. This
-    // pin documented the fabrication; flipped to the refusal behavior
-    // (strongest form).
+    // one is corrupt: loud console.error + honest refusal, ZERO writes.
     it('Class A: refuses a cast row with no tempHpExpression (never fabricated the 120 pool)', async () => {
       const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
       const result = await handle(
@@ -123,52 +127,42 @@ describe('powerWordFortifyHandler', () => {
     it('rolls dice for dice expressions and returns the total in payload', async () => {
       diceRoller.rollExpression.mockReturnValue({ total: 45, rolls: [20, 20, 5], modifier: 0 });
 
-      const result = await handle(makeAction({ tempHpExpression: '3d6+9' }), makePlayerStats(), campaignName, null);
-
-      expect(diceRoller.rollExpression).toHaveBeenCalledWith('3d6+9');
-      expect(result.payload.totalTempHp).toBe(45);
-    });
-
-    it('evaluates arithmetic expression with auto.slotLevel when provided', async () => {
       const result = await handle(
-        makeAction({ tempHpExpression: 'spellSlotLevel * 10', slotLevel: 8 }),
+        makeAction({ tempHpExpression: '3d6+9' }),
         makePlayerStats(),
         campaignName,
         null,
       );
 
-      expect(result.payload.totalTempHp).toBe(80);
+      expect(diceRoller.rollExpression).toHaveBeenCalledWith('3d6+9');
+      expect(result.payload.totalTempHp).toBe(45);
     });
 
-    it('uses paid spell.level over playerStats.level', async () => {
-      const result = await handle(
-        makeAction({ tempHpExpression: 'spellSlotLevel * 10' }, { spell: { level: 9 } }),
+    // The three real slot sources (auto.slotLevel ?? metaCtx.slotLevel ??
+    // spell.level) and their precedence — plus the negative guarantee that
+    // playerStats.level (20 here) NEVER stands in for the spell slot.
+    it('resolves spellSlotLevel from auto.slotLevel, metaCtx.slotLevel, or spell.level (first present wins; never playerStats.level)', async () => {
+      const totalFor = async (automation, extra) => (await handle(
+        makeAction({ tempHpExpression: 'spellSlotLevel * 10', ...automation }, extra),
         makePlayerStats({ level: 20 }),
         campaignName,
         null,
-      );
+      )).payload.totalTempHp;
 
-      expect(result.payload.totalTempHp).toBe(90);
-    });
-
-    it('uses metaCtx.slotLevel for upcast when spell.level absent', async () => {
-      const result = await handle(
-        makeAction({ tempHpExpression: 'spellSlotLevel * 10' }, { metaCtx: { slotLevel: 8 } }),
-        makePlayerStats({ level: 20 }),
-        campaignName,
-        null,
-      );
-
-      expect(result.payload.totalTempHp).toBe(80);
+      expect(await totalFor({ slotLevel: 8 })).toBe(80); // automation.slotLevel
+      expect(await totalFor({}, { metaCtx: { slotLevel: 8 } })).toBe(80); // upcast via metaCtx
+      expect(await totalFor({}, { spell: { level: 9 } })).toBe(90); // paid spell.level
+      expect(await totalFor({ slotLevel: 8 }, { spell: { level: 9 } })).toBe(80); // auto.slotLevel wins
+      expect(await totalFor({}, { metaCtx: { slotLevel: 8 }, spell: { level: 9 } })).toBe(80); // metaCtx wins over spell.level
     });
 
     // Class A #1076-fu4 (B5-13 no-fallback law): the retired
     // `... || playerStats.level || 7` tail FABRICATED Power Word Fortify's
-    // spell slot onto a corrupt cast row — the character level and the hardcoded
-    // 7 stood in for the spell slot level. These two pins documented those
-    // fabrications; they are flipped to the refusal behavior (strongest form).
-    // A row with no slot source refuses LOUD before the pool roll, ZERO writes.
-    it('Class A #1076-fu4: refuses a cast row with no slot level (never fabricated playerStats.level)', async () => {
+    // spell slot onto a corrupt cast row — the character level (and the
+    // hardcoded 7) stood in for the spell slot level. A row whose expression
+    // substitutes spellSlotLevel but with no slot source refuses LOUD before
+    // the pool roll, ZERO writes.
+    it('Class A #1076-fu4: refuses a cast row needing a slot level when no slot source exists (never fabricated playerStats.level or the default 7)', async () => {
       const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
       const result = await handle(
         makeAction({ tempHpExpression: 'spellSlotLevel * 10' }),
@@ -178,27 +172,17 @@ describe('powerWordFortifyHandler', () => {
       );
 
       expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('could not resolve its temporary HP pool');
       expect(diceRoller.rollExpression).not.toHaveBeenCalled();
       expect(consoleSpy).toHaveBeenCalledTimes(1);
       consoleSpy.mockRestore();
     });
 
-    it('Class A #1076-fu4: refuses a cast row with no slot level and no character level (never fabricated the default 7)', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
-      const result = await handle(
-        makeAction({ tempHpExpression: 'spellSlotLevel * 10' }),
-        makePlayerStats({ level: undefined }),
-        campaignName,
-        null,
-      );
-
-      expect(result.type).toBe('popup');
-      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-      expect(consoleSpy).toHaveBeenCalledTimes(1);
-      consoleSpy.mockRestore();
-    });
-
-    it('computes the canonical 2024 pool: 120 at lv7, 125 at lv8, 130 at lv9', async () => {
+    // The canonical 2024 disk-row expression ('120 + ((spellSlotLevel - 7) * 5)'
+    // from public/data/2024/spells.json power-word-fortify) — the pool the
+    // rules actually author, at levels 7/8/9. Also pins that pure arithmetic
+    // never goes through the dice roller.
+    it('computes the canonical 2024 pool: 120 at lv7, 125 at lv8, 130 at lv9, without rolling dice', async () => {
       const expr = '120 + ((spellSlotLevel - 7) * 5)';
       const atLevel = async (level) => (await handle(
         makeAction({ tempHpExpression: expr, maxTargets: 6 }, { spell: { level } }),
@@ -210,46 +194,35 @@ describe('powerWordFortifyHandler', () => {
       expect(await atLevel(7)).toBe(120);
       expect(await atLevel(8)).toBe(125);
       expect(await atLevel(9)).toBe(130);
-    });
-
-    it('handles plain numeric expressions without rolling dice', async () => {
-      const result = await handle(
-        makeAction({ tempHpExpression: '50' }),
-        makePlayerStats(),
-        campaignName,
-        null,
-      );
-
       expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-      expect(result.payload.totalTempHp).toBe(50);
     });
   });
 
   // ── handle: roll failure ─────────────────────────────────────
 
   describe('roll failure', () => {
-    it('returns popup when rollExpression returns null for dice expression', async () => {
+    it('returns the failed-to-roll popup when the dice roll dies or the expression is unparseable', async () => {
       diceRoller.rollExpression.mockReturnValue(null);
 
-      const result = await handle(makeAction({ tempHpExpression: '2d8' }), makePlayerStats(), campaignName, null);
+      const deadRoll = await handle(
+        makeAction({ tempHpExpression: '2d8' }),
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
+      expect(deadRoll.type).toBe('popup');
+      expect(deadRoll.payload.type).toBe('automation_info');
+      expect(deadRoll.payload.name).toBe('Power Word Fortify');
+      expect(deadRoll.payload.description).toBe('Power Word Fortify failed to roll temporary HP.');
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.name).toBe('Power Word Fortify');
-      expect(result.payload.description).toBe('Power Word Fortify failed to roll temporary HP.');
-    });
-
-    it('returns popup when parseInt fails for non-numeric expression', async () => {
-      const result = await handle(
+      const unparseable = await handle(
         makeAction({ tempHpExpression: 'not_a_number' }),
         makePlayerStats(),
         campaignName,
         null,
       );
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toBe('Power Word Fortify failed to roll temporary HP.');
+      expect(unparseable.type).toBe('popup');
+      expect(unparseable.payload.description).toBe('Power Word Fortify failed to roll temporary HP.');
     });
   });
 
@@ -274,91 +247,56 @@ describe('powerWordFortifyHandler', () => {
     });
   });
 
-  // ── handle: ally resolution ──────────────────────────────────
+  // ── handle: target selection ─────────────────────────────────
 
-  describe('ally resolution', () => {
-    it('uses stored ally list when available and non-empty', async () => {
-      allySelection.getAllyList.mockReturnValue(['Ally1', 'Ally2']);
-
-      damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([playerName, 'Ally1', 'Ally2']),
-      );
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(allySelection.getAllyList).toHaveBeenCalledWith(playerName);
-      expect(result.type).toBe('modal');
-    });
-
-    it('falls back to all combat creatures when ally list is empty', async () => {
+  describe('target selection', () => {
+    it('falls back to all combat creatures when the ally list is empty', async () => {
       allySelection.getAllyList.mockReturnValue([]);
 
       damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([playerName, 'Ally1', 'Ally2', 'Enemy1']),
+        makeCombatContext([{ name: playerName }, { name: 'Ally1' }, { name: 'Ally2' }, { name: 'Enemy1' }]),
       );
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('modal');
       expect(damageUtils.getCombatContext).toHaveBeenCalledWith(campaignName);
-    });
-
-    it('includes the caster as a valid target', async () => {
-      allySelection.getAllyList.mockReturnValue([playerName, 'Ally1', 'Ally2']);
-
-      damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([playerName, 'Ally1', 'Ally2']),
-      );
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const targetNames = result.payload.creatureTargets.map((t) => t.name);
-      expect(targetNames).toContain(playerName);
-    });
-
-    it('skips allies not found in combat context', async () => {
-      allySelection.getAllyList.mockReturnValue(['Ally1', 'Ghost']);
-
-      damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([playerName, 'Ally1']),
-      );
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
       expect(result.type).toBe('modal');
-      expect(result.payload.creatureTargets).toHaveLength(1);
-      expect(result.payload.creatureTargets[0].name).toBe('Ally1');
+      expect(result.payload.creatureTargets.map((t) => t.name)).toEqual([
+        playerName,
+        'Ally1',
+        'Ally2',
+        'Enemy1',
+      ]);
     });
-  });
 
-  // ── handle: range checking ───────────────────────────────────
-
-  describe('range checking', () => {
-    it('filters out allies outside range', async () => {
-      allySelection.getAllyList.mockReturnValue(['Ally1', 'Ally2']);
+    it('targets in-range allies (caster included), drops out-of-range and unknown names, preserving creature fields', async () => {
+      allySelection.getAllyList.mockReturnValue([playerName, 'Ally1', 'Ally2', 'Ghost']);
 
       damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([playerName, 'Ally1', 'Ally2']),
+        makeCombatContext([
+          { name: playerName, type: 'player', currentHp: 20, maxHp: 20 },
+          { name: 'Ally1', type: 'warrior', currentHp: 15, maxHp: 18 },
+          { name: 'Ally2', type: 'ranger', currentHp: 8, maxHp: 12 },
+        ]),
       );
 
-      rangeCheck.isWithinRange.mockResolvedValueOnce(true);   // Ally1 in range
-      rangeCheck.isWithinRange.mockResolvedValueOnce(false);  // Ally2 out of range
+      rangeCheck.isWithinRange.mockResolvedValueOnce(true); // caster in range
+      rangeCheck.isWithinRange.mockResolvedValueOnce(true); // Ally1 in range
+      rangeCheck.isWithinRange.mockResolvedValueOnce(false); // Ally2 out of range
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(playerName, 'Ally1', 60);
-      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(playerName, 'Ally2', 60);
-      expect(result.payload.creatureTargets).toHaveLength(1);
-      expect(result.payload.creatureTargets[0].name).toBe('Ally1');
+      // Exact list: caster included, Ally2 dropped (range), Ghost dropped
+      // (not a creature), fields passed through untouched.
+      expect(result.payload.creatureTargets).toEqual([
+        { name: playerName, type: 'player', currentHp: 20, maxHp: 20 },
+        { name: 'Ally1', type: 'warrior', currentHp: 15, maxHp: 18 },
+      ]);
     });
 
     it('returns popup when no allies are within range', async () => {
       allySelection.getAllyList.mockReturnValue(['Ally1', 'Ally2']);
-
-      damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([playerName, 'Ally1', 'Ally2']),
-      );
-
       rangeCheck.isWithinRange.mockResolvedValue(false);
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
@@ -394,57 +332,28 @@ describe('powerWordFortifyHandler', () => {
   // ── handle: modal return structure ───────────────────────────
 
   describe('modal return structure', () => {
-    it('returns modal with correct payload structure', async () => {
-      allySelection.getAllyList.mockReturnValue(['Ally1', 'Ally2']);
+    it('returns the target-picker modal with the full payload contract (default and authored maxTargets)', async () => {
+      allySelection.getAllyList.mockReturnValue(['Ally1']);
 
       damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([playerName, 'Ally1', 'Ally2']),
+        makeCombatContext([{ name: playerName }, { name: 'Ally1' }]),
       );
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const action = makeAction();
+      const playerStats = makePlayerStats();
+      const result = await handle(action, playerStats, campaignName, null);
 
       expect(result.type).toBe('modal');
       expect(result.modalName).toBe('powerWordFortifyTarget');
-      expect(result.payload.action).toBeDefined();
-      expect(result.payload.playerStats).toBeDefined();
+      expect(result.payload.action).toBe(action);
+      expect(result.payload.playerStats).toBe(playerStats);
       expect(result.payload.campaignName).toBe(campaignName);
       expect(result.payload.maxTargets).toBe(6);
       expect(result.payload.totalTempHp).toBe(120);
       expect(result.payload.tempHpExpression).toBe('120');
-    });
 
-    it('includes creatureTargets with name, type, currentHp, maxHp', async () => {
-      allySelection.getAllyList.mockReturnValue(['Ally1', 'Ally2']);
-
-      const combatCtx = {
-        creatures: [
-          { name: playerName, type: 'player', currentHp: 20, maxHp: 20 },
-          { name: 'Ally1', type: 'warrior', currentHp: 15, maxHp: 18 },
-          { name: 'Ally2', type: 'ranger', currentHp: 8, maxHp: 12 },
-        ],
-        players: [{ name: playerName }],
-        placedItems: [],
-      };
-      damageUtils.getCombatContext.mockResolvedValue(combatCtx);
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.creatureTargets).toEqual([
-        { name: 'Ally1', type: 'warrior', currentHp: 15, maxHp: 18 },
-        { name: 'Ally2', type: 'ranger', currentHp: 8, maxHp: 12 },
-      ]);
-    });
-
-    it('uses custom maxTargets from automation', async () => {
-      allySelection.getAllyList.mockReturnValue(['Ally1']);
-
-      damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([playerName, 'Ally1']),
-      );
-
-      const result = await handle(makeAction({ maxTargets: 4 }), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.maxTargets).toBe(4);
+      const capped = await handle(makeAction({ maxTargets: 4 }), makePlayerStats(), campaignName, null);
+      expect(capped.payload.maxTargets).toBe(4);
     });
   });
 });
@@ -457,56 +366,20 @@ describe('confirmPowerWordFortify', () => {
     logService.addEntry.mockResolvedValue(undefined);
   });
 
-  it('grants temp HP to each selected target', async () => {
-    const distribution = { Ally1: 20, Ally2: 30 };
-    const action = makeAction();
-    const ps = makePlayerStats();
+  it('happy path: grants each target, logs the temp_hp family rows, refreshes combat summary, returns the distribution popup', async () => {
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
 
-    await confirmPowerWordFortify({
-    action,
-    playerStats: ps,
-    campaignName,
-    distribution,
-    totalTempHp: 50,
-    tempHpExpression: '2d8+4',
-});
+    const result = await confirmPowerWordFortify({
+      action: makeAction(),
+      playerStats: makePlayerStats(),
+      campaignName,
+      distribution: { Ally1: 20, Ally2: 30 },
+      totalTempHp: 50,
+      tempHpExpression: '2d8+4',
+    });
 
     expect(tempHpService.setTempHp).toHaveBeenCalledWith('Ally1', 20, campaignName);
     expect(tempHpService.setTempHp).toHaveBeenCalledWith('Ally2', 30, campaignName);
-  });
-
-  it('skips targets with zero or negative grant amount', async () => {
-    const distribution = { Ally1: 20, Ally2: 0, Ally3: -5 };
-    const action = makeAction();
-    const ps = makePlayerStats();
-
-    await confirmPowerWordFortify({
-    action,
-    playerStats: ps,
-    campaignName,
-    distribution,
-    totalTempHp: 20,
-    tempHpExpression: '2d8+4',
-});
-
-    expect(tempHpService.setTempHp).toHaveBeenCalledWith('Ally1', 20, campaignName);
-    expect(tempHpService.setTempHp).not.toHaveBeenCalledWith('Ally2', 0, campaignName);
-    expect(tempHpService.setTempHp).not.toHaveBeenCalledWith('Ally3', -5, campaignName);
-  });
-
-  it('logs a temp_hp entry for each target receiving temp HP (#7 family conversion)', async () => {
-    const distribution = { Ally1: 15, Ally2: 25 };
-    const action = makeAction();
-    const ps = makePlayerStats();
-
-    await confirmPowerWordFortify({
-    action,
-    playerStats: ps,
-    campaignName,
-    distribution,
-    totalTempHp: 40,
-    tempHpExpression: '2d6+6',
-});
 
     // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the temp-HP grant rides the
     // dedicated temp_hp row class — NOT the heal hp_change family (the old
@@ -518,124 +391,96 @@ describe('confirmPowerWordFortify', () => {
       expect.objectContaining({
         type: 'temp_hp',
         targetName: 'Ally1',
-        amount: 15,
+        amount: 20,
         sourceName: 'Power Word Fortify',
-        description: 'Cleric grants 15 temporary hit points to Ally1 from Power Word Fortify (pool rolled 2d6+6).',
+        description: 'Cleric grants 20 temporary hit points to Ally1 from Power Word Fortify (pool rolled 2d8+4).',
       }),
     );
-
     expect(logService.addEntry).toHaveBeenCalledWith(
       campaignName,
       expect.objectContaining({
         type: 'temp_hp',
         targetName: 'Ally2',
-        amount: 25,
+        amount: 30,
         sourceName: 'Power Word Fortify',
-        description: 'Cleric grants 25 temporary hit points to Ally2 from Power Word Fortify (pool rolled 2d6+6).',
+        description: 'Cleric grants 30 temporary hit points to Ally2 from Power Word Fortify (pool rolled 2d8+4).',
       }),
     );
-  });
 
-  it('returns a popup with distribution summary', async () => {
-    const distribution = { Ally1: 20, Ally2: 30 };
-    const action = makeAction();
-    const ps = makePlayerStats();
-    const totalTempHp = 50;
-
-    const result = await confirmPowerWordFortify({
-    action,
-    playerStats: ps,
-    campaignName,
-    distribution,
-    totalTempHp,
-    tempHpExpression: '2d8+4',
-});
+    const event = dispatchSpy.mock.calls[0]?.[0];
+    expect(event).toBeInstanceOf(CustomEvent);
+    expect(event.type).toBe('combat-summary-updated');
 
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
     expect(result.payload.name).toBe('Power Word Fortify');
     expect(result.payload.automationType).toBe('power_word_fortify');
     expect(result.payload.description).toBe('Power Word Fortify: 50 temp HP distributed — Ally1: 20, Ally2: 30.');
+
+    dispatchSpy.mockRestore();
+  });
+
+  it('skips targets with zero or negative grant amount', async () => {
+    await confirmPowerWordFortify({
+      action: makeAction(),
+      playerStats: makePlayerStats(),
+      campaignName,
+      distribution: { Ally1: 20, Ally2: 0, Ally3: -5 },
+      totalTempHp: 20,
+      tempHpExpression: '2d8+4',
+    });
+
+    expect(tempHpService.setTempHp).toHaveBeenCalledWith('Ally1', 20, campaignName);
+    expect(tempHpService.setTempHp).not.toHaveBeenCalledWith('Ally2', 0, campaignName);
+    expect(tempHpService.setTempHp).not.toHaveBeenCalledWith('Ally3', -5, campaignName);
   });
 
   it('handles empty distribution (no targets selected)', async () => {
-    const distribution = {};
-    const action = makeAction();
-    const ps = makePlayerStats();
-
     const result = await confirmPowerWordFortify({
-    action,
-    playerStats: ps,
-    campaignName,
-    distribution,
-    totalTempHp: 0,
-    tempHpExpression: '2d8+4',
-});
+      action: makeAction(),
+      playerStats: makePlayerStats(),
+      campaignName,
+      distribution: {},
+      totalTempHp: 0,
+      tempHpExpression: '2d8+4',
+    });
 
     expect(result.type).toBe('popup');
     expect(result.payload.description).toBe('Power Word Fortify: 0 temp HP distributed — none.');
     expect(tempHpService.setTempHp).not.toHaveBeenCalled();
   });
 
-  it('dispatches combat-summary-updated event', async () => {
-    const distribution = { Ally1: 20 };
-    const action = makeAction();
-    const ps = makePlayerStats();
-
-    const originalDispatch = window.dispatchEvent;
-    let eventFired = null;
-    window.dispatchEvent = vi.fn((event) => { eventFired = event; });
-
-    await confirmPowerWordFortify({
-    action,
-    playerStats: ps,
-    campaignName,
-    distribution,
-    totalTempHp: 20,
-    tempHpExpression: '2d8+4',
-});
-
-    expect(window.dispatchEvent).toHaveBeenCalled();
-    expect(eventFired).toBeInstanceOf(CustomEvent);
-    expect(eventFired.type).toBe('combat-summary-updated');
-
-    window.dispatchEvent = originalDispatch;
-  });
-
-  it('handles errors from addEntry gracefully', async () => {
-    const distribution = { Ally1: 20 };
-    const action = makeAction();
-    const ps = makePlayerStats();
-
+  it('survives a logging failure: temp HP still granted, popup still returned, error logged loudly', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
     logService.addEntry.mockRejectedValue(new Error('log failed'));
 
     const result = await confirmPowerWordFortify({
-    action,
-    playerStats: ps,
-    campaignName,
-    distribution,
-    totalTempHp: 20,
-    tempHpExpression: '2d8+4',
-});
+      action: makeAction(),
+      playerStats: makePlayerStats(),
+      campaignName,
+      distribution: { Ally1: 20 },
+      totalTempHp: 20,
+      tempHpExpression: '2d8+4',
+    });
 
-    expect(result.type).toBe('popup');
     expect(tempHpService.setTempHp).toHaveBeenCalledWith('Ally1', 20, campaignName);
+    expect(result.type).toBe('popup');
+    expect(consoleSpy).toHaveBeenCalledWith('[powerWordFortify] Error:', expect.any(Error));
+    consoleSpy.mockRestore();
   });
 
   it('refuses distributions exceeding maxTargets with zero temp HP writes', async () => {
     const distribution = { A: 10, B: 10, C: 10, D: 10, E: 10, F: 10, G: 10 };
-    const action = makeAction({ maxTargets: 6 });
-    const ps = makePlayerStats();
-
     const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
     const result = await confirmPowerWordFortify({
-    action,
-    playerStats: ps,
-    campaignName,
-    distribution,
-    totalTempHp: 120,
-    tempHpExpression: '120',
-});
+      action: makeAction({ maxTargets: 6 }),
+      playerStats: makePlayerStats(),
+      campaignName,
+      distribution,
+      totalTempHp: 120,
+      tempHpExpression: '120',
+    });
 
     expect(result.type).toBe('popup');
     expect(result.payload.description).toBe('Power Word Fortify: cannot fortify 7 targets — max 6.');
@@ -653,19 +498,16 @@ describe('confirmPowerWordFortify', () => {
   });
 
   it('refuses pooled distributions exceeding totalTempHp with zero temp HP writes', async () => {
-    const distribution = { Ally1: 100, Ally2: 100 };
-    const action = makeAction({ maxTargets: 6 });
-    const ps = makePlayerStats();
-
     const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
     const result = await confirmPowerWordFortify({
-    action,
-    playerStats: ps,
-    campaignName,
-    distribution,
-    totalTempHp: 120,
-    tempHpExpression: '120',
-});
+      action: makeAction({ maxTargets: 6 }),
+      playerStats: makePlayerStats(),
+      campaignName,
+      distribution: { Ally1: 100, Ally2: 100 },
+      totalTempHp: 120,
+      tempHpExpression: '120',
+    });
 
     expect(result.type).toBe('popup');
     expect(result.payload.description).toBe('Power Word Fortify: allocated 200 temp HP exceeds the pool of 120.');

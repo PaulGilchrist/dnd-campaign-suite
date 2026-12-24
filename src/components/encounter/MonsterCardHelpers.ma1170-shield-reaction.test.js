@@ -1,31 +1,32 @@
-// @maintained-by-ai 2026-10-18 — trimmed to row-distinct legs: BY-name disk locks (#387),
-// spell-origin identity table, press e2e + reason-coded refusals. Generic
-// gate/latch/uses/fold/consume legs cite-skip owners (see header cites).
+// @maintained-by-ai 2026-12-24 — re-trim 12→8: disk locks consolidated into ONE
+// it.each (MA-1170 + MA-1242 verbatim rows; prose pins dropped — zero behavioral
+// value, the automation toEqual IS the verbatim invariant), corrupt-round family
+// cut to the single NaN face (family shape owned by gated-reaction.test.js:778
+// S107 — 3 faces × 4 gates), acBonus family cut to the gate's two disjuncts
+// (missing + zero; 'non-numeric' duplicated 'missing'), resolver corrupt-row
+// folded into the refusal-transport table (all its assertions subsumed), dead
+// vi.mock + creatures fixture removed (no sibling reaction test mocks the store;
+// every runtime leg is deps-injected).
 // MA-1170: Mind Flayer Arcanist Shield — inert prose reaction fixed with the
 // MA-1140 data shape + NEW shield consumer (registry effect + resolver branch).
 // RAW (2024 Monster Core): reaction when targeted by a spell → casts Shield,
-// +5 AC against the triggering attack roll (AC 16 → 21). Gate keys off the RAW
-// campaign lastAttack spell-origin (isSpellOriginLastAttack MA-0013 seam), this
-// monster as target, damage not yet committed (MA-0548 pending window); press
-// stamps activeBuffs {effect:'shield',acBonus:5,oneShot:true} onto the existing
-// generic +5 fold channel (getShieldAcBonus — zero new AC math), spends
-// MONSTER_REACTION_USES[shield] (At Will 999 honest counter), 1/round latch
-// (_shield_usedRound). Refusals log shield_refused, zero spend.
+// +5 AC against the triggering attack roll (AC 16 → 21). Press stamps
+// activeBuffs {effect:'shield',acBonus:5,oneShot:true} onto the generic +5 fold
+// channel (getShieldAcBonus), spends MONSTER_REACTION_USES[shield] (At Will 999
+// honest counter), 1/round latch (_shield_usedRound). Refusals log shield_refused,
+// zero spend.
 //
 // Owner cite-skips (reaction-family canon — NOT re-pinned here):
-// - isSpellOriginLastAttack seam + plain rows inert/plain-null once-only +
-//   generic round-latch/uses-ceiling machinery: MonsterCardHelpers.gated-reaction.test.js
-//   (:66 registry inert, :84 gate truth table, :185 spell-origin seam, :330 latch).
-// - getShieldAcBonus +5 fold + own-stamp-only: useLoggedDiceRollUtils.core.test.js:148;
+// - isSpellOriginLastAttack seam (incl. the spell-save OR clause) + plain rows
+//   inert + generic round-latch/uses-ceiling machinery: gated-reaction.test.js
+//   (:77 registry, :93 gate truth table, :138 latch, :207 spell-origin seam,
+//   :778 S107 corrupt-round family).
+// - getShieldAcBonus +5 fold + own-stamp-only: useLoggedDiceRollUtils.core.test.js:144;
 //   oneShot consume vs persistent PC Shield-spell buff: attackPostProcessing.ma1170-shield-consume.test.js.
-// MA-1242 Noble Prodigy carries the Arcanist block VERBATIM — disk lock only
+// - Quaggoth Thonot byte-twin disk row (the 3rd shield row): ma1367-thonot-psionic-defense.test.js.
+// MA-1242 Noble Prodigy carries the Arcanist block VERBATIM — disk lock row only
 // (#387); its gate/press legs are byte-identical behavior, not re-run.
 import { describe, it, expect, vi } from 'vitest';
-
-vi.mock('../../hooks/runtime/useRuntimeState.js', async (importActual) => ({
-  ...(await importActual()),
-  getRuntimeValue: vi.fn(() => null),
-}));
 
 import {
   getGatedMonsterReaction,
@@ -57,7 +58,7 @@ function makeShieldDeps({ lastAttack = spellAttackOnArcanist(), round = 1, store
     campaignWrites,
     deps: {
       findLastAttack: vi.fn(async () => lastAttack),
-      getCombatContext: vi.fn(async () => ({ round, creatures: [{ name: ARCANIST, type: 'npc' }, { name: CASTER, type: 'npc' }] })),
+      getCombatContext: vi.fn(async () => ({ round })),
       getRuntimeValue: vi.fn((key, prop) => state[`${key}.${prop}`] ?? null),
       setRuntimeValue: vi.fn(async (key, prop, value) => {
         if (key === 'campaign' && prop === 'lastAttack') campaignWrites.push(value);
@@ -68,31 +69,22 @@ function makeShieldDeps({ lastAttack = spellAttackOnArcanist(), round = 1, store
   };
 }
 
-describe('MA-1170/MA-1242 Shield disk lock (#387 BY-name) + registry arming', () => {
-  it('monsters.json mind-flayer-arcanist reactions[0] carries the automation + At Will sentinel and arms the Shield chip (MA-1140 shape, acBonus 5)', () => {
-    expect(SHIELD_ACTION.name).toBe('Shield');
-    expect(SHIELD_ACTION.automation).toEqual({ type: 'reaction', trigger: 'targeted_by_spell', effect: 'shield', acBonus: 5 });
-    expect(SHIELD_ACTION.usage).toBe('At Will');
-    expect(SHIELD_ACTION.uses).toBe(999);
-    expect(SHIELD_ACTION.maxUses).toBe(999);
-    expect(getGatedMonsterReaction(SHIELD_ACTION)).toMatchObject({ effect: 'shield', trigger: 'targeted_by_spell', label: 'Shield', icon: 'fa-shield' });
-  });
-
-  it('monsters.json noble-prodigy reactions[0] keeps name/trigger/description + carries the Arcanist automation block verbatim (MA-1242)', () => {
-    expect(NP_SHIELD_ACTION.name).toBe('Shield');
-    expect(NP_SHIELD_ACTION.trigger).toBe('The noble is targeted by a spell');
-    expect(NP_SHIELD_ACTION.description).toMatch(/The noble casts <strong>Shield<\/strong> in response/);
-    expect(NP_SHIELD_ACTION.automation).toEqual({ type: 'reaction', trigger: 'targeted_by_spell', effect: 'shield', acBonus: 5 });
-    expect(NP_SHIELD_ACTION.automation).toEqual(SHIELD_ACTION.automation);
-    expect(NP_SHIELD_ACTION.usage).toBe('At Will');
-    expect(NP_SHIELD_ACTION.uses).toBe(999);
-    expect(NP_SHIELD_ACTION.maxUses).toBe(999);
-    expect(getGatedMonsterReaction(NP_SHIELD_ACTION)?.effect).toBe('shield');
+describe('MA-1170/MA-1242 Shield disk locks (#387 BY-name) + registry arming', () => {
+  it.each([
+    ['MA-1170 mind-flayer-arcanist', SHIELD_ACTION],
+    ['MA-1242 noble-prodigy (Arcanist block verbatim)', NP_SHIELD_ACTION],
+  ])('%s — reactions[0] carries the automation + At Will 999 sentinel and arms the Shield chip (MA-1140 shape, acBonus 5)', (_label, action) => {
+    expect(action.name).toBe('Shield');
+    expect(action.usage).toBe('At Will');
+    expect(action.uses).toBe(999);
+    expect(action.maxUses).toBe(999);
+    expect(action.automation).toEqual({ type: 'reaction', trigger: 'targeted_by_spell', effect: 'shield', acBonus: 5 });
+    expect(getGatedMonsterReaction(action)).toMatchObject({ effect: 'shield', trigger: 'targeted_by_spell', label: 'Shield', icon: 'fa-shield' });
   });
 });
 
 describe('MA-1170 shieldIdentityRefusal/shieldGate — spell-origin trigger (distinct effect)', () => {
-  it('refusal truth table + accepts spell-attack and spell-save faces against the arcanist', () => {
+  it('identity refusal truth table (every distinct branch) + gate accepts both spell faces with the At Will limit', () => {
     const refusals = [
       ['no lastAttack → trigger', null, 'trigger'],
       ['wrong target → trigger', spellAttackOnArcanist({ targetName: 'Bandit Captain 1' }), 'trigger'],
@@ -105,13 +97,13 @@ describe('MA-1170 shieldIdentityRefusal/shieldGate — spell-origin trigger (dis
     for (const [label, lastAttack, reason] of refusals) {
       expect(shieldIdentityRefusal(lastAttack, ARCANIST), label).toBe(reason);
     }
-    const g = shieldGate({ lastAttack: spellAttackOnArcanist({ rollType: 'attack', attackType: undefined, weaponType: 'melee' }), monsterName: ARCANIST, currentRound: 1, storedUses: {}, usedRound: 0, action: SHIELD_ACTION });
-    expect(g.ok, 'weapon-origin gate refusal').toBe(false);
-    expect(g.reason).toBe('spell');
     const ok = shieldGate({ lastAttack: spellAttackOnArcanist(), monsterName: ARCANIST, currentRound: 2, storedUses: {}, usedRound: 0, action: SHIELD_ACTION });
     expect(ok.ok).toBe(true);
     expect(ok.limit).toBe(999);
+    expect(ok.acBonus).toBe(5);
     expect(ok.attackerName).toBe(CASTER);
+    // The spell-save face is a RAW trigger too — the OR clause must admit it
+    // through the gate (the clause itself is pinned in gated-reaction.test.js:207).
     const saveLeg = shieldGate({ lastAttack: spellAttackOnArcanist({ rollType: 'spell-save', attackType: undefined, saveType: 'DEX', saveDc: 15 }), monsterName: ARCANIST, currentRound: 2, storedUses: {}, usedRound: 0, action: SHIELD_ACTION });
     expect(saveLeg.ok, 'spell-save twin accepts').toBe(true);
   });
@@ -121,25 +113,22 @@ describe('MA-1170 shieldIdentityRefusal/shieldGate — spell-origin trigger (dis
   // laundered NaN → 0: `round > 0` FALSE → the round-latch gate SKIPPED
   // (fail-open) and the raw corrupt round rode the latch (permanent fail-open).
   // Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`) never hands
-  // a non-finite round on a healthy face — corrupt-only. Direct RAW calls (no
-  // helper default launders the corrupt face — S49/#1166[a] discipline).
-  // Mutant: restore `|| 0` → the corrupt rows proceed (ok:true) → every
-  // assertion reddens.
-  it.each([
-    ['NaN', NaN],
-    ['non-numeric string', 'abc'],
-    ['undefined', undefined],
-  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+  // a non-finite round on a healthy face — corrupt-only. ONE face pins the
+  // Shield message + console label; the NaN/'abc'/undefined family shape is
+  // owned by gated-reaction.test.js:778 (all coerce to the same
+  // !Number.isFinite branch here). Mutant: restore `|| 0` → the corrupt row
+  // proceeds (ok:true) → every assertion reddens.
+  it('corrupt currentRound (NaN) — round_corrupt refusal + loud console.error', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const g = shieldGate({ lastAttack: spellAttackOnArcanist(), monsterName: ARCANIST, currentRound, storedUses: {}, usedRound: 0, action: SHIELD_ACTION });
+      const g = shieldGate({ lastAttack: spellAttackOnArcanist(), monsterName: ARCANIST, currentRound: NaN, storedUses: {}, usedRound: 0, action: SHIELD_ACTION });
       expect(g.ok).toBe(false);
       expect(g.reason).toBe('round_corrupt');
       expect(g.message).toBe('Shield: the combat round is unreadable — nothing rolled, nothing spent.');
       expect(errSpy).toHaveBeenCalledTimes(1);
       expect(errSpy).toHaveBeenCalledWith(
         '[MA-1170] Shield — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: ARCANIST, currentRound },
+        { monsterName: ARCANIST, currentRound: NaN },
       );
     } finally {
       errSpy.mockRestore();
@@ -148,7 +137,7 @@ describe('MA-1170 shieldIdentityRefusal/shieldGate — spell-origin trigger (dis
 });
 
 describe('MA-1170 resolveMonsterGatedReaction — Shield', () => {
-  it('press e2e: merges one-shot shield buff acBonus 5 onto pending activeBuffs, spends MONSTER_REACTION_USES 999→998, latches round, stamps lastAttack, AC 16 → 21 logged', async () => {
+  it('press e2e: merges one-shot shield buff acBonus 5 onto pending activeBuffs, spends MONSTER_REACTION_USES 999→998, latches round, stamps lastAttack (attack identity preserved), AC 16 → 21 logged', async () => {
     const { state, logs, campaignWrites, deps } = makeShieldDeps({
       round: 3,
       store: { [`${ARCANIST}.activeBuffs`]: [{ effect: 'haste', source: 'Other' }] },
@@ -164,28 +153,42 @@ describe('MA-1170 resolveMonsterGatedReaction — Shield', () => {
     expect(buffs.some(b => b.effect === 'shield' && b.acBonus === 5 && b.oneShot === true)).toBe(true);
     expect(state[`${ARCANIST}._shield_usedRound`]).toBe(3);
     expect(state[`${ARCANIST}.${MONSTER_REACTION_USES_KEY}`]).toEqual({ shield: 1 });
-    expect(campaignWrites[0]).toMatchObject({ shieldResolved: true, shieldedBy: ARCANIST, shieldAcBonus: 5 });
+    // The stamp SPREADS the triggering attack — the re-click re-resolution needs
+    // the attack identity to survive the shield stamp, not just the shield fields.
+    expect(campaignWrites[0]).toMatchObject({ attackerName: CASTER, targetName: ARCANIST, shieldResolved: true, shieldedBy: ARCANIST, shieldAcBonus: 5 });
     const spend = logs.find(l => l.type === 'ability_use');
     expect(spend.abilityName).toBe('Shield');
     expect(spend.description).toMatch(/AC 16 → 21/);
     expect(spend.description).toMatch(/At Will/);
   });
 
-  it('refusals log shield_refused with the gate reason, zero writes (trigger / spell / round / reacted)', async () => {
+  it('refusals log shield_refused with the gate reason, zero writes (trigger / spell / round / reacted / corrupt acBonus row)', async () => {
+    const corruptAction = { name: 'Shield', description: 'Corrupt shield row (S114 census pin).', usage: 'At Will', uses: 999, maxUses: 999, automation: { type: 'reaction', trigger: 'targeted_by_spell', effect: 'shield' } };
     const scenarios = [
       ['trigger', { lastAttack: null }, /trigger/],
       ['spell', { lastAttack: spellAttackOnArcanist({ rollType: 'attack', attackType: undefined, weaponType: 'ranged' }) }, /spell/],
       ['round', { lastAttack: spellAttackOnArcanist(), store: { [`${ARCANIST}._shield_usedRound`]: 3, [`${ARCANIST}.${MONSTER_REACTION_USES_KEY}`]: { shield: 1 } }, round: 3 }, /round/],
       ['reacted', { lastAttack: spellAttackOnArcanist({ shieldResolved: true, shieldedBy: ARCANIST }), store: { [`${ARCANIST}._shield_usedRound`]: 3, [`${ARCANIST}.${MONSTER_REACTION_USES_KEY}`]: { shield: 1 } }, round: 4 }, /reacted/],
+      // S114: a corrupt row (no acBonus) rides the lane's own `!gate.ok` refusal
+      // transport — the resolver must NOT launder the missing bonus before the
+      // gate (a resolver-side `|| 5` would make this row ok:true).
+      ['acBonus_corrupt', { lastAttack: spellAttackOnArcanist(), action: corruptAction }, /acBonus_corrupt/],
     ];
-    for (const [reason, opts, descRe] of scenarios) {
-      const { logs, deps } = makeShieldDeps(opts);
-      const result = await resolveMonsterGatedReaction({ action: SHIELD_ACTION, monsterName: ARCANIST, campaignName: CAMPAIGN, deps });
-      expect(result.ok, reason).toBe(false);
-      expect(logs, reason).toHaveLength(1);
-      expect(logs[0].automationType, reason).toBe('shield_refused');
-      expect(logs[0].description, reason).toMatch(descRe);
-      expect(deps.setRuntimeValue, reason).not.toHaveBeenCalled();
+    // The corrupt-row scenario logs loudly at the gate (the exact call is pinned
+    // in the acBonus_corrupt gate test below); the spy just silences it here.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const [reason, opts, descRe] of scenarios) {
+        const { logs, deps } = makeShieldDeps(opts);
+        const result = await resolveMonsterGatedReaction({ action: opts.action || SHIELD_ACTION, monsterName: ARCANIST, campaignName: CAMPAIGN, deps });
+        expect(result.ok, reason).toBe(false);
+        expect(logs, reason).toHaveLength(1);
+        expect(logs[0].automationType, reason).toBe('shield_refused');
+        expect(logs[0].description, reason).toMatch(descRe);
+        expect(deps.setRuntimeValue, reason).not.toHaveBeenCalled();
+      }
+    } finally {
+      errSpy.mockRestore();
     }
   });
 });
@@ -193,17 +196,16 @@ describe('MA-1170 resolveMonsterGatedReaction — Shield', () => {
 // fixpass#1184 S114 — the non-zero default-tails census: the shield acBonus
 // `|| 5` fabrication tail ("default 5 matches the spell") is RETIRED. All 3
 // shield disk rows (Mind Flayer Arcanist / Noble Prodigy / Quaggoth Thonot)
-// author automation.acBonus 5 (pinned verbatim above), so an absent/corrupt
-// face is CORRUPT-ONLY — a book-true literal is still a fabrication (the
-// Death Ward lesson, #1168). The gate refuses LOUD with zero writes (the
-// #1174 round_corrupt shape); the resolver rides the lane's own `!gate.ok`
-// refusal transport. Direct RAW calls with explicit corrupt values
-// (S49/#1166[a] fixture-launder discipline). Mutant: restore `|| 5` → the
+// author automation.acBonus 5 (pinned above), so an absent/corrupt face is
+// CORRUPT-ONLY — a book-true literal is still a fabrication (the Death Ward
+// lesson, #1168). The two rows are the gate's two disjuncts (!Number.isFinite /
+// === 0 — a +0 Shield arms nothing). The gate refuses LOUD with zero writes (the
+// #1174 round_corrupt shape); the resolver's refusal transport for the corrupt
+// face rides the shield_refused table above. Mutant: restore `|| 5` → the
 // corrupt rows PROCEED (ok:true, +5 buff stamped) → every assertion reddens.
 describe('S114 corrupt-row tails (shield acBonus)', () => {
   const corruptRows = [
     ['missing', {}],
-    ['non-numeric', { acBonus: 'abc' }],
     ['zero', { acBonus: 0 }],
   ];
 
@@ -219,24 +221,6 @@ describe('S114 corrupt-row tails (shield acBonus)', () => {
         '[MA-1170] Shield — corrupt automation.acBonus (missing/non-finite/zero); refusing the press, zero writes (never launder):',
         { monsterName: ARCANIST, acBonus: auto.acBonus },
       );
-    } finally {
-      errSpy.mockRestore();
-    }
-  });
-
-  it('resolver lane — corrupt row (no acBonus) → shield_refused (acBonus_corrupt), ONE log row, zero writes', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const { state, logs, deps } = makeShieldDeps({ round: 2 });
-      const corruptAction = { name: 'Shield', description: 'Corrupt shield row (S114 census pin).', usage: 'At Will', uses: 999, maxUses: 999, automation: { type: 'reaction', trigger: 'targeted_by_spell', effect: 'shield' } };
-      const result = await resolveMonsterGatedReaction({ action: corruptAction, monsterName: ARCANIST, campaignName: CAMPAIGN, deps });
-      expect(result.ok).toBe(false);
-      expect(result.message).toMatch(/AC bonus is unreadable/);
-      expect(logs).toHaveLength(1);
-      expect(logs[0].automationType).toBe('shield_refused');
-      expect(logs[0].description).toMatch(/refused \(acBonus_corrupt\)/);
-      expect(deps.setRuntimeValue).not.toHaveBeenCalled();
-      expect(state).toEqual({});
     } finally {
       errSpy.mockRestore();
     }

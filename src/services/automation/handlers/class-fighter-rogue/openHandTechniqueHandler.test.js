@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Open Hand Technique — core lane (modal/popup dispatch, save-path prone/push,
-// option lookup + null-target guards, pendingRiderChoice clear, log-error swallow).
+// option lookup + null-target guards, pendingRiderChoice clear, log-error
+// swallow, #34(i) condition-immunity gate consultation).
 // Owned elsewhere: addled instant option + noOpportunityAttacks→Addled producer
 // delegation (openHandTechniqueHandler.addled.test.js), addCondition internals
-// (conditionSaveService tests), buildResultMessage copy internals.
+// (conditionSaveService tests), the immunity oracle's faces (charmImmunity
+// tests). This file is the ONLY coverage of buildResultMessage's copy contract
+// for this lane (no dedicated suite exists for it).
 // conditionSaveService.js is mocked here: unmocked, the prone tests ran the
 // real addCondition as accidental pass-through (console.error noise on the
 // empty combat context, unpinned side-effects). Pins below assert the producer
@@ -85,6 +88,9 @@ function makeAction(automation = {}) {
   };
 }
 
+const SAVE_FAIL = { success: false, total: 8, roll: 5, saveBonus: 3 };
+const SAVE_SUCCESS = { success: true, total: 15, roll: 10, saveBonus: 5 };
+
 // ── Tests: handle() ───────────────────────────────────────────
 
 describe('openHandTechniqueHandler.handle', () => {
@@ -92,120 +98,100 @@ describe('openHandTechniqueHandler.handle', () => {
     vi.clearAllMocks();
   });
 
-  describe('modal flow (options present)', () => {
-    it('returns a modal result with correct payload when automation has options', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({
-        options: [
-          { name: 'Knock Prone', effect: 'prone', saveType: 'DEX' },
-          { name: 'Push Away', effect: 'push_15ft', saveType: 'STR' },
-        ],
-      });
-
-      getCombatContext.mockResolvedValue({});
-      getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
-      buildSaveDc.mockReturnValue(13);
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result).toEqual({
-        type: 'modal',
-        modalName: 'openHandTechnique',
-        payload: {
-          action,
-          playerStats: ps,
-          campaignName,
-          targetName: 'Goblin',
-          saveDc: 13,
-        },
-      });
+  it('returns a modal result with correct payload when automation has options', async () => {
+    const ps = makePlayerStats();
+    const action = makeAction({
+      options: [
+        { name: 'Knock Prone', effect: 'prone', saveType: 'DEX' },
+        { name: 'Push Away', effect: 'push_15ft', saveType: 'STR' },
+      ],
     });
 
-    it('sets targetName to null when no combat context or no target is available', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] });
+    getCombatContext.mockResolvedValue({});
+    getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
+    buildSaveDc.mockReturnValue(13);
 
-      buildSaveDc.mockReturnValue(13);
+    const result = await handle(action, ps, campaignName, null);
 
-      getCombatContext.mockResolvedValue(null);
-      let result = await handle(action, ps, campaignName, null);
-      expect(result.payload.targetName).toBeNull();
-
-      getCombatContext.mockResolvedValue({});
-      getTargetFromAttacker.mockReturnValue(null);
-      result = await handle(action, ps, campaignName, null);
-      expect(result.payload.targetName).toBeNull();
-    });
-
-    it('logs NO ability_use row on either face — handle() commits nothing (#925 canon, #1017)', async () => {
-      // Class-D log honesty: handle()'s modal face is routing-only (the user
-      // may cancel; the commit lives in applyOpenHandTechnique) and its
-      // no-options popup face commits nothing — neither may claim a use. The
-      // use row is stamped on the commit face inside applyOpenHandTechnique
-      // (pinned below); the no-target face writes no row (pinned below too).
-      const ps = makePlayerStats();
-      const action = makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] });
-
-      getCombatContext.mockResolvedValue({});
-      getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
-      buildSaveDc.mockReturnValue(13);
-
-      await handle(action, ps, campaignName, null);
-
-      expect(addEntry).not.toHaveBeenCalled();
-
-      vi.clearAllMocks();
-      getTargetFromAttacker.mockReturnValue(null);
-      buildSaveDc.mockReturnValue(13);
-
-      await handle(action, ps, campaignName, null);
-
-      expect(addEntry).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      type: 'modal',
+      modalName: 'openHandTechnique',
+      payload: {
+        action,
+        playerStats: ps,
+        campaignName,
+        targetName: 'Goblin',
+        saveDc: 13,
+      },
     });
   });
 
-  describe('popup flow (no options)', () => {
-    it('returns an automation_info popup when automation has no options', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ saveType: 'CON' });
+  it('sets targetName to null when no combat context or no target is available', async () => {
+    const ps = makePlayerStats();
+    const action = makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] });
 
-      getCombatContext.mockResolvedValue({});
-      getTargetFromAttacker.mockReturnValue({ name: 'Orc' });
-      buildSaveDc.mockReturnValue(16);
+    buildSaveDc.mockReturnValue(13);
 
+    getCombatContext.mockResolvedValue(null);
+    let result = await handle(action, ps, campaignName, null);
+    expect(result.payload.targetName).toBeNull();
+
+    getCombatContext.mockResolvedValue({});
+    getTargetFromAttacker.mockReturnValue(null);
+    result = await handle(action, ps, campaignName, null);
+    expect(result.payload.targetName).toBeNull();
+  });
+
+  it('logs NO ability_use row on either face — handle() commits nothing (#925 canon, #1017)', async () => {
+    // Class-D log honesty: handle()'s modal face is routing-only (the user
+    // may cancel; the commit lives in applyOpenHandTechnique) and its
+    // no-options popup face commits nothing — neither may claim a use. The
+    // use row is stamped on the commit face inside applyOpenHandTechnique
+    // (pinned below); the no-target face writes no row (pinned below too).
+    const ps = makePlayerStats();
+    const action = makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] });
+
+    getCombatContext.mockResolvedValue({});
+    getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
+    buildSaveDc.mockReturnValue(13);
+
+    await handle(action, ps, campaignName, null);
+
+    expect(addEntry).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    getTargetFromAttacker.mockReturnValue(null);
+    buildSaveDc.mockReturnValue(13);
+
+    await handle(action, ps, campaignName, null);
+
+    expect(addEntry).not.toHaveBeenCalled();
+  });
+
+  it('returns an automation_info popup naming the DC whenever options are absent, null, undefined, or empty', async () => {
+    // All four shapes take the same no-options branch — one pin covers them.
+    // Informational face commits nothing — no use row (#925 canon, #1017).
+    const ps = makePlayerStats();
+    buildSaveDc.mockReturnValue(13);
+
+    const shapes = [
+      ['options key absent', makeAction({ saveType: 'CON' })],
+      ['options undefined', makeAction({ options: undefined })],
+      ['options null', makeAction({ options: null })],
+      ['options empty', makeAction({ options: [] })],
+    ];
+
+    for (const [, action] of shapes) {
       const result = await handle(action, ps, campaignName, null);
-
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.name).toBe('Open Hand Technique');
       expect(result.payload.automationType).toBe('open_hand');
       expect(result.payload.description).toContain('saving throw');
-      expect(result.payload.description).toContain('DC 16');
+      expect(result.payload.description).toContain('DC 13');
       expect(result.payload.automation).toBe(action.automation);
-      // Informational face commits nothing — no use row (#925 canon, #1017).
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('returns an automation_info popup when automation.options is null, undefined, or empty', async () => {
-      const ps = makePlayerStats();
-      buildSaveDc.mockReturnValue(14);
-
-      let action = makeAction({ options: [] });
-      let result = await handle(action, ps, campaignName, null);
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toContain('DC 14');
-
-      action = makeAction({ options: null });
-      result = await handle(action, ps, campaignName, null);
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-
-      action = makeAction({ options: undefined });
-      result = await handle(action, ps, campaignName, null);
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-    });
+    }
+    expect(addEntry).not.toHaveBeenCalled();
   });
 });
 
@@ -217,11 +203,10 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
   });
 
   describe('with target', () => {
-    it('clears pendingRiderChoice, creates a save listener, and returns a popup', async () => {
+    it('clears pendingRiderChoice, creates a save listener, and stamps the use row before the prompt', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] });
-      const savePromise = Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 });
-      createSaveListener.mockReturnValue({ promise: savePromise });
+      createSaveListener.mockReturnValue({ promise: Promise.resolve(SAVE_FAIL) });
 
       const result = await applyOpenHandTechnique({
           action, playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Knock Prone', saveDc: 13,
@@ -245,12 +230,15 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
       });
     });
 
-    it('applies the effect and logs failure when save fails', async () => {
+    it('applies the effect (appended to any existing rows), delegates the prone condition, and logs failure when the save fails', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] });
-      const savePromise = Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 });
-      createSaveListener.mockReturnValue({ promise: savePromise });
-      getRuntimeValue.mockReturnValue([]);
+      createSaveListener.mockReturnValue({ promise: Promise.resolve(SAVE_FAIL) });
+      const existingEffect = {
+        target: 'Goblin', source: 'Other Ability', option: 'Other',
+        effect: 'other', value: null, duration: 'until_start_of_next_turn',
+      };
+      getRuntimeValue.mockReturnValue([existingEffect]);
 
       await applyOpenHandTechnique({
           action, playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Knock Prone', saveDc: 13,
@@ -274,10 +262,12 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
         bonus: 3,
       });
 
+      // The new effect is APPENDED — pre-existing rows survive the write.
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'campaign',
         'targetEffects',
         expect.arrayContaining([
+          existingEffect,
           expect.objectContaining({
             target: 'Goblin',
             source: 'Open Hand Technique',
@@ -298,11 +288,10 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
       }));
     });
 
-    it('logs success and skips effect application when save succeeds', async () => {
+    it('logs success and skips effect application when the save succeeds', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] });
-      const savePromise = Promise.resolve({ success: true, total: 15, roll: 10, saveBonus: 5 });
-      createSaveListener.mockReturnValue({ promise: savePromise });
+      createSaveListener.mockReturnValue({ promise: Promise.resolve(SAVE_SUCCESS) });
 
       await applyOpenHandTechnique({
           action, playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Knock Prone', saveDc: 13,
@@ -326,38 +315,14 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
       expect(addCondition).not.toHaveBeenCalled();
     });
 
-    it('appends new effect to existing targetEffects array', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] });
-      const savePromise = Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 });
-      createSaveListener.mockReturnValue({ promise: savePromise });
-      const existingEffect = {
-        target: 'Goblin', source: 'Other Ability', option: 'Other',
-        effect: 'other', value: null, duration: 'until_start_of_next_turn',
-      };
-      getRuntimeValue.mockReturnValue([existingEffect]);
-
-      await applyOpenHandTechnique({
-          action, playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Knock Prone', saveDc: 13,
-        });
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'campaign',
-        'targetEffects',
-        expect.arrayContaining([existingEffect]),
-        campaignName,
-      );
-    });
-
-    it('does not apply push_15ft as targetEffect', async () => {
+    it('does not apply push_15ft as targetEffect — push is instant', async () => {
       const ps = makePlayerStats();
       // Disk shape (fixpass#1166 S100[e] no-legacy migration): the disk Push
       // option AUTHORS saveType 'STR' — the retired `|| 'STR'` tail is gone
       // (validate-first option guard), so the fixture carries the declared
       // face like every production row.
       const action = makeAction({ options: [{ name: 'Push Far', effect: 'push_15ft', value: 30, saveType: 'STR' }] });
-      const savePromise = Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 });
-      createSaveListener.mockReturnValue({ promise: savePromise });
+      createSaveListener.mockReturnValue({ promise: Promise.resolve(SAVE_FAIL) });
       getRuntimeValue.mockReturnValue([]);
 
       await applyOpenHandTechnique({
@@ -372,48 +337,32 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
       );
     });
 
-    it('returns a result message indicating success when save succeeds, failure with effect when it fails', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] });
-      const savePromise = Promise.resolve({ success: true, total: 15, roll: 10, saveBonus: 5 });
-      createSaveListener.mockReturnValue({ promise: savePromise });
+    it('popup copy reflects the save outcome — success, push failure, and unknown-effect failure', async () => {
+      // buildResultMessage has no dedicated suite: this lane is its only
+      // coverage, so the three copy faces are pinned here.
+      const cases = [
+        ['save success', { name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }, SAVE_SUCCESS, ['Success', 'No effect applied']],
+        ['push failure', { name: 'Push Away', effect: 'push_15ft', saveType: 'STR' }, SAVE_FAIL, ['Failure', 'target pushed 15 ft away']],
+        // Disk shape (fixpass#1166 S100[e]): save-bearing options author
+        // saveType; the unknown-effect description falls back to the option
+        // name (buildResultMessage's default branch).
+        ['unknown effect failure', { name: 'Unique Effect', effect: 'custom_effect', saveType: 'STR' }, SAVE_FAIL, ['Failure', 'Unique Effect']],
+      ];
 
-      let result = await applyOpenHandTechnique({
-          action, playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Knock Prone', saveDc: 13,
-        });
-      expect(result.payload.description).toContain('Success');
-      expect(result.payload.description).toContain('No effect applied');
+      for (const [, option, saveResult, expectedFragments] of cases) {
+        vi.clearAllMocks();
+        createSaveListener.mockReturnValue({ promise: Promise.resolve(saveResult) });
+        getRuntimeValue.mockReturnValue([]);
 
-      vi.clearAllMocks();
-      action.automation.options = [{ name: 'Push Away', effect: 'push_15ft', saveType: 'STR' }];
-      createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 }) });
-      getRuntimeValue.mockReturnValue([]);
-
-      result = await applyOpenHandTechnique({
-          action, playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Push Away', saveDc: 13,
-        });
-      expect(result.payload.description).toContain('Failure');
-      expect(result.payload.description).toContain('target pushed 15 ft away');
-    });
-
-    it('builds an effect description for unknown effect types using the option name', async () => {
-      const ps = makePlayerStats();
-      // Disk shape (fixpass#1166 S100[e] no-legacy migration): every
-      // save-bearing option (the handler's contract for any non-addled effect)
-      // declares saveType — the retired `|| 'STR'` tail is gone, so this
-      // synthetic unknown-effect fixture carries a declared face like every
-      // production row (the test's purpose — the unknown-effect description —
-      // is unaffected by which ability is declared).
-      const action = makeAction({ options: [{ name: 'Unique Effect', effect: 'custom_effect', saveType: 'STR' }] });
-      const savePromise = Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 });
-      createSaveListener.mockReturnValue({ promise: savePromise });
-      getRuntimeValue.mockReturnValue([]);
-
-      const result = await applyOpenHandTechnique({
-          action, playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Unique Effect', saveDc: 13,
-        });
-
-      expect(result.payload.description).toContain('Unique Effect');
+        const result = await applyOpenHandTechnique({
+            action: makeAction({ options: [option] }), playerStats: makePlayerStats(),
+            campaignName, targetName: 'Goblin', selectedOptionName: option.name, saveDc: 13,
+          });
+        expect(result.type).toBe('popup');
+        for (const fragment of expectedFragments) {
+          expect(result.payload.description).toContain(fragment);
+        }
+      }
     });
   });
 
@@ -474,48 +423,45 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
   // exemption control rides the addled suite's real-disk pin). A corrupt
   // save-bearing option refuses loudly — console.error + refusal row + popup,
   // ZERO writes (the guard precedes the rider-choice clear, the immunity gate,
-  // the use row, and the save prompt). Mutant: restore the tail → the corrupt
-  // option proceeds with a fabricated STR save → every assertion reddens.
-  describe('corrupt option row (S100[e])', () => {
-    it.each([
-      ['push_15ft', 'push_15ft'],
-      ['prone', 'prone'],
-    ])('a save-bearing %s option with no saveType refuses with zero writes', async (_label, effect) => {
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const ps = makePlayerStats();
-        const action = makeAction({ options: [{ name: 'Corrupt Option', effect }] });
+  // the use row, and the save prompt). The guard branch is effect-agnostic
+  // (anything non-addled), so ONE effect value pins it. Mutant: restore the
+  // tail → the corrupt option proceeds with a fabricated STR save → every
+  // assertion reddens.
+  it('a save-bearing option with no saveType refuses with zero writes', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const ps = makePlayerStats();
+      const action = makeAction({ options: [{ name: 'Corrupt Option', effect: 'prone' }] });
 
-        const result = await applyOpenHandTechnique({
-          action, playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Corrupt Option', saveDc: 13,
-        });
+      const result = await applyOpenHandTechnique({
+        action, playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Corrupt Option', saveDc: 13,
+      });
 
-        expect(result).toEqual({
-          type: 'popup',
-          payload: {
-            type: 'automation_info',
-            name: 'Open Hand Technique',
-            automationType: 'open_hand',
-            description: 'Corrupt Option refused: the option row defines no saving throw. Nothing spent.',
-            automation: action.automation,
-          },
-        });
-        expect(consoleError).toHaveBeenCalledTimes(1);
-        // ZERO writes: no rider-choice clear, no use row, no save prompt, no
-        // condition/effect writes — only the refusal row.
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(createSaveListener).not.toHaveBeenCalled();
-        expect(addCondition).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-          type: 'automation',
-          automationType: 'open_hand_technique_refused',
-          reason: 'option_saveType_missing',
-        }));
-      } finally {
-        consoleError.mockRestore();
-      }
-    });
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Open Hand Technique',
+          automationType: 'open_hand',
+          description: 'Corrupt Option refused: the option row defines no saving throw. Nothing spent.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      // ZERO writes: no rider-choice clear, no use row, no save prompt, no
+      // condition/effect writes — only the refusal row.
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(addCondition).not.toHaveBeenCalled();
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'open_hand_technique_refused',
+        reason: 'option_saveType_missing',
+      }));
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   describe('auto.options fallback', () => {
@@ -527,8 +473,7 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
         name: 'Open Hand Technique',
         options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }],
       };
-      const savePromise = Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 });
-      createSaveListener.mockReturnValue({ promise: savePromise });
+      createSaveListener.mockReturnValue({ promise: Promise.resolve(SAVE_FAIL) });
       getRuntimeValue.mockReturnValue([]);
 
       const result = await applyOpenHandTechnique({
@@ -548,7 +493,6 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
     // break the automation result on any path.
     it('returns a popup result when addEntry rejects on the save, addled, and push paths', async () => {
       const ps = makePlayerStats();
-      const saveFail = { success: false, total: 8, roll: 5, saveBonus: 3 };
 
       const cases = [
         ['save listener path', makeAction({ options: [{ name: 'Knock Prone', effect: 'prone', saveType: 'DEX' }] }), 'Knock Prone'],
@@ -558,7 +502,7 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
 
       for (const [, action, selectedOptionName] of cases) {
         vi.clearAllMocks();
-        createSaveListener.mockReturnValue({ promise: Promise.resolve(saveFail) });
+        createSaveListener.mockReturnValue({ promise: Promise.resolve(SAVE_FAIL) });
         getRuntimeValue.mockReturnValue([]);
         addEntry.mockRejectedValue(new Error('log failure'));
 
@@ -576,10 +520,11 @@ describe('openHandTechniqueHandler.applyOpenHandTechnique', () => {
 // fixpass#1073 — the 2024 GENERAL condition-immunity rule applied to this lane:
 // the Topple option imposes the Prone condition, so a 2024 target immune to
 // Prone AUTOMATICALLY SUCCEEDS (all-or-nothing per #34(iv): no save prompt,
-// zero effect/condition writes). The #1040/#1064 idiom verbatim (the
-// auto-success face: immune save_result row + honest popup); the roster rides
-// the threaded `characters` (OpenHandTechniqueModal prop / flurry host confirm
-// argument).
+// zero effect/condition writes). The oracle's own faces (roster-miss law,
+// immunities parsing) are owned by charmImmunity tests; this lane pins only the
+// handler's CONSULTATION: threaded roster, auto-success face, and Topple scope.
+// The non-immune face is pinned by the save-failure test above (the factory's
+// false default lets the save path proceed and apply Prone).
 describe('openHandTechniqueHandler condition-immunity gate — ruling #34(i)', () => {
   const makeToppleAction = () => makeAction({ options: [{ name: 'Topple', effect: 'prone', saveType: 'DEX' }] });
 
@@ -626,47 +571,10 @@ describe('openHandTechniqueHandler condition-immunity gate — ruling #34(i)', (
     expect(result.payload.description).toContain('immune to the Prone condition');
   });
 
-  it('FALSIFIER: a NON-immune target on a FAILED save IS Prone\'d — the strongest form is preserved', async () => {
-    isConditionImmune2024.mockResolvedValue(false);
-    const ps = makePlayerStats();
-    createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 }) });
-    getRuntimeValue.mockReturnValue([]);
-
-    await applyOpenHandTechnique({
-      action: makeToppleAction(), playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Topple', saveDc: 13, characters: [],
-    });
-
-    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
-    expect(createSaveListener).toHaveBeenCalledTimes(1);
-    // The failed save applies the prone condition (the gate did NOT fire).
-    expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({
-      creatureName: 'Goblin',
-      conditionDef: { key: 'prone', label: 'Prone' },
-      dc: 13,
-      ability: 'DEX',
-    }));
-  });
-
-  it('roster-miss (no characters threaded) degrades honestly through the oracle — the normal save path runs, nothing fabricated either way', async () => {
-    // The factory default (false) IS the oracle's roster-miss law: no roster
-    // hit is NOT immune — the handler fabricates neither immunity nor
-    // non-immunity, it honors the oracle.
-    const ps = makePlayerStats();
-    createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: true, total: 15, roll: 10, saveBonus: 5 }) });
-
-    const result = await applyOpenHandTechnique({
-      action: makeToppleAction(), playerStats: ps, campaignName, targetName: 'Goblin', selectedOptionName: 'Topple', saveDc: 13,
-    });
-
-    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, undefined, 'prone');
-    expect(createSaveListener).toHaveBeenCalledTimes(1);
-    expect(result.payload.description).toContain('Success');
-  });
-
   it('a NON-prone option never consults the oracle — the gate is Topple-scoped (Addle/Push lanes untouched)', async () => {
     const ps = makePlayerStats();
     const roster = [{ name: 'Goblin', rules: '2024', immunities: ['Prone'] }];
-    createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 }) });
+    createSaveListener.mockReturnValue({ promise: Promise.resolve(SAVE_FAIL) });
     getRuntimeValue.mockReturnValue([]);
 
     await applyOpenHandTechnique({

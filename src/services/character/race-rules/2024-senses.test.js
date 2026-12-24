@@ -1,23 +1,30 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 /**
  * LANE (family seam map in 2024-immunities.test.js header): getSenses only —
  * computePassiveSkills merge, darkvision/tremorsense trait regex, Feral
  * Senses → Blindsight 30 ft., Blind Fighting → Blindvision 10 ft., and the
- * Elfish(Drow)/Gnomish(Deep Gnome) Darkvision-120 minimum. Other aspects live
- * in 2024-traits / -resistances / -immunities / -race; 5e mirror is 5e-senses.
+ * Drow/Deep Gnome Darkvision-120 minimum. Other aspects live in 2024-traits /
+ * -resistances / -immunities / -race; 5e mirror is 5e-senses.
+ *
+ * NEIGHBOR LANES (do not re-pin here):
+ *  - computePassiveSkills arms (skill>ability, fallback, sort, copy) →
+ *    src/services/shared/computePassiveSkills.test.js (direct unit lane);
+ *    this lane only pins the wiring via the combine test.
+ *  - resolveElfishLineage CLA-118 precedence (lineage > subrace > runtime) →
+ *    elfishLineageHandler.test.js ('resolveElfishLineage (CLA-118 precedence)');
+ *    resolveGnomishLineage channel order (runtime outranks subrace — the
+ *    asymmetry) → 2024-traits.test.js lineage-channel precedence table.
+ *    This lane pins only the SENSES EFFECT of a resolved Drow/Deep Gnome.
  *
  * CONSUMERS (liveness): rules-senses.js:11/23 assign output to
  * playerStats.senses for display + sense checks, so exact entry shapes
  * ({ name, value: 'N ft.' | 'N' }) and the final localeCompare sort are the
  * contract; every test pins exact sets, not contain*.
  *
- * RUNTIME SELECTION LANES (CLA-118 analogue of CLA-139 _fiendishLegacySelection):
- * resolveElfishLineage = race.lineage || race.subrace.name || runtime
- * '_elfishLineageSelection'; resolveGnomishLineage = race.lineage || runtime
- * '_gnomishLineageSelection' || race.subrace.name (note the asymmetric order:
- * for elves the sheet subrace outranks runtime, for gnomes runtime outranks
- * subrace). getRuntimeValue is a mutable vi.fn; afterEach mockReset restores
- * the () => null baseline (clearAllMocks would NOT undo mockImplementation).
+ * RUNTIME SEAM: getRuntimeValue is mocked to a () => null baseline. No test
+ * here sets a lineage selection (the resolver lanes above own those channels);
+ * the mock only keeps the resolver's runtime fallback deterministic and
+ * off-store.
  *
  * DISK ANCHOR: public/data/2024/races.json (verified 2026-10-16) — trait
  * wording is case-split across species: Elf/Dwarf 'darkvision', Gnome/
@@ -28,22 +35,17 @@
  * uses shorthand like 'Darkvision 120 ft.' — pinned as a regex non-match.
  * 'Deep Gnome' is absent from races.json AND from the handler roster (struck
  * 2026-12-14, owner ruling B; S305 FACE 3 retired the last carrier) — its
- * Darkvision honor lane below is the only surviving surface, reading the
- * runtime/race channels for legacy selections.
+ * Darkvision honor lane below is the only surviving surface.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import raceRules from './2024.js';
-import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
-// Mutable runtime-store seam; default null = nothing selected.
+// Mutable runtime-store seam; default null = nothing selected. No test here
+// drives a selection (resolver lanes own those channels), so the mock needs
+// no handle — only 2024.js consumes it, via this factory.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null)
 }));
-
-afterEach(() => {
-  // Vitest ≥2: mockReset restores the original () => null implementation.
-  getRuntimeValue.mockReset();
-});
 
 // public/data/2024/races.json — Dwarf > Stonecunning, verbatim. Matches the
 // tremorsense regex but must be excluded by the trait-name guard (it is a
@@ -58,20 +60,16 @@ const darkvision60Trait = { description: 'You have darkvision with a range of 60
 describe('raceRules 2024 - getSenses', () => {
   it('returns [] for empty/missing inputs (no senses, race, abilities, class)', () => {
     expect(raceRules.getSenses({})).toEqual([]);
-    expect(raceRules.getSenses({ senses: [] })).toEqual([]);
-    expect(raceRules.getSenses({ senses: [], race: {} })).toEqual([]);
-    expect(raceRules.getSenses({ race: { traits: [] } })).toEqual([]);
-    expect(raceRules.getSenses({ senses: [], race: { traits: [] }, abilities: [] })).toEqual([]);
+    expect(raceRules.getSenses({ senses: [], race: { traits: [] } })).toEqual([]);
     // abilities present but no Wisdom/Intelligence → no passives derived
     expect(raceRules.getSenses({
       senses: [],
       race: { traits: [] },
       abilities: [{ name: 'Strength', bonus: 2, skills: [] }]
     })).toEqual([]);
-    // class present in every partial shape without Feral Senses / Blind Fighting
-    expect(raceRules.getSenses({ senses: [], race: { traits: [] }, class: {} })).toEqual([]);
-    expect(raceRules.getSenses({ senses: [], race: { traits: [] }, class: { class_levels: [] } })).toEqual([]);
+    // level 18 without the Feral Senses feature grants nothing...
     expect(raceRules.getSenses({ senses: [], race: { traits: [] }, class: { class_levels: [{ level: 18 }] } })).toEqual([]);
+    // ...and a fighting style other than Blind Fighting grants nothing
     expect(raceRules.getSenses({ senses: [], race: { traits: [] }, class: { fightingStyles: ['Dueling'] } })).toEqual([]);
   });
 
@@ -130,42 +128,6 @@ describe('raceRules 2024 - getSenses', () => {
     })).toEqual([{ name: 'Tremorsense', value: '60 ft.' }]);
   });
 
-  it('computes passives: skill bonus outranks ability bonus, ability-only falls back, exact sorted set', () => {
-    // skill-bonus path + unrelated ability contributes nothing
-    expect(raceRules.getSenses({
-      senses: [],
-      race: { traits: [] },
-      abilities: [
-        { name: 'Wisdom', bonus: 2, skills: [{ name: 'Perception', bonus: 5 }, { name: 'Insight', bonus: 2 }] },
-        { name: 'Intelligence', bonus: 1, skills: [{ name: 'Investigation', bonus: 3 }] },
-        { name: 'Charisma', bonus: 4 }
-      ]
-    })).toEqual([
-      { name: 'Passive Insight', value: '12' },
-      { name: 'Passive Investigation', value: '13' },
-      { name: 'Passive Perception', value: '15' } // 10+5 skill, not 10+2 ability
-    ]);
-    // missing/empty skills array falls back to 10 + ability bonus — for BOTH
-    // Wisdom passives (Perception AND Insight), a fact the old contain-based
-    // assertions hid
-    expect(raceRules.getSenses({
-      senses: [],
-      race: { traits: [] },
-      abilities: [{ name: 'Wisdom', bonus: 3, skills: [] }]
-    })).toEqual([
-      { name: 'Passive Insight', value: '13' },
-      { name: 'Passive Perception', value: '13' }
-    ]);
-    expect(raceRules.getSenses({
-      senses: [],
-      race: { traits: [] },
-      abilities: [{ name: 'Wisdom', bonus: 5 }]
-    })).toEqual([
-      { name: 'Passive Insight', value: '15' },
-      { name: 'Passive Perception', value: '15' }
-    ]);
-  });
-
   it('grants Blindsight 30 ft. for Feral Senses, preserving any existing value', () => {
     const feral = { class_levels: [{ level: 18, features: [{ name: 'Feral Senses' }] }] };
     expect(raceRules.getSenses({ senses: [], race: { traits: [] }, class: feral }))
@@ -188,61 +150,37 @@ describe('raceRules 2024 - getSenses', () => {
       .toEqual([]);
   });
 
-  it('applies Darkvision minimum 120 ft. for Drow via every resolution channel (CLA-118 order)', () => {
-    const channels = [
-      // race.lineage upgrades a 60 ft. trait
-      [{ race: { traits: [darkvision60Trait], lineage: 'Drow' } }, '120 ft.'],
-      // race.lineage with no darkvision trait adds one
-      [{ race: { traits: [], lineage: 'Drow' } }, '120 ft.'],
-      // sheet subrace is an authoritative channel
-      [{ race: { traits: [darkvision60Trait], subrace: { name: 'Drow' } } }, '120 ft.'],
-      // runtime fallback when neither lineage nor subrace is set
-      [{ race: { traits: [darkvision60Trait] }, name: 'Elowen', campaignName: 'test-campaign' }, '120 ft.']
-    ];
-    for (const [stats, expected] of channels) {
-      getRuntimeValue.mockImplementation((name, key) =>
-        key === '_elfishLineageSelection' ? 'Drow' : null);
-      const dv = raceRules.getSenses({ senses: [], ...stats }).find((s) => s.name === 'Darkvision');
-      expect(dv).toEqual({ name: 'Darkvision', value: expected });
-    }
-    // CLA-118: sheet subrace outranks a stale runtime 'Drow' selection
-    getRuntimeValue.mockImplementation((name, key) =>
-      key === '_elfishLineageSelection' ? 'Drow' : null);
-    const woodElf = raceRules.getSenses({
+  it('applies Darkvision minimum 120 ft. when lineage resolves to Drow (upgrade, add, never downgrade)', () => {
+    // existing 60 ft. trait is upgraded to the minimum
+    expect(raceRules.getSenses({
       senses: [],
-      race: { traits: [darkvision60Trait], subrace: { name: 'Wood Elf' } }
-    });
-    expect(woodElf).toEqual([{ name: 'Darkvision', value: '60 ft.' }]);
+      race: { traits: [darkvision60Trait], lineage: 'Drow' }
+    })).toEqual([{ name: 'Darkvision', value: '120 ft.' }]);
+    // no darkvision trait at all → one is added
+    expect(raceRules.getSenses({
+      senses: [],
+      race: { traits: [], lineage: 'Drow' }
+    })).toEqual([{ name: 'Darkvision', value: '120 ft.' }]);
     // minimum never downgrades superior darkvision
     expect(raceRules.getSenses({
       senses: [{ name: 'Darkvision', value: '240 ft.' }],
       race: { traits: [], lineage: 'Drow' }
     })).toEqual([{ name: 'Darkvision', value: '240 ft.' }]);
-    // Wood Elf lineage never overrides (negative control)
+    // Wood Elf lineage never fires (negative control)
     expect(raceRules.getSenses({
       senses: [],
       race: { traits: [darkvision60Trait], lineage: 'Wood Elf' }
     })).toEqual([{ name: 'Darkvision', value: '60 ft.' }]);
   });
 
-  it('applies Darkvision minimum 120 ft. for Deep Gnome via lineage, runtime, and subrace channels', () => {
+  it('applies Darkvision minimum 120 ft. when lineage resolves to Deep Gnome', () => {
     // 'Deep Gnome' is absent from races.json AND from the handler roster (owner
     // ruling B, 2026-12-14; S305 FACE 3) — this honor lane is its only surface
-    const channels = [
-      [{ race: { traits: [darkvision60Trait], lineage: 'Deep Gnome' } }],
-      [{ race: { traits: [], lineage: 'Deep Gnome' } }],
-      [{ race: { traits: [darkvision60Trait], subrace: { name: 'Deep Gnome' } } }],
-      // gnomish order differs from elven: runtime outranks subrace
-      [{ race: { traits: [darkvision60Trait], subrace: { name: 'Forest Gnome' } }, name: 'Boddkin', campaignName: 'test-campaign' }]
-    ];
-    for (const [stats] of channels) {
-      getRuntimeValue.mockImplementation((name, key) =>
-        key === '_gnomishLineageSelection' ? 'Deep Gnome' : null);
-      const dv = raceRules.getSenses({ senses: [], ...stats }).find((s) => s.name === 'Darkvision');
-      expect(dv).toEqual({ name: 'Darkvision', value: '120 ft.' });
-    }
-    // no selection anywhere → no override (restore () => null baseline first)
-    getRuntimeValue.mockReset();
+    expect(raceRules.getSenses({
+      senses: [],
+      race: { traits: [darkvision60Trait], lineage: 'Deep Gnome' }
+    })).toEqual([{ name: 'Darkvision', value: '120 ft.' }]);
+    // negative control: a non-Deep Gnome selection changes nothing
     expect(raceRules.getSenses({
       senses: [],
       race: { traits: [darkvision60Trait], subrace: { name: 'Forest Gnome' } }

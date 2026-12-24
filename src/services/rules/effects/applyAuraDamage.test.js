@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // applyAuraDamage at its own seam: which entities get selected into the aura
 // damage set and the exact applyDamageToTarget call shape.
 // Owned elsewhere (not duplicated here): early-return gates, allyFilter,
-// targetFilter, out-of-range skip, per-creature error recovery —
-// expirations_applyAuraDamage.test.js; detached-copy persistence + inactive
-// skip — auraDamageService.test.js; caller-side range/damage expressions —
-// turnStartEffects_innerRadiance.test.js; distance truth tables —
-// rangeCheck owner lane (#1223).
+// targetFilter, out-of-range skip, per-creature error recovery, damageValue
+// corrupt-face refusal — expirations_applyAuraDamage.test.js; detached-copy
+// persistence + inactive skip — auraDamageService.test.js; caller-side
+// range/damage expressions — turnStartEffects_innerRadiance.test.js;
+// distance truth tables — rangeCheck owner lane (#1223).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -78,12 +78,11 @@ describe('applyAuraDamage — damage application', () => {
     await runAura(auraOptions({ damageType: 'Fire' }));
 
     expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
+    expect(applyDamageToTarget.mock.calls.map((c) => c[1])).toEqual(['Orc', 'Goblin']);
+    // One exact-shape pin: the name list above proves per-target identity, so a
+    // second identical-but-for-'Goblin' assertion adds nothing.
     expect(applyDamageToTarget).toHaveBeenCalledWith(
       expect.any(Object), 'Orc', 7, ['Fire'],
-      { campaignName: 'Campaign', characters: [{ name: 'Test' }], ignoreResistance: false, attackerName: 'Test' },
-    );
-    expect(applyDamageToTarget).toHaveBeenCalledWith(
-      expect.any(Object), 'Goblin', 7, ['Fire'],
       { campaignName: 'Campaign', characters: [{ name: 'Test' }], ignoreResistance: false, attackerName: 'Test' },
     );
     // Aura range must reach the shared range check verbatim.
@@ -93,22 +92,24 @@ describe('applyAuraDamage — damage application', () => {
   // No-fallback law (charter Class A — fixpass#1052): this test PREVIOUSLY
   // pinned the `damageType = 'Radiant'` default-parameter fabrication ("defaults
   // damageType to Radiant when omitted") — flipped to the refusal behavior
-  // (strongest form). The sole production caller (Inner Radiance) DECLARES
-  // 'Radiant' explicitly; an options object omitting the face is corrupt and
-  // refuses loudly with zero writes.
-  it('refuses loudly with zero writes when damageType is omitted (Class A #1052)', async () => {
+  // (strongest form), then parameterized over BOTH guard branches (non-string
+  // and blank-after-trim). The sole production caller (Inner Radiance) DECLARES
+  // 'Radiant' explicitly; an options object carrying any corrupt face is
+  // corrupt and refuses loudly with zero writes.
+  it.each([undefined, '   ', 42])('refuses loudly with zero writes when damageType is %p (Class A #1052)', async (damageType) => {
     getCombatSummary.mockReturnValue({
       creatures: [{ name: 'Orc', hit_points: { current: 15 } }],
     });
+    const options = auraOptions({ damageType });
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     try {
-      await runAura(auraOptions());
+      await runAura(options);
 
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         '[auraDamage] Refusing aura damage — options carry no damageType (a fabricated damage type is forbidden):',
         'Test',
-        auraOptions(),
+        options,
       );
       // Zero writes: no damage applied, no persist.
       expect(applyDamageToTarget).not.toHaveBeenCalled();
@@ -134,15 +135,17 @@ describe('applyAuraDamage — damage application', () => {
 
   it('falls back to loadCombatSummary and damages from the loaded summary', async () => {
     getCombatSummary.mockReturnValue(null);
-    loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Orc', hit_points: { current: 15 } }] });
+    const loaded = { creatures: [{ name: 'Orc', hit_points: { current: 15 } }] };
+    loadCombatSummary.mockResolvedValue(loaded);
 
     await runAura(auraOptions({ damageType: 'Fire' }));
 
     expect(loadCombatSummary).toHaveBeenCalledWith('Campaign');
     expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-    expect(applyDamageToTarget).toHaveBeenCalledWith(
-      expect.any(Object), 'Orc', 7, ['Fire'],
-      { campaignName: 'Campaign', characters: [{ name: 'Test' }], ignoreResistance: false, attackerName: 'Test' },
-    );
+    // Damage lands on the LOADED summary (the service hands applyDamageToTarget
+    // its detached clone — deep-equal to what was loaded), not any object.
+    const [damagedSummary, targetName] = applyDamageToTarget.mock.calls[0];
+    expect(damagedSummary).toEqual(loaded);
+    expect(targetName).toBe('Orc');
   });
 });

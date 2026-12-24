@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Lane: arcane-ward lifecycle seam — onAbjurationSpellCast (ward creation on first
 // Abjuration cast, restore 2 HP per slot level when already active, rethrows on addEntry
 // reject). Production consumer chain: execution/index.js → helpers.js triggerArcaneWard →
-// onAbjurationSpellCast (census-verified 2026-12-14).
+// onAbjurationSpellCast (census-verified 2026-12-14). Sole behavioral coverage: the
+// execution/helpers*.test.js files MOCK this export (they pin triggerArcaneWard wiring).
 // Sibling lanes (do not duplicate here):
 //   arcaneWardHandler.test.js — handle(): not-active guard, arcane_ward_bonus_action →
-//                               'arcaneWardRestore' modal routing, projected_ward absorption.
+//                               'arcaneWardRestore' modal routing, projected_ward absorption
+//                               (incl. its own corrupt-bucket guards — a separate predicate).
 // Census 2026-12-14 (module-census family item): onArcaneWardDestroy /
 // onArcaneWardLevelUp had ZERO production consumers — exports + this file's describes
 // deleted with the census (production long-rest teardown lives in restRules-longRest.js,
@@ -34,6 +36,14 @@ vi.mock('../../../ui/logService.js', () => ({
 
 const campaignName = 'test-campaign';
 
+// Ward already active: 8/13 HP stored.
+const ACTIVE_WARD = (player, key) => {
+    if (key === 'arcaneWardActive') return true;
+    if (key === 'arcaneWardHp') return 8;
+    if (key === 'arcaneWardMax') return 13;
+    return undefined;
+};
+
 function makeWizardStats(name, level, intBonus) {
     return {
         name,
@@ -43,17 +53,13 @@ function makeWizardStats(name, level, intBonus) {
     };
 }
 
-function setWardMocks(getRuntimeValueImpl) {
-    getRuntimeValue.mockImplementation(getRuntimeValueImpl);
-}
-
 describe('onAbjurationSpellCast', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('creates a new ward at 2 x level + INT when one is not active', async () => {
-        setWardMocks(() => false);
+    it('creates a new ward at 2 x level + INT, logs it, and reports the ward in the popup', async () => {
+        getRuntimeValue.mockImplementation(() => false);
 
         const result = await onAbjurationSpellCast(
             { name: 'Arcane Ward' },
@@ -63,7 +69,7 @@ describe('onAbjurationSpellCast', () => {
             campaignName,
         );
 
-        // 2*5 + 3 = 13
+        // 2*5 + 3 = 13 — ward activated, max and current HP both seeded
         expect(setRuntimeValue).toHaveBeenCalledTimes(3);
         expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardActive', true, campaignName);
         expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardMax', 13, campaignName);
@@ -72,69 +78,78 @@ describe('onAbjurationSpellCast', () => {
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.description).toContain('created');
         expect(result.payload.description).toContain('Shield');
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'TestWizard',
+            abilityName: 'Arcane Ward',
+            description: expect.stringContaining('created'),
+        }));
     });
 
-    it('restores ward HP when ward is already active, touching only ward HP', async () => {
-        setWardMocks((player, key) => {
-            if (key === 'arcaneWardActive') return true;
-            if (key === 'arcaneWardHp') return 8;
-            if (key === 'arcaneWardMax') return 13;
-            return undefined;
-        });
+    it('creates a ward with 0 INT bonus when the wizard has no Intelligence ability', async () => {
+        getRuntimeValue.mockImplementation(() => false);
 
-        const result = await onAbjurationSpellCast(
+        await onAbjurationSpellCast(
             { name: 'Arcane Ward' },
-            makeWizardStats('TestWizard', 5, 3),
-            'Mage Armor',
+            { name: 'TestWizard', rules: '2024', level: 5 },
+            'Shield',
             1,
             campaignName,
         );
 
-        // slot 1 -> restore 2; no max rewrite and no slot consumption on this path
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        // 2*5 + 0 = 10
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardMax', 10, campaignName);
         expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardHp', 10, campaignName);
-        expect(result.payload.description).toContain('restored 2 HP');
     });
 
-    it('restores more HP with a higher spell slot level, capped at max', async () => {
-        setWardMocks((player, key) => {
-            if (key === 'arcaneWardActive') return true;
-            if (key === 'arcaneWardHp') return 8;
-            if (key === 'arcaneWardMax') return 13;
-            return undefined;
-        });
+    it.each([
+        ['a 1st-level slot restores 2 HP', 1, 10, 'restored 2 HP'],
+        ['a 3rd-level slot restores 6 HP, capped at max', 3, 13, 'restored 6 HP'],
+        ['a non-numeric slot level defaults to level 1', 'invalid', 10, 'restored 2 HP'],
+        ['a missing slot level defaults to level 1', undefined, 10, 'restored 2 HP'],
+    ])('ward already active: %s — one HP write only, logged', async (_label, slotLevel, expectedHp, expectedText) => {
+        getRuntimeValue.mockImplementation(ACTIVE_WARD);
 
         const result = await onAbjurationSpellCast(
             { name: 'Arcane Ward' },
             makeWizardStats('TestWizard', 5, 3),
-            'Mage Armor',
-            3,
+            'Shield',
+            slotLevel,
             campaignName,
         );
 
-        // 8 + (3*2) = 14, capped at 13
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardHp', 13, campaignName);
-        expect(result.payload.description).toContain('restored 6 HP');
+        // 8 + slot*2 capped at max 13; NO max/active rewrite and no slot consumption
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardHp', expectedHp, campaignName);
+        expect(result.payload.description).toContain(expectedText);
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'TestWizard',
+            abilityName: 'Arcane Ward',
+            description: expect.stringContaining('restored'),
+        }));
     });
 
     // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): the restore leg. A
-    // non-numeric arcaneWardHp / arcaneWardMax bucket coerces to NaN through
-    // Number(), and Math.min RETURNS NaN with a NaN argument — pre-fix the
-    // restore wrote NaN. Both default legs are `?? 0` (provably finite), so
-    // non-finite is a corrupt bucket only. The guard's `||` covers BOTH buckets
-    // (corrupting arcaneWardMax trips the same check). Refuse loudly, ZERO
-    // writes, static player-facing copy. Finite faces are covered by the restore
-    // tests above. Finiteness, not typeof.
+    // non-numeric bucket coerces to NaN through Number(), and Math.min RETURNS
+    // NaN with a NaN argument — pre-fix the restore wrote NaN. Both default legs
+    // are `?? 0` (provably finite), so non-finite is a corrupt bucket only, and
+    // the guard covers BOTH buckets (the arcaneWardMax face is the last row).
+    // Refuse loudly, ZERO writes, static player-facing copy. Finiteness, not
+    // typeof. Finite faces are covered by the restore block above.
     it.each([
-        ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
-        ['an infinite number', Infinity],
-    ])('refuses the restore loudly with zero writes when arcaneWardHp is %s', async (_label, wardHp) => {
-        setWardMocks((player, key) => {
+        ['arcaneWardHp is a non-numeric string', 'abc', 13],
+        ['arcaneWardHp is an object', {}, 13],
+        ['arcaneWardHp is a literal NaN', NaN, 13],
+        ['arcaneWardHp is an infinite number', Infinity, 13],
+        ['arcaneWardMax is a non-numeric string', 8, 'abc'],
+    ])('refuses the restore loudly with zero writes when %s', async (_label, wardHp, wardMax) => {
+        getRuntimeValue.mockImplementation((player, key) => {
             if (key === 'arcaneWardActive') return true;
             if (key === 'arcaneWardHp') return wardHp;
-            if (key === 'arcaneWardMax') return 13;
+            if (key === 'arcaneWardMax') return wardMax;
             return undefined;
         });
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -142,7 +157,7 @@ describe('onAbjurationSpellCast', () => {
             const result = await onAbjurationSpellCast(
                 { name: 'Arcane Ward' },
                 makeWizardStats('TestWizard', 5, 3),
-                'Mage Armor',
+                'Shield',
                 1,
                 campaignName,
             );
@@ -166,37 +181,10 @@ describe('onAbjurationSpellCast', () => {
     });
 
     it.each([
-        ['invalid', 10],
-        [undefined, 10],
-    ])('defaults to spell slot level 1 when value is %s', async (slotLevel, expectedHp) => {
-        setWardMocks((player, key) => {
-            if (key === 'arcaneWardActive') return true;
-            if (key === 'arcaneWardHp') return 8;
-            if (key === 'arcaneWardMax') return 13;
-            return undefined;
-        });
-
-        await onAbjurationSpellCast(
-            { name: 'Arcane Ward' },
-            makeWizardStats('TestWizard', 5, 3),
-            'Shield',
-            slotLevel,
-            campaignName,
-        );
-
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardHp', expectedHp, campaignName);
-    });
-
-    it.each([
         ['creation', () => false],
-        ['restoration', (player, key) => {
-            if (key === 'arcaneWardActive') return true;
-            if (key === 'arcaneWardHp') return 8;
-            if (key === 'arcaneWardMax') return 13;
-            return undefined;
-        }],
+        ['restoration', ACTIVE_WARD],
     ])('throws when addEntry rejects during ward %s', async (_phase, wardSetup) => {
-        setWardMocks(wardSetup);
+        getRuntimeValue.mockImplementation(wardSetup);
         addEntry.mockRejectedValueOnce(new Error('log failure'));
 
         await expect(
@@ -208,58 +196,5 @@ describe('onAbjurationSpellCast', () => {
                 campaignName,
             ),
         ).rejects.toThrow('log failure');
-    });
-
-    it.each([
-        ['creation', () => false, 'Shield'],
-        ['restoration', (player, key) => {
-            if (key === 'arcaneWardActive') return true;
-            if (key === 'arcaneWardHp') return 8;
-            if (key === 'arcaneWardMax') return 13;
-            return undefined;
-        }, 'Mage Armor'],
-    ])('logs ward %s via addEntry', async (_phase, wardSetup, spellName) => {
-        setWardMocks(wardSetup);
-
-        await onAbjurationSpellCast(
-            { name: 'Arcane Ward' },
-            makeWizardStats('TestWizard', 5, 3),
-            spellName,
-            1,
-            campaignName,
-        );
-
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(
-            campaignName,
-            expect.objectContaining({
-                type: 'ability_use',
-                characterName: 'TestWizard',
-                abilityName: 'Arcane Ward',
-                description: expect.stringContaining(spellName === 'Shield' ? 'created' : 'restored'),
-            }),
-        );
-    });
-
-    it('handles missing Intelligence ability when creating a new ward', async () => {
-        setWardMocks(() => false);
-
-        const noAbilitiesStats = {
-            name: 'TestWizard',
-            rules: '2024',
-            level: 5,
-        };
-
-        await onAbjurationSpellCast(
-            { name: 'Arcane Ward' },
-            noAbilitiesStats,
-            'Shield',
-            1,
-            campaignName,
-        );
-
-        // 2*5 + 0 = 10
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardMax', 10, campaignName);
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardHp', 10, campaignName);
     });
 });

@@ -1,50 +1,33 @@
-// @maintained-by-ai 2026-10-18
-// MA-1569: Swarm of Stirges "Swarm of Proboscises" — three inert prose riders fixed on
-// monsters.json actions[0]: (1) Bloodied 8 (1d10 + 3) Piercing variant rides the live
-// MA-0007/MA-1363 GM-adjudication seam via conditional_damage (buildChargeBonusOffer arms
-// on cd?.dice — Helpers:687; modifier-bearing MA-0485/MA-1555 byte-shape — separate
-// numeric modifier key, NEVER embedded "+" in dice); (2) Medium-or-smaller hit → Grappled
-// (escape DC 13) rides the LIVE MA-0909/MA-0930 hit_conditions+escape_dc lane
-// (buildHitConditionClause → applyHitClauseConditions, handlePlainDamage.js:553; size
-// gate is Large-or-smaller §1116 — Medium Bandit passes); (3) hit_target_effect:"attached"
-// rides the MA-1531 stirge sibling lane — consumers COEXIST: maybeApplyHitClause runs
-// conditions THEN targetEffect (handlePlainDamage.js:841→854), so grapple lands LIVE and
-// the attached te stamp rides alongside. Seam is ADDITIVE (MA-1552/MA-1555): base Done
-// still pays 2d10 + 3; accept rolls its own 1d10 + 3 bonus leg — RAW full-variant
-// replacement caveat accepted family-wide.
-// Trim pass (2026-10-18), two seams, one press each — mirrors the maintained ma1552/ma1555
-// template, with this family's ONLY triple-payload row as the distinct seam:
-//   1. Disk-row bytes: FULL-row toEqual (base legs + cd modifier-bearing shape + grappled
-//      + escape_dc 13 + attached + description prose, byte-exact) + tail key placement +
-//      registry lane-link (getEffectDefinition resolves the row's te; full registry pin
-//      owned by targetEffectDefinitions.test.js:668-681) + lone-stirge inert guard
-//      (triple riders never leaked onto the MA-1531 stirge row).
-//   2. ONE click→rollAttack ctx press (MonsterCardModal.jsx:1407): full 7-key offer
-//      identity ("Bloodied: +1d10+3 Piercing?") AND full hitClause toEqual — the family's
-//      ONLY row carrying all three lanes in one ctx (offer + grapple auto-grant + escapeDc
-//      + attached te); every swarm twin ships a subset (bats/rats offer-only, claws
-//      offer+prone).
-// Cut (owner MonsterCardModal.charge-bonus.test.jsx owns the machine :210-250):
-// grant, crit accept, decline — generic mechanics twins of owner Talons bytes;
-// popup offer-render — popup chrome owned by common/AttackResultPopup.ma1363 :105-120;
-// direct buildChargeBonusOffer/buildHitConditionClause tests — subsumed by the ctx
-// offer/hitClause toEqual; attackRowMissingToHit truth table owned by ma0286 :89-113;
-// charge-row label loop cut (talons charge-bonus :51). Sibling row loops cut — each row
-// byte-pinned by its own owner: bats ma1552, rats ma1565, claws/grasping-hands ma1555,
-// stirge+attached landing handlePlainDamage.hitClause.test.js :113/:272. Grapple/te
-// landing on the victim (condition write + attached te-ROW landing + grant log) owned
-// by the same hitClause owner lane — never re-pinned at the modal. (The attachedBy
-// folded field was DELETED in fixpass#1236 — consumer-absent; the hitClause lane owns
-// the te-ROW landing, never a folded field.)
-// Dead-mock purge per ma1552 baseline: diceRoller stub (rollAttack mocked, no roller fires
-// without the cut grant tests), AttackResultPopup stub (popup never renders — popupHtml
-// null), never-fired hook members (minimal shape renders per ma1160/ma1363).
+// @maintained-by-ai 2026-12-24
+// MA-1569: Swarm of Stirges "Swarm of Proboscises" — three prose riders made live on
+// monsters.json actions[0]: (1) Bloodied 8 (1d10 + 3) Piercing variant rides the
+// MA-0007/MA-1363 GM-adjudication seam via conditional_damage with a separate numeric
+// modifier key (MA-0485/MA-1555 shape — never "+" embedded in dice); (2) Medium-or-smaller
+// hit → Grappled (escape DC 13) rides the MA-0909/MA-0930 hit_conditions+escape_dc lane;
+// (3) hit_target_effect:"attached" rides the MA-1531 stirge sibling lane. The seam is
+// ADDITIVE (MA-1552/MA-1555): base Done still pays 2d10 + 3. This is the family's ONLY
+// row carrying all three lanes in one ctx (swarm twins ship subsets).
+// Trim pass (2026-12-24), two seams:
+//   1. Disk-row bytes: FULL-row toEqual (byte-exact — locks every rider + RAW prose;
+//      decoy-key absence locked by exhaustiveness) + lone-stirge inert guard narrowed to
+//      conditional_damage absence ONLY: the stirge row's hit_conditions/escape_dc/te bytes
+//      are pinned by the hitClause catalogue (handlePlainDamage.hitClause.test.js:252) and
+//      the 'attached' registry entry by targetEffectDefinitions.test.js:185, so cd absence
+//      is the only leak path those owners do not check.
+//   2. ONE click→rollAttack ctx press: full 7-key offer identity ("Bloodied: +1d10+3
+//      Piercing?") AND full triple-lane hitClause toEqual (grappled + escapeDc 13 +
+//      attached in ONE payload).
+// Cut this pass: JSON key-order placement (structural, zero behavioral confidence);
+// te registry lane-link (redundant — row value byte-pinned by the toEqual, registry entry
+// owned by targetEffectDefinitions.test.js); stirge hit_conditions/escape_dc/te guards
+// (redundant with the hitClause catalogue row). Prior-pass cuts stand: grant/crit/decline
+// mechanics owned by charge-bonus.test.jsx; popup chrome by AttackResultPopup.ma1363;
+// victim-side grapple/te landing by handlePlainDamage.hitClause.test.js.
 import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import MonsterCardModal from './MonsterCardModal.jsx';
 import { makeMonster, makeProps } from './MonsterCardModal.test-utils.js';
-import { getEffectDefinition } from '../../services/combat/conditions/targetEffectDefinitions.js';
 
 vi.mock('../../services/ui/sanitize.js', () => ({ sanitizeHtml: vi.fn((html) => String(html || '')) }));
 
@@ -149,8 +132,8 @@ const PROBOSCISES_OFFER = {
 
 // Exact buildHitConditionClause(PROBOSCISES) output — the family's ONLY triple-lane
 // clause: grappled auto-grant + escapeDc 13 + attached te coexist in ONE payload
-// (maybeApplyHitClause: conditions at :841, then targetEffect at :854). Landing on the
-// victim owned by handlePlainDamage.hitClause.test.js (:113/:272 attached stamp lane).
+// (maybeApplyHitClause runs conditions THEN targetEffect, so both land). Landing on the
+// victim owned by handlePlainDamage.hitClause.test.js (attached stamp lane).
 const PROBOSCISES_CLAUSE = {
   conditions: ['grappled'],
   escapeDc: 13,
@@ -176,26 +159,18 @@ beforeEach(() => {
 });
 
 describe('MA-1569 monsters.json data lock: Swarm of Proboscises triple-rider fix', () => {
-  it('authors the full byte-exact row: Bloodied cd + grappled/escape_dc 13 + attached te with RAW prose anchors and tail key placement', () => {
+  it('authors the full byte-exact row: Bloodied cd + grappled/escape_dc 13 + attached te with RAW prose', () => {
     expect(SWARM.actions.map((a) => a.name)).toEqual(['Swarm of Proboscises']);
     expect(PROBOSCISES).toEqual(FULL_ROW);
-    // Key placement: cd immediately after damage_type_primary; grapple pair + attached trail it.
-    const keys = Object.keys(PROBOSCISES);
-    expect(keys.indexOf('conditional_damage')).toBe(keys.indexOf('damage_type_primary') + 1);
-    expect(keys.slice(-4)).toEqual(['conditional_damage', 'hit_conditions', 'escape_dc', 'hit_target_effect']);
-    // Lane-link: the row's te resolves in the MA-1531 registry (full pin owned by
-    // targetEffectDefinitions.test.js:668-681) — attached is a real consumer lane.
-    expect(getEffectDefinition(PROBOSCISES.hit_target_effect).label).toBe('Attached');
-    // Lone-stirge inert guard: the triple riders are swarm-row-only — the MA-1531
-    // stirge row stays targetEffect-only (landing pinned at hitClause.test.js:272).
-    expect(STIRGE_PROBOSCIS.hit_target_effect).toBe('attached');
+    // Lone-stirge inert guard: the swarm's triple riders must never leak onto the MA-1531
+    // stirge row. Its hit_conditions/escape_dc/te bytes are pinned by the hitClause
+    // catalogue (handlePlainDamage.hitClause.test.js:252); conditional_damage absence is
+    // the only leak path that catalogue does not check.
     expect(STIRGE_PROBOSCIS.conditional_damage).toBeUndefined();
-    expect(STIRGE_PROBOSCIS.hit_conditions).toBeUndefined();
-    expect(STIRGE_PROBOSCIS.escape_dc).toBeUndefined();
   });
 });
 
-describe('MA-1569 Swarm of Proboscises click→ctx forward (MonsterCardModal.jsx:1407)', () => {
+describe('MA-1569 Swarm of Proboscises click→ctx forward', () => {
   it('clicking the +5 chip forwards the full disk offer AND the family\'s only triple-lane hitClause (grappled + escapeDc 13 + attached)', () => {
     renderStirges();
     const row = Array.from(document.querySelectorAll('.mc-action')).find((a) => /^Swarm of Proboscises/.test(a.textContent.trim()));

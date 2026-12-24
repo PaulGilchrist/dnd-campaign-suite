@@ -1,7 +1,20 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Deterministic contract tests for tacticalMindHandler: mocked runtime store +
 // log service, RNG pinned via mockRandom. Stable unless the handler's refusal
 // strings, +1d10 bonus formula, or Second Wind spend semantics change.
+//
+// Coverage map — one test matrix per behavioral class:
+//   1. refusals it.each: EVERY refuse face pins the full popup + the
+//      tactical_mind_refused log row + zero writes.
+//   2. success it.each: popup math, one-use spend, ability_use log row,
+//      rollType 'check'|'skill', stored vs unseeded (book-pool) uses.
+//   3. addEntry rejection: the spend survives a log failure.
+// computeSecondWindMax's ruleset branching itself is pinned in
+// src/services/rules/trackedResources.secondWind.test.js — the absorption case
+// below only proves the handler DELEGATES to it (a fabricated default would
+// spend the wrong count or refuse). The CharSheet UI twin
+// (CharSheet.handlers.handleTacticalMind, success/fail-gated spend) is a
+// separate function tested in CharSheet.handlers4.test.jsx.
 import { handle } from './tacticalMindHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -34,6 +47,9 @@ const makeAction = (overrides = {}) => ({
     },
 });
 
+// No class.name — computeSecondWindMax grants this character NOTHING, so the
+// stored-uses success cases never consult the book pool, and the unseeded
+// refusal case below is fail-closed for it.
 const makePlayerStats = (overrides = {}) => ({
     name: 'TestFighter',
     level: 2,
@@ -78,180 +94,147 @@ const expectRefusal = (result, popup, machineReason, why) => {
     });
 };
 
+// Shared refusal byte-triples for the matrix below.
+const NO_RECENT_CHECK = {
+    popup: 'No recent ability check found for TestFighter. This feature can only be used shortly after an ability check.',
+    reason: 'no_recent_check',
+    why: 'no recent ability check found. This feature can only be used shortly after an ability check.',
+};
+const NATURAL_20 = {
+    popup: 'Tactical Mind: Natural 20 — no bonus needed.',
+    reason: 'natural_20_no_bonus',
+    why: 'natural 20 — no bonus needed.',
+};
+const NO_USES = {
+    popup: 'Tactical Mind: No Second Wind uses remaining.',
+    reason: 'no_uses_remaining',
+    why: 'no Second Wind uses remaining (recharges on a Short or Long Rest).',
+};
+
 describe('tacticalMindHandler.handle', () => {
-    describe('early exit — no valid ability check', () => {
+    // Seven refuse faces, one contract each: refuse, log, write nothing.
+    // • no-check trio — the recency guard's two conditions fail independently
+    //   (wrong rollType / other character's roll) and together (no roll at all;
+    //   the null face also pins the optional-chaining read).
+    // • natural 20 — a crit needs no +1d10.
+    // • CLA-352 stored-exhausted pair — a STORED zero/negative is never a
+    //   phantom refill: `??` must not fire on stored 0 (kills `|| max`), and
+    //   the guard is `> 0` (0 kills `>= 0`; -1 kills `!== 0`).
+    // • unseeded + no book pool — fail-closed when computeSecondWindMax grants
+    //   nothing (non-Fighter class shape): no fabricated pool, zero writes.
+    describe('refusals — popup + tactical_mind_refused row, zero writes', () => {
         it.each([
-            { name: 'no check (attack roll)', lastAttack: { rollType: 'attack', attackerName: 'TestFighter', d20: 15, bonus: 3, targetAc: 15, hit: true } },
-            { name: 'null lastAttack', lastAttack: null },
-            { name: 'different character', lastAttack: { rollType: 'check', attackerName: 'Goblin', d20: 15, bonus: 2, checkName: 'Stealth' } },
-        ])('returns popup when %s', async ({ lastAttack }) => {
-            getRuntimeValue.mockImplementation((name, key, _campaign) => {
+            {
+                label: 'the last roll was an attack, not an ability check',
+                lastAttack: { rollType: 'attack', attackerName: 'TestFighter', d20: 15, bonus: 3, targetAc: 15, hit: true },
+                storedUses: undefined,
+                ...NO_RECENT_CHECK,
+            },
+            {
+                label: 'lastAttack is null',
+                lastAttack: null,
+                storedUses: undefined,
+                ...NO_RECENT_CHECK,
+            },
+            {
+                label: 'the last check belonged to another character',
+                lastAttack: { rollType: 'check', attackerName: 'Goblin', d20: 15, bonus: 2, checkName: 'Stealth' },
+                storedUses: undefined,
+                ...NO_RECENT_CHECK,
+            },
+            {
+                label: 'the check rolled a natural 20',
+                lastAttack: mockCheck({ d20: 20 }),
+                storedUses: undefined,
+                ...NATURAL_20,
+            },
+            {
+                label: 'secondWindUses is stored 0 (exhausted)',
+                lastAttack: mockCheck({ d20: 8 }),
+                storedUses: 0,
+                ...NO_USES,
+            },
+            {
+                label: 'secondWindUses is stored -1 (never a phantom refill)',
+                lastAttack: mockCheck({ d20: 8 }),
+                storedUses: -1,
+                ...NO_USES,
+            },
+            {
+                label: 'the bucket is unseeded and the character has no Fighter book pool',
+                lastAttack: mockCheck({ d20: 8 }),
+                storedUses: null,
+                ...NO_USES,
+            },
+        ])('refuses when $label', async ({ lastAttack, storedUses, popup, reason, why }) => {
+            getRuntimeValue.mockImplementation((name, key) => {
                 if (name === 'campaign' && key === 'lastAttack') return lastAttack;
+                if (name === 'TestFighter' && key === 'secondWindUses') return storedUses;
                 return undefined;
             });
 
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
 
-            expectRefusal(result,
-                'No recent ability check found for TestFighter. This feature can only be used shortly after an ability check.',
-                'no_recent_check',
-                'no recent ability check found. This feature can only be used shortly after an ability check.');
-        });
-    });
-
-    describe('early exit — natural 20', () => {
-        it('refuses without spending a Second Wind use', async () => {
-            getRuntimeValue.mockImplementation((name, key, _campaign) => {
-                if (name === 'campaign' && key === 'lastAttack') return mockCheck({ d20: 20 });
-                return undefined;
-            });
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expectRefusal(result,
-                'Tactical Mind: Natural 20 — no bonus needed.',
-                'natural_20_no_bonus',
-                'natural 20 — no bonus needed.');
-        });
-    });
-
-    // CLA-352 seeded-exhausted face (UNCHANGED by the S285 convergence): a
-    // STORED zero/negative is never a phantom refill. The unseeded (null/
-    // undefined) face moved to the S285 convergence describe below — an absent
-    // bucket is a legitimate mid-session-add state (#1317), not exhaustion.
-    describe('CLA-352 early exit — secondWindUses stored exhausted (no phantom refill)', () => {
-        it.each([0, -1])('refuses, spends nothing and writes nothing when secondWindUses is stored %s', async (uses) => {
-            getRuntimeValue.mockImplementation((name, key, _campaign) => {
-                if (name === 'campaign' && key === 'lastAttack') return mockCheck({ d20: 8 });
-                if (name === 'TestFighter' && key === 'secondWindUses') return uses;
-                return undefined;
-            });
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expectRefusal(result,
-                'Tactical Mind: No Second Wind uses remaining.',
-                'no_uses_remaining',
-                'no Second Wind uses remaining (recharges on a Short or Long Rest).');
-        });
-    });
-
-    // S285 convergence (darkOnesLuck twin — CharSheet.handlers.handleDarkOnesLuck
-    // reads `storedUses ?? maxUses`): an UNSEEDED bucket is a legitimate
-    // mid-session-add state (#1317) and absorbs the BOOK-GRANTED pool
-    // (computeSecondWindMax) — the engine face matches its
-    // CharSheet.handlers.handleTacticalMind twin exactly.
-    describe('S285 convergence — unseeded bucket absorbs the book-granted pool', () => {
-        const fighterStats = (overrides = {}) => ({
-            ...makePlayerStats(),
-            class: { name: 'Fighter', class_levels: [{ level: 2, second_wind: 2 }] },
-            ...overrides,
-        });
-
-        it.each([
-            { label: '5e Fighter — one use at every level', stats: fighterStats({ rules: '5e' }), stored: null, spent: 0 },
-            { label: '2024 Fighter — disk second_wind ladder', stats: fighterStats({ rules: '2024' }), stored: undefined, spent: 1 },
-        ])('spends from the book pool when the bucket is unseeded ($label)', async ({ stats, stored, spent }) => {
-            getRuntimeValue.mockImplementation((name, key, _campaign) => {
-                if (name === 'campaign' && key === 'lastAttack') return mockCheck({ d20: 8 });
-                if (name === 'TestFighter' && key === 'secondWindUses') return stored;
-                return undefined;
-            });
-            const randomSpy = mockRandom(7);
-
-            const result = await handle(makeAction(), stats, 'test-campaign', null);
-
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Tactical Mind',
-                    description: '<b>Tactical Mind</b><br/>Insight: d20(8) + 3 = 11 → +1d10(7) = <b>18</b>',
-                    automation: makeAction().automation,
-                },
-            });
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'secondWindUses', spent, 'test-campaign');
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-                type: 'ability_use',
-                characterName: 'TestFighter',
-                abilityName: 'Tactical Mind',
-                description: 'TestFighter used Tactical Mind: +7 to Insight (d20 8 + 3 = 11 → 18). Second Wind use expended; if the check still fails the GM restores the use.',
-                d10Roll: 7,
-                timestamp: expect.any(Number),
-            });
-
-            randomSpy.mockRestore();
-        });
-
-        it('a non-Fighter with no book pool still refuses on an unseeded bucket — fail-closed, zero writes', async () => {
-            getRuntimeValue.mockImplementation((name, key, _campaign) => {
-                if (name === 'campaign' && key === 'lastAttack') return mockCheck({ d20: 8 });
-                if (name === 'TestFighter' && key === 'secondWindUses') return null;
-                return undefined;
-            });
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expectRefusal(result,
-                'Tactical Mind: No Second Wind uses remaining.',
-                'no_uses_remaining',
-                'no Second Wind uses remaining (recharges on a Short or Long Rest).');
+            expectRefusal(result, popup, reason, why);
         });
     });
 
     describe('successful application', () => {
+        // S285 absorption face (darkOnesLuck twin — CharSheet.handlers'
+        // handleDarkOnesLuck reads `storedUses ?? maxUses`): an UNSEEDED bucket
+        // is a legitimate mid-session-add state (#1317) and absorbs the
+        // BOOK-GRANTED pool. The real store returns null for absent keys
+        // (useRuntimeState getRuntimeValue), so storedUses: null is the
+        // production shape. The 2024 disk ladder grants 2 at level 2 → the
+        // spend is pool − 1 = 1; a hardcoded/fabricated default would spend a
+        // different count or refuse instead.
+        const fighter2024 = {
+            ...makePlayerStats(),
+            rules: '2024',
+            class: { name: 'Fighter', class_levels: [{ level: 2, second_wind: 2 }] },
+        };
+
         it.each([
-            { label: 'two uses remain', uses: 2, spent: 1, d20: 5, d10: 7 },
-            { label: 'only the last use remains', uses: 1, spent: 0, d20: 8, d10: 1 },
-        ])('returns popup with original and modified totals and spends one Second Wind use when $label', async ({ uses, spent, d20, d10 }) => {
-            getRuntimeValue.mockImplementation((name, key, _campaign) => {
-                if (name === 'campaign' && key === 'lastAttack') return mockCheck({ d20 });
-                if (name === 'TestFighter' && key === 'secondWindUses') return uses;
+            { label: 'two uses remain', rollType: 'check', checkName: 'Insight', stats: makePlayerStats(), storedUses: 2, spent: 1, d20: 5, d10: 7 },
+            { label: 'only the last use remains', rollType: 'check', checkName: 'Insight', stats: makePlayerStats(), storedUses: 1, spent: 0, d20: 8, d10: 1 },
+            { label: 'the roll type is "skill" (accepted like "check")', rollType: 'skill', checkName: 'Athletics', stats: makePlayerStats(), storedUses: 2, spent: 1, d20: 12, d10: 10 },
+            { label: 'the bucket is unseeded and the 2024 book pool is 2', rollType: 'check', checkName: 'Insight', stats: fighter2024, storedUses: null, spent: 1, d20: 8, d10: 7 },
+        ])('returns the modified-total popup, spends one use and logs the ability_use row when $label', async ({ rollType, checkName, stats, storedUses, spent, d20, d10 }) => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === 'campaign' && key === 'lastAttack') return mockCheck({ rollType, checkName, d20 });
+                if (name === 'TestFighter' && key === 'secondWindUses') return storedUses;
                 return undefined;
             });
             const randomSpy = mockRandom(d10);
 
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            const result = await handle(makeAction(), stats, 'test-campaign', null);
 
             const originalTotal = d20 + 3;
+            const modifiedTotal = originalTotal + d10;
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
                     type: 'automation_info',
                     name: 'Tactical Mind',
-                    description: `<b>Tactical Mind</b><br/>Insight: d20(${d20}) + 3 = ${originalTotal} → +1d10(${d10}) = <b>${originalTotal + d10}</b>`,
+                    description: `<b>Tactical Mind</b><br/>${checkName}: d20(${d20}) + 3 = ${originalTotal} → +1d10(${d10}) = <b>${modifiedTotal}</b>`,
                     automation: makeAction().automation,
                 },
             });
             expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'secondWindUses', spent, 'test-campaign');
-
-            randomSpy.mockRestore();
-        });
-
-        it('logs an ability_use entry to the campaign log', async () => {
-            getRuntimeValue.mockImplementation((name, key, _campaign) => {
-                if (name === 'campaign' && key === 'lastAttack') return mockCheck({ d20: 5 });
-                if (name === 'TestFighter' && key === 'secondWindUses') return 2;
-                return undefined;
-            });
-            const randomSpy = mockRandom(7);
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
             expect(addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'ability_use',
                 characterName: 'TestFighter',
                 abilityName: 'Tactical Mind',
-                description: 'TestFighter used Tactical Mind: +7 to Insight (d20 5 + 3 = 8 → 15). Second Wind use expended; if the check still fails the GM restores the use.',
-                d10Roll: 7,
+                description: `TestFighter used Tactical Mind: +${d10} to ${checkName} (d20 ${d20} + 3 = ${originalTotal} → ${modifiedTotal}). Second Wind use expended; if the check still fails the GM restores the use.`,
+                d10Roll: d10,
                 timestamp: expect.any(Number),
             });
 
             randomSpy.mockRestore();
         });
 
-        it('still spends the use and returns popup when addEntry rejects', async () => {
-            getRuntimeValue.mockImplementation((name, key, _campaign) => {
+        it('still spends the use and returns the popup when addEntry rejects', async () => {
+            getRuntimeValue.mockImplementation((name, key) => {
                 if (name === 'campaign' && key === 'lastAttack') return mockCheck({ d20: 5 });
                 if (name === 'TestFighter' && key === 'secondWindUses') return 2;
                 return undefined;
@@ -269,24 +252,6 @@ describe('tacticalMindHandler.handle', () => {
 
             randomSpy.mockRestore();
             consoleSpy.mockRestore();
-        });
-    });
-
-    describe('roll type acceptance', () => {
-        it('accepts rollType "skill" in addition to "check"', async () => {
-            getRuntimeValue.mockImplementation((name, key, _campaign) => {
-                if (name === 'campaign' && key === 'lastAttack') return mockCheck({ rollType: 'skill', d20: 12, checkName: 'Athletics' });
-                if (name === 'TestFighter' && key === 'secondWindUses') return 2;
-                return undefined;
-            });
-            const randomSpy = mockRandom(10);
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expect(result.payload.description).toBe('<b>Tactical Mind</b><br/>Athletics: d20(12) + 3 = 15 → +1d10(10) = <b>25</b>');
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'secondWindUses', 1, 'test-campaign');
-
-            randomSpy.mockRestore();
         });
     });
 });

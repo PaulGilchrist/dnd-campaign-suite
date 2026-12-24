@@ -1,15 +1,16 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Open Hand Technique — addled lane only.
-// Owns: instant addled option (no save listener, popup copy, store write, log roll)
-// and the noOpportunityAttacks → Addled condition producer contract. Ledger #25
-// (owner DECIDED, wave B): the 5e Addle additionally grants the REGISTERED
-// no_reactions te alongside the OA rider row — the 2014 book text ("It can't
-// take reactions until the end of your next turn") was dormant behind the
-// OA-only denial; the 2024 lane ("can't make Opportunity Attacks") stays
-// byte-identical.
+// Owns: instant addled option (no save listener, popup copy, store write, log
+// roll) and the noOpportunityAttacks → Addled condition producer contract.
+// Ledger #25 (owner DECIDED, wave B): the 5e Addle additionally grants the
+// REGISTERED no_reactions te alongside the OA rider row — the 2014 book text
+// ("It can't take reactions until the end of your next turn") was dormant
+// behind the OA-only denial; the 2024 lane ("can't make Opportunity Attacks")
+// stays byte-identical.
 // Owned elsewhere: pendingRiderChoice clearing + null-target popup (sibling
 // openHandTechniqueHandler.test.js), riderCannotOpportunityAttack consumption
-// (conditionEffects tests), registry internals (targetEffectDefinitions.test.js).
+// (conditionEffects tests), registry internals (targetEffectDefinitions.test.js),
+// modal copy display (OpenHandTechniqueModal.test.jsx).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -49,7 +50,6 @@ vi.mock('../../../../services/ui/utils.js', () => ({
 import { applyOpenHandTechnique } from './openHandTechniqueHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
-import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { createSaveListener } from '../../../automation/common/savePrompt.js';
 
@@ -102,14 +102,19 @@ describe('openHandTechniqueHandler.addled effect', () => {
   // row only + 2024 copy) for stats without a rules field — under the
   // canonical rulesFactory.js:27 default those stats resolve to the 5e face,
   // which now grants the registered no_reactions te alongside the rider row.
-  it('applies addled instantly for the 5e ruleset — OA rider row PLUS the registered no_reactions row, 2014 book copy', async () => {
+  // Both faces of that default ride here: an explicit '5e' and a falsy rules
+  // field (the canonical default) must produce the identical 5e commit.
+  it.each([
+    ['explicit rules "5e"', '5e'],
+    ['falsy rules field (canonical 5e default)', undefined],
+  ])('commits the 5e addled face instantly (%s) — no save listener, OA rider row PLUS the registered no_reactions row, 2014 book copy, roll log row', async (_label, rules) => {
     const action = makeAction({
       options: [{ name: 'Disarm', effect: 'addled', saveType: 'STR' }],
     });
     getRuntimeValue.mockReturnValue([]);
 
     const result = await applyOpenHandTechnique({
-        action, playerStats: makePlayerStats({ rules: '5e' }), campaignName, targetName: 'Goblin', selectedOptionName: 'Disarm', saveDc: 13,
+        action, playerStats: makePlayerStats({ rules }), campaignName, targetName: 'Goblin', selectedOptionName: 'Disarm', saveDc: 13,
       });
 
     expect(createSaveListener).not.toHaveBeenCalled();
@@ -140,6 +145,22 @@ describe('openHandTechniqueHandler.addled effect', () => {
         condition: null,
       },
     ], campaignName);
+
+    // Class-D log honesty: the addled commit face stamps the save-damage roll
+    // row carrying the 2014 book copy (no saveResult/total — no save was rolled).
+    const logEntry = addEntry.mock.calls.find(
+      (c) => c[1]?.type === 'roll' && c[1]?.targetName === 'Goblin',
+    );
+    expect(logEntry).toBeDefined();
+    expect(logEntry[1]).toMatchObject({
+      type: 'roll',
+      name: 'Open Hand Technique',
+      characterName: 'TestMonk',
+      rollType: 'save-damage',
+      targetName: 'Goblin',
+      saveDc: 13,
+      description: "Open Hand Technique — Disarm: Goblin can't take reactions until the end of TestMonk's next turn.",
+    });
   });
 
   // 2024 lane invariant (ledger #25: "the 2024 row is exact — do not change
@@ -171,58 +192,14 @@ describe('openHandTechniqueHandler.addled effect', () => {
     ], campaignName);
   });
 
-  // Canonical falsy-ruleset default (rulesFactory.js:27 `playerSummary.rules
-  // || '5e'`): a missing rules field resolves to the 5e face, not the 2024 one.
-  it('resolves a falsy rules field to the 5e face — no_reactions row granted', async () => {
-    const action = makeAction({
-      options: [{ name: 'Disarm', effect: 'addled', saveType: 'STR' }],
-    });
-    getRuntimeValue.mockReturnValue([]);
-
-    await applyOpenHandTechnique({
-        action, playerStats: makePlayerStats(), campaignName, targetName: 'Goblin', selectedOptionName: 'Disarm', saveDc: 13,
-      });
-
-    const teRows = setRuntimeValue.mock.calls
-      .filter(c => c[0] === 'campaign' && c[1] === 'targetEffects')
-      .flatMap(c => c[2]);
-    expect(teRows.some(r => r.effect === 'no_reactions')).toBe(true);
-    expect(teRows.some(r => r.effect === 'addled')).toBe(true);
-  });
-
-  it('logs a save-damage roll entry for the 5e addled effect with the 2014 book copy', async () => {
-    const action = makeAction({
-      options: [{ name: 'Disarm', effect: 'addled', saveType: 'STR' }],
-    });
-    getRuntimeValue.mockReturnValue([]);
-
-    await applyOpenHandTechnique({
-        action, playerStats: makePlayerStats({ rules: '5e' }), campaignName, targetName: 'Goblin', selectedOptionName: 'Disarm', saveDc: 13,
-      });
-
-    const logEntry = addEntry.mock.calls.find(
-      (c) => c[1]?.type === 'roll' && c[1]?.targetName === 'Goblin',
-    );
-    expect(logEntry).toBeDefined();
-    expect(logEntry[1]).toMatchObject({
-      type: 'roll',
-      name: 'Open Hand Technique',
-      characterName: 'TestMonk',
-      rollType: 'save-damage',
-      targetName: 'Goblin',
-      saveDc: 13,
-      description: "Open Hand Technique — Disarm: Goblin can't take reactions until the end of TestMonk's next turn.",
-    });
-  });
-
   // Strongest producer pin — the verbatim disk Addle option shape
-  // (public/data/classes.json: noOpportunityAttacks:true) on the 5e ruleset:
-  // rider row + Addled condition + the registered no_reactions row, all three.
+  // (public/data/classes.json: noOpportunityAttacks:true, saveless per the
+  // book) on the 5e ruleset: rider row carrying the flag + Addled condition +
+  // the registered no_reactions row, all three.
   it('real-disk Addle option on 5e — rider row, Addled condition, AND no_reactions row', async () => {
     const action = makeAction({
       options: [{ name: 'Addle', effect: 'addled', noOpportunityAttacks: true }],
     });
-    createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 }) });
     routeRuntimeValues();
 
     await applyOpenHandTechnique({
@@ -280,8 +257,6 @@ describe('openHandTechniqueHandler.noOpportunityAttacks effect', () => {
       options: [{ name: 'Disarm', effect: 'disarm', noOpportunityAttacks: true, saveType: 'STR' }],
     });
     createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 }) });
-    const combatContext = { creatures: [{ name: 'Goblin' }] };
-    getCombatContext.mockResolvedValue(combatContext);
     routeRuntimeValues();
 
     await applyOpenHandTechnique({
@@ -302,44 +277,39 @@ describe('openHandTechniqueHandler.noOpportunityAttacks effect', () => {
       },
     ], campaignName);
 
-    expect(addCondition).toHaveBeenCalledWith({
-      combatSummary: combatContext,
+    // The save face delegates the Addled condition with the option's proven
+    // save ability (S134: never a laundered fallback). Wiring fields are the
+    // sibling suite's objectContaining idiom — this lane owns the producer
+    // decision (which condition, which ability, which DC), not addCondition's
+    // argument plumbing.
+    expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({
       creatureName: 'Goblin',
       conditionDef: { key: 'addled', label: 'Addled' },
       dc: 13,
       ability: 'STR',
-      getRuntimeValue,
-      setRuntimeValue,
       campaignName,
-      playerStats: { saveModifiers: [] },
-    });
+    }));
   });
 
-  it('does not apply the Addled condition when noOpportunityAttacks is false', async () => {
+  it('does not apply any condition when noOpportunityAttacks is false — the rider row is still written', async () => {
     const action = makeAction({
-      options: [{ name: 'Knock Prone', effect: 'prone', noOpportunityAttacks: false, saveType: 'DEX' }],
+      options: [{ name: 'Disarm', effect: 'disarm', noOpportunityAttacks: false, saveType: 'DEX' }],
     });
     createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 8, roll: 5, saveBonus: 3 }) });
     routeRuntimeValues();
 
     await applyOpenHandTechnique({
-        action, playerStats: makePlayerStats(), campaignName, targetName: 'Goblin', selectedOptionName: 'Knock Prone', saveDc: 13,
+        action, playerStats: makePlayerStats(), campaignName, targetName: 'Goblin', selectedOptionName: 'Disarm', saveDc: 13,
       });
 
-    expect(addCondition).not.toHaveBeenCalledWith(
-      expect.objectContaining({
-        creatureName: 'Goblin',
-        conditionDef: { key: 'addled', label: 'Addled' },
-        campaignName,
-      }),
-    );
+    expect(addCondition).not.toHaveBeenCalled();
     expect(setRuntimeValue).toHaveBeenCalledWith(
       'campaign',
       'targetEffects',
       expect.arrayContaining([
         expect.objectContaining({
           target: 'Goblin',
-          effect: 'prone',
+          effect: 'disarm',
           noOpportunityAttacks: false,
         }),
       ]),

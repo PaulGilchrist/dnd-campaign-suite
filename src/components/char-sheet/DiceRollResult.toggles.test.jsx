@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // DiceRollResult — advantage/disadvantage toggle lane + psi-knack + console.error paths.
 //
 // Seam ownership map (consolidated per the DiceRollResult.rendering.test.jsx and
@@ -29,7 +29,9 @@
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import DiceRollResult from './DiceRollResult.jsx';
 
-// Deterministic dice: 0.5 → d20=11, d10=6, d8=5, d6=4. Spies restored in afterEach.
+// Deterministic dice: Math.random=0.5 rolls every die at half face. The only
+// CLIENT-side roll in this file is the BI Defense d6 → 4; every other face
+// arrives via props or a mocked executor. Spies restored in afterEach.
 const RANDOM = 0.5;
 let randomSpy;
 let consoleSpy;
@@ -128,11 +130,12 @@ describe('DiceRollResult — saveResult adv/dis suffix', () => {
     );
     const BASE_LINE = '✗ SAVE FAILURE (18 vs DC 19) (d20 15 + 3)';
 
+    // The no-mode baseline (no suffix at mount) is pinned by the live-toggle
+    // test below, so only the two forced-mode faces are claimed here.
     it.each([
         ['advantage', ' [Advantage]'],
         ['disadvantage', ' [Disadvantage]'],
-        [undefined, ''],
-    ])('forcedMode %s renders the full save line without suffix tampering', (forcedMode, suffix) => {
+    ])('forcedMode %s marks the save line with its suffix at mount', (forcedMode, suffix) => {
         const { container } = renderSave({ forcedMode });
         expect(normalize(container.querySelector('.dice-roll-save-result').textContent)).toBe(`${BASE_LINE}${suffix}`);
     });
@@ -154,12 +157,12 @@ describe('DiceRollResult — psi-bolstered knack offer gates (CLA-270)', () => {
         // label, extra props, expected exact offer label (or null when hidden)
         ['failed skill check offers d10 knack', { psiBolsteredKnackDieSize: 10 }, 'Psi-Bolstered Knack (d10) — failed proficient check?'],
         // A4 (B6-8 follow-on #5 — no-fallback law B5-13): the label's `|| 6`
-        // fabrication is GONE — a missing/zero/corrupt stamp earns NO die claim
-        // (honest absence), never a fabricated d6. The executor rolls the
-        // canonical die regardless; the label never claims a face it cannot verify.
+        // fabrication is GONE — an unverifiable stamp earns NO die claim
+        // (honest absence), never a fabricated d6. One row per distinct guard
+        // clause: undefined (non-integer), 0 (non-positive). The executor rolls
+        // the canonical die regardless; the label never claims a face it cannot verify.
         ['missing die size shows no die claim', { psiBolsteredKnackDieSize: undefined }, 'Psi-Bolstered Knack — failed proficient check?'],
         ['zero die size shows no die claim', { psiBolsteredKnackDieSize: 0 }, 'Psi-Bolstered Knack — failed proficient check?'],
-        ['corrupt die size shows no die claim', { psiBolsteredKnackDieSize: 'abc' }, 'Psi-Bolstered Knack — failed proficient check?'],
         ['explicit success hides the offer', { success: true }, null],
         ['non-check rollType hides the offer', { rollType: 'attack' }, null],
     ])('%s', (_label, extraProps, expectedLabel) => {
@@ -212,8 +215,8 @@ describe('DiceRollResult — psi-bolstered knack offer gates (CLA-270)', () => {
         // Stage 1: the offer click dispatches with NO die value — the client
         // never rolls; the row lands from the executor's returned roll.
         expect(onPsiBolsteredKnack).toHaveBeenCalledWith({});
-        const row = screen.getByText(/Psi-Bolstered Knack/);
-        expect(normalize(row.textContent).startsWith('Psi-Bolstered Knack: +4 (d6) → 12')).toBe(true);
+        const row = container.querySelector('.dice-roll-reroll-result');
+        expect(normalize(row.textContent)).toContain('Psi-Bolstered Knack: +4 (d6) → 12');
         expect(screen.getByText(/expended only if the boosted total succeeds/)).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: buttonText }));
@@ -296,31 +299,31 @@ describe('DiceRollResult — callback error paths', () => {
             .toBe('Bardic Inspiration - Defense: 1d6 → 4 → AC 18 (Attack still hits)');
     });
 
-    describe('superiority maneuver callback rejects (row/offer state deferred by superiorityDie.test.jsx)', () => {
-        it('logs console.error with the exact rejection, lands NO result row, and keeps the maneuver offered', async () => {
-            const error = new Error('test error');
-            const onSuperiorityManeuver = vi.fn().mockRejectedValue(error);
-            const { container } = render(
-                <DiceRollResult
-                    name="Sword"
-                    type="attack"
-                    rolls={[15]}
-                    bonus={3}
-                    availableSuperiorityManeuvers={[{ name: 'Pushing Attack' }]}
-                    playerStats={{ level: 3 }}
-                    onSuperiorityManeuver={onSuperiorityManeuver}
-                />
-            );
-            await act(async () => {
-                fireEvent.click(screen.getByRole('button', { name: /Pushing Attack/ }));
-            });
-
-            // Q12 parity: the row lands only from the executor's resolved roll —
-            // a rejection commits nothing: no row, the offer stays.
-            expect(consoleSpy).toHaveBeenCalledWith('[DiceRollResult] Superiority maneuver failed:', error);
-            expect(onSuperiorityManeuver).toHaveBeenCalledWith({ name: 'Pushing Attack' });
-            expect(container.querySelector('.dice-roll-reroll-result')).not.toBeInTheDocument();
-            expect(screen.getByRole('button', { name: /Pushing Attack/ })).toBeInTheDocument();
+    // Q12 parity: the row lands only from the executor's resolved roll — a
+    // rejection commits nothing: no row, the offer stays. (The resolved-null
+    // refusal seam — no console.error, same commits-nothing shape — is owned
+    // by DiceRollResult.superiorityDie.test.jsx.)
+    it('superiority maneuver callback rejection logs the exact error, lands NO result row, and keeps the maneuver offered', async () => {
+        const error = new Error('test error');
+        const onSuperiorityManeuver = vi.fn().mockRejectedValue(error);
+        const { container } = render(
+            <DiceRollResult
+                name="Sword"
+                type="attack"
+                rolls={[15]}
+                bonus={3}
+                availableSuperiorityManeuvers={[{ name: 'Pushing Attack' }]}
+                playerStats={{ level: 3 }}
+                onSuperiorityManeuver={onSuperiorityManeuver}
+            />
+        );
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Pushing Attack/ }));
         });
+
+        expect(consoleSpy).toHaveBeenCalledWith('[DiceRollResult] Superiority maneuver failed:', error);
+        expect(onSuperiorityManeuver).toHaveBeenCalledWith({ name: 'Pushing Attack' });
+        expect(container.querySelector('.dice-roll-reroll-result')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Pushing Attack/ })).toBeInTheDocument();
     });
 });

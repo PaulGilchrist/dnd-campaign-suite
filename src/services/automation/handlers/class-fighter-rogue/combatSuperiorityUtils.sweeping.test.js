@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // MN-018: executeSweepingAttack must re-use the ORIGINAL attack roll vs the
 // SECOND creature's AC, gate on 5 ft of the original target, apply REAL damage
 // with the REAL damageType via applyDamageToTarget, and consume the pending stash.
-// CANONICAL owner of the hit/miss/5ft-gate/pending-clear branches here. Guard
-// popups (no-pending, invalid secondary target), finalDamage precedence, and
+// CANONICAL owner of the hit/miss/5ft-gate/pending-clear branches here (the
+// one-shot pending-clear is asserted inside the hit test — same execution
+// path, one fewer run). Guard popups (no-pending, invalid secondary target),
+// finalDamage precedence, and
 // secondary_damage targetEffects registration are owned by
 // combatSuperiorityChoices.test.js; the parallel executeManeuver.js runSweepingAttack
 // arm-lane lives in executeManeuver.mn018.test.js. Fully mocked, deterministic,
@@ -84,6 +86,8 @@ describe('executeSweepingAttack — MN-018 original-roll vs AC + real damage', (
         expect(result.payload.name).toBe('Sweeping Attack');
         expect(result.payload.description).toBe('Original attack roll 14 vs AC 11 hits Thug 2, which takes 9 slashing damage (same type as the original attack).');
         expect(result.payload.description).not.toMatch(/Sweeping Attack/);
+        // MN-018 one-shot: the confirm consumes the pending stash up-front.
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'pendingSweepingAttack', null, CAMPAIGN);
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
             type: 'ability_use',
             characterName: 'EvasiveFighter',
@@ -179,13 +183,6 @@ describe('executeSweepingAttack — MN-018 original-roll vs AC + real damage', (
             abilityName: 'Sweeping Attack',
             description: 'Sweeping Attack: Thug 2 is not within 5 feet of Thug 1 — no damage.',
         });
-    });
-
-    it('consumes pendingSweepingAttack (one-shot)', async () => {
-        armPending();
-        await executeSweepingAttack({ automation: { secondaryTargetName: 'Thug 2' } }, stats(), CAMPAIGN, 'Thug 2');
-
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'pendingSweepingAttack', null, CAMPAIGN);
     });
 
     // Regression pin (fixpass#325): all three Sweeping Attack log lanes

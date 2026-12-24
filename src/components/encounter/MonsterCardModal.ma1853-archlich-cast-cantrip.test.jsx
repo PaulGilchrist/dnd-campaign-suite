@@ -1,27 +1,26 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // MA-1853 regression: Archlich legendary_actions[1] "Cast Cantrip" authored
 // name+description only — the gated "Expend Legendary" chip spent a use then
-// fall-through'd resolveLegendaryRowMechanic (MonsterCardModal.jsx:715) with
-// console.error "no resolvable mechanic" (§46/§225 silent-burn). Fix is DATA-only,
-// mirroring the MA-0621 dracolich Sickening-Ray numeric-spellchild byte-shape
-// (§204/MA-0676: numeric legendary children render their OWN +N chip riding the
-// shared header gate; LegendarySpendLink self-suppresses, MonsterAction.jsx:192/217).
-// Fire Bolt is the ONLY spell ATTACK among the archlich's cantrips (cantrip-list
-// prose and the +14 spell-attack bonus byte-locked at ma1850-archlich-spellcasting
-// :40/:170 — cited, not re-asserted). Lane owns the cantrip-cast seam only:
-// exhausted/refusal economy is the shared-gate owner legendary-uses.test.jsx:195-210,
-// multi-spend is ma1883 — cited, not re-asserted here.
+// fall-through'd resolveLegendaryRowMechanic with console.error "no resolvable
+// mechanic" (§46/§225 silent-burn). Fix is DATA-only, mirroring the MA-0621
+// dracolich Sickening-Ray numeric-spellchild byte-shape: numeric legendary
+// children render their OWN +N chip riding the shared header gate, and
+// LegendarySpendLink self-suppresses on any numeric affordance. Fire Bolt is
+// the ONLY spell ATTACK among the archlich's cantrips. Lane owns the
+// cantrip-cast seam only — cited, not re-asserted: Fire Bolt source bytes
+// (level-0 ranged, 4d10 at the level-17 rung) live in
+// MonsterCardHelpers.s22-cantrip-character-ladder + ma1850-archlich-spellcasting;
+// the generic numeric-spellchild press in pounce-dracolich (MA-0621);
+// exhausted/refusal economy in legendary-uses (MA-0070); multi-spend in ma1883.
 import { render, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
 import { makeMonster, makeProps } from './MonsterCardModal.test-utils.js';
 import monstersData from '../../../public/data/monsters.json';
-import spellsData from '../../../public/data/spells.json';
 
 // diceRoller mock purged (bisect): rollExpression/rollExpressionDoubled fire only
-// on handleDamage legs (MonsterCardModal.jsx:1484/2431/2683) — this attack lane
-// rolls through the mocked rollAttack; the real canRollExpression stays live for
-// chip gating (MonsterAction.jsx:52/217).
+// on handleDamage legs — this attack lane rolls through the mocked rollAttack;
+// the real canRollExpression stays live for chip gating.
 vi.mock('../../services/ui/sanitize.js', () => ({ sanitizeHtml: vi.fn((html) => String(html || '')) }));
 vi.mock('../../services/ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/ui/dataLoader.js', () => ({ loadSpells: vi.fn(() => Promise.resolve([])) }));
@@ -91,7 +90,9 @@ const castCantripRow = () => legendaryRows()[1];
 
 // MA-1853 data lock: the formerly inert cantrip row now authors the numeric
 // spell-attack seam DIRECTLY (MA-0621 byte-shape), resolving "one Cantrip
-// spell attack" as +14 / 4d10 Fire / 120 ft instead of burning the use.
+// spell attack" as +14 / 4d10 Fire / 120 ft instead of burning the use. The
+// numbers trace to Fire Bolt's spells.json bytes (level-20 ladder key "17") —
+// that source lock lives in s22-cantrip-character-ladder, not restated here.
 describe('MA-1853 monsters.json data: archlich Cast Cantrip legendary row', () => {
   it('row is the MA-0621 numeric-spellchild byte-shape, self-resolving — full identity (no delegates_to/advisory/save_dc/uses: the rows[0] header with uses 3 owns the economy, §165)', () => {
     expect(castCantripRow()).toEqual({
@@ -108,27 +109,20 @@ describe('MA-1853 monsters.json data: archlich Cast Cantrip legendary row', () =
       expect(child.uses).toBeUndefined();
     }
   });
-
-  it('numerics traced to sources: 4d10 + 120 ft are Fire Bolt\'s spells.json bytes (level-20 ladder key "17"), and it is the ranged cantrip of the four (+14 prose and cantrip list byte-locked at the "MA-1850 monsters.json data lock" describe)', () => {
-    const fb = spellsData.find(s => s.name === 'Fire Bolt');
-    expect(fb.level).toBe(0);
-    expect(fb.attack_type).toBe('ranged');
-    expect(fb.damage.damage_at_character_level['17']).toBe('4d10');
-    expect(fb.range).toBe('120 feet');
-  });
 });
 
 // MA-1853 live seam: the numeric row renders its OWN +14 chip riding the shared
-// legendary gate (expend chip self-suppressed, MA-0676/§204); a boundary click
-// spends ONE use then rolls the +14 / 4d10 Fire spell attack — no console.error
-// silent burn. Exhausted refusal is the shared-gate owner's canonical leg
-// (legendary-uses.test.jsx:195-210), cited not re-asserted.
+// legendary gate (expend chip self-suppressed, MA-0676); a press spends ONE use
+// then rolls the +14 / 4d10 Fire spell attack — no console.error silent burn.
 describe('MA-1853 MonsterCardModal archlich Cast Cantrip resolves as a spell attack', () => {
+  let errSpy;
   beforeEach(() => {
     vi.clearAllMocks();
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
     ctx.value = { round: 1, activeCreatureName: 'Bandit 1', creatures: CREATURES };
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
+  afterEach(() => { errSpy.mockRestore(); });
 
   function renderArchlich(uses) {
     runtime.store['Archlich 1.monsterLegendaryUses'] = uses;
@@ -143,7 +137,7 @@ describe('MA-1853 MonsterCardModal archlich Cast Cantrip resolves as a spell att
     return Array.from(document.querySelectorAll('.mc-action')).find(r => (r.querySelector('strong')?.textContent || '').startsWith(name));
   }
 
-  it('row renders ONE +14 attack chip and NO Expend Legendary chip (MonsterAction.jsx:192 self-suppress), header counter honest', () => {
+  it('row renders ONE +14 attack chip and NO Expend Legendary chip (LegendarySpendLink self-suppress); press spends ONE use then rolls +14 / 4d10 Fire spell attack — zero silent burn (§46/§225)', async () => {
     renderArchlich({ max: 3, used: 0 });
     const row = laRow('Cast Cantrip');
     expect(row).not.toBe(null);
@@ -151,13 +145,8 @@ describe('MA-1853 MonsterCardModal archlich Cast Cantrip resolves as a spell att
     const chips = row.querySelectorAll('.mc-dice-link');
     expect(chips.length).toBe(1);
     expect(chips[0].textContent).toContain('+14');
-    expect(document.querySelector('.mc-legendary-counter').textContent).toBe('(3 left)');
-  });
 
-  it('chip press spends ONE legendary use then rolls +14 / 4d10 Fire spell attack — zero silent burn (§46/§225)', async () => {
-    renderArchlich({ max: 3, used: 0 });
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    fireEvent.click(laRow('Cast Cantrip').querySelector('.mc-dice-link'));
+    fireEvent.click(chips[0]);
     await waitFor(() => expect(runtime.store['Archlich 1.monsterLegendaryUses']).toEqual({ max: 3, used: 1 }));
     await waitFor(() => expect(ROLLERS.rollAttack).toHaveBeenCalled());
     expect(ROLLERS.rollAttack.mock.calls[0][0]).toBe('Cast Cantrip');
@@ -168,9 +157,10 @@ describe('MA-1853 MonsterCardModal archlich Cast Cantrip resolves as a spell att
     expect(options.isSpellDamage).toBe(true);
     expect(options.targetName).toBe('Bandit 1');
     const spend = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && /Cast Cantrip/.test(e.description));
+    expect(spend).toBeTruthy();
     expect(spend.description).toMatch(/expends a legendary use for Cast Cantrip/);
+    expect(spend.abilityName).toBe('Cast Cantrip');
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(errSpy.mock.calls.flat().some(a => /no resolvable mechanic/.test(String(a)))).toBe(false);
-    errSpy.mockRestore();
   });
 });

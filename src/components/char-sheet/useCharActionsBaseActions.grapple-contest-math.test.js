@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // BA-002 regression lane: grapple CONTEST MATH at the hook seam — the attacker's
 // check-bonus channels (listed skill bonus vs STR+PB derivation, Jack of All Trades
 // half-bonus rules, exhaustion penalty) and the target's higher-of-Athletics-or-
 // Acrobatics contest resolution across each combat-summary data shape, with byte-exact
 // popup/log pins. Gate, adv/disadv context, condition-stamping and popup-format lanes
-// are owned by useCharActionsGrappleAction.test.js — not duplicated here.
+// are owned by useCharActionsGrappleAction.test.js — not duplicated here. The bare
+// ability-modifier baseline (non-proficient, no JoAT) is pinned there too: its
+// adv/dis rows assert basePlayerStats → ('Strength', 4).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useCharActionsBaseActions from './useCharActionsBaseActions.js';
 import {
@@ -47,13 +49,12 @@ function grv(total, d20) {
     });
 }
 
-function banditTarget(overrides = {}) {
+function banditTarget() {
     return {
         name: 'Bandit 1',
         conditions: [],
         type: 'monster',
         ability_score_modifiers: { str: 0, dex: 1 },
-        ...overrides,
     };
 }
 
@@ -66,11 +67,11 @@ function csWith(attackerName, target) {
     };
 }
 
-// Builds hook deps for a grapple run, exposing setRuntimeValue so callers can
-// pin (or positively gate) condition-stamp behavior on the outcome leg.
-// Note: targets carrying ability_score_modifiers/skills inline never hit
-// getMonsterData (resolveTargetAbilityMod short-circuits on target-local data),
-// so no dead getMonsterData mocks are supplied below.
+// Builds hook deps for a grapple run, exposing setRuntimeValue so the outcome
+// boundary lane can pin the failure leg's no-stamp guarantee. No bespoke
+// getMonsterData mocks: targets with listed skills / inline ability data resolve
+// locally, and a candidate skill a target does not list falls through to the
+// shared mock (answers undefined → the candidate is skipped).
 function grappleHarness({ playerStats, target, total = 28, d20 = 17, exhaustionPenalty = 0 }) {
     const setRuntimeValue = vi.fn().mockResolvedValue(undefined);
     return {
@@ -113,11 +114,6 @@ describe('BA-002 grapple contest math', () => {
                 expected: 5,
             },
             {
-                name: 'bare STR modifier when neither proficient nor Jack of All Trades (lv5 STR +4)',
-                stats: basePlayerStats,
-                expected: 4,
-            },
-            {
                 name: 'exhaustion penalty subtracts from the contest bonus (11 - 2)',
                 stats: lv20AthleticsBarbarian,
                 exhaustionPenalty: 2,
@@ -141,12 +137,13 @@ describe('BA-002 grapple contest math', () => {
                 log: 'Strength (Athletics) check: 28 (d20: 17 + 11) vs Bandit 1 Acrobatics (+1) contest — Success. Target is now grappled.',
             },
             {
-                name: 'listed monster skills dict beats raw ability modifiers',
+                name: 'listed monster skills dict beats raw ability modifiers (listed +7 over raw STR +9)',
                 target: {
                     name: 'Ogre 1',
                     conditions: [],
                     type: 'monster',
                     skills: { Athletics: { modifier: 7 }, Acrobatics: { modifier: -1 } },
+                    ability_score_modifiers: { str: 9, dex: -1 },
                 },
                 popup: 'Grapple successful! (d20: 17 + 11 = 28) vs Ogre 1 Athletics (+7). Target is now grappled.',
                 log: 'Strength (Athletics) check: 28 (d20: 17 + 11) vs Ogre 1 Athletics (+7) contest — Success. Target is now grappled.',
@@ -180,28 +177,34 @@ describe('BA-002 grapple contest math', () => {
     });
 
     describe('outcome boundary — the grappler must strictly exceed the contest total', () => {
+        const ogreAthletics12 = {
+            name: 'Ogre 1',
+            conditions: [],
+            type: 'monster',
+            skills: { Athletics: { modifier: 12 } },
+        };
+
+        // Boundary pair around the strict-greater comparison: equal totals fail
+        // (RAW contests leave the situation unchanged on a tie), one point over wins.
         it.each([
             {
                 name: 'tie (roll 12 vs contest 12) resolves as failure and stamps nothing',
-                target: {
-                    name: 'Ogre 1',
-                    conditions: [],
-                    type: 'monster',
-                    skills: { Athletics: { modifier: 12 } },
-                },
+                total: 12,
+                d20: 1,
                 popup: 'Grapple failed! (d20: 1 + 11 = 12) vs Ogre 1 Athletics (+12). Target is not grappled.',
                 log: 'Strength (Athletics) check: 12 (d20: 1 + 11) vs Ogre 1 Athletics (+12) contest — Failure. Target is not grappled.',
+                notStamped: true,
             },
             {
-                name: 'loss (roll 12 vs contest +15) resolves as failure and stamps nothing',
-                target: banditTarget({ ability_score_modifiers: { str: 15, dex: 1 } }),
-                popup: 'Grapple failed! (d20: 1 + 11 = 12) vs Bandit 1 Athletics (+15). Target is not grappled.',
-                log: 'Strength (Athletics) check: 12 (d20: 1 + 11) vs Bandit 1 Athletics (+15) contest — Failure. Target is not grappled.',
+                name: 'win by exactly 1 (roll 13 vs contest 12) resolves as success',
+                total: 13,
+                d20: 2,
+                popup: 'Grapple successful! (d20: 2 + 11 = 13) vs Ogre 1 Athletics (+12). Target is now grappled.',
+                log: 'Strength (Athletics) check: 13 (d20: 2 + 11) vs Ogre 1 Athletics (+12) contest — Success. Target is now grappled.',
             },
-        ])('$name', async ({ target, popup, log }) => {
-            const hooks = grappleHarness({ playerStats: lv20AthleticsBarbarian, target, total: 12, d20: 1 });
+        ])('$name', async ({ total, d20, popup, log, notStamped }) => {
+            const hooks = grappleHarness({ playerStats: lv20AthleticsBarbarian, target: ogreAthletics12, total, d20 });
             await useCharActionsBaseActions(hooks).handleGrappleAction();
-            const setRuntimeValue = hooks.setRuntimeValue;
 
             expect(mockSetPopupHtml).toHaveBeenCalledWith({ type: 'automation_info', name: 'Grapple', description: popup });
             expect(mockAddEntry).toHaveBeenCalledWith(campaignName, {
@@ -210,7 +213,7 @@ describe('BA-002 grapple contest math', () => {
                 abilityName: 'Grapple',
                 description: log,
             });
-            expect(setRuntimeValue).not.toHaveBeenCalled();
+            if (notStamped) expect(hooks.setRuntimeValue).not.toHaveBeenCalled();
         });
     });
 });

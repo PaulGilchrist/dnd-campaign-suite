@@ -1,17 +1,15 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
-// MA-0275 Animal Lord Animal Spirit variant trio (monsters.json row: DC 20
+// @maintained-by-ai 2026-12-23
+// MA-0275 Animal Lord "Animal Spirit" variant trio (monsters.json row: DC 20
 // Dex, 4d10+6 Radiant half-on-success, "Failure or Success: one of the
-// following"). The GM-chosen variant rides the save context from the
-// chip-click chooser and lands on EITHER outcome — the save gates only the
-// damage. Fortify (Forager): THP on the LORD via tempHpService replace-if-
-// larger; the amount rides the context as animalSpiritFortifyHp — the chooser
-// threads the parser-validated variant.tempHp (the trio row authors "gains 20
-// Temporary Hit Points"; #1195 guards the parser face, #1197 guards this
-// consumer face: a non-finite/zero face refuses the grant loudly, zero
-// writes). Marked as Prey (Hunter): te on
-// the LORD with vexTarget + rounds:2 clock. Pesky Swarm (Sage): te on the
-// target + rounds:2 clock. Variantless rows are byte-inert. Consumer folds
-// live in conditionEffects.animal-spirit.test.js; row parsing in
+// following"). The GM-chosen variant rides the save context and lands on
+// EITHER outcome — the save gates only the damage. Fortify (Forager): THP on
+// the LORD via tempHpService replace-if-larger, amount threaded as
+// animalSpiritFortifyHp (parser-validated variant.tempHp — the row authors
+// "gains 20 Temporary Hit Points"; #1195 guards the parser face, #1197 this
+// consumer face). Marked as Prey (Hunter): te on the LORD with vexTarget +
+// rounds:2 clock. Pesky Swarm (Sage): te on the target + rounds:2 clock.
+// Variantless rows are byte-inert. Consumer folds:
+// conditionEffects.animal-spirit.test.js; row parsing:
 // MonsterCardHelpers.animal-spirit.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -94,12 +92,8 @@ const spiritContext = {
     // #1197 (S179): the disk-true shape — the chooser threads the
     // parser-validated Fortify amount alongside the variant key
     // (MonsterCardModal.jsx:647 `animalSpiritFortifyHp: variant?.tempHp ??
-    // null`; the trio row authors "gains 20 Temporary Hit Points", so the
-    // chooser's Fortify pick carries the captured 20). This fixture used to
-    // OMIT the field and launder `undefined → || 20` through the consumer
-    // tail (the regression-protector face #1197 retired); it now carries the
-    // authored value explicitly. Inert on the non-fortify pins — the fortify
-    // branch is unreachable without animalSpiritVariant 'fortify'.
+    // null`). Inert on the non-fortify pins — the fortify branch is
+    // unreachable without animalSpiritVariant 'fortify'.
     animalSpiritFortifyHp: 20,
 };
 
@@ -150,30 +144,28 @@ describe('MA-0275 Animal Spirit variant grants (either-outcome, save gates damag
 
     // #1197 (S179 — Class C family-extension of #1195's parser-leg guard):
     // the consumer's retired `|| 20` tail laundered a corrupt/missing
-    // animalSpiritFortifyHp into a fabricated 20 THP grant (setTempHp + the
-    // temp_hp row). Post-#1195 the chooser ALWAYS threads a validated finite
-    // non-zero variant.tempHp, so the guard fires only on corrupt faces from
-    // other paths (the fixture's own undefined omission was the live launder —
-    // spiritContext now carries the authored 20 above). Guard set = exactly
-    // the tail's laundering set (undefined → NaN, null → 0, 0, non-numeric →
-    // NaN; the !isFinite leg also refuses Infinity — #1195's recorded
-    // superset). Refusal = loud console.error + ZERO writes (no setTempHp, no
-    // temp_hp row) — console-only per refusalLog.js:7-8 (developer-only
-    // data-hole guard, never a campaign-log row). Direct explicit corrupt
-    // faces (S49/#1166[a] discipline). Mutant: restore `|| 20` → every corrupt
-    // face launders a fabricated 20 → every assertion reddens.
+    // animalSpiritFortifyHp into a fabricated 20 THP grant. Post-#1195 the
+    // chooser ALWAYS threads a validated finite non-zero variant.tempHp, so
+    // the guard fires only on corrupt faces from other paths. One face per
+    // distinct guard leg: undefined → NaN (!isFinite leg), null →
+    // Number(null) === 0 (zero leg; 'abc'/0 are branch-identical to these),
+    // Infinity → the !isFinite leg a bare Number.isNaN check would launder.
+    // Refusal = loud console.error + ZERO grant writes — and the refusal is
+    // grant-scoped: the save's own damage still lands. Mutant: restore
+    // `|| 20` → every corrupt face launders a fabricated 20 → reddens.
     it.each([
-        ['undefined (field omitted — the pre-#1197 fixture face)', undefined],
-        ['null (buildAbilitySaveRollContext default transport)', null],
-        ['zero', 0],
-        ['non-numeric string', 'abc'],
+        ['undefined (field omitted — the pre-#1197 laundering face)', undefined],
+        ['null (Number(null) === 0 — the zero leg)', null],
+        ['Infinity (the !isFinite leg — isNan would launder it)', Infinity],
     ])('corrupt animalSpiritFortifyHp (%s) → the fortify grant refuses (zero writes) + loud console.error', async (_label, corruptHp) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             await resolveSave({ ...spiritContext, animalSpiritVariant: 'fortify', animalSpiritFortifyHp: corruptHp }, false, 8);
-            // Zero writes: no THP stamped, no temp_hp row.
+            // Zero grant writes: no THP stamped, no temp_hp row.
             expect(runtimeStore[`${LORD}.tempHp`]).toBeUndefined();
             expect(addEntryLogs.some(e => e.type === 'temp_hp')).toBe(false);
+            // Grant-scoped refusal: the save itself still lands full damage.
+            expect(applyDamageToTarget.mock.calls[0][2]).toBe(30);
             // Loud refusal: exactly one console.error carrying the corrupt face.
             expect(errSpy).toHaveBeenCalledTimes(1);
             expect(errSpy).toHaveBeenCalledWith(

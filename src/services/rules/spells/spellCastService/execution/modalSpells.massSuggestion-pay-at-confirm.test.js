@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 /* ------------------------------------------------------------------ */
-/*  MASS SUGGESTION PRODUCER LANE (#1386) — modalSpells.js:41-67     */
+/*  MASS SUGGESTION PRODUCER LANE (#1386) — modalSpells.js:45-104     */
 /*                                                                     */
-/*  Unit under test: handleMassSuggestion REAL (gate :42 + popup      */
-/*  builder :43-64). Sole REAL runner: every sibling MOCKS it          */
-/*  (earlyReturns-modal:208/471, earlyReturns-generic:152,             */
-/*  spellStats:127, execution-block-checks:170, index.* lanes —        */
-/*  census grep 'handleMassSuggestion' 2026-10-21).                    */
+/*  Unit under test: handleMassSuggestion REAL (gate :46, slot-level   */
+/*  guard :56-59, payload builder :60-101). Sole REAL runner: every    */
+/*  sibling MOCKS it (earlyReturns-modal, earlyReturns-generic,        */
+/*  spellStats, execution-block-checks, index.* lanes — census grep    */
+/*  'handleMassSuggestion' 2026-12-24).                                */
 /*                                                                     */
 /*  PAY-AT-CONFIRM CONTRACT (SP-079 / §CLA-208 producer half):        */
 /*  the open lane (handleNonSorcererCast / useSpellMetamagicGates)    */
@@ -14,64 +14,66 @@
 /*  this producer copies that flag into payload.deferSlotPayment and   */
 /*  carries the payment arithmetic bytes (slotLevel, castingTime,      */
 /*  saveDc, playerStats, campaignName, action, saveType). The slot is  */
-/*  consumed ONLY when MassSuggestionModal CONFIRMS (consumeMass-      */
-/*  SuggestionSlot, modal :18/:306); a Skip/cancel spends nothing.     */
-/*  If a payload key here drifts, the consumer destructure reads       */
-/*  undefined → falsy → payment silently skipped or mis-leveled:       */
-/*  THAT is the behavioral risk this lane pins with toStrictEqual      */
-/*  exact key-set (no objectContaining).                               */
+/*  consumed ONLY when MassSuggestionModal CONFIRMS                    */
+/*  (consumeMassSuggestionSlot, MassSuggestionModal.jsx:36 gated at    */
+/*  :464); a Skip/cancel spends nothing. If a payload key here drifts, */
+/*  the consumer destructure reads undefined → falsy → payment silently*/
+/*  skipped or mis-leveled: THAT is the behavioral risk this lane pins */
+/*  with toStrictEqual exact key-set (no objectContaining).            */
 /*                                                                     */
 /*  OWNERSHIP MAP — do not re-grow here:                              */
-/*  - :704 dispatch tuple + envelope pass-through: earlyReturns-modal */
-/*    .test.js:468 (#1471 arm table; producer MOCKED there).          */
+/*  - dispatch call site index.js:1358 (arity-5 tuple, characters as  */
+/*    5th arg) + envelope pass-through: earlyReturns-modal.test.js    */
+/*    (#1471 arm table; producer MOCKED there).                        */
 /*  - confirm-side payment/skip/re-entry mechanics:                    */
-/*    MassSuggestionModal.pay-at-confirm.test.jsx (component lane);   */
+/*    MassSuggestionModal.pay-at-confirm.test.jsx (component lane);    */
 /*    open-no-spend: useSpellMetamagicGates.sp079-*.test.js.          */
 /*  - modalSpells siblings: handlePowerWordHeal/Kill →                 */
 /*    modalSpells.powerWordSpread.test.js (#1481/#CLA-392 own lane);  */
 /*    calmEmotions/sleep producers → #1471 arms run REAL there; the   */
-/*    hypnoticPattern REAL bytes → spellCastService.special.test.js  */
+/*    hypnoticPattern REAL bytes → spellCastService.special.test.js   */
 /*    (earlyReturns-modal MOCKS it); fear producer RETIRED fix#308.   */
 /*  - mass_suggestion TRIGGER lane (post-popup automation):            */
-/*    massSuggestionService.test.js + triggerSpells.js:169 — not here.*/
+/*    massSuggestionService.test.js + triggerSpells.js — not here.    */
 /*                                                                     */
-/*  DISK EVIDENCE (REAL rows, both rulesets, fabricated-shape ban):  */
+/*  DISK EVIDENCE (REAL rows, both rulesets, fabricated-shape ban):   */
 /*  5e spells.json: level 6, casting_time "1 action", dc_type WIS,    */
 /*  concentration false. 2024 spells.json: level 6, casting_time       */
 /*  "Action", dc_type WIS, concentration false. Producer forwards       */
 /*  casting_time VERBATIM (no normalization) — both bytes pinned.      */
 /*  saveDc passes through verbatim — NO innate +1 stamp in this lane   */
-/*  (contrast fear :192 / hypnotic :103 which stamp; :21-style innate  */
-/*  rows carry no bonus here). computeSpellStats guarantees numeric     */
-/*  ≥8 upstream (#1473) — the :42 gate still rejects falsy DCs.        */
+/*  (contrast hypnoticPatternEarly :140 which stamps). computeSpell-   */
+/*  Stats guarantees numeric ≥8 upstream (#1473) — the :46 gate still  */
+/*  rejects falsy DCs.                                                 */
 /*                                                                     */
 /*  QUIRKS PINNED:                                                    */
-/*  - sync-not-Promise: unlike the confusion :707 detached-IIFE        */
-/*    double-unwrap quirk (#1471 :153), this producer returns a plain  */
-/*    object — pinned so a future async-wrap trips loudly.              */
+/*  - sync-not-Promise: unlike the confusion detached-IIFE double-     */
+/*    unwrap quirk (#1471), this producer returns a plain object —     */
+/*    pinned so a future async-wrap trips loudly.                      */
 /*  - purity: two calls return fresh non-shared objects.               */
 /*  - golden unguarded-deref (#1360): spell=undefined throws TypeError */
-/*    at :42 — console-untouched, callers must pass an object.         */
-/*  - !! coercion quirk: _deferChooserSlotPayment:'false' (string) →   */
-/*    payload true — falsy/truthy table pinned (#1352 discipline).     */
-/*  - case trail (#1457): gate lowercases (:42); payload action.name is*/
-/*    a hardcoded literal, never echoing spell casing.                  */
+/*    at :46 — console-untouched, callers must pass an object.         */
+/*  - !! coercion quirk (:75): _deferChooserSlotPayment:'false'        */
+/*    (string) → payload true — falsy/truthy table pinned (#1352).    */
+/*  - case trail (#1457): gate lowercases (:46); payload action.name   */
+/*    is a hardcoded literal (:67), never echoing spell casing.        */
 /*                                                                     */
 /*  NO-CLOCK (repo mandate): producer is synchronous, opens no modal,  */
-/*  starts no timer; the popup it builds persists indefinitely until    */
-/*  answered. No auto-dismiss/timeout exists or is asserted.            */
+/*  starts no timer; the popup it builds persists indefinitely until   */
+/*  answered. No auto-dismiss/timeout exists or is asserted.          */
 /*                                                                     */
 /*  KILL MATRIX (mutant → killer):                                     */
 /*  M1 flip defer byte → t1+t2 both modes · M2 rename payload key →    */
 /*  t1/toStrictEqual key-set · M3 modalName/type bytes → t1 ·          */
 /*  M4 drop spell.slotLevel arm → t3 upcast · M5 default 6→N →         */
-/*  t3 bare row · M6 casting_time fallback → the #1178 corrupt-row pin */
-/*  (castingTime undefined + producer silent) ·                        */
+/*  t3 inherit + level-less refusal · M6 casting_time fallback →       */
+/*  t3 corrupt-row pin (castingTime undefined + producer silent) ·     */
 /*  M7 drop saveDc gate → t4 DC table · M8 case-sensitive gate →      */
 /*  t4 lowercase row · M9 echo spell.name into action.name → t4 ·      */
 /*  M10 async-wrap result → t1 notInstanceOf(Promise) ·                */
 /*  M11 reroute via shapechangeHandler/getCombatContext → t1 0-call    */
-/*  census · M12 non-verbatim saveDc (innate stamp) → t1 saveDc 19.    */
+/*  census · M12 non-verbatim saveDc (innate stamp) → t1 saveDc 19 ·   */
+/*  M13 drop roster carry (:97) → t1 roster toBe.                      */
 /*  Campaign locked to 'test-campaign'. Barrel-vs-direct (#1475/76):   */
 /*  direct './modalSpells.js' first-action import.                      */
 /* ------------------------------------------------------------------ */
@@ -81,9 +83,9 @@ import spells5e from '../../../../../../public/data/spells.json';
 import spells2024 from '../../../../../../public/data/2024/spells.json';
 
 /* Mock roster == the complete REAL import list of modalSpells.js
-   (:1 shapechangeHandler.handle, :2 damageUtils.getCombatContext —
-   #1440 line-by-line audit). Both belong to OTHER handler arms;
-   handleMassSuggestion must never touch them (0-call census, M11). */
+   (:1 shapechangeHandler.handle, :2 damageUtils.getCombatContext).
+   Both belong to OTHER handler arms; handleMassSuggestion must never
+   touch them (0-call census, M11). */
 vi.mock('../../../../automation/handlers/spells/shapechangeHandler.js', () => ({
     handle: vi.fn(),
 }));
@@ -115,7 +117,7 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
         vi.clearAllMocks();
     });
 
-    it('builds the strict massSuggestion popup envelope from REAL disk rows for both rulesets — pay-at-confirm bytes verbatim, sync and pure', () => {
+    it('builds the strict massSuggestion popup envelope from REAL disk rows for both rulesets — pay-at-confirm bytes verbatim, roster by reference, sync and pure', () => {
         const deferred5e = handleMassSuggestion(
             { ...diskRow5e, _deferChooserSlotPayment: true, slotLevel: 6 },
             19, playerStats, CAMPAIGN,
@@ -149,7 +151,7 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
 
         // Identity: playerStats forwarded by reference, not cloned (#M purity).
         expect(deferred5e.result.automationPopup.payload.playerStats).toBe(playerStats);
-        // Sync producer — NOT the confusion :707 detached-Promise form (M10).
+        // Sync producer — NOT the confusion detached-Promise form (M10).
         expect(deferred5e.result).not.toBeInstanceOf(Promise);
 
         // Purity: repeated calls yield fresh, deep-equal envelopes.
@@ -169,21 +171,18 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
         expect(deferred2024.result.automationPopup.payload.castingTime).toBe('Action');
         expect(deferred2024.result.automationPopup.payload.slotLevel).toBe(6);
 
+        // #34(ii) roster transport: a supplied roster (index.js:1358 passes
+        // the hub's characters as the 5th arg) rides the payload BY REFERENCE
+        // — the modal's inline charm-immunity gate consults the PLAYER face.
+        const roster = Object.freeze([{ name: 'PlayerAlly', rules: '5e', immunities: [] }]);
+        const withRoster = handleMassSuggestion(
+            { ...diskRow5e, _deferChooserSlotPayment: true }, 19, playerStats, CAMPAIGN, roster,
+        );
+        expect(withRoster.result.automationPopup.payload.characters).toBe(roster);
+
         // Zero side effects on this lane: the two foreign-arm deps untouched (M11).
         expect(shapechangeStub).toHaveBeenCalledTimes(0);
         expect(combatContextStub).toHaveBeenCalledTimes(0);
-    });
-
-    it('#34(ii) roster transport: a supplied roster rides the payload BY REFERENCE (the modal inline gate consults the PLAYER face)', () => {
-        const roster = Object.freeze([{ name: 'PlayerAlly', rules: '5e', immunities: [] }]);
-        const out = handleMassSuggestion({ ...diskRow5e, _deferChooserSlotPayment: true }, 19, playerStats, CAMPAIGN, roster);
-        const payload = out.result.automationPopup.payload;
-        // The transport face: same-reference roster on the payload (the #1002 idiom).
-        expect(payload.characters).toBe(roster);
-        // The render keys stay intact beside it.
-        expect(payload.saveDc).toBe(19);
-        expect(payload.slotLevel).toBe(6);
-        expect(payload.deferSlotPayment).toBe(true);
     });
 
     it('deferSlotPayment is the ONLY byte differing between pay-at-confirm and paid-at-open modes, with !! coercion semantics', () => {
@@ -204,9 +203,11 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
         expect(paid.result.automationPopup.payload)
             .toStrictEqual({ ...basePayload, deferSlotPayment: false });
 
-        // Falsy/truthy table (#1352) through the !! at :58: every falsy
+        // Falsy/truthy table (#1352) through the !! at :75: every falsy
         // open-lane byte normalizes to false; a truthy string 'false'
         // coerces to true (quirk pinned — callers must send real booleans).
+        // Only the flag byte is re-asserted per row; the full shape is
+        // already pinned by the two strict key-set faces above and in t1.
         const coercion = [
             [undefined, false], [null, false], [false, false], [0, false], ['', false],
             [true, true], [1, true], ['false', true],
@@ -217,12 +218,10 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
                 19, playerStats, CAMPAIGN,
             );
             expect(out.result.automationPopup.payload.deferSlotPayment).toBe(expected);
-            expect(out.result.automationPopup.payload)
-                .toStrictEqual({ ...basePayload, deferSlotPayment: expected });
         }
     });
 
-    it('slot-payment arithmetic byte: spell.slotLevel upcast beats disk level, disk level inherited, and a level-less row REFUSES loudly (the retired `|| 6` last-resort default is retired)', () => {
+    it('slot-level arithmetic and corrupt-row policy: upcast beats disk level, disk level inherited, a level-less row REFUSES loudly, a casting_time-less row forwards honestly and stays silent', () => {
         // Heightened/upcast lane: confirm consumes slotLevel, not level.
         const upcast = handleMassSuggestion(
             { ...diskRow5e, _deferChooserSlotPayment: true, slotLevel: 7 },
@@ -243,31 +242,28 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
         // consumeMassSuggestionSlot). The row now REFUSES loudly
         // ({ handled: false } + console.error naming the defect); no modal, zero
         // writes. (The casting_time `|| 'Action'` sibling tail was retired
-        // SEPARATELY by #1178/S111 — see the corrupt-row pin below; a bare row
-        // still answers the slot-level refusal FIRST, here.)
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // SEPARATELY by #1178/S111 — corrupt-row pin below; a bare row still
+        // answers the slot-level refusal FIRST, here.)
+        const slotErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             const bare = handleMassSuggestion(
                 { name: 'Mass Suggestion' }, 19, playerStats, CAMPAIGN,
             );
             expect(bare).toStrictEqual({ handled: false });
-            expect(errorSpy).toHaveBeenCalledTimes(1);
-            expect(String(errorSpy.mock.calls[0][0])).toContain('slot level is missing');
+            expect(slotErrorSpy).toHaveBeenCalledTimes(1);
+            expect(String(slotErrorSpy.mock.calls[0][0])).toContain('slot level is missing');
         } finally {
-            errorSpy.mockRestore();
+            slotErrorSpy.mockRestore();
         }
-    });
 
-    // #1178 (S111): the corrupt-row face of the retired casting_time `|| 'Action'`
-    // tail. The producer forwards VERBATIM — a row WITHOUT casting_time yields a
-    // payload whose castingTime key is honestly ABSENT (undefined); the loud guard
-    // is the modal's (#1171 F-c, pinned in MassSuggestionModal.pay-at-confirm.test
-    // .jsx — the two halves close the chain). The producer stays SILENT here: a
-    // second console.error would double-log the same corrupt row at open AND
-    // confirm. The healthy faces above (REAL disk rows, toStrictEqual exact key-set)
-    // are the byte-identity controls — untouched.
-    it('casting_time corrupt face: the payload honestly OMITS castingTime (the retired `|| \'Action\'` tail is gone) and the producer stays silent — the modal #1171 F-c guard is the loud catch', () => {
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // #1178 (S111): the corrupt-row face of the retired casting_time
+        // `|| 'Action'` tail. The producer forwards VERBATIM — a row WITHOUT
+        // casting_time yields a payload whose castingTime is honestly
+        // undefined; the loud guard is the modal's (#1171 F-c, pinned in
+        // MassSuggestionModal.pay-at-confirm.test.jsx — the two halves close
+        // the chain). The producer stays SILENT here: a second console.error
+        // would double-log the same corrupt row at open AND confirm.
+        const castErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             const corrupt = handleMassSuggestion(
                 { ...diskRow5e, casting_time: undefined, slotLevel: 6 }, 19, playerStats, CAMPAIGN,
@@ -278,13 +274,13 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
             // The rest of the payload is untouched (the slot face still rides).
             expect(payload.slotLevel).toBe(6);
             expect(payload.saveDc).toBe(19);
-            expect(errorSpy).not.toHaveBeenCalled();
+            expect(castErrorSpy).not.toHaveBeenCalled();
         } finally {
-            errorSpy.mockRestore();
+            castErrorSpy.mockRestore();
         }
     });
 
-    it('rejects the cast with exactly { handled: false } on every gate failure — name mismatch, missing name, falsy saveDc — and the :42 deref on a missing spell object is a golden TypeError', () => {
+    it('rejects the cast with exactly { handled: false } on every gate failure — name mismatch, missing name, falsy saveDc — the case gate never echoes caller casing, and a missing spell object is a golden TypeError', () => {
         const rejected = (spell, dc) => {
             expect(handleMassSuggestion(spell, dc, playerStats, CAMPAIGN)).toStrictEqual({ handled: false });
         };
@@ -314,7 +310,7 @@ describe('modalSpells.handleMassSuggestion (#1386) — REAL producer: gate, exac
             automation: { type: 'mass_suggestion' },
         });
 
-        // Golden unguarded deref (#1360): :42 reads spell.name with no
+        // Golden unguarded deref (#1360): :46 reads spell.name with no
         // optional-chain — a missing spell object throws, loudly, untouched.
         expect(() => handleMassSuggestion(undefined, 19, playerStats, CAMPAIGN)).toThrow(TypeError);
         expect(() => handleMassSuggestion(null, 19, playerStats, CAMPAIGN)).toThrow(TypeError);

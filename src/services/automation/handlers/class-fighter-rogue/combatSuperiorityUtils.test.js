@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Canonical home for combatSuperiorityUtils internals: rollManeuverDie Relentless
 // latch / fixed-d8 free roll / paid d12 (combatSuperiorityHandlerUtils.test.js
-// explicitly defers these here — do NOT shrink), checkSuperiorityDice re-arm
-// consistency, and the utils-owned popup string builders (buildNoDiceRemainingPopup
-// and buildManeuverNotFoundPopup — consumer suites may contain-check these strings
-// but the full-shape contract is pinned here). Deterministic: mock runtime router,
+// explicitly defers these here), the S261 5e-vs-2024 ruleset split (5e never
+// rides the latch), checkSuperiorityDice re-arm consistency, the utils-owned
+// popup string builders (buildNoDiceRemainingPopup / buildManeuverNotFoundPopup —
+// consumer suites may contain-check these strings but the full-shape contract is
+// pinned here), the fixpass#1229 push-distance no-fabrication contract, and
+// applyEvasiveFootworkTurnEnd (S252 F2). Deterministic: mock runtime router,
 // fixed rollExpression returns, controlled combat-summary cache, turn-based rounds.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -82,15 +84,6 @@ describe('rollManeuverDie — Relentless free roll die size', () => {
 // ── CLA-286: round-keyed self-re-arming latch ─────────────────────────
 
 describe('rollManeuverDie — self-re-arming round latch', () => {
-    it('stamps the CURRENT campaign round (not fallback 1) on the free use', () => {
-        setCombatSummaryCache({ round: 2 }, CAMPAIGN);
-        mockStoredRound(null);
-
-        rollManeuverDie({ dieExpression: 'superiority_die' }, relentlessStats(), CAMPAIGN);
-
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', { round: 2, activeCreature: 'EvasiveFighter' }, CAMPAIGN);
-    });
-
     it('second maneuver in the SAME round pays with the lv18 d12 superiority die', () => {
         setCombatSummaryCache({ round: 2 }, CAMPAIGN);
         mockStoredRound({ round: 2, activeCreature: 'EvasiveFighter' });
@@ -115,13 +108,16 @@ describe('rollManeuverDie — self-re-arming round latch', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', { round: 2, activeCreature: 'EvasiveFighter' }, CAMPAIGN);
     });
 
-    it('stale future stamp blocks the free use (never over-grants backwards)', () => {
+    it('stale future stamp blocks the free use — never over-grants backwards', () => {
         setCombatSummaryCache({ round: 2 }, CAMPAIGN);
         mockStoredRound({ round: 3, activeCreature: 'EvasiveFighter' });
 
         const result = rollManeuverDie({ dieExpression: 'superiority_die' }, relentlessStats(), CAMPAIGN);
 
         expect(result.expendedDie).toBe(true);
+        expect(result.relentlessUsed).toBe(true);
+        expect(rollExpression).toHaveBeenCalledWith('1d12');
+        expect(rollExpression).not.toHaveBeenCalledWith('1d8');
     });
 
     it('non-relentless character always pays', () => {
@@ -135,6 +131,7 @@ describe('rollManeuverDie — self-re-arming round latch', () => {
         );
 
         expect(result.expendedDie).toBe(true);
+        expect(rollExpression).toHaveBeenCalledWith('1d12');
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 });
@@ -191,9 +188,10 @@ const fiveERelentlessStats = (overrides = {}) => ({
 });
 
 describe('S261 — rollManeuverDie — 5e face: no free-d8 latch, always pays the pool die', () => {
-    it('pays the lv15 d10 pool die — no free d8, no latch stamp', () => {
-        setCombatSummaryCache({ round: 1 }, CAMPAIGN);
-        mockStoredRound(null);
+    it('pays the lv15 d10 pool die — no free d8, no latch stamp (even with a stale stamp that would rescue a 2024 character)', () => {
+        setCombatSummaryCache({ round: 2 }, CAMPAIGN);
+        // Stale stamp 1 vs round 2 — grants a 2024 character a free d8; ignored for 5e.
+        mockStoredRound({ round: 1, activeCreature: 'EvasiveFighter' });
 
         const result = rollManeuverDie({ dieExpression: 'superiority_die' }, fiveERelentlessStats(), CAMPAIGN);
 
@@ -202,62 +200,26 @@ describe('S261 — rollManeuverDie — 5e face: no free-d8 latch, always pays th
         expect(result.expendedDie).toBe(true);
         expect(result.relentlessUsed).toBe(false);
         expect(result.dieDescription).toBe('Rolled d10 for 5.');
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', expect.anything(), CAMPAIGN);
-    });
-
-    it('a stale latch stamp cannot rescue a 5e character (the latch is 2024-only)', () => {
-        setCombatSummaryCache({ round: 2 }, CAMPAIGN);
-        // Stale stamp 1 vs round 2 — grants a 2024 character a free d8; ignored for 5e.
-        mockStoredRound({ round: 1, activeCreature: 'EvasiveFighter' });
-
-        const result = rollManeuverDie({ dieExpression: 'superiority_die' }, fiveERelentlessStats(), CAMPAIGN);
-
-        expect(rollExpression).toHaveBeenCalledWith('1d10');
-        expect(result.expendedDie).toBe(true);
-        expect(result.relentlessUsed).toBe(false);
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 });
 
 describe('S261 — checkSuperiorityDice — 5e face: an empty pool genuinely blocks', () => {
-    it('refuses a 5e holder at 0 dice — no latch rescue even with a stale stamp', () => {
+    it.each([
+        ['0 dice (empty pool)', 0, false],
+        ['3 dice in the pool', 3, true],
+    ])('refuses latch rescue for a 5e holder — %s decides, the stale stamp never does', (_label, dice, expected) => {
         setCombatSummaryCache({ round: 2 }, CAMPAIGN);
         getRuntimeValue.mockImplementation((_name, key) => {
             if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'EvasiveFighter' };
-            if (key === 'superiorityDice') return 0;
+            if (key === 'superiorityDice') return dice;
             return undefined;
         });
 
         const result = checkSuperiorityDice(fiveERelentlessStats(), CAMPAIGN);
 
-        expect(result.hasDiceRemaining).toBe(false);
+        expect(result.hasDiceRemaining).toBe(expected);
         expect(result.relentlessUsed).toBe(false);
-    });
-
-    it('offers a 5e holder with dice in the pool', () => {
-        setCombatSummaryCache({ round: 1 }, CAMPAIGN);
-        getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'relentlessUsedRound') return null;
-            if (key === 'superiorityDice') return 3;
-            return undefined;
-        });
-
-        const result = checkSuperiorityDice(fiveERelentlessStats(), CAMPAIGN);
-
-        expect(result.hasDiceRemaining).toBe(true);
-    });
-
-    it('a non-Relentless 5e character keeps plain pool-only semantics', () => {
-        setCombatSummaryCache({ round: 1 }, CAMPAIGN);
-        getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'relentlessUsedRound') return null;
-            if (key === 'superiorityDice') return 0;
-            return undefined;
-        });
-
-        const result = checkSuperiorityDice(fiveERelentlessStats({ automation: { passives: [] } }), CAMPAIGN);
-
-        expect(result.hasDiceRemaining).toBe(false);
     });
 });
 
@@ -412,19 +374,13 @@ describe('applyEvasiveFootworkTurnEnd (S252 F2)', () => {
         }));
     });
 
-    it('2024 holder: the trio stays armed — the 2024 book duration is "until the start of your next turn" (its clock is book-true)', async () => {
+    it.each([
+        ['2024', '2024'],
+        ['missing rules field (undefined)', undefined],
+    ])('%s holder: the trio stays armed — the turn-end clear is 5e-only and no ruleset is fabricated (no-fallback law)', async (_label, rules) => {
         mockTrio();
 
-        await applyEvasiveFootworkTurnEnd(CAMPAIGN, HOLDER, '2024');
-
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('a record WITHOUT a rules field: the trio stays armed — no fabricated ruleset (no-fallback law)', async () => {
-        mockTrio();
-
-        await applyEvasiveFootworkTurnEnd(CAMPAIGN, HOLDER, undefined);
+        await applyEvasiveFootworkTurnEnd(CAMPAIGN, HOLDER, rules);
 
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();

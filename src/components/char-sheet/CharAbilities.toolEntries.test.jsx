@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 // CharAbilities tool-entry cells: which inventory tools appear, under which ability
 // row, and with what computed bonus (proficiency, exhaustion, negative formatting).
 // Click-to-roll behavior for tool entries is covered in reliableTalent /
@@ -121,28 +121,21 @@ describe('CharAbilities tool entries', () => {
     expect(screen.queryByText(/Non-tool item/)).not.toBeInTheDocument();
   });
 
-  it('shows ability-bonus-only entries for non-proficient tools, including negative bonuses', async () => {
-    // toolProficiencies missing entirely => treated as not proficient.
+  it('renders non-proficient tools with ability bonus only, and applies the exhaustion penalty into negative totals', async () => {
+    // toolProficiencies missing entirely => treated as not proficient (no PB added).
+    // Dexterity lowered to -2 so both tools go negative under exhaustion 8:
+    //   Healer's Kit:   wis(2)  - exhaustion(8) = -6
+    //   Thieves' Tools: dex(-2) - exhaustion(8) = -10
     const stats = statsWith({
       toolProficiencies: undefined,
       inventory: { equipped: ["Healer's Kit", "Thieves' Tools"], backpack: [] },
       abilityBonuses: { Dexterity: -2 },
     });
-    render(ui(stats));
-
-    await screen.findByText("Healer's Kit (+2)"); // wis(2), no proficiency
-    expect(abilityRow('Dexterity').getByText("Thieves' Tools (-2)")).toBeInTheDocument(); // dex(-2), minus sign shown
-  });
-
-  it('applies the exhaustion penalty to tool bonuses, into negative totals', async () => {
-    const stats = statsWith({
-      toolProficiencies: ["Healer's Kit"],
-      inventory: { equipped: ["Healer's Kit"], backpack: [] },
-    });
-    // wis(2) + prof(3) - exhaustion(8) = -3
     render(ui(stats, 8));
 
-    await screen.findByText("Healer's Kit (-3)");
+    await screen.findByText("Healer's Kit (-6)");
+    expect(abilityRow('Wisdom').getByText("Healer's Kit (-6)")).toBeInTheDocument();
+    expect(abilityRow('Dexterity').getByText("Thieves' Tools (-10)")).toBeInTheDocument();
   });
 
   it('renders no tool entries when inventory is missing or empty', async () => {

@@ -1,17 +1,17 @@
-// @maintained-by-ai 2026-10-19
-// LANE: createNpcClickHandler.js lines 40-45 — external getMonsterData fallback ONLY
+// @maintained-by-ai 2026-12-24
+// LANE: createNpcClickHandler.js :57-62 — external getMonsterData fallback ONLY
 // ("fallback hit + no-statblock no-op", per the cite map in createNpcClickHandler-early-return.test.jsx:9).
 // Cite map (siblings own the rest — do not duplicate here):
 //   localhost guard truth table (blocked + obeyed)      → createNpcClickHandler-early-return.test.jsx:4-6
 //   npc path / format-null fall-INTO fallback / skips   → createNpcClickHandler-npc-path.test.jsx (:107, :131)
 //   wildshape / polymorph / shapechange form handlers    → createNpcClickHandler-{wildshape,polymorph,shapechange}.test.jsx
 //   runtime monsterIndex merge path                      → createNpcClickHandler-monster-path.test.jsx
-// Old -> new map:
-//   'should call getMonsterData when runtime creature has no transformation data'
-//     → test 1 (strengthened: exact-once counts, verbatim popup-object identity, zero-network guard)
-//   'should not set viewing monster when getMonsterData returns null'
-//     → test 2 (strengthened: pins that the lookup was reached, so the silent popup is
-//        attributable to the null-statblock branch — not an accidental early return)
+// 2026-12-24 pass: both tests KEPT (this file is the family-designated fallback lane —
+//   polymorph.test.jsx:37 cut its own fallback test in favor of test 1 below). Fixed stale
+//   source line refs (:40-45 → :57-62) and stated test 1's fixture rationale: the FORMLESS
+//   RUNTIME CREATURE PRESENT is the discriminator — a regression that early-returned whenever
+//   a runtimeCreature was found turns test 1 red, and no sibling pins that premise (every
+//   other fallback-reach test arrives via npc-miss, format-null, or matcher-true-run-false).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createNpcClickHandler } from './createNpcClickHandler.js';
 import { getCombatSummary } from '../../services/encounters/combatData.js';
@@ -55,8 +55,8 @@ describe('createNpcClickHandler - fallback to getMonsterData', () => {
     });
 
     it('opens the popup from getMonsterData for a combat creature with no NPC twin and no form data, exactly once, verbatim', async () => {
-        // Runtime creature present but formless: matches() on every real
-        // NPC_FORM_HANDLER must be false (bisect: delete lines 41-45 → red).
+        // Runtime creature present but formless: matches() false on every real
+        // NPC_FORM_HANDLER (bisect: delete the fallback at :57-62 → red).
         vi.mocked(getCombatSummary).mockReturnValue({
             creatures: [{ name: 'UnknownCreature', type: 'npc' }],
         });

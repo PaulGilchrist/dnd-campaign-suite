@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // TRIO SEAM MAP (resistancesValidation family — don't duplicate across these lanes):
 //   resistancesValidation.test.js           → THIS FILE: validateResistances message contract (ungranted /
 //                                             duplicates / unselected-grants / empty-selection info) + the
@@ -95,21 +95,18 @@ describe('resistancesValidation', () => {
   });
 
   describe('getPreSelectedResistances', () => {
-    it('passes limits through as { resistances, immunities } only, and stays empty on null data', async () => {
+    // Wrapper shape only. Null-data tolerance (null raceData/classData → empty
+    // arrays) is pinned in the sibling extraction lanes (Limits lane, Immunities
+    // lane) — the wrapper adds no logic of its own, so no duplicate null proof here.
+    it('forwards limits as { resistances, immunities } only, stripping the details field', async () => {
       mockData(tieflingRaceData(), fireImmunityClassData());
 
       const result = await getPreSelectedResistances(
         baseArgs({ race: { name: 'Tiefling' }, class: { name: 'Fighter' } }),
       );
 
-      // Wrapper contract: forwards both arrays and strips limits' `details`.
+      // toEqual is exact on keys: a leaked `details` field would fail this.
       expect(result).toEqual({ resistances: ['Fire'], immunities: ['Fire'] });
-
-      mockData(null, null);
-
-      const emptyResult = await getPreSelectedResistances(baseArgs());
-
-      expect(emptyResult).toEqual({ resistances: [], immunities: [] });
     });
   });
 
@@ -161,14 +158,21 @@ describe('resistancesValidation', () => {
       expect(warnings).toEqual([expected]);
     });
 
-    it('emits exactly one warning per issue category (ungranted and duplicate coexist, in order)', async () => {
+    it('emits ungranted-then-duplicate in order, excludes granted selected types, and suppresses the grants info', async () => {
       mockData(tieflingRaceData(), emptyClassData());
 
       const warnings = await validateResistances(
         baseArgs({ race: { name: 'Tiefling' }, resistances: ['Fire', 'Fire', 'Cold'], immunities: [] }),
       );
 
-      expect(warnings.map((w) => w.message)).toEqual([UNGRANTED_RES_COLD, DUP_RES]);
+      // Full-array equality proves four claims at once: Fire (granted AND
+      // selected) is never reported as ungranted — only Cold is; the duplicate
+      // fires exactly once, after the ungranted warning; and the
+      // unselected-grants info stays silent because Fire IS selected.
+      expect(warnings).toEqual([
+        { message: UNGRANTED_RES_COLD, type: 'warning' },
+        { message: DUP_RES, type: 'warning' },
+      ]);
     });
 
     it.each([
@@ -177,24 +181,31 @@ describe('resistancesValidation', () => {
         raceData: tieflingRaceData(),
         classData: emptyClassData(),
         args: { race: { name: 'Tiefling' } },
-        expected: GRANTS_RES_INFO,
+        expected: [
+          { message: 'Your 5e Tiefling Wizard does not grant any resistances or immunities at level 1.', type: 'info' },
+          { message: GRANTS_RES_INFO, type: 'info' },
+        ],
       },
       {
         name: 'class-granted',
         raceData: emptyRaceData(),
         classData: fireImmunityClassData(),
         args: { class: { name: 'Fighter' } },
-        expected: GRANTS_IMM_INFO,
+        expected: [
+          { message: 'Your 5e Human Fighter does not grant any resistances or immunities at level 1.', type: 'info' },
+          { message: GRANTS_IMM_INFO, type: 'info' },
+        ],
       },
-    ])('infos about $name grants left unselected (plus empty-selection info)', async ({ raceData, classData, args, expected }) => {
+    ])('infos about $name grants left unselected — full two-info contract', async ({ raceData, classData, args, expected }) => {
       mockData(raceData, classData);
 
       const warnings = await validateResistances(baseArgs({ ...args, resistances: [], immunities: [] }));
 
-      // Quirk pinned honestly: an empty selection also fires the "does not grant any"
-      // info, so unselected grants always produce exactly two info entries.
-      expect(warnings).toHaveLength(2);
-      expect(warnings[1]).toEqual({ message: expected, type: 'info' });
+      // Honest pin of a source quirk: the empty-selection "does not grant any"
+      // info fires on EMPTY SELECTION ALONE, so it directly contradicts the
+      // grants info that follows it (misleading copy — reported as a source
+      // defect in the 2026-12-24 test audit; pinned here until ruled on).
+      expect(warnings).toEqual(expected);
     });
 
     it.each([
@@ -233,17 +244,6 @@ describe('resistancesValidation', () => {
       );
 
       expect(warnings).toEqual([]);
-    });
-
-    it('names only the ungranted subset when selection partially overlaps grants', async () => {
-      mockData(tieflingRaceData(), emptyClassData());
-
-      const warnings = await validateResistances(
-        baseArgs({ race: { name: 'Tiefling' }, resistances: ['Fire', 'Cold'], immunities: [] }),
-      );
-
-      // Fire is granted (and selected) — only Cold is reported, and no grants info fires.
-      expect(warnings).toEqual([{ message: UNGRANTED_RES_COLD, type: 'warning' }]);
     });
   });
 });

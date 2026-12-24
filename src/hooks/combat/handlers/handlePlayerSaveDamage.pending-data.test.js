@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-23
 // Owns the pendingSave data-shape contract: the record written into
 // pendingSaves[promptId] (and handed to pendingSaveRegistry) BEFORE the
-// player's save prompt resolves. Sibling lanes: adv/dis resolution →
-// .advantage-disadvantage, crit/trap arms → .ma0298-crit-trap, popup/log
-// payloads → base + .logging, spell-origin prompt marker → .integration.
+// player's save prompt resolves — golden keyset, inert defaults, unresolved
+// snapshot, rider passthrough by reference. Sibling lanes: sendSavePrompt
+// payload + popup/log payloads → base + .logging; adv/dis resolution →
+// .advantage-disadvantage, crit/trap arms → .ma0298-crit-trap, spell-origin
+// prompt marker → .integration.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -106,7 +108,6 @@ import { isCircleOfPowerActive } from '../../../services/automation/handlers/buf
 import { createPlayerSaveDamageHandler } from './handlePlayerSaveDamage.js';
 import { computeConditionEffects } from '../../../services/combat/conditions/conditionEffects.js';
 import { applyDamageToTarget } from '../../../services/rules/combat/applyDamage.js';
-import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
 import { registerPendingSavePrompt } from '../../../services/combat/auras/pendingSaveRegistry.js';
 
 const BASE_CONTEXT = {
@@ -182,13 +183,18 @@ describe('handlePlayerSaveDamage - pending save data shape', () => {
         isCircleOfPowerActive.mockReturnValue(false);
     });
 
-    it('writes the exact golden keyset with inert defaults for a plain save spell', async () => {
+    it('writes the exact golden keyset with inert defaults, leaving the save unresolved', async () => {
         const handler = createPlayerSaveDamageHandler(deps);
         await invokeHandler(handler);
 
         const pending = deps.pendingSaves['test-guid-1234'];
         expect(pending).toBeDefined();
+        // Exact keyset: an extra key (e.g. a pre-applied save outcome such as
+        // saveResult/finalDamage) fails this equality — the record is a
+        // damage snapshot taken BEFORE the player's answer.
         expect(Object.keys(pending).sort()).toEqual(GOLDEN_PENDING_KEYS);
+        // The prompt is outstanding: nothing has been applied to the target yet.
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
         expect(pending).toMatchObject({
             targetName: 'TestWizard',
             rawDamage: 5,
@@ -225,26 +231,13 @@ describe('handlePlayerSaveDamage - pending save data shape', () => {
         expect(registerPendingSavePrompt).toHaveBeenCalledWith('test-guid-1234', pending);
     });
 
-    it('captures unresolved prompt state — raw damage untouched, no save outcome applied yet', async () => {
-        const handler = createPlayerSaveDamageHandler(deps);
-        await invokeHandler(handler);
-
-        const pending = deps.pendingSaves['test-guid-1234'];
-        // dcSuccess='half' is stored as the resolution policy, not pre-applied.
-        expect(pending.rawDamage).toBe(5);
-        expect(pending).not.toHaveProperty('saveResult');
-        expect(pending).not.toHaveProperty('finalDamage');
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-        // The prompt is outstanding — waiting for the player's answer.
-        expect(sendSavePrompt).toHaveBeenCalledWith('test-campaign', expect.objectContaining({ promptId: 'test-guid-1234' }));
-    });
-
     it('rides rider context fields through to pending, preserving object references', async () => {
         const handler = createPlayerSaveDamageHandler(deps);
         const statusEffects = ['exhaustion', 'poisoned'];
         const playerStats = { level: 10, class: { name: 'Wizard' } };
         const context = {
             ...BASE_CONTEXT,
+            attackerName: 'EnemyMage',
             isCantrip: true,
             overchannelActive: true,
             overchannelUseCount: 2,
@@ -262,6 +255,7 @@ describe('handlePlayerSaveDamage - pending save data shape', () => {
 
         const pending = deps.pendingSaves['test-guid-1234'];
         expect(pending).toMatchObject({
+            attackerName: 'EnemyMage',
             isCantrip: true,
             overchannelActive: true,
             overchannelUseCount: 2,

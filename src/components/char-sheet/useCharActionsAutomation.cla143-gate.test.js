@@ -1,11 +1,20 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // CLA-143 READ-side gate lane: the feature-row lane must gate `after_attack_action`
 // rows on `_attackActionTakenRound === getCurrentCombatRound()` — refusal (popup +
 // byte-exact `<feature>_refused` log, §5 convention) with ZERO writes, or proceed
 // with the Focus pre-spend (exactly 1, CLA-159) and dispatch.
+// Refusal faces (one it.each, one row per distinct read shape): never armed (the
+// B5-1 null leg = 0, finite by contract), stale round (round-wrap re-arm), and the
+// corrupt `.round` face — B5-1 fail-closed + ONE loud console.error (:226-230);
+// normal refusals stay SILENT (popup + audit log only), which the loud=0 pin holds.
+// A `{ round: 0 }` face is deliberately NOT tested: getCurrentCombatRound is
+// 1-based (`cs.round ?? 1`, combatData.js) so a round-0 stamp can never exist, and
+// against any live round it converts to the same value as the null leg.
 // Owned elsewhere: latch WRITE seam → useCharActionsAttackHandlers.cla143-stamp.test.js;
-// Fleet Step grant → useCharActionsAutomation.fleetStep.test.js;
-// after_casting_action_spell refusal + FP cost lanes → useCharActionsAutomation.test.js.
+// Fleet Step grant → useCharActionsAutomation.fleetStep.test.js (its refusal case is
+// the no-arm contrast, not this gate's log/zero-write contract);
+// after_casting_action_spell refusal + FP cost math → useCharActionsAutomation.test.js
+// (rows there carry no trigger, so the CLA-143 gate never fires in that suite).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useCharActionsAutomation from './useCharActionsAutomation.js';
 
@@ -61,12 +70,13 @@ const monkStats = {
     specialActions: [],
 };
 
-function createHarness(armedRound) {
+// latchFace is the RAW stored `_attackActionTakenRound` shape the gate reads
+// (null / { round } / corrupt { round }) — tests supply faces, never derived values.
+function createHarness(latchFace) {
     const getRuntimeValue = vi.fn((charKey, key) => {
         if (key === 'activeBuffs') return [];
         if (key === 'focusPoints') return 20;
-        if (key === '_attackActionTakenRound') return armedRound == null ? null : { round: armedRound, activeCreature: 'Disciplined_Monk' };
-        if (key === 'lastActionSpellCast') return null;
+        if (key === '_attackActionTakenRound') return latchFace;
         return undefined;
     });
     const hooks = {
@@ -98,31 +108,39 @@ describe('CLA-143 after_attack_action gate (row lane, read side)', () => {
     });
 
     it.each([
-        { armedRound: null, branch: 'no latch stored — never armed' },
-        { armedRound: 0, branch: 'latch reads round 0' },
-        { armedRound: 3, branch: 'armed on a previous round (round-wrap re-arm)' },
-    ])('refuses Flurry with zero writes and zero dispatch — $branch (live round 5)', async ({ armedRound }) => {
-        const hooks = createHarness(armedRound);
-        await useCharActionsAutomation(hooks).handleAutomationAction(flurryRow);
+        { latch: null, loud: 0, branch: 'no latch stored — never armed' },
+        { latch: { round: 3, activeCreature: 'Disciplined_Monk' }, loud: 0, branch: 'armed on a previous round (round-wrap re-arm)' },
+        { latch: { round: 'abc', activeCreature: 'Disciplined_Monk' }, loud: 1, branch: 'corrupt .round face — B5-1 fails closed LOUD' },
+    ])('refuses Flurry with zero writes and zero dispatch — $branch (live round 5)', async ({ latch, loud }) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const hooks = createHarness(latch);
+            await useCharActionsAutomation(hooks).handleAutomationAction(flurryRow);
 
-        expect(hooks.setPopupHtml).toHaveBeenCalledWith('<b>Heightened Flurry of Blows</b><br/>You must take the Attack action first.');
-        expect(hooks.addEntry).toHaveBeenCalledTimes(1);
-        expect(hooks.addEntry).toHaveBeenCalledWith(campaignName, {
-            type: 'automation',
-            characterName: 'Disciplined_Monk',
-            automationType: 'heightened_flurry_of_blows_refused',
-            name: 'Heightened Flurry of Blows',
-            description: 'Heightened Flurry of Blows refused — no_attack_action_taken: You must take the Attack action first.',
-            timestamp: expect.any(Number),
-        });
-        // Focus is 20 (>0): the refusal sits BEFORE the pre-spend and burns nothing —
-        // the injected setter has no calls at all, not just no focusPoints write.
-        expect(hooks.setRuntimeValue).not.toHaveBeenCalled();
-        expect(hooks.executeHandler).not.toHaveBeenCalled();
+            expect(hooks.setPopupHtml).toHaveBeenCalledWith('<b>Heightened Flurry of Blows</b><br/>You must take the Attack action first.');
+            expect(hooks.addEntry).toHaveBeenCalledTimes(1);
+            expect(hooks.addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'automation',
+                characterName: 'Disciplined_Monk',
+                automationType: 'heightened_flurry_of_blows_refused',
+                name: 'Heightened Flurry of Blows',
+                description: 'Heightened Flurry of Blows refused — no_attack_action_taken: You must take the Attack action first.',
+                timestamp: expect.any(Number),
+            });
+            // Focus is 20 (>0): the refusal sits BEFORE the pre-spend and burns nothing —
+            // the injected setter has no calls at all, not just no focusPoints write.
+            expect(hooks.setRuntimeValue).not.toHaveBeenCalled();
+            expect(hooks.executeHandler).not.toHaveBeenCalled();
+            // Loud ONLY for the corrupt read — the silent-NaN regression this pins:
+            // a normal refusal surfaces via popup + audit log alone, never console noise.
+            expect(errSpy).toHaveBeenCalledTimes(loud);
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 
     it('proceeds when the latch matches the live round: FP spends exactly 1, then dispatch', async () => {
-        const hooks = createHarness(combatRound.current);
+        const hooks = createHarness({ round: combatRound.current, activeCreature: 'Disciplined_Monk' });
         await useCharActionsAutomation(hooks).handleAutomationAction(flurryRow);
 
         expect(hooks.executeHandler).toHaveBeenCalledWith(flurryRow, monkStats, campaignName, 'test-map', []);

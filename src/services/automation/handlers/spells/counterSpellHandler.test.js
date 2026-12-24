@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── QUAD seam map — counterSpellHandler.js ─────────────────────────────
@@ -25,21 +25,26 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 //     (§42 gridless-lenient isWithinRange; the out-of-range refusal + the
 //     both-range-legs call census live in the dedicated describe below).
 //   • spell detection (fixpass#401): the spellOriginLastAttack event-class
-//     probe (monsterSpellReflection MA-1488 byte-mirror — the #398
-//     gateNearbySpellCast in-family precedent); every OR-clause branch
-//     ISOLATED by nulling the other origin fields, plus spell-name
-//     resolution ('unknown spell' when unnamed)
-//   • spell-level honesty pin: the source performs NO spell-level
-//     comparison anywhere in this chain — there is no auto-counter/auto-fail
-//     path for equal/lower-level spells (2024 or 5e); handle() ALWAYS arms
-//     the CON save prompt, saveType hardcoded 'CON' regardless of
-//     auto.saveType. Pinned as-is.
-//   • save prompt creation content: createSaveListener exact args,
-//     buildSaveDc(auto, playerStats) inputs, metamagicHeighten disadvantage,
-//     the initial ability_use trigger log (full string), exactly one
-//     'save-result' listener armed per accepted trigger
-//   • popup envelope: full strict-table payload pins, feature-name
-//     override/default
+//     probe (monsterSpellReflection MA-1488 byte-mirror of the MA-0013
+//     isSpellOriginLastAttack seam). This lane pins the HANDLER's wiring of
+//     the real predicate + spell-name resolution ('unknown spell' when
+//     unnamed) with two representative faces (named MA-0245 damageSchool
+//     default + unnamed spell-save). The predicate's individual OR-clause
+//     branches are NOT re-pinned here — they are canonical in
+//     MonsterCardHelpers.gated-reaction.test.js (one admit row per OR
+//     clause) and exercised through real code by reactionDamageHandler.test
+//     + monsterSpellReflection.test. The plain-weapon refusal face is pinned
+//     in the validation-gates block.
+//   • save prompt creation + spell-level honesty: buildSaveDc(auto,
+//     playerStats) inputs; saveType hardcoded 'CON' even when the
+//     automation declares DEX (the source performs NO spell-level comparison
+//     in this chain — no auto-counter/auto-fail path for equal/lower-level
+//     spells); metamagicHeighten disadvantage; the initial ability_use
+//     trigger log (full string).
+//   • feature-name resolution: action.name override flows into the popup
+//     name + trigger log; falsy name falls back to 'Counterspell'. The
+//     canonical accept-path popup envelope (incl. resolved: true) is pinned
+//     by the spell-detection named face.
 // Owned elsewhere — not re-pinned here: handleSaveResult reactions,
 // rollback args, broadcast payload and promptId guard (#1893); addEntry
 // rejections, service-failure propagation, and the FLAGGED rollback-rejection
@@ -336,22 +341,19 @@ describe('counterSpellHandler.handle', () => {
     });
   });
 
-  // fixpass#401: the probe is spellOriginLastAttack (event class) — every
-  // OR-clause branch ISOLATED by nulling the other origin fields. The
-  // pre-fix looksLikeSpellAttack branch table flipped to the fixed predicate:
-  // the attackName-alone and saveType-alone admissions (which let plain
-  // weapon attacks through) are GONE — the plain weapon-attack press now
-  // refuses in the validation-gates block above; the genuine spell-attack /
-  // spell-save presses below stay the untouched-face pins.
-  describe('spell detection (spellOriginLastAttack branches, isolated)', () => {
+  // fixpass#401: the probe is spellOriginLastAttack (event class). This lane
+  // pins the HANDLER's wiring of the real predicate + spell-name resolution
+  // with two representative faces: the named MA-0245 damageSchool default and
+  // an unnamed spell-save ('unknown spell' fallback). The predicate's
+  // individual OR-clause branches are canonical in
+  // MonsterCardHelpers.gated-reaction.test.js (one admit row per OR clause)
+  // and exercised through real code by reactionDamageHandler.test.js +
+  // monsterSpellReflection.test.js — not re-pinned here. The plain-weapon
+  // refusal face lives in the validation-gates block above.
+  describe('spell detection (handler wiring of spellOriginLastAttack + name resolution)', () => {
     it.each([
       ['damageSchool-stamped spell attack (MA-0245 default)', {}, 'Fire Bolt'],
-      ['rollType spell-attack', { damageFormula: null, damageSchool: null, rollType: 'spell-attack' }, 'Fire Bolt'],
-      ['rollType spell-save', { damageFormula: null, attackName: null, damageSchool: null, rollType: 'spell-save' }, 'unknown spell'],
-      ['attackType spell', { damageFormula: null, attackName: null, damageSchool: null, rollType: 'attack', attackType: 'spell' }, 'unknown spell'],
-      ['isSpellDamage', { damageFormula: null, attackName: null, damageSchool: null, rollType: 'attack', isSpellDamage: true }, 'unknown spell'],
-      ['saveType + saveDc pair', { damageFormula: null, attackName: null, damageSchool: null, rollType: 'attack', saveType: 'CON', saveDc: 15 }, 'unknown spell'],
-      ['named spell save-roll', { damageFormula: null, damageSchool: null, saveType: null, attackName: 'Ray of Frost', rollType: 'spell-save' }, 'Ray of Frost'],
+      ['unnamed spell-save (attackName null)', { damageFormula: null, attackName: null, damageSchool: null, rollType: 'spell-save' }, 'unknown spell'],
     ])('admits %s — spell resolves to \'%s\' full-string popup', async (_label, attackEvent, spellName) => {
       findLastAttack.mockResolvedValue(makeLastAttack({ attackEvent }));
       const action = makeAction();
@@ -374,37 +376,17 @@ describe('counterSpellHandler.handle', () => {
     });
   });
 
-  describe('spell-level honesty (no auto-counter path exists)', () => {
-    // Source check: handle() never compares spell levels — there is no
-    // auto-counter for lower-level spells and no auto-fail shortcut. It
-    // ALWAYS prompts; saveType is hardcoded CON on the prompt. Pinned as-is.
-    it.each([
-      ['no spell metadata on the action (cantrip target)', {}],
-      ['level-9 upcast target', { spell: { level: 9, isUpcast: true, upcastLevel: 9 } }],
-      ['automation declares a DEX save', { automation: { type: 'counterspell', saveType: 'DEX' } }],
-    ])('still arms the CON save prompt when %s', async (_label, patch) => {
-      const action = { ...makeAction(), ...patch };
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result.payload.description).toBe(
-        "Goblin's 'Fire Bolt' is being countered — Goblin must make a CON saving throw (DC 15).");
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin',
-        saveType: 'CON',
-        saveDc: 15,
-        disadvantage: false,
-      });
-    });
-  });
-
+  // Spell-level honesty is folded into the CON-save pin below: the source
+  // performs NO spell-level comparison in this chain (no auto-counter /
+  // auto-fail path for equal/lower-level spells) and hardcodes saveType
+  // 'CON' on the prompt regardless of auto.saveType — proven by driving a
+  // DEX-declaring automation and asserting the prompt + copy are still CON.
   describe('save prompt creation', () => {
-    it('arms a CON save prompt on the attacker via buildSaveDc(auto, playerStats)', async () => {
+    it('arms the CON save prompt via buildSaveDc(auto, playerStats) — saveType hardcoded CON even when the automation declares DEX', async () => {
       const ps = makePlayerStats();
-      const action = makeAction();
+      const action = makeAction({ saveType: 'DEX' });
 
-      await handle(action, ps, campaignName, null);
+      const result = await handle(action, ps, campaignName, null);
 
       expect(buildSaveDc).toHaveBeenCalledTimes(1);
       expect(buildSaveDc).toHaveBeenCalledWith(action.automation, ps);
@@ -415,6 +397,9 @@ describe('counterSpellHandler.handle', () => {
         saveDc: 15,
         disadvantage: false,
       });
+      // The user-facing copy still says CON even though the automation declared DEX
+      expect(result.payload.description).toBe(
+        "Goblin's 'Fire Bolt' is being countered — Goblin must make a CON saving throw (DC 15).");
     });
 
     it('arms with disadvantage when metaCtx.metamagicHeighten is set', async () => {
@@ -445,35 +430,13 @@ describe('counterSpellHandler.handle', () => {
         promptId: PROMPT_ID,
       });
     });
-
-    it('arms exactly one save-result listener per accepted trigger', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(armedListeners()).toHaveLength(1);
-      expect(typeof armedListeners()[0][1]).toBe('function');
-    });
   });
 
-  describe('popup envelope', () => {
-    it('returns the exact automation_info popup on an accepted trigger', async () => {
-      const action = makeAction();
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Counterspell',
-          targetName: 'Goblin',
-          description: "Goblin's 'Fire Bolt' is being countered — Goblin must make a CON saving throw (DC 15).",
-          automation: action.automation,
-        },
-        resolved: true, // ledger #21 Design I — the counter COMMITTED (save prompt armed); resolution-leg pin
-      });
-    });
-
-    it('uses action.name as the feature name when provided', async () => {
+  // The canonical accept-path popup envelope (name/targetName/description/
+  // automation + resolved: true) is pinned by the spell-detection named face
+  // above; this block pins feature-name resolution only.
+  describe('feature name resolution', () => {
+    it('uses action.name as the feature name when provided (popup + trigger log)', async () => {
       const action = { ...makeAction(), name: 'Heightened Counterspell' };
 
       const result = await handle(action, makePlayerStats(), campaignName, null);

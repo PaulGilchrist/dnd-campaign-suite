@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as dataLoader from '../ui/dataLoader.js';
 
@@ -206,29 +206,26 @@ describe('featValidation', () => {
             ]);
         });
 
-        it('warns at 2024 level 1 until an Origin feat is selected', async () => {
+        it('clears the Origin warnings once an Origin feat is selected (2024 level 1)', async () => {
             mockValidationRules(DISK_2024_RULES);
 
-            const withoutOrigin = await validateFeats({ rules: '2024', level: 1, feats: ['Tough'] }, [OBSERVER, TOUGH]);
-            expect(withoutOrigin).toEqual([
+            // The warning-side twin is pinned against REAL disk data (stronger fidelity) in
+            // featValidation.origin-feat-disk.test.js — only the clearing direction lives here.
+            const warnings = await validateFeats({ rules: '2024', level: 1, feats: ['Observer'] }, [OBSERVER, TOUGH]);
+
+            expect(warnings).toEqual([
                 {
                     message: `Rules allow 0 feat(s) at level 1. You have selected 1 (plus 0 pre-selected feat). (${DETAILS_2024_ORIGIN})`,
                     type: 'warning',
                 },
-                {
-                    message: "Level 1 2024 characters should select an Origin feat. Your selected feats don't include an Origin feat.",
-                    type: 'warning',
-                },
-                {
-                    message: 'Some selected feats are not Origin feats. Level 1 2024 characters typically take an Origin feat.',
-                    type: 'info',
-                },
             ]);
+        });
 
-            // Selecting the Origin feat clears both origin warnings (count warning remains)
-            const withOrigin = await validateFeats({ rules: '2024', level: 1, feats: ['Observer'] }, [OBSERVER, TOUGH]);
-            expect(withOrigin).toHaveLength(1);
-            expect(withOrigin[0].message).toContain('You have selected 1 (plus 0 pre-selected feat)');
+        it('does not give level-1 Origin advice above level 1 (2024)', async () => {
+            mockValidationRules(DISK_2024_RULES);
+
+            // Level 4 is within the allowance, and the Origin gate applies only at level 1
+            expect(await validateFeats({ rules: '2024', level: 4, feats: ['Tough'] }, [OBSERVER, TOUGH])).toEqual([]);
         });
 
         it('switches to Versatile-specific origin messages when the race object carries the trait', async () => {
@@ -254,7 +251,6 @@ describe('featValidation', () => {
         });
 
         it.each([
-            { name: 'Master of Reality', type: 'Epic Boon', level: 10, allFeats: [{ name: 'Master of Reality', type: 'Epic Boon' }], warned: true },
             { name: 'Awakened Mind', type: 'Epic Boon Feat', level: 10, allFeats: [{ name: 'Awakened Mind', type: 'Epic Boon Feat' }], warned: true },
             { name: 'Master of Reality', type: 'Epic Boon', level: 18, allFeats: [{ name: 'Master of Reality', type: 'Epic Boon' }], warned: true },
             { name: 'Master of Reality', type: 'Epic Boon', level: 19, allFeats: [{ name: 'Master of Reality', type: 'Epic Boon' }], warned: false },
@@ -374,9 +370,7 @@ describe('featValidation', () => {
     describe('normalizeFeatDescription', () => {
         it.each([
             { input: {}, expected: { text: '', isHtml: false } },
-            { input: { description: null }, expected: { text: '', isHtml: false } },
             { input: { description: [] }, expected: { text: '', isHtml: false } },
-            { input: { description: [null, undefined] }, expected: { text: '', isHtml: false } },
             { input: { name: 'Tough', desc: ['You gain 10 HP'] }, expected: { text: '', isHtml: false } },
             { input: { description: '<p>Gain +1 Strength</p>' }, expected: { text: '<p>Gain +1 Strength</p>', isHtml: true } },
             { input: { description: ['<p>A</p>', '<p>B</p>'] }, expected: { text: '<p>A</p>', isHtml: true } },

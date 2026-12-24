@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // Canonical pause-state matrix for the resolveAttackDamage seam (applyPauseState):
 // which _modalType pause stashes WHAT — byte-exact stash shapes with key sets
 // pinned (distinguishing key-absent from stashed-undefined). Invariants pinned
@@ -10,16 +10,31 @@
 // cunningStrikeResume.test.js /
 // tacticalMaster.test.js / shieldBashResume.test.js / stalkersFlurryResume.test.js
 // (resume + roll payloads), automations.test.jsx (real-pipeline divineFury).
+// The resume-family files explicitly delegate the pause-ENTRY matrix to THIS
+// file (shieldBashResume.test.js:11, tacticalMaster.test.js:13,
+// cantripTempHpResume.test.js:15) — one row per applyPauseState branch lives
+// here; do not duplicate branch coverage back into them.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useAttackDamageResolution from './useAttackDamageResolution.js';
 import { buildPipelineForAction } from '../../services/combat/steps/index.js';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 
-// Mock surface = the hook's direct imports only. steps/index is mocked, so its
-// transitive subtree (buffToggle, applyDamage, combatData, attackCalc, damageUtils
-// consumers) never loads — mocking those was dead weight.
+// Mock surface = the hook's DIRECT imports that need stubbing. steps/index is
+// mocked wholesale, so its transitive subtree (buffToggle, applyDamage, attackCalc,
+// damageUtils consumers) never loads. The remaining direct imports (savePrompt,
+// elementalStrikesHandler, automationExpressions, critFormulaStamp, combatData,
+// DiceRollResult.computed, persistConvertedAttackHit) are light leaves that load
+// for real — mocking them is dead weight (the automationService mock was exactly
+// that — not imported by the hook or any loaded leaf — and was removed 2026-12-24).
+// The diceRoller factory carries BOTH roll exports the hook imports (:42) for
+// mock-surface completeness.
 vi.mock('../../services/dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
+    // The hook imports BOTH roll exports (:42); the factory must carry both or
+    // any future access to rollExpressionDoubled through this seam throws the
+    // vitest missing-export error. These tests never roll the rider die, so the
+    // fn stays unused — the export exists for mock-surface completeness.
+    rollExpressionDoubled: vi.fn(),
 }));
 vi.mock('../../services/rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
@@ -27,9 +42,6 @@ vi.mock('../../services/rules/combat/damageUtils.js', () => ({
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
-}));
-vi.mock('../../services/combat/automation/automationService.js', () => ({
-    evaluateAutoExpression: vi.fn(),
 }));
 vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js', () => ({
     executeAttackRiderManeuver: vi.fn(),
@@ -100,7 +112,7 @@ const UNARMED_FIGHTING_RIDER = {
 // onto resumeRef.current (exactly how a real pausing step leaves the seam).
 // PascalCase: factory calls the use* hook (react-hooks/rules-of-hooks).
 function FakeResolution(pause) {
-    const pipeline = { run: vi.fn(), resume: vi.fn() };
+    const pipeline = { resume: vi.fn() };
     pipeline.run = vi.fn(async (_event, _ctx, ref) => {
         if (pause) ref.current = { ...pause, pipelineStash: { pipeline, ctx: {} } };
     });

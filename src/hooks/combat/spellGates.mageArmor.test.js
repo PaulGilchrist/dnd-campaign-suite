@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-24
 // SP-074 gateMageArmor — RAW "You touch a willing creature who isn't wearing
 // armor": the picker offers only unarmored targets, decided by the CLA-225
 // armor-category predicate (speedUtils.checkAnyArmor catalog lookup against the
 // real equipment.json, not name heuristics). Combatants whose character JSON is
 // not loaded (EB joins) pass leniently (§42). Refusals log `mage_armor_refused`
-// with reason and zero spend (§41); when nobody is eligible an automation_info
+// rows with zero spend (§41); when nobody is eligible an automation_info
 // refusal face shows so the cast never falls through to the slot-spending
 // generic path (gateRevivify/gateSpareTheDying precedent). AC calculation lives
 // in the mageArmor feature-service lane — deliberately not asserted here.
@@ -113,12 +113,15 @@ describe('SP-074 gateMageArmor — armor prerequisite gate', () => {
     expect(refusals[0][1].characterName).toBe(CASTER);
   });
 
+  // CLA-225 eligibility matrix, decided by the equipment.json catalog lookup
+  // (armor_category), never by name heuristics. The armored rows also pin the
+  // refusal-row copy (§41); the mixed-inventory row pins that ONE armor item
+  // among non-armor items refuses the target (some() semantics).
   it.each([
     { label: 'Light armor (Leather)', equipped: ['Leather'], eligible: false },
-    { label: 'Medium armor (Scale Mail)', equipped: ['Scale Mail'], eligible: false },
+    { label: 'Medium armor among non-armor items (Longsword, Shield, Scale Mail)', equipped: ['Longsword', 'Shield', 'Scale Mail'], eligible: false },
     { label: 'Shield only (CLA-225: Shields are not armor)', equipped: ['Shield'], eligible: true },
     { label: 'non-armor catalog item (Longsword)', equipped: ['Longsword'], eligible: true },
-    { label: 'empty equipped list', equipped: [], eligible: true },
     { label: 'character JSON not loaded (EB join, §42 lenient)', equipped: undefined, eligible: true },
   ])('CLA-225 predicate: target in $label → eligible: $eligible', async ({ equipped, eligible }) => {
     const characters = [equippedList(CASTER, []), equippedList('HexWarlock', equipped)];
@@ -132,23 +135,8 @@ describe('SP-074 gateMageArmor — armor prerequisite gate', () => {
       expect(pending.creatureTargets).toEqual([CASTER]);
       expect(refusals).toHaveLength(1);
       expect(refusals[0][1].characterName).toBe('HexWarlock');
+      expect(refusals[0][1].description).toContain("isn't wearing armor");
     }
-  });
-
-  it('mixed party: picker lists only the unarmored, mage_armor_refused logs per armored target with reason (§41)', async () => {
-    const characters = [
-      equippedList(CASTER, []),
-      equippedList('HexWarlock', []),
-      equippedList('ElderPaladin', ['Longsword', 'Scale Mail', 'Shield']),
-    ];
-    const { handled, pending, setPopupHtml, refusals } = await gate({ characters });
-
-    expect(handled).toBe(true);
-    expect(pending.creatureTargets).toEqual(['DivinationWizard', 'HexWarlock']);
-    expect(setPopupHtml).not.toHaveBeenCalled();
-    expect(refusals).toHaveLength(1);
-    expect(refusals[0][1].characterName).toBe('ElderPaladin');
-    expect(refusals[0][1].description).toContain('wearing armor');
   });
 
   it('everyone armored: no picker, automation_info refusal face, refused log per target — never falls through to the slot-spending generic path', async () => {

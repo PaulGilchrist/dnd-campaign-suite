@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // CLA-066 Create Thrall temp-HP lane. Deterministic handler composition: feature-marker
 // detection (including the flat 2024 majors/subclass shapes), keyword expression math
 // (canonical: warlock level + CHA modifier), aberration companion lookup, and this
@@ -190,40 +190,17 @@ describe('createThrallTempHpHandler', () => {
         });
 
         // Arithmetic-arm twin of the roll-arm refusal below (A14 roll-tail
-        // residual wave, the A13 catch-arm guard as template): NaN EVALUATED
-        // without throwing, so the old typeof/isNaN gate clamped it to a silent
-        // 0 — a no-op that hid the corrupt expression. Number.isFinite refuses
-        // it LOUDLY now (finiteness, not typeof — the family idiom). The roll is
-        // NEVER attempted on this arm (the expression evaluated) — its RESULT is
-        // what gets refused.
-        it('should refuse loudly when the expression evaluates to NaN instead of fabricating a 0', async () => {
-            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            try {
-                const result = await handle(
-                    makeAction({ tempHpExpression: '0 / 0' }),
-                    makePlayerStats(),
-                    campaignName
-                );
-
-                expect(errSpy).toHaveBeenCalledWith(
-                    '[createThrallTempHp] temp HP expression evaluated to a non-finite value — refusing to fabricate a value:',
-                    '0 / 0', NaN,
-                );
-                expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-                expect(result).toBeNull();
-                expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-                expect(logService.addEntry).not.toHaveBeenCalled();
-            } finally {
-                errSpy.mockRestore();
-            }
-        });
-
-        // The pure non-numeric arithmetic faces (the old bare `return 0`) and
-        // the Infinity gate leak (the old typeof/!isNaN gate ACCEPTED Infinity
-        // and the caller wrote it into the runtime store via setTempHpOnKey).
-        // Both refuse loudly on the arithmetic arm — zero writes, no roll.
+        // residual wave, the A13 catch-arm guard as template): a corrupt result
+        // face EVALUATES without throwing — NaN (0 / 0), a quoted string, or
+        // Infinity (1e999, which the old typeof/!isNaN gate ACCEPTED and the
+        // caller wrote straight into the runtime store via setTempHpOnKey) —
+        // and the old bare `return 0` FABRICATED a silent zero out of the
+        // defect. Number.isFinite refuses every face LOUDLY now (finiteness,
+        // not typeof — the family idiom): zero writes, no roll. The roll is
+        // NEVER attempted on this arm (the expression evaluated) — its RESULT
+        // is what gets refused.
         it.each([
+            ['NaN', '0 / 0', NaN],
             ['a quoted-string result', "'10'", '10'],
             ['an Infinity result', '1e999', Infinity],
         ])('should refuse loudly when the expression evaluates to %s — no silent zero, no store write', async (_label, expression, resultFace) => {
@@ -319,12 +296,16 @@ describe('createThrallTempHpHandler', () => {
         });
 
         it('should find companion by case-insensitive "aberration" substring', async () => {
-            stubCompanionContext('my aberration friend');
+            // Uppercase input: 'ABERRATION' matches neither 'Aberrant Spirit'
+            // nor 'Aberration' verbatim, so only the toLowerCase() arm can
+            // find it — the fixture must NOT be pre-lowercased or the arm is
+            // untested.
+            stubCompanionContext('MY ABERRATION FRIEND');
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
             expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('my aberration friend');
+            expect(result.payload.description).toContain('MY ABERRATION FRIEND');
         });
     });
 
@@ -376,63 +357,37 @@ describe('createThrallTempHpHandler', () => {
             );
         });
 
-        it('should set new temp HP when it exceeds existing', async () => {
-            stubCompanionContext();
-            runtimeState.getRuntimeValue.mockReturnValue(3);
-
-            const result = await handle(
-                makeAction({ tempHpExpression: '7' }),
-                makePlayerStats(),
-                campaignName
-            );
-
-            expect(result.type).toBe('popup');
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'Aberrant Spirit',
-                'tempHp',
-                7,
-                campaignName
-            );
-        });
+        // (No separate "exceeds existing" test: the grant path above already
+        // covers the finalAmount > existing branch — writes the new value and
+        // pops up — and the accumulation bug is caught HERE: a summing
+        // implementation would write 8 instead of re-stamping 5.)
     });
 
     describe('logging', () => {
-        it('should add campaign log entry with correct details (#7 temp_hp family)', async () => {
+        // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the companion temp-HP
+        // grant rides the dedicated temp_hp row class — canonical stamps
+        // targetName/amount/sourceName (temp HP is neither the heal hp_change
+        // family nor a bare ability_use). sourceName/description thread the
+        // action name, default or custom.
+        it.each([
+            ['default action name', 'Create Thrall'],
+            ['custom action name', 'Custom Thrall'],
+        ])('should add campaign log entry with correct details for the %s', async (_label, featureName) => {
             stubCompanionContext('Aberration Companion');
 
             await handle(
-                makeAction({ tempHpExpression: '5' }),
+                makeAction({ name: featureName, tempHpExpression: '5' }),
                 makePlayerStats(),
                 campaignName
             );
 
-            // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the companion temp-HP
-            // grant rides the dedicated temp_hp row class — canonical stamps
-            // targetName/amount/sourceName (temp HP is neither the heal
-            // hp_change family nor a bare ability_use).
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 type: 'temp_hp',
                 targetName: 'Aberration Companion',
                 amount: 5,
-                sourceName: 'Create Thrall',
-                description: 'Create Thrall: Aberration Companion gains 5 Temporary Hit Points.',
+                sourceName: featureName,
+                description: `${featureName}: Aberration Companion gains 5 Temporary Hit Points.`,
                 timestamp: expect.any(Number),
-            }));
-        });
-
-        it('should use custom action name in log entry', async () => {
-            stubCompanionContext();
-
-            await handle(
-                makeAction({ name: 'Custom Thrall' }),
-                makePlayerStats(),
-                campaignName
-            );
-
-            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'temp_hp',
-                sourceName: 'Custom Thrall',
-                description: 'Custom Thrall: Aberrant Spirit gains 19 Temporary Hit Points.',
             }));
         });
     });

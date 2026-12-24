@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // ── sorcery.test.js — automationInfoBuilder sorcery slice (lane #952 template) ──
 // Unit home for the EXACT emitted info bytes of sorceryHandlers (sorcery.js):
 // sorcerer sorcery-point / metamagic-adjacent feature automation rows →
@@ -36,9 +36,10 @@
 //     full-custom exact table (customs ≠ defaults #954) with hardcoded-
 //     override & unread-key DROP pins (aura uses_max stays 2; warping drops
 //     casting_time/healExpression/resourceKey customs, keeps type rename) (2)
-//   warping saveDc its ×3 → saveDc loop: 'ability' goldens per ability incl.
-//     real-name normalization + unknown-ability→0 + prof-0 leg, numeric/0/''
-//     || collapse (3)
+//   warping saveDc its ×3 → saveDc loop: 'ability' routing + declared
+//     ability + full-name normalization + ''→CHA + prof-0 leg, numeric/0/''
+//     collapse (3; per-ability modifier arithmetic lives in
+//     automationExpressions.test.js getSaveDc, unknown→mod-0 there too)
 //   per-handler 'empty-string/zero fallback' ×5     → coercion table: 0/''
 //     per operator site present HERE only — || collapses zero, ?? preserves
 //     uses:0, !! flattens hasOptions (#936/#953) (4)
@@ -228,15 +229,15 @@ describe('sorceryHandlers', () => {
 
         // 'ability' branch: 8 + mod + prof(3). CHA is the || fallback ability.
         expect(dc({ saveDc: 'ability' })).toBe(13)
+        // Declared saveAbility rides through (WIS mod 5) and the real
+        // abilityLookup normalizes full names. Per-ability modifier arithmetic
+        // and unknown-ability→0 are pinned at automationExpressions.test.js
+        // (getSaveDc) — not re-proven here per ability.
         expect(dc({ saveDc: 'ability', saveAbility: 'WIS' })).toBe(16)
-        expect(dc({ saveDc: 'ability', saveAbility: 'STR' })).toBe(15)
-        // Real abilityLookup normalizes full names …
         expect(dc({ saveDc: 'ability', saveAbility: 'Wisdom' })).toBe(16)
-        // … while '' collapses to CHA at the || site …
+        // '' collapses to CHA at the || site …
         expect(dc({ saveDc: 'ability', saveAbility: '' })).toBe(13)
-        // … and an unknown ability contributes modifier 0 (8+0+3).
-        expect(dc({ saveDc: 'ability', saveAbility: 'Mystery' })).toBe(11)
-        // proficiency||0 site.
+        // … proficiency-0 stats ride the ||0 leg (8+5+0).
         expect(dc({ saveDc: 'ability', saveAbility: 'WIS' }, { ...BASE_STATS, proficiency: 0 })).toBe(13)
         // Non-'ability' branch (fixpass#629 cluster contract): numeric
         // passthrough INCLUDING 0 (the #495 buildSaveDc contract — the old

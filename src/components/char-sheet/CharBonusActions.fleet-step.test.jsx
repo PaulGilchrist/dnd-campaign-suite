@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // CLA-405 (CharBonusActions half): the "Step of the Wind (Fleet Step)" row
 // surfaces ONLY when the holder-keyed grant latch matches the current combat
 // round for an eligible character, and its click consumes the grant BEFORE
@@ -133,11 +133,10 @@ function renderRow({ cannotAct = false, grantRound = { round: 3, activeCreature:
 }
 
 describe('CharBonusActions — Fleet Step row (CLA-405)', () => {
+  // renderRow() re-stamps isFleetStepEligible / useRuntimeValue per render, so
+  // the only shared setup is clearing call history between tests.
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(isFleetStepEligible).mockReturnValue(true);
-    vi.mocked(consumeFleetStep).mockResolvedValue(true);
-    vi.mocked(useRuntimeValue).mockImplementation((_n, key) => (key === FLEET_STEP_GRANT_KEY ? { round: 3, activeCreature: 'Disciplined_Monk' } : null));
   });
 
   it('renders the Step of the Wind (Fleet Step) row when the grant matches the current round', () => {
@@ -183,17 +182,21 @@ describe('CharBonusActions — Fleet Step row (CLA-405)', () => {
   });
 
   it('does NOT dispatch when consumption refuses, NOR consume at all when the character cannot act', async () => {
-    consumeFleetStep.mockResolvedValueOnce(false);
+    // Phase 1 — service refuses the consume: the lane must stay un-dispatched.
+    vi.mocked(consumeFleetStep).mockResolvedValueOnce(false);
     const refused = renderRow();
     fireEvent.click(screen.getByText(ROW_LABEL));
     await waitFor(() => expect(consumeFleetStep).toHaveBeenCalledTimes(1));
+    await Promise.resolve(); // flush the refused-consume continuation before the negative assertion
     expect(refused.onAutomationAction).not.toHaveBeenCalled();
     refused.unmount();
 
+    // Phase 2 — cannotAct: the gate fires BEFORE consume, so a blocked press
+    // burns no grant and dispatches nothing (synchronous early-return path).
+    vi.mocked(consumeFleetStep).mockClear();
     const blocked = renderRow({ cannotAct: true });
     fireEvent.click(screen.getByText(ROW_LABEL));
-    await waitFor(() => expect(blocked.getByText(ROW_LABEL)).toBeTruthy());
-    expect(consumeFleetStep).toHaveBeenCalledTimes(1);
+    expect(consumeFleetStep).not.toHaveBeenCalled();
     expect(blocked.onAutomationAction).not.toHaveBeenCalled();
   });
 });

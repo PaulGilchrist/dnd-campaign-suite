@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // ── psionic.test.js — automationInfoBuilder psionic slice (lane #952 template) ──
 // Unit home for the EXACT emitted info bytes of psionicHandlers (psionic.js):
 // psi/telekinetic feature automation rows → handler-input envelopes.
@@ -12,7 +12,7 @@
 //     #791; none reads playerStats — BASE_STATS is inert, passed to keep the
 //     builder contract honest). Distinguishing code paths: telekinetic_movement
 //     is the ONLY handler here routing range through rangeToFeet with a
-//     `?? 30` fallback (numeric + 'touch'→'8' + unparseable→'30' legs),
+//     `?? 30` fallback (numeric + 'touch'→'8' + null→'30' legs),
 //     telekinetic_thrust owns the slice's only `!!` boolean (oncePerTurn);
 //     everything else is per-field `||` fallbacks (#953 coercion legs).
 //     casting_time is UNREAD by every handler in this slice (unlike primal
@@ -41,6 +41,10 @@
 //   oncePerTurn coercion (1)    → folded into coercion legs, extended with
 //                                 saveDc:0 (|| vs ??) and rangeToFeet legs (3)
 //   null-automation throws (6)  → removed — null contract owned by facade lane
+//   2026-12-24 trim: the coercion test's two oncePerTurn cases dropped —
+//     'yes'→true duplicates the 1→true coercion pin above, and ''→false is
+//     indistinguishable from the bare undefined→false pin (!! collapses
+//     every falsy to one output; a passthrough already fails the BARE census).
 
 import { describe, it, expect } from 'vitest'
 import { psionicHandlers } from './psionic.js'
@@ -225,7 +229,7 @@ describe('psionicHandlers', () => {
         }
     })
 
-    it('distinguishes ??, || and !! legs: saveDc 0 rides ?? through; other falsy declared values fall back; range coerces through rangeToFeet', () => {
+    it('distinguishes ?? and || legs: saveDc 0 rides ?? through; other falsy declared values fall back; range coerces through rangeToFeet', () => {
         // Falsy (non-undefined) declared values must NOT leak through —
         // falsifiers separating `||` from `??` and `!!` from passthrough (#953).
         const cases = [
@@ -254,8 +258,10 @@ describe('psionicHandlers', () => {
                 // Non-obvious rangeToFeet legs (owned by rangeValidation.test.js
                 // at unit level; pinned here as this handler's emitted bytes):
                 // 'touch' is TRUTHY so `auto.range || 30` would keep 'touch' —
-                // '8' proves the parse; 'self' parses null → ?? 30 fires;
-                // numeric 120 passes through String(); garbage → '30'.
+                // '8' proves the parse; 'self' → null → ?? 30 fires; numeric
+                // 120 passes through String(). Unparseable garbage also lands
+                // on null → '30' — the same emitted leg as 'self', so the
+                // parse branches stay owned by rangeValidation's unit home.
                 feature: makeFeature({ type: 'telekinetic_movement', range: 'touch' }, 'Feather Push'),
                 expected: { ...BARE.telekinetic_movement, name: 'Feather Push', range: '8' }
             },
@@ -266,16 +272,6 @@ describe('psionicHandlers', () => {
             {
                 feature: makeFeature({ type: 'telekinetic_movement', range: 120 }, 'Measured Nudge'),
                 expected: { ...BARE.telekinetic_movement, name: 'Measured Nudge', range: '120' }
-            },
-            {
-                // truthy non-boolean oncePerTurn → true; falsy '' → false
-                // (!! — passthrough would leak 'yes'/'').
-                feature: makeFeature({ type: 'telekinetic_thrust', oncePerTurn: 'yes' }, 'Eager Shove'),
-                expected: { ...BARE.telekinetic_thrust, name: 'Eager Shove', oncePerTurn: true }
-            },
-            {
-                feature: makeFeature({ type: 'telekinetic_thrust', oncePerTurn: '' }, 'Listless Shove'),
-                expected: { ...BARE.telekinetic_thrust, name: 'Listless Shove' }
             }
         ]
 

@@ -1,6 +1,6 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-0875 owner lane: parseTempHpGrantClause truth table (#452/#523 THP-clause
-// lane canon). Source: MonsterCardHelpers.js:339-345 — 4 distinct arms: falsy /
+// lane canon). Source: MonsterCardHelpers.js:372-378 — 4 distinct arms: falsy /
 // non-string guard, "one of the following effects occurs" chooser guard,
 // "(x only)" parenthetical guard, capture regex "gains N temporary hit points".
 // { tempHp } rides the save context / picker prop to the failed-save grant seams —
@@ -19,7 +19,7 @@
 // non-string input (0 non-string save_effects on disk), and per-guard isolation
 // legs are unreachable from disk; fictional strings pin them.
 import { describe, it, expect } from 'vitest';
-import { parseTempHpGrantClause, parseAnimalSpiritVariants } from './MonsterCardHelpers.js';
+import { parseTempHpGrantClause } from './MonsterCardHelpers.js';
 import monstersData from '../../../public/data/monsters.json';
 
 const mons = monstersData.monsters || monstersData;
@@ -44,16 +44,14 @@ describe('MA-0875 parseTempHpGrantClause (Hunger of Yeenoghu THP clause)', () =>
     expect(parseTempHpGrantClause('The target takes 8d6 Necrotic damage. Success: Half damage only.')).toBeNull();
   });
 
-  it('MA-0275 Animal Lord variant row stays inert — the chooser owns its Fortify THP (both outcomes)', () => {
+  it('MA-0275 variant-style rows stay inert — disk Animal Lord row (both guards) + fictional per-guard isolation (#498 double-grant wall)', () => {
+    // disk row trips BOTH guards at once (oneOf header + "(Forager Only)");
+    // the chooser owns its Fortify THP on BOTH outcomes (parseAnimalSpiritVariants
+    // output is pinned exactly by animal-spirit.test.js — not re-asserted here).
     const row = animalLordRow();
-    expect(parseAnimalSpiritVariants(row)).toBeTruthy();
-    // this disk row trips BOTH guards at once (oneOf header + "(Forager Only)");
-    // per-guard isolation is pinned by the fictional legs below.
     expect(row.save_effect).toMatch(/one of the following effects occurs/i);
     expect(parseTempHpGrantClause(row.save_effect)).toBeNull();
-  });
-
-  it('fictional guard isolation: each exclusion fires without the other (#498 double-grant wall)', () => {
+    // fiction: each exclusion fires without the other (unreachable from disk):
     // oneOf guard alone (no "(x only)" parenthetical):
     expect(parseTempHpGrantClause('One of the following effects occurs: the target gains 5 Temporary Hit Points.')).toBeNull();
     // parenthetical guard alone (no oneOf header):

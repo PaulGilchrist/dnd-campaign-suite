@@ -1,11 +1,22 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
-// Authoritative popup-data lane for createLogDamageAndShow: plain-damage popup
-// structure/flags AND the NPC save-damage popup shape, plus routing (auto-miss,
-// AoE string popup) and missing-target handling.
-// Covered elsewhere, not duplicated here: magic-missile immunity
-// (useLoggedDiceRollDamage.shield-immunity.test.js), AoE internals
-// (useLoggedDiceRollDamage.aoe-overlay.test.js), save-handler mechanics
-// (handlers/handleNpcSaveDamage.*.test.js).
+// @maintained-by-ai 2026-12-24
+// Authoritative popup-data lane for createLogDamageAndShow: feature-flag
+// passthrough + service derivation, piercer/savage/weaponType truth tables,
+// isCrit, elemental-adept, holyAuraSaveResult, missing-target edge, attacker
+// name on the log row, and routing (auto-miss, empty-zone AoE string popup,
+// NPC save lane).
+// Covered elsewhere, not duplicated here: byte-exact plain-popup defaults census
+// AND the intercept superset row (handlers/handlePlainDamage.popupData.test.js),
+// plain apply-args + damage log-row census (handlers/handlePlainDamage.test.js),
+// magic-missile immunity (useLoggedDiceRollDamage.shield-immunity.test.js), AoE
+// internals + non-empty string popup content (useLoggedDiceRollDamage.aoe-overlay
+// .test.js), save-handler popup/log bytes (handlers/handleNpcSaveDamage.test.js).
+// 2026-12-24 pass (16 -> 13 runs): cut the field-by-field defaults test (the
+// sibling byte-exact toEqual census drives the SAME lane and is strictly stronger
+// — it also pins key absence), the intercept row (sibling superset), and the plain
+// apply-args test (sibling superset incl. suppressHpLog); the log-row test keeps
+// only its unique characterName wiring. NPC-save routing trimmed to routing +
+// context passthrough (handler-owned bytes removed); AoE test renamed to its
+// unique empty-zone intent.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/rules/features/viciousMockeryService.js', () => ({
@@ -203,45 +214,6 @@ describe('useLoggedDiceRollDamage popup data (plain + save lanes)', () => {
     }
 
     describe('plain damage popup data', () => {
-        it('carries the full core popup structure with sane defaults', async () => {
-            const fn = createFn();
-            await fn({ name: 'Longsword', formula: '1d8+3', total: 8, rolls: [5, 3], modifier: 3, context: {
-                targetName: 'Goblin',
-                damageType: 'slashing',
-            } });
-
-            const popup = getFirstPopupCall();
-            expect(popup.type).toBe('damage');
-            expect(popup.name).toBe('Longsword');
-            expect(popup.formula).toBe('1d8+3');
-            expect(popup.damageType).toBe('slashing');
-            expect(popup.targetName).toBe('Goblin');
-            expect(popup.total).toBe(8);
-            expect(popup.adjustedTotal).toBe(8);
-            expect(popup.rolls).toEqual([5, 3]);
-            expect(popup.modifier).toBe(3);
-            expect(popup.damageApplied).toBe(true);
-            expect(popup.finalDamage).toBe(8);
-            expect(popup.damageReduced).toBe(false);
-            expect(popup.targetCurrentHp).toBe(5);
-            expect(popup.targetMaxHp).toBe(13);
-            // defaults: no crit, no adjustments, no passthrough flags
-            expect(popup.isCrit).toBe(false);
-            expect(popup.elementalAdeptBonus).toBe(0);
-            expect(popup.gwfApplied).toBe(false);
-            expect(popup.gwfOriginalRolls).toBeNull();
-            expect(popup.gwfDisplayRolls).toEqual([5, 3]);
-            expect(popup.dc).toBeUndefined();
-            expect(popup.dcType).toBeUndefined();
-            expect(popup.dcSuccess).toBeUndefined();
-            expect(popup.tavernBrawlerRerolls).toBeNull();
-            expect(popup.spellName).toBe('');
-            expect(popup.bardicInspirationOffense).toBe(false);
-            expect(popup.empoweredSpell).toBe(false);
-            expect(popup.interceptedFeature).toBeUndefined();
-            expect(popup.holyAuraSaveResult).toBeUndefined();
-        });
-
         it('sets isCrit from context.isAutoCrit', async () => {
             const fn = createFn();
             await fn({ name: 'Longsword', formula: '1d8+3', total: 8, rolls: [5, 3], modifier: 3, context: {
@@ -271,28 +243,6 @@ describe('useLoggedDiceRollDamage popup data (plain + save lanes)', () => {
             expect(popup.rolls).toEqual([8]);
         });
 
-        it('includes interceptedFeature and damageDealt values when damage is intercepted', async () => {
-            applyDamageToTarget.mockReturnValue({
-                finalDamage: 5,
-                newHp: 8,
-                damageReduced: false,
-                intercepted: true,
-                interceptedFeature: 'Shield Boy',
-                damageDealt: 3,
-                oldHp: 11,
-            });
-
-            const fn = createFn();
-            await fn({ name: 'Longsword', formula: '1d8+3', total: 8, rolls: [5, 3], modifier: 3, context: {
-                targetName: 'Goblin',
-                damageType: 'slashing',
-            } });
-
-            const popup = getFirstPopupCall();
-            expect(popup.interceptedFeature).toBe('Shield Boy');
-            expect(popup.finalDamage).toBe(3);
-        });
-
         it('includes holyAuraSaveResult when present in applyResult', async () => {
             applyDamageToTarget.mockReturnValue({
                 finalDamage: 8,
@@ -310,23 +260,10 @@ describe('useLoggedDiceRollDamage popup data (plain + save lanes)', () => {
             expect(getFirstPopupCall().holyAuraSaveResult).toEqual({ success: true, saveType: 'wisdom' });
         });
 
-        it('calls applyDamageToTarget with correct arguments for plain damage', async () => {
-            const fn = createFn();
-            await fn({ name: 'Longsword', formula: '1d8+3', total: 8, rolls: [5, 3], modifier: 3, context: {
-                targetName: 'Goblin',
-                damageType: 'slashing',
-            } });
-
-            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-            const [, target, damage, damageTypes, options] = applyDamageToTarget.mock.calls[0];
-            expect(target).toBe('Goblin');
-            expect(damage).toBe(8);
-            expect(damageTypes).toEqual(['slashing']);
-            expect(options.campaignName).toBe('test-campaign');
-            expect(options.attackerName).toBe('TestFighter');
-        });
-
-        it('logs the roll entry with damage details', async () => {
+        // The plain apply-args and damage log-row census live in
+        // handlers/handlePlainDamage.test.js:153 (strict superset, same lane);
+        // only the attacker-name wiring is unique here.
+        it('stamps the acting character name on the combined damage-roll row', async () => {
             const fn = createFn();
             await fn({ name: 'Longsword', formula: '1d8+3', total: 8, rolls: [5, 3], modifier: 3, context: {
                 targetName: 'Goblin',
@@ -335,11 +272,8 @@ describe('useLoggedDiceRollDamage popup data (plain + save lanes)', () => {
 
             expect(deps.logEntry).toHaveBeenCalled();
             const logData = deps.logEntry.mock.calls[0][0];
-            expect(logData.type).toBe('roll');
             expect(logData.rollType).toBe('damage');
             expect(logData.characterName).toBe('TestFighter');
-            expect(logData.name).toBe('Longsword');
-            expect(logData.finalDamage).toBe(8);
         });
 
         it('leaves targetName undefined when the target is missing from the combat summary', async () => {
@@ -503,7 +437,10 @@ describe('useLoggedDiceRollDamage popup data (plain + save lanes)', () => {
             expect(applyDamageToTarget).not.toHaveBeenCalled();
         });
 
-        it('routes overlay- targets to a string AoE popup without applying damage', async () => {
+        // Non-empty-zone routing + string content are owned powerfully by
+        // useLoggedDiceRollDamage.aoe-overlay.test.js; the unique intent here is
+        // the EMPTY zone: the popup still fires and no single-target damage lands.
+        it('still publishes a string AoE popup and applies no single-target damage when the zone is empty', async () => {
             readAoeContext.mockResolvedValue({
                 overlay: { label: 'Test AoE', shape: 'cone' },
                 players: [],
@@ -529,6 +466,10 @@ describe('useLoggedDiceRollDamage popup data (plain + save lanes)', () => {
             expect(applyDamageToTarget).not.toHaveBeenCalled();
         });
 
+        // Wrapper-level ROUTING pin: saveDc + saveType + an npc target dispatches
+        // to the save lane with the context save fields and the rolled saveResult
+        // intact. The save-damage popup's hp/finalDamage/forcedMode bytes are
+        // owned by handlers/handleNpcSaveDamage.test.js:282 — not re-asserted here.
         it('routes NPC save damage to the save-damage popup with save fields', async () => {
             getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: false });
             getElderChampionSaveDisadvantage.mockResolvedValue({ disadvantage: false });
@@ -550,11 +491,7 @@ describe('useLoggedDiceRollDamage popup data (plain + save lanes)', () => {
             expect(popup.saveType).toBe('dex');
             expect(popup.dcSuccess).toBe('half');
             expect(popup.saveResult).toEqual({ success: false, roll: 8, bonus: 2, total: 10, rawRolls: [8] });
-            expect(popup.finalDamage).toBe(8);
             expect(popup.damageApplied).toBe(true);
-            expect(popup.targetCurrentHp).toBe(5);
-            expect(popup.targetMaxHp).toBe(13);
-            expect(popup.forcedMode).toBe('normal');
         });
     });
 });

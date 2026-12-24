@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-10-15 — deterministic unit tests for clairvoyantCombatantHandler.handle()'s
-// own contract: uses/pact-recharge gating, popup composition (exact strings), modal payload
-// shape, and the CLA-053 delegation of saveDc through buildSaveDc. buildSaveDc's internal
-// arithmetic (numeric passthrough, 'ability' math, CON default) is owned by
-// ../../common/savePrompt.test.js; findPactSlotLevel/hasPactSlotAvailable seam coverage lives
-// in the pact-slot test below (no dedicated pactMagicUtils file). Pure behaviour behind mock
-// boundaries; turn-based only, no timers, no network.
+// @maintained-by-ai 2026-12-24 — behavioral contract of clairvoyantCombatantHandler.handle():
+// uses/pact-recharge gating with exact popup strings, the corrupt-counter validate-first
+// guard (defect-naming popup, zero writes, pact arm dead), the modal payload shape, and
+// CLA-053 delegation of saveDc through buildSaveDc. buildSaveDc's internal arithmetic
+// ('ability' math, refusal sentinel) is owned by ../../common/savePrompt.test.js — here we
+// pin only the delegation. pactMagicUtils has no dedicated suite; its seam is pinned by the
+// pact-slot test below plus the hurl-through-hell / beguiling-defenses handler tests.
+// Pure behaviour behind mock boundaries; turn-based only, no timers, no network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -46,10 +47,13 @@ function makeAction(automation = {}) {
   };
 }
 
-function mockRuntimeValues(uses, target) {
-  getRuntimeValue.mockImplementation((playerName, key) => {
+// The real store reads absent keys as null (useRuntimeState.js getRuntimeValue),
+// so that is the canonical unset shape pinned below.
+function mockRuntimeValues(uses, target, slotOverrides = {}) {
+  getRuntimeValue.mockImplementation((_playerName, key) => {
     if (key === 'clairvoyantCombatantUses') return uses;
     if (key === 'awakenedMindTarget') return target;
+    if (key in slotOverrides) return slotOverrides[key];
     return null;
   });
 }
@@ -60,39 +64,44 @@ describe('clairvoyantCombatantHandler.handle', () => {
   });
 
   describe('early return: cannot use', () => {
-    it('returns info popup with exact reason when uses are exhausted and no pactMagicRecharge', async () => {
-      mockRuntimeValues(1, 'AwakenedTarget');
+    it.each([
+      {
+        label: 'plain exhaustion',
+        uses: 1,
+        action: () => makeAction({ pactMagicRecharge: false }),
+        expectedName: 'Clairvoyant Combatant',
+        expectedDescription:
+          'Clairvoyant Combatant: No uses remaining. Recharges on a Short or Long Rest.',
+      },
+      {
+        label: 'Pact Magic recharge declared but the slot is spent',
+        uses: 1,
+        slotOverrides: { spell_slots_level_1: 0 },
+        action: () => makeAction({ pactMagicRecharge: true }),
+        expectedName: 'Clairvoyant Combatant',
+        expectedDescription:
+          'Clairvoyant Combatant: No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to use Clairvoyant Combatant. No Pact Magic slots available.',
+      },
+      {
+        label: 'a custom feature name composes into the reason',
+        uses: 1,
+        action: () => ({
+          name: 'My Clairvoyance',
+          automation: { type: 'clairvoyant_combatant', saveType: 'WIS', saveDc: 15, uses: 1 },
+        }),
+        expectedName: 'My Clairvoyance',
+        expectedDescription:
+          'My Clairvoyance: No uses remaining. Recharges on a Short or Long Rest.',
+      },
+    ])('refuses with the exact reason — $label', async ({ uses, slotOverrides, action, expectedName, expectedDescription }) => {
+      mockRuntimeValues(uses, 'AwakenedTarget', slotOverrides);
 
-      const result = await handle(makeAction({ pactMagicRecharge: false }), makePlayerStats(), campaignName, null);
+      const result = await handle(action(), makePlayerStats(), campaignName, null);
 
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.name).toBe('Clairvoyant Combatant');
-      expect(result.payload.description).toBe(
-        'Clairvoyant Combatant: No uses remaining. Recharges on a Short or Long Rest.'
-      );
-    });
-
-    it('returns pact-magic recharge variant of the reason when uses are exhausted but no slots are available', async () => {
-      getRuntimeValue.mockImplementation((playerName, key) => {
-        if (key === 'clairvoyantCombatantUses') return 1;
-        if (key === 'awakenedMindTarget') return 'AwakenedTarget';
-        if (key === 'spell_slots_level_1') return 0;
-        return null;
-      });
-
-      const result = await handle(
-        makeAction({ pactMagicRecharge: true }),
-        makePlayerStats(),
-        campaignName,
-        null,
-      );
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.name).toBe('Clairvoyant Combatant');
-      expect(result.payload.description).toBe(
-        'Clairvoyant Combatant: No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to use Clairvoyant Combatant. No Pact Magic slots available.'
-      );
+      expect(result.payload.name).toBe(expectedName);
+      expect(result.payload.description).toBe(expectedDescription);
     });
 
     it('returns info popup requesting Awakened Mind bond when no awakenedMindTarget is stored', async () => {
@@ -106,77 +115,30 @@ describe('clairvoyantCombatantHandler.handle', () => {
         'Clairvoyant Combatant requires an active Awakened Mind bond. Activate Awakened Mind first to form a telepathic bond with a creature.'
       );
     });
-
-    it('composes the custom feature name into the popup reason', async () => {
-      mockRuntimeValues(1, null);
-
-      const result = await handle(
-        { name: 'My Clairvoyance', automation: { type: 'clairvoyant_combatant', saveType: 'WIS', saveDc: 15, uses: 1 } },
-        makePlayerStats(),
-        campaignName,
-        null,
-      );
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.name).toBe('My Clairvoyance');
-      expect(result.payload.description).toBe(
-        'My Clairvoyance: No uses remaining. Recharges on a Short or Long Rest.'
-      );
-    });
   });
 
-  // ── Corrupt uses bucket (validate-first, NaN-GATE TIER-2 (c)
-  // defense-in-depth, census lane 3 — the exact mirror of the
-  // hurlThroughHellHandler lane 2 pin) ──
-  // A corrupt stored bucket ('abc' → NaN) made `NaN < maxUses` FALSE and the
-  // pact arm FALSE too (hasPactSlotAvailable requires currentUses >= maxUses —
-  // NaN fails it), so canUse refused with a FABRICATED "No uses remaining"
-  // popup over a corrupt counter (bounded: never a NaN write — the modal's
-  // hasUse arm and the pact arm both fail closed on NaN). The default leg is
-  // the literal 0 (provably finite) → BARE single-operand form. Defect-naming
-  // popup, ZERO writes, no refusal-log row.
-
+  // Corrupt uses bucket (validate-first, NaN-GATE TIER-2 (c) — census lane 3, the
+  // mirror of the hurlThroughHellHandler pin): a corrupt stored bucket coerces to
+  // NaN/Infinity, which failed BOTH the uses and pact arms pre-guard, so the old
+  // code refused with a FABRICATED exhaustion (or slot-exhaustion) popup over a
+  // corrupt counter. The guard fails closed at the entry read: defect-naming
+  // popup, loud console.error, ZERO writes — and because it precedes the pact arm,
+  // the slot key is never even consulted. Two cases cover the whole guard domain:
+  // a non-numeric coercion (→ NaN) and a finite typeof but non-finite number.
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
-  ])('refuses a corrupt uses bucket (%s) with a defect-naming popup — no modal, no writes', async (_label, uses) => {
-    mockRuntimeValues(uses, 'AwakenedTarget');
+  ])('refuses a corrupt uses bucket (%s) at the entry gate — no modal, no slot read, no writes', async (_label, uses) => {
+    // Strongest face: pactMagicRecharge declared AND a slot the stats say exists.
+    // Without the guard this case would open the MODAL (the pact arm would pass);
+    // the assertable faces are the defect popup + the dead pact arm.
+    mockRuntimeValues(uses, 'AwakenedTarget', { spell_slots_level_3: 2 });
 
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const action = makeAction({ pactMagicRecharge: false });
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.name).toBe('Clairvoyant Combatant');
-      expect(result.payload.description).toBe(
-        'Clairvoyant Combatant could not be used — its stored clairvoyantCombatantUses counter is invalid. Nothing was spent.'
-      );
-      expect(result.payload.automation).toBe(action.automation);
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        '[clairvoyantCombatant] Refusing uses gate — stored clairvoyantCombatantUses bucket is not a finite number:',
-        playerName, uses,
-      );
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-    } finally {
-      consoleErrorSpy.mockRestore();
-    }
-  });
-
-  it('the pact-arm face is dead on a corrupt counter: refuses even with pactMagicRecharge and a slot available — no slot read, no modal', async () => {
-    // Pre-fix NaN failed BOTH arms and refused with a fabricated slot-exhaustion
-    // popup. The guard kills the face at the entry read: the slot key is never
-    // even consulted.
-    mockRuntimeValues('abc', 'AwakenedTarget');
-
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
+      const action = makeAction({ pactMagicRecharge: true });
       const result = await handle(
-        makeAction({ pactMagicRecharge: true }),
+        action,
         makePlayerStats({
           spellAbilities: {
             spell_slots_level_1: 0,
@@ -191,9 +153,19 @@ describe('clairvoyantCombatantHandler.handle', () => {
       );
 
       expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('could not be used');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.name).toBe('Clairvoyant Combatant');
+      expect(result.payload.description).toBe(
+        'Clairvoyant Combatant could not be used — its stored clairvoyantCombatantUses counter is invalid. Nothing was spent.'
+      );
+      expect(result.payload.automation).toBe(action.automation);
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      // The pact arm never runs on a corrupt counter: no slot key consulted.
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[clairvoyantCombatant] Refusing uses gate — stored clairvoyantCombatantUses bucket is not a finite number:',
+        playerName, uses,
+      );
+      // The pact arm never runs on a corrupt counter: no slot key consulted, and
+      // nothing is written over the corrupt bucket.
       expect(getRuntimeValue).not.toHaveBeenCalledWith(playerName, 'spell_slots_level_3', campaignName);
       expect(setRuntimeValue).not.toHaveBeenCalled();
     } finally {
@@ -201,21 +173,14 @@ describe('clairvoyantCombatantHandler.handle', () => {
     }
   });
 
-  it('an unset uses key keeps the rules-true 0 baseline — the ?? default leg opens the modal for the bonded warlock (unset pin)', async () => {
-    // Genuinely ABSENT key (null): the `?? 0` leg feeds the bare guard a finite
-    // 0, `0 < 1` is TRUE, and the modal opens (the UNSET baseline the guard
-    // must never refuse).
-    mockRuntimeValues(null, 'AwakenedTarget');
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    expect(result.type).toBe('modal');
-    expect(result.payload.currentUses).toBe(0);
-  });
-
   describe('modal return', () => {
-    it('returns modal with exact payload for normal use', async () => {
-      mockRuntimeValues(0, 'AwakenedTarget');
+    it.each([
+      ['a stored zero counter', 0],
+      ['an unset key (the store reads absent keys as null)', null],
+    ])('opens the confirmation modal with the rules-true 0 baseline — %s', async (_label, storedUses) => {
+      // The unset leg is the `?? 0` default the guard must never refuse: a
+      // genuinely absent key is the finite 0, so `0 < 1` opens the modal.
+      mockRuntimeValues(storedUses, 'AwakenedTarget');
 
       const action = makeAction();
       const playerStats = makePlayerStats();
@@ -236,14 +201,16 @@ describe('clairvoyantCombatantHandler.handle', () => {
       expect(result.payload.pactSlotsAvailable).toBe(false);
     });
 
-    it('finds highest pact magic slot level and reports recharge availability when uses are exhausted', async () => {
+    it('opens via Pact Magic recharge at the HIGHEST available slot level when uses are exhausted', async () => {
+      // A lower non-zero slot (level 1) sits beside the highest (level 3) so
+      // "highest" is discriminated from "first non-zero".
       mockRuntimeValues(1, 'AwakenedTarget');
 
       const result = await handle(
         makeAction({ pactMagicRecharge: true }),
         makePlayerStats({
           spellAbilities: {
-            spell_slots_level_1: 0,
+            spell_slots_level_1: 1,
             spell_slots_level_2: 0,
             spell_slots_level_3: 2,
             spell_slots_level_4: 0,
@@ -257,6 +224,7 @@ describe('clairvoyantCombatantHandler.handle', () => {
       expect(result.type).toBe('modal');
       expect(result.payload.pactSlotLevel).toBe(3);
       expect(result.payload.pactSlotsAvailable).toBe(true);
+      expect(result.payload.pactMagicRecharge).toBe(true);
     });
 
     it('falls back to WIS saveType when auto.saveType is not provided', async () => {
@@ -277,7 +245,10 @@ describe('clairvoyantCombatantHandler.handle', () => {
     it('routes the shipped saveDc:"ability" + saveAbility:"CHA" token through buildSaveDc and returns a NUMBER, never the string "ability"', async () => {
       mockRuntimeValues(0, 'AwakenedTarget');
 
-      // The shipped Great Old One lv6 row shape (2024/classes.json).
+      // The shipped Great Old One lv6 row shape (2024/classes.json). The exact
+      // DC (8 + CHA 3 + proficiency 4) discriminates the saveAbility CHA read
+      // from the retired saveType-WIS fallback; the arithmetic itself is pinned
+      // in savePrompt.test.js.
       const result = await handle(
         { automation: { type: 'clairvoyant_combatant', saveType: 'WIS', saveDc: 'ability', saveAbility: 'CHA', duration: '1_minute', pactMagicRecharge: true, uses: 1 } },
         makePlayerStats(),
@@ -286,7 +257,7 @@ describe('clairvoyantCombatantHandler.handle', () => {
       );
 
       expect(typeof result.payload.saveDc).toBe('number');
-      expect(result.payload.saveDc).toBe(8 + 3 + 4); // 8 + CHA(3) + proficiency(4)
+      expect(result.payload.saveDc).toBe(8 + 3 + 4);
     });
   });
 });

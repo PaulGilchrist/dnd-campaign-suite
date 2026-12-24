@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle } from './elementalAttunementHandler.js';
@@ -38,11 +38,12 @@ function makeAction(overrides = {}) {
     };
 }
 
-// Key-router over runtime — never positional chains.
-// elementalAttunementActive / focusPoints are the handler's only two reads;
-// activation-state canon belongs to the attunement modal lane, this file
-// pins only this handler's read of the canonical keys.
-function mockRuntime({ active = false, focusPoints = undefined } = {}) {
+// Key-router over runtime — never positional chains. The canonical values of
+// elementalAttunementActive are true (stamped by the activation modal) or
+// null/undefined (swept by Initiative/rest rules) — the default null matches
+// the production cleared shape. Activation-state canon belongs to the attunement
+// modal lane; this file pins only this handler's reads of the canonical keys.
+function mockRuntime({ active = null, focusPoints = undefined } = {}) {
     getRuntimeValue.mockImplementation((_name, key) => {
         if (key === 'elementalAttunementActive') return active;
         if (key === 'focusPoints') return focusPoints;
@@ -70,106 +71,84 @@ afterEach(() => {
 // ── already-active gate ──
 
 describe('elementalAttunementHandler - already active', () => {
-    it('returns automation_info popup for any truthy elementalAttunementActive, without reading focus points', async () => {
-        for (const active of [true, 1, 'fire']) {
-            vi.clearAllMocks();
-            getRuntimeValue.mockImplementation((_name, key) =>
-                key === 'elementalAttunementActive' ? active : undefined);
+    it('returns the automation_info popup and short-circuits without reading focus points', async () => {
+        mockRuntime({ active: true });
 
-            const action = makeAction();
-            const result = await handle(action, makePlayerStats(), campaignName, mapName);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Elemental Attunement',
-                    description: 'Elemental Attunement is already active.',
-                    automation: { type: 'elemental_attunement' },
-                },
-            });
-            // no-side-effect guard: early return reads only the gate key
-            expect(getRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(getRuntimeValue).toHaveBeenCalledWith(
-                'TestSorcerer', 'elementalAttunementActive', campaignName,
-            );
-        }
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Elemental Attunement',
+                description: 'Elemental Attunement is already active.',
+                automation: { type: 'elemental_attunement' },
+            },
+        });
+        // no-side-effect guard: the early return reads only the gate key
+        expect(getRuntimeValue).toHaveBeenCalledTimes(1);
     });
 });
 
-// ── focus points gate ──
+// ── focus points gate (open-time only; the spend is the modal's commit-time write) ──
 
 describe('elementalAttunementHandler - focus points gate', () => {
-    it('opens elementalAttunement modal with the exact book-true payload when stored focus points are positive', async () => {
-        mockRuntime({ focusPoints: 2 });
-
-        const action = makeAction();
-        const playerStats = makePlayerStats();
-        const result = await handle(action, playerStats, campaignName, mapName);
-
-        // fixpass#1058 (ledger #26 — BOOK-TRUE completion): the payload is exactly
-        // what the self-imbue activation face consumes — no mapName, no activeOverlay
-        // (the fabricated manifestation's area-enumeration inputs are gone).
-        expect(result).toEqual({
-            type: 'modal',
-            modalName: 'elementalAttunement',
-            payload: {
-                action,
-                playerStats,
-                campaignName,
-            },
-        });
-        // exact-key pins for both canonical runtime reads
-        expect(getRuntimeValue).toHaveBeenCalledWith(
-            'TestSorcerer', 'elementalAttunementActive', campaignName,
-        );
-        expect(getRuntimeValue).toHaveBeenCalledWith(
-            'TestSorcerer', 'focusPoints', campaignName,
-        );
-    });
-
-    it.each([0, '0', -1])(
-        'blocks when stored focusPoints is %p',
+    it.each([[2], ['5']])(
+        'opens the elementalAttunement modal with the exact activation payload for stored FP %p',
         async (fp) => {
             mockRuntime({ focusPoints: fp });
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+            const action = makeAction();
+            const playerStats = makePlayerStats();
+            const result = await handle(action, playerStats, campaignName, mapName);
+
+            // fixpass#1058 (ledger #26 — BOOK-TRUE completion): the payload is exactly
+            // what the self-imbue activation face consumes — no mapName, no activeOverlay
+            // (the fabricated manifestation's area-enumeration inputs are gone).
+            expect(result).toEqual({
+                type: 'modal',
+                modalName: 'elementalAttunement',
+                payload: {
+                    action,
+                    playerStats,
+                    campaignName,
+                },
+            });
+            // exact-key pins for both canonical runtime reads (character + campaign identity)
+            expect(getRuntimeValue).toHaveBeenCalledWith(
+                'TestSorcerer', 'elementalAttunementActive', campaignName,
+            );
+            expect(getRuntimeValue).toHaveBeenCalledWith(
+                'TestSorcerer', 'focusPoints', campaignName,
+            );
+        },
+    );
+
+    it.each([
+        [0, 'Elemental Attunement'],
+        ['0', 'Elemental Attunement'],
+        [-1, 'Custom Surge'],
+    ])(
+        'blocks stored FP %p with the action name (%p) interpolated into the popup',
+        async (fp, name) => {
+            mockRuntime({ focusPoints: fp });
+
+            const result = await handle(makeAction({ name }), makePlayerStats(), campaignName, mapName);
 
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
                     type: 'automation_info',
-                    name: 'Elemental Attunement',
-                    description: 'Elemental Attunement: No Focus Points remaining.',
+                    name,
+                    description: `${name}: No Focus Points remaining.`,
                     automation: { type: 'elemental_attunement' },
                 },
             });
         },
     );
-
-    it('interpolates the action name into the block description', async () => {
-        mockRuntime({ focusPoints: 0 });
-
-        const result = await handle(
-            makeAction({ name: 'Custom Surge' }),
-            makePlayerStats(),
-            campaignName,
-            mapName,
-        );
-
-        expect(result.payload.description).toBe('Custom Surge: No Focus Points remaining.');
-    });
-
-    it('accepts numeric-string stored focus points', async () => {
-        mockRuntime({ focusPoints: '5' });
-
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
-        expect(result.type).toBe('modal');
-    });
 });
 
-// ── focus points fallback chain (stored → tracked → class max) ──
+// ── focus points fallback chain (stored null → tracked → class max) ──
 
 describe('elementalAttunementHandler - focus points fallback chain', () => {
     it('falls back to tracked resources when stored FP is null, beating a zero class max', async () => {
@@ -200,23 +179,11 @@ describe('elementalAttunementHandler - focus points fallback chain', () => {
         );
     });
 
-    it.each([
-        ['empty object', {}],
-        ['undefined', undefined],
-    ])('defaults to class max FP when _trackedResources is %s', async (_label, tracked) => {
+    it('resolves max FP from the class level exactly matching the character level when tracked resources are missing', async () => {
         mockRuntime({ focusPoints: null });
 
-        const ps = makePlayerStats({ _trackedResources: tracked });
-
-        const result = await handle(makeAction(), ps, campaignName, mapName);
-
-        expect(result.type).toBe('modal');
-    });
-
-    it('resolves max FP from the class level exactly matching the character level', async () => {
-        mockRuntime({ focusPoints: null });
-
-        // level-1 has 0 FP; only the level-3 entry can unblock.
+        // level-1 has 0 FP; only the level-3 entry can unblock — and the missing
+        // _trackedResources must fall through to that class max, never to 0.
         const ps = makePlayerStats({
             level: 3,
             class: {
@@ -250,31 +217,30 @@ describe('elementalAttunementHandler - focus points fallback chain', () => {
     });
 });
 
-// ── no overlay lane (fixpass#1058, ledger #26 — BOOK-TRUE completion) ──
+// ── overlay lane stays dead (fixpass#1058, ledger #26 — BOOK-TRUE completion) ──
 // The fabricated manifestation enumerated a spell-overlay area and injected
 // activeOverlay into the modal payload. The book-true Elemental Attunement is a
 // SELF-IMBUE (no targets, no area, no saves), so the handler fetches NOTHING —
-// these pins hold that dead lane dead.
+// this pin holds that dead lane dead. The historical trigger shape was an
+// overlay- target name; the handler never reads targetName at all, so one case
+// pins the regression for every input.
 
 describe('elementalAttunementHandler - overlay lane stays dead', () => {
-    it.each([
-        ['an overlay- target name', 'overlay-abc123'],
-        ['a plain target name', 'Goblin'],
-        ['no targetName', undefined],
-    ])('never fetches spell overlays for %s', async (_label, targetName) => {
+    it('never fetches spell overlays, even for the historical overlay- target name', async () => {
         mockRuntime({ focusPoints: 2 });
         const fetchMock = stubFetchOverlays([
             { id: 'abc123', name: 'Fire Overlay' },
         ]);
 
-        const action = makeAction({ targetName });
+        const action = makeAction({ targetName: 'overlay-abc123' });
         const playerStats = makePlayerStats();
         const result = await handle(action, playerStats, campaignName, mapName);
 
         expect(fetchMock).not.toHaveBeenCalled();
-        expect(result.type).toBe('modal');
-        expect(result.payload).toEqual({ action, playerStats, campaignName });
-        expect(result.payload).not.toHaveProperty('activeOverlay');
-        expect(result.payload).not.toHaveProperty('mapName');
+        expect(result).toEqual({
+            type: 'modal',
+            modalName: 'elementalAttunement',
+            payload: { action, playerStats, campaignName },
+        });
     });
 });

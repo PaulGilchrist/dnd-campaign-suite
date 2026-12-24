@@ -1,17 +1,21 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 // SpellDetailPopup — Psionic Sorcery canCast lane (component level).
 // Proves that a Sorcerer whose spell is in the Psionic Sorcery list can cast
 // with NO spell slots when the runtime SP balance covers the spell-level cost:
-//   - the SP ≥ spell-level truth table (below / exact boundary / surplus),
-//   - the SP total echoed in "Slots Remaining",
-//   - Rage still blocks an SP-covered cast (canonical home per the rage suite),
-//   - the channel is denied for spells outside the list and for non-Sorcerers,
+//   - the SP ≥ spell-level truth table (seeded 0 / short / exact boundary),
+//     with the seeded-0 row also pinning the nullish default: a STORED 0 is
+//     honored, never defaulted to the book-granted pool (the mirror face of
+//     the absent-bucket S279 pin below);
+//   - the SP total echoed on the "Slots Remaining" line;
+//   - Rage still blocks an SP-covered cast (canonical home per the rage suite);
+//   - the channel is denied for spells outside the list and for non-Sorcerers;
 //   - upcast radios unlock per-level with SP, and an SP-selected upcast
 //     reaches onCast with the level carried (payment enforced downstream).
 // The metamagic predicates run REAL; only the runtime store, buffs, and
 // sanitize are mocked. The payment checkbox lane lives in
 // SpellDetailPopup.psionicPayment.test.jsx; slot-based Rage blocking in
-// SpellDetailPopup.rageRestriction.test.jsx.
+// SpellDetailPopup.rageRestriction.test.jsx; the per-rung "0 slots or N SP"
+// text in SpellDetailPopup.zeroSlotCue.test.jsx.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
@@ -35,7 +39,14 @@ vi.mock('../../../services/ui/sanitize.js', () => ({
 const baseMockPlayerStats = {
   name: 'Elara',
   level: 5,
-  class: { name: 'Sorcerer', major: { name: 'Sorcerer' } },
+  // The book-granted pool of 5 (getClassFeatures.maxSorceryPoints via
+  // class_levels) — the fallback an ABSENT sorceryPoints bucket defaults to,
+  // and the value a STORED 0 balance must never default to.
+  class: {
+    name: 'Sorcerer',
+    major: { name: 'Sorcerer' },
+    class_levels: [{ level: 5, class_specific: { sorcery_points: 5 } }],
+  },
   abilities: [{ name: 'Charisma', bonus: 3 }],
   proficiency: 3,
   spellAbilities: {
@@ -111,13 +122,14 @@ describe('SpellDetailPopup - Psionic Sorcery canCast', () => {
   });
 
   describe('SP enabling casting', () => {
-    // Truth table for the SP ≥ spell-level gate at zero spell slots.
-    // Each level is exercised so the comparison uses the spell's own level.
+    // Truth table for the SP ≥ spell-level gate at zero spell slots. The
+    // fixture carries the book pool of 5, so the seeded-0 row is the mirror
+    // of the absent-bucket pin below: a stored 0 must stay 0, never default
+    // to the pool (a falsy-`||` regression would fabricate 5 SP and enable).
     it.each([
-      { level: 1, sp: 0, enabled: false, note: 'no points to pay with' },
+      { level: 1, sp: 0, enabled: false, note: 'a stored 0 balance stays 0 — never the book pool' },
       { level: 2, sp: 1, enabled: false, note: 'short of the level-2 cost' },
       { level: 2, sp: 2, enabled: true, note: 'exactly covers the cost' },
-      { level: 1, sp: 3, enabled: true, note: 'surplus covers the cost' },
     ])(
       'level $level spell with SP:$sp — $note',
       ({ level, sp, enabled }) => {
@@ -128,7 +140,9 @@ describe('SpellDetailPopup - Psionic Sorcery canCast', () => {
         if (enabled) {
           expect(castButton()).toBeEnabled();
           expect(screen.queryByText(NO_SLOTS_TEXT)).not.toBeInTheDocument();
-          expect(screen.getByText(new RegExp(`${sp} SP`))).toBeInTheDocument();
+          // The SP total is echoed on the Slots Remaining line.
+          expect(screen.getByText('Slots Remaining:').parentElement)
+            .toHaveTextContent(`${sp} SP`);
         } else {
           expect(castButton()).toBeDisabled();
           expect(screen.getByText(NO_SLOTS_TEXT)).toBeInTheDocument();
@@ -143,16 +157,10 @@ describe('SpellDetailPopup - Psionic Sorcery canCast', () => {
     // Sorcerer whose SP balance covers the cost.
     it('enables casting when the sorceryPoints bucket is ABSENT (unseeded book-full pool — S279 mid-session-add face)', () => {
       withRuntime({ spell_slots_level_1: 0 }); // sorceryPoints deliberately absent → null
-      const stats = {
-        ...createPsionicStats(),
-        class: {
-          name: 'Sorcerer',
-          major: { name: 'Sorcerer' },
-          class_levels: [{ level: 5, class_specific: { sorcery_points: 5 } }],
-        },
-      };
+      // The fixture's class_levels book pool of 5 is the default this face
+      // must land on (see baseMockPlayerStats).
 
-      renderPopup({ spell: flatSpell(1) }, stats);
+      renderPopup({ spell: flatSpell(1) }, createPsionicStats());
 
       expect(castButton()).toBeEnabled();
       expect(screen.queryByText(NO_SLOTS_TEXT)).not.toBeInTheDocument();
@@ -162,28 +170,29 @@ describe('SpellDetailPopup - Psionic Sorcery canCast', () => {
       withRuntime({ sorceryPoints: 5, spell_slots_level_1: 0 });
       vi.mocked(getActiveBuffs).mockReturnValue([{ name: 'Rage' }]);
 
-      renderPopup({}, createPsionicStats());
+      renderPopup({ spell: flatSpell(1) }, createPsionicStats());
 
       expect(castButton()).toBeDisabled();
     });
 
-    it('does not let SP enable a spell that is not in the Psionic Sorcery list', () => {
+    // The channel is gated on BOTH the class and the spell list — each row
+    // kills exactly one gate branch of the psionic-availability probe.
+    it.each([
+      {
+        note: 'the spell is not in the Psionic Sorcery list',
+        makeStats: () => createPsionicStats(['Shield']),
+      },
+      {
+        note: 'the caster is not a Sorcerer',
+        makeStats: () => ({
+          ...createPsionicStats(),
+          class: { name: 'Wizard', major: { name: 'Wizard' } },
+        }),
+      },
+    ])('does not let SP enable casting when $note', ({ makeStats }) => {
       withRuntime({ sorceryPoints: 5, spell_slots_level_1: 0 });
 
-      renderPopup({ spell: flatSpell(1) }, createPsionicStats(['Shield']));
-
-      expect(castButton()).toBeDisabled();
-      expect(screen.getByText(NO_SLOTS_TEXT)).toBeInTheDocument();
-    });
-
-    it('does not apply Psionic Sorcery casting for non-Sorcerers', () => {
-      withRuntime({ sorceryPoints: 5, spell_slots_level_1: 0 });
-      const wizardStats = {
-        ...createPsionicStats(),
-        class: { name: 'Wizard', major: { name: 'Wizard' } },
-      };
-
-      renderPopup({}, wizardStats);
+      renderPopup({ spell: flatSpell(1) }, makeStats());
 
       expect(castButton()).toBeDisabled();
       expect(screen.getByText(NO_SLOTS_TEXT)).toBeInTheDocument();

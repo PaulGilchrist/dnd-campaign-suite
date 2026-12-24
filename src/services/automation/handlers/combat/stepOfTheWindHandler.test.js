@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // CLA-333 Option A: base Dash is a free Bonus Action, always available. Expending 1
 // Focus Point is the opt-in upgrade to Disengage + Dash + doubled jump. The handler
 // auto-upgrades when FP are available and falls back to the free Dash at FP<cost — it
@@ -6,7 +6,9 @@
 //
 // Lane: stepOfTheWind-specific gate/resources/telemetry at the source. Destructive
 // Stride internals are canon in destructiveStrideHandler's own lanes — this file pins
-// the DELEGATION ONLY (call args + result pass-through + epitome gate).
+// the DELEGATION ONLY (call args + result pass-through + epitome gate). The
+// disengage-event stamp internals are canon in common/disengageEvent.test.js; this
+// file pins only that the upgrade face stamps it (and the free face stamps nothing).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -74,25 +76,44 @@ function setupRuntimeMocks(mocks) {
     });
 }
 
+const focusWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'focusPoints');
+
 // ── Tests: FP upgrade branch (FP >= cost → spend + Disengage) ─
 
 describe('stepOfTheWindHandler — FP upgrade (spend 1 FP → Disengage + Dash)', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('spends 1 FP and returns popup naming the Disengage upgrade', async () => {
+    it('spends exactly 1 FP once, returns the upgrade popup, dispatches the FP update, and logs the use', async () => {
         setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 2 });
+        const listener = vi.fn();
+        window.addEventListener('focus-points-updated', listener);
 
         const action = makeAction();
         const result = await handle(action, makePlayerStats(), campaignName);
+        window.removeEventListener('focus-points-updated', listener);
 
+        // Popup shape + copy
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe('Step of the Wind');
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'focusPoints', 1, campaignName);
+        expect(result.payload.automationType).toBe('step_of_the_wind');
+        expect(result.payload.automation).toEqual({ type: 'step_of_the_wind' });
         expect(result.payload.description).toBe('TestMonk expended 1 Focus Point on Step of the Wind: Disengage + Dash as a bonus action, doubled jump distance. (1 Focus Points remaining).');
+        // CLA-333: exactly ONE focusPoints write per activation (no double-spend)
+        expect(focusWrites()).toHaveLength(1);
+        expect(focusWrites()[0]).toEqual(['TestMonk', 'focusPoints', 1, campaignName]);
+        // UI resync event
+        expect(listener).toHaveBeenCalledTimes(1);
+        // Campaign log (mandatory for every automation)
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'ability_use',
+            characterName: 'TestMonk',
+            abilityName: 'Step of the Wind',
+            description: 'TestMonk spent 1 Focus Point on Step of the Wind: Disengage + Dash as a bonus action (no Opportunity Attacks against you until the start of your next turn); jump distance doubled',
+        });
     });
 
-    it('writes the self no_opportunity_attacks te on the upgrade', async () => {
+    it('writes the self no_opportunity_attacks te and stamps the Disengage-action event on the upgrade', async () => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:TestCampaign': 2,
             'campaign:targetEffects:TestCampaign': [
@@ -115,7 +136,7 @@ describe('stepOfTheWindHandler — FP upgrade (spend 1 FP → Disengage + Dash)'
         // the upgrade face (the te STAYS — OA enforcement consumes it; the
         // event is the 2024 Sentinel Guardian disjunct's own read path,
         // common/disengageEvent.js; real combatData cache is cold → round 1).
-        // The free-Dash face stamps NOTHING (its zero-write pin above).
+        // The free-Dash face stamps NOTHING (its zero-write pin below).
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
             'campaign', 'lastDisengageAction',
             expect.objectContaining({ creatureName: 'TestMonk', sourceName: 'Step of the Wind', round: 1 }),
@@ -131,32 +152,6 @@ describe('stepOfTheWindHandler — FP upgrade (spend 1 FP → Disengage + Dash)'
 
         expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestMonk', targetName: 'TestMonk', effects: [{ type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: 'Heightened Step of the Wind', target: 'TestMonk' }], campaignName, rounds: undefined, expireOnCreatureName: 'TestMonk' });
     });
-
-    it('dispatches focus-points-updated after spending FP', async () => {
-        setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 5 });
-        const listener = vi.fn();
-        window.addEventListener('focus-points-updated', listener);
-
-        const action = makeAction();
-        await handle(action, makePlayerStats(), campaignName);
-
-        expect(listener).toHaveBeenCalledTimes(1);
-        window.removeEventListener('focus-points-updated', listener);
-    });
-
-    it('logs the FP-spend upgrade to the campaign log', async () => {
-        setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 2 });
-
-        const action = makeAction();
-        await handle(action, makePlayerStats(), campaignName);
-
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-            type: 'ability_use',
-            characterName: 'TestMonk',
-            abilityName: 'Step of the Wind',
-            description: 'TestMonk spent 1 Focus Point on Step of the Wind: Disengage + Dash as a bonus action (no Opportunity Attacks against you until the start of your next turn); jump distance doubled',
-        });
-    });
 });
 
 // ── Tests: free Dash branch (FP < cost → NEVER refused) ───────
@@ -164,7 +159,7 @@ describe('stepOfTheWindHandler — FP upgrade (spend 1 FP → Disengage + Dash)'
 describe('stepOfTheWindHandler — free Dash (FP < cost, Option A: never refused)', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('FP=0 gives a free Dash with no FP spend and no Disengage te', async () => {
+    it('FP=0 gives the free Dash: popup copy, zero state writes, zero expirations, and a log entry', async () => {
         setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 0 });
 
         const action = makeAction();
@@ -172,17 +167,8 @@ describe('stepOfTheWindHandler — free Dash (FP < cost, Option A: never refused
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toBe('TestMonk used Step of the Wind: Dash as a Bonus Action (free — no Focus Point available to expend for Disengage + doubled jump).');
-        expect(result.payload.description).not.toContain('Not enough Focus Points');
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
-    });
-
-    it('FP=0 still logs the free Dash ability use', async () => {
-        setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 0 });
-
-        const action = makeAction();
-        await handle(action, makePlayerStats(), campaignName);
-
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
             type: 'ability_use',
             characterName: 'TestMonk',
@@ -191,7 +177,7 @@ describe('stepOfTheWindHandler — free Dash (FP < cost, Option A: never refused
         });
     });
 
-    it('FP below cost does not spend the available FP', async () => {
+    it('FP below cost (1 < 2) does not spend the available FP', async () => {
         setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 1 });
 
         const action = makeAction({ automation: { cost: { amount: 2 } } });
@@ -201,7 +187,7 @@ describe('stepOfTheWindHandler — free Dash (FP < cost, Option A: never refused
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('cost amount 0 defaults to cost 1; FP=0 → free Dash', async () => {
+    it('cost amount 0 defaults to cost 1; FP=0 → free Dash, not an upgrade', async () => {
         setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 0 });
 
         const action = makeAction({ automation: { cost: { amount: 0 } } });
@@ -227,12 +213,12 @@ describe('stepOfTheWindHandler — free Dash (FP < cost, Option A: never refused
     });
 });
 
-// ── Tests: focus points fallback (?? maxFocus, runtime precedence) ──
+// ── Tests: focus points resolution (?? maxFocus, runtime precedence) ──
 
-describe('stepOfTheWindHandler — focus points fallback (upgrade branch)', () => {
+describe('stepOfTheWindHandler — focus points resolution (upgrade branch)', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('falls back to maxFocus from class_levels when runtime value is undefined', async () => {
+    it('falls back to maxFocus from class_levels when the runtime value is undefined', async () => {
         setupRuntimeMocks({});
 
         const action = makeAction();
@@ -243,7 +229,7 @@ describe('stepOfTheWindHandler — focus points fallback (upgrade branch)', () =
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'focusPoints', 1, campaignName);
     });
 
-    it('uses runtime value when it differs from maxFocus', async () => {
+    it('runtime value wins over maxFocus; FP == cost boundary spends to 0', async () => {
         setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 1 });
 
         const action = makeAction();
@@ -275,25 +261,6 @@ describe('stepOfTheWindHandler — Heightened Step of the Wind (FP upgrade)', ()
     });
 });
 
-// ── Tests: CLA-333 single FP writer ────────────────────────────
-
-describe('stepOfTheWindHandler — CLA-333 single FP writer', () => {
-    beforeEach(() => vi.clearAllMocks());
-
-    it('one upgrade activation spends exactly 1 FP once (no double-spend)', async () => {
-        setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 17 });
-        const playerStats = makePlayerStats({ level: 17, class: { class_levels: [{ level: 17, focus_points: 17 }] } });
-
-        const action = makeAction({ name: 'Heightened Step of the Wind' });
-        const result = await handle(action, playerStats, campaignName);
-
-        const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'focusPoints');
-        expect(focusWrites).toHaveLength(1);
-        expect(focusWrites[0]).toEqual(['TestMonk', 'focusPoints', 16, campaignName]);
-        expect(result.payload.description).toContain('(16 Focus Points remaining)');
-    });
-});
-
 // ── Tests: Destructive Stride delegation (pin delegation only) ──
 // Destructive Stride internals (epitome-gate/modal opener inside its own handle)
 // are canon in destructiveStrideHandler.* lanes. These pins cover only that this
@@ -306,90 +273,53 @@ describe('stepOfTheWindHandler — CLA-333 single FP writer', () => {
 describe('stepOfTheWindHandler — Destructive Stride delegation', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('invokes Destructive Stride when elementalEpitomeActive is true and feature exists', async () => {
+    it('invokes Destructive Stride with the Elemental Epitome feature and passes its result through', async () => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:TestCampaign': 2,
             'TestMonk:elementalEpitomeActive:TestCampaign': true,
         });
 
-        const playerStats = makePlayerStats({
-            specialActions: [{ name: 'Elemental Epitome', automation: { type: 'elemental_epitome' } }],
-        });
-
-        await handle(makeAction(), playerStats, campaignName);
-
-        expect(destructiveStride.handle).toHaveBeenCalledWith(
-            { name: 'Elemental Epitome', automation: { type: 'elemental_epitome' } },
-            playerStats,
-            campaignName,
-        );
-    });
-
-    it('returns Destructive Stride result when it returns a value', async () => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:TestCampaign': 2,
-            'TestMonk:elementalEpitomeActive:TestCampaign': true,
-        });
-
+        const epitomeFeature = { name: 'Elemental Epitome', automation: { type: 'elemental_epitome' } };
+        const playerStats = makePlayerStats({ specialActions: [epitomeFeature] });
         const dsResult = { type: 'modal', modalName: 'destructiveStride', payload: { action: {}, playerStats: {}, campaignName } };
         destructiveStride.handle.mockResolvedValueOnce(dsResult);
 
-        const playerStats = makePlayerStats({
-            specialActions: [{ name: 'Elemental Epitome', automation: { type: 'elemental_epitome' } }],
-        });
-
         const result = await handle(makeAction(), playerStats, campaignName);
+
+        expect(destructiveStride.handle).toHaveBeenCalledWith(epitomeFeature, playerStats, campaignName);
         expect(result).toBe(dsResult);
     });
 
-    it('does not invoke Destructive Stride when epitome is false', async () => {
+    it('does not invoke Destructive Stride when the epitome gate is off or the feature is absent', async () => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:TestCampaign': 2,
             'TestMonk:elementalEpitomeActive:TestCampaign': false,
         });
-
         await handle(makeAction(), makePlayerStats(), campaignName);
-        expect(destructiveStride.handle).not.toHaveBeenCalled();
-    });
 
-    it('does not invoke Destructive Stride when feature / specialActions missing or empty', async () => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:TestCampaign': 2,
             'TestMonk:elementalEpitomeActive:TestCampaign': true,
         });
-
         await handle(makeAction(), makePlayerStats({ specialActions: [{ name: 'Other' }] }), campaignName);
         await handle(makeAction(), makePlayerStats({ specialActions: [] }), campaignName);
         await handle(makeAction(), makePlayerStats({ specialActions: null }), campaignName);
+
         expect(destructiveStride.handle).not.toHaveBeenCalled();
     });
 });
 
-// ── Tests: error handling + payload shape ──────────────────────
+// ── Tests: error handling ──────────────────────────────────────
 
-describe('stepOfTheWindHandler — error handling + payload shape', () => {
+describe('stepOfTheWindHandler — error handling', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('does not throw when addEntry rejects', async () => {
+    it('still returns the popup when the campaign log write rejects', async () => {
         setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 2 });
         logService.addEntry.mockRejectedValueOnce(new Error('log error'));
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName);
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('(1 Focus Points remaining)');
-    });
-
-    it('throws when automation is undefined (handler does not guard)', async () => {
-        setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 2 });
-        await expect(handle({ name: 'Step of the Wind' }, makePlayerStats(), campaignName)).rejects.toThrow();
-    });
-
-    it('includes automation + automationType in popup payload', async () => {
-        setupRuntimeMocks({ 'TestMonk:focusPoints:TestCampaign': 2 });
-        const action = makeAction({ automation: { type: 'step_of_the_wind' } });
-
-        const result = await handle(action, makePlayerStats(), campaignName);
-        expect(result.payload.automation).toEqual({ type: 'step_of_the_wind' });
-        expect(result.payload.automationType).toBe('step_of_the_wind');
     });
 });

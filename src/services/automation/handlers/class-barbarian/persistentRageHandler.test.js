@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // persistentRageHandler.handle — deterministic contract tests for the
-// Barbarian "Persistent Rage" passive rule: validation branches (no rages
-// at level, already at max, already used since long rest), the successful
-// restore path (writes ragePoints + persistentRageUsed to the runtime
-// store, logs an ability_use entry), and graceful handling of log-service
-// failures. All dependencies are mocked; no timers, DOM, or network.
+// Barbarian "Persistent Rage" passive rule: the validation branches (no rages
+// at level; already at max, including the unset-ragePoints-defaults-to-full
+// face), the corrupt-store validate-first refusal (NaN-GATE TIER-2 FENCE M
+// lane 11), the once-per-long-rest refusal, the successful restore path
+// (writes ragePoints + persistentRageUsed to the runtime store, logs an
+// ability_use entry), and graceful handling of log-service failures. All
+// dependencies are mocked; no timers, DOM, or network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './persistentRageHandler.js';
 
@@ -54,74 +56,59 @@ describe('persistentRageHandler', () => {
         addEntry.mockResolvedValue({ id: 1, timestamp: Date.now() });
     });
 
-    describe('validation', () => {
-        it('returns info popup when rage count at class level is zero', async () => {
-            const stats = makePlayerStats({
-                class: {
-                    name: 'Barbarian',
-                    class_levels: [{ level: 1, rages: 0 }],
-                },
-            });
-
-            const result = await handle(makeAction(), stats, campaignName, null);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toContain('No rage uses available');
-            expect(getRuntimeValue).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+    it('returns an info popup when the class level has zero rage uses — no store read, no write, no log', async () => {
+        const stats = makePlayerStats({
+            class: {
+                name: 'Barbarian',
+                class_levels: [{ level: 15, rages: 0 }],
+            },
         });
+
+        const result = await handle(makeAction(), stats, campaignName, null);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe('Persistent Rage');
+        expect(result.payload.description).toContain('No rage uses available');
+        expect(getRuntimeValue).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
-    describe('already at max rage', () => {
-        it('returns info popup when rage points equal max', async () => {
-            getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'ragePoints') return 4;
-                return null;
-            });
+    // The max gate reads the stored bucket; an UNSET bucket defaults to the
+    // class max via `storedRage ?? rageCount` (nothing to restore), so the
+    // feature must not consume its once-per-long-rest use on the default face.
+    it.each([
+        { label: 'stored ragePoints equal the max', stored: 4 },
+        { label: 'ragePoints unset — defaults to the class max', stored: null },
+    ])('already at max ($label): info popup, zero writes, no log', async ({ stored }) => {
+        getRuntimeValue.mockImplementation((_name, key) => (key === 'ragePoints' ? stored : null));
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toContain('already at maximum');
-            expect(result.payload.description).toContain('4/4');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
-
-        it('treats unset ragePoints as full and blocks the feature', async () => {
-            // ragePoints missing from the store defaults to the class max
-            // (nothing to restore), so the feature must not consume its
-            // once-per-long-rest use.
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('already at maximum');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.description).toContain('already at maximum');
+        expect(result.payload.description).toContain('4/4');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
-    describe('corrupt rage-point store', () => {
-        it('refuses a corrupt stored ragePoints bucket with the defect popup, console.error, and zero writes — no free restore (FENCE M lane 11)', async () => {
-            // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 11: a corrupt
-            // ragePoints bucket coerces to NaN through Number(), and
-            // `NaN >= rageCount` is FALSE — the max gate would PASS and grant
-            // a free once-per-long-rest restore (the finite rageCount write
-            // self-heals the store, but the restore face is the fabrication
-            // this kills). The validate-first guard (the zealousPresence /
-            // saveAttack rage templates) refuses: loud console.error +
-            // defect popup, ZERO writes (neither the ragePoints restore nor
-            // the persistentRageUsed stamp runs), no log row — a corrupt store
-            // is NOT a uses row.
-            getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'ragePoints') return 'abc';
-                return null;
-            });
-            const spy = vi.spyOn(console, 'error').mockReturnValue(undefined);
+    // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 11: a corrupt
+    // ragePoints bucket coerces through Number() and `NaN >= rageCount` is
+    // FALSE — the max gate would PASS and grant a free once-per-long-rest
+    // restore. The validate-first guard refuses: loud console.error + defect
+    // popup, ZERO writes (neither the restore nor the persistentRageUsed
+    // stamp), no log row — a corrupt store is NOT a uses row. Infinity pins
+    // that the check is FINITENESS, not NaN-ness.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an infinite number', Infinity],
+    ])('refuses a corrupt stored ragePoints bucket (%s) with the defect popup, console.error, and zero writes — no free restore', async (_label, stored) => {
+        getRuntimeValue.mockImplementation((_name, key) => (key === 'ragePoints' ? stored : null));
+        const spy = vi.spyOn(console, 'error').mockReturnValue(undefined);
 
+        try {
             const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
             expect(result.type).toBe('popup');
@@ -133,89 +120,73 @@ describe('persistentRageHandler', () => {
             expect(spy).toHaveBeenCalledWith(
                 '[persistentRageHandler] Refusing rage-point restore — stored ragePoints is not a finite number:',
                 playerName,
-                'abc',
+                stored,
             );
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
-
+        } finally {
             spy.mockRestore();
-        });
+        }
     });
 
-    describe('already used this long rest', () => {
-        it('blocks and returns info popup when persistentRageUsed is true', async () => {
-            getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'ragePoints') return 1;
-                if (key === 'persistentRageUsed') return true;
-                return null;
-            });
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Already used');
-            expect(result.payload.description).toContain('Long Rest');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+    it('blocks with an info popup when persistentRageUsed is true — zero writes, no log', async () => {
+        getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'ragePoints') return 1;
+            if (key === 'persistentRageUsed') return true;
+            return null;
         });
+
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('Already used');
+        expect(result.payload.description).toContain('Long Rest');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
-    describe('successful restoration', () => {
-        it('restores rage points to max, marks the feature used, and logs the use', async () => {
-            getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'ragePoints') return 1;
-                return null;
-            });
+    it('restores rage points to max, marks the feature used, and logs the use', async () => {
+        getRuntimeValue.mockImplementation((_name, key) => (key === 'ragePoints' ? 1 : null));
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toContain('Rage points restored to 4/4');
-            expect(setRuntimeValue).toHaveBeenNthCalledWith(
-                1,
-                playerName,
-                'ragePoints',
-                4,
-                campaignName,
-            );
-            expect(setRuntimeValue).toHaveBeenNthCalledWith(
-                2,
-                playerName,
-                'persistentRageUsed',
-                true,
-                campaignName,
-            );
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'ability_use',
-                characterName: playerName,
-                abilityName: 'Persistent Rage',
-                description: expect.stringContaining('1 -> 4'),
-            }));
-        });
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.description).toContain('Rage points restored to 4/4');
+        // Exactly two writes, in order: the restore, then the once-per-long-rest stamp.
+        expect(setRuntimeValue.mock.calls).toEqual([
+            [playerName, 'ragePoints', 4, campaignName],
+            [playerName, 'persistentRageUsed', true, campaignName],
+        ]);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'ability_use',
+            characterName: playerName,
+            abilityName: 'Persistent Rage',
+            description: expect.stringContaining('1 -> 4'),
+        }));
     });
 
-    describe('error handling', () => {
-        it('handles addEntry rejection gracefully and still returns success popup', async () => {
-            getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'ragePoints') return 1;
-                return null;
-            });
-            addEntry.mockRejectedValueOnce(new Error('Log service unavailable'));
+    it('handles an addEntry rejection gracefully — the restore commits and the success popup still returns', async () => {
+        getRuntimeValue.mockImplementation((_name, key) => (key === 'ragePoints' ? 1 : null));
+        const failure = new Error('Log service unavailable');
+        addEntry.mockRejectedValueOnce(failure);
 
-            const spy = vi.spyOn(console, 'error').mockReturnValue(undefined);
+        const spy = vi.spyOn(console, 'error').mockReturnValue(undefined);
 
+        try {
             const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Rage points restored');
-            // setRuntimeValue calls happen before addEntry, so they should still be called
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'ragePoints', 4, campaignName);
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'persistentRageUsed', true, campaignName);
-            expect(spy).toHaveBeenCalled();
-
+            // The writes happen before the log attempt, so they survive its failure.
+            expect(setRuntimeValue.mock.calls).toEqual([
+                [playerName, 'ragePoints', 4, campaignName],
+                [playerName, 'persistentRageUsed', true, campaignName],
+            ]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(spy).toHaveBeenCalledWith('[persistentRageHandler:log-error]', failure);
+        } finally {
             spy.mockRestore();
-        });
+        }
     });
-
 });

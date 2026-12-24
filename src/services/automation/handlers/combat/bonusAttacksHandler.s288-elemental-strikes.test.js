@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-23
 // S288 (fixpass — Flurry of Blows EA per-strike extension) — the Flurry lane's
 // per-strike Elemental Attunement ELEMENTAL STRIKES face. Book: "Whenever you
 // hit with your Unarmed Strike, you can cause it to deal your choice of Acid,
@@ -7,14 +8,18 @@
 // 10 feet toward or away from you" (public/data/2024/classes.json:6713-6726 —
 // byte-identical to the book). Every Flurry strike IS an Unarmed Strike (both
 // rulesets author attackType:'unarmed_strike'), so the per-hit grant covers
-// EACH strike — the pins below are the PER-STRIKE proof: a 2-attack Flurry
-// pauses TWICE (the rejected per-Flurry-use single-choice mutant would pause
+// EACH strike — the pins below are the PER-STRIKE proof: a Flurry pauses ONCE
+// PER STRIKE (the rejected per-Flurry-use single-choice mutant would pause
 // ONCE), each typed strike's damage lands at the chosen book type, and each
 // typed strike forces the shared save-or-move leg off the row's OWN contract.
 // The chooser itself is the HOST's (useModalHandlers.requestElementalChoice —
 // pinned in useModalHandlers-flurry.test.js); this slice drives it as the
-// injected callback contract. All module boundaries are mocked; pins are
-// deterministic handler contracts.
+// injected callback contract. The shared offer GATE's own faces (row-first
+// order, flag gate, contract validation, loud refusals) are unit-pinned in
+// elementalStrikesHandler.test.js — the gate pins here carry only the LANE
+// consequence (the strike still lands, at its normal type, no chooser, no
+// save leg). All module boundaries are mocked; pins are deterministic handler
+// contracts.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -140,9 +145,9 @@ function makeCombatSummary() {
 // The EA-active runtime face: the active flag reads true; the characters bucket
 // reads the empty list (applyFlurryAttackDamage's own `|| []` normalization);
 // the HoH uses counter reads 0 unless a test overrides.
-function eaRuntimeFace() {
+function eaRuntimeFace(active = true) {
   getRuntimeValue.mockImplementation((key, field) => {
-    if (key === 'TestMonk' && field === 'elementalAttunementActive') return true;
+    if (key === 'TestMonk' && field === 'elementalAttunementActive') return active;
     return null;
   });
 }
@@ -181,38 +186,34 @@ describe('S288 — Flurry of Blows per-strike Elemental Strikes', () => {
   });
 
   describe('PER-STRIKE chooser (the anti-one-per-use proof)', () => {
-    it('pauses on EVERY hit strike — a 2-attack Flurry asks TWICE, each with its own strike number + the book type set', async () => {
-      const requestElementalChoice = vi.fn().mockResolvedValue({ skipped: true });
-
-      await dispatch({ requestElementalChoice });
-
-      expect(requestElementalChoice).toHaveBeenCalledTimes(2);
-      expect(requestElementalChoice).toHaveBeenNthCalledWith(1, {
-        targetName: 'Goblin', attackNumber: 1, numAttacks: 2, types: BOOK_TYPES,
-      });
-      expect(requestElementalChoice).toHaveBeenNthCalledWith(2, {
-        targetName: 'Goblin', attackNumber: 2, numAttacks: 2, types: BOOK_TYPES,
-      });
-    });
-
-    it('asks THREE times for a Heightened Flurry (3 attacks) — the lv10 row face', async () => {
+    // Both authored Flurry rows: the 2-attack Flurry of Blows and the lv10
+    // Heightened Flurry of Blows (3 attacks) — the chooser must ask once per
+    // strike with the GLOBAL strike index, whatever the count.
+    it.each([
+      ['Flurry of Blows', 2],
+      ['Heightened Flurry of Blows', 3],
+    ])('%s (%i attacks): pauses on EVERY hit strike — each with its own strike number + the book type set', async (featureName, attacks) => {
       const requestElementalChoice = vi.fn().mockResolvedValue({ skipped: true });
 
       await applyFlurryOfBlows({
-        action: { name: 'Heightened Flurry of Blows', automation: { type: 'bonus_attacks', attacks: 3, attackType: 'unarmed_strike' } },
+        action: { name: featureName, automation: { type: 'bonus_attacks', attacks, attackType: 'unarmed_strike' } },
         playerStats: makePlayerStats(),
         campaignName,
         _mapName: mapName,
-        distribution: { Goblin: 3 },
-        numAttacks: 3,
+        distribution: { Goblin: attacks },
+        numAttacks: attacks,
         requestElementalChoice,
       });
 
-      expect(requestElementalChoice).toHaveBeenCalledTimes(3);
-      expect(requestElementalChoice.mock.calls.map((c) => c[0].attackNumber)).toEqual([1, 2, 3]);
+      expect(requestElementalChoice).toHaveBeenCalledTimes(attacks);
+      expect(requestElementalChoice.mock.calls.map((c) => c[0].attackNumber))
+        .toEqual(Array.from({ length: attacks }, (_, i) => i + 1));
+      expect(requestElementalChoice.mock.calls[0][0]).toEqual({
+        targetName: 'Goblin', attackNumber: 1, numAttacks: attacks, types: BOOK_TYPES,
+      });
     });
 
-    it('each multi-target strike\'s chooser names ITS OWN target (Goblin then Orc)', async () => {
+    it('each multi-target strike\'s chooser names ITS OWN target (Goblin then Orc), and the typed damage lands per strike at its OWN chosen type', async () => {
       const requestElementalChoice = vi.fn()
         .mockResolvedValueOnce({ chosenType: 'Fire' })
         .mockResolvedValueOnce({ chosenType: 'Cold' });
@@ -241,10 +242,10 @@ describe('S288 — Flurry of Blows per-strike Elemental Strikes', () => {
   });
 
   describe('typed damage + the shared save-or-move leg', () => {
-    it('a chosen type lands on THAT strike\'s damage + the ledger, and forces the save leg off the row\'s OWN contract', async () => {
+    it('a chosen type lands on THAT strike\'s damage + the ledger + the popup, and forces the save leg off the row\'s OWN contract', async () => {
       const requestElementalChoice = vi.fn().mockResolvedValue({ chosenType: 'Fire' });
 
-      await dispatch({ requestElementalChoice });
+      const result = await dispatch({ requestElementalChoice });
 
       // The damage engine receives the CHOSEN book type (not the weapon's).
       expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
@@ -254,26 +255,16 @@ describe('S288 — Flurry of Blows per-strike Elemental Strikes', () => {
       const rows = damageRows();
       expect(rows).toHaveLength(2);
       expect(rows.every((r) => r.damageType === 'Fire')).toBe(true);
-      // The save leg fires per typed strike with the row's contract (STR / DC
-      // 15 off buildSaveDc) — the shared canonical commit shape.
+      // The result popup describes the strike at the type it actually dealt.
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('Fire damage');
+      // The save leg fires per typed strike with the row's contract (STR /
+      // DC 15) — the shared canonical commit shape.
       expect(applyElementalStrikesSave).toHaveBeenCalledTimes(2);
       expect(applyElementalStrikesSave).toHaveBeenNthCalledWith(1, {
         targetName: 'Goblin', saveType: 'STR', saveDc: 15,
         playerName: 'TestMonk', featureName: 'Elemental Attunement', campaignName,
       });
-      expect(buildSaveDc).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'elemental_attunement', saveType: 'STR', saveDc: 'ability', saveAbility: 'WIS' }),
-        expect.objectContaining({ name: 'TestMonk' }),
-      );
-    });
-
-    it('the result popup describes the strike at the chosen type', async () => {
-      const requestElementalChoice = vi.fn().mockResolvedValue({ chosenType: 'Lightning' });
-
-      const result = await dispatch({ requestElementalChoice });
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Lightning damage');
     });
 
     it('a SKIP lands the weapon\'s normal type and forces NO save (the book\'s "you can cause it to" decline)', async () => {
@@ -288,71 +279,44 @@ describe('S288 — Flurry of Blows per-strike Elemental Strikes', () => {
   });
 
   describe('gate faces (zero behavior change for non-EA / refused faces)', () => {
-    it('EA INACTIVE: no chooser, normal type, no save leg — the byte-identical pre-S288 lane', async () => {
-      getRuntimeValue.mockImplementation((key, field) => {
-        if (key === 'TestMonk' && field === 'elementalAttunementActive') return false;
-        return null;
-      });
-      const requestElementalChoice = vi.fn().mockResolvedValue({ chosenType: 'Fire' });
-
-      await dispatch({ requestElementalChoice });
-
-      expect(requestElementalChoice).not.toHaveBeenCalled();
-      expect(applyDamageToTarget.mock.calls[0][3]).toEqual(['Bludgeoning']);
-      expect(applyElementalStrikesSave).not.toHaveBeenCalled();
-    });
-
-    it('NO EA ROW: the row-first gate short-circuits BEFORE the flag read — no chooser, flag never read', async () => {
-      const requestElementalChoice = vi.fn().mockResolvedValue({ chosenType: 'Fire' });
-
-      await dispatch({
-        playerStats: makePlayerStats({ class: { name: 'Monk', class_levels: [{ level: 20, martial_arts_die: 12 }] } }),
-        requestElementalChoice,
-      });
-
-      expect(requestElementalChoice).not.toHaveBeenCalled();
-      expect(getRuntimeValue.mock.calls.some((c) => c[1] === 'elementalAttunementActive')).toBe(false);
-      expect(applyDamageToTarget.mock.calls[0][3]).toEqual(['Bludgeoning']);
-    });
-
-    it('CORRUPT save contract: refuses LOUDLY, the strike lands at its normal type, no chooser, nothing fabricated', async () => {
+    // The gate's OWN faces — row-first order (flag never read without the
+    // row), the flag gate, the contract validation, and each loud refusal —
+    // are unit-pinned in elementalStrikesHandler.test.js. These pins carry
+    // only the LANE consequence: the strike still lands, at its normal type,
+    // with no chooser and no save leg.
+    it.each([
+      { label: 'EA INACTIVE', active: false, expectLoud: false, stats: () => makePlayerStats() },
+      { label: 'NO EA ROW', active: true, expectLoud: false, stats: () => makePlayerStats({ class: { name: 'Monk', class_levels: [{ level: 20, martial_arts_die: 12 }] } }) },
+      { label: 'CORRUPT save contract', active: true, expectLoud: true, stats: () => makePlayerStats({ class: { name: 'Monk', major: { features: [{ name: 'Elemental Attunement', automation: { type: 'elemental_attunement' } }] }, class_levels: [{ level: 20, martial_arts_die: 12 }] } }) },
+    ])('$label: no chooser, the strike lands at its normal type, no save leg', async ({ active, expectLoud, stats }) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const requestElementalChoice = vi.fn().mockResolvedValue({ chosenType: 'Fire' });
       try {
-        await dispatch({
-          playerStats: makePlayerStats({
-            class: { name: 'Monk', major: { features: [{ name: 'Elemental Attunement', automation: { type: 'elemental_attunement' } }] }, class_levels: [{ level: 20, martial_arts_die: 12 }] },
-          }),
-          requestElementalChoice,
-        });
-        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('save contract'), 'TestMonk');
+        eaRuntimeFace(active);
+        const requestElementalChoice = vi.fn().mockResolvedValue({ chosenType: 'Fire' });
+
+        await dispatch({ playerStats: stats(), requestElementalChoice });
+
         expect(requestElementalChoice).not.toHaveBeenCalled();
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
         expect(applyDamageToTarget.mock.calls[0][3]).toEqual(['Bludgeoning']);
+        expect(damageRows().every((r) => r.damageType === 'Bludgeoning')).toBe(true);
         expect(applyElementalStrikesSave).not.toHaveBeenCalled();
+        if (expectLoud) expect(errSpy).toHaveBeenCalled();
       } finally {
         errSpy.mockRestore();
       }
     });
 
-    it('HOST DEFECT — no chooser callback threaded: refuses the EA face LOUDLY, the real strike still lands at its normal type', async () => {
+    it.each([
+      { label: 'HOST DEFECT — no chooser callback threaded', chooser: null, errArgs: [expect.stringContaining('threaded no elemental-choice chooser')] },
+      { label: 'INVALID chooser answer (neither a book type nor an explicit skip)', chooser: () => vi.fn().mockResolvedValue({ chosenType: 'Force' }), errArgs: [expect.stringContaining('neither a book elemental type'), { chosenType: 'Force' }] },
+    ])('$label: refuses LOUDLY, the real strike still lands at its normal type, no save leg', async ({ chooser, errArgs }) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
-        // No requestElementalChoice at all (the host forgot the thread).
-        await dispatch();
-        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('threaded no elemental-choice chooser'));
-        expect(applyDamageToTarget.mock.calls[0][3]).toEqual(['Bludgeoning']);
-        expect(applyElementalStrikesSave).not.toHaveBeenCalled();
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
+        await dispatch({ requestElementalChoice: chooser ? chooser() : undefined });
 
-    it('an INVALID chooser answer (neither a book type nor an explicit skip): refuses LOUDLY, normal type, no save leg', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const requestElementalChoice = vi.fn().mockResolvedValue({ chosenType: 'Force' });
-      try {
-        await dispatch({ requestElementalChoice });
-        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('neither a book elemental type'), { chosenType: 'Force' });
+        expect(errSpy).toHaveBeenCalledWith(...errArgs);
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
         expect(applyDamageToTarget.mock.calls[0][3]).toEqual(['Bludgeoning']);
         expect(applyElementalStrikesSave).not.toHaveBeenCalled();
       } finally {

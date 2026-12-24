@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-0467 heal-lane owner: Celestial Spirit (Defender) Healing Touch — self-initiated
 // touch heal reaction (2024 PHB: reaction, touch, target regains 2d8+spell level).
 // Owns: healReactionDice branch table, healGate RAW truth table (round/uses/dice/
@@ -15,7 +15,6 @@
 // #417/#500); chip press + card rendering are component lane #417.
 import { describe, it, expect, vi } from 'vitest';
 import {
-  getGatedMonsterReaction,
   resolveMonsterGatedReaction,
   MONSTER_REACTION_USES_KEY,
   healReactionDice,
@@ -65,8 +64,7 @@ function makeHealDeps({ round = 1, store = {}, target = { name: ALLY }, allyHp =
 }
 
 describe('MA-0467 healReactionDice — dice branch table, folded summon row wins', () => {
-  it('registry arms the disk row; folded combatant > numeric action row > honest null (no mod-0 silent roll)', () => {
-    expect(getGatedMonsterReaction(HEAL_ACTION)?.effect).toBe('heal');
+  it('folded combatant > numeric action row > honest null (no mod-0 silent roll)', () => {
     // folded wins even when the action row is also numeric
     expect(healReactionDice({ action: { ...HEAL_ACTION, damage_dice_primary: '2d8+3' }, combatant: foldedCombatant('2d8+5') })).toBe('2d8+5');
     // unfolded combatant row falls back to a numeric action row
@@ -115,23 +113,23 @@ describe('MA-0467 healGate RAW truth table', () => {
   // a non-finite round on a healthy face — corrupt-only. Direct RAW calls (no
   // helper default launders the corrupt face — S49/#1166[a] discipline).
   // Mutant: restore `|| 0` → the corrupt rows proceed (ok:true) → every
-  // assertion reddens.
-  it.each([
-    ['NaN', NaN],
-    ['non-numeric string', 'abc'],
-    ['undefined', undefined],
-  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+  // assertion reddens. One loop: NaN / 'abc' / undefined all converge on the
+  // same `Number()` + finiteness leg — one branch, three honest input shapes.
+  it('corrupt currentRound (NaN / non-numeric string / undefined) — round_corrupt refusal + loud console.error', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const g = healGate({ ...base, state: okState, currentRound, usedRound: 0, storedUses: {} });
-      expect(g.ok).toBe(false);
-      expect(g.reason).toBe('round_corrupt');
-      expect(g.message).toBe('Healing Touch: the combat round is unreadable — nothing rolled, nothing spent.');
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(
-        '[MA-0467] Healing Touch — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: SPIRIT, currentRound },
-      );
+      for (const currentRound of [NaN, 'abc', undefined]) {
+        errSpy.mockClear();
+        const g = healGate({ ...base, state: okState, currentRound, usedRound: 0, storedUses: {} });
+        expect(g.ok, String(currentRound)).toBe(false);
+        expect(g.reason, String(currentRound)).toBe('round_corrupt');
+        expect(g.message).toBe('Healing Touch: the combat round is unreadable — nothing rolled, nothing spent.');
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy).toHaveBeenCalledWith(
+          '[MA-0467] Healing Touch — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+          { monsterName: SPIRIT, currentRound },
+        );
+      }
     } finally {
       errSpy.mockRestore();
     }
@@ -146,8 +144,14 @@ describe('MA-0467 resolveMonsterGatedReaction — Healing Touch', () => {
     expect(deps.rollExpression).toHaveBeenCalledWith('2d8+5');
     expect(result.healAmount).toBe(13);
     expect(result.targetName).toBe(ALLY);
-    expect(order.indexOf(`${SPIRIT}._heal_usedRound`)).toBeLessThan(order.indexOf('applyHeal'));
-    expect(order.indexOf(`${SPIRIT}.${MONSTER_REACTION_USES_KEY}`)).toBeLessThan(order.indexOf('applyHeal'));
+    // exact write sequence: latch stamped + At Will counter spent BEFORE the heal
+    // write, and nothing else written (exact-match, not indexOf — a missing key
+    // would make indexOf(-1) comparisons pass vacuously)
+    expect(order).toEqual([
+      `${SPIRIT}._heal_usedRound`,
+      `${SPIRIT}.${MONSTER_REACTION_USES_KEY}`,
+      'applyHeal',
+    ]);
     expect(state[`${SPIRIT}._heal_usedRound`]).toBe(2);
     expect(state[`${SPIRIT}.${MONSTER_REACTION_USES_KEY}`]).toEqual({ heal: 1 });
     const spend = logs.find(l => l.type === 'ability_use');

@@ -1,30 +1,35 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // reactionDebuffHandler octet — lane: BRANCHES OF THE TREE (effect
-// 'teleport_and_slow' — 2024 Path of the World Tree lv6 Barbarian Reaction,
-// live from public/data/2024/classes.json:1066, dispatched via
-// automation/index.js `reaction_debuff` → handle → EFFECT_ROUTES; the test
-// action shape mirrors that production automation byte-for-byte).
-// Nine-file seam map lives in .attacksVsAlly.test.js — this lane owns:
-// Rage gate, campaign-root activeCreatureName (+ cached cs-mirror fallback),
-// once-per-round latch (_Branches_of_the_Tree_usedRound — re-armed at round
-// wrap via PLAYER_ROUND_LATCH_KEYS, navigationHandlers.js:71), the
-// gateBranchesInRange grid gate, STR save DC 8+STR+prof, single-channel
-// merged te write (CLA-384 marker model), §8.1 teleport-token-move seam,
-// expiration, and the save-result listener lifecycle incl. promptId guard.
-//
-// SOURCE BUG #11 NOTE (attacksVsAlly lane flagged the 2-arg
-// resolveMapPositions call into a 3-arg signature — FIXED AT SOURCE, every
-// call site 3-arg now): this route does NOT share that seam —
-// gateBranchesInRange resolves grid positions straight from
-// getCombatSummary() + areCreaturesPositioned and never calls
-// resolveMapPositions, so the arity question is moot from this lane.
+// 'teleport_and_slow' — 2024 Path of the World Tree lv6 Barbarian Reaction;
+// the fixture action shape mirrors public/data/2024/classes.json
+// byte-for-byte; dispatched via automation/index.js `reaction_debuff` →
+// handle → EFFECT_ROUTES). Nine-file seam map lives in
+// .attacksVsAlly.test.js — this lane owns: the Rage gate, campaign-root
+// activeCreatureName (+ cached cs-mirror fallback), the once-per-round latch
+// (_Branches_of_the_Tree_usedRound, incl. the corrupt-latch NaN gate that
+// fails closed), the gateBranchesInRange grid gate + the corrupt
+// range/teleportRange validate-first guards, the STR save DC (8+STR+prof),
+// the FAILED-SAVE consequence chain (CLA-384 merged te write, §8.1
+// teleport-token-move seam OFF/ON, 1-round expiration, save_result rows,
+// listener teardown), the single ability_use row (skipUseLogTail), and the
+// save-result listener lifecycle incl. the promptId guard.
 //
 // Deterministic: runtime/logService/range/savePrompt/teleportService fully
 // mocked; no Math.random on this route (the d20 sims belong to other lanes);
-// Date.now() timestamps unpinned by design. Te writes are pinned as the
-// handler's own setRuntimeValue composition — registry internals belong to
-// targetEffectDefinitions.test.js. Turn-based only: latch matures at round
-// seams, never a wall-clock timer.
+// Date.now() timestamps unpinned by design. Te writes are pinned through the
+// handler's own setRuntimeValue channel (writeTargetEffectsBucket) — registry
+// internals belong to targetEffectDefinitions.test.js. infoPopup is the REAL
+// dependency-free builder (family mirror-mock purge). Turn-based only: the
+// latch matures at round seams, never a wall-clock timer.
+//
+// Trim 2026-12-24 (20 → 15 tests): the two target-resolution faces folded
+// into one it.each; the failed-save legs sharing ONE execution path
+// (gridless advisory suffix, expiration, save_result row) + the listener
+// teardown folded into the single 'on fail: teleports — ...' consequence-
+// chain test (§8.1 ON keeps its own token-move pin); refusal legs
+// strengthened to full zero-write censuses. (Historical: the attacksVsAlly
+// lane's 2-arg resolveMapPositions defect never touched this lane — the gate
+// resolves grid positions from getCombatSummary + areCreaturesPositioned.)
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -76,12 +81,9 @@ vi.mock('../../../combat/automation/automationService.js', () => ({
   evaluateAutoExpression: vi.fn(),
 }));
 
-vi.mock('../../common/infoPopup.js', () => ({
-  infoPopup: vi.fn().mockImplementation((name, description) => ({
-    type: 'popup',
-    payload: { type: 'automation_info', name, description },
-  })),
-}));
+// infoPopup deliberately NOT mocked: it is a dependency-free pure builder, so
+// the REAL one keeps every popup assertion below honest about the actual
+// production popup envelope (family idiom — attacksVsAlly/earlyExits lanes).
 
 vi.mock('../../../encounters/combatData.js', () => ({
   getActiveCreatureName: vi.fn(),
@@ -124,15 +126,14 @@ const mapName = 'test-map';
 let addEventListenerSpy;
 let removeEventListenerSpy;
 
+// The lane consumes exactly name / proficiency / abilities (STR modifier) —
+// no class fixture: the bardic-die lane belongs to the sibling routes, and a
+// barbarian carrying bardic_die here would mislead.
 function makeBarbarianStats(overrides = {}) {
   return {
     name: 'Thulgar',
     proficiency: 3,
     level: 6,
-    class: {
-      name: 'Barbarian',
-      class_levels: [{ level: 6, bardic_die: 6 }],
-    },
     abilities: [
       { name: 'Strength', bonus: 4 },
       { name: 'Dexterity', bonus: 2 },
@@ -228,40 +229,27 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
         reason: 'not_raging',
       })
     );
-    // Refusal leg spends nothing — latch stays unstamped (CLA-041).
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
-      'Thulgar',
-      '_Branches_of_the_Tree_usedRound',
-      expect.anything(),
-      campaignName
-    );
+    // Refusal leg spends nothing — zero writes of any kind (CLA-041).
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('resolves trigger target from campaign-root activeCreatureName, not the stale cs mirror (CLA-041 defect 2)', async () => {
-    combatData.getActiveCreatureName.mockReturnValue('Wild_Sage_Druid');
-    useRuntimeState.getRuntimeValue.mockImplementation(ragingStore({
-      'campaign.activeCreatureName': 'Bandit 1',
-    }));
-
-    await handle(makeTeleportAction(), makeBarbarianStats(), campaignName, mapName);
-
-    // Also pins the STR save DC 8 + STR 4 + prof 3 = 15 (8 + strMod + prof).
-    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Bandit 1',
-      saveType: 'STR',
-      saveDc: 15,
-      attackerName: 'Thulgar',
-    });
-  });
-
-  it('falls back to cached cs mirror when campaign-root truth is absent', async () => {
-    combatData.getActiveCreatureName.mockReturnValue('Goblin');
+  // CLA-041 defect 2: campaign-root activeCreatureName is the truth — the
+  // cached cs mirror lags (useCharActionsAttackHandlers.js:119 seam). Both
+  // faces also pin the STR save DC: 8 + STR 4 + prof 3 = 15.
+  it.each([
+    { label: 'campaign-root truth wins over the stale cs mirror', root: 'Bandit 1', mirror: 'Wild_Sage_Druid', expected: 'Bandit 1' },
+    { label: 'cached cs mirror is the fallback when campaign-root truth is absent', root: null, mirror: 'Goblin', expected: 'Goblin' },
+  ])('resolves the trigger target: $label', async ({ root, mirror, expected }) => {
+    combatData.getActiveCreatureName.mockReturnValue(mirror);
+    useRuntimeState.getRuntimeValue.mockImplementation(ragingStore(
+      root ? { 'campaign.activeCreatureName': root } : {}
+    ));
 
     const result = await handle(makeTeleportAction(), makeBarbarianStats(), campaignName, mapName);
 
     expect(result.type).toBe('popup');
     expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin',
+      targetName: expected,
       saveType: 'STR',
       saveDc: 15,
       attackerName: 'Thulgar',
@@ -284,6 +272,8 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
         reason: 'no_active_creature',
       })
     );
+    // Refusal leg spends nothing — zero writes (no latch stamp, no te).
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
   it('refuses a second press in the same round via reaction latch (CLA-041 defect 5)', async () => {
@@ -305,6 +295,8 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
         reason: 'reaction_spent',
       })
     );
+    // Refusal leg spends nothing — zero writes (no re-stamp of the latch).
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
   it('stamps the once-per-round latch when the reaction is accepted (CLA-041 defect 5)', async () => {
@@ -379,6 +371,8 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
         reason: 'out_of_range',
       })
     );
+    // Refusal leg spends nothing — zero writes (no latch stamp, no te).
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
   // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
@@ -403,32 +397,34 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
       creatures: [{ name: 'Goblin', gridX: 10, gridY: 10 }],
     });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(makeTeleportAction(automation), makeBarbarianStats(), campaignName, mapName);
 
-    const result = await handle(makeTeleportAction(automation), makeBarbarianStats(), campaignName, mapName);
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.description).toBe('Branches of the Tree could not be used — its automation block carries no range. Nothing was spent.');
-    expect(errSpy).toHaveBeenCalledWith(
-      '[reactionDebuffHandler] Refusing Branches of the Tree — automation block carries no range; corrupt row, zero writes (never fabricate):',
-      makeTeleportAction(automation).automation,
-    );
-    // The lane's refusal row fires with the machine reason 'range_missing'
-    // (NOT 'out_of_range' — that row stays purely the genuine gate's).
-    expect(logService.addEntry).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({
-        type: 'automation',
-        automationType: 'branches_of_the_tree_refused',
-        reason: 'range_missing',
-      })
-    );
-    // Zero writes: no range gate, no save prompt, no latch stamp, no te.
-    expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
-    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-    expect(teWrites()).toHaveLength(0);
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    errSpy.mockRestore();
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.description).toBe('Branches of the Tree could not be used — its automation block carries no range. Nothing was spent.');
+      expect(errSpy).toHaveBeenCalledWith(
+        '[reactionDebuffHandler] Refusing Branches of the Tree — automation block carries no range; corrupt row, zero writes (never fabricate):',
+        makeTeleportAction(automation).automation,
+      );
+      // The lane's refusal row fires with the machine reason 'range_missing'
+      // (NOT 'out_of_range' — that row stays purely the genuine gate's).
+      expect(logService.addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'automation',
+          automationType: 'branches_of_the_tree_refused',
+          reason: 'range_missing',
+        })
+      );
+      // Zero writes: no range gate, no save prompt, no latch stamp, no te.
+      expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      expect(teWrites()).toHaveLength(0);
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   // Class A #1125 (S53 — the #1115 range-guard twin on the teleportRange face):
@@ -458,33 +454,35 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
     // exactly once — with the corrupt teleportRange text.
     rangeValidation.rangeToFeet.mockReturnValue(feet);
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(makeTeleportAction(automation), makeBarbarianStats(), campaignName, mapName);
 
-    const result = await handle(makeTeleportAction(automation), makeBarbarianStats(), campaignName, mapName);
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.description).toBe('Branches of the Tree could not be used — its automation block carries no usable teleport range. Nothing was spent.');
-    expect(errSpy).toHaveBeenCalledWith(
-      '[reactionDebuffHandler] Refusing Branches of the Tree — automation block carries no usable teleportRange; corrupt row, zero writes (never fabricate):',
-      makeTeleportAction(automation).automation,
-    );
-    // The lane's refusal row fires with the machine reason 'teleport_range_missing'
-    // (NOT 'range_missing' — the trigger-scope face keeps its own token; the
-    // PP33 direction-split law mints per-face tokens).
-    expect(logService.addEntry).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({
-        type: 'automation',
-        automationType: 'branches_of_the_tree_refused',
-        reason: 'teleport_range_missing',
-      })
-    );
-    // Zero writes: no range gate, no save prompt, no latch stamp, no te.
-    expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
-    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-    expect(teWrites()).toHaveLength(0);
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    errSpy.mockRestore();
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.description).toBe('Branches of the Tree could not be used — its automation block carries no usable teleport range. Nothing was spent.');
+      expect(errSpy).toHaveBeenCalledWith(
+        '[reactionDebuffHandler] Refusing Branches of the Tree — automation block carries no usable teleportRange; corrupt row, zero writes (never fabricate):',
+        makeTeleportAction(automation).automation,
+      );
+      // The lane's refusal row fires with the machine reason 'teleport_range_missing'
+      // (NOT 'range_missing' — the trigger-scope face keeps its own token; the
+      // PP33 direction-split law mints per-face tokens).
+      expect(logService.addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'automation',
+          automationType: 'branches_of_the_tree_refused',
+          reason: 'teleport_range_missing',
+        })
+      );
+      // Zero writes: no range gate, no save prompt, no latch stamp, no te.
+      expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      expect(teWrites()).toHaveLength(0);
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('proceeds when one creature not on map (assumes in range)', async () => {
@@ -523,7 +521,12 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
     expect(abilityUseCalls[0][1].description).toContain('Goblin must make STR save');
   });
 
-  it('on fail: teleports — stamps branches_of_the_tree_teleport marker te in the SAME merged write (CLA-384 marker model)', async () => {
+  // The FULL failed-save consequence chain in ONE pass — every leg below
+  // shares this single execution path (handle → failedSave): CLA-384 merged
+  // te write, §8.1 seam-OFF advisory (default moved:false), 1-round
+  // expiration, honest save_result row, listener teardown. §8.1 seam ON has
+  // its own token-move pin below.
+  it('on fail: teleports — stamps branches_of_the_tree_teleport marker te in the SAME merged write, expires speed_reduction, logs save_result, removes listener', async () => {
     combatData.getActiveCreatureName.mockReturnValue('Bandit 1');
     rangeValidation.rangeToFeet.mockImplementation(r => (String(r).includes('5') ? 5 : 30));
 
@@ -553,25 +556,41 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
     expect(teWrite[2].filter(te => te.effect === 'branches_of_the_tree_teleport')).toHaveLength(1);
     expect(teWrite[2].filter(te => te.effect === 'speed_reduction')).toHaveLength(1);
 
+    // speed_reduction is removed after 1 round.
+    expect(expirations.addExpiration).toHaveBeenCalledWith({
+      attackerName: 'Thulgar',
+      targetName: 'Bandit 1',
+      effects: [
+        { type: 'remove_target_effect', effectKey: 'speed_reduction', source: 'Branches of the Tree', target: 'Bandit 1' },
+      ],
+      campaignName,
+      rounds: 1,
+    });
+
+    // Advisory teleport log — §8.1 seam OFF (default moved:false): gridless
+    // suffix preserved, no token-move claim.
+    const log = teleportedLog();
+    expect(log.targetName).toBe('Bandit 1');
+    expect(log.description).toContain('within 5 feet of Thulgar');
+    expect(log.description).toContain('GM-enforced gridless');
+    expect(log.description).not.toContain('Token moved');
+
+    // Honest save-result row.
     expect(logService.addEntry).toHaveBeenCalledWith(
       campaignName,
       expect.objectContaining({
-        type: 'automation',
-        automationType: 'branches_of_the_tree_teleported',
+        type: 'save_result',
+        characterName: 'Thulgar',
         targetName: 'Bandit 1',
-        description: expect.stringContaining('within 5 feet of Thulgar'),
+        saveType: 'STR',
+        saveDc: 15,
+        success: false,
+        description: expect.stringContaining('failed STR save'),
       })
     );
-  });
 
-  it('§8.1 seam OFF ⇒ advisory log byte-identical (gridless suffix preserved)', async () => {
-    combatData.getActiveCreatureName.mockReturnValue('Bandit 1');
-
-    await handle(makeTeleportAction(), makeBarbarianStats(), campaignName, mapName);
-    await failedSave();
-
-    expect(teleportedLog().description).toContain('GM-enforced gridless');
-    expect(teleportedLog().description).not.toContain('Token moved');
+    // Listener teardown after resolution.
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('save-result', expect.any(Function));
   });
 
   it('§8.1 seam ON ⇒ mover = active creature, anchor = player, log carries coordinates', async () => {
@@ -587,42 +606,6 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
     );
     expect(teleportedLog().description).toContain('Token moved (7,2) → (5,2)');
     expect(teleportedLog().description).not.toContain('GM-enforced gridless');
-  });
-
-  it('on fail: adds expiration to remove speed_reduction', async () => {
-    combatData.getActiveCreatureName.mockReturnValue('Orc');
-
-    await handle(makeTeleportAction(), makeBarbarianStats(), campaignName, mapName);
-    await failedSave();
-
-    expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Thulgar', targetName: 'Orc', effects: [
-        {
-          type: 'remove_target_effect',
-          effectKey: 'speed_reduction',
-          source: 'Branches of the Tree',
-          target: 'Orc',
-        },
-      ], campaignName, rounds: 1 });
-  });
-
-  it('on fail: logs save_result with failure', async () => {
-    combatData.getActiveCreatureName.mockReturnValue('Goblin');
-
-    await handle(makeTeleportAction(), makeBarbarianStats(), campaignName, mapName);
-    await failedSave();
-
-    expect(logService.addEntry).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({
-        type: 'save_result',
-        characterName: 'Thulgar',
-        targetName: 'Goblin',
-        saveType: 'STR',
-        saveDc: 15,
-        success: false,
-        description: expect.stringContaining('failed STR save'),
-      })
-    );
   });
 
   it('on success: logs save_result with success, no effects', async () => {
@@ -646,6 +629,8 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
 
     expect(teWrites()).toHaveLength(0);
     expect(expirations.addExpiration).not.toHaveBeenCalled();
+    expect(teleportService.applyTeleportTokenMove).not.toHaveBeenCalled();
+    expect(teleportedLog()).toBeUndefined();
   });
 
   it('ignores a save-result event for a foreign promptId — nothing applied, listener kept', async () => {
@@ -662,14 +647,5 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
       campaignName,
       expect.objectContaining({ type: 'save_result' })
     );
-  });
-
-  it('removes event listener after save result', async () => {
-    combatData.getActiveCreatureName.mockReturnValue('Goblin');
-
-    await handle(makeTeleportAction(), makeBarbarianStats(), campaignName, mapName);
-    await failedSave();
-
-    expect(removeEventListenerSpy).toHaveBeenCalledWith('save-result', expect.any(Function));
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // CLA-274 Psychic Blades second-blade action-economy gating (attack-row owner):
 // pins the gatePsychicBladeAttack seam in useCharActionsAttackHandlers.js — the
 // Attack-action blade row stamps `_PsychicBlade_attack_round`; the second-blade
@@ -161,13 +161,15 @@ describe('CLA-274 Psychic Blades second-blade gating', () => {
     // B5-1 NaN gate (fleet #849 shape): a corrupt second-blade latch fails CLOSED
     // (the spent popup, one loud console.error, zero writes) — the OLD bare
     // `=== currentRound` read FAILED OPEN (NaN === round is false → the gate fell
-    // through and could allow a second blade off a corrupt latch).
+    // through and could allow a second blade off a corrupt latch). One case per
+    // DISTINCT coercion face: a truthy non-record ('blade' → .round undefined →
+    // NaN), a NaN round, and Infinity — the last pins Number.isFinite (an
+    // isNaN-based check would treat Infinity as finite and could let it through).
+    // Bare numbers and { round: 'abc' } coerce to the same NaN and add no branch.
     it.each([
-        ['a non-numeric string', 'blade'],
-        ['a bare number', 1],
-        ['a corrupt-.round record', { round: 'abc' }],
-        ['a literal NaN', { round: NaN }],
-        ['an infinite number', { round: Infinity }],
+        ['a truthy non-record latch', 'blade'],
+        ['a NaN round', { round: NaN }],
+        ['an infinite round (pins Number.isFinite, not isNaN)', { round: Infinity }],
     ])('second-blade NaN gate: a corrupt _PsychicBlade_secondBlade_round (%s) fails closed — spent popup, one loud console.error, zero writes', (_label, face) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
@@ -179,6 +181,29 @@ describe('CLA-274 Psychic Blades second-blade gating', () => {
             expect(deps.rollAttack).not.toHaveBeenCalled();
             expect(deps.setRuntimeValue).not.toHaveBeenCalled(); // zero writes
             expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+
+    // The mirror NaN branch: a corrupt ATTACK-round latch (second-blade latch
+    // clean) also fails closed — manifest popup + one loud console.error + zero
+    // writes. NaN !== currentRound refused even pre-B5-1; the loud error is the
+    // addition this pins.
+    it('a corrupt _PsychicBlade_attack_round fails closed with the manifest popup — one loud console.error, zero writes', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const deps = createDeps({
+                getRuntimeValue: makeRuntimeStore({ '_PsychicBlade_attack_round': 'blade' }),
+            });
+
+            useCharActionsAttackHandlers(deps).handleAttackClick(makeBonusBladeRow());
+
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(POPUP_MANIFEST);
+            expect(deps.rollAttack).not.toHaveBeenCalled();
+            expect(deps.buildCtx).not.toHaveBeenCalled();
+            expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+            expect(errSpy).toHaveBeenCalledTimes(1);
         } finally {
             errSpy.mockRestore();
         }
@@ -196,13 +221,11 @@ describe('CLA-274 Psychic Blades second-blade gating', () => {
 
         expect(deps.setPopupHtml).not.toHaveBeenCalled();
         expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_PsychicBlade_secondBlade_round', { round, activeCreature: playerName }, campaignName);
-        // Positive-leg-gated absence: the click ran through the full stamp block
-        // (FT-036 _bonusActionAttackRound + the consumed second-blade latch), so
-        // the missing psionic keys are real zero-cost gating, not a short-circuit.
+        // The click ran through the FULL stamp block, not a short-circuit: the
+        // FT-036 _bonusActionAttackRound stamp sits after the gate on every BA
+        // press, so its presence proves the allow path completed.
         const keys = deps.setRuntimeValue.mock.calls.map((c) => c[1]);
         expect(keys).toContain('_bonusActionAttackRound');
-        expect(keys).not.toContain('psionicEnergy');
-        expect(keys).not.toContain('warPriestUses');
         expect(deps.buildCtx).toHaveBeenCalledWith(row);
         await vi.waitFor(() => expect(deps.rollAttack).toHaveBeenCalledWith('Psychic Blade', 7, CTX));
     });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 // CLA-118 regression: the sheet Speed line must fold in the Elfish Lineage
 // ladder grant (Wood Elf speedBonus 5 from races.json) — race JSON alone
 // renders Wood Elf at 30 ft.
@@ -86,16 +86,16 @@ describe('charSummaryCalc — CLA-118 Elfish Lineage speed lane', () => {
         getRuntimeValue.mockReturnValue(null);
     });
 
-    it('shows Wood Elf at 35 ft via the subrace channel (race JSON alone would render 30)', () => {
-        const ctx = ctxFor(statsWithRace({ name: 'Elf', speed: 30, subrace: { name: 'Wood Elf' } }));
-        expect(ctx.totalSpeedWithBuff).toBe(35);
-        // The grant lands in the base-speed lane, not fabricated as a buff bonus.
-        expect(ctx.buffSpeedBonus).toBe(0);
-    });
-
-    it('does not double-grant when 5e subrace JSON already carries the absolute speed', () => {
-        const ctx = ctxFor(statsWithRace({ name: 'Elf', speed: 30, subrace: { name: 'Wood Elf', speed: 35 } }));
-        expect(ctx.totalSpeedWithBuff).toBe(35);
+    it.each([
+        // Both rungs of the subrace.speed ?? race.speed ladder, always landing
+        // in the BASE lane — the grant is never fabricated as a buff bonus.
+        ['subrace without an absolute speed falls back to race.speed and grants +5 (30 → 35; race JSON alone renders 30)',
+            { name: 'Elf', speed: 30, subrace: { name: 'Wood Elf' } }, 35],
+        ['subrace with an absolute speed wins and is never double-granted (never 40)',
+            { name: 'Elf', speed: 30, subrace: { name: 'Wood Elf', speed: 35 } }, 35],
+    ])('%s', (_case, race, expected) => {
+        const ctx = ctxFor(statsWithRace(race));
+        expect(ctx.totalSpeedWithBuff).toBe(expected);
         expect(ctx.buffSpeedBonus).toBe(0);
     });
 

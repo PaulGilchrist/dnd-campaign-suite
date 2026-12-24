@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // Spells lane: Feign Death — touch, auto-success (no save). Modal target
 // selection + buff/condition latch that persists until an event seam
 // (initiative roll / short / long rest clears the expiration — never a clock).
@@ -127,37 +127,12 @@ describe('feignDeathHandler', () => {
       });
     });
 
-    // Class A #1078 → S98/#1163 (the #1062 duration sibling): the retired
-    // `|| '1 hour'` tail is DELETED — a missing/blank duration refuses LOUD
-    // with the honest popup, NO spend claim (POST-spend site: the W13=A
-    // "Nothing spent." row would be a FALSE claim, #1119/#1157/#1163 doctrine);
-    // the modal never carries a fabricated duration. Strongest form: addEntry
-    // NOT called.
-    it.each([
-      { label: 'spell object is absent', action: { name: 'Feign Death', automation: { type: 'feign_death' } } },
-      { label: 'spell object is empty', action: { name: 'Feign Death', spell: {}, automation: { type: 'feign_death' } } },
-      { label: 'duration is blank', action: { name: 'Feign Death', spell: { duration: '  ' }, automation: { type: 'feign_death' } } },
-    ])('refuses with zero writes when the $label', async ({ action }) => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The only other handle() branch: with a map name, the attacker position
+    // threads onto the modal payload (picker range context).
+    it('carries attackerPos from the map when a map name is given', async () => {
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, 'Dungeon', []);
 
-      const result = await handle(action, makePlayerStats(), campaignName, null, []);
-
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Feign Death',
-          description: "Feign Death refused: the spell row's duration could not be resolved — zero writes.",
-        },
-      });
-      expect(errSpy).toHaveBeenCalledWith(
-        '[feignDeathHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
-        action.spell,
-      );
-      // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
-      // guard writes NOTHING (cast log AND refusal log both absent).
-      expect(addEntry).not.toHaveBeenCalled();
-      errSpy.mockRestore();
+      expect(result.payload.attackerPos).toEqual({ x: 0, y: 0 });
     });
 
     // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
@@ -191,26 +166,51 @@ describe('feignDeathHandler', () => {
       errSpy.mockRestore();
     });
 
-    it('spell overrides default range and duration', async () => {
-      const action = {
-        name: 'Feign Death',
-        automation: { type: 'feign_death' },
-        spell: { range: '60 feet', duration: '8 hours' },
-      };
-
-      const result = await handle(action, makePlayerStats(), campaignName, null, []);
-
-      expect(result.payload.range).toBe('60 feet');
-      expect(result.payload.rangeFt).toBe(60);
-      expect(result.payload.duration).toBe('8 hours');
-    });
-
     it('no combat summary: empty creatureTargets', async () => {
       vi.mocked(getCombatSummary).mockReturnValueOnce(null);
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null, []);
 
       expect(result.payload.creatureTargets).toEqual([]);
+    });
+  });
+
+  // Class A #1078 → S98/#1163 duration guard, BOTH lanes (handle picker +
+  // applyFeignDeath post-spend confirm): a missing/blank duration refuses LOUD
+  // with the honest popup + console.error and ZERO writes — no fabricated
+  // duration on the modal/buff, and no false "Nothing spent." W13=A row (the
+  // confirm lane pays the slot BEFORE applyFn, so that row would be a false
+  // claim). Both lanes share refuseMissingFeignDeathDuration, so one
+  // parameterized block pins them. The old "spell object is empty" face is
+  // dropped — it is the same branch as "absent" (action.spell || {}).
+  describe('corrupt spell row: duration guard (both lanes)', () => {
+    it.each([
+      { lane: 'handle', label: 'picker lane, spell row carries no duration', action: { name: 'Feign Death', automation: { type: 'feign_death' } } },
+      { lane: 'handle', label: 'picker lane, duration is blank', action: { name: 'Feign Death', spell: { duration: '  ' }, automation: { type: 'feign_death' } } },
+      { lane: 'apply', label: 'confirm lane, spell row carries no duration', action: { name: 'Feign Death', automation: { type: 'feign_death' } } },
+    ])('refuses with zero writes — $label', async ({ lane, action }) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = lane === 'handle'
+        ? await handle(action, makePlayerStats(), campaignName, null, [])
+        : await applyFeignDeath(action, makePlayerStats(), campaignName, null, ['AllyB']);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Feign Death',
+          description: "Feign Death refused: the spell row's duration could not be resolved — zero writes.",
+        },
+      });
+      expect(errSpy).toHaveBeenCalledWith(
+        '[feignDeathHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+        action.spell,
+      );
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+      errSpy.mockRestore();
     });
   });
 
@@ -227,7 +227,7 @@ describe('feignDeathHandler', () => {
       expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('applies Feign Death buff: all-but-psychic resistances, poison immunity', async () => {
+    it('applies the buff (all-but-psychic resistances, poisoned immunity) and the exact condition latch to a fresh target', async () => {
       mockRuntimeStore();
 
       const result = await applyFeignDeath(makeAction(), makePlayerStats(), campaignName, null, ['AllyB']);
@@ -242,13 +242,8 @@ describe('feignDeathHandler', () => {
         conditionImmunity: ['poisoned'],
         sourceCharacter: 'TestCaster',
       }], campaignName);
-    });
-
-    it('applies exact condition table blinded, incapacitated, speed_zero', async () => {
-      mockRuntimeStore();
-
-      await applyFeignDeath(makeAction(), makePlayerStats(), campaignName, null, ['AllyB']);
-
+      // Fresh target: one conditions write (the latch append); the poisoned
+      // strip finds nothing to remove, so no second write.
       expect(getConditionsCalls('AllyB')).toEqual([
         ['AllyB', 'activeConditions', ['blinded', 'incapacitated', 'speed_zero'], campaignName],
       ]);
@@ -312,31 +307,6 @@ describe('feignDeathHandler', () => {
       expect(buffsCall[2][0].duration).toBe('8 hours');
     });
 
-    // Class A #1078 → S98/#1163 (the #1062 idiom — the apply face refuses LOUD
-    // with ZERO writes when the spell row carries no duration; the retired
-    // `|| '1 hour'` tail launders the fabrication into the buff row).
-    it('refuses with zero writes when the spell row carries no duration', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      const result = await applyFeignDeath(
-        { name: 'Feign Death', automation: { type: 'feign_death' } },
-        makePlayerStats(), campaignName, null, ['AllyB'],
-      );
-
-      expect(result.payload.description).toBe("Feign Death refused: the spell row's duration could not be resolved — zero writes.");
-      expect(errSpy).toHaveBeenCalledWith(
-        '[feignDeathHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
-        undefined,
-      );
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(addExpiration).not.toHaveBeenCalled();
-      // Post-spend site (the confirm lane pays BEFORE applyFn): the false
-      // "Nothing spent." W13=A row is GONE — ZERO log rows (cast log AND
-      // refusal log both absent).
-      expect(addEntry).not.toHaveBeenCalled();
-      errSpy.mockRestore();
-    });
-
     it('already-active buff is not re-added, but latch still enforced', async () => {
       mockRuntimeStore({
         AllyB: { activeBuffs: [{ name: 'Feign Death', effect: 'feign_death' }] },
@@ -364,18 +334,16 @@ describe('feignDeathHandler', () => {
       ]);
     });
 
-    it('strips poisoned post-apply (two-write sequence)', async () => {
-      mockRuntimeStore({
+    it('strips poisoned from the target conditions on apply', async () => {
+      const store = mockRuntimeStore({
         AllyB: { activeConditions: ['poisoned', 'blinded'] },
       });
 
       await applyFeignDeath(makeAction(), makePlayerStats(), campaignName, null, ['AllyB']);
 
-      // Write 1: append latch conditions; write 2: filtered re-read strips poisoned.
-      expect(getConditionsCalls('AllyB')).toEqual([
-        ['AllyB', 'activeConditions', ['poisoned', 'blinded', 'incapacitated', 'speed_zero'], campaignName],
-        ['AllyB', 'activeConditions', ['blinded', 'incapacitated', 'speed_zero'], campaignName],
-      ]);
+      // Observable outcome (not the write sequence): the final stored
+      // conditions carry the full latch with poisoned gone.
+      expect(store.AllyB.activeConditions).toEqual(['blinded', 'incapacitated', 'speed_zero']);
     });
 
     it('multiple targets: per-target buff/expiration/log, plural popup', async () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../automation/index.js', () => ({
@@ -21,11 +21,12 @@ const campaignName = 'TestCampaign';
 // 5e disk carries "At Higher Levels" prose (9th slot -> concentration up to 8 hours);
 // the reached tier is observable HERE only as spellSlotLevel 9 in the envelope — the
 // service stores no clock (duration >= 1 minute is combat-scoped, no-fabricated-timer).
-// OWNERSHIP (cited by dominateHandler.monster.test.js:18-23, which delegates
-// "service-side gating is dominateMonsterService.test.js"): this lane owns the trigger
+// OWNERSHIP (delegated by dominateHandler.monster.test.js's "Caller-shape note", which
+// pins that the service-side shell shape lives HERE): this lane owns the trigger
 // gate, target resolution, the injury-advantage roll, saveDc/slot tier resolution, and the
-// exact envelope. The monster shell is built WITHOUT saveType (beast's carries it) — the
-// deep-equality envelope pins below prove its absence; the handler lane hardcodes WIS.
+// exact envelope. The automation shell carries NO saveType key — the sibling beast/person
+// shells omit it too — and the deep-equality envelope pins below prove its absence; the
+// handler lane hardcodes WIS regardless.
 // Unlike beast/person there is NO type check and NO slot refund in this source (it imports
 // neither monsterUtils nor the runtime store), so no refund-guard quirk exists here.
 // Command-adjacent spells are separate lanes with distinct slot defaults
@@ -72,11 +73,13 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
       }
       expect(getCombatContext).not.toHaveBeenCalled();
 
-      // Case-fold passes: gate opens, then the empty-combat baseline surfaces the popup.
+      // Case-fold passes: the gate opens and resolution proceeds — the combat-context
+      // fetch is the direct observable that the name gate let the cast through (the
+      // no-target popup shape is owned by the next test, not re-pinned here).
       for (const name of ['Dominate Monster', 'dominate monster', 'DOMINATE MONSTER']) {
         reseed();
-        const result = await triggerDominateMonster(makeSpell({ name }), {}, makePlayerStats(), campaignName, null);
-        expect(result).toEqual(popup('No target selected for Dominate Monster.'));
+        await triggerDominateMonster(makeSpell({ name }), {}, makePlayerStats(), campaignName, null);
+        expect(getCombatContext).toHaveBeenCalledTimes(1);
       }
     } finally {
       errSpy.mockRestore();
@@ -128,7 +131,8 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
       const spell = makeSpell();
       await triggerDominateMonster(spell, row.meta, stats, campaignName, 'Map1');
 
-      // Deep equality also pins the ABSENT saveType key (beast shell carries it).
+      // Deep equality also pins the ABSENT saveType key (all three dominate shells
+      // omit it; the handler lane hardcodes WIS) and the exact 5-arg call shape.
       expect(executeHandler).toHaveBeenCalledWith(
         {
           name: 'Dominate Monster',
@@ -149,10 +153,11 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
   });
 
   // #1002 roster transport: metaCtx.characters rides through to executeHandler's
-  // 5th arg — the dominateHandler charmed immunity-gate input (handleStinkingCloud
-  // lane precedent, mirrored byte-shape). No roster → the 5th arg stays undefined
-  // (never fabricated).
-  it('threads metaCtx.characters to executeHandler as the 5th arg (cast-time immunity gate roster)', async () => {
+  // 5th arg by REFERENCE — the dominateHandler charmed immunity-gate input
+  // (handleStinkingCloud lane precedent, mirrored byte-shape). The no-roster face
+  // (5th arg stays undefined, never a fabricated empty roster) is already pinned by
+  // the exact-envelope rows above, so it is not re-run here.
+  it('threads metaCtx.characters to executeHandler as the 5th arg, same reference (cast-time immunity gate roster)', async () => {
     const roster = Object.freeze([{ name: 'Goblin', computedStats: { immunities: ['charmed'] } }]);
     reseed();
     getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'npc', currentHp: 10, maxHp: 10 }] });
@@ -160,13 +165,7 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
     await triggerDominateMonster(makeSpell(), { targetName: 'Goblin', characters: roster }, makePlayerStats(), campaignName, 'Map1');
 
     expect(executeHandler).toHaveBeenCalledTimes(1);
-    // Same-reference roster transport.
     expect(executeHandler.mock.calls[0][4]).toBe(roster);
-
-    // No-roster face: undefined 5th arg, never a fabricated empty roster.
-    await triggerDominateMonster(makeSpell(), { targetName: 'Goblin' }, makePlayerStats(), campaignName, 'Map1');
-    expect(executeHandler).toHaveBeenCalledTimes(2);
-    expect(executeHandler.mock.calls[1][4]).toBeUndefined();
   });
 
   it('producer tier tables: saveDc and slot each resolve metaCtx > spell > derived default', async () => {
@@ -227,8 +226,9 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
       errSpy.mockRestore();
     }
 
-    // Never-executed branch discovery: getCombatContext sits OUTSIDE the try/catch
-    // (dominateMonsterService.js:27/:33) — a transport rejection propagates to the caller.
+    // getCombatContext sits OUTSIDE the try/catch — a combat-context transport
+    // rejection propagates to the caller instead of becoming a popup (only the
+    // handler call is guarded); zero dispatch on that path.
     reseed();
     getCombatContext.mockRejectedValue(new Error('network down'));
     await expect(

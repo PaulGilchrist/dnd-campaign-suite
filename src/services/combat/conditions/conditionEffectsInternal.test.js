@@ -1,42 +1,30 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // Internal lane: the direct predicate matrix of saveModifierApplies and the
 // loop/skip/guard contract of applySaveModifiers — the ONLY faces the engine
-// censuses cannot reach: combatContext pairs (this is the only test file in
-// the family that drives combatContext), caller-supplied saveType/abilityName
-// (compute passes saveType:null), short-circuit-before-gate ordering, and
-// ctx-flag mirrors. Per-te/per-modifier fold math is owned by
-// conditionEffectsCompute.test.js (#1000 folded()/exact diff); dispatch order
-// over the te registry lives in conditionEffects.test.js (#998); restore-
-// balance net-mode + its CLA-295 compute row live in restoreBalance.test.js.
+// censuses cannot reach: combatContext pairs (the only file driving the FULL
+// combatContext predicate matrix — mountService.test.js drives only its one
+// mounted latch cycle), caller-supplied saveType/abilityName (compute passes
+// saveType:null), short-circuit-before-gate ordering, and ctx-flag mirrors.
 //
-// old → new map (all 61 old its):
-//   target validation (2)                → gate truth-table it.each — ALL 12
-//     SAVE_GATE_TARGETS + unknown (old table silently omitted ability_check,
-//     check, d20, performance_checks, deception_performance_checks)
-//   effect short-circuits loop (9)     → short-circuit it.each over the REAL
-//     SAVE_ALWAYS_APPLIES_EFFECTS (7), each with impossible context (unknown
-//     target + non-matching condition) so short-circuit is falsifiable and
-//     not confusable with the fallback. d20_floor_10 / no_advantage_against
-//     CUT from this table: they are NOT in the always-set — old test passed
-//     via target-gate + fallback for the wrong reason (honest-title #910);
-//     their fold bytes are compute #1000 :96.
-//   CLA-295 test (1)                     → restore_balance it.each (all false);
-//     its applySaveModifiers leg asserted undefined on a field the module
-//     never writes (vacuous #842) → replaced by a real skip-row inside the
-//     applySaveModifiers exact-fold test.
-//   creature_grappled_by_you (10) + grappling_target (3) → grapple-pair
-//     it.each (full row set + condition-parity rows for grappling_target —
-//     both conditions dispatch the same grappledTargetActive handler)
-//   mounted_and_target_one_size_smaller (13) → size-order it.each (+1 row
-//     pinning the || 'Medium' mountSize default)
-//   condition-based boolean checks (12) → ctx-flag mirror it.each (+ trance
-//     pre-gate and elder_champion_attacker / powerful_build_grapple_escape /
-//     remarkable_athlete_athletics rows — mirrors absent from the old file)
-//   saveType-based (3) + magic (4) + keyword matching (5, incl. final-
-//     fallback dupe of the gate table's first row) → fall-through it.each
-//   first_round_target_no_turn (9)     → initiative-order it.each (+2 rows
-//     for target_hasnt_taken_turn, the round-free sibling predicate)
-//   applySaveModifiers (0 direct)        → exact-fold + guard tests.
+// Family ownership (verified — nothing re-driven here):
+//   per-te/per-modifier fold math (reroll / lucky_point / specialEffects
+//     tables, incl. d20_floor_10 + no_advantage_against)
+//     → conditionEffectsCompute.test.js (#1000 folded()/exact diff)
+//   te dispatch order + readers → conditionEffects.test.js (#998; its header
+//     forwards the internal gate matrix incl. fiend_undead always-true HERE)
+//   restore_balance never-passive → restoreBalance.test.js owns the compute-
+//     level fold face; HERE only the direct short-circuit row + the skip-row
+//     in the exact-fold roster
+//   mounted size-order census + remarkable_athlete_athletics rows → OWNED
+//     HERE (mountService.test.js and remarkableAthlete.test.js delegate them;
+//     those files own the producer wiring / crit latch)
+//   bardic_inspiration d20 routing → OWNED HERE (no compute census row)
+//
+// Honest cuts carried from earlier passes: d20_floor_10 / no_advantage_against
+// are NOT in SAVE_ALWAYS_APPLIES_EFFECTS — old tests passed via target-gate +
+// fallback for the wrong reason (honest-title #910). The always/never-set
+// short-circuit table carries ONE representative per set: every member hits
+// the identical branch, and per-member fold bytes are compute's lane.
 import { describe, it, expect } from 'vitest';
 import { saveModifierApplies, applySaveModifiers } from './conditionEffectsInternal.js';
 
@@ -49,25 +37,23 @@ const applies = (modifier, ctx = {}) => saveModifierApplies({ modifier, saveType
 // BEFORE the target gate; unknown targets die at the gate.
 // ---------------------------------------------------------------------------
 
-describe('saveModifierApplies — short-circuits, target gate, fall-through', () => {
+describe('saveModifierApplies — pre-gate short-circuits, target gate, fall-through', () => {
 
-  // restore_balance is reaction-spend-only, never a passive modifier (CLA-295).
+  // Pre-gate ordering proof, one FALSIFIABLE representative per set (every
+  // member hits the identical branch; per-member fold bytes are compute's
+  // lane): the always-set wins even against an impossible context (unknown
+  // target + a condition that would otherwise fold false) — remove the check
+  // and the gate kills the row; the never-set (restore_balance, CLA-295
+  // reaction-spend-only) wins even against a gate-passing modifier whose
+  // fall-through would return true — remove the check and the row flips.
+  // The compute-level never-passive fold face is owned by restoreBalance.test.js.
   it.each([
-    [{ target: 'd20' }],
-    [{ target: 'saving_throw' }],
-    [{ target: 'attack_roll' }],
-    [{ target: 'saving_throw', condition: 'raging' }],
-  ])('restore_balance never applies: %o', (modifier) => {
-    expect(applies({ ...modifier, effect: 'restore_balance' })).toBe(false);
-  });
-
-  // Short-circuit proof: even with an unknown target AND a condition that
-  // would otherwise return false, the always-set wins (pre-gate ordering).
-  it.each([
-    ['replacement'], ['reliable_talent'], ['dex_jump'], ['dark_ones_luck'],
-    ['portent'], ['potent_cantrip'],
-  ])('effect %s short-circuits true past the gate and all conditions', (effect) => {
-    expect(applies({ target: 'not_a_gate_target', condition: 'raging', effect })).toBe(true);
+    ['portent (always-set) short-circuits true past the gate and all conditions',
+      { target: 'not_a_gate_target', condition: 'raging', effect: 'portent' }, true],
+    ['restore_balance (never-set) short-circuits false past a passing gate',
+      { target: 'saving_throw', effect: 'restore_balance' }, false],
+  ])('%s', (_name, modifier, expected) => {
+    expect(applies(modifier)).toBe(expected);
   });
 
   // Full SAVE_GATE_TARGETS census — every listed target passes with no
@@ -105,8 +91,10 @@ describe('saveModifierApplies — short-circuits, target gate, fall-through', ()
 });
 
 // ---------------------------------------------------------------------------
-// combatContext predicates — reachable ONLY through this direct lane
-// (no sibling test file in the family passes combatContext).
+// combatContext predicates — the full grapple/mounted/initiative predicate
+// matrix lives HERE; mountService.test.js drives combatContext only for its
+// one producer→consumer mounted latch cycle (its header delegates the
+// size-order census here).
 // ---------------------------------------------------------------------------
 
 // Shared fixtures: Player attacking Goblin, Goblin's conditions vary.
@@ -180,11 +168,12 @@ describe('saveModifierApplies — combatContext: mounted_and_target_one_size_sma
     expect(applies(mod, ctx)).toBe(expected);
   });
 
+  // Handler-specific unresolved guards only: the shared findCombatTargetPair
+  // guards (!combatContext / !creatures) are pinned by the grapple-pair table
+  // above — same code location, so re-pinning them here is duplicate coverage.
   it.each([
-    ['no combatContext', undefined],
-    ['combatContext without creatures', {}],
-    ['attacker not in initiative', { creatures: [{ name: 'Other', isMounted: true, mountSize: 'Large' }], activeCreatureName: 'Player' }],
-    ['target not in initiative', { creatures: [{ name: 'Player', isMounted: true, mountSize: 'Large', targetName: 'Missing' }], activeCreatureName: 'Player' }],
+    ['attacker not in initiative (optional-chaining guard)', { creatures: [{ name: 'Other', isMounted: true, mountSize: 'Large' }], activeCreatureName: 'Player' }],
+    ['target not in initiative (!targetCreature guard)', { creatures: [{ name: 'Player', isMounted: true, mountSize: 'Large', targetName: 'Missing' }], activeCreatureName: 'Player' }],
   ])('unresolved: %s → false', (_name, combatContext) => {
     expect(applies(mod, { combatContext })).toBe(false);
   });
@@ -255,10 +244,14 @@ describe('saveModifierApplies — ctx-flag mirrors', () => {
     expect(applies(mod, { attackerName: 'Player', holyAuraTargets: ['Ally', 'Enemy'] })).toBe(false);
   });
 
+  // Always-true handlers are falsifiable ONLY against a fall-through that
+  // would block: a bare conditionless modifier returns true via the handler
+  // AND via the final fallback, so each row carries an ability mismatch the
+  // fall-through rejects — only the pre-fall-through short-circuit wins.
   it.each([
     ['fiend_undead'], ['concentration_breaker'], ['pfeag_save_advantage'], ['remarkable_athlete_athletics'],
-  ])('%s is always true', (condition) => {
-    expect(applies({ target: 'saving_throw', condition })).toBe(true);
+  ])('%s always applies — beats an ability mismatch the fall-through blocks', (condition) => {
+    expect(applies({ target: 'saving_throw', condition, abilities: ['STR'] }, { abilityName: 'DEX' })).toBe(true);
   });
 
   it('peerless_athlete ability filter', () => {

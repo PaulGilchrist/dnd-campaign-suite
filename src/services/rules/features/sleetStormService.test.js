@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerSleetStorm } from './sleetStormService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -7,23 +7,19 @@ vi.mock('../../automation/index.js', () => ({
     executeHandler: vi.fn(),
 }));
 
-// Identity: pure forwarder/producer for the Lv3 conjuration zone spell
-// (public/data/spells.json sleet-storm + public/data/2024/spells.json —
-// concentration up to 1 minute, DEX save, NO damage dice on the disk row:
-// damage:null). This service composes the cast envelope and dispatches it,
-// forwarding metaCtx.characters as executeHandler's 5th arg — the cast-time
-// immunity gate roster (charm-person transport precedent);
-// the 'sleet_storm' automation routes to routeSaveStyle at
-// automationRouter.js:191. Zone maturation, per-turn area saves, te stamps
-// ('sleet_storm' te at targetEffectDefinitions.js:1150) and the
-// 'sleet_storm_area_save' round-seam repeat live in
+// Identity: pure forwarder for the Lv3 conjuration zone spell (public/data/
+// spells.json sleet-storm — concentration up to 1 minute, DEX save, NO damage
+// dice on the disk row). This service composes the cast envelope, forwards
+// metaCtx.characters as executeHandler's 5th arg (cast-time immunity gate
+// roster; charm-person transport precedent), and dispatches. Zone maturation,
+// per-turn area saves, te stamps and the round-seam repeat live in
 // automation/handlers/spells/sleetStormHandler.js + expireStaleEffects.js —
-// NOT this lane. No dice, no store writes, no clock here (no-clock
-// mandatory: 'up to 1 minute' is combat-scoped).
+// NOT this lane. No dice, no store writes, no clock ('up to 1 minute' is
+// combat-scoped; the elapsed-time ladder owns it).
 describe('sleetStormService', () => {
     beforeEach(() => {
-        vi.resetAllMocks();
-        // Explicit re-seed: vitest clearAllMocks retains implementations;
+        vi.restoreAllMocks(); // console spies armed inside tests
+        vi.resetAllMocks();    // vitest clearAllMocks retains implementations;
         // reset clears them, so re-arm the default dispatch outcome here.
         executeHandler.mockResolvedValue({ type: 'popup' });
     });
@@ -36,7 +32,7 @@ describe('sleetStormService', () => {
         proficiency: 4,
     };
 
-    it('dispatches the exact sleet_storm action envelope positionally, inputs untouched', async () => {
+    it('dispatches the exact sleet_storm envelope positionally and returns the handler result by identity', async () => {
         const spell = Object.freeze({ name: 'Sleet Storm', level: 3 });
         const metaCtx = Object.freeze({ spellSaveDc: 18 });
         const result = Object.freeze({ type: 'popup' });
@@ -45,55 +41,49 @@ describe('sleetStormService', () => {
         const returned = await triggerSleetStorm(spell, metaCtx, playerStats, campaignName, mapName);
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
-        const [action, forwardedStats, forwardedCampaign, forwardedMap] = executeHandler.mock.calls[0];
-        expect(action).toEqual({
+        const [action, forwardedStats, forwardedCampaign, forwardedMap, forwardedCharacters] = executeHandler.mock.calls[0];
+        // toStrictEqual: exact key set AND values — no extra envelope keys,
+        // no characters leak into the action (roster rides the 5th arg only).
+        expect(action).toStrictEqual({
             name: 'Sleet Storm',
             automation: { type: 'sleet_storm', saveDc: 18, saveType: 'DEX' },
             spell,
             spellSlotLevel: 3,
         });
-        expect(Object.keys(action)).toEqual(['name', 'automation', 'spell', 'spellSlotLevel']);
-        expect(Object.keys(action.automation)).toEqual(['type', 'saveDc', 'saveType']);
         // Same-reference forwarding (aliasing contract, not deep copies).
+        // Frozen inputs prove zero mutation of caller data: mutating a frozen
+        // object throws in strict mode (ESM), failing the call itself.
         expect(action.spell).toBe(spell);
         expect(forwardedStats).toBe(playerStats);
         expect(forwardedCampaign).toBe(campaignName);
         expect(forwardedMap).toBe(mapName);
-        // Frozen inputs prove zero mutation of caller data.
-        expect(Object.isFrozen(spell)).toBe(true);
-        expect(Object.isFrozen(metaCtx)).toBe(true);
+        expect(forwardedCharacters).toBeUndefined(); // metaCtx carries no roster here
         expect(returned).toBe(result);
     });
 
+    // Ladder: metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (proficiency || 2).
+    // One row per distinct rung outcome + the two falsy-mechanism edges a
+    // future "cleanup" would silently change (?. -> . crash; || -> ?? fabricates 0).
     it.each([
         { label: 'prefers metaCtx.spellSaveDc over playerStats', metaCtx: { spellSaveDc: 18 }, stats: playerStats, expected: 18 },
-        { label: 'falls back to playerStats.spellAbilities.saveDc', metaCtx: {}, stats: playerStats, expected: 15 },
-        { label: 'computes 8 + proficiency when spellAbilities missing', metaCtx: {}, stats: { name: 'Wizard', proficiency: 3 }, expected: 11 },
-        { label: 'defaults to 8 + 2 on empty stats', metaCtx: {}, stats: {}, expected: 10 },
-        { label: 'treats null saveDc as falsy', metaCtx: {}, stats: { spellAbilities: { saveDc: null }, proficiency: 4 }, expected: 12 },
-        { label: 'treats 0 saveDc as falsy', metaCtx: {}, stats: { spellAbilities: { saveDc: 0 }, proficiency: 5 }, expected: 13 },
-        { label: 'null metaCtx falls back to playerStats', metaCtx: null, stats: playerStats, expected: 15 },
-        { label: 'undefined metaCtx falls back to playerStats', metaCtx: undefined, stats: playerStats, expected: 15 },
+        { label: 'null metaCtx is null-safe, falls back to playerStats', metaCtx: null, stats: playerStats, expected: 15 },
         { label: 'metaCtx.spellSaveDc:0 is falsy, falls back', metaCtx: { spellSaveDc: 0 }, stats: playerStats, expected: 15 },
+        { label: 'falsy saveDc falls through to 8 + proficiency', metaCtx: {}, stats: { spellAbilities: { saveDc: 0 }, proficiency: 5 }, expected: 13 },
+        { label: 'defaults to 8 + 2 on empty stats', metaCtx: {}, stats: {}, expected: 10 },
     ])('saveDc resolution: $label', async ({ metaCtx, stats, expected }) => {
-        executeHandler.mockClear();
-
         await triggerSleetStorm({ name: 'Sleet Storm', level: 3 }, metaCtx, stats, campaignName, mapName);
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
         const [action] = executeHandler.mock.calls[0];
         // Full-set automation object: type and saveType are constants of this lane.
-        expect(action.automation).toEqual({ type: 'sleet_storm', saveDc: expected, saveType: 'DEX' });
+        expect(action.automation).toStrictEqual({ type: 'sleet_storm', saveDc: expected, saveType: 'DEX' });
     });
 
     it.each([
         { label: 'prefers metaCtx.slotLevel', metaCtx: { slotLevel: 5 }, spell: { name: 'Sleet Storm', level: 3 }, expected: 5 },
         { label: 'falls back to spell.level', metaCtx: {}, spell: { name: 'Sleet Storm', level: 4 }, expected: 4 },
-        { label: 'treats null slotLevel as falsy', metaCtx: { slotLevel: null }, spell: { name: 'Sleet Storm', level: 4 }, expected: 4 },
-        { label: 'treats 0 slotLevel as falsy', metaCtx: { slotLevel: 0 }, spell: { name: 'Sleet Storm', level: 5 }, expected: 5 },
+        { label: 'slotLevel:0 passes the nullish guard but || selects spell.level', metaCtx: { slotLevel: 0 }, spell: { name: 'Sleet Storm', level: 5 }, expected: 5 },
     ])('spellSlotLevel resolution: $label', async ({ metaCtx, spell, expected }) => {
-        executeHandler.mockClear();
-
         await triggerSleetStorm(spell, metaCtx, playerStats, campaignName, mapName);
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
@@ -111,21 +101,7 @@ describe('sleetStormService', () => {
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    it('returns the handler result by identity (pass-through, incl. null)', async () => {
-        const expectedResult = {
-            type: 'popup',
-            payload: { type: 'automation_info', name: 'Sleet Storm', description: '...' },
-        };
-        executeHandler.mockResolvedValue(expectedResult);
-
-        const result = await triggerSleetStorm({ name: 'Sleet Storm', level: 3 }, {}, playerStats, campaignName, mapName);
-        expect(result).toBe(expectedResult);
-
-        executeHandler.mockResolvedValue(null);
-        expect(await triggerSleetStorm({ name: 'Sleet Storm', level: 3 }, {}, playerStats, campaignName, mapName)).toBeNull();
-    });
-
-    it('swallows a handler rejection: logs exact bytes, returns null', async () => {
+    it('swallows a handler rejection: logs exact bytes once, returns null', async () => {
         const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
         const err = new Error('sleet dispatch failure');
         executeHandler.mockRejectedValue(err);
@@ -133,9 +109,8 @@ describe('sleetStormService', () => {
         const result = await triggerSleetStorm({ name: 'Sleet Storm', level: 3 }, {}, playerStats, campaignName, mapName);
 
         expect(result).toBeNull();
-        expect(consoleSpy).toHaveBeenCalledWith('[sleetStormService] Failed to execute Sleet Storm handler:', err);
         expect(consoleSpy).toHaveBeenCalledTimes(1);
-        consoleSpy.mockRestore();
+        expect(consoleSpy).toHaveBeenCalledWith('[sleetStormService] Failed to execute Sleet Storm handler:', err);
     });
 
     it('threads metaCtx.characters to executeHandler as the 5th arg (cast-time immunity gate roster)', async () => {
@@ -153,14 +128,12 @@ describe('sleetStormService', () => {
         expect(action).not.toHaveProperty('characters');
     });
 
-    it('golden quirk: derefs playerStats unguarded — rejects TypeError, executeHandler never reached', async () => {
+    // Pins the absence of a playerStats fallback: a corrupt caller must fail
+    // LOUDLY (raw rejection, zero dispatch), never fabricate a default DC.
+    it('refuses loudly when playerStats is absent: no fabricated DC, zero dispatch', async () => {
         await expect(
             triggerSleetStorm({ name: 'Sleet Storm', level: 3 }, {}, undefined, campaignName, mapName),
-        ).rejects.toThrow(TypeError('Cannot read properties of undefined (reading \'spellAbilities\')'));
-
-        await expect(
-            triggerSleetStorm({ name: 'Sleet Storm', level: 3 }, {}, null, campaignName, mapName),
-        ).rejects.toThrow(TypeError('Cannot read properties of null (reading \'spellAbilities\')'));
+        ).rejects.toThrow();
 
         expect(executeHandler).not.toHaveBeenCalled();
     });

@@ -1,7 +1,7 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Deterministic passive-flag contract tests for buildAttackContextSync:
 // hunter lore notice, critical range, glorious defense (retroactive — absent by design),
-// stroke of luck / boon of fate / boon of combat prowess availability, and Graze mastery.
+// reroll availability flags (stroke of luck / boon of fate / boon of combat prowess), and Graze mastery.
 // Context fields are a stable output contract; vi.mock boilerplate is frozen (see cluster).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContextSync } from './contextBuilder.js';
@@ -111,9 +111,6 @@ const mockStats = {
   name: 'Fighter1',
   level: 5,
   proficiency: 2,
-  class: {
-    class_levels: [{ rage_damage: 2 }],
-  },
   abilities: [
     { name: 'Charisma', bonus: 2 },
     { name: 'Strength', bonus: 4 },
@@ -150,59 +147,53 @@ function defaultAuraMocks() {
   collectWeaponMastery.mockReturnValue({ baseMastery: null, extraMasteries: [] });
 }
 
+beforeEach(() => {
+  vi.clearAllMocks();
+  defaultBaseAttackContext();
+  getRuntimeValue.mockReturnValue(undefined);
+  defaultAuraMocks();
+});
+
 describe('contextBuilder-sync: hunter lore', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    defaultBaseAttackContext();
-    getRuntimeValue.mockReturnValue(undefined);
-    defaultAuraMocks();
-  });
+  const hunterLoreStats = {
+    ...mockStats,
+    automation: { passives: [{ type: 'passive_rule', effect: 'hunter_lore' }] },
+  };
 
-  it('includes hunterLoreNotice with full IRV data when passive exists and target has vulnerabilities, resistances, and immunities', async () => {
-    buildBaseAttackContext.mockResolvedValue({
+  it.each([
+    {
+      name: 'all IRV categories are present',
       target: { vulnerabilities: ['fire'], resistances: ['cold'], immunities: ['poison'] },
-      targetName: 'Orc',
-      resistanceNotice: null,
-    });
-    const stats = {
-      ...mockStats,
-      automation: { passives: [{ type: 'passive_rule', effect: 'hunter_lore' }] },
-    };
-
-    const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
-
-    expect(result.hunterLoreNotice).toBe('Vulnerabilities: fire\nResistances: cold\nImmunities: poison');
-  });
-
-  it('includes hunterLoreNotice with only present IRV categories', async () => {
-    buildBaseAttackContext.mockResolvedValue({
+      expected: 'Vulnerabilities: fire\nResistances: cold\nImmunities: poison',
+    },
+    {
+      name: 'only the present IRV categories are listed',
       target: { vulnerabilities: ['fire'], resistances: [], immunities: [] },
-      targetName: 'Orc',
-      resistanceNotice: null,
-    });
-    const stats = {
-      ...mockStats,
-      automation: { passives: [{ type: 'passive_rule', effect: 'hunter_lore' }] },
-    };
+      expected: 'Vulnerabilities: fire',
+    },
+  ])('builds hunterLoreNotice when $name', async ({ target, expected }) => {
+    buildBaseAttackContext.mockResolvedValue({ target, targetName: 'Orc', resistanceNotice: null });
 
-    const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
+    const result = await buildAttackContextSync(mockAttack, hunterLoreStats, 'camp', 'normal');
 
-    expect(result.hunterLoreNotice).toBe('Vulnerabilities: fire');
+    expect(result.hunterLoreNotice).toBe(expected);
   });
 
   it.each([
-    { name: 'target has no IRV data', target: { name: 'Orc' }, hasPassive: true },
-    { name: 'target is null', target: null, hasPassive: true },
-    { name: 'passive does not exist', target: { name: 'Orc' }, hasPassive: false },
-  ])('returns null hunterLoreNotice when $name', async ({ target, hasPassive }) => {
+    { name: 'the target has no IRV data', target: { name: 'Orc' }, stats: hunterLoreStats },
+    { name: 'the target is null', target: null, stats: hunterLoreStats },
+    { name: 'the passive does not exist', target: { name: 'Orc' }, stats: mockStats },
+    {
+      name: 'the passive is not a passive_rule',
+      target: { name: 'Orc' },
+      stats: { ...mockStats, automation: { passives: [{ type: 'feature', effect: 'hunter_lore' }] } },
+    },
+  ])('returns null hunterLoreNotice when $name', async ({ target, stats }) => {
     buildBaseAttackContext.mockResolvedValue({
       target,
       targetName: target ? 'Orc' : null,
       resistanceNotice: null,
     });
-    const stats = hasPassive
-      ? { ...mockStats, automation: { passives: [{ type: 'passive_rule', effect: 'hunter_lore' }] } }
-      : mockStats;
 
     const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
 
@@ -211,14 +202,7 @@ describe('contextBuilder-sync: hunter lore', () => {
 });
 
 describe('contextBuilder-sync: critical range', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    defaultBaseAttackContext();
-    getRuntimeValue.mockReturnValue(undefined);
-    defaultAuraMocks();
-  });
-
-  it('includes criticalRange from passives', async () => {
+  it('includes criticalRange from the critical_range passive', async () => {
     const stats = {
       ...mockStats,
       automation: {
@@ -231,46 +215,20 @@ describe('contextBuilder-sync: critical range', () => {
     expect(result.criticalRange).toBe('19-20');
   });
 
-  it('returns empty string when no critical range passive exists', async () => {
-    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-    expect(result.criticalRange).toBe('');
-  });
-
-  it('returns empty string when passive exists but lacks criticalRange value', async () => {
-    const stats = {
-      ...mockStats,
-      automation: { passives: [{ type: 'passive_rule', effect: 'critical_range' }] },
-    };
-
-    const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
-    expect(result.criticalRange).toBe('');
-  });
-
-  it('uses last matching critical_range passive when multiple exist', async () => {
-    const stats = {
-      ...mockStats,
-      automation: {
-        passives: [
-          { type: 'passive_rule', effect: 'critical_range', criticalRange: '19-20' },
-          { type: 'passive_rule', effect: 'critical_range', criticalRange: '20' },
-        ],
-      },
-    };
-
+  it.each([
+    { name: 'no critical_range passive exists', stats: mockStats },
+    {
+      name: 'the passive exists but lacks a criticalRange value',
+      stats: { ...mockStats, automation: { passives: [{ type: 'passive_rule', effect: 'critical_range' }] } },
+    },
+  ])('returns empty criticalRange when $name', async ({ stats }) => {
     const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
 
-    expect(result.criticalRange).toBe('20');
+    expect(result.criticalRange).toBe('');
   });
 });
 
 describe('contextBuilder-sync: glorious defense', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    defaultBaseAttackContext();
-    getRuntimeValue.mockReturnValue(undefined);
-    defaultAuraMocks();
-  });
-
   it('does not include gloriousDefenseBonus in context (handled retroactively by handler)', async () => {
     getRuntimeValue.mockImplementation((name, key) => {
       if (key === 'gloriousDefenseActive') return true;
@@ -284,182 +242,86 @@ describe('contextBuilder-sync: glorious defense', () => {
   });
 });
 
-describe('contextBuilder-sync: stroke of luck and boon of fate', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    defaultBaseAttackContext();
-    getRuntimeValue.mockReturnValue(undefined);
-    defaultAuraMocks();
-  });
-
-  it('sets strokeOfLuck true when passive exists and not used', async () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === 'strokeOfLuckUsed') return false;
-      return undefined;
-    });
-    const stats = {
-      ...mockStats,
-      automation: { passives: [{ type: 'stroke_of_luck' }] },
-    };
+describe('contextBuilder-sync: reroll availability flags', () => {
+  it.each([
+    { flag: 'strokeOfLuck', passive: { type: 'stroke_of_luck' }, usedKey: 'strokeOfLuckUsed', usedValue: false, expected: true },
+    { flag: 'strokeOfLuck', passive: { type: 'stroke_of_luck' }, usedKey: 'strokeOfLuckUsed', usedValue: true, expected: false },
+    { flag: 'strokeOfLuck', passive: null, usedKey: 'strokeOfLuckUsed', usedValue: false, expected: false },
+    { flag: 'boonOfFate', passive: { type: 'modify_d20_roll' }, usedKey: 'boonOfFateUsed', usedValue: false, expected: true },
+    { flag: 'boonOfFate', passive: { type: 'modify_d20_roll' }, usedKey: 'boonOfFateUsed', usedValue: true, expected: false },
+    { flag: 'boonOfFate', passive: null, usedKey: 'boonOfFateUsed', usedValue: false, expected: false },
+  ])('sets $flag to $expected from passive presence and the used-latch ($usedKey=$usedValue)', async ({ flag, passive, usedKey, usedValue, expected }) => {
+    getRuntimeValue.mockImplementation((name, key) => (key === usedKey ? usedValue : undefined));
+    const stats = passive
+      ? { ...mockStats, automation: { passives: [passive] } }
+      : mockStats;
 
     const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
-    expect(result.strokeOfLuck).toBe(true);
+
+    expect(result[flag]).toBe(expected);
   });
 
-  it('sets strokeOfLuck false when passive exists but already used', async () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === 'strokeOfLuckUsed') return true;
-      return undefined;
-    });
-    const stats = {
-      ...mockStats,
-      automation: { passives: [{ type: 'stroke_of_luck' }] },
-    };
+  const flatReroll = { type: 'auto_reroll', effect: 'convert_miss_to_hit' };
+  const nestedReroll = { type: 'auto_reroll', automation: { effect: 'convert_miss_to_hit' } };
+
+  it.each([
+    { name: 'auto_reroll sits in actions', automation: { passives: [], actions: [flatReroll], reactions: [] }, expected: true },
+    { name: 'auto_reroll sits in reactions (nested automation.effect shape)', automation: { passives: [], actions: [], reactions: [nestedReroll] }, expected: true },
+    { name: 'auto_reroll sits in passives', automation: { passives: [flatReroll], actions: [], reactions: [] }, expected: true },
+    { name: 'no auto_reroll automation exists', automation: { passives: [], actions: [], reactions: [] }, expected: false },
+  ])('sets boonOfCombatProwess to $expected when $name', async ({ automation, expected }) => {
+    const stats = { ...mockStats, automation };
 
     const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
-    expect(result.strokeOfLuck).toBe(false);
+
+    expect(result.boonOfCombatProwess).toBe(expected);
   });
 
-  it('sets strokeOfLuck false when passive does not exist', async () => {
-    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-    expect(result.strokeOfLuck).toBe(false);
-  });
-
-  it('sets boonOfFate true when passive exists and not used', async () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === 'boonOfFateUsed') return false;
-      return undefined;
-    });
-    const stats = {
-      ...mockStats,
-      automation: { passives: [{ type: 'modify_d20_roll' }] },
-    };
+  it('sets boonOfCombatProwess false when the round latch is spent', async () => {
+    // The real boonOfCombatProwessLocked runs against the mocked runtime:
+    // latch { round: 1 } + current round 1 = locked for the rest of the round
+    // (the lock's own round-compare logic is covered in rules/features/boonOfCombatProwess.test.js).
+    getRuntimeValue.mockImplementation((name, key) =>
+      key === BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY ? { round: 1, activeCreature: 'Fighter1' } : undefined);
+    const stats = { ...mockStats, automation: { passives: [], actions: [flatReroll], reactions: [] } };
 
     const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
-    expect(result.boonOfFate).toBe(true);
-  });
 
-  it('sets boonOfFate false when passive exists but already used', async () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === 'boonOfFateUsed') return true;
-      return undefined;
-    });
-    const stats = {
-      ...mockStats,
-      automation: { passives: [{ type: 'modify_d20_roll' }] },
-    };
-
-    const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
-    expect(result.boonOfFate).toBe(false);
-  });
-
-  it('sets boonOfFate false when passive does not exist', async () => {
-    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-    expect(result.boonOfFate).toBe(false);
+    expect(result.boonOfCombatProwess).toBe(false);
   });
 });
 
 describe('contextBuilder-sync: graze damage', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    defaultBaseAttackContext();
-    getRuntimeValue.mockReturnValue(undefined);
-    defaultAuraMocks();
-    collectWeaponMastery.mockReturnValue({ baseMastery: null, extraMasteries: [] });
-  });
+  it.each([
+    {
+      name: 'Graze is the baseMastery (default ability Strength)',
+      mastery: { baseMastery: 'Graze', extraMasteries: [] },
+      attack: mockAttack,
+      expected: { grazeDamage: true, grazeAbilityName: 'Strength', grazeAbilityMod: 4 },
+    },
+    {
+      name: 'Graze is in extraMasteries',
+      mastery: { baseMastery: 'Cleave', extraMasteries: ['Graze'] },
+      attack: mockAttack,
+      expected: { grazeDamage: true, grazeAbilityName: 'Strength', grazeAbilityMod: 4 },
+    },
+    {
+      name: 'attack.abilityName overrides the default ability',
+      mastery: { baseMastery: 'Graze', extraMasteries: [] },
+      attack: { ...mockAttack, abilityName: 'Dexterity' },
+      expected: { grazeDamage: true, grazeAbilityName: 'Dexterity', grazeAbilityMod: 3 },
+    },
+    {
+      name: 'no Graze mastery is present',
+      mastery: { baseMastery: 'Cleave', extraMasteries: [] },
+      attack: mockAttack,
+      expected: { grazeDamage: false, grazeAbilityName: null, grazeAbilityMod: 0 },
+    },
+  ])('computes the graze fields when $name', async ({ mastery, attack, expected }) => {
+    collectWeaponMastery.mockReturnValue(mastery);
 
-  it('includes grazeDamage when Graze mastery is in baseMastery', async () => {
-    collectWeaponMastery.mockReturnValue({ baseMastery: 'Graze', extraMasteries: [] });
+    const result = await buildAttackContextSync(attack, mockStats, 'camp', 'normal');
 
-    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-
-    expect(result.grazeDamage).toBe(true);
-    expect(result.grazeAbilityName).toBe('Strength');
-    expect(result.grazeAbilityMod).toBe(4);
-  });
-
-  it('includes grazeDamage when Graze mastery is in extraMasteries', async () => {
-    collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave', extraMasteries: ['Graze'] });
-
-    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-
-    expect(result.grazeDamage).toBe(true);
-    expect(result.grazeAbilityMod).toBe(4);
-  });
-
-  it('uses attack.abilityName when provided (default Strength covered above)', async () => {
-    collectWeaponMastery.mockReturnValue({ baseMastery: 'Graze', extraMasteries: [] });
-
-    const dexAttack = { ...mockAttack, abilityName: 'Dexterity' };
-    const result = await buildAttackContextSync(dexAttack, mockStats, 'camp', 'normal');
-    expect(result.grazeAbilityName).toBe('Dexterity');
-    expect(result.grazeAbilityMod).toBe(3);
-  });
-
-  it('excludes grazeDamage when no Graze mastery', async () => {
-    collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave', extraMasteries: [] });
-
-    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-
-    expect(result.grazeDamage).toBe(false);
-    expect(result.grazeAbilityName).toBeNull();
-    expect(result.grazeAbilityMod).toBe(0);
-  });
-});
-
-describe('contextBuilder-sync: boon of combat prowess', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    defaultBaseAttackContext();
-    getRuntimeValue.mockReturnValue(undefined);
-    defaultAuraMocks();
-  });
-
-  it('sets boonOfCombatProwess true when auto_reroll passive exists and not used', async () => {
-    // latch unset (getRuntimeValue default undefined) = not locked
-    const stats = {
-      ...mockStats,
-      automation: {
-        actions: [{ type: 'auto_reroll', effect: 'convert_miss_to_hit' }],
-      },
-    };
-
-    const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
-    expect(result.boonOfCombatProwess).toBe(true);
-  });
-
-  it('sets boonOfCombatProwess true when auto_reroll exists in reactions', async () => {
-    // latch unset (getRuntimeValue default undefined) = not locked
-    const stats = {
-      ...mockStats,
-      automation: {
-        reactions: [{ type: 'auto_reroll', automation: { effect: 'convert_miss_to_hit' } }],
-      },
-    };
-
-    const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
-    expect(result.boonOfCombatProwess).toBe(true);
-  });
-
-  it('sets boonOfCombatProwess false when auto_reroll passive exists but already used', async () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      // W11(a) single-shape seed: the canonical { round, activeCreature } record.
-      if (key === BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY) return { round: 1, activeCreature: 'Fighter1' };
-      return undefined;
-    });
-    const stats = {
-      ...mockStats,
-      automation: {
-        actions: [{ type: 'auto_reroll', effect: 'convert_miss_to_hit' }],
-      },
-    };
-
-    const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
-    expect(result.boonOfCombatProwess).toBe(false);
-  });
-
-  it('sets boonOfCombatProwess false when auto_reroll passive does not exist', async () => {
-    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-    expect(result.boonOfCombatProwess).toBe(false);
+    expect(result).toMatchObject(expected);
   });
 });

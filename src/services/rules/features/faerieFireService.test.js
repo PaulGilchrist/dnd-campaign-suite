@@ -1,23 +1,34 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 /**
- * faerieFireService lane — the ENVELOPE-COMPOSITION FORWARDER (faerieFireService.js L3-26).
- * Owns the entire body: exact action envelope sent to executeHandler, the two
- * OR-chains (saveDc: metaCtx.spellSaveDc > playerStats.spellAbilities.saveDc > 8+(proficiency||2);
- * slotLevel: metaCtx.slotLevel > spell.level — Class A B5-13: both-nullish is a LOUD
- * refusal, no fabricated default), metaCtx shallow-clone, argument
- * passthrough, return passthrough, and the catch→console.error→null guard.
+ * faerieFireService lane — the ENVELOPE-COMPOSITION FORWARDER (triggerFaerieFire
+ * in faerieFireService.js). Owns the entire body: the exact action envelope sent
+ * to executeHandler (name, automation {type:'faerie_fire', saveDc, saveType:'DEX'},
+ * spell by reference, spellSlotLevel, metaCtx shallow-clone), the two OR-chains
+ * (saveDc: metaCtx.spellSaveDc > playerStats.spellAbilities.saveDc > 8+(proficiency||2);
+ * slotLevel: metaCtx.slotLevel > spell.level — Class A B5-13: both-nullish is a
+ * LOUD refusal, no fabricated default), argument + return pass-through, and the
+ * catch→console.error→null guard.
  * Downstream is owned by the faerieFire TRIO #1907-#1909 (faerieFireHandler*.test.js;
- * canonical seam map in #1907 header, which cites "meta from rules/features/faerieFireService.js").
- * Upstream callers (useSimpleSpellHandlers.js L289, triggerSpells.js L377 { ...metaCtx, spellSaveDc })
- * mock this service, so no other file exercises its internals — this is the sole lane.
- * Disk canon (read 2026-10-20): spells.json both rulesets — Faerie Fire level 1,
- * concentration true, duration "up to 1 minute", save field NULL on disk; the hardcoded
- * automation.saveType 'DEX' (L12) is therefore the only canonical encoding of the DEX
- * save (matches RAW) — pinned here. Turn-based: no timers, no wall-clock state in this lane.
- * Quirks pinned honestly: `||` chains leak falsy 0 on every saveDc tier (DC 0 never
- * reaches automation — impossible by RAW) and proficiency 0 coerces to 2 (8+2=10).
- * The slot chain carries NO fabricated default (Class A B5-13): spell.level 0 flows
- * as the real level 0; both sources nullish is a LOUD refusal, zero dispatch.
+ * canonical seam map in #1907's header). Upstream callers — triggerSpells.js
+ * handleFaerieFire (spreads { ...metaCtx, spellSaveDc }) and useSimpleSpellHandlers.js
+ * faerieFire entry (triggerSpell → { targets }) — mock this service, so no other
+ * file exercises its internals: this is the sole lane.
+ * Disk canon (re-verified 2026-12-24): spells.json both rulesets — Faerie Fire
+ * level 1, concentration true, duration "up to 1 minute"; NO save field on disk,
+ * so the hardcoded automation.saveType 'DEX' is the only canonical encoding of
+ * the DEX save (matches RAW) — pinned by the envelope test. Turn-based: no
+ * timers, no wall-clock state in this lane.
+ * Quirks pinned honestly: `||` chains leak falsy 0 on every saveDc tier (DC 0
+ * never reaches automation — impossible by RAW) and proficiency 0 coerces to 2
+ * (8+2=10); the slot chain carries NO fabricated default — spell.level 0 flows
+ * as the real level 0 (the guard is nullish `== null`, not falsy), and both
+ * sources nullish is a LOUD refusal with zero dispatch.
+ * The two OR-chains are parameterized tables: normal tiers and falsy edges share
+ * one execution path, so each is ONE it.each (per-row names keep failure reports
+ * granular). The metaCtx-normalization test also pins the guard ASYMMETRY:
+ * playerStats is dereferenced UNGUARDED outside the try, so a missing stats
+ * object rejects with TypeError instead of returning null like the catch path
+ * (never-executed face — every caller passes playerStats).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerFaerieFire } from './faerieFireService.js';
@@ -43,7 +54,8 @@ describe('faerieFireService', () => {
     const spell = () => ({ name: 'Faerie Fire', level: 1 });
 
     it('builds the exact envelope and forwards all four args to executeHandler once', async () => {
-        executeHandler.mockResolvedValue({ type: 'popup' });
+        const popup = { type: 'popup' };
+        executeHandler.mockResolvedValue(popup);
         const s = spell();
 
         const result = await triggerFaerieFire(s, {}, playerStats, campaignName, mapName);
@@ -63,7 +75,7 @@ describe('faerieFireService', () => {
         );
         // spell is passed by reference, never cloned; result is identity-passthrough.
         expect(executeHandler.mock.calls[0][0].spell).toBe(s);
-        expect(result).toEqual({ type: 'popup' });
+        expect(result).toBe(popup);
     });
 
     it('shallow-clones metaCtx, spreads null/undefined to {}, and rejects on missing playerStats', async () => {
@@ -81,52 +93,41 @@ describe('faerieFireService', () => {
         expect(nullCtx).toEqual({});
         expect(undefCtx).toEqual({});
         // Asymmetric guard (never-executed face): metaCtx is guarded via `|| {}` but
-        // playerStats is dereferenced UNGUARDED at L4, outside the try — a missing
-        // stats object rejects with TypeError instead of returning null like the catch path.
+        // playerStats is dereferenced UNGUARDED at the top of the function, outside
+        // the try — a missing stats object rejects with TypeError instead of
+        // returning null like the catch path.
         await expect(triggerFaerieFire(spell(), {})).rejects.toThrow(TypeError);
     });
 
-    it('resolves saveDc by tier: metaCtx.spellSaveDc > spellAbilities.saveDc > 8+proficiency', async () => {
+    it.each([
+        { ctx: { spellSaveDc: 18 }, stats: playerStats, expected: 18, note: 'metaCtx.spellSaveDc wins over 15' },
+        { ctx: {}, stats: playerStats, expected: 15, note: 'falls back to spellAbilities.saveDc' },
+        { ctx: {}, stats: { name: 'Wizard', proficiency: 3 }, expected: 11, note: 'falls back to 8 + proficiency' },
+        { ctx: {}, stats: {}, expected: 10, note: 'missing proficiency coerces to 2 (8 + 2)' },
+        { ctx: { spellSaveDc: 0 }, stats: playerStats, expected: 15, note: 'falsy 0 leaks: metaCtx tier skipped' },
+        { ctx: {}, stats: { spellAbilities: { saveDc: 0 }, proficiency: 3 }, expected: 11, note: 'falsy 0 leaks: stats tier skipped' },
+        { ctx: {}, stats: { proficiency: 0 }, expected: 10, note: 'proficiency 0 coerces to 2, same as missing' },
+    ])('resolves saveDc — $note', async ({ ctx, stats, expected }) => {
         executeHandler.mockResolvedValue({ type: 'popup' });
 
-        const dcFor = async (ctx, stats) => {
-            await triggerFaerieFire(spell(), ctx, stats, campaignName, mapName);
-            const calls = executeHandler.mock.calls;
-            return calls[calls.length - 1][0].automation.saveDc;
-        };
+        await triggerFaerieFire(spell(), ctx, stats, campaignName, mapName);
 
-        expect(await dcFor({ spellSaveDc: 18 }, playerStats)).toBe(18); // metaCtx wins over 15
-        expect(await dcFor({}, playerStats)).toBe(15); // spellAbilities fallback
-        expect(await dcFor({}, { name: 'Wizard', proficiency: 3 })).toBe(11); // 8 + 3
-        expect(await dcFor({}, {})).toBe(10); // 8 + (2 default)
+        const calls = executeHandler.mock.calls;
+        expect(calls[calls.length - 1][0].automation.saveDc).toBe(expected);
     });
 
-    it('leaks falsy 0 through every saveDc tier and coerces proficiency 0 to 2 (quirk)', async () => {
+    it.each([
+        { ctx: { slotLevel: 5 }, s: spell(), expected: 5, note: 'metaCtx.slotLevel wins over spell.level 1' },
+        { ctx: {}, s: { name: 'Faerie Fire', level: 3 }, expected: 3, note: 'upcast spell.level passes through' },
+        { ctx: { slotLevel: 0 }, s: { name: 'Faerie Fire', level: 3 }, expected: 3, note: 'falsy 0 leaks to spell.level (no level-0 slots)' },
+        { ctx: {}, s: { name: 'Faerie Fire', level: 0 }, expected: 0, note: 'level 0 flows as the real 0 — guard is nullish, not falsy; no fabricated default' },
+    ])('resolves spellSlotLevel — $note', async ({ ctx, s, expected }) => {
         executeHandler.mockResolvedValue({ type: 'popup' });
 
-        const dcFor = async (ctx, stats) => {
-            await triggerFaerieFire(spell(), ctx, stats, campaignName, mapName);
-            const calls = executeHandler.mock.calls;
-            return calls[calls.length - 1][0].automation.saveDc;
-        };
+        await triggerFaerieFire(s, ctx, playerStats, campaignName, mapName);
 
-        expect(await dcFor({ spellSaveDc: 0 }, playerStats)).toBe(15); // 0 leaks to spellAbilities
-        expect(await dcFor({}, { spellAbilities: { saveDc: 0 }, proficiency: 3 })).toBe(11); // 0 leaks to 8+prof
-        expect(await dcFor({}, { proficiency: 0 })).toBe(10); // 0 || 2 === 2, same as empty stats
-    });
-
-    it('resolves spellSlotLevel by tier: metaCtx.slotLevel > spell.level; 0 leaks; no fabricated default', async () => {
-        executeHandler.mockResolvedValue({ type: 'popup' });
-
-        const slotFor = async (ctx, s) => {
-            await triggerFaerieFire(s, ctx, playerStats, campaignName, mapName);
-            const calls = executeHandler.mock.calls;
-            return calls[calls.length - 1][0].spellSlotLevel;
-        };
-
-        expect(await slotFor({ slotLevel: 5 }, spell())).toBe(5); // metaCtx wins over spell.level 1
-        expect(await slotFor({}, { name: 'Faerie Fire', level: 3 })).toBe(3); // upcast spell passthrough
-        expect(await slotFor({ slotLevel: 0 }, { name: 'Faerie Fire', level: 3 })).toBe(3); // 0 leaks (no level-0 slots)
+        const calls = executeHandler.mock.calls;
+        expect(calls[calls.length - 1][0].spellSlotLevel).toBe(expected);
     });
 
     // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
@@ -147,7 +148,7 @@ describe('faerieFireService', () => {
 
         const result = await triggerFaerieFire(spell(), {}, playerStats, campaignName, mapName);
 
-        expect(result).toBeNull(); // null-return on throw is load-bearing: triggerSpells.js:378 skips the popup
+        expect(result).toBeNull(); // null-return on throw is load-bearing: triggerSpells.js handleFaerieFire skips the popup on falsy result
         expect(consoleSpy).toHaveBeenCalledWith(
             '[faerieFireService] Failed to execute Faerie Fire handler:',
             err,

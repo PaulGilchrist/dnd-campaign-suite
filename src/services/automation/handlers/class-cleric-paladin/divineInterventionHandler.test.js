@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle, onSpellSelected } from './divineInterventionHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -57,8 +57,11 @@ describe('divineInterventionHandler', () => {
     });
 
     describe('handle()', () => {
-        it('should return popup when uses are exhausted and no cooldown is active', async () => {
-            mockUses(0);
+        it.each([
+            ['no cooldown active', () => mockUses(0), 'Divine Intervention is expended. It recharges after a Long Rest.'],
+            ['Wish cooldown of 3 active', () => mockUsesWithCooldown(0, 3), 'Divine Intervention (Wish) is on cooldown. 3 long rests remaining.'],
+        ])('returns the expended popup with %s', async (_label, setup, description) => {
+            setup();
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName, 'TestMap');
 
@@ -67,34 +70,21 @@ describe('divineInterventionHandler', () => {
                 payload: {
                     type: 'automation_info',
                     name: 'Divine Intervention',
-                    description: 'Divine Intervention is expended. It recharges after a Long Rest.',
+                    description,
                 },
             });
         });
 
-        it('should return popup with cooldown message when Wish cooldown is active', async () => {
-            mockUsesWithCooldown(0, 3);
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'TestMap');
-
-            expect(result.payload.description).toBe('Divine Intervention (Wish) is on cooldown. 3 long rests remaining.');
-        });
-
-        // ── Corrupt uses bucket at the ENTRY (validate-first, NaN-GATE TIER-2
-        // (c) defense-in-depth, census lane 4) ──
-        // Pre-fix the entry gate was fail-open: 'abc' → NaN, `NaN <= 0` FALSE →
-        // the spell-select modal OPENED over a corrupt counter (the bounded
-        // face: a modal that opens when it shouldn't — the onSpellSelected
-        // confirm guard, pinned below, is the backstop that refuses the spend
-        // with zero writes). BARE form (default leg provably finite — the
-        // landed confirm-guard ruling), mirroring the confirm-lane twin.
-        // Defect-naming popup, ZERO writes, no spell-list load, no refusal row.
+        // No-fallback law (validate-first, NaN-GATE TIER-2 (c)): a corrupt stored
+        // bucket must fail CLOSED at entry — defect-naming popup, loud
+        // console.error, zero writes, spell list never loaded (the modal-entry
+        // leak is dead here; the onSpellSelected guard below is the backstop).
+        // Finiteness, not typeof: 'abc' coerces to NaN, Infinity is a finite-type
+        // but infinite value — both must be refused.
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
-        ])('handle() refuses a corrupt uses bucket (%s) with a defect-naming popup — the spell-select modal never opens, zero writes', async (_label, uses) => {
+        ])('refuses a corrupt uses bucket (%s) with a defect-naming popup — the spell-select modal never opens, zero writes', async (_label, uses) => {
             mockUses(uses);
             loadSpells.mockResolvedValue([{ name: 'Cure Wounds', classes: ['Cleric'], level: 1, casting_time: '1 Action' }]);
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -114,8 +104,6 @@ describe('divineInterventionHandler', () => {
                     '[divineIntervention] Refusing entry — stored divineInterventionUses is not a finite number:',
                     'Player One',
                 );
-                // The modal-entry leak is dead: no spell list loaded, no modal,
-                // no writes (the confirm-lane guard stays as backstop).
                 expect(loadSpells).not.toHaveBeenCalled();
                 expect(setRuntimeValue).not.toHaveBeenCalled();
             } finally {
@@ -123,7 +111,7 @@ describe('divineInterventionHandler', () => {
             }
         });
 
-        it('should fall back to _trackedResources when stored uses is null', async () => {
+        it('falls back to _trackedResources when the stored bucket is null, and defaults to one use with 2024 rules data', async () => {
             getRuntimeValue.mockReturnValue(null);
             loadSpells.mockResolvedValue([]);
 
@@ -142,7 +130,7 @@ describe('divineInterventionHandler', () => {
             expect(loadSpells).toHaveBeenCalledWith('2024');
         });
 
-        it('should return modal with filtered Cleric spells for normal Divine Intervention', async () => {
+        it('returns the modal with Cleric spells filtered to level ≤ 5, non-reaction, class-bearing only', async () => {
             mockUses(1);
             const mockSpells = [
                 { name: 'Cure Wounds', classes: ['Cleric'], level: 1, casting_time: '1 Action' },
@@ -171,7 +159,10 @@ describe('divineInterventionHandler', () => {
             expect(loadSpells).toHaveBeenCalledWith('2024');
         });
 
-        it('should offer only Wish when upgraded to Greater Divine Intervention', async () => {
+        it.each([
+            ['automation upgradeTo is wish', makeAction({ upgradeTo: 'wish' }), makePlayerStats()],
+            ['player is level 20 without an upgrade', makeAction(), makePlayerStats({ level: 20 })],
+        ])('offers only Wish for Greater Divine Intervention when %s', async (_label, action, playerStats) => {
             mockUses(1);
             const wishSpell = { name: 'Wish', level: 9, classes: ['Wizard', 'Sorcerer'], casting_time: '1 Action' };
             loadSpells.mockResolvedValue([
@@ -179,29 +170,16 @@ describe('divineInterventionHandler', () => {
                 { name: 'Cure Wounds', classes: ['Cleric'], level: 1, casting_time: '1 Action' },
             ]);
 
-            const result = await handle(makeAction({ upgradeTo: 'wish' }), makePlayerStats(), campaignName, 'TestMap');
+            const result = await handle(action, playerStats, campaignName, 'TestMap');
 
-            expect(result.payload.isGreater).toBe(true);
-            expect(result.payload.eligibleSpells).toEqual([wishSpell]);
-        });
-
-        it('should treat level 20 as Greater Divine Intervention without an upgrade', async () => {
-            mockUses(1);
-            const wishSpell = { name: 'Wish', level: 9, classes: ['Wizard', 'Sorcerer'], casting_time: '1 Action' };
-            loadSpells.mockResolvedValue([
-                wishSpell,
-                { name: 'Cure Wounds', classes: ['Cleric'], level: 1, casting_time: '1 Action' },
-            ]);
-
-            const result = await handle(makeAction(), makePlayerStats({ level: 20 }), campaignName, 'TestMap');
-
+            expect(result.type).toBe('modal');
             expect(result.payload.isGreater).toBe(true);
             expect(result.payload.eligibleSpells).toEqual([wishSpell]);
         });
     });
 
     describe('onSpellSelected()', () => {
-        it('should return null if uses are exhausted', async () => {
+        it('returns null when uses are exhausted, including via the _trackedResources fallback', async () => {
             mockUses(0);
             const result = await onSpellSelected(makeAction(), makePlayerStats(), campaignName, { name: 'Cure Wounds' });
             expect(result).toBeNull();
@@ -217,18 +195,14 @@ describe('divineInterventionHandler', () => {
             expect(fallback).toBeNull();
         });
 
-        // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric
-        // divineInterventionUses bucket coerces to NaN through Number(), and
-        // `NaN <= 0` is FALSE — pre-fix a corrupt bucket sailed the gate and
-        // the spend wrote NaN−1 into it. The guard refuses with this leg's own
-        // refusal (null): loud console.error, ZERO writes, no refusal row.
-        // Finiteness, not typeof.
+        // No-fallback law (NaN-GATE family idiom): a corrupt bucket coerces to
+        // NaN/Infinity and would sail past `<= 0` into the spend (NaN−1 written).
+        // The confirm-lane guard refuses with this leg's own refusal (null):
+        // loud console.error, ZERO writes. Finiteness, not typeof.
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
-        ])('should return null with zero writes when uses are %s — NaN would sail past `<= 0` into the spend', async (_label, uses) => {
+        ])('returns null with zero writes when uses are %s — NaN would sail past `<= 0` into the spend', async (_label, uses) => {
             mockUses(uses);
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
@@ -245,18 +219,10 @@ describe('divineInterventionHandler', () => {
             }
         });
 
-        it('finite coercion faces are untouched: a numeric-string uses bucket still decrements exactly 1', async () => {
-            // The guard checks FINITENESS, not typeof — '2' coerces finite and spends.
+        it('decrements a finite uses bucket by exactly 1 and returns the full spell_selected envelope', async () => {
+            // A numeric-string bucket ('2') must still spend: the guard checks
+            // FINITENESS, not typeof — this pins both the decrement and that leg.
             mockUses('2');
-
-            const result = await onSpellSelected(makeAction(), makePlayerStats(), campaignName, { name: 'Cure Wounds' });
-
-            expect(result.type).toBe('spell_selected');
-            expect(setRuntimeValue).toHaveBeenCalledWith('Player One', 'divineInterventionUses', 1, campaignName, true);
-        });
-
-        it('should decrement uses and return success for normal spell selection', async () => {
-            mockUses(2);
             const selectedSpell = { name: 'Cure Wounds' };
 
             const result = await onSpellSelected(makeAction(), makePlayerStats(), campaignName, selectedSpell);
@@ -272,7 +238,7 @@ describe('divineInterventionHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith('Player One', 'divineInterventionUses', 1, campaignName, true);
         });
 
-        it('should apply cooldown based on Wish dice rolls', async () => {
+        it('applies the 2d4 Wish cooldown, zeroes uses to -1, and reports it in the recharge message', async () => {
             mockUses(1);
             const action = makeAction({ upgradeTo: 'wish' });
             const selectedSpell = { name: 'Wish' };
@@ -287,10 +253,11 @@ describe('divineInterventionHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith('Player One', 'divineInterventionUses', -1, campaignName, true);
         });
 
-        it('should treat non-Wish spell selection as normal even with upgradeTo set', async () => {
+        it.each([
+            ['the automation upgradeTo is not wish', makeAction({ upgradeTo: 'something_else' }), { name: 'Wish' }],
+            ['the upgradeTo is wish but a non-Wish spell is selected', makeAction({ upgradeTo: 'wish' }), { name: 'Cure Wounds' }],
+        ])('spends normally with no Wish cooldown write when %s', async (_label, action, selectedSpell) => {
             mockUses(1);
-            const action = makeAction({ upgradeTo: 'something_else' });
-            const selectedSpell = { name: 'Wish' };
 
             const result = await onSpellSelected(action, makePlayerStats(), campaignName, selectedSpell);
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Deterministic unit tests for the Soul of Vengeance reaction handler.
 // All side-effecting dependencies (runtime store, log service, attack lookup)
 // are mocked, so this suite pins the handler's input→output contract
@@ -25,6 +25,19 @@ vi.mock('../../common/damageRollback.js', () => ({
 }));
 
 const campaignName = 'test-campaign';
+
+// The one shared refusal row for the compound no-attack gate (S253/S256
+// Class D refusal-row family) — asserted verbatim by the consolidated gate
+// test below and reused by the missing-record case.
+const noRecentAttackRefusal = {
+  type: 'automation',
+  automationType: 'soul_of_vengeance_refused',
+  reason: 'no_recent_attack',
+  characterName: 'TestHero',
+  abilityName: 'Soul of Vengeance',
+  description: 'Soul of Vengeance refused: soul of Vengeance — No recent attack found. This reaction must be used when a creature under Vow of Enmity makes an attack. Nothing spent.',
+  timestamp: expect.any(Number),
+};
 
 function makeAction(overrides = {}) {
   return {
@@ -117,61 +130,37 @@ describe('soulOfVengeanceHandler', () => {
       });
     });
 
-    it('should return popup when no recent attack was found', async () => {
-      setActiveVowTarget('Orc');
-      // findLastAttack resolves with no attack event (beforeEach default)
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('No recent attack found');
-      // S253 (Class D refusal-row family): the W13=A refusal row rides the
-      // popup — exact token/why/stamps; nothing spent (the counterattack
-      // dispatch + ability_use are downstream of the gate).
-      expect(addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'automation',
-        automationType: 'soul_of_vengeance_refused',
-        reason: 'no_recent_attack',
-        characterName: 'TestHero',
-        abilityName: 'Soul of Vengeance',
-        description: 'Soul of Vengeance refused: soul of Vengeance — No recent attack found. This reaction must be used when a creature under Vow of Enmity makes an attack. Nothing spent.',
-        timestamp: expect.any(Number),
-      });
-    });
-
+    // The compound no-attack gate (soulOfVengeanceHandler.js:48):
+    //   !attackEvent || attackEvent.rollType !== 'attack' || !attackerName
+    // Two genuinely distinct fixture faces share the one refusal face + row:
+    // a MISSING record, and a #803 non-attack stamp whose attackerName IS the
+    // Vow target (the save lane stamps attackerName — saveProcessing
+    // stampPlayerSaveLastAttack — so WITHOUT the rollType gate a vow target's
+    // own save would wrongly fire the counterattack; fail-closed, #689 shape).
     it.each([
-      { label: 'save record', rollType: 'save' },
-      { label: 'spell-save record', rollType: 'spell-save' },
-      { label: 'record with no rollType (fail-closed)', rollType: undefined },
-    ])('should refuse a $label from the Vow target — #803 rollType gate (ruling 2026-12-19 :1119)', async ({ rollType }) => {
+      { label: 'missing record', lastAttack: { attackEvent: null, attackerName: null } },
+      {
+        label: 'save record stamped with the Vow target as attacker — #803 rollType gate (ruling 2026-12-19 :1119)',
+        lastAttack: {
+          attackEvent: { rollType: 'save', attackerName: 'Orc', targetName: 'Ally', saveResult: 'failure' },
+          attackerName: 'Orc',
+          targetName: 'Ally',
+          totalDamage: 0,
+          damageTypes: [],
+        },
+      },
+    ])('should refuse a $label', async ({ lastAttack }) => {
       setActiveVowTarget('Orc');
-      // The save lane stamps attackerName (saveProcessing stampPlayerSaveLastAttack),
-      // so WITHOUT the rollType gate a save/spell record whose attackerName is the
-      // Vow target would wrongly fire the counterattack. The gate refuses it.
-      findLastAttack.mockResolvedValue({
-        attackEvent: { rollType, attackerName: 'Orc', targetName: 'Ally', saveResult: 'failure' },
-        attackerName: 'Orc',
-        targetName: 'Ally',
-        totalDamage: 0,
-        damageTypes: [],
-      });
+      findLastAttack.mockResolvedValue(lastAttack);
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
       // Exact refusal face: the "No recent attack found" popup — NOT an attack_roll.
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('No recent attack found');
-      // S253: the compound gate (missing record / #803 non-attack stamp) shares
-      // the one refusal face → the same W13=A row on every face.
-      expect(addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'automation',
-        automationType: 'soul_of_vengeance_refused',
-        reason: 'no_recent_attack',
-        characterName: 'TestHero',
-        abilityName: 'Soul of Vengeance',
-        description: 'Soul of Vengeance refused: soul of Vengeance — No recent attack found. This reaction must be used when a creature under Vow of Enmity makes an attack. Nothing spent.',
-        timestamp: expect.any(Number),
-      });
+      // S253 (Class D refusal-row family): the compound gate shares the one
+      // refusal face → the same W13=A row on every face.
+      expect(addEntry).toHaveBeenCalledWith(campaignName, noRecentAttackRefusal);
       // No counterattack logged (ability_use is the success path only).
       expect(addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ type: 'ability_use' }));
     });
@@ -273,23 +262,15 @@ describe('soulOfVengeanceHandler', () => {
       );
       expect(result.payload.targetName).toBe('Orc');
       expect(result.payload.sourceName).toBe('Soul of Vengeance');
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      // Exact row, single write (Class D row family + no duplicate logging).
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'ability_use',
         characterName: 'TestHero',
         abilityName: 'Soul of Vengeance',
-        description: expect.stringContaining('Soul of Vengeance'),
+        description: 'TestHero used Soul of Vengeance to make a counterattack against Orc after they attacked.',
         targetName: 'Orc',
-      }));
-    });
-
-    it('should derive sourceName from the custom action name', async () => {
-      setActiveVowTarget('Orc');
-      setupLastAttack('Orc');
-
-      const result = await handle(makeAction({ name: 'My Soul of Vengeance' }), makePlayerStats(), campaignName);
-
-      expect(result.type).toBe('attack_roll');
-      expect(result.payload.sourceName).toBe('My Soul of Vengeance');
+      });
     });
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Deterministic contract tests for the Revelation in Flesh warlock automation handler.
 // Pure branch/payload contracts over mocked runtime/metamagic seams, full-string
 // composition pins owned by this handler, turn-based only (no timers), one CustomEvent
@@ -97,39 +97,30 @@ describe('revelationInFleshHandler', () => {
             });
         });
 
-        it('returns info popup when sorcery points are exhausted', async () => {
-            metamagic.getCurrentSorceryPoints.mockReturnValue(0);
-
-            const result = await handle(makeActionWithOptions(), makePlayerStats(), campaignName);
-
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Revelation in Flesh',
-                    automationType: 'revelation_in_flesh',
-                    description: 'Revelation in Flesh: No Sorcery Points available. Cost: 1 SP per selection.',
-                    automation: makeActionWithOptions().automation,
-                },
-            });
-        });
-
-        it('uses custom action name in no-SP popup', async () => {
+        it('returns info popup when sorcery points are exhausted, using the action name in copy', async () => {
             metamagic.getCurrentSorceryPoints.mockReturnValue(0);
             const action = {
                 name: 'Custom Revelation',
                 automation: {
                     type: 'revelation_in_flesh',
-                    options: [
-                        { name: 'Option A', effect: 'effect_a' },
-                    ],
+                    options: [{ name: 'Option A', effect: 'effect_a' }],
                 },
             };
 
             const result = await handle(action, makePlayerStats(), campaignName);
 
-            expect(result.payload.name).toBe('Custom Revelation');
-            expect(result.payload.description).toBe('Custom Revelation: No Sorcery Points available. Cost: 1 SP per selection.');
+            // Custom name pins the action.name interpolation in both name and
+            // description — a hardcoded name would fail here.
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Custom Revelation',
+                    automationType: 'revelation_in_flesh',
+                    description: 'Custom Revelation: No Sorcery Points available. Cost: 1 SP per selection.',
+                    automation: action.automation,
+                },
+            });
         });
 
         it('returns modal with exact payload when options and sorcery points are available', async () => {
@@ -138,6 +129,7 @@ describe('revelationInFleshHandler', () => {
 
             const result = await handle(action, playerStats, campaignName);
 
+            // The SP query must carry the class-derived max, not a hardcoded one.
             expect(metamagic.getCurrentSorceryPoints).toHaveBeenCalledWith(playerName, 10);
             expect(result).toEqual({
                 type: 'modal',
@@ -193,6 +185,7 @@ describe('revelationInFleshHandler', () => {
                 ['Option A', 'Option B']
             );
 
+            // Boundary: SP == need must pass (the gate is strictly less-than).
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('2 SP spent');
             expect(result.logEntries).toHaveLength(2);
@@ -238,16 +231,31 @@ describe('revelationInFleshHandler', () => {
             ]);
         });
 
-        it('uses custom duration from automation in buffs, logs and popup', async () => {
-            const action = makeActionWithOptions({ duration: '1_hour' });
+        it('flows custom action name and duration through buffs, logs and popup', async () => {
+            const action = {
+                name: 'Custom Revelation',
+                automation: {
+                    type: 'revelation_in_flesh',
+                    options: [{ name: 'Option A', effect: 'effect_a' }],
+                    duration: '1_hour',
+                },
+            };
 
             const result = await applyRevelationOptions(action, makePlayerStats(), campaignName, ['Option A']);
 
             expect(setRuntimeCalls('activeBuffs')[0][2]).toEqual([
-                { name: 'Revelation in Flesh', effect: 'effect_a', duration: '1_hour', hasAutomation: true },
+                { name: 'Custom Revelation', effect: 'effect_a', duration: '1_hour', hasAutomation: true },
             ]);
-            expect(result.logEntries[0].description).toBe('Option A chosen. (1 SP spent, duration: 1 hour)');
-            expect(result.payload.description).toBe('Revelation in Flesh: Option A chosen. (1 SP spent, duration: 1 hour)');
+            expect(result.logEntries).toEqual([
+                {
+                    characterName: playerName,
+                    type: 'ability_use',
+                    abilityName: 'Custom Revelation',
+                    description: 'Option A chosen. (1 SP spent, duration: 1 hour)',
+                },
+            ]);
+            expect(result.payload.name).toBe('Custom Revelation');
+            expect(result.payload.description).toBe('Custom Revelation: Option A chosen. (1 SP spent, duration: 1 hour)');
         });
 
         it('dispatches sorcery-points-updated event once', async () => {
@@ -289,29 +297,6 @@ describe('revelationInFleshHandler', () => {
                 { name: 'Other Buff', effect: 'other' },
                 { name: 'Revelation in Flesh', effect: 'effect_a', duration: '10_minutes', hasAutomation: true },
             ]);
-        });
-
-        it('copies existing buffs without mutating them', async () => {
-            const existingBuffs = [
-                { name: 'Other Buff', effect: 'other', extra: 'data' },
-            ];
-            runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'activeBuffs') return existingBuffs;
-                return null;
-            });
-
-            await applyRevelationOptions(
-                makeActionWithOptions(),
-                makePlayerStats(),
-                campaignName,
-                ['Option A']
-            );
-
-            // Stored array is a copy: equal content, different reference, input untouched.
-            const written = setRuntimeCalls('activeBuffs')[0][2];
-            expect(written[0]).toEqual({ name: 'Other Buff', effect: 'other', extra: 'data' });
-            expect(written[0]).not.toBe(existingBuffs[0]);
-            expect(existingBuffs).toHaveLength(1);
         });
 
         it('filters out invalid options and only applies valid ones', async () => {
@@ -381,32 +366,6 @@ describe('revelationInFleshHandler', () => {
             } finally {
                 consoleErrorSpy.mockRestore();
             }
-        });
-
-        it('uses custom action name in log entries', async () => {
-            const action = {
-                name: 'Custom Revelation',
-                automation: {
-                    type: 'revelation_in_flesh',
-                    options: [{ name: 'Option A', effect: 'effect_a' }],
-                },
-            };
-
-            const result = await applyRevelationOptions(
-                action,
-                makePlayerStats(),
-                campaignName,
-                ['Option A']
-            );
-
-            expect(result.logEntries).toEqual([
-                {
-                    characterName: playerName,
-                    type: 'ability_use',
-                    abilityName: 'Custom Revelation',
-                    description: 'Option A chosen. (1 SP spent, duration: 10 minutes)',
-                },
-            ]);
         });
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // CLA-356 regression: Telekinetic Master (Psi Warrior lv18) concentration bonus attack.
 // The row was popup-only (no attack resolved). It must now: gate on LIVE cs concentration
 // (refuse + log, spend nothing when absent), latch once per turn, arm the current target,
@@ -65,6 +65,7 @@ import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/d
 import { addEntry } from '../../../ui/logService.js';
 import { rollD20, rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
+import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 
 const campaignName = 'test-campaign';
@@ -141,6 +142,8 @@ describe('concentrationBonusAttackHandler — CLA-356', () => {
         }), campaignName);
         expect(result.payload.description).toMatch(/HIT/);
         expect(result.payload.description).toMatch(/15\+9=24 vs AC 11/);
+        // Applied damage > 0 ends the attacker's invisibility (hostile action).
+        expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('EvasiveFighter', campaignName);
     });
 
     it('rolls a crit with doubled damage dice on a natural 20', async () => {
@@ -182,6 +185,7 @@ describe('concentrationBonusAttackHandler — CLA-356', () => {
         const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
         expect(rollD20).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             automationType: 'concentration_bonus_attack_refused',
         }));
@@ -332,21 +336,19 @@ describe('concentrationBonusAttackHandler — CLA-356', () => {
         }
     });
 
-    it.each([
-        ['an empty attacks array', { attacks: [] }],
-        ['a missing attacks array', { attacks: undefined }],
-        ['a non-array attacks value', { attacks: 'scimitar' }],
-    ])('refuses when playerStats.attacks carries no weapon row (%s) — no fabricated 1d4+0 strike, zero writes', async (_label, statsOverride) => {
+    it('refuses when playerStats.attacks carries no weapon row — no fabricated 1d4+0 strike, zero writes', async () => {
+        // A missing attacks array is the strongest corrupt face: it exercises both
+        // the Array.isArray normalization AND the !weapon refusal leg in one row.
         getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
         getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', ac: 11, currentHp: 32, maxHp: 32 });
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
-            const result = await handle(makeAction(), makePlayerStats(statsOverride), campaignName);
+            const result = await handle(makeAction(), makePlayerStats({ attacks: undefined }), campaignName);
 
             expect(consoleErrorSpy).toHaveBeenCalledWith(
                 '[concentrationBonusAttackHandler] Refusing — playerStats.attacks carries no weapon row:',
                 'EvasiveFighter',
-                statsOverride.attacks,
+                undefined,
             );
             expect(rollD20).not.toHaveBeenCalled();
             expect(applyDamageToTarget).not.toHaveBeenCalled();
@@ -523,6 +525,8 @@ describe('concentrationBonusAttackHandler — CLA-356', () => {
             rollType: 'damage',
             finalDamage: 0,
         }));
+        // Zero damage applied — no hostile-action invisibility break.
+        expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
         // Not a refusal — the latch stamps (the attack resolved, damage was 0).
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_Telekinetic_Master_attack_usedRound', { round: 1, activeCreature: 'EvasiveFighter' }, campaignName);
     });

@@ -1,9 +1,13 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // CLA-378: Vitality of the Tree — rage-activation surge ordering + rage-end THP strip.
 // combatStanceHandler sextet lane: owns grant-BEFORE-buff-POST ordering + the single-deferred-POST
-// count, rage anchor stamps, max-surge pick + rage ability_use log composition (full strings), and the
-// rage-end THP/anchor strip incl. the Rage of the Gods strip. grantTempHpOnRage ARG SHAPE is pinned
-// by the activation/pounce lanes; generic (non-Rage) deactivation by the main lane.
+// count, rage anchor stamps, surge log composition (full strings: single, max-of-many, zero-grant),
+// and the rage-end THP/anchor strip incl. the Rage of the Gods strip + the vanish-suffix branch.
+// grantTempHpOnRage ARG SHAPE is pinned by the activation/pounce lanes; the Rage-end popup ENVELOPE
+// and generic (non-Rage) deactivation by the main lane (combatStanceHandler.test.js).
+// The legacy plain-string attribution test pins the `(g && g.target) || g` tolerance branch that
+// VIOLATES the no-legacy law (the sole writer emits {target, amount, round}) — it is deleted
+// together with that branch when the source migrates, not kept as a regression-protector.
 // Deterministic: runtime/logService/combatData mocked, pure handler, exact pins — no churn expected.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -171,6 +175,30 @@ describe('CLA-378 rage activation', () => {
             expect.objectContaining({ targetName: 'TestBarbarian', amount: 12, sourceName: 'Bigger Surge' }),
         ]);
     });
+
+    it('logs no temp_hp row and a plain activation summary when the surge grant yields 0', async () => {
+        // The `typeof amount === 'number' && amount > 0` guard: a grant that
+        // resolves 0 (grantTempHpOnRage's own refusal face) must NOT fabricate
+        // a "grants 0 temporary hit points" temp_hp row or surge sentence.
+        setupRuntimeMocks({
+            'TestBarbarian:activeBuffs': [],
+            'TestBarbarian:ragePoints': 6,
+        });
+        tempHpBuff.grantTempHpOnRage.mockResolvedValue(0);
+
+        await handle(makeRageAction(), makePlayerStats(), campaignName);
+
+        const tempHpRows = logService.addEntry.mock.calls
+            .map(([, entry]) => entry)
+            .filter(e => e.type === 'temp_hp');
+        expect(tempHpRows).toHaveLength(0);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'TestBarbarian',
+            abilityName: 'Rage',
+            description: 'TestBarbarian activated Rage.',
+        }));
+    });
 });
 
 describe('CLA-378 rage end', () => {
@@ -181,10 +209,10 @@ describe('CLA-378 rage end', () => {
             'TestBarbarian:vitalityOfTheTreeGrantedTargets': [{ target: 'Thug 1', amount: 15, round: 1 }],
         });
 
-        const result = await handle(makeRageAction(), makePlayerStats(), campaignName);
+        // Popup envelope ('Rage ended') is pinned by the main lane — this lane
+        // owns only the strip writes.
+        await handle(makeRageAction(), makePlayerStats(), campaignName);
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe('Rage ended');
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestBarbarian', 'activeBuffs', [], campaignName);
         expect(callsFor('tempHp')).toEqual(expect.arrayContaining([
             ['TestBarbarian', 'tempHp', 0, campaignName],
@@ -221,10 +249,23 @@ describe('CLA-378 rage end', () => {
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'tempHp', 0, campaignName);
     });
 
-    it('logs Rage end naming the stripped allies', async () => {
+    it.each([
+        {
+            label: 'names the stripped allies',
+            granted: [{ target: 'Thug 1', amount: 15, round: 1 }],
+            description: "TestBarbarian's Rage ended. Vitality of the Tree temporary hit points vanish for Thug 1.",
+        },
+        {
+            // Empty attribution: the strip clause must vanish entirely —
+            // "vanish." with no trailing " for ...".
+            label: 'omits the clause when nothing was attributed',
+            granted: null,
+            description: "TestBarbarian's Rage ended. Vitality of the Tree temporary hit points vanish.",
+        },
+    ])('rage end log: $label', async ({ granted, description }) => {
         setupRuntimeMocks({
             'TestBarbarian:activeBuffs': [{ name: 'Rage', effect: 'stance' }],
-            'TestBarbarian:vitalityOfTheTreeGrantedTargets': [{ target: 'Thug 1', amount: 15, round: 1 }],
+            'TestBarbarian:vitalityOfTheTreeGrantedTargets': granted,
         });
 
         await handle(makeRageAction(), makePlayerStats(), campaignName);
@@ -233,7 +274,7 @@ describe('CLA-378 rage end', () => {
             type: 'ability_use',
             characterName: 'TestBarbarian',
             abilityName: 'Rage',
-            description: "TestBarbarian's Rage ended. Vitality of the Tree temporary hit points vanish for Thug 1.",
+            description,
         }));
     });
 
@@ -247,9 +288,8 @@ describe('CLA-378 rage end', () => {
             'TestBarbarian:vitalityOfTheTreeGrantedTargets': null,
         });
 
-        const result = await handle(makeRageAction(), makePlayerStats(), campaignName);
+        await handle(makeRageAction(), makePlayerStats(), campaignName);
 
-        expect(result.type).toBe('popup');
         expect(callsFor('activeBuffs')).toEqual([
             ['TestBarbarian', 'activeBuffs', [{ name: 'Enhanced Ability', effect: 'stance' }], campaignName],
         ]);

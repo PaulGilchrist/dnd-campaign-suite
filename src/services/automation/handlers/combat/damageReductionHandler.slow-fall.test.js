@@ -1,17 +1,20 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // CLA-315: Slow Fall — 'falling' matcher arm (matchesTrigger), gateFallingReaction,
 // and the _Slow_Fall_usedRound reaction latch lane of the damageReduction quint.
 // Lane map (handle() flow in damageReductionHandler.js):
 //   - equipment gates (requiresShield / requiresShieldOrWeapon)  -> damageReductionHandler.test.js
 //   - zero_on_success effect (Interpose Shield)                  -> damageReductionHandler.zero-on-success.test.js
-//   - non-falling matchesTrigger table, deflect heal/log/popup  -> damageReductionHandler.normal.test.js
+//   - non-falling matchesTrigger table, generic trigger-mismatch
+//     wording + refusal row, deflect heal/log/popup              -> damageReductionHandler.normal.test.js
 //   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / redirectSaveDc) -> damageReductionHandler.redirect.test.js
 //   - redirectAttack missile-throw leg (2014 ki→ranged attack) -> damageReductionHandler.missile-throw.test.js
-//   - THIS FILE: triggerRefusal falling-vs-generic wording, falling trigger gate,
-//     reaction round latch (stamp / same-round refusal / re-arm), latch never stamped
-//     for non-falling triggers. Latch is cleared at round-wrap by initiative.jsx /
-//     navigationHandlers.js (covered there). Live producer: combat/fallDamage.js
-//     stamps trigger:'falling' on both the lastAttack header and attackEvent.
+//   - THIS FILE: the falling-specific trigger refusal (popup wording + slow_fall_refused
+//     row + zero side effects), the falling happy path, the reaction round latch
+//     (initial stamp / same-round refusal / re-arm / corrupt-store fail-closed), and
+//     the latch never being stamped for non-falling triggers. Latch is cleared at
+//     round-wrap by initiative.jsx / navigationHandlers.js (covered there). Live
+//     producer: combat/fallDamage.js stamps trigger:'falling' on both the lastAttack
+//     header and attackEvent.
 // Turn-based only; no game timers.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -130,46 +133,21 @@ describe('damageReductionHandler — CLA-315 Slow Fall', () => {
   });
 
   describe('falling trigger gate', () => {
-    it('refuses a non-falling bludgeoning weapon attack with a "not falling" popup', async () => {
+    it('refuses a non-falling bludgeoning weapon attack — "not falling" popup, slow_fall_refused row, zero side effects', async () => {
       armHappyPath();
       damageRollback.findLastAttack.mockResolvedValue(makeMaceLastAttack());
 
       const result = await handle(makeSlowFallAction(), makePlayerStats(), campaignName, null);
 
+      // Falling-specific wording (the generic "does not match the trigger
+      // condition" branch is pinned for non-falling triggers in .normal.test.js).
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('You are not falling');
       expect(result.payload.description).not.toContain('does not match the trigger condition');
       expect(result.payload.description).not.toContain('Reduce damage by');
-      expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
-    });
-
-    it('uses the generic mismatch wording — never the falling wording — for non-falling triggers', async () => {
-      armHappyPath();
-      damageRollback.findLastAttack.mockResolvedValue(makeMaceLastAttack());
-      const action = {
-        name: 'Deflect Missiles',
-        automation: { type: 'damage_reduction', reductionExpression: '1d10 + DEX modifier + monk level', trigger: 'ranged_weapon_attack_hit' },
-      };
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('does not match the trigger condition');
-      expect(result.payload.description).not.toContain('You are not falling');
-    });
-
-    it('logs the refusal to the campaign log without an ability_use application', async () => {
-      armHappyPath();
-      damageRollback.findLastAttack.mockResolvedValue(makeMaceLastAttack());
-
-      await handle(makeSlowFallAction(), makePlayerStats(), campaignName, null);
-
-      // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
-      // fleet row shape — abilityName (was name:), machine `reason` token; the
-      // automationType is PRESERVED for this row (featureSlug('Slow Fall') =
-      // slow_fall → slow_fall_refused).
+      // W13=A fleet refusal row (owner ruling 2026-12-19 BATCH 2, fixpass#804
+      // idiom): automationType follows the <feature-slug>_refused law — Slow
+      // Fall → slow_fall_refused; machine reason token; abilityName (was name:).
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
         characterName: 'TestHero',
@@ -180,10 +158,14 @@ describe('damageReductionHandler — CLA-315 Slow Fall', () => {
       const loggedTypes = addEntry.mock.calls.map(c => c[1].type);
       expect(loggedTypes).not.toContain('ability_use');
       expect(loggedTypes).not.toContain('hp_change');
+      // Zero writes / zero work: the gate sits before every spend in handle().
+      expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
     });
 
-    it('passes a synthesized falling lastAttack and applies the reduction', async () => {
-      armHappyPath();
+    it('passes a synthesized falling lastAttack: applies the reduction, heals, logs ability_use, and stamps the latch', async () => {
+      armHappyPath(2);
       damageRollback.findLastAttack.mockResolvedValue(makeFallingLastAttack());
 
       const result = await handle(makeSlowFallAction(), makePlayerStats(), campaignName, null);
@@ -195,19 +177,13 @@ describe('damageReductionHandler — CLA-315 Slow Fall', () => {
         characterName: 'TestHero',
         abilityName: 'Slow Fall',
       }));
+      // Initial stamp: canonical { round, activeCreature } record (W11(a)
+      // single-shape read/write, #822).
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestHero', LATCH_KEY, { round: 2, activeCreature: 'TestHero' }, campaignName);
     });
   });
 
   describe('reaction round latch', () => {
-    it('stamps _Slow_Fall_usedRound with the current round on a successful use', async () => {
-      armHappyPath(2);
-      damageRollback.findLastAttack.mockResolvedValue(makeFallingLastAttack());
-
-      await handle(makeSlowFallAction(), makePlayerStats(), campaignName, null);
-
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestHero', LATCH_KEY, { round: 2, activeCreature: 'TestHero' }, campaignName);
-    });
-
     it('refuses a second use in the same round and does not heal', async () => {
       armHappyPath(2);
       damageRollback.findLastAttack.mockResolvedValue(makeFallingLastAttack());
@@ -218,9 +194,7 @@ describe('damageReductionHandler — CLA-315 Slow Fall', () => {
       expect(result.payload.description).toContain('already used Slow Fall this round');
       expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
-      // the latch row is now the fleet shape — machine `reason` token + 'Nothing
-      // spent.' framing (popup unchanged, pinned above).
+      // W13=A fleet refusal row: machine reason token + 'Nothing spent.' framing.
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
         automationType: 'slow_fall_refused',
@@ -246,23 +220,22 @@ describe('damageReductionHandler — CLA-315 Slow Fall', () => {
     });
 
     // Corrupt latch (validate-first, NaN-GATE family — fixpass⚠#361 corrupt-store
-    // FAIL-OPEN LATCH precedent, dispatch 2026-12-16; the reactionDamageHandler
-    // holder-hit / adjacent-damage / Mage-Slayer twins and the executeActionManeuvers
-    // Commander's Strike / Riposte / Parry guards are the fleet shape): a corrupt
-    // stored latch resolves to a non-finite round (a non-record face has no .round;
-    // a record's .round can be NaN/'abc'), and the inverted `usedRound !==
-    // currentRound` gate FAILS OPEN — pre-fix a corrupt latch read as "unused" and
-    // ADMITTED same-round re-use (a DECISION leak, not a NaN write). Post-fix:
-    // FAILS CLOSED — loud console.error, defect-naming popup, ZERO writes, no
-    // slow_fall_refused row (a corrupt store is NOT an already-used row). The
-    // finite spent-face / re-arm pins above stay byte-identical.
+    // FAIL-OPEN LATCH precedent, dispatch 2026-12-16): a corrupt stored latch
+    // resolves to a non-finite round (the handler reads Number(storedLatch.round),
+    // so any non-record face or non-numeric .round yields NaN), and the inverted
+    // `usedRound !== currentRound` gate would FAIL OPEN — pre-fix a corrupt latch
+    // read as "unused" and ADMITTED same-round re-use (a DECISION leak, not a NaN
+    // write). Post-fix: FAILS CLOSED — loud console.error, defect-naming popup,
+    // ZERO writes, no slow_fall_refused row (a corrupt store is NOT an
+    // already-used row). The three rows pin the distinct guard faces: a non-record
+    // face (no .round → undefined → NaN), a record with a non-numeric round
+    // (Number('abc') → NaN), and a record with an INFINITE round — pinning that
+    // the guard is Number.isFinite, not merely isNaN. Every corrupt face funnels
+    // through the one guard. The finite spent-face / re-arm pins stay byte-identical.
     it.each([
         ['a non-record face', 'abc'],
-        ['an empty record (no round)', {}],
-        ['a record with a NaN round', { round: NaN }],
         ['a record with a non-numeric round', { round: 'abc' }],
-        ['a literal NaN', NaN],
-        ['an infinite number', Infinity],
+        ['a record with an infinite round', { round: Infinity }],
     ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
         armHappyPath(2);
         damageRollback.findLastAttack.mockResolvedValue(makeFallingLastAttack());

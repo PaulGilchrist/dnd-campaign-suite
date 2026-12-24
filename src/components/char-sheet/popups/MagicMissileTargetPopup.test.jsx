@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import MagicMissileTargetPopup from './MagicMissileTargetPopup.jsx';
@@ -58,17 +58,6 @@ describe('MagicMissileTargetPopup', () => {
     expect(screen.getByRole('button', { name: 'Cast All Missiles' })).not.toBeDisabled();
   });
 
-  it('assigns nothing and disables cast when the current target is not among the targets', () => {
-    render(popup({ currentTargetName: 'Unknown Creature' }));
-
-    expect(screen.getByRole('spinbutton', { name: 'Goblin' })).toHaveValue(0);
-    expect(screen.getByRole('spinbutton', { name: 'Orc' })).toHaveValue(0);
-    expect(screen.getByRole('spinbutton', { name: 'Bugbear' })).toHaveValue(0);
-    expect(screen.queryByRole('spinbutton', { name: /\(Current\)/ })).not.toBeInTheDocument();
-    expect(getSummaryText()).toBe('Assigned: 0 / 3');
-    expect(screen.getByRole('button', { name: 'Cast All Missiles' })).toBeDisabled();
-  });
-
   it('clamps invalid input, tracks the total in the summary, and confirms once with the exact payload', () => {
     const onConfirm = vi.fn();
     render(popup({ onConfirm }));
@@ -124,12 +113,16 @@ describe('MagicMissileTargetPopup', () => {
     expect(getSummaryText()).toBe('Assigned: 5 / 3');
     expect(screen.getByRole('button', { name: 'Cast All Missiles' })).toBeDisabled();
 
-    // An unknown current target changes nothing and earns no marker.
+    // An unknown current target changes nothing: no marker, no value drift,
+    // no hidden distribution key (the summary keeps the pre-rerender total),
+    // and the CTA state is untouched.
     rerender(popup({ currentTargetName: 'Unknown Creature' }));
     expect(screen.queryByRole('spinbutton', { name: /\(Current\)/ })).not.toBeInTheDocument();
     expect(screen.getByRole('spinbutton', { name: 'Goblin' })).toHaveValue(2);
     expect(screen.getByRole('spinbutton', { name: 'Orc' })).toHaveValue(3);
     expect(screen.getByRole('spinbutton', { name: 'Bugbear' })).toHaveValue(0);
+    expect(getSummaryText()).toBe('Assigned: 5 / 3');
+    expect(screen.getByRole('button', { name: 'Cast All Missiles' })).toBeDisabled();
   });
 
   it('calls onSkip from the Cancel button and the Escape key', () => {
@@ -216,11 +209,18 @@ describe('MagicMissileTargetPopup', () => {
       expect(cast).not.toBeDisabled();
       expect(screen.queryByTestId('mm-committed')).not.toBeInTheDocument();
 
-      // The retained distribution retries (the post-refill face).
+      // The retained distribution retries (the post-refill face) and the same
+      // refusal transport renders again.
       await act(async () => {
         fireEvent.click(cast);
       });
       expect(onConfirm).toHaveBeenCalledTimes(2);
+      expect(onConfirm).toHaveBeenLastCalledWith({ distribution: { Goblin: 3, Orc: 0, Bugbear: 0 } });
+      expect(screen.getByTestId('mm-unpaid-refusal')).toBeInTheDocument();
+
+      // Editing a retained row clears the stale refusal face.
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'Goblin (Current)' }), { target: { value: '1' } });
+      expect(screen.queryByTestId('mm-unpaid-refusal')).not.toBeInTheDocument();
     });
 
     it('a host REJECT catch-releases the latch: error face + re-armed CTA + retry, with the loud console.error', async () => {

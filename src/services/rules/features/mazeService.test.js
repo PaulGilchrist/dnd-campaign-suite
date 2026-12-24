@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerMaze } from './mazeService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -10,22 +10,23 @@ vi.mock('../../automation/index.js', () => ({
 // Lane map (re-verified 2026-12-20, E2 wave):
 // - mazeService.js is the SOLE producer of the automation.type:'maze' trigger
 //   envelope in non-test src. Its only consumer chain is executeHandler's type
-//   dispatch → mazeHandler.handle (reads action.name only; the router's ROUTES
-//   carry no 'maze' token; useSpellMetamagicGates reads automation.type only).
-// - Escape-check dice rolls, targetEffect stamps (dc:20, concentration), storage
-//   reads/writes, and logs all live in mazeHandler.js — covered by its sibling
-//   suites (mazeHandler.test.js, mazeHandler.edgeCases.test.js). This suite pins
-//   ONLY the envelope this service produces: name gate, slot coercion tier,
-//   stamps, arg identity, passthrough, and catch behavior.
-// - Zero-store lane: mazeService imports only executeHandler (grep: no
-//   getRuntimeValue/setRuntimeValue/storage/localStorage) → stateful-store fake N/A.
-// - Dice: unreachable in this lane (no roll call) → stub N/A.
-// - No timers/Date.now in this lane → no fake timers needed (no-clock policy clean).
-// - Live caller triggerSpells.js:120 still spreads { ...metaCtx, spellSaveDc }, but
-//   the service IGNORES metaCtx.spellSaveDc: the DC coercion tier was removed inert
-//   (E2 wave 2026-12-20, D1 follow-on #1 — its only consumer was the envelope
-//   saveDc write feeding the buildSaveDc reader D1 removed). Census row 1 feeds a
-//   caller DC to pin the ignore.
+//   dispatch → mazeHandler.handle (reads action.name only), whose escape-check
+//   rolls, targetEffect stamps (dc:20, concentration), storage reads/writes and
+//   logs are covered by the sibling mazeHandler suites — NOT here.
+// - This suite pins ONLY the envelope triggerMaze produces: name gate, slot
+//   coercion tier, exact action shape, arg identity, result passthrough, and
+//   the loud-refusal/catch behavior. Sibling spellCastService suites only MOCK
+//   triggerMaze (caller-side routing + falsy-name guard), so nothing else
+//   covers these rows.
+// - Zero-store lane: mazeService imports only executeHandler (no
+//   getRuntimeValue/setRuntimeValue/storage/localStorage) → no store fake.
+//   Dice unreachable (no roll call) → no roll stub. No timers/Date.now → no
+//   fake timers (no-clock policy clean).
+// - Live caller triggerSpells.js:120 spreads { ...metaCtx, spellSaveDc }, but
+//   the service IGNORES metaCtx.spellSaveDc: the DC coercion tier was removed
+//   inert (E2 wave 2026-12-20, D1 follow-on #1 — its only consumer was the
+//   envelope saveDc write feeding the buildSaveDc reader D1 removed). Row 1
+//   feeds a caller DC to pin the ignore.
 
 const POPUP = { type: 'popup', payload: { type: 'automation_info' } };
 const CAMPAIGN = 'TestCampaign';
@@ -45,17 +46,15 @@ describe('triggerMaze', () => {
         vi.restoreAllMocks();
     });
 
-    // Slot coercion census (slot tier of the #1374 spectrum): metaCtx?.slotLevel ||
-    // spell.level — Class A B5-13 guarded (both-nullish refuses loudly). Rows use
-    // mutually-distinguishable slot bytes (9/8/8/7) so
-    // every tier is separately observable. The former spellSaveDc DC tier was REMOVED
-    // inert (E2 wave 2026-12-20, D1 follow-on #1): its only consumer — the envelope
-    // saveDc write feeding the buildSaveDc reader D1 removed — is gone, and no live
-    // reader of a maze automation saveDc exists repo-wide (executeHandler dispatches
-    // on type only; mazeHandler reads action.name only; the gates hook reads
-    // automation.type; the router never routed 'maze'). The strict envelope toEqual
-    // pins automation as exactly { type: 'maze' }; row 1's metaCtx.spellSaveDc 20
-    // proves the caller-injected DC is ignored, not forwarded.
+    // Slot coercion census: metaCtx?.slotLevel || spell.level — Class A B5-13
+    // guarded (both-nullish refuses loudly). Rows use mutually-distinguishable
+    // slot bytes (9/8/8/7) so every tier is separately observable. The former
+    // spellSaveDc DC tier was REMOVED inert: no live reader of a maze
+    // automation saveDc exists repo-wide. The strict envelope toEqual pins the
+    // action as exactly { name, automation: { type: 'maze' }, spell,
+    // spellSlotLevel } — no saveType (B2-3: Maze grants no saving throw,
+    // SRD-verified) and no saveDc; row 1's caller-injected spellSaveDc 20
+    // proves it is ignored, not forwarded.
     it.each([
         {
             label: 'metaCtx.slotLevel wins; caller-injected spellSaveDc is ignored (no saveDc in envelope)',
@@ -92,8 +91,6 @@ describe('triggerMaze', () => {
 
         const [action, gotStats, gotCampaign, gotMap] = executeHandler.mock.calls[0];
         expect(executeHandler).toHaveBeenCalledTimes(1);
-        // B2-3: no saveType — Maze grants no saving throw (SRD-verified); the
-        // service no longer synthesizes one into the action.
         expect(action).toEqual({
             name: spell.name,
             automation: { type: 'maze' },
@@ -117,27 +114,21 @@ describe('triggerMaze', () => {
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    it('stamps exactly the four documented action keys', async () => {
-        executeHandler.mockResolvedValue(POPUP);
+    // Gate is exact lowercase-set membership ('maze' only). Rows are
+    // behaviorally-distinct: substring near-miss, empty name, and missing name
+    // (the only pin on the `(spell.name || '')` fallback — graceful null, never
+    // a crash; the caller-level falsy-name guard is covered in
+    // spellCastService.noformula-services.test.js).
+    it.each([
+        { label: 'substring near-miss', spell: { name: 'Mazes', level: 8 } },
+        { label: 'empty name', spell: { name: '', level: 8 } },
+        { label: 'missing name', spell: { level: 8 } },
+    ])('returns null without touching the handler for $label', async ({ spell }) => {
+        const result = await triggerMaze(spell, {}, FULL_STATS, CAMPAIGN, MAP);
 
-        await triggerMaze({ name: 'maze', level: 8 }, {}, FULL_STATS, CAMPAIGN, MAP);
-
-        expect(Object.keys(executeHandler.mock.calls[0][0]).sort()).toEqual(
-            ['automation', 'name', 'spell', 'spellSlotLevel']
-        );
+        expect(result).toBeNull();
+        expect(executeHandler).not.toHaveBeenCalled();
     });
-
-    // Gate is exact lowercase-set membership ('maze' only). Rows keep only
-    // behaviorally-distinct near-misses: substring, multi-word, empty, neighbor control spell.
-    it.each(['Mazes', 'maze spell', '', 'Hold Monster'])(
-        'returns null without touching the handler for non-maze name %j',
-        async (name) => {
-            const result = await triggerMaze({ name, level: 8 }, {}, FULL_STATS, CAMPAIGN, MAP);
-
-            expect(result).toBeNull();
-            expect(executeHandler).not.toHaveBeenCalled();
-        }
-    );
 
     it('throws native TypeError for malformed inputs — guards live OUTSIDE the try, console.error untouched (#1360 class)', async () => {
         const consoleSpy = vi.spyOn(console, 'error');
@@ -157,6 +148,8 @@ describe('triggerMaze', () => {
         const result = await triggerMaze({ name: 'Maze', level: 8 }, {}, FULL_STATS, CAMPAIGN, MAP);
 
         expect(result).toBeNull();
-        expect(consoleSpy).toHaveBeenCalledWith('[mazeService] Failed to execute Maze handler:', err);
+        expect(consoleSpy).toHaveBeenCalledTimes(1);
+        expect(consoleSpy.mock.calls[0][0]).toBe('[mazeService] Failed to execute Maze handler:');
+        expect(consoleSpy.mock.calls[0][1]).toBe(err); // identical Error reference, not a re-wrap
     });
 });

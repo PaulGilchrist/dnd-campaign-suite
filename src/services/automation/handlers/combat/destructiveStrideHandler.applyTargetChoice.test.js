@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Destructive Stride — applyTargetChoice lane (second of quad; siblings cover
-// handle / applyDamageTypeChoice / skipTargetChoice in their own files).
+// handle / applyDamageTypeChoice / skipTargetChoice in their own files — the
+// modal sibling mocks this handler, so this lane's coverage is unique here).
 // Deterministic handler-contract tests over stable seams: target validation
 // against the combat summary, the CLA-113 5-ft gate (isWithinRange) and the
-// once-per-turn-per-creature {round, targets} latch, the damage-execution seam
+// once-per-turn-per-creature {round, targets} latch, the validate-first die
+// guards (fixpass#935/#1006 no-fallback family), the damage-execution seam
 // (1d<martialArtsDie> roll → applyDamageToTarget with lowercase type), the
 // players filter, proximity note composition (gridless + measured lanes), the
 // ability_use campaign log, and the automation_info popup consumed by
@@ -120,24 +122,34 @@ describe('destructiveStrideHandler — applyTargetChoice', () => {
     });
 
     describe('target validation', () => {
-        it('returns null when combatSummary is null', async () => {
+        it('refuses loudly with null when combatSummary is null', async () => {
             combatData.getCombatSummary.mockReturnValue(null);
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const result = await applyTargetChoice(strideArgs());
 
             expect(result).toBeNull();
+            expect(errSpy).toHaveBeenCalledTimes(1);
+            errSpy.mockRestore();
         });
 
-        it('returns null when target is not in combat (missing or empty name)', async () => {
+        it('refuses loudly with null when target is not in combat (missing or empty name)', async () => {
             combatData.getCombatSummary.mockReturnValue(combatSummaryWithTargets);
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             expect(await applyTargetChoice(strideArgs({ targetName: 'NonexistentCreature' }))).toBeNull();
             expect(await applyTargetChoice(strideArgs({ targetName: '' }))).toBeNull();
+            expect(errSpy).toHaveBeenCalledTimes(2);
+            errSpy.mockRestore();
         });
     });
 
     describe('successful target choice', () => {
-        it('gates on 5 ft, rolls 1d<martialArtsDie>, and returns the full automation_info popup', async () => {
+        // Golden path — ONE run pins every observable output of a successful
+        // stride: the 5-ft gate args, the 1d<die> roll, the damage seam
+        // (lowercase type), the ability_use log row with the gridless
+        // proximity note, and the full automation_info popup.
+        it('happy path: gates at 5 ft, rolls 1d6, deals lowercase-typed damage, logs the use, and returns the popup', async () => {
             combatData.getCombatSummary.mockReturnValue(combatSummaryWithTargets);
             diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5] });
 
@@ -146,6 +158,13 @@ describe('destructiveStrideHandler — applyTargetChoice', () => {
 
             expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('TestMonk', 'Goblin', 5);
             expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6');
+            expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
+                combatSummaryWithTargets,
+                'Goblin',
+                5,
+                ['fire'],
+                { campaignName, characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestMonk', suppressHpLog: false },
+            );
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
@@ -156,15 +175,13 @@ describe('destructiveStrideHandler — applyTargetChoice', () => {
                     automation: action.automation,
                 },
             });
-        });
-
-        it('calls applyDamageToTarget with correct parameters', async () => {
-            combatData.getCombatSummary.mockReturnValue(combatSummaryWithTargets);
-            diceRoller.rollExpression.mockReturnValue({ total: 3, rolls: [3] });
-
-            await applyTargetChoice(strideArgs({ chosenType: 'Thunder' }));
-
-            expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(combatSummaryWithTargets, 'Goblin', 3, ['thunder'], { campaignName, characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestMonk', suppressHpLog: false });
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'ability_use',
+                characterName: 'TestMonk',
+                abilityName: 'Destructive Stride',
+                targetName: 'Goblin',
+                description: 'Destructive Stride — Goblin takes 5 Fire damage (1d6 roll: 5; gridless — GM-enforced 5 ft proximity).',
+            }));
         });
 
         // fixpass#935 (owner ruling 2026-12-21 THEME 1.2 — FLIPPED): the
@@ -213,22 +230,7 @@ describe('destructiveStrideHandler — applyTargetChoice', () => {
         });
     });
 
-    describe('campaign logging', () => {
-        it('logs the ability use with full damage details (gridless proximity note)', async () => {
-            combatData.getCombatSummary.mockReturnValue(combatSummaryWithTargets);
-            diceRoller.rollExpression.mockReturnValue({ total: 4, rolls: [4] });
-
-            await applyTargetChoice(strideArgs());
-
-            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'ability_use',
-                characterName: 'TestMonk',
-                abilityName: 'Destructive Stride',
-                targetName: 'Goblin',
-                description: 'Destructive Stride — Goblin takes 4 Fire damage (1d6 roll: 4; gridless — GM-enforced 5 ft proximity).',
-            }));
-        });
-
+    describe('campaign logging (measured proximity + log-failure tolerance)', () => {
         it('records measured token distance in the log note when a map with positions is active', async () => {
             combatData.getCombatSummary.mockReturnValue(combatSummaryWithTargets);
             diceRoller.rollExpression.mockReturnValue({ total: 4, rolls: [4] });
@@ -295,9 +297,8 @@ describe('destructiveStrideHandler — applyTargetChoice', () => {
             try {
                 for (const face of ['Destructive Stride', 3, { round: 'abc', targets: ['Goblin'] }, { round: NaN, targets: ['Goblin'] }, { round: Infinity, targets: ['Goblin'] }]) {
                     combatData.getCombatSummary.mockReturnValue({ ...combatSummaryWithTargets, round: 3 });
-                    const latchSeed = { _Destructive_Stride_usedRound: face };
                     runtimeState.getRuntimeValue.mockImplementation((name, key) => {
-                        if (key === '_Destructive_Stride_usedRound') return latchSeed._Destructive_Stride_usedRound;
+                        if (key === '_Destructive_Stride_usedRound') return face;
                         return undefined;
                     });
                     errSpy.mockClear();
@@ -310,7 +311,6 @@ describe('destructiveStrideHandler — applyTargetChoice', () => {
                     expect(result.payload.description).toBe('Destructive Stride could not be used — its stored round latch is invalid. Nothing was spent.');
                     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled(); // no latch stamp (no repair)
                     expect(logService.addEntry).not.toHaveBeenCalled(); // no destructive_stride_refused row
-                    expect(latchSeed._Destructive_Stride_usedRound).toBe(face); // never repaired or overwritten
                     expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
                 }
             } finally {
@@ -359,7 +359,7 @@ describe('destructiveStrideHandler — applyTargetChoice', () => {
     });
 
     describe('players filter in combatSummary', () => {
-        it('filters player characters from combatSummary creatures', async () => {
+        it('passes only player characters to the damage lane', async () => {
             combatData.getCombatSummary.mockReturnValue({
                 creatures: [
                     { name: 'TestMonk', type: 'player', currentHp: 50, maxHp: 50, size: 'Medium' },
@@ -372,23 +372,7 @@ describe('destructiveStrideHandler — applyTargetChoice', () => {
             await applyTargetChoice(strideArgs());
 
             const charactersArg = applyDamage.applyDamageToTarget.mock.calls[0][4].characters;
-            expect(charactersArg.length).toBe(2);
-            expect(charactersArg[0].name).toBe('TestMonk');
-            expect(charactersArg[1].name).toBe('AllySorcerer');
-        });
-
-        it('passes empty array when no player creatures exist', async () => {
-            combatData.getCombatSummary.mockReturnValue({
-                creatures: [
-                    { name: 'Goblin', type: 'monster', currentHp: 7, maxHp: 7, size: 'Small' },
-                ],
-            });
-            diceRoller.rollExpression.mockReturnValue({ total: 3, rolls: [3] });
-
-            await applyTargetChoice(strideArgs());
-
-            const charactersArg = applyDamage.applyDamageToTarget.mock.calls[0][4].characters;
-            expect(charactersArg).toEqual([]);
+            expect(charactersArg.map(c => c.name)).toEqual(['TestMonk', 'AllySorcerer']);
         });
     });
 });

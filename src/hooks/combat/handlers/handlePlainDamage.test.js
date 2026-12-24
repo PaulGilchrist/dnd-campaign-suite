@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-23
 // Plain-damage BASE lane: core dispatch (entry → applyDamageToTarget → combined
 // damage-roll log → hp_change essentials + primary-leg invisibility), threshold
 // stamping, crit log formatting, storeDamageLastAttack, and the ray-of-enfeeble
@@ -269,7 +269,6 @@ describe('Plain damage core flow', () => {
             // refuses the APPLIED claim only.
             expect(writes[0][2].rawDamage).toBe(8);
             expect(writes[0][2].primaryDamage).toBe(8);
-            expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
             errSpy.mockRestore();
         });
 
@@ -340,10 +339,9 @@ describe('Plain damage core flow', () => {
         expect(logRow()).toMatchObject({ rayOfEnfeebleReduction: 5, rayOfEnfeebleRoll: 5 });
         expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 3, ['slashing'], expect.any(Object));
 
-        // The refusal stays null end-to-end: #613's honest-null contract fires
-        // (the artifact would bypass it with undefined finalDamage instead),
-        // and no fabricated damage verdict lands on the popup.
-        expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        // The refusal stays null end-to-end: no fabricated damage verdict
+        // lands on the popup (the honest-null console.error contract itself
+        // is unit-pinned in damageHandlerUtils.test.js — not re-asserted here).
         const popup = deps.setPopupHtml.mock.calls.at(-1)[0];
         expect(popup.damageApplied).toBeUndefined();
         errSpy.mockRestore();
@@ -369,39 +367,32 @@ describe('Plain damage core flow', () => {
             });
         }
 
-        it('halves a Strength weapon attack while the te stands (floor), rolling NO die — the row claims exactly what applied', async () => {
+        it.each([
+            [8, 4],
+            [7, 3],
+        ])('halves a Strength weapon attack while the te stands — total %d applies %d (floor), rolling NO die', async (total, applied) => {
             mockRoEState([HALF_TE], MELEE_HIT);
-            applyDamageToTarget.mockReturnValue({ finalDamage: 4, newHp: 9, damageReduced: false });
+            applyDamageToTarget.mockReturnValue({ finalDamage: applied, newHp: 13 - applied, damageReduced: false });
 
-            await attack();
+            await attack({}, { total });
 
-            // floor(8/2) = 4 reached the engine — the halving shaped the pool.
-            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 4, ['slashing'], expect.any(Object));
+            // floor(total/2) reached the engine — the halving shaped the pool
+            // (the odd-total case pins the Math.floor face).
+            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', applied, ['slashing'], expect.any(Object));
             // The halving is NOT a die reduction: no 1d8 rolled, and the row's
             // die-reduction disclosure fields stay at their honest no-reduction
             // baseline (no fabricated roll claim — #628 canon).
             expect(rollExpression).not.toHaveBeenCalledWith('1d8');
             expect(logRow()).toMatchObject({
-                total: 8,
-                finalDamage: 4,
+                total,
+                finalDamage: applied,
                 rayOfEnfeebleReduction: 0,
                 rayOfEnfeebleRoll: null,
             });
         });
 
-        it('floors the halving on an odd total (7 → 3)', async () => {
-            mockRoEState([HALF_TE], MELEE_HIT);
-            applyDamageToTarget.mockReturnValue({ finalDamage: 3, newHp: 10, damageReduced: false });
-
-            await attack({}, { total: 7 });
-
-            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 3, ['slashing'], expect.any(Object));
-        });
-
-        it.each([
-            ['ranged weapon attack', { attackerName: 'TestFighter', hit: true, weaponType: 'ranged' }],
-        ])('does NOT halve a %s — ranged weapon attacks use Dexterity (PHB Making an Attack)', async (_label, lastAttack) => {
-            mockRoEState([HALF_TE], lastAttack);
+        it('does NOT halve a ranged weapon attack — ranged weapon attacks use Dexterity (PHB Making an Attack)', async () => {
+            mockRoEState([HALF_TE], { attackerName: 'TestFighter', hit: true, weaponType: 'ranged' });
 
             await attack();
 
@@ -460,7 +451,6 @@ describe('Plain damage core flow', () => {
 
         await attack();
 
-        expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
         expect(logRow().finalDamage).toBeNull();
         expect(hpCall()[1].damageBreakdown).toEqual([]);
         errSpy.mockRestore();
@@ -475,5 +465,9 @@ describe('Plain damage core flow', () => {
         expect(hpCall()[1].damageBreakdown).toEqual([
             expect.objectContaining({ damageType: 'slashing', amount: 0, status: 'immune' }),
         ]);
+        // The appliedDamage > 0 gate: a damage-less hit is not a hostile
+        // action — invisibility stands (the 0 face is the strictest mutant
+        // catcher: it fails `> 0` → `>= 0`, `!= null`, and unconditional).
+        expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
     });
 });

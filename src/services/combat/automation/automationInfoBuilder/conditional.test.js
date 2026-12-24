@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect } from 'vitest'
 
 import { conditionalHandlers } from './conditional.js'
@@ -233,18 +233,19 @@ describe('conditional builders – empty automation, exact defaults envelope', (
 })
 
 describe('conditional builders – hardcoded fields cannot be overridden', () => {
-    it.each(Object.keys(conditionalHandlers))(
-        '%s hardcodes type/name despite poison input',
-        (handler) => {
+    it('every handler hardcodes type/name despite poison automation input', () => {
+        // Loops the live handler map (not a fixed list): any handler added to
+        // conditional.js is covered the moment it lands. hasAutomation is not
+        // re-asserted here — every CUSTOM/DEFAULTS toEqual already pins it.
+        for (const handler of Object.keys(conditionalHandlers)) {
             const result = conditionalHandlers[handler](
                 makeFeature({ type: 'poison_type', name: 'poison_name' }, 'Real Name'),
                 BASE_STATS
             )
-            expect(result.type).toBe(handler)
-            expect(result.name).toBe('Real Name')
-            expect(result.hasAutomation).toBe(true)
+            expect(result.type, handler).toBe(handler)
+            expect(result.name, handler).toBe('Real Name')
         }
-    )
+    })
 })
 
 describe('conditional_advantage – loose || truthiness quirks (pinned as observed)', () => {

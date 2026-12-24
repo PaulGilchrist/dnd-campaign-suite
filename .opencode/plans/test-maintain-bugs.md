@@ -177,3 +177,608 @@
 **KEPT as reference:**
 - `magic-item-ability-bonus-consumer-plan.md` — the #920 magic-item build plan (Theme 2 detailed spec).
 - `no-timers.md` — the no-game-timers law's full audit + rationale (referenced by AGENTS.md).
+
+## TEST-MAINTAIN RUN6 — BATCH #353 SOURCE-BUG FLUSH (2026-12-23, pass run2#3557–#3576)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers per the dispatch charter: 🗑 dead code (Class E) / 📌 tidy-up. Report-only — the bug-fix program triages at its own intake.
+
+- 🗑 `MonsterCardHelpers.js:3101` — dead laundering fallback: `deps.resolveSpellLevel || (async (la) => Number(la?.spellLevel ?? la?.overchannelSpellLevel ?? 0))` fabricates `0` (= cantrip, fail-open auto-counter) for a missing/corrupt level face — the exact shape S186 retired at the modal. Dead in production: the sole production caller (`MonsterCardModal.jsx:3236` → deps at `:3247`) always injects the real `resolveGatedSpellLevel`; helper tests inject a fake. Class E (dead) + Class A (no-fallback). (test-maintain pass #353 / run2#3558)
+- 🗑 `dynamicHeal.js:96` — `healResult.actualHeal ?? 0` is an unreachable defensive coalesce: the chokepoint returns either `null` (handled at `:92`) or an object where `actualHeal` is always set (`applyHealing.js:86` `actualHeal: delta`; blocked shape `healingBlock.js:94` `actualHeal: 0`). Class E. (test-maintain pass #353 / run2#3568)
+- 🗑 `InlineChoiceModals.jsx:224` — `const optName = typeof opt === 'string' ? opt : opt.name;` the object-option branch is unreachable: the only `featureChoice` producers (`useCharActionsAutomation.js:169,178`) pass string arrays, and every `damage_bonus` automation in `public/data/**` ships string options. Class E. (test-maintain pass #353 / run2#3570)
+- 📌 `dispatchers.js:358` — `handleCombatSuperiorityDeclaration` nameless-row guard ("No maneuver specified") has no direct test, while every sibling dispatcher's identical guard is pinned (`combatSuperiorityHandlerNonManeuver.test.js:151,:197`; `combatSuperiorityHandler.test.js:550`). Low-value gap (boilerplate identical to pinned siblings); if queued it belongs in the class-fighter-rogue handler lane. Mirrored to `test-maintain-future-tidyup.md`. (test-maintain pass #353 / run2#3567)
+
+## TEST-MAINTAIN RUN6 — BATCH #354 SOURCE-BUG FLUSH (2026-12-23, pass run2#3577–#3591)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+- 🔴 `SpellDetailPopup.jsx:64` — display defect: when a Psionic Sorcerer has 0 slots at a level with SP available, `SlotsRemainingText` renders `03 SP` (the `0` and suffix `"3 SP"` are adjacent JSX expressions with no separator; the ` or ` join exists only for the `baseSlots > 0` leg at `:62`; the upcast row at `:650` joins correctly as `0 slots or 6 SP`). Display-only — the canCast gate is unaffected; reachable in exactly the S279 unseeded-pool scenario. (test-maintain pass #354 / run2#3577)
+- ⚠ `handlePlainDamage.js:737` — `appliedDamage || applyResult.finalDamage` carries the `||` face that fixpass#628 swept from the log-row and breakdown faces; currently safe ONLY because refusal early-returns (`:732`) and a resolved 0 has `finalDamage: 0`, so `||` and `??` never diverge. Latent Class A family risk — verify the early-return coverage on all paths before any family extension. (test-maintain pass #354 / run2#3579)
+- 🗑 `CharClassFeatures.jsx:876` — `(wizardFeatures?.showWizardFeatures ?? true) === false`: both producers hardcode `true` (`classRules.js:185`, `classRules2024.js:340`), so the `=== false` hide-branch and the `?? true` coalesce are unreachable in production (dead defensive code; the false-toggle test still exercises the component guard via a mocked service). Class E. (test-maintain pass #354 / run2#3582)
+- 🗑 `handleNpcSaveDamage.js:616-622` (+ same dead player face at `:775-777` maxHp resolution) — `writeDamageResults`' `target.type === 'player'` branch is dead code: the sole caller `useLoggedDiceRollDamage.js:144` dispatches only `target.type === 'npc'` here (players go to `playerSaveDamageHandler`/`plainDamageHandler`); the engine's live path owns those writes (`applyDamage.js:1827-1834` via `applyDamageToTarget:1628`). Class E. (test-maintain pass #354 / run2#3583)
+- ⚠ `CharAbilities.jsx:68` + `:180` — `strAbility?.totalScore || 10` silently fabricates a score of 10 when the Strength entry is missing; `CharAbilities.jsx:212` + `:292` + `:321` — `wisAbility?.bonus || 0` fabricates a 0 Wisdom modifier (feeding `Math.max(1, …)` → a fabricated +1 Charisma check). LATENT: `rulesFactory` always emits all six abilities, so unreachable in practice — but these are the exact Class A no-fallback pattern. (test-maintain pass #354 / run2#3586)
+- 📌 test-hygiene family: `CharAbilities.missingCoverage.test.jsx:267` fixture still passes the dead `saveBonusAbilities: ['STR']` prop (component never reads it — retired #48/#909; same cleanup as saveBonus's); `CharClassFeatures.cleric.test.jsx` + `CharClassFeatures.sorcerer.test.jsx` carry the same brittle call-argument wiring-spy pattern removed from the wizard sibling (strict-mock consolidation candidate); `handleNpcSaveDamage.player-targets.test.js` filename is now a misnomer (zero player-target tests — rename or fold into `handleNpcSaveDamage.test.js`), and death-save initialization via the player-save lane is pinned only at engine level + plain-lane dispatcher seam (no dispatcher-level `handlePlayerSaveDamage` unconscious-transition test). Mirrored to `test-maintain-future-tidyup.md`. (test-maintain pass #354 / run2#3582, #3583, #3590)
+
+## TEST-MAINTAIN RUN6 — BATCH #355 SOURCE-BUG FLUSH (2026-12-23, pass run2#3592–#3609)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+- ⚠ `CharConditions.jsx:248` vs `:174`/`:186` — TWO contradictory `total` conventions inside one component: the exhaustion save lane logs `total: roll` (raw d20, bonus in a separate field) while computing `total = roll + conSaveBonus` at `:238` for the success check; the condition-save lane logs `total` including bonus+aura. `LogRollEntry.jsx:244` renders `{entry.total}{formatBonus(entry.bonus)}`, so the same roll+bonus displays differently ("11+2" vs "17+2"). Codebase-wide the split mirrors lane origin (attack/manual-save lane `useLoggedDiceRollAttack.js:163` logs raw d20; spell-save lane `saveProcessing.js:101` logs roll+bonus). SEMANTICS RULING — charter hard gate / owner short-list material, NOT auto-dispatch. The `CharConditions.exhaustion.test.jsx:186` pin must migrate with any source fix. (test-maintain pass #355 / run2#3598 + run2#3599)
+- 🗑 `CharConditions.jsx:161` — `meta.ability || 'con'` fallback unreachable: both `handleConditionSave` call sites (`:322`, `:324`) sit behind `clickable`, which requires `hasSave = !!(meta.dc && meta.ability)` (`:299`), so `meta.ability` is always truthy there — dead defensive branch (the rendering gate is the sole defense, now pinned by the condition-saves suite). Class E. (test-maintain pass #355 / run2#3597)
+- 🗑 `CharActionModals.jsx:463-466` — the `selectedAllyNames.length === 0` guard is unreachable from production: the real `CreatureSelectionModal` never emits an empty confirm (`CreatureSelectionModal.jsx:593` returns early on `selected.length === 0`, `:712` disables the button). Defensive-only branch. (test-maintain pass #355 / run2#3607)
+- ⚠ `handlePlayerSaveDamage.js:345` — `getRuntimeValue(target.name, 'hitPoints') ?? 0` is a silent value-fabricating fallback (Class-A shape per B5-13) feeding only the forced-success popup's `targetMaxHp` field (display-only). Worth a dedicated triage pass. (test-maintain pass #355 / run2#3602)
+- ⚠ `handlePlainDamage.js:1357` — the grant-note prose hardcodes `"(Medium or smaller)"` instead of deriving from `hitClause.sizeLimit`. LATENT only: the sole `hit_pull` row on disk is Charged Tendril with `size_limit:"Medium"`, so the string is currently correct; it would render wrong prose for any future row authored with a different size_limit (violates the derive-from-data law). (test-maintain pass #355 / run2#3609)
+- UPDATE to the batch-#354 ⚠ entry: `CharAbilities.jsx:68` + `:180` — the `strAbility?.totalScore || 10` STR-fabrication IS reachable: when `strCheckReplace`/`strSaveReplace` is set but Strength data is absent (the batch-#354 entry said "unreachable via rulesFactory"; run2#3605 found the replace-feature reach path). Charter Class A no-fallback shape. (test-maintain pass #355 / run2#3605)
+- 📌 `CharConditions.jsx:234` + `:342` — the `exhaustionLevel > 0` / `<= 0` minus guards are unreachable via UI (controls only render when level > 0); harmless defensive code, noted only. (test-maintain pass #355 / run2#3598)
+- 📌 `CharConditions.jsx:301` — no-op ternary: `meta.dc ? CONDITION_DESCRIPTIONS[label] || label : (CONDITION_DESCRIPTIONS[label] || label)` — both branches identical; the `meta.dc` condition is dead. Cosmetic dead code. (test-maintain pass #355 / run2#3600)
+- 📌 `handlePlayerSaveDamage.js:75` — pointless `...{ isSpellDamage: true }` spread of an object literal (merge artifact, zero behavioral effect); cosmetic cleanup candidate. (test-maintain pass #355 / run2#3594)
+- 📌 `CharClassFeatures.jsx:41` — `abilityBonus` uses `?.bonus || 0`; a missing Charisma entry degrades to chaMod 0 (the `Math.max(..., 1)` floors absorb it harmlessly in warlock lanes). Flagged for a charter Class-A no-fallback census across all class lanes. (test-maintain pass #355 / run2#3606)
+- 📌 stale-cross-file-comment family (report-only): `useLoggedDiceRollDamage.careful-spell.test.js` header delegation note now stale (run2#3593); `handlePlayerSaveDamage.forced-success.test.js:13-15` header cross-ref to endInvisibility happy-path pins now stale (run2#3594); `CharAbilities.missingCoverage.test.jsx:143-144` comment claims base-save-context assertions that no longer exist in clickHandlers (run2#3605). Mirrored to `test-maintain-future-tidyup.md`.
+- 📌 dead-uppercase-mock family (report-only): `CharConditions.logging.test.jsx:73`, `CharConditions.repeatSaveGate.test.jsx:51`, `CharConditions.condition-saves.test.jsx:58` mock `'../../common/Popup.jsx'` (uppercase) while the file on disk is lowercase `popup.jsx` — the mocks silently do nothing (the exhaustion sibling's fix documents the trap). Mirrored to `test-maintain-future-tidyup.md`. (test-maintain pass #355 / run2#3598 + run2#3601)
+
+## TEST-MAINTAIN RUN6 — BATCH #356 SOURCE-BUG FLUSH (2026-12-23/24, pass run2#3611–#3625)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+- ⚠ `useActionSpellMetamagic.js:24` — `parseInt(...) || 0` in `parseAoERangeFeet` silently fabricates `0` feet for a digit-less range string (Class A no-fallback shape); unreachable from healthy disk data (all ranges are `'X feet'`/`'Self'`/numeric) — corrupt-row-only face. (test-maintain pass #356 / run2#3614)
+- ⚠ `useSpellUpcastFlow.js:22` — `const base = auto.baseLevel || spell.level;` contradicts the guard comment at `:15-16` ("`== null` — a legal level 0 flows through"): a legal `baseLevel: 0` is falsy and silently falls back to `spell.level`, fabricating the ladder base. Latent — census: no summon row has `baseLevel: 0`; comment-vs-code mismatch on the defensive path. (test-maintain pass #356 / run2#3617)
+- 🗑 `damageRollback.js:110` — `findRollsByCreature` is a dead export: repo-wide grep shows the only references are the definition and its (now-removed) test pins; zero production consumers despite the JSDoc claiming handlers use it. Class E — source deletion recommended. (test-maintain pass #356 / run2#3618)
+- ⚠ `damageRollback.js:337` — *latent, not active:* `getRuntimeValue('campaign', 'targetEffects')` is called WITHOUT `await` (vs. awaited at `:15`); works only because the real implementation is synchronous (`useRuntimeState.js:141`). If that function ever becomes async, `storedEffects.filter` throws on a Promise. Awareness flag. (test-maintain pass #356 / run2#3618)
+- 🗑 `combatSuperiorityHandler.js:38-43` — the barrel re-exports all six executors, but no production code imports `executeBonusActionManeuver` / `executeGrantAttackManeuver` / `executeSkillCheckManeuver` / `executeReactionManeuver` / `executeCommandingPresenceReaction` from the barrel (dispatchers.js:12 + executeManeuver.js:12 import directly from `executeActionManeuvers.js`; `executeMovementManeuver` via-barrel is consumed only by its test). Five dead barrel exports — B7 dead-code-policy candidate. (test-maintain pass #356 / run2#3625)
+- 📌 charter-excluded report (per "pinned intentional contracts are EXCLUDED — report them"): `tempHpBuffHandler.js:229` (`auto.targets || 6`) + `:293` (`auto?.targets || 6`) — Class A candidates, but unreachable on real data (both disk rows author `targets: 6`, verified in `public/data/feats.json` + `2024/feats.json`) and deliberately pinned (clamp table + maxTargets-default test). Note: owner ruling 1.5 (2026-12-21) deleted a DIFFERENT `|| 6` (bardic die) at `:14-22`; these two sites remain. (test-maintain pass #356 / run2#3621)
+- 📌 stale-cross-file-comment family (report-only): `useActionSpellMetamagic.s293-unpaid-refusal.test.js` header claims to pin `castKnownSpell` but its tests drive `handleSpellAttackClick` → `castSpellAttackWithoutMetamagic` — the unpaid-refusal wiring in `castKnownSpell` itself (`useActionSpellMetamagic.js:353`) has zero coverage anywhere; the attack-lane Class-A validation guards (`useActionSpellMetamagic.js:488` `castSpellAttackWithoutMetamagic`, `:544` `queueSpellAttackMetamagic`) are also uncovered (run2#3615). `tempHpBuffHandler.multiTargetAlly.5eBuffExpression.test.js:8-9` header references the now-removed mocked pins (run2#3621). `vowOfEnmityHandler.test.js:106-138` handle() twin-guard carries the same 4-face corrupt-charges redundancy trimmed in run2#3624 (run2#3624). `invisibilityService.test.js:21` cites a stale `cloakOfShadowsHandler.js:89` line number (run2#3622). Mirrored to `test-maintain-future-tidyup.md`.
+
+## TEST-MAINTAIN RUN6 — MEGA-FLUSH SOURCE-BUG COLLECTION (2026-12-23/24, pass run2#3608–#3708 — batch #356 boundary + 86 spill/gap lanes)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law (deferred flush covering every lane since the batch-#356 flush). Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (3)
+- 🔴 `knowEnemyHandler.js:87-89` — the `relentlessUsedRound` latch stamp is unguarded: a corrupt non-object stamp makes `Number(storedRound.round)` → NaN, the `>= currentRound` compare false, and `relentlessAvailable` FAILS OPEN — granting a free d8 on corrupt state. The superiority-dice bucket got a validate-first guard in the same family; the stamp did not. (run2#3638)
+- 🔴 `celestialResilienceHandler.js:244-247` — `confirmCelestialResilience` passes `evaluateAutoExpression(allyExpr, playerStats)` straight to `setTempHp` with NO finite/positive validation, while the grant-leg refuses non-finite/≤0 at `:48`/`:91`; the evaluator passes ±Infinity (`automationExpressions.js:481`, pinned by its own test). A corrupt expression evaluation could grant Infinity/negative temp HP on the confirm leg and log it. (run2#3667)
+- 🔴 `handlePlainDamage.js:224` (+ same raw pattern at `:815`, metamagic twin) — the secondary-leg invisibility end gates on raw `secondaryApplyResultData.finalDamage > 0`, while the primary flow (`:1615-1619`) uses `resolveAppliedDamage` which counts an intercepted leg's `damageDealt`. A Relentless-Endurance-intercepted secondary leg (finalDamage:0, damageDealt:10) never ends the attacker's invisibility; if the primary leg also applies 0, invisibility persists despite damage dealt. Unpinned by any test. (run2#3610)
+
+### 🗑 DEAD CODE / CLASS E (11)
+- 🗑 `dispatchers.js:19-22` (+ read site `:44`) — `REACTION_TYPE_DISPATCH` dead: `automation.reactionType` is never written by any producer repo-wide; production reaction lanes route via automationType registry keys (`index.js:392-396`). (run2#3628)
+- 🗑 `executeActionManeuvers.js:1198` + `:977` — `buildParryRefusal` hardcodes `automationType: 'parry_refused'` for the `no_executor` default leg: a non-Parry reaction maneuver would log a Parry-specific token (Class D log-row mislabel). Unreachable with disk data (reactions are Parry + Riposte only). (run2#3634)
+- 🗑 `magicalCunningHandler.js:105-107` — `if (slotsToRegain <= 0)` unreachable: past the expendedSlots gate with maxSlots > 0, `maxRegain = ceil(maxSlots/2) ≥ 1` and both branches yield > 0. (run2#3645)
+- 🗑 `useCustomHandlers.js:347` — `handleProtectionFromPoisonSkip`'s paid branch unreachable: `consumeProtectionFromPoisonSlot` (`:65-91`) omits the canonical PAID stamp that `consumeStoneSkinSlot` (`:169`) sets — the branch's cast-log row can never fire. (run2#3655)
+- 🗑 `useTwoStageHandlers.js:297` — `handleProtectionFromEnergySkip`'s paid branch unreachable: no producer stamps `slotConsumed` on a PfE pending (gate arms unpaid via `makePending`; confirm clears pending before paying and never stamps — unlike EA's `consumeEnhanceAbilitySlot:90`). (run2#3657)
+- 🗑 `destructiveStrideHandler.js:303` — `combatSummary.creatures.filter(...) || []`: the `|| []` fallback is dead code (`filter` never returns falsy) — B5-13-flaggable silent-fallback shape. (run2#3687)
+- 🗑 `extraActionHandler.js:118` + `:124` — both pass a 5th `true` argument to `setRuntimeValue`, whose signature is exactly 4 params (`useRuntimeState.js:156`; no skipSync anywhere in the body — only `setRuntimeObject:409` has one). Silently discarded; tests had pinned it as contract (the cla004 lane de-pinned it this pass; `extraActionHandler.test.js:68-70` `expectUsesSet` twin still does). (run2#3688)
+- 🗑 `createThrallTempHpHandler.js:82` — `c.name.includes('Aberration')` dead disjunct: strictly subsumed by `:83`'s lowercase check. (run2#3684)
+- 🗑 `combatStanceHandler.js:77` — `(g && g.target) || g` legacy-tolerance branch for plain-string attribution entries: the sole writer (`tempHpBuffHandler.js:773`) emits only `{target, amount, round}` objects and no disk JSON contains `vitalityOfTheTreeGrantedTargets` — violates the MANDATORY no-legacy policy. The "supports legacy plain-string attribution entries" test pins it; per the no-legacy law the migration (delete `|| g`) and the test deletion must ship in the SAME change. (run2#3685)
+- 🗑 `combatSuperiorityQueries.js:34-45` vs `:68-81` — `getAvailableAttackRiderManeuvers` and `...ByTrigger` are byte-identical bodies (the file's own MN-014 comment); owner-decided collapse-to-alias candidate. PLUS `:141`/`:197` — the `action` parameter of `handleAttackRiderPrompt`/`handleSkillCheckPrompt` is never referenced in either body (dead parameter; `_mapName` is underscore-pinned, `action` is not). (run2#3707)
+- 🗑 `handlePlainDamage.js:1357` — the grant-note prose hardcodes `"(Medium or smaller)"` instead of deriving from `hitClause.sizeLimit`; latent only (the sole `hit_pull` row is Charged Tendril size_limit Medium — currently correct) but violates derive-from-data for any future row. (run2#3609)
+
+### ⚠ SUSPECTED / LATENT (8)
+- ⚠ `executeManeuver.js:285` + `:417` — `addExpiration(...)` (remove_target_effect clocks) fire-and-forget (no `await`) while the sibling clocks in the same file ARE awaited (`:261`, `:323`): the popup can resolve before the expiry clock persists; a rejection becomes unhandled. Invisible to the suite (tests mock addExpiration). (run2#3629)
+- ⚠ `superiorHunterDefenseHandler.js:23-30` + `:48-55` — `buildMissRefusal`/`buildNoDamageRefusal` hand-rolled refusal rows lack the fleet `logFeatureRefusal` shape: no machine `reason` token, no `abilityName`, no "Nothing spent." suffix (Class D refusal-row-family divergence; the file's own S253 comment says the no-event gates keep the fleet row "by design" but these two gates bypass it). (run2#3641)
+- ⚠ `automationInfoBuilder/reaction.js:90-92` — `resolveUsesFace` logs a `console.error` on the 2014 row's legitimate unlimited face (cap-key absence is rules-true post-S260, not corrupt) — false-alarm noise whenever a 2014 Archfey warlock's reactions are built. PLUS `:261` — the builder seam still fabricates `saveType: auto.saveType || 'WIS'`, the exact face the handler's S94a entry guard refuses; the same-family tail retirements that landed in the handler skipped this seam (corrupt-only — both disk rows author WIS). (run2#3643)
+- ⚠ `useCombatSuperiorityModal.js:126` — `buildPrecisionRolls`: `lastAttackRoll.bonus || 0` unannotated silent fallback (Class A): a corrupt cache missing `bonus` fabricates a zero bonus and can silently flip a miss into a hit. Unreachable via production writers (`attackPostProcessing.js:84` always stamps numeric). Coverage-gap note: the hook's `pendingCombatSuperiorityPrompt` interval-effect lane (`:240-287`) has no test anywhere. (run2#3653)
+- ⚠ `useTwoStageHandlers.js:266` (+ identical twin `:77`) — dead no-fallback tails `pending.spell.level ?? pending.spellLevel ?? 0`: `makePending` throws on nullish `spell.level` and `refuseCorruptPendingSpellLevel` (`:240`) runs first — both `??` tails unreachable on any armable pending; same fabricating-tail family the #1080/#1218 census retired. (run2#3657)
+- ⚠ `fiendishResilienceHandler.js:64-67` + `:86-89` + `:153-156` — `addEntry(...).catch(e => { console.error(...); throw e; })` re-throws inside the catch, converting a handled log failure into an unhandled promise rejection in production; the sibling `refusalLog.js:46` shows the intended no-rethrow pattern. (run2#3669)
+- ⚠ `arcaneWardHandler.js:307-310` + `:354-357` (`onAbjurationSpellCast`) — same catch-rethrow family: an `addEntry` failure rejects the whole lane, inconsistent with the sibling lane's swallow-and-continue (`:256`, `:266`). Low-confidence observation; not test-covered. (run2#3670)
+- ⚠ `dualWielderAttackHandler.js:148` — `hitBonus: dwRow.hitBonus ?? (playerStats.proficiency || 0)` fabricates a 0 hit bonus on missing proficiency instead of a loud refusal, unlike the sibling `damageType` guard at `:103-106`; both inputs builder-guaranteed today (unreachable in practice). (run2#3674)
+- ⚠ `executeManeuver.js:774-776` + twin `executeAttackRider.js:216-218` — `attackBonus = lastAttack.bonus || 0` / `originalTotal = lastAttack.total ?? attackBonus` fabricate roll fields on a corrupt lastAttack row carrying damageType but no total/bonus (the validate-first chain guards only damageType); the fabricated total then rides the chooser's "the original attack roll (N) is reused" claim. Corrupt-only (pipeline stamps total beside the roll); pinned as intentional consumer-fallback fields in the stash test — likely pinned-contract exclusion, FOR ORCHESTRATOR TRIAGE. (run2#3663)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (8)
+- 📌 `agileStrikeHandler.js:88` (`playerStats.proficiency || 0`) + `:19` (`resolveAbilityBonus` returns 0 for a missing ability row) + `:106` (`damageRoll?.total || 0`) + `:109` (`getRuntimeValue('characters', …) || []`) — four Class A `||0` family candidates, each currently pinned by a test that would need migration if the owner rules validate-first (same shape as the adjudicated `|| 6` family). (run2#3680)
+- 📌 `executeManeuver.js:545-552` + temp_hp RUNNER_STEP (~`:318-327`) — double parameter-name swap between the caller (`playerStats: d, campaignName: ctx.dieValue, dieValue: ctx.playerStats, rallyAllies: ctx.campaignName`) and `buildRallyModal`'s destructuring: the two swaps CANCEL (behavior correct — independently verified by run2#3663) but fixing/renaming either side alone silently breaks Rally (dieValue becomes an object → NaN totalHp). Maintenance hazard; the twin at `executeActionManeuvers.js:145` has a clean signature. (run2#3630)
+- 📌 `telekineticLeapHandler.js:12` — `Array.isArray(stored) ? stored : []` silently coerces a corrupt non-array `activeBuffs` to empty without console.error — Class-A-shaped tolerance, but the leg is required for the normal null-absent case; honestly pinned. Orchestrator may rule. (run2#3682)
+- 📌 `stepsOfTheFeyHandler.js:48` — the zero-uses popup hardcodes "No free uses of Steps of the Fey remaining…" while every other popup and the `name` field interpolate `featureName`: a custom-named action shows the wrong feature name in the exhaustion message. PLUS `:11` — `usesMax`/`evaluateAutoExpression` runs before the corrupt-count guard at `:29` (the guard comment's "BEFORE … every popup/modal" overstates ordering vs the evaluator; harmless). (run2#3702)
+- 📌 `executeActionManeuvers.js:1072-1073` — `|| 10` / `: 10` literal default legs fabricate a 10-HP bucket when no HP data exists ("HP restored: 10 → 10."); pinned as intentional by the fixpass#360 "provably finite" comment — charter-excluded report. (run2#3634)
+- 📌 `createThrallTempHpHandler.js:90` — `action.name || 'Create Thrall'` default unreachable via the automation registry (actions always carry a name); harmless untested defensive fallback. (run2#3684)
+- 📌 `superiorHunterDefenseHandler.js:346` — fallback `action.name || 'Super Hunter\'s Defense'` typo ("Super", missing "ior") on an unreachable-in-practice defensive string; dead-ish per B7. (run2#3641)
+- 📌 `magicalCunningHandler.js:119` — `${highestSlotLevel}th-level` renders "1th-level" for level-1 slots; tests now pin the current output honestly. (run2#3645)
+- 📌 `tempTeleportHandler.js:239` — `rangeToFeet(auto.distance) ?? 30`: silent default, but 30 is the rules-defined value (book text + all disk data) — rule-true rather than value-fabricating; flagged only in case the no-fallback charter wants a formal ruling. (run2#3703)
+
+## TEST-MAINTAIN RUN6 — BATCH #357 SOURCE-BUG FLUSH (2026-12-24, pass run2#3709–#3723)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (3)
+- 🔴 `arcaneChargeHandler.js:15` — `cs?.round ?? 1` silently fabricates current round 1 when `loadCombatSummary` returns `null` (it legitimately does on transport failure or no-combat — `combatData.js:62,76`), so a round-1 Action Surge latch passes the gate on a failed read: fail-open value-fabricating fallback (Class A). The lane's own fixture gap (`makeAction()` always embedded `distance`) is fixed test-side; the fallback itself stands reported. (run2#3709)
+- 🔴 `damageTypeModifierHandler.js:19` — `handle` returns `{ modalName: 'damageTypeModifier' }`, but NO dispatch entry exists anywhere (`MODAL_DISPATCH`/`CHOICE_MODAL_EVENTS` in `CharSpecialActions.jsx:50-99`, `modalMap` in `useCharActionsAutomation.js:321`): the chooser modal is silently dropped by every dispatcher (CLA-384 pattern, re-verified 2026-12-24). The live Empowered Strikes choice actually flows through the pipeline `_damageTypeModifier` pause lane instead. (run2#3710)
+- 🔴 `quiveringPalmHandler.js:289` — `saveFormula: \`1d20${saveResult.saveBonus !== 0 ? '+' + saveResult.saveBonus : ''}\`` renders **'1d20+undefined'** when `saveBonus` is missing, because the `?? 0` normalization at `:287-288` is not applied to the formula check (the handler defends against missing `saveBonus` two lines above). The suite exercised this path (`{success:false}`) without catching it. (run2#3717)
+
+### 🗑 DEAD CODE / CLASS E (4)
+- 🗑 `damageTypeModifierHandler.js:40` — `applyDamageTypeChoice` has ZERO production callers (grep-verified); it is the sole writer of `empoweredStrikesDamageType`, which `attackRollPostDamage.js:91` reads — a dead-writer/dead-reader key pair: in production nothing ever writes that key, so the read at `:91-92` can never fire. Owner ruling required; if deleted, the test file's second describe block goes with it. (run2#3710)
+- 🗑 `useMetamagic.js:55` — dead default export: the `useMetamagic` hook has zero production consumers (100%-sure trace: the only default importer in the repo was its own test file — removed this pass; no `.default` namespace access, no dynamic imports anywhere in `src/`/`server/`; all 26 importers use named helpers only). Recommend dispatching source removal (hook body + default export, ~55 lines) as follow-up. (run2#3719)
+- 🗑 `steadyAimHandler.js:12-13` — the first `.some()` clause in `playerHasRovingAim` (`p.name === 'Infiltration Expertise' && p.effect === 'roving_aim'`) is fully subsumed by the second (`p.effect === 'roving_aim'`); it can never change the result alone. (run2#3721)
+- 🗑 `executeAttackRider.js:36,41` — `targetName || null` / `'the target'` fallbacks unreachable from the only caller (`useAttackDamageResolution.js:957` always passes the attack target's name); dead belt. (run2#3720)
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `quiveringPalmHandler.js:188-189` — silent `|| '10d12'` / `|| 'Force'` fallbacks CONTRADICT the canonical data (`public/data/classes.json` Quivering Palm automation declares `damageExpression: '10d10'`, `damageType: 'Necrotic'`); unreachable for data-driven actions — no-fallback-law (Class A/E) candidate; the test file pinned the disagreeing defaults as-is (pins migrate with any fix). (run2#3717)
+- ⚠ `quiveringPalmHandler.js:253-256` + `:237` — when `getCombatSummary` is null the engine call is skipped, yet the popup still claims "Full damage: **55** Force damage" (payload `finalDamage: 55`) — a damage claim with no application, in tension with the fleet's no-claim-on-refusal contract; the test honestly pins current behavior. (run2#3717)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (5)
+- 📌 `combatSuperiorityUtils.js:566` — `pendingData.damageType || (console.error(...), 'Slashing')` consumer-side fallback now unreachable from live producers (both stash writers `executeManeuver.js:797` / `executeAttackRider.js:264` refuse loudly when damageType is missing — pinned in `executeManeuver.mn018.test.js:201`): charter-Class-A-shaped dead tail. (run2#3715)
+- 📌 `executeAttackRider.js:32` — `ally?.speed || 30` silently fabricates a 30 ft speed on the game-value path (the granted half-speed) when the ally is absent from the combat summary; the test header pins it as deliberate — charter-excluded report unless the owner rules validate-first. (run2#3720)
+- 📌 `steadyAimHandler.js:20,33,35,36,53,74` — `getRuntimeValue` called with a 3rd `campaignName` argument its 2-param signature (`useRuntimeState.js:141`) silently ignores — harmless but misleading (dead-arg family, same as `extraActionHandler.js:118/:124`). (run2#3721)
+- 📌 `arcaneWardHandler.js:353,364` — capped-restore prose says `restored ${restoreAmount} HP` even when `Math.min` capped the actual gain lower (8→13 = 5 HP applied, copy says 6); cosmetic popup+log inaccuracy, honestly pinned. (run2#3723)
+- 📌 `useMagicDeviceHandler.js:71` — popup hardcodes "roll 1d6" while the log interpolates `chargeReroll` (`:61`); with a custom `chargeReroll: '1d8'` the popup and log disagree; no live impact (sole prod row authors '1d6'), existing custom-params test pins the composition deliberately. (run2#3716)
+
+## TEST-MAINTAIN RUN6 — BATCH #358 SOURCE-BUG FLUSH (2026-12-24, pass run2#3724–#3738)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### ⚠ SUSPECTED / LATENT (4)
+- ⚠ `useCustomHandlers.js:125-144` — `consumePassWithoutTraceSlot` is the ONLY one of the five custom-lane consumers that does NOT write the `ability_use` "Expended a level X spell slot" audit row when `slotResult.slotConsumed` (barkskin `:113`, PfP `:81`, stoneSkin `:170`, wardingBond `:484` all do). PWT pays its slot but only records the `type: 'spell'` cast row. May be intentional (PWT's spell row suffices) — owner call. (run2#3725)
+- ⚠ `telekineticShoveHandler.js:152` — residual `|| 'INT'` fabrication tail in the saveAbility derivation: a row authoring no `saveAbility` silently launders into an INT DC. Census re-verified: sole producer (`2024/feats.json` Telekinesis benefits[2].automation) authors `saveAbility: "INT"` — corrupt-only, the same Class-A shape as the distance/saveType guards fixed in #1226/#1229 but unfixed here; no test pins the tail; a behavior change needs an owner ruling. (run2#3729)
+- ⚠ `automationCollector.js:131` — `String(info.rangeBonusCantrip).match(/(\d+)/)` silently drops the sign: a `'-5ft'` row yields `bonusExpression: '5'` (positive fabrication from negative input). Corrupt-only (sole disk row `2024/classes.json:3697` = "300 ft"), but inconsistent with the same file's owner-ratified validate-first `projected_ward` guards (`:36-59`). Class C family-extension candidate for owner triage; the coverage test at `:198` honestly pins current behavior. (run2#3734)
+- 🗑/⚠ `turnStartEffects.js:130-135` — the `rule:projected_ward` builder entry is DEAD from all repo-tracked data (zero `passive_rule`+`projected_ward` rows in `public/data/**` or `public/campaigns/**`; both disk Projected Ward rows — `classes.json:13579`, `2024/classes.json:13301` — author raw `type: 'projected_ward'`, which dispatches to the absent key). It also retains the `range: auto.range || 30` fabrication tail the collector's twin removed by owner ruling (fixpass#1111/#1118 census). Class E dead + Class A residual tail; sibling test pins it with synthetic fixtures, so removal needs an owner ruling — and `automationCollector.turnStartEffects.test.js:105-110` (two rows pinning that entry, incl. the `|| 30` default) goes vacuous and must be removed in the SAME change. (run2#3734)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (2)
+- 📌 `massFearHandler.js:184` — the per-target announcement hardcodes "uses Mass Fear!" while every other user-facing string interpolates `abilityName` (`option.name || 'Mass Fear'`): refusal popup `:53`, immunity log `:165`, summary `:201`, final popup `:215-216`. A custom `option.name` yields an inconsistent log announcement vs popup/summary. (run2#3738)
+- 📌 `automationInfoBuilder` custom-feature lane — `animal_aspect`'s `options || []` / `casting_time || ''` and `clouds_jaunt`'s five `||` defaults are silent value-fabricating tails stylistically unlike the B5-13 honest-null guards in the same file's other two builders; they sit on the custom-feature lane where such defaults are plausibly by design, tests pin current behavior faithfully, and any change is a semantics/design call for the owner — no action taken or recommended. (run2#3736)
+
+## TEST-MAINTAIN RUN6 — BATCH #358 SPILL-LANE FLUSH (2026-12-24, pass run2#3739–#3752 — counted toward batch #359)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (1)
+- 🔴 `reactionSpellHandler.js:89` + `:140` — `cs?.round || 1` fabricates round 1 on a null/failed combat read (SAME FAMILY as `arcaneChargeHandler.js:15`, run2#3709 — now TWO confirmed instances): on a failed read a true round-N latch misses the fabricated 1 → the FT-099 gate passes (fail-open double-spend face in `applyWarCasterReaction`; in `handle` the target leg refuses anyway, so the face there is refusal-message misattribution). (run2#3742)
+
+### 🗑 DEAD CODE / CLASS E (5)
+- 🗑/⚠ `reactionSpellHandler.js:162-170` — `warCasterReactions` is a WRITE-ONLY production lane: registered at `campaignKeys.js:19` and appended by this handler (read back only by its own append), but ZERO non-test consumers exist anywhere in `src` — dead-write candidate (Class E family; may be an intentional GM-audit lane — owner ruling required). (run2#3742)
+- 🗑 `automationInfoBuilder/damage.js:32` — the `|| '1d6'` tail is unreachable dead code: `highestSlotLevel` comes from `[7,5,3,1].find(...)` — the map always hits, or the value is undefined and early-returned at `:30`. (run2#3744)
+- 🗑 `weaponMasteryHandler.js:93` — `applyPostDamageMasteryEffects` is a dead export: zero importers anywhere in `src` (only test comments mention it; `automation/index.js` imports only `handle`). B7 dead-code candidate. (run2#3747)
+- 🗑 `interceptionHandler.js:265-273` — unreachable dead code: the `try/catch` around `Number(auto.damageBonusExpression)` can never catch (`Number()` returns NaN rather than throwing for JSON-sourced strings); the `isNaN` branch already handles invalid input. (run2#3748)
+- 🗑 `interceptionHandler.js:318` — unreachable dead guard: `if (!attackEvent || originalDamage == null) return '';` — the record gate at `:53-54` guarantees `attackEvent` non-null (`rollType === 'attack'` can't hold on null) and `originalDamage = attackResult.totalDamage || 0` (`:129`) is never null. (run2#3749)
+
+### ⚠ SUSPECTED / LATENT (5)
+- ⚠ `automationInfoBuilder/damage.js:121,135` — `redirectCost: auto.redirectCost || null` / `cost: auto.cost || null` silently coerce an authored `0` to `null` (falsy-zero data loss): a 0-cost redirect would lose its declared cost. (run2#3744)
+- ⚠ `sentinel_guardian` orphaned lane — `index.js:628` + `automationRouter.js:229` + `automationInfoBuilder/reaction.js:384`: the type is fully wired but NO canonical data file declares it (the 2024 Sentinel feat `2024/feats.json:2460` uses `reaction_damage`; the 2014 feat `feats.json:631` uses `passive_rule`); reachable only via homebrew. (run2#3746)
+- ⚠ `sentinelGuardianHandler.js:27` — falls back to the FIRST ATTACK OF ANY RANGE (e.g. a ranged Shortbow) when no melee Action attack exists, while both Sentinel feat texts call for a melee/OA attack; the fallback is test-pinned as current behavior — possible rules mismatch. (run2#3746)
+- ⚠ `weaponMasteryHandler.js:383` — `grazeAbility?.bonus || 0` silently fabricates `abilityMod: 0` when the passive names an ability absent from the character (Class A no-fallback candidate per the 2026-12-20 charter; the consolidated Graze table honestly pins the current behavior). (run2#3747)
+- ⚠ `interceptionHandler.js:320` — an attack record missing `d20` renders the literal `d20(undefined) + 5 = NaN` into the PLAYER-FACING popup (`findLastAttack` spreads the raw stamped record; the gate validates only `rollType`); honest-pin of lenient broken rendering, currently pinned by the description lane's `it.each` row. (run2#3749)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (4)
+- 📌 `reactionSpellHandler.js:75` — `maxTargets || 1` fabricates 1 from a corrupt `maxTargets: 0`; the source comment declares the default intentional — pinned-contract exclusion, informational only. (run2#3742)
+- 📌 `sentinelGuardianHandler.js:24-27` — duplicates the attack-selection logic in `automationInfoBuilder/reaction.js:385-389` (informational duplication, not a defect). (run2#3746)
+- 📌 `interceptionHandler.js:241-248` — the `sameTrigger` refusal leg reuses the "already been used this round" copy even when the re-click lands in a NEW round (the refusal itself is correct double-dip protection; the copy is momentarily misleading in that edge; now pinned by the consumption lane's new third leg). (run2#3748)
+- 📌 `branchesOfTheTree` owner-awareness note — the save_result copy says "speed reduced to 0 until end of current turn" while enforcement is `rounds: 1`: an adjudicated, source-commented semantic choice (CLA-041 model) — owner short-list material per the charter, not auto-filed. (run2#3741)
+- 📌 `automationCollector.turnStartEffects` defaulted-fields matrix — the remaining `auto.X || default` arms (e.g. `attunementLimit || 4`, `healExpression || '1'`) are pre-existing pinned intentional contracts per the file's own history (fixpass#1108 retired only the damage_aura fabrication tails); flagged in case the orchestrator wants them re-adjudicated under the Class A no-fallback charter. (run2#3743)
+
+## TEST-MAINTAIN RUN6 — BATCH #359 SOURCE-BUG FLUSH (2026-12-24, pass run2#3753–#3767)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (1)
+- 🔴 `resistancesValidation.js:400-405` — the "does not grant any resistances or immunities" info fires on EMPTY SELECTION ALONE, so it directly contradicts the grants info emitted at `:407-408`: e.g. Tiefling + empty selection yields BOTH "Your 5e Tiefling Wizard does not grant any resistances or immunities at level 1." AND "Your race/class grants these resistances that are not selected: Fire." Real-path contradictory user-facing copy; honestly pinned in the strengthened grants-info test pending an owner ruling. (run2#3767)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `resistancesValidation.js:192-196` — the "Mindless Rage" branch in `extractClassImmunities` is an empty no-op block (dead code; already flagged as a deletion candidate in the Immunities lane header, #1916). (run2#3767)
+
+### ⚠ SUSPECTED / LATENT (1)
+- ⚠ `unbreakableMajesty.js:13` — `getUnbreakableMajestySaveDc` has NO validate-first guard: a garbage stored DC propagates as `NaN` to callers (save prompt), unlike the round latch at `:40-44` which fails closed — asymmetric validation. Honest-pinned in the test; the production writer (`reactionBonusHandler`) always computes numerically, so latent. (run2#3761)
+
+### 📌 TIDY-UP / OWNER-CALL REPORTS (1)
+- 📌 `CharActionSpellPopups.jsx:196-212` — the component inlines a local copy of the forcecage block rule, duplicating the canonical exported `isForcecageBlocked` (`forcecageHandler.js:96-113`; semantically identical today; the local copy adds an `Array.isArray` guard). Likely deliberate to avoid the handler's heavy module-load graph (cf. the barkskin inlining rationale at `:66-68`) — rule-logic duplication with divergence risk per the no-duplication convention; owner call whether to import the export or keep the sanctioned inline copy (a comment pinning the intent would close the loop). (run2#3755)
+
+### CORROBORATIONS (no new items)
+- `weaponMasteryHandler.js:93` dead export — independently re-verified by run2#3757 (already flushed in batch #358 from run2#3747).
+- `interceptionHandler.js:265-273` dead try/catch — independently re-found by run2#3758 (already flushed in batch #358 from run2#3748).
+
+## TEST-MAINTAIN RUN6 — BATCH #360 SOURCE-BUG FLUSH (2026-12-24, pass run2#3769–#3785 incl. spills #3784/#3785)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (2)
+- 🔴 `proficiencyUtils.js:94` vs `:107` — LIVE production allowance undercount: `proficienciesAllowed += choice.choose || 1` (background tool choices, e.g. "Choose one kind of Artisan's Tools") is UNCONDITIONALLY OVERWRITTEN at `:107` by `proficienciesAllowed = proficiencies.length + getProficiencyChoiceCount(playerStats, false)`, and `getProficiencyChoiceCount` never sees config-supplied tool choices. The 2024 path (`rules-proficiencies.js:127-128` → re-exported util) is affected: a background tool choice adds its options to the pool but contributes 0 to the selectable allowance. Test now pins `allowed === 4` with a comment noting it becomes 5 if fixed. (run2#3771)
+- 🔴 `counterSpellHandler.js:233-270` — honest pin of broken behavior (already flagged in-file for #1896): a `rollbackSpellEffects` rejection aborts `handleSaveResult` BEFORE `window.removeEventListener('save-result', …)` at `:269`, leaving the listener armed; a later save-result event for the same `promptId` would re-run rollback + logging (double-refund/double-log risk). The test pins this current contract deliberately. (run2#3784)
+
+### ⚠ SUSPECTED / LATENT (3)
+- ⚠ `featValidation.js:37,54` — `originFeatLevel` is read from disk and returned by `getFeatLimits` but consumed by NO production code (grep over src+server finds only the definition, the return, and test pins); the Origin gate at `:89` hardcodes `formData.level === 1` instead of using `limits.originFeatLevel`. Behavior currently coincides (disk `origin_feat_level` is 1), but the field is write-only and the hardcoded gate would silently diverge if disk data ever changed. (run2#3779)
+- ⚠ `featValidation.js:94` — the `f.type === 'Epic Boon'` half of the Epic Boon filter matches no feat type in any disk data (`2024/feats.json` uses `'Epic Boon Feat'`; `feats.json` has no Boon feats; the exact string "Epic Boon" appears only in `2024/classes.json` as a class-feature type). Possibly defensive against custom feats — reported for the record, not asserted dead (lower confidence). (run2#3779)
+- ⚠ `healingHandler.js:239-303` vs `public/data/2024/feats.json:432` — the kit lane bypasses bonus resolution entirely, so **Fortified Health** ("*whenever* you regain Hit Points… additional Hit Points equal to your Constitution modifier" — universal wording) never applies to Battle Medic heals, while the Battle Medic text reads exhaustive ("equal to the roll plus your Proficiency Bonus"). Book-vs-book ambiguity → owner short-list per charter; deliberately NOT pinned in tests (neither reading adjudicated); recorded in the file header's handoff flags. (run2#3777)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `resistancesValidation.js:189` — the base lane's `Array.isArray(feature.description)` join is dead on disk (0/854 class features, both rulesets, carry array descriptions); the race-side sibling's identical joins were removed by owner ruling #177(a) + no-legacy law, and the majors/subclasses lanes never had a join (they'd TypeError on an array) — vestigial inconsistency, Class E deletion candidate. (run2#3776)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (4)
+- 📌 `resistancesValidation.js:198-263` — the immunity matcher/filter block is copy-pasted three times (base/majors/subclasses), including the triplicated `validTypes` list; a shared-helper refactor would also make the per-lane filter tests redundant. (run2#3776)
+- 📌 `proficiencyUtils.js:51-52,69` vs `:132` — inconsistent prefix matching: pool filters use `startsWith('Skill')` (no colon/space) while `countChoicesForLane` routes on `startsWith('Skill: ')`; an entry like "Skillery Kit" would be treated as a skill in the pool lanes but not in choice routing. Harmless with current data shapes, but the two predicates should agree. (run2#3771)
+- 📌 `healingHandler.js:290` — the kit lane logs hardcoded `maximize: false` to SSE even when the roll was maximized; the self lane (`:869`) forwards the real flag and the flat lane (`:1007`, despite computing the real flag at `:966`) repeats the hardcode — minor display inconsistency for ally-lane maximized heals, now honestly pinned. (run2#3777)
+- 📌 `CharSheet.handlers.js:727` — stray debug logging left in the production initiative-adjust path: `console.error('[CharSheet initiative adjust] set activeCreatureName:', …)` fires on EVERY maneuver-initiative adjust (not an error condition; the initiative test exercises it with no spy). (run2#3781)
+
+### CORROBORATIONS (no new items)
+- `resistancesValidation.js:192-196` dead Mindless Rage no-op branch — independently re-confirmed by run2#3776 (already flushed in batch #359 from run2#3767).
+- The MHW-confirm fabricated d6 ladder (`massHealingWordHandler.confirm.test.js:82-89`) — re-verified with disk rows by run2#3775 (first reported run2#3731; mirrored already).
+
+## TEST-MAINTAIN RUN6 — BATCH #361 SOURCE-BUG FLUSH (2026-12-24, pass run2#3786–#3800)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (5)
+- ⚠ `automation/index.js:561` — `sleet_storm_area_save: handleSleetStorm` is registry-registered but NO production code dispatches that key (grep: zero non-test/non-index references); `processSleetStormAreaSave` is reachable only via `expireStaleEffects.js:57`. Dead registry entry / registered≠dispatched. Ties to the :558 routing suspicion (`sleet_storm_area_save` → `handle()` vs `processSleetStormAreaSave`) already documented upstream in the `.areaSave.test.js` header. (run2#3790)
+- ⚠ `baneHandler.js` (whole file) — no `lastSpellCast` stamp while its byte-clone twin `blessHandler.js:29-36` has one; if owner ruling B4-6 ("extend the stamp to those lanes", 2026-12-20) covered the `bane:` feature-action lane, `gateNearbySpellCast` (Mage Slayer) is blind to feature-action Bane casts. Evidence: normalized diff shows the stamp fn + `setRuntimeValue`/`getCombatSummary` imports exist only on the bless side; `baneHandler.test.js` header asserts "ZERO state writes here". **No plan record of B4-6's scope found — owner scope verification required before any action.** (run2#3800)
+- ⚠ `FiendishLegacyModal.jsx:79` — unguarded `result.payload.description`: a resolved result without `payload` throws mid-render (no error boundary at any mount site); the real handler always supplies payload — latent only. (run2#3797)
+- ⚠ `FiendishLegacyModal.jsx:6-10` — `FIENDISH_LEGACIES` hand-copies the legacy roster while the handler declares the disk the ONE source (`fiendishLegacyHandler.js:7-13`); names/spells match `public/data/2024/races.json` today, but a disk rename/removal would silently drift — the modal would offer a name the handler refuses with a "No legacy selected." popup. (run2#3797)
+- ⚠ `ElementalAffinityModal.jsx:75` — unguarded `await applyTypeChoice(...)`: a rejection escapes as unhandledRejection; intentionally held per the #519 release assessment (no catch-release), pinned by the hold-verdict test. (run2#3796)
+
+### 🗑 DEAD CODE / CLASS E (2)
+- 🗑 `FiendishLegacyModal.jsx:67` — the `applied && result` null arm is unreachable from the real seam: `confirmFiendishLegacy` returns a popup on every branch (`fiendishLegacyHandler.js:143-151, :158-166, :178-186`), so a null settle is mock-invented; its committed-inert dead-end (apply+Cancel both disabled, no error, no result) is a fabricated state. (run2#3797)
+- 🗑 `arcaneVigorHandler.js:37` — dead fallback leg: `?? action.action?.heal_at_slot_level?.[String(slotLevel)]` has no producer; the sole live caller (`triggerSpells.js:471-476` `handleGenericAutomation`) builds `{ name, spell, automation, metaCtx }` with no `action` key, and `arcane_vigor` exists on exactly one data row (`public/data/2024/spells.json:574`) whose heal table rides `action.spell`. Class E dead-code candidate (also no-fallback-law-shaped). (run2#3798)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (5)
+- 📌 `CharSpecialActions.jsx:1027` — a nameless specialAction renders a lone-colon label: `{specialAction.name}:` with `name` undefined renders as just `":"` (React renders undefined as nothing). Cosmetic; the description fallback works. The row `key` has a fallback (`special-action-${index}`) but the visible label does not. (run2#3795)
+- 📌 `CharSpecialActions.jsx:141-144` — a character owning ≥2 of the four tracked fighting styles has only the first (in `FIGHTING_STYLE_NAMES` order) appended; a level-10+ fighter with e.g. GWF + Protection sees only one style row although both are book-active. Documented as intentional in the function comment — owner design call, not a clear defect; the consolidated test now pins the current single-append behavior. (run2#3795)
+- 📌 `FiendishLegacyModal.jsx:97,101,107,110,115,116,120,126` — 8 inline-style sites violate the house rule ("NEVER use inline styles"). (run2#3797)
+- 📌 `ElementalAffinityModal.jsx:138,171,177,180` — inline styles on the options wrapper, radio inputs, and `(current)` span violate the no-inline-styles rule. (run2#3796)
+- 📌 `baneHandler.test.js:13-15` + `baneHandler.js:8-9` — stale mirror-seam comments claiming bless/bane are "byte-identical except the popup string" — false since B4-6 diverged them (bless stamps, bane has zero writes). (run2#3800)
+
+### CORROBORATIONS (no new items)
+- The `automation/index.js:558` `sleet_storm_area_save` routing suspicion — already documented upstream in the `.areaSave.test.js` header (run2#3789 awareness note; run2#3790 filed the :561 registered≠dispatched half above).
+
+## TEST-MAINTAIN RUN6 — BATCH #362 SOURCE-BUG FLUSH (2026-12-24, pass run2#3801–#3815)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (1)
+- 🔴 `DiceRollResult.computed.js:43` + `DiceRollResult.handlers.js:102-103` — the Bardic die DROPS OUT of the total when a floor feature is active: `computeBaseTotal` prefers the bare floored total (10+bonus) over the bardic display total, so d20 5 / +3 / bardic 4 displays **13** where the rules say **17** (2024 `classes.json` Trance of Order: "treat a roll of 9 or lower as a 10", plus the bardic die). Pinned by the flooring test's bardic case (honest pin — the only click-level pin for the plain bardic channel). (run2#3815)
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `commandHandler.js:67-137` — the Command spell's disk text ("no effect if the target is undead, if it doesn't understand your language, or if your command is directly harmful") is enforced NOWHERE in the lane: no undead/language check in the handler, and the only undead/construct gate in the execution lane is cure/heal-family-specific (`execution/index.js:51-57`). Implementing it is an owner call — the language/harmful-command faces are unmodeled (GM-adjudication). (run2#3811)
+- ⚠ `DiceRollResult.handlers.js:30-32` + `CharSheet.handlers.js:28` — the reroll log payload is floor-unaware: the popup displays the floored total (13) while the host logs "New d20 9, total 12." whenever Trance of Order is active — log row and popup disagree. (run2#3815)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `CharSheet.conditionEffects.js:323-333` — dead return fields: `computeCharConditionEffects` returns 10 top-level fields (`shapeShiftActive`, `shieldActive`, `shieldOfFaithActive`, `hasteActive`, `pfeagActive`, `cloakOfShadowsActive`, `buffAllyActive`, `hasTricksterBlessing`, `wardingBondAcBonus`, `wardingBondSaveBonus`) with zero consumers — the sole caller `CharSheet.jsx:617` destructures only 7 fields, and no test reads the top-level versions (rendering-effects reads `conditionEffects.wardingBondAcBonus`, the stamped in-object field at :187, not the return field). (run2#3814)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (2)
+- 📌 `commandHandler.js:161-162, 192-193` — `roll: saveResult.roll ?? 0` fabricates a 0 roll on the rollback ledger for roll-less results (the savePrompt refused face at `savePrompt.js:655` resolves `roll: null` → ledger records a phantom roll of 0). Pinned-intentional contract (Class A excluded) — report only. (run2#3811)
+- 📌 `DiceRollResult.jsx:239-243` — `FloorNotices` keys off `safeRolls[0]` (original die) while the total keys off `displayRoll`; after Stroke of Luck (or a reroll above 9) the "d20 5 → 10" notice persists beside an un-floored total (23). Pinned as intentional in the stroke test ("notice keys off the originally rolled die") — flagged for owner ruling, not auto-fixable. (run2#3815)
+
+### INFO NOTES (no action items)
+- `removeCurseHandler.js:146` passes `campaignName` as a third arg to `getRuntimeValue` while every other call site uses two — harmless, ignored by the real implementation. (run2#3804)
+- `storeSpellLastAttack` is recorded unconditionally before the immunity gate in the friends lane — an immune target still lands in the rollback "last attack" store despite no save occurring (intentional-looking, harmless: nothing to roll back). (run2#3813)
+- SaveAttackAoeModal Careful Spell: the NPC lane skips the apply leg entirely at zero damage while the PC lane issues an explicit zero apply (`SaveAttackAoeModal.jsx:445` vs `:357`) — both honest, now pinned. (run2#3810)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #363 SOURCE-BUG FLUSH (2026-12-24, pass run2#3816–#3830)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (1)
+- ⚠ `BendFateModal.jsx:8-11` — `resolveBendFateBonus`'s object branch (`bonus?.modifier || bonus?.total || 0`) is (a) effectively **dead code**: every production `lastAttack` writer stamps a numeric `bonus` (`attackPostProcessing.js:143` `bonus: effectiveBonus` — numeric per `d20RollComputation.js:311`; save lanes numeric), and (b) the `||` chain **collapses a legal `modifier: 0` to `total`**, contradicting the `??`-not-`||` discipline the same file declares at `:95-100`. Display-only, unreachable from current producers — owner ruling needed (delete dead branch vs. `||`→`??` fix). The removed test row was the pin of facet (b). (run2#3826)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch (the BendFateModal dead branch above is the candidate, pending the owner ruling).
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (1)
+- 📌 `DragonCompanionModal.jsx:71,72,80` — inline styles on the checkbox wrapper div, label, and description `<p>` (`style={{ marginTop: '12px' }}` etc.) violate the project's "NEVER use inline styles" convention. Pre-flagged in the old test header as an open item. (run2#3829)
+
+### INFO NOTES (no action items)
+- `BoonFateModal.jsx:92` — `saveDc || '—'` uses `||` while the AC line (`:89`) deliberately uses `??` with a legal-0 comment; a `saveDc: 0` would render as an em-dash. Minor inconsistency (DC 0 is not a rules-legal value), informational only. (run2#3827)
+- `BoonFateModal.jsx:39-45` — no try/catch around `applyBoonFateChoice` (BendFateModal has an error lane + latch release); a rejection would leave the chooser committed-inert. Documented KNOWN GAP in the test header; service trace proves the reject unreachable on production props — honest pin, not a new defect. (run2#3827)
+
+### CORROBORATIONS (no new items)
+- FontOfMagicModal's six previously-flagged header defects (unawaited `setRuntimeBatch`, no pool-cap gate in `computeConversion`, zero-cost absent slot levels in `getSlotCosts`, unclamped-negative `readCurrentSlots`, duplicate 'SP Cost' column headers, hardcoded feature copy) — re-verified against current source by run2#3830: all still honest pins; the test header's line refs were refreshed to symbol names (they had rotted).
+
+## TEST-MAINTAIN RUN6 — BATCH #364 SOURCE-BUG FLUSH (2026-12-24, pass run2#3831–#3845)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `SacredWeaponModal.jsx:38` — unguarded `await applyDamageTypeChoice(...)`: a handler rejection would be an unhandled rejection with the modal silently stuck on the picker (no error face); the production handler cannot currently reject (`sacredWeaponHandler.js` always resolves), so report-only. (run2#3837)
+- ⚠ `SacredWeaponModal.jsx:63` — `result.payload.description` throws if a result lacks `payload` (the `applied && result` guard checks result truthiness only); the production handler always returns a full payload, so latent only. (run2#3837)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch.
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (4)
+- 📌 `RevelationInFleshModal.jsx:84-96` — inline `style={{…}}` on the option labels/input/span against the project's no-inline-styles rule. (run2#3832)
+- 📌 `IllusoryRealityModal.jsx:72,79-89` — inline styles against the no-inline-styles convention (cosmetic only). (run2#3834)
+- 📌 `ConstellationSelectionModal.jsx:95,115-123,127` — inline styles on the options wrapper/buttons/description span (pre-existing, already documented in the test header; selection is pinned behaviorally, never via style selectors). (run2#3843)
+- 📌 `DestructiveStrideModal.jsx:77,82,95,109` — inline styles contrary to the no-inline-styles rule (pre-existing, report-only). (run2#3845)
+
+### INFO NOTES (no action items)
+- `savePromptHandlers.js:111-113` — `setRerollUsedForSave(true)` runs before the max-uses guard, but the modal gates the button with `indomitableAvailable: uses < max` (`SavePromptModal.jsx:583`), so the at-max leg is unreachable via UI — ordering quirk, not an observable defect. (run2#3838)
+- `CombatSuperiorityModal.jsx:317` — `isPrompt ? 'Choose a maneuver to use:' : 'Choose a maneuver to use:'` is a no-op ternary with identical branches; harmless. (run2#3842)
+- The latch-test family's `#528 harness nuance` comment slightly overstates the mechanism (the post-flush re-click is blocked by React 19's disabled-button guard — `getListener` returns null — rather than biting the ref latch); consistent across the whole family, left untouched for template consistency. (run2#3840)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #365 SOURCE-BUG FLUSH (2026-12-24, pass run2#3846–#3860)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (1)
+- 🔴 `CharSheet.handlers.js:40` — `Number(storedFocus ?? playerStats.focusPoints)`: the fallback leg reads a top-level field engine-built characters never carry (real data keeps focus at `computedStats/_trackedResources/focusPoints {current,max}` and the `class.class_levels[i].focus_points` ladder — e.g. `HexWarlock.json` has no top-level `focusPoints`; only hand-made fixtures do). The canonical resolver for the same resource is `autoRerollHandler.js:228-231` (`?? maxFocus` from the class ladder, cited as "family canon" at `useInitiativeEffects.js:332-333`). Consequence: for a lv14+ Monk (Disciplined Survivor) with an unseeded runtime bucket, `currentFocus` = NaN → the two-operand guard at :50 skips (`storedFocus == null`) → `NaN <= 0` is false → :57 writes **NaN** into the bucket and :58 logs a false "1 Focus Point" spend; the NaN bucket then trips the :50 guard on every subsequent focus spend (lane bricked until manual GM repair). The test file deliberately leaves the unseeded-bucket face unpinned (pinning it would pin the bug; the gap closes with the source fix). (run2#3860)
+
+### ⚠ SUSPECTED / LATENT (4)
+- ⚠ `ElementalEpitomeModal.jsx:46` — no try/catch around `await applyResistanceChoice(...)`: on handler rejection (e.g. undefined `action` deref at handler :62) `onClose()` never fires → silent strand. Fix shape: try/finally or unconditional onClose. (run2#3846)
+- ⚠ `ElementalEpitomeModal.jsx:17+94` — a non-list `currentResistance` (e.g. `'Poison'`) enables Choose with no radio checked and forwards the unknown value verbatim (checked-state and enablement decoupled); the modal closes silently on the handler's null return. (run2#3846)
+- ⚠ `CharSheet.handlers.js:54-56` and `:91-93` — the zero-focus and Indomitable-exhausted refusals are silent bare `return`s, diverging from the W13=A loud-refusal law applied in the same file's `handleDarkOnesLuck` (`:677-692`: "this leg used to `return` SILENTLY … Mirror it") and the canonical auto lane (`autoRerollHandler.js:246-250` logs a `no_focus_points` refusal row + popup for the same resource). Whether W13 extends to this manual popup lane (and whether the reroll chip is even offered at zero uses) is an owner-adjudication call. (run2#3860)
+- ⚠ `public/data/2024/feats.json:1290` — Fey Touched tag `"feyswild"` is a typo for `"feywild"` (objective book-text data error, charter Class B; no behavioral impact — feat tags aren't consumed by the parse path). (run2#3858)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `SpellMasteryModal.jsx:87` — first disjunct `(!selectedLevel1 && !selectedLevel2)` is subsumed by `!selectedLevel1 || !selectedLevel2` on lines 88-89 (redundant, harmless). (run2#3854)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (4)
+- 📌 `QuiveringPalmModal.jsx:77` — `p.saveType || 'CON'` is a dead silent fallback: `quiveringPalmHandler.js:191` hardcodes `saveType = 'CON'` on every shockwave result payload, so it can never fire in production — yet it's pinned-as-intentional by `.shockwave.test.jsx:107`; per the charter a pinned-contract report, candidate for a no-fallback cleanup ruling. (The `diceDisplay || '?'` fallback at the same line is the same shape but LIVE.) (run2#3850)
+- 📌 `SignatureSpellsModal.jsx:46-101` — inline styles (`style={{ padding/opacity/width/margin }}`) throughout, against the no-inline-styles rule; sibling `ArcaneWardRestoreModal.css`/`SoulstitchSpellsModal.css` show the co-located-CSS migration pattern. (run2#3853)
+- 📌 `ElementalEpitomeModal.jsx:61,66,72,80` — inline styles on labels, radio, body div, current-resistance `<p>`. (run2#3846)
+- 📌 `HypnoticPatternModal.jsx:388-389` — the host `confirmStartedRef` guard is fully shadowed by the picker's central committed latch in every reachable click path; documented intentional defense-in-depth (SP-069 two-layer comment), a Class E candidate only if the owner rules the second layer unneeded. (run2#3856)
+
+### INFO NOTES (no action items)
+- `ArcaneWardRestoreModal`: `onClose` is an unguarded required prop while `onConfirm` is optional — intentional asymmetry, both production hosts satisfy it. (run2#3851)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #366 SOURCE-BUG FLUSH (2026-12-24, pass run2#3861–#3875)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (3)
+- ⚠ `AttackRiderManeuverPrompt.jsx:14-22` — `handleUse` awaits `onUse(...)` with no error handling: a rejecting handler yields an unhandled promise rejection and leaves the modal stuck on the chooser with no feedback. Minor robustness gap; no test added (would pin broken behavior). (run2#3863)
+- ⚠ `polymorphHandler.js:173` — `const auto = action.automation || {}` silently fabricates an empty automation, letting `buildSaveDc` fail-open to console.error + DC 10 (Class A no-fallback family). Unreachable via registry dispatch (`index.js` keys on `automation.type`, so automation is always present), but the fallback remains and was previously pinned by a removed test. (run2#3866)
+- ⚠ `useInitiativeEffects.js:373` — `const minTarget = 2` is hardcoded for BOTH rulesets, but the 5e disk row (`public/data/classes.json:1419-1427`, Bard lv20 "Superior Inspiration") says *"you regain one use"* with `minTarget: 1` (2014 PHB text), while only the 2024 row (`public/data/2024/classes.json:1756-1764`, lv18) authorizes `minTarget: 2` (*"until you have two"*). A 5e Bard lv20 therefore regains UP TO 2 instead of 1 — code contradicts both the book text and its own data's `minTarget` field (Data Authority: the data rows are correct; code should follow). The existing Bardic tests pin the current `minTarget=2` behavior ruleset-blind, so a fix will need rules-aware test rows. (run2#3872)
+
+### 🗑 DEAD CODE / CLASS E (3)
+- 🗑 `ChoiceListModal.jsx:163` — dead export: zero production importers anywhere in `src/` or `server/` (grep-verified); only its own test file imports it. The in-file comment at `:36` even acknowledges "zero production callers". Class E adjudication candidate (delete component + test, or identify the intended consumer). (run2#3865)
+- 🗑 `polymorphHandler.js:37` — dead branch: `if (typeValue === 'shapechanger') return true;` is fully subsumed by the next line's `typeValue.includes('shapechanger')` (`:38`); the exact check can never alter the outcome (Class E; its test case removed in the same pass). (run2#3866)
+- 🗑 `useCharActionModals.js:14-17` — the `if (!updates)` clear-everything branch is unreachable from production: all ~100 `setModalState(` call sites across `src/` pass object literals (grep for non-literal first args matched only test files and the implementation itself). Dead defensive branch, Class E candidate — its test coverage is retained since it remains part of the hook's exported contract. (run2#3870)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (2)
+- 📌 `AttackRiderManeuverPrompt.jsx:103-126` — inline styles on the maneuver-list wrapper/label/radio/span (e.g. `style={{ textAlign: 'left', marginTop: '12px' }}`, per-label border/background) violate the no-inline-styles rule; no co-located CSS file exists. Pre-flagged in the old test header. (run2#3863)
+- 📌 `ChoiceListModal.jsx:114` — inline `style={{ fontSize, opacity, marginTop }}` on the selection-count paragraph violates the no-inline-styles convention (no `.choice-*` CSS class exists for it; would need a class in the shared modal CSS). (run2#3865)
+
+### INFO NOTES (no action items)
+- `showPayloadPopup` is LIVE (5 call sites, confirm-lane seam) — not dead code (run2#3861 investigation note).
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #367 SOURCE-BUG FLUSH (2026-12-24, pass run2#3876–#3890)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `MonsterCardHelpers.js:3778` — `buildPortentPopupHtml` hardcodes `"Recharge 4-6 spent."`; on S167 corrupt-recharge faces (`'0-6'` stamps threshold 0, absent stamps no gate) the popup still claims a 4-6 recharge while the spend-log honestly omits the clause — the honest-absence fabrication class S167 fixed for the log, not extended to the popup. (run2#3877)
+- ⚠ `attackRollBonuses.js:173-180` — `applyHeavyWeaponHitBonuses` (trigger `melee_heavy_weapon_hit`) has **no `ctx.hit` gate**, while the sibling Frenzy lane in the same file gates explicitly (`:252`: `if (latchRound === round || !ctx.hit) return acc;`). A miss (`ctx.hit === false`, derivable in production via `useAttackDamageResolution.js:1178` from popup state) still receives heavy-rider dice. Trigger name and RAW are hit-conditional; `applyMeleeWeaponHitBonuses` (`:50-52`, gates `isMeleeOrUnarmed` only) has the same absence. No test pins this face — deliberately not pinned pending an owner ruling on whether the hit gate belongs on these lanes. (run2#3881)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `MonsterCardHelpers.js:3781` — `portentGate` is exported but has zero consumers outside the module (repo-wide grep: only the definition + internal call at `:3791`); unlike sibling gates (`monsterReactionGate`/`parryGate`/`counterspellGate`) it is never imported or directly tested — dead export. (run2#3877)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (1)
+- 📌 `TeleportModal.jsx` — inline styles used throughout (`TeleportRangeOptions`, `BringAlliesNote`, etc.) against the project's no-inline-styles convention; cosmetic, no behavior impact. (run2#3880 — joins the inline-style family tracked in future-tidyup)
+
+### INFO NOTES (no action items)
+- The vrock test's `normalizeSaveType` mock returns the full-word lowercase while production returns the 3-letter abbreviation — harmless (the rig keeps `saveBonuses` empty precisely to be spelling-agnostic; the function is owned/tested elsewhere). (run2#3887)
+- The maneuvering-ally picker gate's `!refused` conjunct is currently unfalsifiable by producer-faithful inputs (no refusal producer stamps `dieValue`) — defense-in-depth, now pinned by a falsification fixture; the host's no-allies branch is a race backstop behind the executor's pre-roll gate #27 — both intentional. (run2#3890)
+- A dead header citation (`usage.test.js:17-38` — no such file exists anywhere in the repo) was found and fixed inside `ma0524-couatl-spellcasting`; the pattern suggests other MA-05xx headers may carry stale cross-file cites. (run2#3878)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #368 SOURCE-BUG FLUSH (2026-12-24, pass run2#3891–#3905)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (1)
+- ⚠ `SaveAttackHealModal.jsx:50,55,104` — silent `rollExpression(...)?.total ?? 0` fallbacks on the save/damage roll legs: a falsy roller result would fabricate 0 damage instead of refusing loudly (contrast `handleHeal` at `:363`, which honestly bails on a falsy roll). Charter-Class-A candidate (no-fallback family); the production roller always returns a result today, so latent. (run2#3904)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch.
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (1)
+- 📌 `MonsterCardHelpers.js:3721` — the ability_use description is built with a trailing `' .'` then `.replace(' .', '.')`: a fragile idiom that would corrupt any leg containing `' .'` earlier in the string; no current ray/monster/target combination triggers it (pre-existing, pinned by a sibling). (run2#3895)
+
+### INFO NOTES (no action items)
+- `attackRollDamageCalc.js:56` comment notes `execution/damageCalculation.js computeRadiantSoul` is "still zero-floored — Q13 follow-on" — a known pending rules-consistency item in the spell-cast lane, outside the advancedAutomations file's scope. (run2#3901)
+- `MonsterCardModal.ma1016-fog-cloud-spellcast.test.jsx:104` carries the same class of vestigial `cha: 1` ability-modifier override as the ma1014 fixture had — harmless, off-limits/recently maintained file. (run2#3900)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #369 SOURCE-BUG FLUSH (2026-12-24, pass run2#3906–#3920)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (1)
+- ⚠ `effectDescriptions.js:21` — `CONDITION_DESCRIPTIONS['Cursed']` is a verbatim copy of the `Poisoned` text (`:16`), wrong for all 18 monster rows granting `cursed` (incl. rakshasa, whose curse blocks Short/Long Rest benefits, not attack/ability-check disadvantage). User-visible: `CreatureCard.jsx:316` looks up `CONDITION_DESCRIPTIONS[cond.label]` where `conditionLabel('cursed')` → `'Cursed'` (`conditionDisplay.js:50-52`). Also `effectDescriptions.js:3` claims entries are "sourced from public/data/conditions.json", but that file has no `Cursed` entry (16 standard conditions; Cursed is rider-only). (run2#3907)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `MonsterCardModal.jsx:517` — unreachable fallback: `rangeToFeet(action?.range) ?? aoe.feet` in the cube advisory can never take the `?? aoe.feet` leg, because the `aoe.shape === 'Cube'` branch only arms via `cubeCoverageFeet` (`:119-120`), which returns non-null only when `rangeToFeet(action?.range) != null`. Dead `??` branch (no live misbehavior — the true 60-ft origin range is always used); Class E candidate. (run2#3913)
+
+### INFO NOTES (no action items)
+- Rakshasa rest-block prose ("gains no benefit from finishing a Short or Long Rest") has no mechanical enforcement — honestly pinned as an intentional advisory residual; `cursed` rides `activeConditions` as an indefinite class-5 condition (manual-GM removal). Enforcement would be a feature-sized owner decision (charter hard gate). (run2#3907)
+- `WeaponKindMasteryModal.jsx:34,37` `|| 2` fallbacks are pinned intentional contracts by `WeaponKindMasteryModalMaxKinds.test.jsx`'s fallback `it.each` — charter Class A excluded. (run2#3918)
+- `WildMagicSurgeModal.jsx:186/205/220` `playerStats || { name: 'Player' }` fallbacks are unreachable — every host call path always passes `playerStats`; defensive, not an observed defect. (run2#3920)
+- `TacticalMasterModal.jsx` uses inline styles throughout — style debt, joins the tracked family. (run2#3916)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #370 SOURCE-BUG FLUSH (2026-12-24, pass run2#3921–#3935)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (1)
+- ⚠ `ConditionEffectBadges.jsx:300` (also `:305`, `:310`) — "Click to reroll/take that check" tooltip copy is gated ONLY on dc presence while `onClick` additionally requires `ctx.onRollConditionSave`, so an inert span badge still claims a click affordance. Production-reachable: `CharSummary.jsx:271` never passes the callback, and `CreatureCard.jsx:865`+`:790` (`canRoll = creature.type === 'player' || isLocalhost`) hits the same state for a visitor viewing a monster under Tasha's/Confusion/Maze. Copy/affordance mismatch vs the codebase's own honesty idiom ("no DC, no roll"; "a badge whose enforcement stores are gone claims nothing") — may be intentional mechanics-teaching copy; owner ruling needed. (run2#3927)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch.
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (1)
+- 📌 `conditionEffects.js:594-601` — the `clairvoyant_combatant` handler hardcodes `targetAdvantageReasons.push('Clairvoyant Combatant')` instead of the sibling-handler pattern `te.source || 'Clairvoyant Combatant'` (cf. `distracting_strike_advantage` `:337`, `crusher_enhanced_critical` `:341`). The producer stamps `source: featureName` where `featureName = action.name || 'Clairvoyant Combatant'` (`ClairvoyantCombatantModal.jsx:71, :163`), and the modal's own naming-law comment (`:60-70`) states a custom/renamed feature must never display a name the action never claimed — a renamed feature would still show the hardcoded default in the Adv-Check badge tooltip. No test pins either reading (census input carries no `source`); possibly intentional. (run2#3932)
+
+### INFO NOTES (no action items)
+- `useCharActionsAttackHandlers.js:25` — `brutalStrikePassive?.name` is a redundant optional-chain (`brutalStrikePassive` is `brutalStrikePassives[0] || {}`, can never be nullish) — harmless. (run2#3922)
+- `createConcentrationHandlers.js:136-137` — the `actionName || 'Concentration Save'` fallback is defensive-only (the sole producer `saveProcessing.js:1180` always sets `actionName`) — deliberately not pinned. (run2#3933)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #371 SOURCE-BUG FLUSH (2026-12-24, pass run2#3936–#3950)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (4)
+- ⚠ `LogHealingPoolEntry.jsx:16` — `entry.dieType || 6` silent value-fabricating fallback survives in the render lane, while the producer lane deliberately retired its own `|| 6` (evidence: `healing.test.js:188-194` — "both fallback legs were deleted with it"; `healingPoolHandler.js:113-115` can legitimately yield `dieType: null`). Class A no-fallback pattern. (run2#3945)
+- ⚠ `passive.js:38-46` — the `fortified_health` branch of `passive_buff` omits `range` while the sibling `max_hp_increase`/normal branch of the same handler includes it; the code comment justifies the branch by effect-name routing, not by the field asymmetry, suggesting an accidental omission. The test honestly pins current behavior (falsifier comment) — semantics question → owner short-list if ever revisited. (run2#3946)
+- ⚠ `automationModifiers.js:254` — `SAVE_MODIFIER_BUILDERS[auto.type]` reads `auto.type` unguarded: a `null` entry inside an `automation` array throws TypeError, while the sibling collectors on the same `allFeatures` list (`rules.js:515-516`) tolerate sparse arrays per #979 and the executor tolerates them (`automation/index.js:721 if (!a) return false`). Pinning the crash would cement the bug; the fix needs an owner ruling. (run2#3947)
+- ⚠ `conditionEffectsInternal.js:139` (+ `:79-90`) — `target_hasnt_taken_turn` dispatches to `targetActsAfterAttacker`, which lacks the `!combatContext` guard its sibling `firstRoundTargetNoTurn` (`:92-98`) has; live-verified: `saveModifierApplies({ modifier: { target: 'saving_throw', condition: 'target_hasnt_taken_turn' } })` throws `TypeError: Cannot read properties of null (reading 'creatures')`. Mitigating: the condition key has **zero producers** in `src/` or `public/data/**` (Assassinate's data uses `first_round_target_no_turn`), so it is unreachable in production and likely a dead dispatch entry. (run2#3949)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `concentrationRules.js:41-43` (exported at `:45`) — `computeConcentrationDc` is a **dead export**: zero production callers repo-wide (grep-verified; only appears in 4 service-test `vi.mock` factories), while the only real consumer inlines the identical formula at `applyDamage.js:1402`. Class E candidate — delete the export + the 4 mock-factory entries in a later source pass. (run2#3943)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (2)
+- 📌 `DiceRollResult.jsx:867` — always renders "rerolled {n} dice" (no singularization); sibling tests honestly pin the ungrammatical "rerolled 1 dice" (`DiceRollResult.rerollResults.test.jsx:53,56,59`). Contrast: `LogSpellEntry.jsx:72` pluralizes correctly — the two lanes are inconsistent. (run2#3945)
+- 📌 `passive.js:245` — `bonus: auto.bonus || 2` silently rewrites a declared `bonus: 0` to `2` (`||` vs `??`); unrealistic data for this feature, noted for the record only. (run2#3946)
+
+### INFO NOTES (no action items)
+- `featherFallHandler.js:51` `totalDamage || 0` and `:56` `healResult?.actualHeal ?? 0` are defensive defaults on rule-defined values — behavior consistent (no healing, honest 0-HP message), no silent non-zero fabrication. (run2#3942)
+- The assassinate `bonus > 0` guard would admit an `Infinity` bonus — requires deliberately pathological custom data (`'1e999'`); not a realistic production defect. (run2#3950)
+- `automationPassives.js` `collectWeaponMastery` JSDoc `@returns` still documents the 2-field envelope; the function returns 5 fields (cosmetic). (run2#3948)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #372 SOURCE-BUG FLUSH (2026-12-24, pass run2#3951–#3965)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (1)
+- ⚠ `expeditiousRetreatDashHandler.js:94` — `const speed = playerStats.speed || 30;` is a silent value-fabricating fallback (Charter Class A candidate): a missing/zero speed fabricates 30 and the popup/log claim "Speed doubled 30 → 60 ft". AGENTS.md permits defaults only for rule-defined known values; base speed is a per-character stat, not a rule constant. The test case `defaults speed 30 when missing` honestly pins the current behavior — report only, not fixed. (run2#3956)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `battleMaster.js:9` — dead export: `isBattleMaster` has zero importers repo-wide (verified via import-pattern + name greps across all JS/JSX; the only other hits are its own internal `filter` uses at `:16/:26` and a same-named local with *different* logic in `CharClassFeatures.jsx:383`, derived from 2024 `majorName`, not importable here). The function is live internally; only the `export` keyword is surplus — charter Class-C/E candidate (removing it would also require dropping the direct import in the test file's `isBattleMaster` describe). (run2#3955)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (0)
+- none this batch.
+
+### INFO NOTES (no action items)
+- tavernBrawlerPush: the registry's `'push'` default is `value: 10` while the producer hardcodes `value: 5` — the header documents this as the intended seam math (the registry default only governs the manual-add UI). (run2#3954)
+- createNpcClickHandler-monster-path: `runMonster` assigns `merged.ability_scores = runtimeCreature.ability_scores` by reference (`:210-212`) — if a creature ever carried both `ability_scores` and `wildShapeSource`, `applyDruidRetainedTraits` would write into the live runtime entry's object; no production data shape demonstrates this, not filed. (run2#3959)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #373 SOURCE-BUG FLUSH (2026-12-24, pass run2#3966–#3980)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (3)
+- ⚠ `attackPostProcessing.js:294` + `:316-320` — `Number(armed[0].acBonus) || 5` silent value-fabricating fallback in BOTH consume consumers (shield `consumeShieldAcBonus` and guardian `consumeGuardianProtectionAcBonus`): a stamp with missing/0/NaN `acBonus` makes the consume log claim "+5 AC" from nothing; never fires in practice (stamps always carry `acBonus`), not pinned as intentional anywhere — Class A instances. The guardian side additionally has `armed[0].grantedBy || 'Shield Guardian'` at `:319-320`. (run2#3971 + run2#3974)
+- ⚠ `monsterGuardianProtection.js:115,120` — `Number(action?.automation?.acBonus) || 5` silently launders a missing/zero authored `acBonus` into +5 (Class A no-fallback candidates; not pinned as intentional anywhere). (run2#3974)
+- ⚠ `reactionDamageHandler.js:1626-1629` — on apply failure the reaction IS spent (latch stamped at `:1615` before apply) but the log row is typed `thought_shield_refused` ("refused"); a GM filtering refusal rows sees a consumed reaction as a refusal. Copy is honest ("could not be applied"), latch blocks re-fire — minor labeling inconsistency, now pinned by the new apply-failure test. (run2#3978)
+
+### 🗑 DEAD CODE / CLASS E (2)
+- 🗑 `classifyBucket.js:16` — `BUCKETS` is a dead export: no production importer (only `classifyBucket.test.js`'s tripwire consumes it; the module never references it internally). Class E candidate. (Related, weaker: the `FREE_BUCKETS` export at `:22` is also production-dead, but the constant itself is used internally by `isChargeableBucket` — not dead code.) (run2#3968)
+- 🗑 `monsterGuardianProtection.js:69,119,233` — dead exports: `guardianWearerGate`, `buildGuardianProtectionBuff`, `buildProtectionSpendLog` carry `export` but have zero external importers (verified: only `resolveMonsterGuardianProtectionRow` is imported, by `MonsterCardHelpers.js:18`). Class E candidates. (run2#3974)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (3)
+- 📌 `monsterSpellReflection.js:137` — `Number(auto.saveDc ?? action?.save_dc)` is a dual-key read; the sole disk row (Spectator) always authors `automation.saveDc`, so the top-level `action?.save_dc` leg is corrupt-only/unreachable — no-legacy single-shape tension. (run2#3975)
+- 📌 `monsterUtilitySpellCast.js:55` + `:97` — `buildUtilitySpellCastLog` and `buildUtilityCastDoubleSpendRefusalPopup` are exported but have zero importers (used only internally) — dead export surface, minor. (run2#3976)
+- 📌 `monsterGuardianProtection.js:128,140,208,237,238` — cosmetic same-family minors: `attackName || 'attack'` / `action?.name || 'Protection'` copy fallbacks and `(Number(lastAttack.targetAc) || 0)` fabricate display/log values silently. (run2#3974)
+
+### INFO NOTES (no action items)
+- `consumeParryAcBonus` (MA-0341, `attackPostProcessing.js:270`) and `consumeGuardianProtectionAcBonus` (MA-1463, `:311`) have **zero** test coverage anywhere (lane-less) — same shape as the ma1170-shield-consume lane; the natural home for the guardian pin is the ma1170-shield-consume sibling file (mocks already in place). Queueing a new lane file is a feature-sized decision. (run2#3971 + run2#3972 + run2#3974)
+- `monsterSpellReflection.js:79-81` — `spellMissedMonster` checks only top-level `targetName`/`hit` while `aimedAtMonster`/`monsterSavedSpell` fold `targetResults`; an AoE attack-roll row that missed via `targetResults` would pass the aim gate then refuse `outcome` — consistent with 5e (attack rolls are single-target; AoE is save-based), probably intentional asymmetry. (run2#3975)
+- `monsterSelfBuff.js` `selfBuffRounds || 10` default is a pinned intentional contract (charter Class A excluded). (run2#3980)
+- `monsterUtilitySpellCast.js:51` "invisib" advisory arm is unreachable at current disk data but explicitly documented in-file as a deliberate latent defensive arm — honest pin, not an oversight. (run2#3976)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #374 SOURCE-BUG FLUSH (2026-12-24, pass run2#3981–#3995)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (6)
+- ⚠ `monsterGrantReaction.js:31` + `MonsterAction.jsx:341` — `Number(range_ft) || 60` / `automation.range_ft || 60` + `action.recharge || '5-6'` silent value-fabricating fallbacks: a `monster_grant_reaction` row without `range_ft` passes the predicate (checks only type+effect) and silently gets a fabricated 60 ft in the result + all refusal/grant copy. Dead today (only disk row authors `range_ft: 60`), a law violation for future rows. (run2#3984)
+- ⚠ `monsterGrantReaction.js:80` vs `:86` — `buildGrantReactionGrantLog` hardcodes "Recharge 5-6 spent" regardless of the row's actual threshold while `buildGrantReactionPopup` parameterizes `${threshold || 5}` (which itself fabricates 5 when the gate is null). Latent copy/economy inconsistency; no non-5-6 grant row on disk. (run2#3984)
+- ⚠ `applyDamage.js:945-954` — `endDuelIfDamagedByOther` ends the duel on damage from ANY attacker other than the caster (`te.source !== attackerName`), but both disk rule texts limit the trigger to creatures **friendly to the caster** (2014 `spells.json`: "if a creature friendly to you damages the target"; 2024: "if any ally of yours damages the target"). Damage from the target's own allies (enemies of the caster) would wrongly end the duel. Friendliness adjudication is a semantics question (no faction data on this lane) → charter hard-gate (3), owner short-list; possibly related to the #1022 Compelled-Duel note (`bug-fix-handoff-notes.md:35`). (run2#3988)
+- ⚠ `maneuvers.js:45-47` — the bonus_action branch calls `collectAutomationFromFeatures` + `mergeAutomationSpecialActions` but OMITS `renameMagicInitiateFeatures(playerStats, playerSummary)`, which every other branch calls (`:77, :104, :133, :164, :231`). Observable when a character has Magic Initiate instances and selects only bonus-action maneuvers: their "Level 1 Spell" features never get instance-index names → runtime key collision. (run2#3992)
+- ⚠ `spellCalc.js:698,708` + `spellCalc2024.js:468,482` — `JSON.parse` on the shared runtime-store thief payloads with NO try/catch: a corrupt non-JSON string throws inside `getSpellAbilities`, taking down the whole sheet calc (the tests only prove non-array tolerance). Class A no-fallback candidates (validate-first + loud refusal). (run2#3994)
+- ⚠ `spellCalc.js:700` — the blocklist lane maps `e.spellName` WITHOUT the `entry?.` guard the stolen-list lane uses at `:712` (and the 2024 twin at `:470`): a `null` array element throws a TypeError. Inconsistent tolerance between the two halves of the same feature. (run2#3994)
+
+### 🗑 DEAD CODE / CLASS E (1)
+- 🗑 `monsterShapeShift.js:68,83,96,101,109` — `buildShapeShiftAppliedLog`, `buildShapeShiftRefusalLog`, `buildShapeShiftRefusalPopup`, `buildShapeShiftPopup`, `buildShapeShiftDeclineLog` are `export`ed but consumed only inside `monsterShapeShift.js` itself (grep across `src/` confirms zero external importers, including tests) — dead export surface; could be module-private. (run2#3986)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (2)
+- 📌 `public/data/monsters.json:1415` — adult-blue-dracolich `legendary_actions[0].description` retains the `"ofanother"` spacing typo (SRD/book boilerplate: "only at the end of another creature's turn"; the byte-twin tarrasque row was corrected by MA-1579, the dracolich twin deliberately left). Objective class-B data-fix candidate per the Defect Class Charter. (run2#3985)
+- 📌 `spellCalc.js:600/622/640/713` — `if (spellAbilities.spells_known)` silently skips the bump on a `0` counter (conflated with the absent-key NaN guard), unlike the race lane's `bumpCounterIfTracked` loud-skip (`:71`); theoretical (no 5e disk class table carries `spells_known: 0`), honestly pinned by the advanced test. (run2#3994)
+
+### INFO NOTES (no action items)
+- ma1936 King Kong: the Slam delegate + Rock Throw numeric row shapes are no longer byte-pinned anywhere (base `monsterLegendaryUses.test.js:749-757` presses Slam but doesn't pin its bytes) — documented as a carried rec in the file header; queue to a King Kong sibling lane only if data-drift protection is wanted. (run2#3990)
+- ma1579 architecture option (owner call): tarrasque is absent from the CANON census table (`monsterLegendaryUses.test.js:587-606`); adding a tarrasque row would let ma1579's economy walk retire entirely — but the #1102 owner table assigns the cost-1 pool walk to ma1579, so this is an ownership decision, not a mechanical dedupe. (run2#3985)
+- The production wiring call `MonsterCardModal.jsx:3448` (grant-reaction resolver invoked without `deps`) is covered indirectly, not directly — no action proposed. (run2#3984)
+- The Climbing Dash `advisory_message` repeats "GM-enforced" twice — owner-authored disk copy (not an objective book/SRD contradiction), not reportable under the Class-B bar. (run2#3990)
+
+### CORROBORATIONS (no new items)
+- none this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #375 SOURCE-BUG FLUSH (2026-12-24, pass run2#3996–#4010)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report (📌 items also mirrored to test-maintain-future-tidyup.md). Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (7)
+- ⚠ `fleshToStoneService.js:7` — second-tier DC fallback `8 + (playerStats.proficiency || 2)` omits the spellcasting ability modifier (the book formula and `buildSaveDc`'s `spell_save_dc` branch both use 8 + mod + prof), and `|| 2` is a value-fabricating proficiency default (Class A family). Unreachable from the sole production caller (`triggerSpells.js:89` always injects `spellSaveDc`), but if reached it silently computes a too-low DC. (run2#3996)
+- ⚠ `fleshToStoneService.js:20` — hardcoded `saveAbility: 'CON'` in the built envelope is a dead key: `buildSaveDc` (`savePrompt.js:49-53`) reads `saveAbility` only when `saveDc === 'ability'`, and FTS always passes a numeric `saveDc`; it is also the same fixed-CON-saveAbility pattern S138 #1233 removed from the disk rows. (run2#3996)
+- ⚠ `animalFriendshipService.js:47` — `resolveSpellSaveDc` last-resort tail `8 + (playerStats.proficiency || 2)` fabricates a DC **without the ability modifier** (5e DC = 8 + prof + mod) and fabricates proficiency via `|| 2` — Class A no-fallback violation; unreachable from the only production caller (`triggerSpells.js:264` always injects `spellSaveDc`), so a dead defensive tail (honestly pinned). (run2#4000)
+- ⚠ `animalFriendshipService.js:33-44` — service auto-selection has **no death gate**, unlike the picker's `resolveBeasts` (`spellGateHelpers.js:89`): a 0-HP corpse Beast is auto-selected as a target. The handler's death-gate belt refuses it per-target (no charm lands), but the lanes diverge: the gate refuses the whole cast pre-payment, while the service dispatches the corpse into the handler's `dead_target` refusal row. (run2#4000)
+- ⚠ `baneService.js:11` vs `:15` — guard/resolve inconsistency: the validate-first guard uses `== null` (explicitly tolerating `slotLevel 0` as legal, per the #1067 pin), but line 15's `metaCtx?.slotLevel || spell.level` swallows a legal `0` and silently falls back to `spell.level`. Should be `??` to match the guard's own contract. Practically unreachable today (paid slots are ≥1) but internally inconsistent. (run2#4001)
+- ⚠ `blessService.js:14` — `metaCtx?.slotLevel || spell.level` launders a falsy `slotLevel: 0` into `spell.level`, while the guard at `:10` uses `== null` (letting 0 through). Non-live (Bless is a level-1 spell; paid slots are ≥1), but the `||` is inconsistent with the guard's nullish semantics — a `??` would make the lane coherent. (run2#4003)
+- ⚠ `dominatePersonService.js:50` vs `:89` — honest pin of broken behavior: when the slot counter is absent (`getRuntimeValue` → null), the refund guard at `:50` skips the write, yet the popup at `:89` still claims "Spell slot refunded." The identical quirk exists in the beast copy (family-wide). (run2#4008)
+
+### 🗑 DEAD CODE / CLASS E (2)
+- 🗑 `baneService.js:57` — `getRuntimeValue('campaign', 'targetEffects') || []` is dead: the next line's `Array.isArray(storedEffects) ? [...storedEffects] : []` normalizes every input the `|| []` could affect identically (nullish → `[]` either way; truthy non-array → `[]` either way). Redundant expression, never changes the result. (run2#4001)
+- 🗑 `animalFriendshipService.js:12,15` — `isTargetBeast` fail-opens to `return true` (IS a Beast) when combat context is missing or the creature isn't found — the exact opposite of the documented "default to not a Beast" policy (`:26-27`; sibling `resolveBeasts` excludes on failure). Both branches are **unreachable** from the only caller `collectBeastTargetNames` (pre-checks non-empty creatures, iterates the same list) — dead code carrying an inverted policy; Class E candidate. (Related inefficiency: `isTargetBeast` re-fetches `getCombatContext` per creature — N+1.) (run2#4000)
+
+### 📌 TIDY-UP / CHARTER-EXCLUDED REPORTS (1)
+- 📌 `faerieFireService.js:4` — asymmetric guard: `playerStats.spellAbilities?.saveDc` dereferences `playerStats` UNGUARDED outside the try/catch, so a missing stats object rejects with TypeError instead of the catch→null path, while `metaCtx` is defensively guarded (`?.`, `|| {}`). Never executed in production (both callers always pass `playerStats`); honestly pinned in the metaCtx test. (run2#4009)
+
+### INFO NOTES (no action items)
+- `auraDamageService.js:43` logs `'expirations: expected creatures to be an array...'` — a misleading `expirations:` prefix inside the auraDamageService module (cosmetic log-label copy-over; the sibling test pins this exact string, so any fix is a coordinated test+source change). (run2#3997)
+- The `hit_points?.current` fallback at `animalFriendshipService.js:46` is a shared family idiom across 6+ services; rows carrying that shape lack `maxHp`, so the branch is fail-closed-unobservable through advantage output — consistent with the charmMonster twin. (run2#4004)
+- `banishmentService.js:9,14` — the `||` chains tolerate falsy-but-valid-zero inputs, but DC 0 / slot 0 are not legal rules values and the `== null` guard at `:10` covers the real absent case — not defects. (run2#4002)
+- dominateBeastService's `resolveSlotLevel`/`resolveSpellSaveDc` `||` chains — a `slotLevel: 0` would fall through; unreachable in practice (slot levels start at 1), silent-zero-class shapes per the Class A charter. (run2#4006)
+- The `metaCtx?.slotLevel || spell.level` falsy-zero pattern is replicated across ~20 sibling feature services (`blessService.js:14`, `blurService.js:22`, `faerieFireService.js:9`, `falseLifeService.js:11`, `baneService.js:15`, …) — if the family is ever adjudicated to `??`, it needs a family-wide pass, not a per-file fix. (run2#4010)
+
+### CORROBORATIONS (no new items)
+- none this batch.

@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-23
 // S252 F1 — declared-maneuver die hygiene (attackPostProcessing.js
 // clearDeclaredManeuverDieOnMiss). BOOK: 2014 Lunging Attack — "If you hit,
 // you add the superiority die to the attack's damage roll." The declared die
@@ -9,6 +10,9 @@
 // sticky's persist envelope (manifest MN-010) is untouched by this lane.
 // Falsified by dropping the hygiene leg (miss leaves the sticky armed) and by
 // gating wrongly (hit clears the sticky before the fold).
+// NOTE: auto-miss needs no separate case here — this lane branches ONLY on
+// finalHit (an auto-miss arrives upstream as hit:false, pinned in the
+// useLoggedDiceRollAttack lane); isAutoMiss never reaches clearDeclaredManeuverDieOnMiss.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
@@ -77,7 +81,7 @@ function makeContext() {
     };
 }
 
-function makeState(hit, isAutoMiss = false) {
+function makeState(hit) {
     return {
         effectiveD20: hit ? 17 : 3,
         r1: hit ? 17 : 3,
@@ -90,7 +94,7 @@ function makeState(hit, isAutoMiss = false) {
         homingStrikesUsed: false,
         homingStrikesBonus: 0,
         hit,
-        isAutoMiss,
+        isAutoMiss: false,
     };
 }
 
@@ -102,7 +106,7 @@ function lapseRows() {
     return addEntry.mock.calls.filter(c => c[1]?.automationType === 'declared_maneuver_die_lapsed');
 }
 
-async function resolveAttack(hit, isAutoMiss = false) {
+async function resolveAttack(hit) {
     await processAttackAfterResult({
         hit,
         targetName: TARGET,
@@ -113,7 +117,7 @@ async function resolveAttack(hit, isAutoMiss = false) {
         characters: [],
         logEntry: vi.fn(),
         setPopupHtml: vi.fn(),
-        state: makeState(hit, isAutoMiss),
+        state: makeState(hit),
     });
 }
 
@@ -128,7 +132,7 @@ describe('S252 F1 — clearDeclaredManeuverDieOnMiss (resolution-seam hygiene)',
         });
     });
 
-    it('a MISS clears the armed declared die and logs the lapse row', async () => {
+    it('a MISS (incl. auto-miss, which arrives as hit:false) clears the armed declared die and logs the lapse row', async () => {
         seedStore({ [DIE_KEY]: 4 });
 
         await resolveAttack(false);
@@ -138,15 +142,6 @@ describe('S252 F1 — clearDeclaredManeuverDieOnMiss (resolution-seam hygiene)',
         expect(lapseRows()).toHaveLength(1);
         expect(lapseRows()[0][1].description).toContain('bought reach only');
         expect(lapseRows()[0][1].description).toContain(TARGET);
-    });
-
-    it('an AUTO-MISS clears the armed declared die too', async () => {
-        seedStore({ [DIE_KEY]: 4 });
-
-        await resolveAttack(false, true);
-
-        expect(dieWrites()).toEqual([[ATTACKER, DIE_KEY, null, CAMPAIGN]]);
-        expect(store[ATTACKER][DIE_KEY]).toBeNull();
     });
 
     it('a HIT leaves the armed declared die armed (the damage-pipeline fold consumes it)', async () => {

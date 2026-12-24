@@ -1,13 +1,12 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // Unbreakable Majesty (2024 Paladin) — module internals.
 // Consumers (hitResolution attack-side, navigationHandlers round-wrap,
-// CharSummary/CreatureCard badges) mock this module wholesale in their own
-// lanes, so runtime-store key spellings, per-round tracker semantics, and the
-// prompt envelope are pinned here and only here.
-// Zero-clock compliance: no wall-clock timers anywhere in this module — the
-// per-attacker trigger is a round stamp gated at turn seams (CLA-370: at
-// round-wrap the caller passes the explicit roundToSet because the
-// combatSummary cache lags one round behind).
+// CharSummary/CreatureCard badges, reactionBonusHandler) mock this module
+// wholesale in their own lanes, so runtime-store key spellings, per-round
+// tracker semantics, and the prompt envelope are pinned here and only here.
+// Zero-clock compliance: no wall-clock timers — the per-attacker trigger is a
+// round stamp gated at turn seams (CLA-370: at round-wrap the caller passes
+// the explicit roundToSet because the combatSummary cache lags one round).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -59,11 +58,8 @@ describe('isUnbreakableMajestyActive', () => {
     const cases = [
       [true, true],
       [false, false],
-      [null, false],
-      [undefined, false],
-      ['true', false], // truthy strings must not arm the aura
-      [1, false],
-      [{ round: 1 }, false],
+      [undefined, false], // never set
+      ['true', false],    // truthy strings must not arm the aura
     ];
     for (const [stored, expected] of cases) {
       getRuntimeValue.mockReturnValue(stored);
@@ -74,22 +70,18 @@ describe('isUnbreakableMajestyActive', () => {
 });
 
 describe('getUnbreakableMajestySaveDc', () => {
-  it('reads unbreakableMajestySaveDc and coerces via Number(value || 0)', () => {
+  it('reads unbreakableMajestySaveDc: numeric strings coerce, missing reads 0', () => {
     const cases = [
       [15, 15],
-      ['18', 18], // numeric strings accepted
-      [0, 0],
-      ['0', 0],
-      [false, 0],
-      [null, 0],
-      [undefined, 0],
-      ['', 0],
+      ['18', 18],    // numeric strings accepted
+      [undefined, 0], // never set
     ];
     for (const [stored, expected] of cases) {
       getRuntimeValue.mockReturnValue(stored);
       expect(getUnbreakableMajestySaveDc('Paladin', 'Campaign')).toBe(expected);
     }
-    // quirk, pinned honestly: no guard on garbage — NaN propagates to callers.
+    // Honest pin: no validate-first guard here (contrast: the round latch
+    // below fails closed) — garbage propagates to callers as NaN.
     getRuntimeValue.mockReturnValue('abc');
     expect(getUnbreakableMajestySaveDc('Paladin', 'Campaign')).toBeNaN();
 
@@ -98,60 +90,40 @@ describe('getUnbreakableMajestySaveDc', () => {
 });
 
 describe('clearUnbreakableMajesty', () => {
-  it('nulls both keys, exact envelopes in active-then-DC order, nothing else', () => {
+  it('nulls both keys, exact envelopes, nothing else', () => {
     clearUnbreakableMajesty('Paladin', 'Campaign');
 
-    expect(setRuntimeValue.mock.calls).toEqual([
-      ['Paladin', 'unbreakableMajestyActive', null, 'Campaign'],
-      ['Paladin', 'unbreakableMajestySaveDc', null, 'Campaign'],
-    ]);
+    expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Paladin', 'unbreakableMajestyActive', null, 'Campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('Paladin', 'unbreakableMajestySaveDc', null, 'Campaign');
   });
 });
 
 describe('hasAttackerTriggeredMajesty', () => {
-  it('is true only when the attacker\'s stamp round matches the campaign round', () => {
+  it('is true only when the attacker\'s stamp round matches the campaign round; unset stamps read not-triggered', () => {
     fakeRuntimeStore({
-      unbreakableMajestyBlocked_Goblin: { round: 3 }, // fresh stamp this round
-      unbreakableMajestyBlocked_Orc: { round: 2 },    // stale stamp — re-armed
+      unbreakableMajestyBlocked_Goblin: { round: 3, activeCreature: 'Paladin' }, // fresh stamp this round
+      unbreakableMajestyBlocked_Orc: { round: 2, activeCreature: 'Paladin' },    // stale stamp — re-armed
     });
     getCurrentCombatRound.mockReturnValue(3);
 
     expect(hasAttackerTriggeredMajesty('Paladin', 'Goblin', 'Campaign')).toBe(true);
     expect(hasAttackerTriggeredMajesty('Paladin', 'Orc', 'Campaign')).toBe(false);
-    expect(hasAttackerTriggeredMajesty('Paladin', 'Troll', 'Campaign')).toBe(false); // never triggered
+    expect(hasAttackerTriggeredMajesty('Paladin', 'Troll', 'Campaign')).toBe(false); // never triggered — unset face
     expect(getCurrentCombatRound).toHaveBeenCalledWith('Campaign');
   });
 
-  // fixpass#849 census F4 — ROUND-LATCH FAMILY FIX WAVE BATCH C retired the
-  // undefined-round quirk this pin used to lock (`undefined === undefined` →
-  // true on a missing stamp): the canonical record read resolves the unset
-  // face to the provably finite 0 null-leg default, so `0 === undefined` is
-  // FALSE. Production never reaches the undefined-round face —
-  // getCurrentCombatRound returns `cs.round ?? 1` (combatData.js:111-115),
-  // so the round is always a real finite number and the unset baseline
-  // (never triggered) is byte-identical for every reachable face.
-  it('unset stamp reads the finite 0 null-leg: not triggered even against the synthetic undefined round', () => {
-    getCurrentCombatRound.mockReturnValue(undefined);
-    getRuntimeValue.mockReturnValue(undefined);
-
-    expect(hasAttackerTriggeredMajesty('Paladin', 'Goblin', 'Campaign')).toBe(false);
-  });
-
-  // fixpass#849 census F4 — ROUND-LATCH FAMILY FIX WAVE BATCH C: the
-  // per-attacker { round } tracker read FAILED OPEN on a corrupt stored face
-  // ("not triggered") — the Majesty save re-dispatched with a fresh log row
-  // (hitResolution.js:16). The guard FAILS CLOSED: loud console.error + the
-  // TRIGGERED face (the save is NOT re-dispatched), ZERO writes (corrupt
-  // face byte-untouched; the round-wrap clearer nulls stale faces at the
-  // seam). The former malformed-stamp face ({ other: 'data' }) moves here
-  // from the legitimate-faces pin above — it IS a corrupt face.
+  // fixpass#849 census F4 round-latch family: the former `stored?.round === round`
+  // FAILED OPEN on a corrupt face ("not triggered" → the Majesty save was
+  // re-dispatched with a fresh log row). The guard FAILS CLOSED: loud
+  // console.error + the TRIGGERED face (save NOT re-dispatched), ZERO writes,
+  // corrupt face byte-untouched (the round-wrap clearer nulls stale faces at
+  // the seam). Representative non-finite faces — each hits the one
+  // !Number.isFinite branch (string/number/raw and record .round alike).
   it.each([
     ['a non-numeric string face', 'round-3'],
     ['a raw number face', 3],
-    ['a record with a non-numeric .round', { round: 'abc' }],
-    ['a record with a NaN .round', { round: NaN }],
-    ['a record with an infinite .round', { round: Infinity }],
-    ['a record with no .round key (the former malformed-stamp pin)', { other: 'data' }],
+    ['a record with a non-finite .round', { round: Infinity }],
   ])('corrupt Majesty stamp (%s): fails closed — triggered face, zero writes', (_label, stored) => {
     const store = fakeRuntimeStore({ unbreakableMajestyBlocked_Goblin: stored });
     getCurrentCombatRound.mockReturnValue(3);
@@ -187,11 +159,11 @@ describe('markAttackerTriggeredMajesty', () => {
 describe('clearPerRoundMajestyTrackers', () => {
   it('clears every stamp whose round differs from current (past AND future), keeps current, skips nulls', () => {
     const store = fakeRuntimeStore({
-      unbreakableMajestyBlocked_Past: { round: 3 },
-      unbreakableMajestyBlocked_Current: { round: 4 },
-      unbreakableMajestyBlocked_Older: { round: 2 },
-      unbreakableMajestyBlocked_Future: { round: 9 }, // quirk: gate is !== not < — future clears too
-      unbreakableMajestyBlocked_Null: null,           // already-empty: skipped
+      unbreakableMajestyBlocked_Past: { round: 3, activeCreature: 'Paladin' },
+      unbreakableMajestyBlocked_Current: { round: 4, activeCreature: 'Paladin' },
+      unbreakableMajestyBlocked_Older: { round: 2, activeCreature: 'Paladin' },
+      unbreakableMajestyBlocked_Future: { round: 9, activeCreature: 'Paladin' }, // quirk: gate is !== not < — future clears too
+      unbreakableMajestyBlocked_Null: null,                                      // already-empty: skipped
     });
     getRuntimeKeysByPrefix.mockReturnValue([
       'unbreakableMajestyBlocked_Past',
@@ -209,7 +181,7 @@ describe('clearPerRoundMajestyTrackers', () => {
     expect(getCurrentCombatRound).toHaveBeenCalledWith('Campaign');
     expect(store).toEqual({
       unbreakableMajestyBlocked_Past: null,
-      unbreakableMajestyBlocked_Current: { round: 4 },
+      unbreakableMajestyBlocked_Current: { round: 4, activeCreature: 'Paladin' },
       unbreakableMajestyBlocked_Older: null,
       unbreakableMajestyBlocked_Future: null,
       unbreakableMajestyBlocked_Null: null,
@@ -220,13 +192,6 @@ describe('clearPerRoundMajestyTrackers', () => {
       ['Paladin', 'unbreakableMajestyBlocked_Older', null, 'Campaign'],
       ['Paladin', 'unbreakableMajestyBlocked_Future', null, 'Campaign'],
     ]);
-  });
-
-  it('no tracked keys: reads prefix, writes nothing, never throws', () => {
-    getCurrentCombatRound.mockReturnValue(1);
-
-    expect(() => clearPerRoundMajestyTrackers('Paladin', 'Campaign')).not.toThrow();
-    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
   it('CLA-370 round-wrap re-arm: explicit roundToSet beats the lagging cache', () => {

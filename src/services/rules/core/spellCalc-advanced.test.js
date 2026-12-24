@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getSpellAbilities } from './spellCalc.js';
 import { getStore, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
@@ -142,7 +142,8 @@ describe('spellCalc advanced', () => {
 
       const matched = getSpellAbilities(allSpells, statsFor('Beguiling Magic'));
       expect(matched.spells_known).toBe(5); // 3 + one per added spell
-      expect(names(matched)).toEqual(expect.arrayContaining(['Fire Bolt', 'Charm Person', 'Suggestion']));
+      // Exact set AND deterministic order — finalize sorts by level ascending (0, 1, 2).
+      expect(names(matched)).toEqual(['Fire Bolt', 'Charm Person', 'Suggestion']);
       matched.spells
         .filter(s => ['Charm Person', 'Suggestion'].includes(s.name))
         .forEach(s => expect(s.prepared).toBe('Always'));
@@ -152,7 +153,7 @@ describe('spellCalc advanced', () => {
       expect(names(unmatched)).toEqual(['Fire Bolt']);
     });
 
-    it('spell thief blocklist removes only real spell names and tolerates malformed state', () => {
+    it('spell thief blocklist removes listed bag spells; a non-array payload removes nothing', () => {
       const allSpells = [
         { name: 'Fire Bolt', level: 0, classes: ['Wizard'] },
         { name: 'Magic Missile', level: 1, classes: ['Wizard'] },
@@ -172,7 +173,7 @@ describe('spellCalc advanced', () => {
       expect(names(getSpellAbilities(allSpells, stats))).toEqual(['Fire Bolt', 'Shield']);
     });
 
-    it('spell thief stolen list adds one expanded Always row, dedupes known spells, tolerates malformed state', () => {
+    it('spell thief stolen list adds one expanded Always row, dedupes known spells, ignores a non-array payload', () => {
       const allSpells = [
         { name: 'Fire Bolt', level: 0, classes: ['Wizard'] },
         { name: 'Charm Person', level: 1, classes: ['Bard'] },

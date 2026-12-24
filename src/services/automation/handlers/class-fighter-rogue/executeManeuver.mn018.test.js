@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-12-22
+// @maintained-by-ai 2026-12-24
 // MN-018: executeManeuver (the LIVE pending-prompt executor for Sweeping Attack)
 // must open a secondary-target chooser, stash pendingSweepingAttack (RAW combatants),
 // and never claim phantom damage on the second creature. The damageType chain's
@@ -8,7 +8,10 @@
 // Lane seam: this file owns the executeManeuver.js runSweepingAttack chooser/stash/
 // payload-name/anti-phantom-damage pins. The no-candidates popup exact string contract lives in
 // combatSuperiorityHandlerManeuver-attack.test.js; the confirm-side hit/miss/gate
-// pins live in combatSuperiorityUtils.sweeping.test.js — do not absorb them here.
+// pins live in combatSuperiorityUtils.sweeping.test.js; the executeAttackRider.js
+// #1106 TWIN producer (same pendingSweepingAttack contract, DIFFERENT source
+// module) is pinned in combatSuperiorityAttackRider.test.js — its near-identical
+// pins are not duplicates of this file's. Do not absorb any of them here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { executeManeuver } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -99,25 +102,36 @@ const stats = () => ({
     automation: { passives: [], actions: [], bonusActions: [], reactions: [], specialActions: [] },
 });
 
+// The pipeline-stamped hit row — the census's authored source for the reused
+// roll and the original type. The typeless variant is the SAME row minus
+// damageType: corrupt-only (the attack pipeline stamps damageType beside the
+// roll; maneuvers.json census authors none).
+const LAST_ATTACK = { hit: true, damageType: 'slashing', targetName: 'Thug 1', d20Roll: 15, bonus: 7, total: 22 };
+const LAST_ATTACK_TYPELESS = { hit: true, targetName: 'Thug 1', d20Roll: 15, bonus: 7, total: 22 };
+
 describe('executeManeuver — MN-018 Sweeping Attack chooser + stash', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         getRuntimeValue.mockImplementation((_name, key) => {
             if (key === 'superiorityDice') return 4;
-            if (key === 'BattleMasterManeuvers_selection') return ['Sweeping Attack'];
-            if (key === 'lastAttack') return { hit: true, damageType: 'slashing', targetName: 'Thug 1', d20Roll: 15, bonus: 7, total: 22 };
+            if (key === 'lastAttack') return { ...LAST_ATTACK };
             return undefined;
         });
     });
 
-    it('returns a sweepingAttackTarget chooser modal (not a phantom popup)', async () => {
+    it('open leg opens a spend-free conditional chooser carrying the maneuver OWN name — no phantom damage claim', async () => {
+        // fixpass#327: the chooser payload must carry the maneuver's OWN name
+        // (maneuverName) so handleSweepingAttackConfirm can forward it to
+        // executeSweepingAttack — pinned on a CUSTOM-named row so a hardcoded
+        // stock name cannot pass.
         const result = await executeManeuver(
             { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
-            stats(), CAMPAIGN, 'Sweeping Attack'
+            stats(), CAMPAIGN, 'Custom Sweep'
         );
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('sweepingAttackTarget');
+        expect(result.payload.maneuverName).toBe('Custom Sweep');
         // W10(a) spend-on-confirm (owner ruling 2026-12-20 B4-4): the open leg
         // rolls + displays the face but spends NOTHING — the spend intent rides
         // the payload to the picker's confirm leg (spendSuperiorityDieOnConfirm);
@@ -127,20 +141,12 @@ describe('executeManeuver — MN-018 Sweeping Attack chooser + stash', () => {
         expect(result.payload.expendedDie).toBe(true);
         expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), CAMPAIGN);
         expect(result.logEntries[0].description).not.toContain('Expend 1 Superiority Die');
-    });
-
-    // fixpass#327: the chooser payload must carry the maneuver's OWN name
-    // (maneuverName) so handleSweepingAttackConfirm can forward it to
-    // executeSweepingAttack — the bait/commander/rally sibling idiom.
-    it('carries the maneuver name on the chooser payload (custom-name lane)', async () => {
-        const result = await executeManeuver(
-            { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
-            stats(), CAMPAIGN, 'Custom Sweep'
-        );
-
-        expect(result.type).toBe('modal');
-        expect(result.modalName).toBe('sweepingAttackTarget');
-        expect(result.payload.maneuverName).toBe('Custom Sweep');
+        // The chooser says "would hit" (conditional), NOT a definitive past-tense
+        // claim, and applies NO damage at selection time (the confirm leg's
+        // executeSweepingAttack does).
+        expect(result.payload.description).toMatch(/would hit/i);
+        expect(result.payload.description).toMatch(/Choose a creature within 5 feet/i);
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
     });
 
     it('stashes pendingSweepingAttack with original roll + raw combatants + real damageType', async () => {
@@ -165,27 +171,18 @@ describe('executeManeuver — MN-018 Sweeping Attack chooser + stash', () => {
         expect(pending.secondaryTargets[0].ac).toBe(11);
     });
 
-    it('chooser wording is conditional (no definitive phantom damage claim)', async () => {
-        const result = await executeManeuver(
-            { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
-            stats(), CAMPAIGN, 'Sweeping Attack'
-        );
-        // Chooser says "would hit" (conditional), NOT a definitive past-tense claim,
-        // and does NOT apply damage at selection time (executeSweepingAttack does).
-        expect(result.payload.description).toMatch(/would hit/i);
-        expect(result.payload.description).toMatch(/Choose a creature within 5 feet/i);
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-    });
-
     it('does not open a chooser or stash pendingSweepingAttack when no creature is within 5 feet', async () => {
         // Thug 2 is a candidate but fails the 5 ft gate — runSweepingAttack must
         // not open the chooser and must not leave phantom pending state behind.
-        // The popup itself (type + exact wording) is pinned by the -attack lane.
+        // The popup itself (exact wording) is pinned by the -attack lane.
         isWithinRange.mockResolvedValueOnce(false);
         const result = await executeManeuver(
             { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
             stats(), CAMPAIGN, 'Sweeping Attack'
         );
+        // The gate measures 5 ft FROM the original target to the candidate.
+        expect(isWithinRange).toHaveBeenCalledWith('Thug 1', 'Thug 2', 5);
+        expect(result.type).toBe('popup');
         expect(result.modalName).toBeUndefined();
         const stash = setRuntimeValue.mock.calls.find(c => c[1] === 'pendingSweepingAttack');
         expect(stash).toBeFalsy();
@@ -204,8 +201,7 @@ describe('executeManeuver — MN-018 Sweeping Attack chooser + stash', () => {
     it('refuses loudly when neither lastAttack nor the maneuver row carries a damageType — no stash, no chooser, no spend', async () => {
         getRuntimeValue.mockImplementation((_name, key) => {
             if (key === 'superiorityDice') return 4;
-            if (key === 'BattleMasterManeuvers_selection') return ['Sweeping Attack'];
-            if (key === 'lastAttack') return { hit: true, targetName: 'Thug 1', d20Roll: 15, bonus: 7, total: 22 };
+            if (key === 'lastAttack') return { ...LAST_ATTACK_TYPELESS };
             return undefined;
         });
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -242,8 +238,7 @@ describe('executeManeuver — MN-018 Sweeping Attack chooser + stash', () => {
     it('resolves the maneuver automation.damageType leg when lastAttack is typeless (read-shape pin)', async () => {
         getRuntimeValue.mockImplementation((_name, key) => {
             if (key === 'superiorityDice') return 4;
-            if (key === 'BattleMasterManeuvers_selection') return ['Sweeping Authored'];
-            if (key === 'lastAttack') return { hit: true, targetName: 'Thug 1', d20Roll: 15, bonus: 7, total: 22 };
+            if (key === 'lastAttack') return { ...LAST_ATTACK_TYPELESS };
             return undefined;
         });
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

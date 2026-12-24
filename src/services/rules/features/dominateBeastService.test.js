@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../automation/index.js', () => ({
@@ -139,7 +139,9 @@ describe('dominateBeastService.triggerDominateBeast', () => {
 
       const stats = makePlayerStats();
       const spell = makeSpell();
-      await triggerDominateBeast(spell, row.meta, stats, campaignName, 'Map1');
+      // Happy path returns the handler's result verbatim (reseed mock resolves popup('cast ok')).
+      const result = await triggerDominateBeast(spell, row.meta, stats, campaignName, 'Map1');
+      expect(result).toEqual(popup('cast ok'));
 
       expect(executeHandler).toHaveBeenCalledWith(
         {
@@ -161,10 +163,10 @@ describe('dominateBeastService.triggerDominateBeast', () => {
   });
 
   // #1002 roster transport: metaCtx.characters rides through to executeHandler's
-  // 5th arg — the dominateHandler charmed immunity-gate input (handleStinkingCloud
-  // lane precedent, mirrored byte-shape). No roster → the 5th arg stays undefined
-  // (never fabricated).
-  it('threads metaCtx.characters to executeHandler as the 5th arg (cast-time immunity gate roster)', async () => {
+  // 5th arg BY REFERENCE — the dominateHandler charmed immunity-gate input
+  // (handleStinkingCloud lane precedent, mirrored byte-shape). The no-roster
+  // undefined face is covered by the cast-envelope and tier-table tests.
+  it('threads metaCtx.characters to executeHandler by reference (cast-time immunity gate roster)', async () => {
     const roster = Object.freeze([{ name: 'Wolf', computedStats: { immunities: ['charmed'] } }]);
     reseed();
     getCombatContext.mockResolvedValue({ creatures: [{ name: 'Wolf', type: 'npc', currentHp: 10, maxHp: 10 }] });
@@ -174,11 +176,6 @@ describe('dominateBeastService.triggerDominateBeast', () => {
     expect(executeHandler).toHaveBeenCalledTimes(1);
     // Same-reference roster transport.
     expect(executeHandler.mock.calls[0][4]).toBe(roster);
-
-    // No-roster face: undefined 5th arg, never a fabricated empty roster.
-    await triggerDominateBeast(makeSpell(), { targetName: 'Wolf' }, makePlayerStats(), campaignName, 'Map1');
-    expect(executeHandler).toHaveBeenCalledTimes(2);
-    expect(executeHandler.mock.calls[1][4]).toBeUndefined();
   });
 
   it('producer tier tables: saveDc and slot each resolve metaCtx > spell > derived default', async () => {

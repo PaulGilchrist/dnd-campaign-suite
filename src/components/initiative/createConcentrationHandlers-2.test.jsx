@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // Lane split for createConcentrationHandlers.js:
 //  - createConcentrationHandlers.test.jsx — handleRollConcentrationSave: early returns,
 //    success/failure flows, static concentration_breaker, the #969/6.2 advantage
@@ -145,6 +145,7 @@ describe('createConcentrationHandlers', () => {
             expect(mockSetCombatSummary).not.toHaveBeenCalled();
             expect(logConditionEvent).not.toHaveBeenCalled();
             expect(cleanupConcentrationEffects).not.toHaveBeenCalled();
+            expect(mockSetConditionPopup).not.toHaveBeenCalled();
         });
     });
 

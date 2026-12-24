@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18 — MA-0374/MA-0383/MA-0577 OWNER lane: eye-rays shared-seam
+// @maintained-by-ai 2026-12-24 — MA-0374/MA-0383/MA-0577 OWNER lane: eye-rays shared-seam
 // truth tables for parseEyeRays validation, the len(rays)-sized reroll-if-used
 // picker (d10 Beholder / d4 Beholder Zombie / d10 DC 17 Death Tyrant), single-
 // target synthesis, auto-success, and full-byte popup/log templates (#498 pins,
@@ -59,16 +59,12 @@ describe('MA-0374 parseEyeRays — Beholder d10 row', () => {
 describe('MA-0374 pickEyeRay d10 picker', () => {
   const rays = parseEyeRays(row);
 
-  it('maps in-range rolls to rays in order (trunc/Number coercion included)', () => {
+  it('maps in-range rolls in order (Number coercion), rerolls used rays recording them, rejects out-of-range silently', () => {
     expect(pickEyeRay({ rays, rollDie: seq([1]) }).ray.key).toBe('charm');
-    expect(pickEyeRay({ rays, rollDie: seq([4]) }).roll).toBe(4);
     expect(pickEyeRay({ rays, rollDie: seq([10]) }).ray.key).toBe('death');
     expect(pickEyeRay({ rays, rollDie: seq(['2.9']) }).roll).toBe(2);
-  });
-
-  it('rerolls used rays recording them, rejects out-of-range silently', () => {
     const { ray, roll, rerolls } = pickEyeRay({ rays, usedKeys: ['slowing', 'death'], rollDie: seq([0, 4, 11, 10, 7]) });
-    expect(rerolls).toEqual([4, 10]);
+    expect(rerolls).toEqual([4, 10]); // 0/11 out-of-range rolls are rejected WITHOUT recording
     expect(roll).toBe(7);
     expect(ray.key).toBe('sleep');
   });
@@ -97,18 +93,17 @@ describe('MA-0383 Beholder Zombie — d4 row (die = len(rays))', () => {
     expect(zRow.save_effect).toMatch(/Success on damage rays: Half damage\./);
   });
 
-  it('d4 picker: maps 1..4 in order, rerolls used, rejects 0/5+ without recording, exhausts to null', () => {
+  it('d4 picker (die = len(rays)): boundary mapping, rerolls used, rejects 0/5 without recording, exhausts to null', () => {
     const rays = parseEyeRays(zRow);
     expect(pickEyeRay({ rays, rollDie: seq([1]) }).ray.key).toBe('paralyzing');
-    expect(pickEyeRay({ rays, rollDie: seq([2]) }).ray.key).toBe('fear');
-    expect(pickEyeRay({ rays, rollDie: seq([3]) }).ray.key).toBe('enervation');
-    expect(pickEyeRay({ rays, rollDie: seq([4]) }).ray.key).toBe('disintegration');
+    expect(pickEyeRay({ rays, rollDie: seq([4]) }).ray.key).toBe('disintegration'); // top of d4, not d10
     const { ray, roll, rerolls } = pickEyeRay({ rays, usedKeys: ['fear', 'disintegration'], rollDie: seq([0, 2, 5, 4, 1]) });
-    expect(rerolls).toEqual([2, 4]);
+    expect(rerolls).toEqual([2, 4]); // 5 is out of range for a d4 — silently rejected
     expect(roll).toBe(1);
     expect(ray.key).toBe('paralyzing');
+    // Every ray used → any in-range roll is rejected; the 100-attempt cap exhausts to null.
     const allUsed = rays.map(r => r.key);
-    expect(pickEyeRay({ rays, usedKeys: allUsed, rollDie: () => Math.floor(Math.random() * 4) + 1 }).ray).toBeNull();
+    expect(pickEyeRay({ rays, usedKeys: allUsed, rollDie: () => 1 }).ray).toBeNull();
   });
 });
 
@@ -155,7 +150,7 @@ describe('MA-0374/MA-0383 synthesis + auto-success', () => {
     expect(act2.eyeRay.save_dc).toBe(19);  // per-ray precedence
   });
 
-  it('auto-success truth table: size hit, type hit, misses, null inputs', () => {
+  it('auto-success: size/type truth table, then the log template built from a real reason', () => {
     const tk = rays.find(r => r.key === 'telekinetic');
     const sleep = rays.find(r => r.key === 'sleep');
     expect(eyeRayAutoSuccessReason(tk, { size: 'Gargantuan' })).toBe('Gargantuan creatures succeed automatically');
@@ -165,6 +160,13 @@ describe('MA-0374/MA-0383 synthesis + auto-success', () => {
     expect(eyeRayAutoSuccessReason(sleep, { monsterType: 'Aberration' })).toBeNull();
     expect(eyeRayAutoSuccessReason(sleep, null)).toBeNull();
     expect(eyeRayAutoSuccessReason(null, { size: 'Gargantuan' })).toBeNull();
+    // End-to-end: the log consumes the reason the truth table actually produces.
+    const auto = buildEyeRayAutoSuccessLog({ monsterName: 'Beholder 1', ray: sleep, targetName: 'IronGolem', reason: eyeRayAutoSuccessReason(sleep, { monsterType: 'Construct' }) });
+    expect(auto.type).toBe('automation');
+    expect(auto.automationType).toBe('eye_ray_auto_success');
+    expect(auto.characterName).toBe('IronGolem');
+    expect(auto.sourceName).toBe('Beholder 1');
+    expect(auto.description).toBe('IronGolem succeeds automatically against Beholder 1\'s Sleep Ray (Construct creatures succeed automatically) — no save rolled, no effect applied.');
   });
 });
 
@@ -198,15 +200,6 @@ describe('MA-0374/MA-0383 popup + log templates (full-byte pins)', () => {
     expect(buildEyeRayAbilityUseLog({ monsterName: 'Beholder 1', ray: rays[0], targetName: 'HexWarlock' }).description).toBe('Beholder 1 fires Charm Ray from Eye Rays at HexWarlock — DC 16 Wisdom save, 3d8 Psychic damage (half on a successful save).');
     expect(buildEyeRayAbilityUseLog({ monsterName: 'Beholder Zombie 1', ray: zRays.find(r => r.key === 'enervation'), targetName: 'HexWarlock', dc: 14 }).description).toBe('Beholder Zombie 1 fires Enervation Ray from Eye Rays at HexWarlock — DC 14 Constitution save, 3d6 Necrotic damage (half on a successful save).');
     expect(buildEyeRayAbilityUseLog({ monsterName: 'Beholder Zombie 1', ray: zRays[0], targetName: 'HexWarlock', dc: 14 }).description).toBe('Beholder Zombie 1 fires Paralyzing Ray from Eye Rays at HexWarlock — DC 14 Constitution save — no damage, condition save.');
-  });
-
-  it('auto-success log: fields + full description', () => {
-    const auto = buildEyeRayAutoSuccessLog({ monsterName: 'Beholder 1', ray: rays[6], targetName: 'IronGolem', reason: 'Construct creatures succeed automatically' });
-    expect(auto.type).toBe('automation');
-    expect(auto.automationType).toBe('eye_ray_auto_success');
-    expect(auto.characterName).toBe('IronGolem');
-    expect(auto.sourceName).toBe('Beholder 1');
-    expect(auto.description).toBe('IronGolem succeeds automatically against Beholder 1\'s Sleep Ray (Construct creatures succeed automatically) — no save rolled, no effect applied.');
   });
 });
 

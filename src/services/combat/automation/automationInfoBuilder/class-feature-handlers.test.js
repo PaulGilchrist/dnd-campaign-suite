@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // ── class-feature-handlers unit lane (#2096 — hidden module) ──────────────
 // Aggregated internally by misc.js into the facade DISPATCH (#2093 family
 // map; ~250 types, zero collisions). THIS lane invokes these four handlers
@@ -77,15 +77,18 @@ describe('classFeatureHandlers – telekinetic_shove', () => {
         })
     })
 
+    // The 'ability' leg (8 + mod + prof) is pinned by the verbatim envelope
+    // test above (saveDc 12) and FT-094 below (saveDc 13) — the former
+    // duplicate row here was REMOVED as redundant (same execution path +
+    // calc). These rows pin the else-leg declared-value contract (fixpass#629).
     it.each([
-        ['ability keyword computes 8 + mod + prof', { saveDc: 'ability' }, 12],
         ['explicit numeric passes through', { saveDc: 15 }, 15],
         // fixpass#629 cluster contract: declared numeric 0 rides through
         // (the #495 buildSaveDc contract — the old `|| 10` collapsed it);
         // MUTANT: reverting the else-leg reddens this + the null pin below.
         ['declared numeric 0 rides through (#495)', { saveDc: 0 }, 0],
         ['missing saveDc renders null — no fabricated DC (fixpass#629)', {}, null]
-    ])('saveDc ternary: %s', (_label, automation, expectedDc) => {
+    ])('saveDc declared-value contract: %s', (_label, automation, expectedDc) => {
         // pushDistance: 5 + saveType/range/casting_time mirror the disk row
         // (fixpass#1226/#1229 — the builder's honest-null guards console.error a
         // row that authors none; these are saveDc-derivation machinery probes,
@@ -216,16 +219,22 @@ describe('classFeatureHandlers – arcane_ward_bonus_action', () => {
     // sole disk producer (2024/classes.json Wizard lv3 "Arcane Ward - Bonus
     // Action Restore", :13293) authors casting_time: "1 bonus action", so the
     // tail was corrupt-only → honest null + loud console.error (this family's
-    // builder-guard idiom).
-    it('corrupt row — missing casting_time → honest null + loud console.error, never fabricated (B5-13 / fixpass#1229 face (f3))', () => {
+    // builder-guard idiom). The empty-string row proves the trim() leg of the
+    // inline guard — a typeof-only simplification would pass '' silently
+    // (same probe discipline as the telekinetic_shove string-face guard
+    // above; the missing row alone cannot discriminate it).
+    it.each([
+        ['missing', {}, undefined],
+        ['empty string', { casting_time: '' }, '']
+    ])('corrupt row — casting_time %s → honest null + loud console.error, never fabricated (B5-13 / fixpass#1229 face (f3))', (_label, autoOverrides, echoed) => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
         const result = classFeatureHandlers.arcane_ward_bonus_action(
-            makeFeature({ type: 'arcane_ward_bonus_action' }, 'Test Feature'),
+            makeFeature({ type: 'arcane_ward_bonus_action', ...autoOverrides }, 'Test Feature'),
             BASE_STATS)
         expect(result.casting_time).toBe(null)
         expect(errorSpy).toHaveBeenCalledWith(
             '[classFeatureHandlers] Builder: arcane_ward_bonus_action feature "Test Feature" authors no valid automation.casting_time — passing the honest null through, refusing to fabricate a casting time:',
-            undefined)
+            echoed)
         errorSpy.mockRestore()
     })
 })
@@ -262,9 +271,9 @@ describe('classFeatureHandlers – clouds_jaunt', () => {
         ['defaults with automation passthrough',
             { type: 'clouds_jaunt' },
             { type: 'clouds_jaunt', name: 'Test Feature', distance: '30 ft', range: '30_ft', uses: null, recharge: 'long_rest', casting_time: '1 bonus action', automation: { type: 'clouds_jaunt' }, hasAutomation: true }],
-        ['custom distance/range/uses/recharge pass through',
-            { type: 'clouds_jaunt', distance: '60 ft', range: '60_ft', uses: 3, recharge: 'short_rest' },
-            { type: 'clouds_jaunt', name: 'Test Feature', distance: '60 ft', range: '60_ft', uses: 3, recharge: 'short_rest', casting_time: '1 bonus action', automation: { type: 'clouds_jaunt', distance: '60 ft', range: '60_ft', uses: 3, recharge: 'short_rest' }, hasAutomation: true }]
+        ['custom distance/range/uses/recharge/casting_time pass through',
+            { type: 'clouds_jaunt', distance: '60 ft', range: '60_ft', uses: 3, recharge: 'short_rest', casting_time: '1 action' },
+            { type: 'clouds_jaunt', name: 'Test Feature', distance: '60 ft', range: '60_ft', uses: 3, recharge: 'short_rest', casting_time: '1 action', automation: { type: 'clouds_jaunt', distance: '60 ft', range: '60_ft', uses: 3, recharge: 'short_rest', casting_time: '1 action' }, hasAutomation: true }]
     ])('envelope: %s', (_label, automation, expected) => {
         // Synthetic fixtures: no disk data ships type 'clouds_jaunt'
         // (races.json Cloud's Jaunt is type 'teleport') — custom-created

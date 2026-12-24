@@ -1,21 +1,25 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // CLA-315 falling te chip producer lane (createEffectAdderHandlers, effects tab).
 // Contract pinned here: 'falling' is a ONE-SHOT chip — the chip IS the event.
 // It delegates once to produceFallDamage with the exact payload and performs ZERO
-// persistence or handler-side logging; the modal still closes.
+// persistence or handler-side logging; the modal still closes. The dispatch guard
+// is keyed: ONLY the 'falling' chip reaches the producer (negative witness below).
 //
 // Lane split (owners cited, not duplicated here):
 // - Registry definition of te 'falling' → targetEffectDefinitions.test.js
-//   (getEffectDefinition golden-once, #820); definition lives at
-//   targetEffectDefinitions.js:1375.
+//   (getEffectDefinition golden-once, #820).
 // - Producer internals (2d10/10ft dice, trigger:'falling' stamp, applyDamageToTarget
 //   write, fall_damage log) → services/combat/fallDamage.test.js.
 // - Generic base lane (early-return no-combatSummary guard above tab dispatch,
 //   conditions/concentration tabs, te field builder incl. optional fields, filtered
-//   append with pre-existing entries, target-effect-applied log shape) →
-//   createEffectAdderHandlers.test.jsx. The guard covers the falling chip too:
-//   it returns before applyEffectTabEntry, so the producer is unreachable without
-//   a combatSummary.
+//   append with pre-existing entries, target-effect-applied log shape) AND the
+//   dodge enforcement-bucket routing bytes → createEffectAdderHandlers.test.jsx.
+//   The guard covers the falling chip too: it returns before applyEffectTabEntry,
+//   so the producer is unreachable without a combatSummary.
+// - Dodge routing: this file's dodge witness pins ONLY the producer-boundary
+//   negative (produceFallDamage not called for a non-falling chip) — the sibling's
+//   "dodge enforcement-bucket routing" block owns the full lane (exact buff bytes,
+//   sourceCharacter conditional, log shape, no-op re-application, te-leg retirement).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createEffectAdderHandlers } from './createEffectAdderHandlers.js';
 import * as fallDamage from '../../services/combat/fallDamage.js';
@@ -44,14 +48,14 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeObject: vi.fn(),
 }));
 vi.mock('../../services/combat/fallDamage.js', () => ({
-    produceFallDamage: vi.fn().mockResolvedValue(null),
+    produceFallDamage: vi.fn(),
 }));
 
 describe('createEffectAdderHandlers — CLA-315 falling chip', () => {
     let handlers, setEffectAdderTarget, setCombatSummary, combatSummary, characters;
 
     beforeEach(() => {
-        vi.clearAllMocks(); // does NOT reset mockReturnValue (getRuntimeValue below, fallDamage in factory)
+        vi.clearAllMocks(); // clears calls, NOT implementations (getRuntimeValue mockReturnValue below)
         combatSummary = { round: 1, creatures: [{ name: 'Disciplined_Monk', type: 'player' }] };
         characters = [{ name: 'Disciplined_Monk', computedStats: {} }];
         setEffectAdderTarget = vi.fn();
@@ -77,35 +81,20 @@ describe('createEffectAdderHandlers — CLA-315 falling chip', () => {
             campaignName: 'test-campaign',
             characters,
         });
-        // the chip IS the event: no te read, no te write, no summary write,
-        // no handler-side log (the producer owns the fall_damage log entry)
+        // the chip IS the event: no te read, no te write, no object write, no
+        // summary write, no handler-side log (the producer owns the fall_damage log)
         expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalled();
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(useRuntimeState.setRuntimeObject).not.toHaveBeenCalled();
         expect(storage.set).not.toHaveBeenCalled();
         expect(setCombatSummary).not.toHaveBeenCalled();
         expect(combatLoggingService.logConditionEvent).not.toHaveBeenCalled();
         expect(setEffectAdderTarget).toHaveBeenCalledWith(null);
     });
 
-    // FLIPPED with the #8A Class-C fix (fixpass#902 census): this witness used
-    // to pin the OLD dodge manual-add behavior (a display-only te row). The
-    // fixed routing writes the cast-lane buff shape into the target's
-    // activeBuffs instead — the full routing regression (sourceCharacter
-    // conditional, no-op re-application, te-leg retirement) lives in
-    // createEffectAdderHandlers.test.jsx ("dodge enforcement-bucket routing");
-    // this row keeps the falling-boundary angle: dodge skips the producer AND
-    // lands on the enforcement bucket, zero te legs.
-    it('non-falling chips skip the producer — the dodge twin (#8A sibling) takes its routed enforcement-bucket lane, not the te persist lane', async () => {
+    it('non-falling chips never reach the producer — dodge witness pins the dispatch-guard negative (routing bytes owned by createEffectAdderHandlers.test.jsx)', async () => {
         await handlers.handleApplyEffect('effects', { target: 'Disciplined_Monk', effectKey: 'dodge' });
 
         expect(fallDamage.produceFallDamage).not.toHaveBeenCalled();
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Disciplined_Monk', 'activeBuffs',
-            [{ name: 'Dodge', effect: 'dodge' }],
-            'test-campaign',
-        );
-        // the display-only te lane is retired for dodge — no te read either
-        expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects');
     });
 });

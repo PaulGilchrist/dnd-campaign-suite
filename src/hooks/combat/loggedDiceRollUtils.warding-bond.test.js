@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-23
 // SP-125 AC-bonus seam: wardingBondHandler stamps acBonus:1 on the WARDEE's
 // activeBuffs (public/data/spells.json "Warding Bond": +1 AC, +1 saves,
 // resistance to all damage, shared damage). The caster-side bond buff carries
@@ -32,7 +32,7 @@ describe('getWardingBondAcBonus', () => {
         expect(getRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'activeBuffs', 'test-campaign');
     });
 
-    it('returns 0 without a usable stamp — other buffs, the caster-side bond shape, or an empty/invalid store', () => {
+    it('returns 0 without a usable stamp — other buffs, the caster-side bond shape, or a null/non-array store', () => {
         getRuntimeValue.mockReturnValue([{ effect: 'shield_of_faith' }]);
         expect(getWardingBondAcBonus('EvasiveFighter', 'test-campaign')).toBe(0);
 
@@ -40,8 +40,9 @@ describe('getWardingBondAcBonus', () => {
         getRuntimeValue.mockReturnValue([{ effect: 'warding_bond', sourceCharacter: 'Divine_Cleric', bondTarget: 'EvasiveFighter' }]);
         expect(getWardingBondAcBonus('Divine_Cleric', 'test-campaign')).toBe(0);
 
-        // Empty and non-array store values.
-        getRuntimeValue.mockReturnValue([]);
+        // Null store exercises the `|| []` fallback; non-array exercises the
+        // Array.isArray guard. ([] adds nothing — same zero-match path as above.)
+        getRuntimeValue.mockReturnValue(null);
         expect(getWardingBondAcBonus('EvasiveFighter', 'test-campaign')).toBe(0);
         getRuntimeValue.mockReturnValue('nonsense');
         expect(getWardingBondAcBonus('EvasiveFighter', 'test-campaign')).toBe(0);

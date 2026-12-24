@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharConditions — RENDERING contract: what the badge grid shows.
  *
@@ -25,6 +25,10 @@
  * - CharConditions.exhaustion.test.jsx     — exhaustion minus-save flow, DC math,
  *   plus incrementing to the level-6 cap, level-0 side effects
  * - CharConditions.slow.test.jsx           — SP-109 mount-wipe guard, Slow re-saves
+ * - CharConditions.repeatSaveGate.test.jsx — repeatSave/holdRepeatSave gated badge
+ *   clickability + once-per-turn round latch (Blindness/Deafness, Hold)
+ * - CharConditions.staleSwitch.test.jsx    — write-side stale-state guard on
+ *   character switch (this suite owns the VIEW-side slot swap)
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -190,16 +194,18 @@ describe('CharConditions rendering', () => {
   });
 
   describe('condition badges', () => {
-    // One row per DISTINCT render path: DC text + live savable button,
-    // buff-tint (Invisible), dictionary tooltip with empty meta, and the
-    // label fallback when the condition is missing from the dictionary.
-    // The static-badge halves of the dc && ability gate (missing-dc,
-    // missing-ability) are owned by CharConditions.condition-saves.test.jsx.
+    // One row per DISTINCT render path: DC text + live savable button +
+    // condition tone; buff-tint (Invisible) with EMPTY meta — the label-only
+    // text + dictionary tooltip + not-a-button face; and the label fallback
+    // when the condition is missing from the dictionary. Tone is a two-way
+    // key law (conditionDisplay.conditionTone), so a second condition-tone
+    // empty-meta row would add nothing. The static-badge halves of the
+    // dc && ability gate (missing-dc, missing-ability) are owned by
+    // CharConditions.condition-saves.test.jsx.
     it.each`
       description                       | conditions            | meta                                       | badgeText          | tooltip                      | cls                | savable
       ${'DC and ability'}              | ${['charmed']}        | ${{ charmed: { dc: 12, ability: 'wis' } }} | ${'Charmed DC 12'} | ${'TEST charmed description'}  | ${'effect-condition'} | ${true}
       ${'Invisible buff tint'}        | ${['invisible']}      | ${{}}                                      | ${'Invisible'}       | ${'TEST invisible description'} | ${'effect-buff'}     | ${false}
-      ${'no meta'}                    | ${['blinded']}        | ${{}}                                      | ${'Blinded'}         | ${'TEST blinded description'}  | ${'effect-condition'} | ${false}
       ${'missing from the dict'}      | ${['cursed']}         | ${{}}                                      | ${'Cursed'}          | ${'Cursed'}                  | ${'effect-condition'} | ${false}
     `('renders "$badgeText" ($cls, savable=$savable) with the tooltip for $description', ({ conditions, meta, badgeText, tooltip, cls, savable }) => {
       setConditions(conditions, meta);
@@ -260,14 +266,13 @@ describe('CharConditions rendering', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Charmed DC 14' }));
 
-      // roll 15 + save bonus 2 vs DC 14 → success.
+      // roll 15 + save bonus 2 vs DC 14 → success. Prop-slot rendering is
+      // owned by DiceRollResult.rendering.test.jsx and the setPopupHtml
+      // payload by the logging suite — this pins the end-to-end lane: the
+      // click makes the user SEE the save name, total and outcome.
       await waitFor(() => expect(screen.getByTestId('popup')).toBeInTheDocument());
-      expect(screen.getByTestId('roll-type')).toHaveTextContent('condition-save');
       expect(screen.getByTestId('roll-name')).toHaveTextContent('Wisdom (DC 14)');
-      expect(screen.getByTestId('roll-value')).toHaveTextContent('15');
-      expect(screen.getByTestId('roll-bonus')).toHaveTextContent('2');
       expect(screen.getByTestId('roll-total')).toHaveTextContent('17');
-      expect(screen.getByTestId('roll-dc')).toHaveTextContent('14');
       expect(screen.getByTestId('roll-success')).toHaveTextContent('true');
     });
   });

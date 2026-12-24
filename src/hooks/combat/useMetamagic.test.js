@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-24
 // Authoritative unit tests for useMetamagic.js — the shared sorcery-point
 // state helpers (spend / read / max / log). Sibling lanes (useActionSpellMetamagic,
 // useSpellMetamagicFlow, automation handlers) mock this module, so only here is
 // the real implementation exercised. Max-SP data fidelity lives in classRules*.test.js.
+// The default export (the useMetamagic hook) has ZERO production consumers — every
+// importer uses the named helpers only — so it carries no tests here (dead-export
+// candidate, reported to the orchestrator 2026-12-24).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
-import useMetamagic, {
+import {
   spendSorceryPoints,
   getCurrentSorceryPoints,
   getMaxSorceryPoints,
@@ -27,10 +29,8 @@ function setSorceryPoints(characterName, value) {
   getStore(characterName).set('sorceryPoints', value);
 }
 
-// Captures addStorageChangeListener registrations so tests can fire the
-// store-change path the hook subscribes to.
-const storageListeners = [];
-
+// The hook (only consumer of addStorageChangeListener) is dead code and untested;
+// the named helpers never touch it, so a no-op keeps the module import resolvable.
 vi.mock('../runtime/useRuntimeState.js', () => ({
   getRuntimeValue: (characterKey, propertyName) => {
     const store = getStore(characterKey);
@@ -39,13 +39,7 @@ vi.mock('../runtime/useRuntimeState.js', () => ({
   setRuntimeValue: (characterKey, propertyName, value) => {
     getStore(characterKey).set(propertyName, value);
   },
-  addStorageChangeListener: (_characterKey, listener) => {
-    storageListeners.push(listener);
-    return () => {
-      const i = storageListeners.indexOf(listener);
-      if (i >= 0) storageListeners.splice(i, 1);
-    };
-  },
+  addStorageChangeListener: () => () => {},
 }));
 
 const mockGetClassFeatures = vi.fn();
@@ -98,35 +92,31 @@ describe('spendSorceryPoints', () => {
     dispatchSpy.mockRestore();
   });
 
-  it('clamps at 0 when spending more than available', () => {
-    expect(spendSorceryPoints('TestSorcerer', 999, CAMPAIGN)).toBe(0);
+  it.each([
+    ['over-spending clamps at 0', 999, 0],
+    ['spending 0 is a no-op', 0, 5],
+    ['negative amount restores points', -2, 7],
+  ])('%s', (_label, amount, expected) => {
+    expect(spendSorceryPoints('TestSorcerer', amount, CAMPAIGN)).toBe(expected);
+    expect(getStore('TestSorcerer').get('sorceryPoints')).toBe(expected);
   });
 
-  it('spending 0 leaves the store unchanged', () => {
-    expect(spendSorceryPoints('TestSorcerer', 0, CAMPAIGN)).toBe(5);
-  });
-
-  it('negative amount adds points back (restore flows)', () => {
-    expect(spendSorceryPoints('TestSorcerer', -2, CAMPAIGN)).toBe(7);
-  });
-
-  it('treats unknown character without fallback as 0', () => {
+  it('falls back when nothing is stored — 0 by default, or the provided fallback', () => {
+    // Distinct characters: each leg must read an ABSENT store (the first leg's
+    // spend persists 0, which would shadow the second leg's fallback face).
     expect(spendSorceryPoints('UnknownCharacter', 5, CAMPAIGN)).toBe(0);
-  });
-
-  it('uses fallback when no stored value exists', () => {
-    expect(spendSorceryPoints('UnknownCharacter', 2, CAMPAIGN, 10)).toBe(8);
+    expect(spendSorceryPoints('OtherUnknownCharacter', 2, CAMPAIGN, 10)).toBe(8);
   });
 
   // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
   // validate-first guard at the app-wide sorceryPoints WRITE chokepoint (9 callers):
   // a corrupt bucket refuses loudly with ZERO writes (the store keeps the corrupt
   // face), the NaN return fails every caller comparison closed (no false "spend
-  // succeeded"), no event, no W13=A row.
+  // succeeded"), no event, no W13=A row. Two faces cover the guard's two
+  // mutation paths: non-numeric coercion to NaN, and a finite-check that must
+  // also reject Infinity (a Number.isNaN-only "simplification" would slip it).
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses loudly with zero writes when sorceryPoints is %s', (_label, corrupt) => {
     setSorceryPoints('TestSorcerer', corrupt);
@@ -151,7 +141,7 @@ describe('spendSorceryPoints', () => {
     }
   });
 
-  it('finite numeric-string face spends untouched', () => {
+  it('finite numeric-string face spends untouched (finiteness, not typeof)', () => {
     setSorceryPoints('TestSorcerer', '4');
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -167,13 +157,10 @@ describe('spendSorceryPoints', () => {
 // ── getCurrentSorceryPoints ─────────────────────────────────────────────────
 
 describe('getCurrentSorceryPoints', () => {
-  it('returns the stored value, including 0', () => {
+  it('returns the stored value — including 0 — coercing numeric strings', () => {
     expect(getCurrentSorceryPoints('TestSorcerer')).toBe(5);
     setSorceryPoints('TestSorcerer', 0);
     expect(getCurrentSorceryPoints('TestSorcerer')).toBe(0);
-  });
-
-  it('converts stored string values to numbers', () => {
     setSorceryPoints('TestSorcerer', '4');
     expect(getCurrentSorceryPoints('TestSorcerer')).toBe(4);
   });
@@ -187,12 +174,9 @@ describe('getCurrentSorceryPoints', () => {
 // ── getMaxSorceryPoints ─────────────────────────────────────────────────────
 
 describe('getMaxSorceryPoints', () => {
-  it('returns maxSorceryPoints from class features', () => {
+  it('reads maxSorceryPoints from class features; 0 when features or max are missing', () => {
     expect(getMaxSorceryPoints(SORCERER)).toBe(10);
-    expect(mockGetClassFeatures).toHaveBeenCalledWith(SORCERER);
-  });
 
-  it('returns 0 when class features are missing or max is falsy', () => {
     mockGetClassFeatures.mockReturnValue(null);
     expect(getMaxSorceryPoints({ name: 'Wizard', class: { name: 'Wizard' } })).toBe(0);
 
@@ -233,82 +217,13 @@ describe('logMetamagicUse', () => {
     mockAddEntry.mockRejectedValue(error);
     const consoleErrorSpy = vi.spyOn(console, 'error').mockReturnValue();
 
-    logMetamagicUse(CAMPAIGN, 'TestSorcerer', 'Fireball', [], 2);
-    await act(async () => {}); // flush the .catch microtask
-
-    expect(consoleErrorSpy).toHaveBeenCalledWith('[useMetamagic] Error:', error);
-    consoleErrorSpy.mockRestore();
-  });
-});
-
-// ── useMetamagic hook (legacy default export; helpers above are the live lane) ─
-
-describe('useMetamagic hook', () => {
-  it('exposes currentSP and maxSP', () => {
-    const { result } = renderHook(() => useMetamagic(SORCERER, CAMPAIGN));
-    expect(result.current.currentSP).toBe(5);
-    expect(result.current.maxSP).toBe(10);
-  });
-
-  it('returns 0/0 when playerStats is null', () => {
-    const { result } = renderHook(() => useMetamagic(null, CAMPAIGN));
-    expect(result.current.currentSP).toBe(0);
-    expect(result.current.maxSP).toBe(0);
-  });
-
-  it('defaults currentSP to maxSP when nothing is stored', () => {
-    getStore('TestSorcerer').delete('sorceryPoints');
-    const { result } = renderHook(() => useMetamagic(SORCERER, CAMPAIGN));
-    expect(result.current.currentSP).toBe(10);
-  });
-
-  it('spendSorceryPoints deducts, updates currentSP, and dispatches the event', () => {
-    const { result } = renderHook(() => useMetamagic(SORCERER, CAMPAIGN));
-    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
-
-    let remaining;
-    act(() => {
-      remaining = result.current.spendSorceryPoints(3);
-    });
-
-    expect(remaining).toBe(2);
-    expect(result.current.currentSP).toBe(2);
-    expect(dispatchSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'sorcery-points-updated' })
-    );
-    dispatchSpy.mockRestore();
-  });
-
-  it('logMetamagic delegates with campaign and character bound', () => {
-    const { result } = renderHook(() => useMetamagic(SORCERER, CAMPAIGN));
-
-    act(() => {
-      result.current.logMetamagic('Fireball', ['Empowered Spell'], 2);
-    });
-
-    expect(mockAddEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'metamagic_use',
-      characterName: 'TestSorcerer',
-      spellName: 'Fireball',
-      sorceryPointsSpent: 2,
-    }));
-  });
-
-  it('re-reads currentSP on sorcery-points-updated events and storage changes', async () => {
-    const { result } = renderHook(() => useMetamagic(SORCERER, CAMPAIGN));
-
-    // External producer restores points, then broadcasts (e.g. Font of Magic).
-    setSorceryPoints('TestSorcerer', 8);
-    act(() => {
-      window.dispatchEvent(new CustomEvent('sorcery-points-updated'));
-    });
-    expect(result.current.currentSP).toBe(8);
-
-    // Server-pushed store change without the custom event.
-    setSorceryPoints('TestSorcerer', 1);
-    act(() => {
-      storageListeners.forEach((fn) => fn());
-    });
-    expect(result.current.currentSP).toBe(1);
+    try {
+      logMetamagicUse(CAMPAIGN, 'TestSorcerer', 'Fireball', [], 2);
+      await vi.waitFor(() => {
+        expect(consoleErrorSpy).toHaveBeenCalledWith('[useMetamagic] Error:', error);
+      });
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

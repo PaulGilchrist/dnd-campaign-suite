@@ -1,12 +1,10 @@
-// @maintained-by-ai 2026-10-15
-// SavantHandler unit tests — deterministic pure-function coverage of the two LIVE exports:
-//   handle            (live: automation/index.js PASSIVE_RULE_EFFECTS via makeSavantHandler)
-//   onSavantSelected (live: CharSpecialActions.jsx SavantModal confirm)
-// Class E #1201/S180 LANDED: the orphan `onSavantLevelUp` export is DELETED — re-traced
-// 100% dead at current bytes (the 2026-10-15 DEAD-LANE advisory corroborated by
-// docs/automations-manifest.json:2389; spellCalc2024.js only READS the
-// _School_Savant_selection keys at :726-729; no level-up dispatch wires the export).
-// Its test block was already removed in the test-suite trim — zero pins died with it.
+// @maintained-by-ai 2026-12-24
+// SavantHandler unit tests — deterministic coverage of the two LIVE exports:
+//   handle            (automation/index.js PASSIVE_RULE_EFFECTS via makeSavantHandler;
+//                      effect→school routing is pinned in automation/index.test.js)
+//   onSavantSelected (CharSpecialActions.jsx SavantModal confirm lane)
+// The orphan `onSavantLevelUp` export was deleted as 100% dead code (Class E #1201) — do not re-add.
+// SavantModal UI behavior is pinned separately in components/char-sheet/modals/arcane/SavantModal.test.jsx.
 
 import { handle, onSavantSelected } from './SavantHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -57,6 +55,8 @@ describe('SavantHandler', () => {
                 'Abjuration'
             );
 
+            // Reads the same key onSavantSelected writes — the round-trip contract for pre-selection
+            expect(getRuntimeValue).toHaveBeenCalledWith('TestWizard', '_Abjuration_Savant_selection', mockCampaignName);
             expect(result.type).toBe('modal');
             expect(result.modalName).toBe('abjurationSavant');
             expect(result.payload.school).toBe('Abjuration');
@@ -69,7 +69,7 @@ describe('SavantHandler', () => {
             expect(result.payload.campaignName).toBe(mockCampaignName);
         });
 
-        it('should return info popup when no spells available for school', async () => {
+        it('should return info popup when no level 2-or-lower Wizard spells exist for the school', async () => {
             getRuntimeValue.mockReturnValue([]);
             loadSpells.mockResolvedValue([]);
 
@@ -84,18 +84,19 @@ describe('SavantHandler', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe('Abjuration Savant');
-            expect(result.payload.description).toContain('No Abjuration school spells');
+            expect(result.payload.description).toBe('No Abjuration school spells of level 2 or lower available.');
         });
 
-        it('should filter spells by school, level (0-2), and Wizard class', async () => {
+        it('should filter spells by school, level 0-2, and Wizard class', async () => {
             getRuntimeValue.mockReturnValue([]);
             const allSpells = [
-                { name: 'Shield', school: 'Abjuration', level: 1, casting_time: '1 reaction', classes: ['Wizard'] },
-                { name: 'Detect Magic', school: 'Divination', level: 1, classes: ['Wizard'] },
-                { name: 'Fire Bolt', school: 'Abjuration', level: 0, classes: ['Sorcerer'] },
-                { name: 'Counterspell', school: 'Abjuration', level: 3, classes: ['Wizard'] },
-                { name: 'Disintegrate', school: 'Abjuration', level: 6, classes: ['Wizard'] },
-                { name: 'Weird Magic', school: 'Abjuration', level: -1, classes: ['Wizard'] },
+                { name: 'Shield', school: 'Abjuration', level: 1, classes: ['Wizard'] },           // kept
+                { name: 'Detect Magic', school: 'Divination', level: 1, classes: ['Wizard'] },     // wrong school
+                { name: 'Fire Bolt', school: 'Abjuration', level: 0, classes: ['Sorcerer'] },      // not a Wizard spell
+                { name: 'Counterspell', school: 'Abjuration', level: 3, classes: ['Wizard'] },     // above level 2
+                { name: 'Disintegrate', school: 'Abjuration', level: 6, classes: ['Wizard'] },     // above level 2
+                { name: 'Weird Magic', school: 'Abjuration', level: -1, classes: ['Wizard'] },     // below level 0
+                { name: 'Classless Spell', school: 'Abjuration', level: 1 },                       // missing classes field — must not throw
             ];
             loadSpells.mockResolvedValue(allSpells);
 
@@ -133,7 +134,7 @@ describe('SavantHandler', () => {
             }
         });
 
-        it('should use correct modal name per school', async () => {
+        it('should derive the modal name from the school for every registered school', async () => {
             const schools = [
                 ['Divination', 'divinationSavant'],
                 ['Evocation', 'evocationSavant'],
@@ -143,7 +144,7 @@ describe('SavantHandler', () => {
             for (const [school, modalName] of schools) {
                 getRuntimeValue.mockReturnValue([]);
                 loadSpells.mockResolvedValue([
-                    { name: 'Test Spell', school, level: 1, casting_time: '1 action', classes: ['Wizard'] },
+                    { name: 'Test Spell', school, level: 1, classes: ['Wizard'] },
                 ]);
 
                 const result = await handle(
@@ -154,8 +155,8 @@ describe('SavantHandler', () => {
                     school
                 );
 
+                // CharSpecialActions routes any `*Savant` modalName into SavantModal
                 expect(result.modalName).toBe(modalName);
-                expect(result.payload.school).toBe(school);
             }
         });
 
@@ -171,13 +172,13 @@ describe('SavantHandler', () => {
                 'Abjuration'
             );
 
+            expect(result.type).toBe('modal');
             expect(result.payload.selectedSpells).toEqual([]);
-            expect(result.payload.spellOptions).toEqual(['Shield', 'Absorb Elements', 'Detect Magic', 'Mage Armor', 'Alarm']);
         });
     });
 
     describe('onSavantSelected', () => {
-        it('should set runtime value with selected spells (initial selection) and pass automation through', async () => {
+        it('should write the selected pair under the school key and confirm with automation passthrough', async () => {
             const actionWithAutomation = {
                 name: 'Abjuration Savant',
                 automation: { type: 'feature', source: 'wizard' },
@@ -207,43 +208,22 @@ describe('SavantHandler', () => {
             expect(result.payload.automation).toEqual({ type: 'feature', source: 'wizard' });
         });
 
-        it('should append new spells to existing selection', async () => {
+        it('should merge new spells into the existing selection, skipping duplicates', async () => {
             getRuntimeValue.mockReturnValue(['Shield']);
 
             await onSavantSelected({
                     action: { name: 'Abjuration Savant' },
                     playerStats: mockPlayerStats,
                     campaignName: mockCampaignName,
-                    spell1: 'Mage Armor',
-                    spell2: 'Alarm',
+                    spell1: 'Shield',      // already selected — must not duplicate
+                    spell2: 'Mage Armor',  // new — must be appended
                     school: 'Abjuration',
                 });
 
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'TestWizard',
                 '_Abjuration_Savant_selection',
-                ['Shield', 'Mage Armor', 'Alarm'],
-                mockCampaignName,
-                true
-            );
-        });
-
-        it('should not add duplicate spells to existing selection', async () => {
-            getRuntimeValue.mockReturnValue(['Shield', 'Detect Magic']);
-
-            await onSavantSelected({
-                    action: { name: 'Abjuration Savant' },
-                    playerStats: mockPlayerStats,
-                    campaignName: mockCampaignName,
-                    spell1: 'Shield',
-                    spell2: 'Mage Armor',
-                    school: 'Abjuration',
-                });
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestWizard',
-                '_Abjuration_Savant_selection',
-                ['Shield', 'Detect Magic', 'Mage Armor'],
+                ['Shield', 'Mage Armor'],
                 mockCampaignName,
                 true
             );

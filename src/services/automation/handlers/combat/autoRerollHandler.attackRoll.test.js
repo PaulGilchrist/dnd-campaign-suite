@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // autoRerollHandler — attack-roll reroll seam (numeric-bonus lane).
 //
 // 5-way seam map for autoRerollHandler.test.js quint:
 //   autoRerollHandler.test.js           — router dispatch, Guarded Mind, resource costs,
 //                                           bardic/psionic die lanes, ally-range routing
-//   autoRerollHandler.attackRoll.test.js (this file) — handleAttackRoll popup description
-//                                           full-string composition + rerollAttackLeg
-//                                           delegation (exactly-once miss→hit damage)
+//   autoRerollHandler.attackRoll.test.js (this file) — handleAttackRoll popup verdict
+//                                           full-string pins (parameterized over the
+//                                           three reachable verdict faces: miss→hit
+//                                           formula-missing bail, still-miss, null-AC
+//                                           N/A) + rerollAttackLeg delegation (exactly-
+//                                           once miss→hit damage + own ability_use log)
 //   autoRerollHandler.damagePaths.test.js — applyMissTurnedHitDamage payload content
 //                                           (own + ally: roll, context, apply, log entry)
+//                                           and live-formula verdict gating
 //   autoRerollHandler.miscPaths.test.js   — handleAbilityCheck / handleSaveRoll /
 //                                           consumeResourceCost / findAllyMissedAttack /
 //                                           getBardicDieSize internals
@@ -105,23 +109,60 @@ describe('autoRerollHandler - attack reroll seam (handleAttackRoll popup via rer
         mockLastAttack(null);
     });
 
-    it('pins the full popup description for own miss turned into a hit (no formula, no damage side-effects)', async () => {
-        mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
+    // The three verdict faces reachable through the numeric-bonus router, each a
+    // distinct describeAttackRerollOutcome branch. The full-string toBe pin owns
+    // the popup composition (order, labels, arithmetic); the zero-side-effect
+    // assertions own the damage-gate faces here — the miss→hit case is the
+    // formula-MISSING bail (this lane's canonical owner of that guard; the
+    // live-formula verdict gating is pinned in damagePaths).
+    it.each([
+        {
+            label: 'own miss turned into a hit with no damage formula (formula-missing bail)',
+            lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false },
+            bonus: 10,
+            description:
+                '<b>Test Auto Reroll</b><br/>' +
+                'Bonus: +10<br/>' +
+                'Attack roll: d20(5) + 5 = 10 vs AC 15 → <b>MISS</b><br/>' +
+                'Modified: d20(15) + 5 = 20 vs AC 15 → <b>HIT</b><br/>' +
+                '<br/><i>Miss turned into a hit!</i>',
+        },
+        {
+            label: 'bonus total still a miss',
+            lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 2, bonus: 5, targetAc: 20, hit: false },
+            bonus: 2,
+            description:
+                '<b>Test Auto Reroll</b><br/>' +
+                'Bonus: +2<br/>' +
+                'Attack roll: d20(2) + 5 = 7 vs AC 20 → <b>MISS</b><br/>' +
+                'Modified: d20(4) + 5 = 9 vs AC 20 → <b>MISS</b><br/>' +
+                '<br/><i>Still a miss.</i>',
+        },
+        {
+            // With no AC, rerollAttackLeg falls back to attackEvent.hit (false)
+            // for the damage gate, while handleAttackRoll displays the N/A label.
+            label: 'null AC (N/A verdict, em-dash label)',
+            lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, hit: false },
+            bonus: 10,
+            description:
+                '<b>Test Auto Reroll</b><br/>' +
+                'Bonus: +10<br/>' +
+                'Attack roll: d20(5) + 5 = 10 vs AC — → <b>MISS</b><br/>' +
+                'Modified: d20(15) + 5 = 20 vs AC — → <b>N/A</b><br/>'
+        },
+    ])('pins the full popup description for $label — zero damage side-effects', async ({ lastAttack, bonus, description }) => {
+        mockLastAttack(lastAttack);
 
-        const action = makeAction({ automation: { type: 'auto_reroll', bonus: 10 } });
+        const action = makeAction({ automation: { type: 'auto_reroll', bonus } });
         const result = await handle(action, makePlayerStats(), 'test-campaign', 'map');
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe('Test Auto Reroll');
-        expect(result.payload.description).toBe(
-            '<b>Test Auto Reroll</b><br/>' +
-            'Bonus: +10<br/>' +
-            'Attack roll: d20(5) + 5 = 10 vs AC 15 → <b>MISS</b><br/>' +
-            'Modified: d20(15) + 5 = 20 vs AC 15 → <b>HIT</b><br/>' +
-            '<br/><i>Miss turned into a hit!</i>'
-        );
-        // No damageFormula: applyMissTurnedHitDamage must bail before any dice.
+        expect(result.payload.description).toBe(description);
+        // No face here enters the damage lane: miss→hit bails on the missing
+        // damageFormula before any dice; still-miss and null-AC never reach the
+        // miss→hit gate at all.
         expect(rollExpression).not.toHaveBeenCalled();
         expect(getCombatContext).not.toHaveBeenCalled();
         expect(applyDamageToTarget).not.toHaveBeenCalled();
@@ -156,39 +197,5 @@ describe('autoRerollHandler - attack reroll seam (handleAttackRoll popup via rer
                 description: 'TestHero used Test Auto Reroll: +10 to own failed attack roll.',
             })
         );
-    });
-
-    it('pins the full popup description when the bonus total is still a miss', async () => {
-        mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 2, bonus: 5, targetAc: 20, hit: false });
-
-        const action = makeAction({ automation: { type: 'auto_reroll', bonus: 2 } });
-        const result = await handle(action, makePlayerStats(), 'test-campaign', 'map');
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe(
-            '<b>Test Auto Reroll</b><br/>' +
-            'Bonus: +2<br/>' +
-            'Attack roll: d20(2) + 5 = 7 vs AC 20 → <b>MISS</b><br/>' +
-            'Modified: d20(4) + 5 = 9 vs AC 20 → <b>MISS</b><br/>' +
-            '<br/><i>Still a miss.</i>'
-        );
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-    });
-
-    it('pins the full popup description with null AC (N/A verdict, em-dash label)', async () => {
-        mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, hit: false });
-
-        const action = makeAction({ automation: { type: 'auto_reroll', bonus: 10 } });
-        const result = await handle(action, makePlayerStats(), 'test-campaign', 'map');
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe(
-            '<b>Test Auto Reroll</b><br/>' +
-            'Bonus: +10<br/>' +
-            'Attack roll: d20(5) + 5 = 10 vs AC — → <b>MISS</b><br/>' +
-            'Modified: d20(15) + 5 = 20 vs AC — → <b>N/A</b><br/>'
-        );
-        // With no AC, rerollAttackLeg falls back to attackEvent.hit (false) — no damage.
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
     });
 });

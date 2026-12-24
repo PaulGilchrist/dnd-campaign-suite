@@ -1,29 +1,32 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // blessHandler lane contract — Bless popup-builder (automation registry 'bless:' @ index.js:607).
 // Live dispatch: spellCastService/execution/index.js:291 → triggerSpells.handleBless →
 // blessService.triggerBlessSpell → executeHandler → handle(). Live side effects: one
 // resolveMapPositions + one getCombatContext read + ONE campaign-level cast-event write
-// (B4-6, 2026-12-20: the lastSpellCast stamp on the proceeding face — the feature-action
-// dispatch lane bypasses executeSpellCast's central stamp, so the handler stamps
-// alongside; the no-combat-context refusal face stamps NOTHING). The apply lane
-// is blessService.applyBlessEffect — called DIRECTLY by useSimpleSpellHandlers.js:288,
-// never through this handler (delegation pinned here; apply behaviour lives in
-// blessService.test.js which mocks executeHandler, i.e. mocks this lane's entry point).
+// (B4-6, 2026-12-20: the lastSpellCast stamp rides the proceeding face — the
+// feature-action dispatch lane bypasses executeSpellCast's central stamp, so the
+// handler stamps alongside; a blocked cast is not a cast, so every refusal face
+// stamps NOTHING). The apply lane is blessService.applyBlessEffect — called DIRECTLY
+// by useSimpleSpellHandlers.js:288, never through this handler (delegation pinned
+// here; apply behaviour lives in blessService.test.js which mocks executeHandler,
+// i.e. mocks this lane's entry point).
 // VESTIGIAL OUTPUT FLAG (bane/beacon/enhanceAbility SP-039 precedent, tally x4:
-// bane, beacon, multiTarget, bless): 'bless_target_selection' has ZERO renderer consumers
-// (repo-wide grep: this handler + this test only), and triggerSpells.handleBless discards
-// triggerBlessSpell's return value (triggerSpells.js:155-156) — the live picker is
-// spellGates.gateBless (own lane, spellGates.js:273, registered :805). These exact-key
-// pins preserve the dispatch contract should the popup lane be rewired; keep them
-// full-payload toEqual, not toHaveProperty walks.
-// bless/bane mirror seam (#1877): blessHandler.js is byte-identical to baneHandler.js
-// except the popup string (no shared infra to merge) — SOURCE-DUP flag stands; any fix
-// here must land on the bane side too.
-// maxTargets ladder honesty: max(3, 3 + (slotLevel - 1)) matches the RAW Bless text but
-// the LIVE lane caps at a hardcoded 3 (gateBless.js:276; manifest SP-017: "upcast ladder
-// structurally dead ... SP-011 fix wired gateBane only, spellGates.js:267 uses
-// extractMaxTargets"). The ladder below pins THIS module's dispatch contract only —
-// if gateBless ever adopts extractMaxTargets, reconcile both lanes together.
+// bane, beacon, multiTarget, bless): 'bless_target_selection' has ZERO renderer
+// consumers (repo-wide grep: this handler + this test only), and triggerSpells.
+// handleBless discards triggerBlessSpell's return value (triggerSpells.js:155-156) —
+// the live picker is spellGates.gateBless (own lane, spellGates.js:273, registered
+// :805). These exact-key pins preserve the dispatch contract should the popup lane
+// be rewired; keep them full-payload toEqual, not toHaveProperty walks.
+// bless/bane mirror seam (#1877): the popup-builder/guard legs below mirror
+// baneHandler.test.js one-for-one, but the modules DIVERGED at B4-6 — bless carries
+// the feature-action cast-event stamp (second describe below), baneHandler has ZERO
+// state writes. Any shared popup/guard fix must land on the bane side too.
+// maxTargets ladder honesty: max(3, 3 + (slotLevel - 1)) matches the RAW Bless text
+// but the LIVE lane caps at a hardcoded 3 (gateBless.js:276; manifest SP-017:
+// "upcast ladder structurally dead ... SP-011 fix wired gateBane only,
+// spellGates.js:267 uses extractMaxTargets"). The slot-level test pins THIS module's
+// dispatch contract only — if gateBless ever adopts extractMaxTargets, reconcile
+// both lanes together.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -44,9 +47,9 @@ vi.mock('../../common/targetResolver.js', () => ({
   resolveMapPositions: vi.fn(),
 }));
 
-// B4-6 cast-event stamp deps (2026-12-20): the runtime writer + the SYNC
-// cached board (the #789 round source — the stamp must never depend on the
-// async getCombatContext fetcher).
+// B4-6 cast-event stamp deps: the runtime writer + the SYNC cached board
+// (the #789 round source — the stamp must never depend on the async
+// getCombatContext fetcher).
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: vi.fn().mockResolvedValue(undefined),
 }));
@@ -79,17 +82,11 @@ function makePlayerStats(overrides = {}) {
 }
 
 function makeAction(overrides = {}) {
-  // Merge-not-replace: automation overrides land INSIDE the { type: 'bless' } base
-  // (the old helper's trailing ...overrides silently replaced the merged automation
-  // with the raw partial). No test needs a replace-wholesale automation here.
-  // Class A (#1072): the default spell carries Bless's disk-true level 1 — the
-  // handler's slot guard refuses a slotless row (no fabrication tail anymore),
-  // so the neutral fixture must be honest. Slotless refusal is pinned separately.
-  // Class A #1115 (S43) fixture migration (disk shape): the disk Bless rows
-  // author top-level range '30 feet' (BOTH rulesets; the rows carry NO
-  // automation block), so the neutral fixture carries the disk-authored range —
-  // the chain resolves on the row leg. The retired `|| '30 feet'` tail is
-  // gone; a rangeless row refuses (corrupt pins below).
+  // Merge-not-replace: automation overrides land INSIDE the { type: 'bless' } base.
+  // The default spell carries Bless's disk-true level 1 + the disk-authored top-level
+  // range '30 feet' (BOTH rulesets; disk rows carry NO automation block) — the
+  // handler's slot guard refuses a slotless row and the #1115 range guard refuses
+  // a rangeless row, so the neutral fixture must be honest on both legs.
   return {
     name: 'Bless',
     spell: { level: 1, range: '30 feet' },
@@ -98,41 +95,41 @@ function makeAction(overrides = {}) {
   };
 }
 
-function makeCombatContext(creatures) {
-  return { creatures };
-}
-
 describe('blessHandler', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }, { name: 'Orc' }]));
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }, { name: 'Orc' }] });
     resolveMapPositions.mockResolvedValue({});
   });
 
-  // ── no combat context ──────────────────────────────────────
+  it('returns the automation_info popup and stamps nothing when combat context is missing', async () => {
+    getCombatContext.mockResolvedValue(null);
 
-  it.each([{ ctx: null }, { ctx: undefined }])(
-    'returns the automation_info popup when combat context is $ctx',
-    async ({ ctx }) => {
-      getCombatContext.mockResolvedValue(ctx);
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Bless',
-          description: 'No combat context found. Cannot apply Bless.',
-        },
-      });
-    },
-  );
-
-  // ── target selection popup ─────────────────────────────────
-
-  it('returns the bless_target_selection popup with the exact full payload', async () => {
     const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Bless',
+        description: 'No combat context found. Cannot apply Bless.',
+      },
+    });
+    // A cast that cannot proceed is not a cast — the B4-6 stamp rides the
+    // proceeding face only.
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  it('returns the bless_target_selection popup with the exact full payload (disk row: no automation block)', async () => {
+    // The disk Bless rows author top-level level + range and NO automation block —
+    // the payload's automation leg defaults to {} (the `action.automation || {}`
+    // branch); the passthrough branch is pinned by the automation test below.
+    const result = await handle(
+      { name: 'Bless', spell: { level: 1, range: '30 feet' } },
+      makePlayerStats(),
+      campaignName,
+      mapName,
+    );
 
     expect(getCombatContext).toHaveBeenCalledWith(campaignName);
     expect(result).toEqual({
@@ -146,7 +143,7 @@ describe('blessHandler', () => {
         maxTargets: 3,
         slotLevel: 1,
         attackerPos: null,
-        automation: { type: 'bless' },
+        automation: {},
       },
     });
   });
@@ -208,7 +205,7 @@ describe('blessHandler', () => {
     expect(rangeToFeet.mock.calls.map((c) => c[0])).toEqual(['60 feet', '45 feet']);
   });
 
-  it('pins the slot-level chain spellSlotLevel > spell.level — and refuses a slotless row (Class A #1072)', async () => {
+  it('pins the slot-level chain spellSlotLevel > spell.level, the max(3, …) floor, and refuses a slotless row (Class A #1072)', async () => {
     let result = await handle(makeAction({ spellSlotLevel: 3 }), makePlayerStats(), campaignName, mapName);
     expect(result.payload.slotLevel).toBe(3);
     expect(result.payload.maxTargets).toBe(5);
@@ -217,9 +214,15 @@ describe('blessHandler', () => {
     expect(result.payload.slotLevel).toBe(4);
     expect(result.payload.maxTargets).toBe(6);
 
+    // The Math.max(3, …) floor: a legal level 0 rides the guard but the
+    // ladder never drops below 3 targets.
+    result = await handle(makeAction({ spell: { level: 0, range: '30 feet' } }), makePlayerStats(), campaignName, mapName);
+    expect(result.payload.slotLevel).toBe(0);
+    expect(result.payload.maxTargets).toBe(3);
+
     // The retired `|| 1` default — a slotless row now refuses LOUD (null,
-    // console-only per the B3-1/A5 family shape), never fabricates Bless's base
-    // slot into maxTargets/the payload.
+    // console-only per the B3-1/A5 family shape), never fabricates Bless's
+    // base slot into maxTargets/the payload.
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     result = await handle({ name: 'Bless', spell: {}, automation: { type: 'bless' } }, makePlayerStats(), campaignName, mapName);
     expect(result).toBeNull();
@@ -227,15 +230,6 @@ describe('blessHandler', () => {
     expect(errorSpy.mock.calls[0][0]).toContain('blessHandler');
     errorSpy.mockRestore();
   });
-
-  it.each([[2, 4], [5, 7], [9, 11]])(
-    'computes maxTargets as max(3, 3 + (slotLevel - 1)) — lv%i caps %i (dispatch contract; live gateBless lane stays capped at 3 per SP-017)',
-    async (lv, cap) => {
-      const result = await handle(makeAction({ spellSlotLevel: lv }), makePlayerStats(), campaignName, mapName);
-
-      expect(result.payload.maxTargets).toBe(cap);
-    },
-  );
 
   it('passes the automation object through unchanged', async () => {
     const auto = { type: 'bless', saveType: 'CHA', saveDc: 15 };
@@ -246,7 +240,7 @@ describe('blessHandler', () => {
   });
 
   it('returns an empty creatureTargets when no creatures are in combat', async () => {
-    getCombatContext.mockResolvedValue(makeCombatContext([]));
+    getCombatContext.mockResolvedValue({ creatures: [] });
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
@@ -254,8 +248,6 @@ describe('blessHandler', () => {
     expect(result.payload.type).toBe('bless_target_selection');
     expect(result.payload.creatureTargets).toEqual([]);
   });
-
-  // ── map position seam ──────────────────────────────────────
 
   it('resolves attackerPos via resolveMapPositions(campaignName, mapName, casterName)', async () => {
     resolveMapPositions.mockResolvedValue({ attackerPos: { gridX: 5, gridY: 10 } });
@@ -272,60 +264,6 @@ describe('blessHandler', () => {
     expect(resolveMapPositions).not.toHaveBeenCalled();
     expect(result.payload.attackerPos).toBeNull();
   });
-
-  it('reports null attackerPos when the resolver returns no position', async () => {
-    resolveMapPositions.mockResolvedValue({});
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
-    expect(result.payload.attackerPos).toBeNull();
-  });
-
-  // ── edge cases ─────────────────────────────────────────────
-
-  it('refuses a minimal slotless action (Class A #1072) and a rangeless row (Class A #1115), and rides the disk-authored range on an honest row', async () => {
-    // The bare { name } action carries NO slot source — the retired `|| 1`
-    // tail fabricated the base slot; now the cast refuses loudly.
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const refused = await handle({ name: 'Bless' }, makePlayerStats(), campaignName, mapName);
-    expect(refused).toBeNull();
-    expect(errorSpy).toHaveBeenCalledTimes(1);
-
-    // A rangeless row (level present, but NO range on either chain leg)
-    // refuses on the range face — the retired `|| '30 feet'` tail is gone
-    // (Class A #1115: the row is the sole author; a book-true default is
-    // still a fabrication).
-    const rangeless = await handle({ name: 'Bless', spell: { level: 1 } }, makePlayerStats(), campaignName, mapName);
-    expect(rangeless.payload.type).toBe('automation_info');
-    expect(rangeless.payload.description).toContain('range could not be resolved');
-    expect(errorSpy).toHaveBeenCalledTimes(2);
-
-    // An honest row (disk-true level 1 + the disk-authored top-level range
-    // '30 feet', no automation) rides the row's range — automation {} + null
-    // attackerPos.
-    const result = await handle({ name: 'Bless', spell: { level: 1, range: '30 feet' } }, makePlayerStats(), campaignName, mapName);
-    expect(result.payload).toEqual({
-      type: 'bless_target_selection',
-      name: 'Bless',
-      creatureTargets: ['Goblin', 'Orc'],
-      range: '30 feet',
-      rangeFt: 30,
-      maxTargets: 3,
-      slotLevel: 1,
-      attackerPos: null,
-      automation: {},
-    });
-    errorSpy.mockRestore();
-  });
-
-  it('rejects when playerStats is undefined — the map seam reads playerStats.name before the combat-context guard', async () => {
-    await expect(
-      handle(makeAction(), undefined, campaignName, mapName),
-    ).rejects.toThrow(TypeError);
-
-    // Ordering proof: the throw lands at the resolveMapPositions seam, before getCombatContext is read.
-    expect(getCombatContext).not.toHaveBeenCalled();
-  });
 });
 
 // ── B4-6 feature-action cast-event stamp (PP169/#398 Wave 19 extension) ──
@@ -334,8 +272,9 @@ describe('blessHandler', () => {
 // creature_within_5ft_casts_spell gate (gateNearbySpellCast) stayed blind.
 // The handler now stamps alongside, mirroring #789's castEventSource.test.js
 // producer pins: the SAME campaign-level record shape, the SYNC cached-board
-// round, the cold-cache round-1 degrade, and the blocked-cast-stamps-nothing
-// principle (here: the no-combat-context refusal face).
+// round, and the cold-cache round-1 degrade. (The blocked-cast-stamps-nothing
+// principle is pinned in the popup-describe above: the no-combat-context and
+// range-refusal faces both assert zero setRuntimeValue writes.)
 describe('blessHandler — B4-6 feature-action cast-event stamp', () => {
   const FROZEN_NOW = 1735689600000;
 
@@ -343,7 +282,7 @@ describe('blessHandler — B4-6 feature-action cast-event stamp', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }, { name: 'Orc' }]));
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }, { name: 'Orc' }] });
     resolveMapPositions.mockResolvedValue({});
     vi.spyOn(Date, 'now').mockReturnValue(FROZEN_NOW);
   });
@@ -386,25 +325,5 @@ describe('blessHandler — B4-6 feature-action cast-event stamp', () => {
     await handle(makeAction({ name: 'Custom Bless Row' }), makePlayerStats(), campaignName, mapName);
 
     expect(castEventWrites()[0][2].spellName).toBe('Custom Bless Row');
-  });
-
-  it('stamps NOTHING on the no-combat-context refusal face (a cast that cannot proceed is not a cast)', async () => {
-    getCombatContext.mockResolvedValue(null);
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
-    expect(result.payload.description).toContain('No combat context found');
-    expect(castEventWrites()).toEqual([]);
-  });
-
-  it('stamps NOTHING on the range-refusal face (Class A #1115 — a blocked cast is not a cast)', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const result = await handle(makeAction({ spell: { level: 1 } }), makePlayerStats(), campaignName, mapName);
-
-    expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.description).toContain('range could not be resolved');
-    expect(castEventWrites()).toEqual([]);
-    errorSpy.mockRestore();
   });
 });

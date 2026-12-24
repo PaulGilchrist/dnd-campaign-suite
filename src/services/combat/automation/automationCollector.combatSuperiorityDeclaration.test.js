@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-23
 // S252 F1 census — the combat_superiority_declaration row lane (the
 // MN-002 family pattern: #2082 grant_attack, #2083 movement/skill_check —
 // inherit for the next row type). The 2014 Lunging Attack declaration row
@@ -7,6 +8,16 @@
 // Fixture mirrors the maneuvers.js synthesis shape for the disk row
 // (public/data/maneuvers.json Lunging Attack — S252 F1 migration:
 // trigger melee_weapon_attack_declaration + declarationReachFeet 5).
+//
+// ── Combat-superiority collector family lane map (S252 F1 seat) ──
+// • Producer synthesis (processManeuvers → feature row): maneuvers.test.js.
+// • Builder envelope + route placement + interactive gate: THIS file (there
+//   is no separate builder-unit file for the declaration handler — the
+//   collector's exact-envelope pin IS the builder-seam pin here).
+// • Executor gates (declareManeuverForAttack stamp/spend/consume + corrupt
+//   row): maneuverDeclaration.test.js. Interactive-negative siblings
+//   (bonus_action/reaction rows) live in the movement/grantAttack collector
+//   files — do not duplicate them here.
 import { describe, it, expect } from 'vitest'
 import { collectAutomationFromFeatures } from './automationCollector.js'
 import { isInteractiveAutomation } from './automationService.js'
@@ -50,5 +61,30 @@ describe('collectAutomationFromFeatures – combat_superiority_declaration row (
         // action.automation.maneuverName off it.
         const mergedRow = { name: 'Lunging Attack', automation: result.specialActions[0] }
         expect(isInteractiveAutomation(mergedRow)).toBe(true)
+    })
+
+    // BATCH 4 no-fallback discipline pinned at the builder seam
+    // (combatSuperiority.js:150-154): maneuverName rides VERBATIM — a
+    // `|| feature.name` tail would fabricate a display name here (the mn004
+    // reactionEffect twin pins the same law for the reaction handler). The
+    // row still collects; the press-time dispatcher
+    // (dispatchers.js handleCombatSuperiorityDeclaration) refuses a nameless
+    // row before any pay — the collector never silently repairs it.
+    it('keeps a missing maneuverName undefined — no feature.name fabrication', () => {
+        const result = collectAutomationFromFeatures([{
+            name: 'Lunging Attack',
+            description: 'Corrupt row face — no maneuverName on the automation.',
+            automation: {
+                type: 'combat_superiority_declaration',
+                trigger: 'melee_weapon_attack_declaration',
+                declarationReachFeet: 5,
+                hasAutomation: true,
+            },
+            hasAutomation: true,
+        }], ps)
+        expect(result.specialActions).toHaveLength(1)
+        expect(result.specialActions[0].maneuverName).toBeUndefined()
+        // The rest of the row rides intact — only the fabricated-name face is refused.
+        expect(result.specialActions[0].trigger).toBe('melee_weapon_attack_declaration')
     })
 })

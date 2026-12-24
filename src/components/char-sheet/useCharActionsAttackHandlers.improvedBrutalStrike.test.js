@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // CLA-182 Improved Brutal Strike lane: the two hook-side seams the selection
 // service suite does NOT cover — (1) a handleAttackClick with lv9+lv13 riders
 // tied on dice count opens the chooser with the IMPROVED rider's payload
@@ -6,7 +6,8 @@
 // promotion is the behavior under test; sort semantics belong to
 // brutalStrikeSelection.test.js), and (2) the terminal confirms name the
 // rider from the chooser's choice payload — the CUSTOM riderName branch of
-// `riderName || 'Brutal Strike'` (source :311/:358).
+// `riderName || 'Brutal Strike'` (source :338/:385; the DEFAULT-fallback
+// branch is owned by useCharActionsAttackHandlers-2.test.js).
 // Scope note: the default 'Brutal Strike' fallback log is owned by
 // useCharActionsAttackHandlers-2.test.js (it passes riderName-less choices
 // and pins the full sticky/spend/roll/finally lane); CLA-044 gate semantics
@@ -20,10 +21,14 @@ import useCharActionsAttackHandlers from './useCharActionsAttackHandlers.js';
 // transitively live — the deliberately UNMOCKED assertCanAct, lineOfSightGate,
 // coverService and fleetStepService all import it, and the automock keeps
 // their store reads inert so the enforcement fast-path stays off on the
-// click lane. buffToggle/expirations/oncePerTurn run only in the full-mode
-// confirm case; friends/invisibility run on every committed click
-// (source:113-114) — mocked so the lane has no real side effects.
-// oncePerTurn returns a Promise: the source .catch()es its return value.
+// click lane. The same automock keeps the DEFAULT writeTargetEffectsBucket
+// writer inert in the full-chooser confirm (source :321-326) — no bucket
+// POST escapes. buffToggle/expirations run only in the full-mode confirm;
+// oncePerTurn in every brutal-strike confirm; friends/invisibility on every
+// committed click (source :149-150) — all mocked so the lane has no real
+// side effects. markOncePerTurn must return a Promise (the source .catch()es
+// it) but its resolution is never read on these lanes, so a bare resolve —
+// no implied payload contract (cf. -2.test.js #2065).
 vi.mock('../../hooks/runtime/useRuntimeState.js');
 vi.mock('../../services/ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve(undefined)),
@@ -40,7 +45,7 @@ vi.mock('../../services/rules/effects/expirations.js', () => ({
     addExpiration: vi.fn(),
 }));
 vi.mock('../../services/automation/common/oncePerTurn.js', () => ({
-    markOncePerTurn: vi.fn(() => Promise.resolve({ round: 1, activeCreature: 'DraconicDragon' })),
+    markOncePerTurn: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('../../services/rules/features/friendsService.js', () => ({
     endFriendsOnHostileAction: vi.fn(),
@@ -154,8 +159,8 @@ describe('CLA-182: Improved Brutal Strike selection → chooser payload & log na
         expect(deps.rollAttack).not.toHaveBeenCalled();
     });
 
-    // The riderName naming branch is duplicated at source :311 (full chooser)
-    // and :358 (brutalOnly chooser) — one it.each pins both. The choice
+    // The riderName naming branch is duplicated at source :338 (full chooser)
+    // and :385 (brutalOnly chooser) — one it.each pins both. The choice
     // payload carries exactly the riderName the chooser above stamped.
     it.each([
         ['full chooser (handleRecklessAttackConfirm)', (h, attack, choice) => h.handleRecklessAttackConfirm(attack, choice)],

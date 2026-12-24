@@ -1,16 +1,18 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Unit lane for the Cloak of Shadows handler (monk Way of Shadow, 3-focus toggle).
-// Pins the toggle semantics: activation deducts 3 focus (runtime focusPoints takes
-// precedence over class_levels.focus_points, with getClassFeatures().maxFocusPoints
-// then 0 as fallbacks), stamps the cloak_of_shadows buff (exact key incl. duration
-// passthrough vs '1_minute' default), and this handler's OWN invisibility stamps —
-// invisible condition and the campaign '_activeInvisibility_<player>' tracking key —
-// plus addExpiration shape and campaign-log entries. Deactivation removes the buff by
-// action name, strips invisible without touching other conditions, clears the tracking
-// key, and logs. This handler does NOT delegate to invisibilityShared; the shared
-// invisibility lanes live in buffs/invisibilityHandler suites (canonical there).
-// Consumers (stale-effect expiry, CharSummary badge rendering, automationCollector
-// typing, automationInfoBuilder temp handlers) are covered in their own suites.
+// Pins the toggle semantics: deactivation removes the buff by action name, strips
+// invisible without touching other conditions, clears the campaign
+// '_activeInvisibility_<player>' latch, logs, and returns the end popup. Activation
+// walks the focus chain (runtime focusPoints > class_levels.focus_points >
+// getClassFeatures().maxFocusPoints > 0), spends 3, stamps the cloak_of_shadows
+// buff (duration passthrough vs '1_minute' default — the makeAction factory
+// deliberately ships NO duration so the default cases exercise the handler's own
+// fallback), arms its OWN invisibility stamps (invisible condition + latch +
+// initiative expiration), and releases the S314 Hide reveal marker. This handler
+// does NOT delegate to invisibilityShared; the shared invisibility lanes live in
+// the buffs/invisibilityHandler suites (canonical there). Consumers (stale-effect
+// expiry, CharSummary badge rendering, automationCollector typing,
+// automationInfoBuilder temp handlers) are covered in their own suites.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle } from './cloakOfShadowsHandler.js';
@@ -54,12 +56,13 @@ function makePlayerStats(overrides = {}) {
     };
 }
 
+// Deliberately ships NO automation.duration: the handler's
+// `auto.duration || '1_minute'` fallback stays exercised by the duration cases.
 function makeAction(overrides = {}) {
     return {
         name: 'Cloak of Shadows',
         automation: {
             type: 'cloak_of_shadows',
-            duration: '1_minute',
             ...overrides.automation,
         },
         ...overrides,
@@ -81,13 +84,12 @@ describe('cloakOfShadowsHandler', () => {
     });
 
     describe('deactivation (toggle off)', () => {
-        const active = {
-            activeBuffs: [{ name: 'Cloak of Shadows', effect: 'cloak_of_shadows' }],
-        };
-
-        it('removes the buff and returns info popup when feature is active', async () => {
+        it('removes the buff by action name, clears the invisibility latch, logs, and returns the end popup', async () => {
             mockRuntime({
-                activeBuffs: [...active.activeBuffs, { name: 'Other Buff' }],
+                activeBuffs: [
+                    { name: 'Cloak of Shadows', effect: 'cloak_of_shadows' },
+                    { name: 'Other Buff' },
+                ],
             });
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
@@ -104,11 +106,26 @@ describe('cloakOfShadowsHandler', () => {
                 [{ name: 'Other Buff' }],
                 campaignName,
             );
+            expect(setRuntimeValue).toHaveBeenCalledWith(
+                'campaign',
+                `_activeInvisibility_${playerName}`,
+                null,
+                campaignName,
+            );
+
+            // Exactly one honest deactivation row — no fabricated extras.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'ability_use',
+                characterName: playerName,
+                abilityName: 'Cloak of Shadows',
+                description: 'TestMonk ended Cloak of Shadows.',
+            });
         });
 
-        it('removes invisible condition on deactivation', async () => {
+        it('removes invisible from conditions, leaving other conditions intact', async () => {
             mockRuntime({
-                ...active,
+                activeBuffs: [{ name: 'Cloak of Shadows', effect: 'cloak_of_shadows' }],
                 activeConditions: ['invisible', 'frightened'],
             });
 
@@ -122,8 +139,11 @@ describe('cloakOfShadowsHandler', () => {
             );
         });
 
-        it('does not modify conditions if invisible is not present', async () => {
-            mockRuntime({ ...active, activeConditions: ['frightened'] });
+        it('leaves conditions untouched when invisible is not present', async () => {
+            mockRuntime({
+                activeBuffs: [{ name: 'Cloak of Shadows', effect: 'cloak_of_shadows' }],
+                activeConditions: ['frightened'],
+            });
 
             await handle(makeAction(), makePlayerStats(), campaignName);
 
@@ -134,36 +154,10 @@ describe('cloakOfShadowsHandler', () => {
                 campaignName,
             );
         });
-
-        it('clears invisibility tracking key on deactivation', async () => {
-            mockRuntime(active);
-
-            await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'campaign',
-                `_activeInvisibility_${playerName}`,
-                null,
-                campaignName,
-            );
-        });
-
-        it('logs deactivation to campaign log', async () => {
-            mockRuntime(active);
-
-            await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(addEntry).toHaveBeenCalledWith(campaignName, {
-                type: 'ability_use',
-                characterName: playerName,
-                abilityName: 'Cloak of Shadows',
-                description: 'TestMonk ended Cloak of Shadows.',
-            });
-        });
     });
 
     describe('focus point validation', () => {
-        it('returns error when focus points are below 3', async () => {
+        it('refuses activation below 3 focus with an honest error and zero writes', async () => {
             mockRuntime({ activeBuffs: [], focusPoints: 2 });
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
@@ -179,7 +173,7 @@ describe('cloakOfShadowsHandler', () => {
     describe('focus point fallback', () => {
         const noFocus = { activeBuffs: [], focusPoints: null };
 
-        it('uses getClassFeatures maxFocusPoints when class_levels is missing', async () => {
+        it('funds the cast from getClassFeatures maxFocusPoints when class_levels is missing', async () => {
             mockRuntime(noFocus);
             getClassFeatures.mockReturnValue({ maxFocusPoints: 3 });
 
@@ -189,7 +183,7 @@ describe('cloakOfShadowsHandler', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('activated');
             expect(getClassFeatures).toHaveBeenCalledWith(stats);
-            // maxFocus 3 (fallback) minus 3 cost — proves the fallback funded the cast
+            // maxFocus 3 (fallback) minus 3 cost — proves the fallback funded the cast.
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 playerName,
                 'focusPoints',
@@ -198,7 +192,7 @@ describe('cloakOfShadowsHandler', () => {
             );
         });
 
-        it('defaults to 0 focus when no class data or fallback available', async () => {
+        it('refuses with "have 0" when no class data and no fallback exist', async () => {
             mockRuntime(noFocus);
             getClassFeatures.mockReturnValue({});
 
@@ -216,7 +210,7 @@ describe('cloakOfShadowsHandler', () => {
     });
 
     describe('activation', () => {
-        it('spends 3 focus points and adds buff to empty buffs', async () => {
+        it('spends 3 runtime focus points (precedence over class_levels) and stamps the grant buff + popup', async () => {
             mockRuntime({ activeBuffs: [], focusPoints: 5 });
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
@@ -228,6 +222,8 @@ describe('cloakOfShadowsHandler', () => {
                 2,
                 campaignName,
             );
+            // The fixture ships no automation.duration — '1_minute' is the
+            // handler's own default.
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 playerName,
                 'activeBuffs',
@@ -247,23 +243,7 @@ describe('cloakOfShadowsHandler', () => {
             );
         });
 
-        it('appends buff to existing buffs', async () => {
-            mockRuntime({ activeBuffs: [{ name: 'Existing Buff' }], focusPoints: 5 });
-
-            await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                'activeBuffs',
-                expect.arrayContaining([
-                    expect.objectContaining({ name: 'Existing Buff' }),
-                    expect.objectContaining({ name: 'Cloak of Shadows' }),
-                ]),
-                campaignName,
-            );
-        });
-
-        it('treats non-array activeBuffs as empty array', async () => {
+        it('tolerates a non-array activeBuffs value as empty', async () => {
             mockRuntime({ activeBuffs: 'not-an-array', focusPoints: 5 });
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
@@ -280,45 +260,33 @@ describe('cloakOfShadowsHandler', () => {
             );
         });
 
-        it('uses custom duration from automation config', async () => {
+        it.each([
+            {
+                label: 'custom duration passes through',
+                automation: { duration: 'until_end_of_turn' },
+                expectedDuration: 'until_end_of_turn',
+            },
+            {
+                label: 'missing duration defaults to 1_minute',
+                automation: {},
+                expectedDuration: '1_minute',
+            },
+        ])('buff duration: $label', async ({ automation, expectedDuration }) => {
             mockRuntime({ activeBuffs: [], focusPoints: 5 });
 
-            await handle(
-                makeAction({ automation: { duration: 'until_end_of_turn' } }),
-                makePlayerStats(),
-                campaignName,
-            );
+            await handle(makeAction({ automation }), makePlayerStats(), campaignName);
 
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 playerName,
                 'activeBuffs',
                 expect.arrayContaining([
-                    expect.objectContaining({ duration: 'until_end_of_turn' }),
+                    expect.objectContaining({ duration: expectedDuration }),
                 ]),
                 campaignName,
             );
         });
 
-        it('uses default duration when automation has no duration', async () => {
-            mockRuntime({ activeBuffs: [], focusPoints: 5 });
-
-            await handle(
-                makeAction({ automation: {} }),
-                makePlayerStats(),
-                campaignName,
-            );
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                'activeBuffs',
-                expect.arrayContaining([
-                    expect.objectContaining({ duration: '1_minute' }),
-                ]),
-                campaignName,
-            );
-        });
-
-        it('sets invisible condition on activation', async () => {
+        it('arms the grant: Invisible condition + campaign latch + initiative expiration', async () => {
             mockRuntime({ activeBuffs: [], focusPoints: 5, activeConditions: [] });
 
             await handle(makeAction(), makePlayerStats(), campaignName);
@@ -329,9 +297,23 @@ describe('cloakOfShadowsHandler', () => {
                 ['invisible'],
                 campaignName,
             );
+            // Latch consumed by endInvisibilityOnHostileAction.
+            expect(setRuntimeValue).toHaveBeenCalledWith(
+                'campaign',
+                `_activeInvisibility_${playerName}`,
+                playerName,
+                campaignName,
+            );
+            expect(addExpiration).toHaveBeenCalledWith({
+                attackerName: playerName,
+                targetName: playerName,
+                effects: [{ type: 'condition', condition: 'invisible' }],
+                campaignName,
+                expireOnCreatureName: playerName,
+            });
         });
 
-        it('does not duplicate invisible if already present', async () => {
+        it('does not re-stamp invisible when already present', async () => {
             mockRuntime({
                 activeBuffs: [],
                 focusPoints: 5,
@@ -346,32 +328,13 @@ describe('cloakOfShadowsHandler', () => {
             expect(activeCondCalls).toHaveLength(0);
         });
 
-        it('sets invisibility tracking key on activation', async () => {
-            mockRuntime({ activeBuffs: [], focusPoints: 5, activeConditions: [] });
-
-            await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'campaign',
-                `_activeInvisibility_${playerName}`,
-                playerName,
-                campaignName,
-            );
-        });
-
-        it('registers initiative expiration via addExpiration', async () => {
-            mockRuntime({ activeBuffs: [], focusPoints: 5, activeConditions: [] });
-
-            await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'condition', condition: 'invisible' }], campaignName, rounds: undefined, expireOnCreatureName: playerName });
-        });
-
         it('logs activation to campaign log', async () => {
             mockRuntime({ activeBuffs: [], focusPoints: 5, activeConditions: [] });
 
             await handle(makeAction(), makePlayerStats(), campaignName);
 
+            // Exactly one honest activation row — no fabricated extras.
+            expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith(campaignName, {
                 type: 'ability_use',
                 characterName: playerName,
@@ -404,8 +367,9 @@ describe('cloakOfShadowsHandler', () => {
             // Focus still spent.
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'focusPoints', 2, campaignName);
 
-            // ONE activeBuffs write: the marker is filtered out, the sibling
-            // buff survives, the grant buff rides the SAME write.
+            // ONE activeBuffs write: the exact-array equality below proves the
+            // marker was filtered out and the sibling buff survived, with the
+            // grant buff riding the SAME write.
             const buffCalls = setRuntimeValue.mock.calls.filter(
                 call => call[1] === 'activeBuffs' && call[0] === playerName,
             );
@@ -414,7 +378,6 @@ describe('cloakOfShadowsHandler', () => {
                 { name: 'Existing Buff', effect: 'existing' },
                 expect.objectContaining({ name: 'Cloak of Shadows', effect: 'cloak_of_shadows' }),
             ]);
-            expect(buffCalls[0][2].some(b => b.name === 'Hide')).toBe(false);
 
             // TWO rows: the activation + the marker release (release-only-on-actual-release).
             expect(addEntry).toHaveBeenCalledTimes(2);

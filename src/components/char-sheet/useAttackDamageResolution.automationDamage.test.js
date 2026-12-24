@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useAttackDamageResolution from './useAttackDamageResolution.js';
 
@@ -88,26 +88,22 @@ function runtimeDefaults() {
     getRuntimeValue.mockImplementation(defaultRuntimeValue);
 }
 
-function UseAttackDamageResolution(stats = mockPlayerStats, mapName = null) {
+function UseAttackDamageResolution(stats) {
     const setModalState = vi.fn();
-    const setPopupHtml = vi.fn();
     const rollDamage = vi.fn();
-    const resumeRef = { current: null };
-    const buildCtxSync = vi.fn(() => Promise.resolve({ targetName: 'Goblin' }));
     const hook = useAttackDamageResolution({
         playerStats: stats,
         campaignName: mockCampaignName,
-        mapName,
+        mapName: null,
         popupHtml: null,
-        setPopupHtml,
+        setPopupHtml: vi.fn(),
         rollDamage,
-        buildCtx: mapName ? vi.fn(() => Promise.resolve({ targetName: 'Goblin' })) : undefined,
-        buildCtxSync,
+        buildCtxSync: vi.fn(() => Promise.resolve({ targetName: 'Goblin' })),
         setModalState,
         setPendingDamage: vi.fn(),
-        resumeRef,
+        resumeRef: { current: null },
     });
-    return { hook, rollDamage, setModalState, setPopupHtml, resumeRef, buildCtxSync };
+    return { hook, rollDamage, setModalState };
 }
 
 describe('useAttackDamageResolution - automation damage trigger dispatch', () => {
@@ -143,10 +139,10 @@ describe('useAttackDamageResolution - automation damage trigger dispatch', () =>
         it.each([
             { label: 'explicit Force type', action: gwmAction('Force'), expected: { formula: '1d12+3 [slashing] + 1d4 [force]', total: 19 } },
             { label: 'same_as_weapon borrows the weapon type', action: gwmAction('same_as_weapon'), expected: { formula: '1d12+3 [slashing] + 1d4 [slashing]', total: 19 } },
-        ])('applies $label on a Heavy weapon', async ({ action, expected }) => {
+        ])('applies $label on a Heavy weapon hit', async ({ action, expected }) => {
             const { hook, rollDamage } = UseAttackDamageResolution({ ...mockPlayerStats, automation: { actions: [action], passives: [] } });
 
-            await hook.resolveAttackDamage(heavyAttack);
+            await hook.resolveAttackDamage(heavyAttack, { hit: true });
 
             expect(rollDamage).toHaveBeenCalledTimes(1);
             expect(rollDamage).toHaveBeenCalledWith({
@@ -168,14 +164,18 @@ describe('useAttackDamageResolution - automation damage trigger dispatch', () =>
             await hook.resolveAttackDamage({
                 name: 'Longsword', damage: '1d8+3', damageType: 'Slashing',
                 weaponType: 'melee', properties: [],
-            });
+            }, { hit: true });
 
             // positive leg is pinned above — here the Heavy gate keeps 1d4 unspent
             expect(rollDamage).toHaveBeenCalledTimes(1);
-            expect(rollDamage).toHaveBeenCalledWith(expect.objectContaining({
+            expect(rollDamage).toHaveBeenCalledWith({
+                name: 'Longsword',
                 formula: '1d8+3 [slashing]',
                 total: 11,
-            }));
+                rolls: [8],
+                modifier: 3,
+                context: expect.any(Object),
+            });
             expect(evaluateAutoExpression).not.toHaveBeenCalledWith('1d4', expect.anything());
         });
     });
@@ -186,40 +186,27 @@ describe('useAttackDamageResolution - automation damage trigger dispatch', () =>
             weaponType: 'melee', properties: ['Heavy'], abilityName: 'Strength',
         };
 
-        it('hits raging+reckless+Strength: rolls 2d6 once, stamps _frenzyUsedRound, no modal', async () => {
-            const { hook, rollDamage, setModalState } = UseAttackDamageResolution({
-                ...mockPlayerStats,
-                automation: { actions: [FRENZY_ACTION], passives: [] },
-            });
-
-            await hook.resolveAttackDamage(frenzyAttack, { hit: true });
-
-            expect(rollDamage).toHaveBeenCalledTimes(1);
-            expect(rollDamage).toHaveBeenCalledWith({
-                name: 'Greataxe',
-                formula: '1d12+3 [slashing] + 2d6 [slashing]',
-                total: 27,
-                rolls: [12, 6, 6],
-                modifier: 3,
-                context: expect.objectContaining({ hit: true }),
-            });
-            // featureRiders step null-clears unrelated keys on every attack —
-            // pin the one frenzy latch write it must make.
-            const stampCalls = setRuntimeValue.mock.calls.filter(c => c[1] === '_frenzyUsedRound');
-            expect(stampCalls).toEqual([['TestFighter', '_frenzyUsedRound', { round: 1, activeCreature: 'TestFighter' }, mockCampaignName]]);
-            // inline rider: no modal may open on the triggering hit
-            const modalOpens = setModalState.mock.calls.filter(([u]) => Object.values(u || {}).some(Boolean));
-            expect(modalOpens).toHaveLength(0);
-        });
-
+        // One table, every gate face of the once-per-round contract: the positive
+        // row proves the lane FIRES end-to-end; the skip rows prove each gate
+        // (latch used / round advanced / rage buff / miss) withholds it. All rows
+        // pin the full rollDamage shape, the exact latch record (or zero writes),
+        // and the no-modal contract of the inline rider lane.
         it.each([
+            {
+                label: 'hits raging+reckless+Strength: rolls 2d6 once, stamps _frenzyUsedRound',
+                hit: true,
+                formula: '1d12+3 [slashing] + 2d6 [slashing]', total: 27, rolls: [12, 6, 6],
+                stamp: { round: 1, activeCreature: 'TestFighter' },
+            },
             {
                 label: 'skips when already used this round, latch untouched',
                 setup: () => getRuntimeValue.mockImplementation((_n, key) => {
                     if (key === '_frenzyUsedRound') return { round: 1, activeCreature: 'TestFighter' };
                     return defaultRuntimeValue(_n, key);
                 }),
-                formula: '1d12+3 [slashing]', total: 15, stamped: false,
+                hit: true,
+                formula: '1d12+3 [slashing]', total: 15, rolls: [12],
+                stamp: null,
             },
             {
                 label: 're-arms when the round advanced',
@@ -230,7 +217,9 @@ describe('useAttackDamageResolution - automation damage trigger dispatch', () =>
                         return defaultRuntimeValue(_n, key);
                     });
                 },
-                formula: '1d12+3 [slashing] + 2d6 [slashing]', total: 27, stamped: true, round: 2,
+                hit: true,
+                formula: '1d12+3 [slashing] + 2d6 [slashing]', total: 27, rolls: [12, 6, 6],
+                stamp: { round: 2, activeCreature: 'TestFighter' },
             },
             {
                 label: 'skips when the rage buff is missing (no damageBonusExpression)',
@@ -238,57 +227,64 @@ describe('useAttackDamageResolution - automation damage trigger dispatch', () =>
                     if (key === 'activeBuffs') return [{ effect: 'advantage_attacks_advantage_against' }];
                     return null;
                 }),
-                formula: '1d12+3 [slashing]', total: 15, stamped: false,
+                hit: true,
+                formula: '1d12+3 [slashing]', total: 15, rolls: [12],
+                stamp: null,
             },
             {
                 label: 'skips on a miss',
-                setup: () => runtimeDefaults(),
                 hit: false,
-                formula: '1d12+3 [slashing]', total: 15, stamped: false,
+                formula: '1d12+3 [slashing]', total: 15, rolls: [12],
+                stamp: null,
             },
-        ])('Frenzy: $label', async ({ setup, hit, formula, total, stamped, round }) => {
-            setup();
-            const { hook, rollDamage } = UseAttackDamageResolution({
+        ])('Frenzy: $label', async ({ setup, hit, formula, total, rolls, stamp }) => {
+            setup?.();
+            const { hook, rollDamage, setModalState } = UseAttackDamageResolution({
                 ...mockPlayerStats,
                 automation: { actions: [FRENZY_ACTION], passives: [] },
             });
 
-            await hook.resolveAttackDamage(frenzyAttack, { hit: hit ?? true });
-
-            expect(rollDamage).toHaveBeenCalledTimes(1);
-            expect(rollDamage).toHaveBeenCalledWith(expect.objectContaining({ formula, total }));
-            const stampCalls = setRuntimeValue.mock.calls.filter(c => c[1] === '_frenzyUsedRound');
-            if (stamped) {
-                expect(stampCalls).toEqual([['TestFighter', '_frenzyUsedRound', { round: round ?? 1, activeCreature: 'TestFighter' }, mockCampaignName]]);
-            } else {
-                expect(stampCalls).toHaveLength(0);
-            }
-        });
-    });
-
-    describe('empty automation', () => {
-        const plainAttack = {
-            name: 'Longsword', damage: '1d8+3', damageType: 'Slashing',
-            weaponType: 'melee', properties: [],
-        };
-
-        it.each([
-            { label: 'empty actions[]', automation: { actions: [], passives: [] } },
-            { label: 'automation missing entirely', automation: undefined },
-        ])('delivers base weapon damage only when $label', async ({ automation }) => {
-            const { hook, rollDamage } = UseAttackDamageResolution({ ...mockPlayerStats, automation });
-
-            await hook.resolveAttackDamage(plainAttack);
+            await hook.resolveAttackDamage(frenzyAttack, { hit });
 
             expect(rollDamage).toHaveBeenCalledTimes(1);
             expect(rollDamage).toHaveBeenCalledWith({
-                name: 'Longsword',
-                formula: '1d8+3 [slashing]',
-                total: 11,
-                rolls: [8],
+                name: 'Greataxe',
+                formula,
+                total,
+                rolls,
                 modifier: 3,
-                context: expect.any(Object),
+                context: expect.objectContaining({ hit }),
             });
+            // featureRiders step null-clears unrelated keys on every attack —
+            // pin the one frenzy latch write it must make (exact record, or none).
+            const stampCalls = setRuntimeValue.mock.calls.filter(c => c[1] === '_frenzyUsedRound');
+            if (stamp) {
+                expect(stampCalls).toEqual([['TestFighter', '_frenzyUsedRound', stamp, mockCampaignName]]);
+            } else {
+                expect(stampCalls).toHaveLength(0);
+            }
+            // inline rider: no modal may open on the triggering attack
+            const modalOpens = setModalState.mock.calls.filter(([u]) => Object.values(u || {}).some(Boolean));
+            expect(modalOpens).toHaveLength(0);
+        });
+    });
+
+    it('delivers base weapon damage only when automation is missing entirely', async () => {
+        const { hook, rollDamage } = UseAttackDamageResolution({ ...mockPlayerStats, automation: undefined });
+
+        await hook.resolveAttackDamage({
+            name: 'Longsword', damage: '1d8+3', damageType: 'Slashing',
+            weaponType: 'melee', properties: [],
+        }, { hit: true });
+
+        expect(rollDamage).toHaveBeenCalledTimes(1);
+        expect(rollDamage).toHaveBeenCalledWith({
+            name: 'Longsword',
+            formula: '1d8+3 [slashing]',
+            total: 11,
+            rolls: [8],
+            modifier: 3,
+            context: expect.any(Object),
         });
     });
 });

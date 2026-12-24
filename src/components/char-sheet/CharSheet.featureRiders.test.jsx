@@ -1,25 +1,30 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // CharSheet sheet-side feature-rider wiring lane: spend flags, resource
 // decrements, log shapes, and tracker updates produced by CharSheet.handlers
 // invocations.
 //
-// Trimmed 2026-10-16 (20 → 13 tests). Lane ownership after the trim:
-//   - handleReroll Indomitable consumption, level tiers, and Fanatical
-//     Focus / Disciplined Survivor log names → CharSheet.handlers.indomitable.test.jsx
-//     (only the raging-lane fanaticalFocusUsed store write stays here).
-//   - Puncture, Savage Attacker choice math, Tactical Mind refusal tiers,
-//     Psi-Bolstered Knack eligibility → CharSheet.handlers4.test.jsx (its
-//     versions assert the same paths with stricter popup/damage shape).
+// Lane ownership (2026-12-24 assertion-surface pass, 22 → 21 it blocks):
+//   - handleReroll: Indomitable consumption, level tiers, Disciplined Survivor
+//     focus spend, and the raging lane's log copy + lane-isolation negatives
+//     → CharSheet.handlers.indomitable.test.jsx (only the fanaticalFocusUsed
+//     store write — explicitly delegated there to this file — stays).
+//   - handleStrokeOfLuck: the conversion record rewrite, the Boon latch record,
+//     the lock-helper round-trip, and both handlers' log copy →
+//     CharSheet.handlers.miss-conversion.test.jsx +
+//     services/rules/features/boonOfCombatProwess.test.js. This file keeps only
+//     the cross-lane spend-flag isolation (each conversion stamps its own flag,
+//     never the sibling's) + the Boon target note.
+//   - handleBardicInspiration honest-omission: the string-die and dice-less
+//     faces (same resolvePopupLogFace null branch) fold into one it.each.
+//   - handleSuperiorityManeuver: the exact popup content, guards, corrupt-bucket
+//     faces, and B6-7 base → CharSheet.handlers4.test.jsx. Puncture, Savage
+//     Attacker, Tactical Mind, Psi-Bolstered Knack → same file.
 //   - BI feature injection (UI) → CharSheet.bardicInspiration.test.jsx.
-// Consolidated here: the five Bardic-Inspiration spend tests fold into one
-// it.each exact-shape matrix (numeric args, string args, missing checkName —
-// same execution path) plus the abort-without-spend guard.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
   BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY,
-  boonOfCombatProwessLocked,
 } from '../../services/rules/features/boonOfCombatProwess.js';
 import {
   handleReroll,
@@ -121,7 +126,7 @@ const campaignName = 'test-campaign';
 
 // ---------------------------------------------------------------------------
 // Tests — handleReroll (Fanatical Focus lane only; Indomitable consumption
-// and Disciplined Survivor focus spend live in CharSheet.handlers.indomitable.test.jsx)
+// and Disciplined Survivor focus spend live in CharSheet.handlers.indomitable.test.js)
 // ---------------------------------------------------------------------------
 
 describe('handleReroll', () => {
@@ -130,12 +135,14 @@ describe('handleReroll', () => {
     mockStore.clear();
   });
 
-  it('raging reroll consumes Fanatical Focus without collateral writes to focusPoints or indomitableUses', () => {
+  // The raging lane's log copy and its focusPoints/indomitableUses
+  // lane-isolation negatives are pinned in CharSheet.handlers.indomitable.test.js
+  // (which delegates the fanaticalFocusUsed store write to this file) — only
+  // the write itself is asserted here.
+  it('raging reroll consumes Fanatical Focus — stamps fanaticalFocusUsed', () => {
     handleReroll(createPlayerStats(), campaignName, { autoRerollCondition: 'raging' });
 
     expect(mockStore.get('Test Character:fanaticalFocusUsed')).toBe(true);
-    expect(mockStore.get('Test Character:focusPoints')).toBeUndefined();
-    expect(mockStore.get('Test Character:indomitableUses')).toBeUndefined();
   });
 });
 
@@ -143,46 +150,40 @@ describe('handleReroll', () => {
 // Tests — handleStrokeOfLuck
 // ---------------------------------------------------------------------------
 
+// The conversion record rewrite, the Boon latch record, the lock-helper
+// round-trip, and both handlers' log copy are owned by
+// CharSheet.handlers.miss-conversion.test.jsx + boonOfCombatProwess.test.js.
+// This lane pins only the spend-flag isolation contract: each conversion
+// stamps ITS OWN flag and never the sibling's.
 describe('handleStrokeOfLuck', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockStore.clear();
   });
 
-  it('CLA-339: stroke of luck use stamps strokeOfLuckUsed only, no boon round-latch collateral, and logs ability_use', async () => {
-    const { addEntry } = await import('../../services/ui/logService.js');
+  it('CLA-339: stroke of luck stamps strokeOfLuckUsed and never the Boon round latch', async () => {
     const stats = createPlayerStats();
 
-    handleStrokeOfLuck(stats, campaignName, { name: 'Shortsword', rolls: [6], bonus: 8, hit: false }, 'strokeOfLuck');
+    await handleStrokeOfLuck(stats, campaignName, { name: 'Shortsword', rolls: [6], bonus: 8, hit: false }, 'strokeOfLuck');
 
     expect(mockStore.get('Test Character:strokeOfLuckUsed')).toBe(true);
     expect(mockStore.get(`Test Character:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`)).toBeUndefined();
-    expect(addEntry).toHaveBeenCalled();
-    const entry = addEntry.mock.calls.at(-1)[1];
-    expect(entry.type).toBe('ability_use');
-    expect(entry.abilityName).toBe('Stroke of Luck');
-    expect(entry.description).toContain('d20 6 → 20');
-    expect(entry.description).toContain('total 14 → 28');
   });
 
-  it('FT-007: boon of combat prowess use latches the current round (locked until it advances), never strokeOfLuckUsed, and logs the conversion', async () => {
+  it('FT-007: boon of combat prowess never stamps strokeOfLuckUsed and logs the conversion vs the target', async () => {
     const { addEntry } = await import('../../services/ui/logService.js');
     const stats = createPlayerStats();
 
     await handleStrokeOfLuck(stats, campaignName, { name: 'Shortsword', rolls: [4], bonus: 8, hit: false, targetName: 'Knight 1' }, 'boonOfCombatProwess');
 
-    // getCurrentCombatRound is mocked to round 1 — the latch must stamp exactly that
-    // round (W11(a) canonical { round, activeCreature } record), and the real lock
-    // helper must consult it to refuse a second spend this round.
-    expect(mockStore.get(`Test Character:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`)).toEqual({ round: 1, activeCreature: 'Test Character' });
-    expect(boonOfCombatProwessLocked('Test Character', campaignName)).toBe(true);
+    // The latch record + lock-helper bridge are pinned elsewhere (see header);
+    // the addEntry row proves the Boon lane ran to completion, so the missing
+    // stroke flag below is a real isolation result, not a no-op artifact.
     expect(mockStore.get('Test Character:strokeOfLuckUsed')).toBeUndefined();
     expect(addEntry).toHaveBeenCalled();
     const entry = addEntry.mock.calls.at(-1)[1];
     expect(entry.type).toBe('ability_use');
-    expect(entry.abilityName).toBe('Boon of Combat Prowess');
     expect(entry.description).toContain('vs Knight 1');
-    expect(entry.description).toContain('Miss converted to Hit');
   });
 });
 
@@ -240,24 +241,44 @@ describe('handleBardicInspiration', () => {
     expect(mockStore.get('Test Character:bardicInspirationDie')).toBe('12');
   });
 
-  // B6-7 honest-pin FLIP (strongest form): the string-die popup used to sum
-  // numerically ('10' + '9' = 19, the anti-'1912' fix). Under the #827
-  // template the strict RAW finiteness gate REFUSES string dice instead —
-  // computeFinalRoll passes raw values through, so a laundered '10' would
-  // concatenate ('10' + 9 = '109'). The never-concatenate guarantee is now
-  // structural (refusal, not laundering): the dice-less honest-omission face
-  // logs the validated die fact without the check-total arithmetic.
-  it('a string-die popup omits the arithmetic — the strict raw gate refuses to launder (never concatenate)', async () => {
+  // B6-7 (#827 template) honest-omission family — two input faces, ONE
+  // resolvePopupLogFace null branch: the strict RAW finiteness gate REFUSES
+  // rather than launders. (a) A string-die popup used to sum numerically
+  // ('10' + '9' = 19, the anti-'1912' fix); under computeFinalRoll's raw
+  // pass-through a laundered '10' would concatenate ('10' + 9 = '109') — the
+  // gate refuses, never launders. (b) A dice-less popup must omit the
+  // arithmetic instead of fabricating "(0 + 9 = 9)". Either way the action
+  // stands: the validated die fact logs (numeric-normalized) and the grant
+  // clears exactly as on the honest face.
+  it.each([
+    {
+      label: 'string-die popup is refused, never laundered (the anti-"1912" concatenation fix)',
+      popupHtml: { name: 'Insight', rolls: ['10'], bonus: '9', modifier: '0' },
+      dieValue: '2',
+      dieSize: '12',
+      rejectClause: 'd20',
+    },
+    {
+      label: 'dice-less popup omits the check arithmetic (never a fabricated "(0 + 9 = 9)")',
+      popupHtml: { name: 'Insight', rolls: [], bonus: 9 },
+      dieValue: 2,
+      dieSize: 12,
+      rejectClause: '(0',
+    },
+  ])('B6-7 honest omission — $label', async ({ popupHtml, dieValue, dieSize, rejectClause }) => {
     const { addEntry } = await import('../../services/ui/logService.js');
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockStore.set('Test Character:bardicInspirationDie', '12');
     mockStore.set('Test Character:bardicInspirationGrantedBy', 'Bard');
     try {
-      await handleBardicInspiration(createPlayerStats(), campaignName, { name: 'Insight', rolls: ['10'], bonus: '9', modifier: '0' }, '2', '12');
+      await handleBardicInspiration(createPlayerStats(), campaignName, popupHtml, dieValue, dieSize);
 
       const entry = addEntry.mock.calls[0][1];
       expect(entry.description).toBe('Test Character used Bardic Inspiration (1d12, rolled 2) on Insight. Inspiration granted by Bard.');
-      expect(entry.description).not.toContain('d20');
+      expect(entry.description).not.toContain(rejectClause);
+      // The die value is numeric-normalized even from a string face (log
+      // consumers read a numeric dieValue).
+      expect(entry.dieValue).toBe(2);
       expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
       // The action stands — the grant clears exactly as on the honest face.
       expect(mockStore.get('Test Character:bardicInspirationDie')).toBe(null);
@@ -290,25 +311,6 @@ describe('handleBardicInspiration', () => {
 
     const entry = addEntry.mock.calls[0][1];
     expect(entry.description).toBe(expectedDescription);
-  });
-
-  it('B6-7: a dice-less popup omits the check arithmetic (never a fabricated "(0 + 9 = 9)") — the grant still clears', async () => {
-    const { addEntry } = await import('../../services/ui/logService.js');
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockStore.set('Test Character:bardicInspirationDie', '12');
-    mockStore.set('Test Character:bardicInspirationGrantedBy', 'Bard');
-    try {
-      await handleBardicInspiration(createPlayerStats(), campaignName, { name: 'Insight', rolls: [], bonus: 9 }, 2, 12);
-
-      const entry = addEntry.mock.calls[0][1];
-      expect(entry.description).toBe('Test Character used Bardic Inspiration (1d12, rolled 2) on Insight. Inspiration granted by Bard.');
-      expect(entry.description).not.toContain('(0');
-      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
-      expect(mockStore.get('Test Character:bardicInspirationDie')).toBe(null);
-      expect(mockStore.get('Test Character:bardicInspirationGrantedBy')).toBe(null);
-    } finally {
-      consoleError.mockRestore();
-    }
   });
 
   // B5-13 no-fallback law (the CharSheet.handlers sibling of the DRL :93
@@ -533,12 +535,9 @@ describe('handleSuperiorityManeuver', () => {
     expect(entry.description).toContain('Rolled d8 for 8.');
     expect(entry.description).toContain('18 → 26');
 
-    // The honest roll returns so the popup lane's result row lands from it.
+    // The honest roll returns so the popup lane's result row lands from it
+    // (the exact popup content is pinned in CharSheet.handlers4.test.jsx).
     expect(result).toEqual({ maneuverName: 'Tripping Attack', dieValue: 8, superiorityDieSize: 8, newTotal: 26 });
-    expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'automation_info',
-      name: 'Tripping Attack',
-    }));
   });
 
   it('CLA-286 Relentless: the canonical roll returns expendedDie=false and the executor passes the flag through — the spend gate decides, the pool is untouched', async () => {

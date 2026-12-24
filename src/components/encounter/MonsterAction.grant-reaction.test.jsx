@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-0882 component lane: GrantReactionLink chip in MonsterAction.jsx — automation
 // {type:"monster_grant_reaction", effect:"incite_rampage", range_ft:60} (Gnoll Pack
 // Lord "Incite Rampage") arms a clickable .mc-dice-link-grantreaction role=button
@@ -11,7 +11,7 @@
 // precedent — refusal adjudication lives in the resolver). Gate COMPUTATION and the
 // spend/te/clock/refusal economy are owned by monsterGrantReaction.test.js and the
 // MonsterCardHelpers recharge/gated-reaction helper lanes — never restated here.
-import { render, fireEvent, screen } from '@testing-library/react';
+import { render, fireEvent, screen, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { MonsterAction } from './MonsterAction.jsx';
 import monsters from '../../../public/data/monsters.json';
@@ -72,16 +72,18 @@ describe('MA-0882 Incite Rampage grant-reaction chip (MonsterAction press lane)'
     expect(onGrantReactionRow.mock.calls[0][0]).toBe(INCITE_ROW);
   });
 
-  it('closed arm (incapacitated attacker): chip renders but zero dispatch', () => {
+  it('closed arm (incapacitated attacker, or missing handler seam): chip renders, press is inert', () => {
+    // One branch, two gate conditions (#417 closed-gate canon — the source keeps the
+    // span with onClick undefined): attackerCannotAct or a missing seam both make
+    // `clickable` false. Incapacitated press dispatches NOTHING; the handlerless
+    // render must still show the chip and never throw.
     const { onGrantReactionRow } = renderGrantRow({ attackerCannotAct: true });
-    const chip = screen.getByRole('button', { name: /Incite/ });
-    fireEvent.click(chip);
+    fireEvent.click(screen.getByRole('button', { name: /Incite/ }));
     expect(onGrantReactionRow).not.toHaveBeenCalled();
-  });
 
-  it('closed arm (missing handler seam): chip renders, click never throws', () => {
-    const { getByRole } = renderGrantRow({ omitHandler: true });
-    expect(() => fireEvent.click(getByRole('button', { name: /Incite/ }))).not.toThrow();
+    cleanup();
+    renderGrantRow({ omitHandler: true });
+    expect(() => fireEvent.click(screen.getByRole('button', { name: /Incite/ }))).not.toThrow();
   });
 
   it('non-grant rows arm zero grant-reaction affordance (Bone Whip)', () => {

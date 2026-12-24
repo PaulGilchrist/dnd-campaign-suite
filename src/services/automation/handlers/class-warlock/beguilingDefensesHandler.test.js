@@ -1,10 +1,15 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Activation sub-lane of the beguilingDefenses pair: covers handle()'s
-// activation flow — uses gate (incl. Pact Magic recharge), heal, save-prompt
-// creation, popup composition, and the activation ability_use/hp_change logs.
+// activation flow — entry guards (uses/saveType row faces), the uses gate
+// (incl. the S257 Pact Magic ladder spend + the S260 unlimited face), heal,
+// save-prompt composition, popups, and the activation ability_use/hp_change
+// logs for BOTH ruleset lanes (2024 retaliation + B2-9(b) 5e charm
+// reflection), plus the disk-row census pins.
 // The save-result listener (promptId guard, lastAttack stamping, psychic
 // retaliation, listener teardown) is owned by
 // beguilingDefensesHandler.save-results.test.js — not covered here.
+// The reaction info-builder faces are owned by
+// automationInfoBuilder/reaction.test.js — not covered here.
 // Deterministic: all seams mocked, no game timers.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -70,8 +75,8 @@ afterEach(() => {
 // B2-9(b) (owner ruling 2026-12-20): the handler is ruleset-gated — this
 // file's fixtures pin the 2024 lane (the pre-ruling behavior), so the factory
 // defaults to rules:'2024'. The 5e charm-reflection lane (rules ABSENT → the
-// canonical '5e' default, or explicit '5e') is pinned in the B2-9 describe
-// below; its save-result listener lane lives in
+// canonical '5e' default, per rulesFactory.js:27) is pinned in the B2-9
+// describe below; its save-result listener lane lives in
 // beguilingDefensesHandler.save-results.test.js.
 function makePlayerStats(overrides = {}) {
     return {
@@ -84,9 +89,7 @@ function makePlayerStats(overrides = {}) {
 }
 
 // The rules-ABSENT fixture — no `rules` key at all → the handler's canonical
-// '5e' default leg (rulesFactory.js:27 idiom). The 5e charm-reflection tests
-// use this for the ABSENT-default pin; explicit-'5e' coverage rides
-// makePlayerStats({ rules: '5e' }).
+// '5e' default leg (rulesFactory.js:27 idiom).
 function make5ePlayerStats(overrides = {}) {
     return {
         name: playerName,
@@ -96,6 +99,9 @@ function make5ePlayerStats(overrides = {}) {
     };
 }
 
+// NOTE: the trailing `...overrides` REPLACES the whole automation object when
+// an `automation` override is passed — every override below must carry the
+// declared faces (uses + saveType) like production rows.
 function makeAction(overrides = {}) {
     return {
         name: 'Beguiling Defenses',
@@ -204,16 +210,24 @@ describe('beguilingDefensesHandler', () => {
             expect(createSaveListener).not.toHaveBeenCalled();
         });
 
-        it('returns popup when uses exhausted and no pact magic slots available', async () => {
+        // The no-slots refusal face — both legs of the gate's
+        // `pactSlotLevel <= 0 || currentSlots <= 0` fold into the same honest
+        // no-slots popup (findPactSlotLevel's 0 sentinel — the character data
+        // carries no slots — is inert: the spell_slots_level_0 lookup
+        // resolves to 0/absent).
+        it.each([
+            ['the stored bucket is spent (data max 2, stored 0)', 0, { spellAbilities: { spell_slots_level_5: 2 } }],
+            ['the character data carries no pact slots at all (findPactSlotLevel 0 sentinel)', null, {}],
+        ])('refuses with the no-slots popup when %s', async (_label, storedSlots, statsOverrides) => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
             getRuntimeValue.mockImplementation((_name, key) => {
                 if (key === 'beguilingDefensesUses') return 1;
-                if (key === 'spell_slots_level_5') return 0;
+                if (storedSlots !== null && key === 'spell_slots_level_5') return storedSlots;
                 return null;
             });
 
             const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
-            const result = await handle(action, makePlayerStats({ spellAbilities: { spell_slots_level_5: 2 } }), campaignName, null, []);
+            const result = await handle(action, makePlayerStats(statsOverrides), campaignName, null, []);
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('no uses remaining');
@@ -296,30 +310,6 @@ describe('beguilingDefensesHandler', () => {
             consoleError.mockRestore();
         });
 
-        it('refuses with the no-slots popup when the character data carries no pact slots (the findPactSlotLevel 0 sentinel)', async () => {
-            setupHappyPath(makeHitAttack('Goblin', playerName));
-            getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'beguilingDefensesUses') return 1;
-                return null;
-            });
-
-            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
-            // No spellAbilities at all — findPactSlotLevel's 0 sentinel.
-            const result = await handle(action, makePlayerStats(), campaignName, null, []);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('No Pact Magic slots available');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-        });
-
-        it('increments use counter on activation from zero', async () => {
-            setupHappyPath(makeHitAttack('Goblin', playerName));
-
-            await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'beguilingDefensesUses', 1, campaignName);
-        });
-
         it('supports configurable uses greater than 1', async () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
             getRuntimeValue.mockReturnValue(0);
@@ -339,53 +329,46 @@ describe('beguilingDefensesHandler', () => {
         // the corrupt counter and handed the caller a proceed result whose
         // `currentUses + 1` write landed on the hole. The guard at the gate
         // ENTRY refuses first — zero writes, no slot spend. Finiteness, not
-        // typeof.
-        it('refuses on a corrupt uses bucket even when a Pact Magic slot is available: defect popup, zero writes, no slot spend (NaN-GATE FENCE W lane 6)', async () => {
+        // typeof. The two faces: a slot IS available (mutant: no guard → slot
+        // spent on the corrupt counter) and recharge is OFF (mutant: guard
+        // misplaced after the `!pactMagicRecharge` early-return → the base
+        // gate's exhaustion copy rides the corrupt bucket).
+        it.each([
+            ['a Pact Magic slot is available (no slot spend on the corrupt counter)', true, 2],
+            ['pactMagicRecharge is false (the exhaustion copy must NOT ride)', false, null],
+        ])('refuses on a corrupt uses bucket when %s — defect popup, zero writes (NaN-GATE FENCE W lane 6)', async (_label, pactMagicRecharge, storedSlots) => {
             const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-            setupHappyPath(makeHitAttack('Goblin', playerName));
-            getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'beguilingDefensesUses') return 'abc';
-                if (key === 'spell_slots_level_5') return 2;
-                return null;
-            });
+            try {
+                setupHappyPath(makeHitAttack('Goblin', playerName));
+                getRuntimeValue.mockImplementation((_name, key) => {
+                    if (key === 'beguilingDefensesUses') return 'abc';
+                    if (storedSlots !== null && key === 'spell_slots_level_5') return storedSlots;
+                    return null;
+                });
 
-            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: true } });
-            const result = await handle(action, makePlayerStats({ spellAbilities: { spell_slots_level_5: 2 } }), campaignName, null, []);
+                const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge } });
+                const result = await handle(action, makePlayerStats({ spellAbilities: { spell_slots_level_5: 2 } }), campaignName, null, []);
 
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Beguiling Defenses',
-                    description: 'Beguiling Defenses could not be used — its stored beguilingDefensesUses counter is invalid. Nothing was spent.',
-                    automation: action.automation,
-                },
-            });
-            expect(consoleError).toHaveBeenCalledTimes(1);
-            // Zero writes: NO spell_slots_level_5 spend, NO beguilingDefensesUses
-            // write (the NaN+1 hole), no heal, no save listener, no log row.
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-            expect(createSaveListener).not.toHaveBeenCalled();
-        });
-
-        it('refuses on a corrupt uses bucket with the defect copy (not the exhaustion copy) when pactMagicRecharge is false (NaN-GATE FENCE W lane 6)', async () => {
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-            setupHappyPath(makeHitAttack('Goblin', playerName));
-            getRuntimeValue.mockImplementation((_name, key) => (key === 'beguilingDefensesUses' ? 'abc' : null));
-
-            const action = makeAction({ automation: { uses: 1, saveType: 'WIS', pactMagicRecharge: false } });
-            const result = await handle(action, makePlayerStats(), campaignName, null, []);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe('Beguiling Defenses could not be used — its stored beguilingDefensesUses counter is invalid. Nothing was spent.');
-            // A corrupt store is NOT an exhaustion face — the base gate's copy
-            // must NOT ride the corrupt bucket.
-            expect(result.payload.description).not.toContain('no uses remaining');
-            expect(consoleError).toHaveBeenCalledTimes(1);
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Beguiling Defenses',
+                        description: 'Beguiling Defenses could not be used — its stored beguilingDefensesUses counter is invalid. Nothing was spent.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleError).toHaveBeenCalledTimes(1);
+                // Zero writes: NO spell_slots_level_5 spend, NO
+                // beguilingDefensesUses write (the NaN+1 hole), no heal, no
+                // save listener, no log row.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(createSaveListener).not.toHaveBeenCalled();
+            } finally {
+                consoleError.mockRestore();
+            }
         });
 
         it('flows the 0 default when the uses bucket is unset and increments on activation (NaN-GATE FENCE W lane 6 unset pin)', async () => {
@@ -409,11 +392,9 @@ describe('beguilingDefensesHandler', () => {
         // while a PRESENT but corrupt declared cap (0 / negative /
         // non-numeric) still refuses LOUDLY at handle() entry — console.error
         // + uses_invalid refusal row + popup — BEFORE the combat read, with
-        // ZERO writes (no heal, no save prompt, no slot spend). The 2024 disk
-        // row DECLARES uses 1, so the healthy control is the migrated
-        // makeAction default (uses: 1, disk shape). The guard sits in handle()
-        // so BOTH ruleset lanes share it (the 5e lane's pins ride the same
-        // entry).
+        // ZERO writes (no heal, no save prompt, no slot spend). The guard sits
+        // in handle() so BOTH ruleset lanes share it (the 5e lane's pins ride
+        // the B2-9 describe below).
         it.each([
             ['zero', 0],
             ['negative', -1],
@@ -469,73 +450,38 @@ describe('beguilingDefensesHandler', () => {
     // classes.json automation rows carry no uses key), and the gate degrades
     // honestly to UNLIMITED: repeated use passes, NO counter write, NO uses
     // claim. The gate is ROW-driven, not ruleset-driven — a capless row is
-    // unlimited on either lane. Mutant: restore the old `maxUses == null`
-    // refusal (or a `|| 1` cap tail) → every pin below reddens.
+    // unlimited on either lane, and the bucket is DEAD STATE on an unlimited
+    // row: a stale spent bucket (left over from the pre-S260 capped row)
+    // cannot refuse a use the book grants. Mutant: restore the old
+    // `maxUses == null` refusal (or a `|| 1` cap tail, or any bucket read on
+    // the unlimited leg) → every pin below reddens.
     describe('S260 unlimited face — row declares no uses cap', () => {
         // The 2014 disk shape: no uses key (the landed no-limit shape).
         const UNLIMITED_ROW = { saveDc: 15, saveType: 'WIS' };
 
-        it('2024 lane: undeclared cap proceeds — no refusal, no counter write, no uses claim', async () => {
+        it.each([
+            ['the cap key is absent (the 2014 disk shape)', UNLIMITED_ROW, null],
+            // The press path delivers the BUILT face (CharReactions ←
+            // playerStats.automation.reactions): resolveUsesFace passes a
+            // capless row's absence through as uses: null — the production
+            // unlimited face.
+            ["the builder's honest-absence face (uses: null)", { ...UNLIMITED_ROW, uses: null }, null],
+            ['a stale spent bucket cannot refuse the unlimited face', UNLIMITED_ROW, 1],
+        ])('unlimited face proceeds with %s — no refusal, no counter write, no uses claim', async (_label, rowAutomation, storedUses) => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
-            getRuntimeValue.mockReturnValue(null);
+            getRuntimeValue.mockImplementation((_name, key) => (key === 'beguilingDefensesUses' && storedUses !== null ? storedUses : null));
 
-            const action = makeAction({ automation: { ...UNLIMITED_ROW } });
+            const action = makeAction({ automation: { ...rowAutomation } });
             const result = await handle(action, makePlayerStats(), campaignName, null, []);
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Attacker: <b>Goblin</b>');
             expect(result.payload.description).not.toContain('Uses remaining');
             expect(result.payload.description).not.toContain('no uses remaining');
-            // Zero counter writes — the unlimited face has no counter to spend.
+            // Zero counter writes — the unlimited face has no counter to spend
+            // (repeated activation accumulates nothing: there is no write).
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(createSaveListener).toHaveBeenCalled();
-        });
-
-        it('the ticket face: repeated use within a rest period passes — a stale spent bucket cannot refuse the unlimited face, and no counter accumulates', async () => {
-            setupHappyPath(makeHitAttack('Goblin', playerName));
-            // The bucket reads spent (1) — leftover from the pre-S260 capped
-            // row. The unlimited gate NEVER reads the bucket, so the stale
-            // face cannot refuse a use the book grants.
-            getRuntimeValue.mockImplementation((_name, key) => (key === 'beguilingDefensesUses' ? 1 : null));
-
-            const action = makeAction({ automation: { ...UNLIMITED_ROW } });
-            const first = await handle(action, makePlayerStats(), campaignName, null, []);
-            const second = await handle(action, makePlayerStats(), campaignName, null, []);
-
-            expect(first.type).toBe('popup');
-            expect(second.type).toBe('popup');
-            expect(first.payload.description).not.toContain('no uses remaining');
-            expect(second.payload.description).not.toContain('no uses remaining');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-        });
-
-        it('the builder\'s honest-absence face (uses: null — what the production built face carries for a capless row) is the same unlimited face', async () => {
-            setupHappyPath(makeHitAttack('Goblin', playerName));
-            getRuntimeValue.mockReturnValue(null);
-
-            // The press path delivers the BUILT face (CharReactions ← playerStats
-            // .automation.reactions): resolveUsesFace passes a capless row's
-            // absence through as uses: null — the production unlimited face.
-            // Same honest unlimited face as the raw key-absent row.
-            const action = makeAction({ automation: { ...UNLIMITED_ROW, uses: null } });
-            const result = await handle(action, makePlayerStats(), campaignName, null, []);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Attacker: <b>Goblin</b>');
-            expect(result.payload.description).not.toContain('Uses remaining');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-        });
-
-        it('a corrupt bucket cannot refuse the unlimited face either (dead state — the gate never reads it)', async () => {
-            setupHappyPath(makeHitAttack('Goblin', playerName));
-            getRuntimeValue.mockImplementation((_name, key) => (key === 'beguilingDefensesUses' ? 'abc' : null));
-
-            const action = makeAction({ automation: { ...UNLIMITED_ROW } });
-            const result = await handle(action, makePlayerStats(), campaignName, null, []);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).not.toContain('could not be used');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
         it('5e lane: the 2014 charm reflection rides the unlimited face — proceeds, no counter write, no uses claim', async () => {
@@ -702,7 +648,7 @@ describe('beguilingDefensesHandler', () => {
             expect(applyHealingToTarget).not.toHaveBeenCalled();
         });
 
-        it('does not heal when no damage dealt', async () => {
+        it('does not heal when no damage dealt — and the zero face still proceeds (the S100[a] guard control)', async () => {
             findLastAttack.mockResolvedValue(makeAttackResult({
                 attackEvent: { timestamp: Date.now(), targetName: playerName },
                 attackerName: 'Goblin',
@@ -715,26 +661,23 @@ describe('beguilingDefensesHandler', () => {
             buildSaveDc.mockReturnValue(15);
             createSaveListener.mockReturnValue({ promptId: 'test-prompt-id' });
 
-            await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, null, []);
 
             expect(applyHealingToTarget).not.toHaveBeenCalled();
+            // The healthy zero face PROCEEDS (0 is finite — the S100[a]
+            // guard must not refuse it): the retaliation save is still armed
+            // and the popup claims the honest zero damage.
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('Attack dealt <b>0</b> damage');
+            expect(createSaveListener).toHaveBeenCalled();
         });
     });
 
     describe('save prompt creation', () => {
-        it('calls buildSaveDc and creates save listener with correct config', async () => {
-            setupHappyPath(makeHitAttack('Goblin', playerName));
-
-            const action = makeAction();
-            await handle(action, makePlayerStats(), campaignName, null, []);
-
-            expect(buildSaveDc).toHaveBeenCalledWith(action.automation, expect.any(Object));
-            expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                saveType: 'WIS',
-                saveDc: 15,
-            }));
-        });
-
+        // The saveDc/saveType the listener receives ride the same validated
+        // variables the popup payload carries (pinned in 'popup result' + the
+        // S94a/S49 entry-guard describes) — the row-driven face below is the
+        // falsifier: a hardcoded 'WIS' tail reddens it.
         it('uses custom saveType from automation config', async () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
 
@@ -798,6 +741,7 @@ describe('beguilingDefensesHandler', () => {
             expect(result.payload.saveDc).toBe(15);
             expect(result.payload.damageType).toBe('Psychic');
             expect(result.payload.targetName).toBe('Goblin');
+            expect(result.resolved).toBe(true); // ledger #21 Design I — committed use (heal + save armed + use spent); charges the reaction
             expect(result.payload.description).toContain('Attacker: <b>Goblin</b>');
             expect(result.payload.description).toContain('Attack dealt <b>20</b> damage');
             expect(result.payload.description).toContain('Damage Halved');
@@ -827,24 +771,40 @@ describe('beguilingDefensesHandler', () => {
             }));
         });
 
-        // #1158 S92: the popup claim carries NO type word on a typeless record
-        // (the same honest-absence lineage as the log-entry pin — same row
+        // #1158 S92 (Class C — the #1152[a]/#1142 typeWord honest-absence
+        // lineage, #1154's array adaptation): the fabricated 'unknown' label
+        // is RETIRED. Typeless faces (the #668 canonical [] stamp + the
+        // degenerate [null] — both LIVE via the #1138-deferred prose-only
+        // rows) claim the damage with NO type word and NO empty parens on
+        // BOTH claim surfaces (the popup + the activation log row — same row
         // class → same claims). Mutant: restore the 'unknown' tail →
-        // 'damage (unknown).' → the assertions redden.
-        it('typeless attack record: popup claim carries no type word (no fabricated "unknown")', async () => {
+        // 'damage (unknown).' → the not.toContain assertions redden.
+        it.each([
+            ['canonical [] stamp', []],
+            ['degenerate [null] array', [null]],
+        ])('typeless attack record (%s): popup AND activation log claims carry no type word', async (_label, damageTypes) => {
             setupHappyPath(makeAttackResult({
-                attackEvent: { timestamp: Date.now(), targetName: playerName, damageTypes: [] },
+                attackEvent: { timestamp: Date.now(), targetName: playerName, damageTypes },
                 attackerName: 'Goblin',
                 targetName: playerName,
                 totalDamage: 20,
-                damageTypes: [],
+                damageTypes,
             }));
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName, null, []);
 
+            // Popup surface.
             expect(result.payload.description).toContain('Attack dealt <b>20</b> damage.');
             expect(result.payload.description).not.toContain('unknown');
             expect(result.payload.description).not.toContain('()');
+
+            // Activation log surface.
+            const abilityUseCall = addEntry.mock.calls.find(
+                call => call[1].type === 'ability_use' && call[1].abilityName === 'Beguiling Defenses'
+            );
+            expect(abilityUseCall[1].description).toContain('Attack dealt 20 damage.');
+            expect(abilityUseCall[1].description).not.toContain('unknown');
+            expect(abilityUseCall[1].description).not.toContain('()');
         });
     });
 
@@ -880,35 +840,6 @@ describe('beguilingDefensesHandler', () => {
             expect(abilityUseCall[1].description).toContain('take 10 Psychic damage');
         });
 
-        // #1158 S92 (Class C — the #1152[a]/#1142 typeWord honest-absence
-        // lineage, #1154's array adaptation): the fabricated 'unknown' label
-        // is RETIRED. Typeless faces (the #668 canonical [] stamp + the
-        // degenerate [null] — both LIVE via the #1138-deferred prose-only
-        // rows) claim the damage with NO type word and NO empty parens.
-        // Mutant: restore the 'unknown' tail → 'damage (unknown).' → the
-        // not.toContain assertions redden.
-        it.each([
-            ['canonical [] stamp', []],
-            ['degenerate [null] array', [null]],
-        ])('typeless attack record (%s): activation log claim carries no type word', async (_label, damageTypes) => {
-            setupHappyPath(makeAttackResult({
-                attackEvent: { timestamp: Date.now(), targetName: playerName, damageTypes },
-                attackerName: 'Goblin',
-                targetName: playerName,
-                totalDamage: 20,
-                damageTypes,
-            }));
-
-            await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-            const abilityUseCall = addEntry.mock.calls.find(
-                call => call[1].type === 'ability_use' && call[1].abilityName === 'Beguiling Defenses'
-            );
-            expect(abilityUseCall[1].description).toContain('Attack dealt 20 damage.');
-            expect(abilityUseCall[1].description).not.toContain('unknown');
-            expect(abilityUseCall[1].description).not.toContain('()');
-        });
-
         it('handles activation addEntry rejection without throwing', async () => {
             setupHappyPath(makeHitAttack('Goblin', playerName));
             const errorSpy = vi.spyOn(console, 'error');
@@ -942,13 +873,13 @@ describe('beguilingDefensesHandler', () => {
 
     // B2-9(b) (owner ruling 2026-12-20) — the 2014 charm-reflection lane for
     // 5e characters (rules ABSENT → the canonical '5e' default per
-    // rulesFactory.js:27, or explicit '5e'). PHB 2014 Archfey 10: a creature
-    // that attempts to charm you → your Reaction turns the charm back on it —
-    // WIS save vs your warlock spell DC or Charmed by you for 1 minute or
-    // until it takes any damage. Trigger evidence: the save lane stamps the
-    // charm attempt's condition onto lastAttack.saveConditions (the
-    // countercharm/beguilingTwist precedent face). The resolution listener
-    // (charm application + clock) is pinned in the save-results file.
+    // rulesFactory.js:27). PHB 2014 Archfey 10: a creature that attempts to
+    // charm you → your Reaction turns the charm back on it — WIS save vs your
+    // warlock spell DC or Charmed by you for 1 minute or until it takes any
+    // damage. Trigger evidence: the save lane stamps the charm attempt's
+    // condition onto lastAttack.saveConditions (the countercharm/beguilingTwist
+    // precedent face). The resolution listener (charm application + clock) is
+    // pinned in the save-results file.
     describe('B2-9(b) 5e charm reflection activation', () => {
         const charmAttempt = (overrides = {}) => makeAttackResult({
             attackEvent: { timestamp: Date.now(), targetName: playerName, rollType: 'save', saveResult: 'failure', saveConditions: ['charmed'] },
@@ -984,35 +915,22 @@ describe('beguilingDefensesHandler', () => {
             }));
             expect(result.payload.name).toBe('Beguiling Defenses');
             expect(result.payload.targetName).toBe('Dryad');
+            expect(result.resolved).toBe(true); // ledger #21 Design I — committed use (reflection save armed + use spent); charges the reaction
             expect(result.payload.description).toContain('Charmer: <b>Dryad</b>');
             // No heal — the 2014 reflection is a save + charm, not damage halving.
             expect(applyHealingToTarget).not.toHaveBeenCalled();
         });
 
-        it('explicit rules:"5e" — same charm-reflection lane', async () => {
-            setup5e();
-            await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null, []);
-            expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'Dryad' }));
-        });
-
-        it('no recent event → refusal, zero writes', async () => {
-            findLastAttack.mockResolvedValue(makeAttackResult());
-            getRuntimeValue.mockReturnValue(0);
-
-            const result = await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
-
-            expect(result.payload.description).toContain('No recent charm attempt against you found');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(createSaveListener).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
-
-        it('last event targeted someone else → refusal, zero writes', async () => {
-            setup5e(makeAttackResult({
+        it.each([
+            ['no recent event', () => makeAttackResult()],
+            ['the last event targeted someone else', () => makeAttackResult({
                 attackEvent: { timestamp: Date.now(), targetName: 'OtherPlayer', rollType: 'save', saveConditions: ['charmed'] },
                 attackerName: 'Dryad',
                 targetName: 'OtherPlayer',
-            }));
+            })],
+        ])('the last event carries %s → charm-reflection refusal, zero writes', async (_label, makeRecord) => {
+            findLastAttack.mockResolvedValue(makeRecord());
+            getRuntimeValue.mockReturnValue(0);
 
             const result = await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
 

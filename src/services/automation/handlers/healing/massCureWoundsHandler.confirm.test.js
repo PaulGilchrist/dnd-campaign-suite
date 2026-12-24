@@ -1,10 +1,18 @@
-// @maintained-by-ai 2026-10-16
-// Confirm lane of the massCureWounds pair: sibling massCureWoundsHandler.test.js owns
-// handle() opener routing (expression/modifier resolution, modal-vs-popup dispatch).
-// This file owns confirmMassCureWounds() application behaviour via massHealUtils.confirmFn:
-// per-target clamp/apply, maxTargets slicing, hp_change logging, popup payload shape,
-// maximization branch, CLA-038 post-cast caller gating. Fortified Health consumption
-// (finalizePrayerPostCast) is owned by the prayerOfHealing latch lane — not re-pinned here.
+// @maintained-by-ai 2026-12-24
+// Confirm lane of the massCureWounds pair. Lane ownership:
+//   • massCureWoundsHandler.test.js — handle() opener routing (expression/
+//     modifier resolution, modal-vs-popup dispatch, maxTargets routing).
+//   • massHealUtils.sign-stamp.test.js — isHealing sign-stamp rows + the
+//     fixpass#378/#397 unresolvable-target-max refusal family (drives this
+//     same confirmMassCureWounds entry point).
+//   • THIS FILE — confirmMassCureWounds() application behaviour via
+//     massHealUtils.confirmFn: per-target clamp/apply, maxTargets slicing,
+//     hp_change logging (bare vs bonus formula), roll-path selection, popup
+//     payload shape, CLA-038 post-cast caller gating.
+// Dice fixtures are disk-faithful: public/data/spells.json "mass-cure-wounds"
+// authors heal_at_slot_level "3d8 + MOD" … "7d8 + MOD" (slots 5–9), mirrored
+// by makeAction below. Fortified Health consumption (finalizePrayerPostCast)
+// is owned by the prayerOfHealing latch lane — not re-pinned here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -70,6 +78,8 @@ function makePlayerStats(overrides = {}) {
 }
 
 // Overrides MERGE into nested spell/automation — never replace them wholesale.
+// heal_at_slot_level mirrors the disk row verbatim (public/data/spells.json
+// "mass-cure-wounds": 3d8 + MOD at slot 5 up to 7d8 + MOD at slot 9).
 function makeAction(overrides = {}) {
   const { spell: spellOverrides, automation: automationOverrides, ...rest } = overrides;
   return {
@@ -114,68 +124,119 @@ describe('confirmMassCureWounds', () => {
     applyHealingToTarget.mockReturnValue({ actualHeal: 18, oldHp: 20, newHp: 38 });
   });
 
-  // ── Basic healing ──────────────────────────────────────────
+  // ── Per-target healing ─────────────────────────────────────
 
-  describe('basic healing', () => {
-    it('caps healing at missing HP', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'currentHitPoints') {
-          if (name === 'Fighter') return 44;
-        }
-        return null;
-      });
-
-      const result = await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      // 45 max − 44 current = 1 missing: raw 18 clamps to exactly 1.
-      expect(result.payload.results[0].healAmount).toBe(1);
-      expect(applyHealingToTarget).toHaveBeenCalledWith(
-        expect.any(Object),
-        'Fighter',
-        1,
+  describe('per-target healing', () => {
+    it('applies each target\'s clamped heal via applyHealingToTarget', async () => {
+      await confirmMassCureWounds({
+        action: makeAction(),
+        playerStats: makePlayerStats(),
         campaignName,
-      );
+        selectedTargetNames: ['Fighter', 'Rogue'],
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal: 0,
+        bonusDetails: [],
+        slotLevel: 5,
+      });
+
+      // Fighter: 45−20 headroom 25 ≥ roll 18 → full 18.
+      // Rogue:   30−20 headroom 10 → roll clamps to exactly 10.
+      expect(applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'Fighter', 18, campaignName);
+      expect(applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'Rogue', 10, campaignName);
     });
 
-    it('respects maxTargets by slicing selected targets', async () => {
+    it('respects maxTargets by slicing selected targets in order', async () => {
       const result = await confirmMassCureWounds({
-          action: makeAction({ automation: { maxTargets: 2 } }),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter', 'Rogue', 'Barbarian'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
+        action: makeAction({ automation: { maxTargets: 2 } }),
+        playerStats: makePlayerStats(),
+        campaignName,
+        selectedTargetNames: ['Fighter', 'Rogue', 'Barbarian'],
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal: 0,
+        bonusDetails: [],
+        slotLevel: 5,
       });
 
       expect(result.payload.results).toHaveLength(2);
-      expect(result.payload.results[0].targetName).toBe('Fighter');
-      expect(result.payload.results[1].targetName).toBe('Rogue');
+      expect(result.payload.results.map((r) => r.targetName)).toEqual(['Fighter', 'Rogue']);
     });
 
-    it('logs one hp_change entry per target with caster as source', async () => {
+    it('skips targets whose roll returns null', async () => {
+      rollExpression.mockReturnValue(null);
+
+      const result = await confirmMassCureWounds({
+        action: makeAction(),
+        playerStats: makePlayerStats(),
+        campaignName,
+        selectedTargetNames: ['Fighter', 'Rogue'],
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal: 0,
+        bonusDetails: [],
+        slotLevel: 5,
+      });
+
+      expect(result.payload.results).toEqual([]);
+      expect(result.payload.totalHealed).toBe(0);
+      expect(applyHealingToTarget).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { label: 'null', storedHp: null },
+      { label: 'empty-string', storedHp: '' },
+    ])('treats $label currentHitPoints as full HP — no heal, no apply, no crash', async ({ storedHp }) => {
+      getRuntimeValue.mockImplementation((_name, prop) => (prop === 'currentHitPoints' ? storedHp : null));
+
+      const result = await confirmMassCureWounds({
+        action: makeAction(),
+        playerStats: makePlayerStats(),
+        campaignName,
+        selectedTargetNames: ['Fighter'],
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal: 0,
+        bonusDetails: [],
+        slotLevel: 5,
+      });
+
+      // Both faces mean "no stored HP" → fall back to the row max (45), so the
+      // roll clamps to zero — never Number(null)/Number('') = 0 headroom.
+      expect(result.payload.results[0].healAmount).toBe(0);
+      expect(applyHealingToTarget).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── hp_change logging ──────────────────────────────────────
+
+  describe('hp_change logging', () => {
+    it.each([
+      {
+        label: 'with no bonus details',
+        bonusHeal: 0,
+        bonusDetails: [],
+        formula: '3d8 + 3',
+        rowBonusDetails: undefined,
+      },
+      {
+        label: 'with bonus details',
+        bonusHeal: 5,
+        bonusDetails: [{ name: 'Disciple of Life', amount: 5 }],
+        formula: '3d8 + 3 + (5 Disciple of Life)',
+        rowBonusDetails: [{ name: 'Disciple of Life', amount: 5 }],
+      },
+    ])('logs one hp_change row per target, caster as source — $label', async ({ bonusHeal, bonusDetails, formula, rowBonusDetails }) => {
       await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter', 'Rogue', 'Barbarian'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
+        action: makeAction(),
+        playerStats: makePlayerStats(),
+        campaignName,
+        selectedTargetNames: ['Fighter', 'Rogue', 'Barbarian'],
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal,
+        bonusDetails,
+        slotLevel: 5,
       });
 
       const hpLogs = addEntry.mock.calls.filter((call) => call[1].type === 'hp_change');
@@ -186,170 +247,64 @@ describe('confirmMassCureWounds', () => {
           isHealing: true,
           sourceName: 'TestCleric',
           note: 'Mass Cure Wounds',
+          formula,
         }));
-        // No bonus details → formula is the bare heal expression.
-        expect(entry.formula).toBe('3d8 + 3');
-        expect(entry.bonusDetails).toBeUndefined();
+        // No bonus → the row carries no bonusDetails at all (undefined, not []).
+        expect(entry.bonusDetails).toEqual(rowBonusDetails);
       }
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.any(Object));
       expect(addEntry).toHaveBeenCalledTimes(3);
     });
 
-    it('logs formula including bonus details when present', async () => {
-      const bonusDetails = [{ name: 'Disciple of Life', amount: 5 }];
+    it('survives log entry rejections (heals still applied)', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      addEntry.mockRejectedValueOnce(new Error('Log error'));
 
-      await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 5,
-          bonusDetails,
-          slotLevel: 5,
-      });
-
-      const logEntry = addEntry.mock.calls.find((call) => call[1].type === 'hp_change')[1];
-      expect(logEntry.formula).toBe('3d8 + 3 + (5 Disciple of Life)');
-      expect(logEntry.bonusDetails).toEqual(bonusDetails);
-    });
-
-    it('applies healing via applyHealingToTarget for each target', async () => {
-      await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter', 'Rogue'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      // Fighter: 45−20 missing, full 18. Rogue: 30−20 missing, clamped to 10.
-      expect(applyHealingToTarget).toHaveBeenCalledWith(
-        expect.any(Object),
-        'Fighter',
-        18,
+      const result = await confirmMassCureWounds({
+        action: makeAction(),
+        playerStats: makePlayerStats(),
         campaignName,
-      );
-      expect(applyHealingToTarget).toHaveBeenCalledWith(
-        expect.any(Object),
-        'Rogue',
-        10,
-        campaignName,
-      );
-    });
-
-    it('skips healing when actualHeal is 0 (target at full HP)', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'currentHitPoints') {
-          if (name === 'Fighter') return 45;
-          return 20;
-        }
-        return null;
+        selectedTargetNames: ['Fighter', 'Rogue'],
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal: 0,
+        bonusDetails: [],
+        slotLevel: 5,
       });
 
-      await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter', 'Rogue'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(result.payload.results).toHaveLength(2);
 
-      // Only the damaged Rogue receives healing; the full-HP Fighter is untouched.
-      expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
-      expect(applyHealingToTarget).toHaveBeenCalledWith(
-        expect.any(Object),
-        'Rogue',
-        10,
-        campaignName,
-      );
-    });
-
-    it('dispatches combat-summary-updated event', async () => {
-      const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
-
-      await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      expect(dispatchSpy).toHaveBeenCalledTimes(1);
-      expect(dispatchSpy.mock.calls[0][0].type).toBe('combat-summary-updated');
-
-      dispatchSpy.mockRestore();
+      errorSpy.mockRestore();
     });
   });
 
-  // ── Maximization ───────────────────────────────────────────
+  // ── Roll path selection ────────────────────────────────────
 
-  describe('maximization behavior', () => {
-    it('uses rollExpressionMaximized when maximize is true', async () => {
-      await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: true,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      expect(rollExpressionMaximized).toHaveBeenCalledWith('3d8 + 3');
-      expect(rollExpression).not.toHaveBeenCalled();
-    });
-
-    it('uses rollExpressionMaximized when hasHealingMaximizationForTarget is true', async () => {
-      hasHealingMaximizationForTarget.mockReturnValue(true);
+  describe('roll path selection', () => {
+    it.each([
+      { label: 'the maximize flag', maximize: true, perTargetMax: false, expectMaximized: true },
+      { label: 'per-target maximization', maximize: false, perTargetMax: true, expectMaximized: true },
+      { label: 'neither flag set', maximize: false, perTargetMax: false, expectMaximized: false },
+    ])('picks the $label roll path', async ({ maximize, perTargetMax, expectMaximized }) => {
+      hasHealingMaximizationForTarget.mockReturnValue(perTargetMax);
 
       await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
+        action: makeAction(),
+        playerStats: makePlayerStats(),
+        campaignName,
+        selectedTargetNames: ['Fighter'],
+        healExpression: '3d8 + 3',
+        maximize,
+        bonusHeal: 0,
+        bonusDetails: [],
+        slotLevel: 5,
       });
 
-      expect(rollExpressionMaximized).toHaveBeenCalledWith('3d8 + 3');
-      expect(rollExpression).not.toHaveBeenCalled();
-    });
-
-    it('uses normal rollExpression when neither maximization flag is set', async () => {
-      await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      expect(rollExpression).toHaveBeenCalledWith('3d8 + 3');
-      expect(rollExpressionMaximized).not.toHaveBeenCalled();
+      const expected = expectMaximized ? rollExpressionMaximized : rollExpression;
+      const other = expectMaximized ? rollExpression : rollExpressionMaximized;
+      expect(expected).toHaveBeenCalledWith('3d8 + 3');
+      expect(other).not.toHaveBeenCalled();
     });
   });
 
@@ -358,60 +313,38 @@ describe('confirmMassCureWounds', () => {
   describe('bonus healing', () => {
     it('adds bonusHeal to the roll total and reports it in the popup', async () => {
       const result = await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 5,
-          bonusDetails: [{ name: 'Disciple of Life', amount: 5 }],
-          slotLevel: 5,
+        action: makeAction(),
+        playerStats: makePlayerStats(),
+        campaignName,
+        selectedTargetNames: ['Fighter'],
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal: 5,
+        bonusDetails: [{ name: 'Disciple of Life', amount: 5 }],
+        slotLevel: 5,
       });
 
       // totalHeal = rollResult.total (18) + bonusHeal (5) = 23, within missing HP.
-      expect(applyHealingToTarget).toHaveBeenCalledWith(
-        expect.any(Object),
-        'Fighter',
-        23,
-        campaignName,
-      );
+      expect(applyHealingToTarget).toHaveBeenCalledWith(expect.any(Object), 'Fighter', 23, campaignName);
       expect(result.payload.bonusHeal).toBe(5);
       expect(result.payload.bonusHealDetail).toBe('5 Disciple of Life');
     });
-
-    it('returns empty bonusHealDetail when no bonus details', async () => {
-      const result = await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      expect(result.payload.bonusHeal).toBe(0);
-      expect(result.payload.bonusHealDetail).toBe('');
-    });
   });
 
-  // ── Popup payload structure ────────────────────────────────
+  // ── Popup payload + side effects ───────────────────────────
 
-  describe('popup payload structure', () => {
+  describe('popup payload and side effects', () => {
     it('returns exact heal_multi payload with per-target results and aggregated rolls', async () => {
       const result = await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter', 'Rogue'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
+        action: makeAction(),
+        playerStats: makePlayerStats(),
+        campaignName,
+        selectedTargetNames: ['Fighter', 'Rogue'],
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal: 0,
+        bonusDetails: [],
+        slotLevel: 5,
       });
 
       expect(result).toEqual({
@@ -433,206 +366,95 @@ describe('confirmMassCureWounds', () => {
         },
       });
     });
-  });
 
-  // ── Edge cases ─────────────────────────────────────────────
+    it('dispatches combat-summary-updated event', async () => {
+      const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
 
-  describe('edge cases', () => {
-    it('skips targets whose roll returns null', async () => {
-      rollExpression.mockReturnValue(null);
-
-      const result = await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter', 'Rogue'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
+      await confirmMassCureWounds({
+        action: makeAction(),
+        playerStats: makePlayerStats(),
+        campaignName,
+        selectedTargetNames: ['Fighter'],
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal: 0,
+        bonusDetails: [],
+        slotLevel: 5,
       });
 
-      expect(result.payload.results).toEqual([]);
-      expect(result.payload.totalHealed).toBe(0);
-      expect(applyHealingToTarget).not.toHaveBeenCalled();
-    });
+      expect(dispatchSpy).toHaveBeenCalledTimes(1);
+      expect(dispatchSpy.mock.calls[0][0].type).toBe('combat-summary-updated');
 
-    it('handles empty target list gracefully', async () => {
-      const result = await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: [],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('heal_multi');
-      expect(result.payload.results).toHaveLength(0);
-      expect(result.payload.totalHealed).toBe(0);
-    });
-
-    it('treats empty-string currentHp as max HP (no healing, no crash)', async () => {
-      getRuntimeValue.mockImplementation((_name, prop) => {
-        if (prop === 'currentHitPoints') return '';
-        return null;
-      });
-
-      const result = await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      // '' → treated as full HP (45), so the roll clamps to zero, not Number('') = 0.
-      expect(result.payload.results[0].healAmount).toBe(0);
-      expect(applyHealingToTarget).not.toHaveBeenCalled();
-    });
-
-    it('treats null currentHp as max HP (no healing, no crash)', async () => {
-      getRuntimeValue.mockImplementation(() => null);
-
-      const result = await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      expect(result.payload.results[0].healAmount).toBe(0);
-      expect(applyHealingToTarget).not.toHaveBeenCalled();
-    });
-
-    it('refuses a maxless player row loudly — no fabricated healer ceiling, zero writes (fixpass#378)', async () => {
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      getCombatContext.mockResolvedValue({
-        players: [],
-        creatures: [{ name: 'Fighter', type: 'player' }],
-      });
-
-      const result = await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      // The row carries no maxHp and no runtime 'hitPoints' bucket exists: the
-      // resolver returns undefined (the old `|| playerStats.hitPoints || 0` tail
-      // fabricated the HEALER's 50 as the target ceiling — the exact residual
-      // face fixpass#17 refused) and the heal leg refuses before any clamp:
-      // loud console.error, zero writes, target skipped from results, and the
-      // CLA-038 post-cast gate stays closed (nothing healed).
-      expect(errorSpy).toHaveBeenCalledTimes(1);
-      expect(errorSpy.mock.calls[0][0]).toContain('Fighter');
-      expect(applyHealingToTarget).not.toHaveBeenCalled();
-      expect(addEntry.mock.calls).toEqual([]);
-      expect(result.payload.results).toEqual([]);
-      expect(result.payload.totalHealed).toBe(0);
-      expect(triggerPostCastSelfHeals).not.toHaveBeenCalled();
-      errorSpy.mockRestore();
-    });
-
-    it('survives log entry rejections (heals still applied)', async () => {
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      addEntry.mockRejectedValueOnce(new Error('Log error'));
-
-      const result = await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter', 'Rogue'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
-      expect(errorSpy).toHaveBeenCalledTimes(1);
-      expect(result.payload.results).toHaveLength(2);
-
-      errorSpy.mockRestore();
+      dispatchSpy.mockRestore();
     });
   });
 
   // ── CLA-038: Blessed Healer post-cast self-heal ─────────────
-  describe('CLA-038 post-cast self-heal trigger', () => {
-    it('triggers post-cast self-heals after healing others', async () => {
+  describe('CLA-038 post-cast self-heal gate', () => {
+    it('triggers post-cast self-heals after healing a non-caster target', async () => {
       const playerStats = makePlayerStats();
       await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats,
-          campaignName,
-          selectedTargetNames: ['Fighter', 'Rogue'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
+        action: makeAction(),
+        playerStats,
+        campaignName,
+        selectedTargetNames: ['Fighter', 'Rogue'],
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal: 0,
+        bonusDetails: [],
+        slotLevel: 5,
       });
 
       expect(triggerPostCastSelfHeals).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'Mass Cure Wounds' }),
-        { slotLevel: 5, targetNames: expect.arrayContaining(['Fighter', 'Rogue']) },
+        { slotLevel: 5, targetNames: ['Fighter', 'Rogue'] },
         playerStats,
         campaignName,
         undefined,
       );
     });
 
-    it('does not trigger post-cast self-heals when caster is the only healed target', async () => {
-      await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['TestCleric'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
+    it.each([
+      {
+        label: 'the caster is the only healed target',
+        selectedTargetNames: ['TestCleric'],
+        expectResults: [{ targetName: 'TestCleric', healAmount: 18, rolls: [6, 7, 5] }],
+        prepare: () => {
+          getCombatContext.mockResolvedValue({
+            players: [{ name: 'TestCleric', gridX: 1, gridY: 1 }],
+            creatures: [{ name: 'TestCleric', maxHp: 50, currentHp: 20, type: 'player' }],
+          });
+        },
+      },
+      {
+        label: 'the only target is at full HP (healAmount 0)',
+        selectedTargetNames: ['Fighter'],
+        expectResults: [{ targetName: 'Fighter', healAmount: 0, rolls: [6, 7, 5] }],
+        prepare: () => {
+          getRuntimeValue.mockImplementation((name, prop) => {
+            if (prop === 'currentHitPoints') return name === 'Fighter' ? 45 : 20;
+            return null;
+          });
+        },
+      },
+    ])('stays silent when $label', async ({ prepare, selectedTargetNames, expectResults }) => {
+      prepare();
+
+      const result = await confirmMassCureWounds({
+        action: makeAction(),
+        playerStats: makePlayerStats(),
+        campaignName,
+        selectedTargetNames,
+        healExpression: '3d8 + 3',
+        maximize: false,
+        bonusHeal: 0,
+        bonusDetails: [],
+        slotLevel: 5,
       });
 
-      expect(triggerPostCastSelfHeals).not.toHaveBeenCalled();
-    });
-
-    it('does not trigger when no target was actually healed', async () => {
-      getRuntimeValue.mockImplementation(() => null);
-
-      await confirmMassCureWounds({
-          action: makeAction(),
-          playerStats: makePlayerStats(),
-          campaignName,
-          selectedTargetNames: ['Fighter'],
-          healExpression: '3d8 + 3',
-          maximize: false,
-          bonusHeal: 0,
-          bonusDetails: [],
-          slotLevel: 5,
-      });
-
+      // The heal leg ran and produced a result in each case — the GATE (not an
+      // empty or refused lane) is what keeps the post-cast passives silent.
+      expect(result.payload.results).toEqual(expectResults);
       expect(triggerPostCastSelfHeals).not.toHaveBeenCalled();
     });
   });

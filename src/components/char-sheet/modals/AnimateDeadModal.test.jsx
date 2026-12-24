@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import AnimateDeadModal from './AnimateDeadModal.jsx';
@@ -44,11 +44,11 @@ function countFor(creature) {
 // ── Tests ──
 
 describe('AnimateDeadModal', () => {
-  // ── Rendering ──
-
-  describe('initial render', () => {
-    it('renders header, capacity text, both creature rows, totals, and buttons', () => {
+  describe('render and count adjustment', () => {
+    it('renders defaults with an enabled confirm, and skeleton minus/plus moves the total and confirm label', () => {
       renderModal({ maxTargets: 3 });
+
+      // Initial face: 0 zombies, all skeletons, confirm armed at the total.
       expect(screen.getByText('Animate Dead')).toBeInTheDocument();
       expect(screen.getByText(/You can create up to/)).toHaveTextContent('3');
       expect(countFor('Zombie')).toBe('0');
@@ -57,12 +57,22 @@ describe('AnimateDeadModal', () => {
       expect(getConfirmButton()).toHaveTextContent('Animate Dead (3)');
       expect(getConfirmButton()).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+      // Skeletons down: total and confirm label track the drop.
+      fireEvent.click(adjustButton('Skeleton', 'minus'));
+      fireEvent.click(adjustButton('Skeleton', 'minus'));
+      expect(countFor('Skeleton')).toBe('1');
+      expect(getTotalDisplay()).toHaveTextContent('Total creatures: 1 / 3');
+      expect(getConfirmButton()).toHaveTextContent('Animate Dead (1)');
+
+      // Skeletons back up: full roster and label restored.
+      fireEvent.click(adjustButton('Skeleton', 'plus'));
+      fireEvent.click(adjustButton('Skeleton', 'plus'));
+      expect(countFor('Skeleton')).toBe('3');
+      expect(getTotalDisplay()).toHaveTextContent('Total creatures: 3 / 3');
+      expect(getConfirmButton()).toHaveTextContent('Animate Dead (3)');
     });
-  });
 
-  // ── Count adjustment ──
-
-  describe('count adjustment', () => {
     it.each([1, 3])(
       'zombie plus raises zombies and pushes skeletons down, total stays at maxTargets=%i even past the cap',
       (maxTargets) => {
@@ -93,21 +103,6 @@ describe('AnimateDeadModal', () => {
       expect(countFor(creature)).toBe('0');
     });
 
-    it('skeleton minus lowers the total, plus restores it, and the confirm label tracks the total', () => {
-      renderModal({ maxTargets: 3 });
-      fireEvent.click(adjustButton('Skeleton', 'minus'));
-      fireEvent.click(adjustButton('Skeleton', 'minus'));
-      expect(countFor('Skeleton')).toBe('1');
-      expect(getTotalDisplay()).toHaveTextContent('Total creatures: 1 / 3');
-      expect(getConfirmButton()).toHaveTextContent('Animate Dead (1)');
-
-      fireEvent.click(adjustButton('Skeleton', 'plus'));
-      fireEvent.click(adjustButton('Skeleton', 'plus'));
-      expect(countFor('Skeleton')).toBe('3');
-      expect(getTotalDisplay()).toHaveTextContent('Total creatures: 3 / 3');
-      expect(getConfirmButton()).toHaveTextContent('Animate Dead (3)');
-    });
-
     it('skeleton plus trims zombies back under the cap', () => {
       renderModal({ maxTargets: 3 });
       fireEvent.click(adjustButton('Zombie', 'plus'));
@@ -119,35 +114,30 @@ describe('AnimateDeadModal', () => {
     });
   });
 
-  // ── Confirm ──
-
   describe('confirm', () => {
-    it('calls onConfirm with the exact chosen creature counts', () => {
+    it('is disabled and inert at zero total, re-arms, and dispatches the exact chosen counts', () => {
       const { onConfirm } = renderModal({ maxTargets: 3 });
-      fireEvent.click(adjustButton('Zombie', 'plus'));
-      fireEvent.click(adjustButton('Zombie', 'plus')); // z=2, s=1
-      expect(countFor('Zombie')).toBe('2');
-      expect(countFor('Skeleton')).toBe('1');
-      fireEvent.click(getConfirmButton());
-      expect(onConfirm).toHaveBeenCalledTimes(1);
-      expect(onConfirm).toHaveBeenCalledWith({ zombieCount: 2, skeletonCount: 1 });
-    });
 
-    it('is disabled at zero total, inert when clicked, and re-arms after adding creatures', () => {
-      const { onConfirm } = renderModal({ maxTargets: 2 });
+      // Empty the roster: confirm disables and stays inert.
       fireEvent.click(adjustButton('Skeleton', 'minus'));
       fireEvent.click(adjustButton('Skeleton', 'minus'));
-      expect(getTotalDisplay()).toHaveTextContent('Total creatures: 0 / 2');
+      fireEvent.click(adjustButton('Skeleton', 'minus'));
+      expect(getTotalDisplay()).toHaveTextContent('Total creatures: 0 / 3');
       const confirm = getConfirmButton();
       expect(confirm).toBeDisabled();
       fireEvent.click(confirm);
       expect(onConfirm).not.toHaveBeenCalled();
 
-      fireEvent.click(adjustButton('Zombie', 'plus'));
+      // Re-arm with an asymmetric mixed roster (catches field swaps and
+      // hard-coded legs), then dispatch the exact counts once.
+      fireEvent.click(adjustButton('Skeleton', 'plus')); // s=1, total=1
+      fireEvent.click(adjustButton('Zombie', 'plus')); // z=1
+      fireEvent.click(adjustButton('Zombie', 'plus')); // z=2, total=3
       const rearmed = getConfirmButton();
       expect(rearmed).toBeEnabled();
       fireEvent.click(rearmed);
-      expect(onConfirm).toHaveBeenCalledWith({ zombieCount: 1, skeletonCount: 0 });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onConfirm).toHaveBeenCalledWith({ zombieCount: 2, skeletonCount: 1 });
     });
   });
 
@@ -192,8 +182,6 @@ describe('AnimateDeadModal', () => {
     });
   });
 
-  // ── Cancel / Close ──
-
   describe('cancel / close', () => {
     it('calls onClose once when Cancel is clicked and never touches onConfirm', () => {
       const { onClose, onConfirm } = renderModal();
@@ -210,8 +198,6 @@ describe('AnimateDeadModal', () => {
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     });
   });
-
-  // ── Edge cases ──
 
   describe('edge cases', () => {
     it('handles maxTargets of 0: zero totals, disabled and inert controls', () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ArcaneChargeModal from './ArcaneChargeModal.jsx';
@@ -72,10 +72,8 @@ describe('ArcaneChargeModal', () => {
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
   });
 
-  // Consolidated from "custom distance" / "distance 0" / "distance null" cases.
-  // The null-distance fallback lives in the old makeProps `??`, not in the
-  // component (which interpolates `distance` verbatim), so that case tested the
-  // fixture rather than the component and is dropped here.
+  // The 0 case guards against a truthiness fallback (`distance || ...`) — the
+  // component must interpolate the supplied value verbatim, whatever it is.
   it.each(['60 ft', 0])('displays the supplied distance %p verbatim', (distance) => {
     render(<ArcaneChargeModal {...makeProps({ distance })} />);
     expect(screen.getByText(`Teleport up to ${distance} to an unoccupied space you can see.`)).toBeInTheDocument();
@@ -101,81 +99,46 @@ describe('ArcaneChargeModal', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
-  it('renders and ignores Cancel when onClose is omitted', () => {
-    // Replaces the old "null action" test: the component dereferences action.name
-    // in both branches, so a null action legitimately throws — that case passed
-    // only because the old fixture backfilled defaults.
-    const props = makeProps();
-    delete props.onClose;
-    render(<ArcaneChargeModal {...props} />);
-    expect(screen.getByText('Arcane Charge')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-  });
-
   // ── Teleport confirm flow ──
 
-  it('pressing Teleport submits the exact action, playerStats, and campaignName to the handler', async () => {
+  it('Teleport confirms once with the exact args, swaps to the Done-only result view, and Done closes without resubmitting', async () => {
+    const onClose = vi.fn();
     const props = makeProps({
       action: { name: 'Arcane Charge', automation: { type: 'teleport', distance: '60 ft' } },
       playerStats: { name: 'CustomSorcerer', level: 10 },
       distance: '60 ft',
+      onClose,
     });
     confirmArcaneCharge.mockResolvedValue(confirmResponse(props.action, props.distance));
     render(<ArcaneChargeModal {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Teleport' }));
-    await screen.findByRole('button', { name: 'Done' });
+    const done = await screen.findByRole('button', { name: 'Done' });
+
+    // Exact server-first write contract: action, playerStats, campaignName.
     expect(confirmArcaneCharge).toHaveBeenCalledTimes(1);
     expect(confirmArcaneCharge).toHaveBeenCalledWith(props.action, props.playerStats, props.campaignName);
-  });
 
-  it('swaps to the Done-only result view with the handler description, and Done closes once without resubmitting', async () => {
-    const onClose = vi.fn();
-    render(<ArcaneChargeModal {...makeProps({ onClose })} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Teleport' }));
-    const done = await screen.findByRole('button', { name: 'Done' });
+    // Chooser is replaced by the Done-only result view carrying the handler
+    // description verbatim (success AND refusal popups take this same path —
+    // the component does not branch on automationType; refusal generation is
+    // pinned in arcaneChargeHandler.test.js).
     expect(screen.queryByRole('button', { name: 'Teleport' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-    expect(screen.getByText('Arcane Charge: Teleported 30 ft to an unoccupied space you can see.')).toBeInTheDocument();
-    fireEvent.click(done);
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(confirmArcaneCharge).toHaveBeenCalledTimes(1);
-  });
+    expect(screen.getByText('Arcane Charge: Teleported 60 ft to an unoccupied space you can see.')).toBeInTheDocument();
 
-  // Resource gating lives in the handler (Action Surge latch, CLA-010), not in
-  // the modal — verify the refusal popup payload still renders and closes cleanly.
-  it('renders the handler refusal when Action Surge has not been used and closes without resubmitting', async () => {
-    const onClose = vi.fn();
-    confirmArcaneCharge.mockResolvedValue({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: defaultAction.name,
-        automationType: 'arcane_charge_refused',
-        description: 'Arcane Charge requires Action Surge used this turn.',
-        automation: defaultAction.automation,
-      },
-    });
-    render(<ArcaneChargeModal {...makeProps({ onClose })} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Teleport' }));
-    const done = await screen.findByRole('button', { name: 'Done' });
-    expect(screen.getByText('Arcane Charge requires Action Surge used this turn.')).toBeInTheDocument();
+    // Done closes once and does not resubmit.
     fireEvent.click(done);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(confirmArcaneCharge).toHaveBeenCalledTimes(1);
   });
 
   // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
-  // FLEET, SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528
-  // idiom): handleConfirm awaited confirmArcaneCharge INLINE with NO
-  // dispatchedRef latch — a same-tick double-press re-fired the confirm over
-  // the await window (double ability_use log rows). Raw-dispatchEvent
-  // same-tick shape (#511/#521 mutant-discriminating): jsdom fires onClick on
-  // programmatically disabled buttons, so the ref latch is the only guard in
-  // the window. HOLD verdict (#519 discipline): confirmArcaneCharge has ZERO
-  // awaits (floating addEntry .catch + sync popup return) so it cannot
-  // reject, and NO retry face exists — the latch holds through the settle;
-  // the result view (resolutions AND refusals) is the terminal truth.
+  // FLEET, SUB-BATCH B; ShieldBash #481/#511/#519 idiom): handleConfirm
+  // awaits confirmArcaneCharge INLINE with NO dispatchedRef latch — a
+  // same-tick double-press re-fired the confirm over the await window
+  // (double ability_use log rows). Raw-dispatchEvent same-tick shape
+  // (#511/#521 mutant-discriminating): jsdom fires onClick on programmatically
+  // disabled buttons, so the ref latch is the only guard in the window.
   it('same-tick double-press on Teleport confirms once, commits both footer faces inert, and swaps to the result view', async () => {
     let resolveConfirm;
     confirmArcaneCharge.mockReturnValueOnce(new Promise(r => { resolveConfirm = r; }));
@@ -209,13 +172,11 @@ describe('ArcaneChargeModal', () => {
 
   // ── Escaped-render regression (Wave D2 #38, injection-audit PLAIN-ESCAPE):
   // the result face renders result.payload.description as JSX text — a
-  // markup-laden description (action name + distance/reason strings,
-  // rules-data face via arcaneChargeHandler.js:78 confirmArcaneCharge / :42
-  // refusal leg) must render LITERALLY, never as injected elements. The old
-  // dangerouslySetInnerHTML sink parsed description markup as raw HTML. Both
-  // legs are mutant-discriminating against a sink regression: under the old
-  // sink getByText(full literal copy) fails (text split across injected
-  // elements) AND the element census bites independently.
+  // markup-laden description must render LITERALLY, never as injected elements.
+  // The old dangerouslySetInnerHTML sink parsed description markup as raw HTML.
+  // Mutant-discriminating against a sink regression: under the old sink
+  // getByText(full literal copy) fails (text split across injected elements)
+  // AND the element census bites independently.
   it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
     const hostile = 'Arcane Charge: Teleported <strong>30 ft</strong> to an unoccupied space <em>you can see</em> <img src=x>.';
     confirmArcaneCharge.mockResolvedValueOnce({

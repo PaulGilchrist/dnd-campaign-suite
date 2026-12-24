@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * Scope: the CharSpells/SpellTargetPopups boundary for the three popup widgets it
  * renders — MetamagicPopup, MultiTargetPopup, MagicMissileTargetPopup.
@@ -7,7 +7,7 @@
  * - pending state → popup prop mapping (spellName → spell.name, _currentSP →
  *   playerStats._metamagicCurrentSP, psionic fields, range, creatureTargets, levels),
  * - the active combat target resolved via getCombatSummary/getTargetFromAttacker,
- * - confirm/skip/cancel clicks routed to the correct flow handler.
+ * - confirm/skip clicks routed to the correct flow handler.
  *
  * The popups are stubbed as prop-echoes: confirm buttons invoke the injected
  * handler with NO payload, because the confirm payload shape is the popup's own
@@ -145,7 +145,7 @@ vi.mock('../modals/HexAbilityModal.jsx', () => ({
   default: () => null,
 }));
 
-// --- The four popup widgets under test ---
+// --- The three popup widgets under test ---
 // Stubs echo back the props CharSpells maps and fire their injected handlers with
 // no payload, so failures here always point at the wiring, never at popup internals.
 
@@ -233,10 +233,6 @@ function getPopup(ariaLabel) {
   return screen.queryByRole('dialog', { name: ariaLabel });
 }
 
-function getButton(name) {
-  return screen.getByRole('button', { name });
-}
-
 describe('CharSpells - Spell target popup widgets', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -248,13 +244,12 @@ describe('CharSpells - Spell target popup widgets', () => {
     vi.mocked(getCombatSummary).mockReturnValue({ creatures: [] });
   });
 
-  it('renders no popup widgets when no spell step is pending', () => {
+  it('renders none of the three popup widgets when no spell step is pending', () => {
     renderCharSpells();
 
     expect(getPopup('Metamagic')).not.toBeInTheDocument();
     expect(getPopup('Select targets')).not.toBeInTheDocument();
     expect(getPopup('Magic Missile targets')).not.toBeInTheDocument();
-    expect(getPopup('Upcast spell')).not.toBeInTheDocument();
   });
 
   describe('MetamagicPopup', () => {
@@ -307,7 +302,7 @@ describe('CharSpells - Spell target popup widgets', () => {
       };
     });
 
-    it('shows the spell name, range, and every creature target', () => {
+    it('shows the spell, range, and every creature target, and routes confirm/skip to their own multi-target handlers', () => {
       renderCharSpells();
 
       const dialog = screen.getByRole('dialog', { name: 'Select targets' });
@@ -315,17 +310,13 @@ describe('CharSpells - Spell target popup widgets', () => {
       expect(within(dialog).getByText('30 feet')).toBeInTheDocument();
       expect(within(dialog).getByText('Orc')).toBeInTheDocument();
       expect(within(dialog).getByText('Goblin')).toBeInTheDocument();
-    });
 
-    it('routes confirm and skip clicks to their own multi-target flow handlers, never each other', () => {
-      renderCharSpells();
-
-      fireEvent.click(getButton('Confirm'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
       expect(flow.handleMultiTargetConfirm).toHaveBeenCalledTimes(1);
       expect(flow.handleMultiTargetSkip).not.toHaveBeenCalled();
       expect(flow.handleConfirm).not.toHaveBeenCalled();
 
-      fireEvent.click(getButton('Skip'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Skip' }));
       expect(flow.handleMultiTargetSkip).toHaveBeenCalledTimes(1);
       expect(flow.handleMultiTargetConfirm).toHaveBeenCalledTimes(1);
     });
@@ -341,7 +332,7 @@ describe('CharSpells - Spell target popup widgets', () => {
       };
     });
 
-    it('shows missile count and damage, resolving the active target from combat summary and attacker name', () => {
+    it('shows missile count and damage, resolves the active target from combat summary and attacker name, and routes confirm/skip to their own handlers', () => {
       const summary = { creatures: [{ name: 'Goblin' }] };
       vi.mocked(getCombatSummary).mockReturnValue(summary);
       vi.mocked(getTargetFromAttacker).mockReturnValue({ name: 'Goblin' });
@@ -353,17 +344,13 @@ describe('CharSpells - Spell target popup widgets', () => {
       expect(within(dialog).getByText('Current target: Goblin')).toBeInTheDocument();
       expect(getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
       expect(getTargetFromAttacker).toHaveBeenCalledWith(summary, mockPlayerStats.name);
-    });
 
-    it('routes confirm and skip clicks to their own magic-missile flow handlers, never each other', () => {
-      renderCharSpells();
-
-      fireEvent.click(getButton('Confirm'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
       expect(flow.handleMagicMissileConfirm).toHaveBeenCalledTimes(1);
       expect(flow.handleMagicMissileSkip).not.toHaveBeenCalled();
       expect(flow.handleMultiTargetConfirm).not.toHaveBeenCalled();
 
-      fireEvent.click(getButton('Skip'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Skip' }));
       expect(flow.handleMagicMissileSkip).toHaveBeenCalledTimes(1);
       expect(flow.handleMagicMissileConfirm).toHaveBeenCalledTimes(1);
     });

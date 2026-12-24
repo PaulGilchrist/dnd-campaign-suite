@@ -1,46 +1,22 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // ── automationInfoBuilder.test-utils.test.js ─────────────────────────
-// Pins the contract of the shared fixtures consumed by ~30 automationInfoBuilder
-// test files (BASE_STATS, makeFeature).
+// Contract pin for the shared fixture module consumed by ~30 automationInfoBuilder
+// test files. Only makeFeature has behavior worth pinning here: BASE_STATS is
+// data, and its load-bearing values (level 5, proficiency 3, ability bonuses)
+// are already pinned by consumer tests that hard-code expectations derived from
+// them (save.test.js DC 15, attack.test.js proficiency gating) — a literal
+// snapshot here would be a second signal with no added confidence.
 
 import { describe, it, expect } from 'vitest'
-import {
-    BASE_STATS,
-    makeFeature,
-} from './automationInfoBuilder.test-utils.js'
-
-// ── BASE_STATS / makeFeature ─────────────────────────────────────────
-
-describe('BASE_STATS', () => {
-    it('is the exact five-level fixture every consumer test depends on', () => {
-        expect(BASE_STATS).toEqual({
-            level: 5,
-            proficiency: 3,
-            abilities: [
-                { name: 'Strength', bonus: 4 },
-                { name: 'Dexterity', bonus: 2 },
-                { name: 'Constitution', bonus: 3 },
-                { name: 'Intelligence', bonus: 1 },
-                { name: 'Wisdom', bonus: 5 },
-                { name: 'Charisma', bonus: 2 },
-            ],
-        })
-    })
-})
+import { makeFeature } from './automationInfoBuilder.test-utils.js'
 
 describe('makeFeature', () => {
-    it('wraps automation by reference with the default name', () => {
-        const auto = { type: 'test', foo: 'bar', baz: 42 }
-        const feature = makeFeature(auto)
-        expect(feature).toEqual({ name: 'Test Feature', automation: auto })
-        // automation is passed through by reference — consumers may mutate it
-        expect(feature.automation).toBe(auto)
-    })
-
-    it('accepts a custom name', () => {
-        expect(makeFeature({ type: 'test' }, 'Custom Name')).toEqual({
+    it('wraps automation under the given name, defaulting to "Test Feature"', () => {
+        const auto = { type: 'test' }
+        expect(makeFeature(auto)).toEqual({ name: 'Test Feature', automation: auto })
+        expect(makeFeature(auto, 'Custom Name')).toEqual({
             name: 'Custom Name',
-            automation: { type: 'test' },
+            automation: auto,
         })
     })
 })

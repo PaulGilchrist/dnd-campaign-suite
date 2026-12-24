@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-1563: Swarm of Poisonous Snakes "Bites" — the save leg shipped with the
 // attack pool only (damage_dice_primary "2d6" piercing), so every DC-chip
 // press rolled/logged 2d6 piercing instead of the RAW 4d6 Poison pool quoted
@@ -37,8 +37,10 @@ describe('MA-1563 parseSaveDamageFields — structured keys only', () => {
     expect(parseSaveDamageFields(legacy)).toBeNull();
   });
 
-  it('dice-only row carries a null type (consumer falls back), whitespace trimmed', () => {
+  it('truth table: dice trims and absent type stays null; empty or dice-less rows never arm the override', () => {
     expect(parseSaveDamageFields({ save_damage_dice: ' 8d6 ' })).toEqual({ dice: '8d6', damageType: null });
     expect(parseSaveDamageFields({ save_damage_dice: '' })).toBeNull();
+    // type key alone must not arm the override — dice is the gate
+    expect(parseSaveDamageFields({ save_damage_type: 'Poison' })).toBeNull();
   });
 });

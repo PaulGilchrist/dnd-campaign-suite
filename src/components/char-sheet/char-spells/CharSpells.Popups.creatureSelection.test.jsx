@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharSpells — Shapechange creature-selection popup (integration).
  *
@@ -16,7 +16,7 @@
  * STATEFUL — pendingShapechange lives in a closure cell and the flow's
  * handleShapechangeSkip clears it + re-renders the host exactly as the real
  * cfClearPending does — so the chooser's teardown on BOTH terminal seams
- * (confirm after the transform settles, cancel) is asserted end-to-end: the
+ * (confirm — accepted OR refused — and cancel) is asserted end-to-end: the
  * pending flag is cleared and the modal unmounts. (The old pin was a no-op
  * onCancel that never tore the chooser down.)
  *
@@ -177,14 +177,16 @@ describe('CharSpells - Shapechange creature selection', () => {
     vi.mocked(useDiceRollPopup).mockReturnValue({ popupHtml: null, setPopupHtml: setPopupHtmlMock });
   });
 
-  it('offers creature forms within the CR cap, excluding construct and undead, while the cast is pending', async () => {
-    renderShapechangeFlow();
+  // maxCR is DERIVED FROM THE CASTER'S LEVEL, not a fixed cap — parameterized
+  // over two distinct levels so a hard-coded constant would fail the other
+  // case. The prop wiring (allowAnyCreature, excludeTypes) is observed through
+  // the real modal; modal internals live in modals/PolymorphSelectionModal*.test.jsx.
+  it.each([3, 7])('offers creature forms within the CR %i cap (the caster level), excluding construct and undead, while the cast is pending', async (level) => {
+    renderShapechangeFlow({ playerStats: { ...mockPlayerStats, level } });
 
     await waitFor(() => expect(screen.getByText('Brown Bear')).toBeInTheDocument());
 
-    // maxCR = character level (3), not a fixed cap: the modal advertises the
-    // level-derived CR ceiling to the player.
-    expect(screen.getByText('Choose a creature form (CR 3 or lower)')).toBeInTheDocument();
+    expect(screen.getByText(`Choose a creature form (CR ${level} or lower)`)).toBeInTheDocument();
     // allowAnyCreature: the non-beast fey form shows...
     expect(screen.getByText('Sprite')).toBeInTheDocument();
     // ...excludeTypes hides undead, and over-cap CRs never appear.
@@ -246,6 +248,10 @@ describe('CharSpells - Shapechange creature selection', () => {
       name: 'Shapechange',
       description: 'Test Character is not in combat — the transformation was not applied. Add them to the initiative tracker first.',
     });
+    // A REFUSED confirm is still a TERMINAL seam (B3-4): the transform attempt
+    // settled, so the chooser tears down even on {ok:false} — the popup is the
+    // refusal transport and the player re-arms by casting again.
+    await expectChooserTornDown();
   });
 
   it('surfaces the form-change refusal copy when the caster is not transformed (not_shapechanged)', async () => {

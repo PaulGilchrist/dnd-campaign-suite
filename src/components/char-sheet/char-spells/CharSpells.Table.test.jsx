@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharSpells table suite: column structure per ruleset (headers, prepared
  * column presence, checkbox rows mapped to their spell), table hiding,
- * the prepared-checkbox toggle notification, header-driven sorting, and the
- * 2024-wizard castability gating on spell-name clicks.
+ * the prepared-checkbox toggle notification, header-driven sorting, the
+ * 2024-wizard castability gating on spell-name clicks, and the PP127/B4-10
+ * roll-flags carrier delivery on the cast seam (this suite is the only
+ * owner of that wiring pin).
  *
  * Deliberately NOT re-tested here (covered by sibling suites):
  * - effect/duration/time/notes formatting, prepared-cell text variants,
@@ -280,17 +282,21 @@ describe('CharSpells - 2024 wizard castability gating', () => {
   });
 
   it.each`
-    spellName       | ritual   | opens
-    ${'Shield'}     | ${false} | ${false}
-    ${'Detect Magic'} | ${true} | ${true}
-    ${'Fireball'}   | ${false} | ${true}
-  `('unprepared $spellName (ritual: $ritual) opens detail: $opens',
-    ({ spellName, ritual, opens }) => {
-      renderTable([
-        makeSpell({ name: 'Fireball', level: 3, prepared: 'Prepared' }),
-        makeSpell({ name: 'Shield', prepared: '', ritual }),
-        makeSpell({ name: 'Detect Magic', duration: 'Concentration, up to 10 minutes', prepared: '', ritual }),
-      ], WIZARD_2024);
+    spellName         | prepared      | ritual  | opens
+    ${'Shield'}       | ${''}         | ${false} | ${false}
+    ${'Detect Magic'} | ${''}         | ${true}  | ${true}
+    ${'Fireball'}     | ${'Prepared'} | ${false} | ${true}
+  `(
+    'name click on $spellName (prepared: "${prepared}", ritual: $ritual) opens detail: $opens',
+    ({ spellName, prepared, ritual, opens }) => {
+      // The clicked spell carries the row's prepared/ritual values; the other
+      // two rows are inert fillers (always prepared → always clickable).
+      const spells = ['Fireball', 'Shield', 'Detect Magic'].map((name) =>
+        name === spellName
+          ? makeSpell({ name, level: name === 'Fireball' ? 3 : 1, prepared, ritual })
+          : makeSpell({ name, prepared: 'Prepared' }),
+      );
+      renderTable(spells, WIZARD_2024);
 
       fireEvent.click(screen.getByText(spellName));
 
@@ -317,20 +323,6 @@ describe('CharSpells - 2024 wizard castability gating', () => {
 describe('CharSpells - PP127 carrier delivery', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it('the cast seam hands the executor a metaCtx carrying the lazy roll-flags carrier', () => {
-    renderCharSpells(makeStats(tableSpells()));
-
-    const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
-    const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
-
-    flowProps.onExecute({ name: 'Fire Bolt', level: 0 }, {});
-
-    expect(castAction).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Fire Bolt' }),
-      expect.objectContaining({ attackRollFlags: expect.any(Function) }),
-    );
   });
 
   // B4-10 — the Lucky triple FOLDS on this lane: the fired carrier's output
@@ -361,10 +353,11 @@ describe('CharSpells - PP127 carrier delivery', () => {
     });
   });
 
-  // B4-10 falsifier — the unarmed face: WITHOUT conditionEffects the carrier
-  // output is the builder's ctx byte-identical (applyAttackFeatureContext's
+  // B4-10 falsifier + delivery pin — the unarmed face: the seam hands the
+  // executor the spell plus a lazy carrier whose output, WITHOUT
+  // conditionEffects, is the builder's ctx byte-identical (applyAttackFeatureContext's
   // absent-flag no-op); no triple key is ever fabricated.
-  it('B4-10: without conditionEffects the fired carrier fabricates NO triple key', async () => {
+  it('the cast seam delivers the spell and a lazy carrier that fabricates NO triple key without conditionEffects', async () => {
     renderCharSpells(makeStats(tableSpells()));
 
     const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
@@ -372,8 +365,9 @@ describe('CharSpells - PP127 carrier delivery', () => {
 
     flowProps.onExecute({ name: 'Fire Bolt', level: 0 }, {});
 
-    const { attackRollFlags } = castAction.mock.calls.at(-1)[1];
-    const flags = await attackRollFlags();
+    const [deliveredSpell, metaCtx] = castAction.mock.calls.at(-1);
+    expect(deliveredSpell).toMatchObject({ name: 'Fire Bolt' });
+    const flags = await metaCtx.attackRollFlags();
 
     expect(flags).toEqual({ attackName: 'Fire Bolt' });
   });

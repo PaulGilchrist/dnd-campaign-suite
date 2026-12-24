@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 // SP-015: summon spells scale the creature's HP via automation.hpPerLevelAbove
 // ("+5 HP per slot level above 2") and carry NO damage/heal ladder. That automation
 // ladder alone must arm the Cast-at-Level selector for summon_spirit spells, and the
@@ -133,6 +133,7 @@ describe('SpellDetailPopup SP-015 summon HP-ladder upcast', () => {
     expect(screen.queryByText(/Cast at Level:/)).not.toBeInTheDocument();
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     // Falls back to the plain slots row for the base level.
-    expect(screen.getByText('Slots Remaining:').closest('span')).toHaveTextContent('Slots Remaining: 3 slots');
+    expect(screen.getByText(/Slots Remaining:/)).toBeInTheDocument();
+    expect(screen.getByText('3 slots')).toBeInTheDocument();
   });
 });

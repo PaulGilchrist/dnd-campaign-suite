@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useCharActionModals from './useCharActionModals.js';
@@ -20,6 +20,8 @@ vi.mock('./useModalHandlers.js', () => ({
     handleGenericDamageTypeSkip: vi.fn(),
     handleDamageTypeModifierChoice: vi.fn(),
     handleDamageTypeModifierSkip: vi.fn(),
+    handleElementalStrikesChoice: vi.fn(),
+    handleElementalStrikesSkip: vi.fn(),
     handleEnhancedUnarmedChoice: vi.fn(),
     handleEnhancedUnarmedSkip: vi.fn(),
     handleFeatureChoiceConfirm: vi.fn(),
@@ -43,17 +45,11 @@ vi.mock('../../hooks/combat/useCombatSuperiorityModal.js', () => ({
   })),
 }));
 
-// The hook reads 'pipeline-pause' from the synced store; the mock supplies
-// [value, setter] per call — no persistence needed (no round-trip tests here;
-// merge/clear semantics live in useCharActionModals.modalState.test.js).
+// The hook reads 'pipeline-pause' from the synced store; this lane pins the
+// exact store-call args only — no pendingDamage write behavior is exercised
+// here, so a plain [default, setter] shape suffices (no stateful machinery).
 vi.mock('../../hooks/runtime/useSyncedState.js', () => ({
-  useSyncedState: vi.fn((characterKey, key, defaultValue) => {
-    let value = defaultValue;
-    const setter = vi.fn((fn) => {
-      value = typeof fn === 'function' ? fn(value) : fn;
-    });
-    return [value, setter];
-  }),
+  useSyncedState: vi.fn((_characterKey, _key, defaultValue) => [defaultValue, vi.fn()]),
 }));
 
 const useAttackDamageResolution = (await import('./useAttackDamageResolution.js')).default;

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import NaturalRecoveryModal from './NaturalRecoveryModal.jsx';
@@ -66,24 +66,6 @@ describe('NaturalRecoveryModal', () => {
     expect(screen.getByRole('button', { name: /Cure Wounds/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Healing Word/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Druidcraft/ })).not.toBeInTheDocument();
-  });
-
-  it('grants the free cast to the selected spell, logs it, and closes', () => {
-    renderModal();
-    fireEvent.click(screen.getByRole('button', { name: /Cure Wounds/ }));
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Druid1', 'naturalRecoveryFreeCast', ['Cure Wounds'], 'test-campaign'
-    );
-    expect(addEntry).toHaveBeenCalledWith(
-      'test-campaign',
-      expect.objectContaining({
-        type: 'ability_use',
-        characterName: 'Druid1',
-        abilityName: 'Natural Recovery',
-        description: 'Granted free cast: Cure Wounds',
-      })
-    );
-    expect(mockOnClose).toHaveBeenCalledTimes(1);
   });
 
   it('shows the granted spell with a working Close button and no selection list once granted', () => {

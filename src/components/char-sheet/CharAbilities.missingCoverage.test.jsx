@@ -1,21 +1,23 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharAbilities — modifier-stacking & runtime-store roll lane.
  * Owns behaviors no sibling lane covers:
- * - getSkillBonus stacking ORDER with exhaustion (JoAT / passWithoutTrace / rage
- *   combined with the penalty — siblings own each modifier in isolation).
+ * - flat skill bonuses (JoAT half-proficiency / passWithoutTrace) stacking
+ *   ADDITIVELY with the exhaustion penalty — exhaustion subtracted exactly
+ *   once, per-modifier gates (proficient / Stealth-only) holding under it
+ *   (siblings own each modifier in isolation, without exhaustion).
  * - bardicInspirationDie stamped onto ability/skill/save rolls from the runtime store
  *   (absence when the store is empty is pinned by clickHandlers' bare-{} assertions).
  * - the `luckyDisadvantageActive` PROP (clickHandlers only covers ce.luckyDisadvantage).
  * - getSaveAdvantageSource tooltip SOURCES (computedStats fallback, top-level
  *   precedence, non-spell source list — saveBonus owns Warding Bond tooltips).
- * - null saveBonusExpression zeroing the bonus without breaking the roll path.
  *
  * Covered by sibling lanes (do NOT re-add here):
  * - clickHandlers: click → roll calls incl. empty-context deep-equality, check/save
- *   context matrices, forcedMode priority.
- * - conditionEffects: JoAT / passWithoutTrace / rage / (Adv) / AUTO FAIL in isolation.
- * - saveBonus: saveBonusExpression parsing, wisdom_modifier, saveBonusAbilities filter.
+ *   context matrices, forcedMode priority, base save roll with no saveBonusExpression.
+ * - conditionEffects: JoAT / passWithoutTrace / rage (incl. primal skills filed
+ *   under Strength, proficiency/expertise/exhaustion) in isolation and combined.
+ * - saveBonus: saveBonusExpression parsing, wisdom_modifier, per-token scope.
  * - event-context / contextFeatures: `internal-skill-check` event routing.
  * - reliableTalent (CLA-291) / psiBolsteredKnack (CLA-270): proficiency gates.
  * - toolEntries / display-save / rendering: tools, (Expert) suffix, baseline layout.
@@ -107,59 +109,25 @@ beforeEach(() => {
   mockStore.clear();
 });
 
-describe('skill bonus stacking order with exhaustion', () => {
+describe('flat skill bonuses stack additively with the exhaustion penalty', () => {
   // Siblings cover JoAT / passWithoutTrace WITHOUT exhaustion; this lane pins
-  // that the flat bonus is ADDED AFTER the exhaustion subtraction (so the flat
-  // bonus is never reduced twice) and that exhaustion applies exactly once.
-  it('adds jack-of-all-trades half-proficiency after exhaustion, and never to proficient skills', () => {
-    // level 10 → proficiency 4, half-proficiency 2
+  // that both flat bonuses land AFTER the exhaustion subtraction (exhaustion
+  // is subtracted exactly once, never applied to a flat bonus) and that each
+  // modifier's gate still holds underneath: JoAT skips proficient skills,
+  // passWithoutTrace applies to Stealth only.
+  it('adds JoAT half-proficiency and passWithoutTrace after exhaustion, with their gates intact', () => {
+    // level 10 → proficiency 4, JoAT half-proficiency 2
     const stats = createPlayerStats({
       level: 10,
       automation: { primalKnowledge: [], passives: [{ type: 'jack_of_all_trades' }] },
     });
-    renderAbilities({ stats, exhaustionPenalty: 1 });
-    // Acrobatics (not proficient): 2 − 1 + 2 = 3
-    expect(screen.getByText('Acrobatics (+3)')).toBeInTheDocument();
-    // Athletics (proficient): 8 − 1, no JoAT half added
+    renderAbilities({ stats, exhaustionPenalty: 1, conditionEffects: { passWithoutTraceBonus: '3' } });
+    // Athletics (proficient): 8 − 1 = +7 — JoAT half never added to a proficient skill
     expect(screen.getByText('Athletics (+7)')).toBeInTheDocument();
-  });
-
-  it('keeps passWithoutTraceBonus intact when exhaustion also applies', () => {
-    renderAbilities({
-      exhaustionPenalty: 1,
-      conditionEffects: { passWithoutTraceBonus: '3' },
-    });
-    // Stealth: (6 − 1) + 3 = 8 — the flat bonus is not reduced by exhaustion
-    expect(screen.getByText('Stealth (+8)')).toBeInTheDocument();
-    // Control: other Dexterity skills get no passWithoutTrace bonus
-    expect(screen.getByText('Acrobatics (+1)')).toBeInTheDocument();
-  });
-});
-
-describe('rage rewrites primal-knowledge skills listed under Strength', () => {
-  // conditionEffects lane covers STR-replacing a DEX skill; this pins the
-  // rage GATE itself on a skill filed under Strength — including the
-  // rage-OFF control explicitly delegated to this lane.
-  it('shows the STR bonus only while raging and the raw skill bonus when rage ends', () => {
-    const stats = createPlayerStats({
-      automation: { primalKnowledge: ['Stealth'], passives: [] },
-      skillProficiencies: [],
-      abilities: [
-        { name: 'Strength', bonus: 3, save: 5, totalScore: 16, skills: [{ name: 'Stealth', bonus: 1 }] },
-        { name: 'Dexterity', bonus: 2, save: 5, totalScore: 12, skills: [] },
-        { name: 'Constitution', bonus: 1, save: 3, totalScore: 11, skills: [] },
-        { name: 'Intelligence', bonus: 0, save: 0, totalScore: 10, skills: [] },
-        { name: 'Wisdom', bonus: -1, save: 7, totalScore: 8, skills: [] },
-        { name: 'Charisma', bonus: 0, save: 2, totalScore: 10, skills: [] },
-      ],
-    });
-    const raging = renderAbilities({ stats, isRaging: true });
-    // Non-proficient primal skill: STR bonus 3 only (no proficiency bump)
-    expect(screen.getByText('Stealth (+3)')).toBeInTheDocument();
-    raging.unmount();
-    renderAbilities({ stats, isRaging: false });
-    // Without rage the raw DEX-based skill bonus stands
-    expect(screen.getByText('Stealth (+1)')).toBeInTheDocument();
+    // Acrobatics (non-proficient, not Stealth): 2 − 1 + 2 (JoAT) = +3 — no pwt
+    expect(screen.getByText('Acrobatics (+3)')).toBeInTheDocument();
+    // Stealth (non-proficient): 6 − 1 + 2 (JoAT) + 3 (pwt) = +10 — both flat bonuses stack on top
+    expect(screen.getByText('Stealth (+10)')).toBeInTheDocument();
   });
 });
 
@@ -258,20 +226,5 @@ describe('save advantage tooltip sources', () => {
       conditionEffects: { saveAdvantageCount: 2 },
     }).getByText(/^\+6/);
     expect(saveCell.title).toBe('Courage Aura, Draconic Majesty');
-  });
-});
-
-describe('null saveBonusExpression is treated as no bonus', () => {
-  it('renders the unmodified save, shows no warding-bond tooltip, and still rolls', () => {
-    const saveCell = renderAbilities({
-      conditionEffects: { saveBonusExpression: null, saveBonusAbilities: ['STR'] },
-    }).getByText('+6');
-    expect(saveCell).toBeInTheDocument();
-    expect(saveCell.title).not.toContain('Warding Bond');
-    fireEvent.click(saveCell);
-    expect(mockRoll.rollSavingThrow).toHaveBeenCalledWith('Strength', 6, {
-      forcedMode: undefined,
-      autoFail: undefined,
-    });
   });
 });

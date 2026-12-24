@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 // CharSheet RENDER prop-flow lane. computeConditionEffects (service) is mocked;
 // computeCharConditionEffects in CharSheet.conditionEffects.js runs for real, so
 // tests here pin how its outputs reach child components plus the sheet-side
@@ -7,7 +7,7 @@
 // Lane split (do not re-add here):
 //   - CLA-218 mageHand gating  -> CharSheet.conditionEffects.mageHand.test.js
 //   - SP-111 action-block rider -> CharSheet.conditionEffects.stinkingBlock.test.js
-//   - buff additive/override logic -> CharSheet.rendering-effects.test.jsx
+//   - buff additive/override logic + lucky save-face flags -> CharSheet.rendering-effects.test.jsx
 //   - exhaustionLevel clamping -> CharSheet.rendering-state.test.jsx
 // ---------------------------------------------------------------------------
 
@@ -16,6 +16,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import CharSheet from './CharSheet';
 import rulesFactory from '../../services/rules/rulesFactory.js';
+import {
+  computeConditionEffects,
+  getNetAttackMode,
+} from '../../services/combat/conditions/conditionEffects.js';
 import {
   createMockStore,
   createDefaultProps,
@@ -250,10 +254,28 @@ vi.mock('../../services/rules/rulesFactory.js', () => ({
 // Tests — prop flow out of computeCharConditionEffects into children
 // ---------------------------------------------------------------------------
 
+// Fresh neutral base per call — applyPostComputeModifiers (and CharSheet.jsx's
+// lucky-flag stamps) MUTATE the returned object, so a shared literal would
+// leak state across tests.
+const neutralEffects = () => ({
+  attackAdvantageCount: 0,
+  attackDisadvantageCount: 0,
+  autoReroll: false,
+  autoRerollCondition: null,
+  autoRerollBonus: null,
+  cannotAct: false,
+});
+
 describe('CharSheet condition effects prop flow', () => {
   beforeEach(() => {
     resetTestState(sharedPopupReturnVal);
     mockStore.clear();
+    // Re-pin neutral defaults: resetTestState's vi.clearAllMocks() clears call
+    // history but NOT implementations, so per-test mock overrides would
+    // otherwise leak into later tests (order-dependent failures).
+    computeConditionEffects.mockImplementation(neutralEffects);
+    getNetAttackMode.mockReturnValue('normal');
+    vi.mocked(rulesFactory.getPlayerStats).mockImplementation(() => Promise.resolve(createMockPlayerStats()));
   });
 
   const renderSheet = async () => {
@@ -273,7 +295,6 @@ describe('CharSheet condition effects prop flow', () => {
     { label: 'no conditions leaves all children free', conditions: [], serviceCannotAct: false, expected: 'false', reactionsExpected: 'false' },
   ])('cannotAct=$expected on actions/spells (reactions=$reactionsExpected) — $label', async ({ conditions, serviceCannotAct, expected, reactionsExpected }) => {
     mockStore.set('activeConditions', conditions);
-    const { computeConditionEffects } = await import('../../services/combat/conditions/conditionEffects.js');
     computeConditionEffects.mockImplementation(() => ({ cannotAct: serviceCannotAct }));
 
     await renderSheet();
@@ -284,61 +305,44 @@ describe('CharSheet condition effects prop flow', () => {
     expect(screen.getByTestId('spells-cannot-act')).toHaveTextContent(expected);
   });
 
-  it('plumbs net attack mode and the full conditionEffects object to CharActions, CharSpells, CharSummary and CharAbilities', async () => {
+  // B4-10 (pp127-lucky-prop-plumbing — owner ruling "plumb the props"): the
+  // FULL conditionEffects object (the CLA-216 Lucky arm rides it) reaches every
+  // object consumer — CharSummary, CharAbilities, CharSpells AND CharReactions
+  // (the two roll-flag lanes fold it at the hub's roll decision point,
+  // noSavePath.js) — and the net attack mode (counts -> getNetAttackMode)
+  // reaches every mode consumer. CharReactions' mode face is the
+  // attacker-own-condition mode (a blinded attacker's reaction spell attacks
+  // at disadvantage); CharSheet passes effectiveAttackMode (the lucky-advantage
+  // override, pinned in the next test) to all of them.
+  it('plumbs the full conditionEffects object and the net attack mode to every consumer (B4-10)', async () => {
     const effects = {
       attackAdvantageCount: 2,
       attackDisadvantageCount: 1,
       autoReroll: true,
+      autoRerollForAttack: true,
+      autoRerollCondition: 'roll_equals_1',
       autoRerollBonus: '1d4',
       shieldAcBonus: 5,
     };
-    mockStore.set('activeConditions', []);
-    const { computeConditionEffects, getNetAttackMode } = await import('../../services/combat/conditions/conditionEffects.js');
     computeConditionEffects.mockImplementation(() => ({ ...effects }));
     getNetAttackMode.mockReturnValue('advantage');
 
     await renderSheet();
 
+    // counts -> net-mode derivation
     expect(getNetAttackMode).toHaveBeenCalledWith(2, 1);
-    expect(screen.getByTestId('attack-mode')).toHaveTextContent('advantage');
-    expect(screen.getByTestId('spells-attack-mode')).toHaveTextContent('advantage');
-    expect(JSON.parse(screen.getByTestId('condition-effects').textContent)).toEqual(effects);
-    expect(JSON.parse(screen.getByTestId('abilities-condition-effects').textContent)).toEqual(effects);
-  });
-
-  // B4-10 (pp127-lucky-prop-plumbing — owner ruling "plumb the props"): the
-  // FULL conditionEffects object (the CLA-216 Lucky arm rides it) reaches
-  // CharSpells AND CharReactions — the two lanes whose lazy roll-flags
-  // carriers fold it at the hub's roll decision point (noSavePath.js).
-  // CharReactions additionally receives the ATTACKER-OWN-CONDITION face
-  // (conditionAttackMode — a blinded attacker's reaction spell attack rolls
-  // at disadvantage). CharSheet passes effectiveAttackMode (the
-  // lucky-advantage override) to both, so the Lucky-advantage face rides the
-  // same prop.
-  it('plumbs the full conditionEffects to CharSpells AND CharReactions + the attack mode to CharReactions (B4-10)', async () => {
-    const effects = {
-      autoRerollForAttack: true,
-      autoRerollCondition: 'roll_equals_1',
-      autoRerollBonus: '1d4',
-      attackAdvantageCount: 0,
-      attackDisadvantageCount: 0,
-    };
-    mockStore.set('activeConditions', []);
-    const { computeConditionEffects, getNetAttackMode } = await import('../../services/combat/conditions/conditionEffects.js');
-    computeConditionEffects.mockImplementation(() => ({ ...effects }));
-    getNetAttackMode.mockReturnValue('normal');
-
-    await renderSheet();
-
-    expect(JSON.parse(screen.getByTestId('spells-condition-effects').textContent)).toEqual(effects);
-    expect(JSON.parse(screen.getByTestId('reactions-condition-effects').textContent)).toEqual(effects);
-    expect(screen.getByTestId('reactions-attack-mode').textContent).toBe('normal');
+    // EXACT match, never toHaveTextContent: 'disadvantage' CONTAINS 'advantage'
+    expect(screen.getByTestId('attack-mode').textContent).toBe('advantage');
+    expect(screen.getByTestId('spells-attack-mode').textContent).toBe('advantage');
+    expect(screen.getByTestId('reactions-attack-mode').textContent).toBe('advantage');
+    // full object, verbatim, to all four object consumers
+    for (const testId of ['condition-effects', 'abilities-condition-effects', 'spells-condition-effects', 'reactions-condition-effects']) {
+      expect(JSON.parse(screen.getByTestId(testId).textContent)).toEqual(effects);
+    }
   });
 
   it('CharReactions receives the lucky-advantage override as its attack mode, exact (B4-10)', async () => {
-    mockStore.set('activeConditions', []);
     mockStore.set('luckyAdvantageActive', true);
-    const { computeConditionEffects, getNetAttackMode } = await import('../../services/combat/conditions/conditionEffects.js');
     computeConditionEffects.mockImplementation(() => ({ attackAdvantageCount: 0, attackDisadvantageCount: 1 }));
     getNetAttackMode.mockReturnValue('disadvantage');
 
@@ -362,7 +366,6 @@ describe('CharSheet condition effects prop flow', () => {
   ])('noAdvantageAgainst=$expected — $label', async ({ stats, conditions, expected }) => {
     vi.mocked(rulesFactory.getPlayerStats).mockImplementation(() => Promise.resolve(createMockPlayerStats(stats)));
     mockStore.set('activeConditions', conditions);
-    const { computeConditionEffects } = await import('../../services/combat/conditions/conditionEffects.js');
     computeConditionEffects.mockImplementation(() => ({}));
 
     await renderSheet();
@@ -377,24 +380,24 @@ describe('CharSheet condition effects prop flow', () => {
 
   // CharSummary gets exhaustionLevel (= penalty / 2), CharAbilities the doubled
   // exhaustionPenalty. Non-zero stored level pins both scaling directions.
+  // (Clamping of the stored value itself lives in CharSheet.rendering-state.test.jsx.)
   it('scales exhaustion props from the stored exhaustionLevel (summary=level, abilities=2x level)', async () => {
-    mockStore.set('activeConditions', []);
     mockStore.set('exhaustionLevel', 2);
 
     await renderSheet();
 
-    expect(screen.getByTestId('exhaustion-level')).toHaveTextContent('2');
-    expect(screen.getByTestId('exhaustion-penalty')).toHaveTextContent('4');
+    expect(screen.getByTestId('exhaustion-level').textContent).toBe('2');
+    expect(screen.getByTestId('exhaustion-penalty').textContent).toBe('4');
   });
 
   // CLA-209 regression: hasPowerfulBuild and saveModifiers must be forwarded to
   // computeConditionEffects so the powerful_build_grapple_escape advantage applies there.
+  // (CharSheetContent only mounts once playerStats is ready, so calls[0] is
+  // already a stats-bearing call.)
   it('forwards hasPowerfulBuild and saveModifiers to computeConditionEffects (CLA-209)', async () => {
     const grappleModifier = { source: 'Powerful Build', target: 'ability_check', condition: 'powerful_build_grapple_escape', effect: 'advantage', abilities: ['STR'] };
-    const stats = createMockPlayerStats({ hasPowerfulBuild: true, saveModifiers: [grappleModifier] });
-    vi.mocked(rulesFactory.getPlayerStats).mockImplementation(() => Promise.resolve(stats));
+    vi.mocked(rulesFactory.getPlayerStats).mockImplementation(() => Promise.resolve(createMockPlayerStats({ hasPowerfulBuild: true, saveModifiers: [grappleModifier] })));
     mockStore.set('activeConditions', ['grappled']);
-    const { computeConditionEffects } = await import('../../services/combat/conditions/conditionEffects.js');
     computeConditionEffects.mockImplementation(() => ({ abilityCheckAdvantageAbilities: ['STR'] }));
 
     await renderSheet();

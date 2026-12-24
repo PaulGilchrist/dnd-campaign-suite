@@ -1,19 +1,26 @@
-// @maintained-by-ai 2026-10-17
-// Damage-resolution edge cases on the SaveAttackAoeModal picker lane.
-// Family role: Careful Spell damage-zeroing on both resolve branches —
-// the NPC auto-roll lane (save still fails, damage folds to zero, no apply,
-// no damage log) and the PC prompt lane (protected PC is auto-resolved,
-// never prompted; unprotected PC still gets its prompt with full raw damage).
-// Multi-target processing and per-target rollback rows ride test 1.
-// Plain fail-full / success-half math lives in damage-resolution /
-// monster-cone siblings — not re-asserted here.
+// @maintained-by-ai 2026-12-24
+// Careful Spell DAMAGE-ZEROING mechanics on the SaveAttackAoeModal picker
+// lane — both resolve branches:
+//   • NPC auto-roll lane (test 1): the protected ally still rolls its save
+//     (DC 999 ⇒ fail) but damage folds to zero — no apply leg, no damage log,
+//     rollback row {failure, 0}, and the results row honestly reports
+//     "takes 0 Fire damage". The unprotected neighbour pays FULL in the same
+//     cast (multi-target processing + per-target rollback rows ride here).
+//   • PC prompt lane (test 2): the protected PC is auto-resolved inline with
+//     an explicit zero apply and NEVER gets a save prompt; the unprotected PC
+//     still gets its prompt with full raw damage and pays on a fail.
+// Sibling coverage (not re-asserted here): ✓ badges + getAllyList caster
+// wiring → creature-selection.test.jsx; careful_spell_protected ledger rows
+// → careful-ledger.test.jsx; plain NPC round-trip / PC half-on-save math →
+// damage-resolution.test.jsx; overlay lane → overlay.test.jsx.
 //
-// Determinism without Math.random: DC 999 is an unconditional NPC fail
+// Determinism without pinning RNG: DC 999 is an unconditional NPC fail
 // (computeNpcSave's 2-draws-per-NPC seam resolves identically for any dice).
 // Picker-lane tests use the REAL CreatureSelectionModal (proven inert in
-// SaveAttackAoeModal.creature-selection.test.jsx — no campaignName/attackerName
-// passed, so its overlay lookup early-returns). AreaEffectTargetModalBase is
-// never mounted here (requires targetName 'overlay-…'); its lane is
+// SaveAttackAoeModal.creature-selection.test.jsx — every overlay lookup seam
+// resolves empty here: no 'overlay-' targetName in the mocked combatSummary,
+// no active map in the mocked runtime store). AreaEffectTargetModalBase is
+// never mounted (requires targetName 'overlay-…'); its lane is
 // SaveAttackAoeModal.overlay.test.jsx.
 
 // ── Mocked modules (data seams only) ──
@@ -140,10 +147,8 @@ describe('SaveAttackAoeModal - Damage resolution edge cases', () => {
     allySelection.getAllyList.mockReturnValue(['Goblin B']);
 
     // DC 999: both saves fail regardless of dice — RNG seam irrelevant.
+    // (✓ badge + getAllyList wiring are pinned in creature-selection.test.jsx.)
     render(<SaveAttackAoeModal {...makeProps({ metamagicCareful: true, saveDc: 999 })} />);
-    expect(allySelection.getAllyList).toHaveBeenCalledWith('Cleric1');
-    expect(checkboxFor('Goblin B').closest('.secondary-target-row').textContent).toContain('✓ Careful Spell protected');
-    expect(checkboxFor('Goblin A').closest('.secondary-target-row').textContent).not.toContain('Careful Spell');
 
     fireEvent.click(checkboxFor('Goblin A'));
     fireEvent.click(checkboxFor('Goblin B'));
@@ -153,9 +158,10 @@ describe('SaveAttackAoeModal - Damage resolution edge cases', () => {
     expect(applyDamage.applyDamageToTarget).toHaveBeenCalledTimes(1);
     expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin A', 12, ['Fire'], expect.anything());
 
-    // Both targets processed with their own rollback row: same failed save, different damage.
+    // Both targets processed with their own rollback row: the protected ally
+    // still ROLLED (a real d20 rides the row) and failed, but pays ZERO.
     expect(rollbackRow('Goblin A')).toMatchObject({ saveResult: 'failure', appliedDamage: 12 });
-    expect(rollbackRow('Goblin B')).toMatchObject({ saveResult: 'failure', appliedDamage: 0 });
+    expect(rollbackRow('Goblin B')).toMatchObject({ saveResult: 'failure', roll: expect.any(Number), appliedDamage: 0 });
 
     // Damage log per applied target only — the zeroed leg never logs damage.
     const logs = saveDamageLogs();
@@ -163,15 +169,15 @@ describe('SaveAttackAoeModal - Damage resolution edge cases', () => {
     expect(logs[0]).toMatchObject({ targetName: 'Goblin A', finalDamage: 12, saveResult: 'failure', saveDc: 999 });
 
     await waitFor(() => expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument());
-    expect(document.querySelector('.abjure-results-list').textContent).toContain('Goblin B');
+    // The protected ally's summary row honestly reports zero damage (the
+    // rolled d20 numbers are random — pin the deterministic fragment only).
+    expect(screen.getByText('Goblin B').closest('.abjure-result').textContent).toContain('takes 0 Fire damage');
   });
 
   it('Careful Spell: protected PC is auto-resolved without a save prompt (explicit zero apply); unprotected PC still gets its prompt and pays on a fail', async () => {
     allySelection.getAllyList.mockReturnValue(['Player One']);
 
     render(<SaveAttackAoeModal {...makeProps({ metamagicCareful: true })} />);
-    expect(checkboxFor('Player One').closest('.secondary-target-row').textContent).toContain('✓ Careful Spell protected');
-    expect(checkboxFor('Player Two').closest('.secondary-target-row').textContent).not.toContain('Careful Spell');
 
     fireEvent.click(checkboxFor('Player One'));
     fireEvent.click(checkboxFor('Player Two'));
@@ -201,7 +207,9 @@ describe('SaveAttackAoeModal - Damage resolution edge cases', () => {
     expect(rollbackRow('Player Two')).toMatchObject({ saveResult: 'failure', appliedDamage: 12 });
 
     await waitFor(() => expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument());
+    // The protected PC's summary row: auto-saved, zero damage — the Careful
+    // lane's unique face (the unprotected fail-full row copy is pinned in
+    // damage-resolution.test.jsx; the renderer has no Careful-specific branch).
     expect(screen.getByText('Player One').closest('.abjure-result').textContent).toContain('Saved — takes no damage');
-    expect(screen.getByText('Player Two').closest('.abjure-result').textContent).toContain('Failed — takes 12 Fire damage');
   });
 });

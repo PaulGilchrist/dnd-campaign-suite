@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
  * CharAbilities — event-context roll lane (`internal-skill-check` window event).
  * Verifies the event handler's routing contract and the bonus/context it derives
@@ -9,14 +9,16 @@
  * - `checkType === 'check'` resolves skillName against ABILITIES and sends the
  *   raw ability bonus (wisCheckReplace affects only the ctx: the roller applies
  *   `wisCheckMinBonus` downstream — that stamping is what these tests pin).
- * - every OTHER checkType (including unknown ones) falls through to SKILL lookup.
+ * - every other event resolves against the SKILL list (real dispatchers emit
+ *   'skill' and 'check' only); a name matching neither rolls nothing.
  * - this lane OWNS ability-check exhaustion and wisCheckReplace ctx/display.
  *
  * Covered by sibling lanes (do NOT re-add here):
  * - contextFeatures: baseline event routing (skill + ability), exhaustion on skill
  *   events, reliableTalent/d20Floor10 ctx on events, empty/missing detail,
- *   ability-vs-skill name mismatches, unmount teardown, STR forced-mode clicks,
- *   strSaveReplace saves.
+ *   checkType-'check'-naming-a-skill (the reverse direction — a skill-type event
+ *   naming an ability — is pinned here), unmount teardown, STR forced-mode
+ *   clicks, strSaveReplace saves.
  * - clickHandlers: click → roll calls, wisCheckReplace click ctx, save ctx matrix.
  * - conditionEffects / rendering / saveBonus / toolEntries / missingCoverage: display.
  */
@@ -171,21 +173,15 @@ describe('CharAbilities internal-skill-check → skill checks', () => {
     expect(rollSkillCheck).toHaveBeenLastCalledWith('Acrobatics', 6, undefined);
   });
 
-  it('routes unrecognized checkTypes through the skill lookup (only "check" means ability)', () => {
-    render(<CharAbilities {...defaultProps} />);
-    dispatchSkillCheck({ skillName: 'Arcana', checkType: 'save' });
-    expect(getRollMocks().rollSkillCheck).toHaveBeenCalledWith('Arcana', 2, undefined);
-    expect(getRollMocks().rollAbilityCheck).not.toHaveBeenCalled();
-  });
-
   it('does nothing when the event names neither a skill nor an ability', () => {
     render(<CharAbilities {...defaultProps} />);
     dispatchSkillCheck({ skillName: 'NonExistent', checkType: 'skill' });
     expect(getRollMocks().rollSkillCheck).not.toHaveBeenCalled();
     expect(getRollMocks().rollAbilityCheck).not.toHaveBeenCalled();
 
-    // An ability name is not a skill name — the skill lookup must not match it.
-    dispatchSkillCheck({ skillName: 'Strength', checkType: 'invalid' });
+    // An ability name is not a skill name — the skill lookup must not match it
+    // (contextFeatures pins the reverse: checkType 'check' naming a skill).
+    dispatchSkillCheck({ skillName: 'Strength', checkType: 'skill' });
     expect(getRollMocks().rollSkillCheck).not.toHaveBeenCalled();
     expect(getRollMocks().rollAbilityCheck).not.toHaveBeenCalled();
   });

@@ -1,32 +1,36 @@
-// @maintained-by-ai 2026-10-19
-// MA-1732 grant leg: Wyvern "Sting" poisoned rider. One-field DATA fix
-// hit_conditions:["poisoned"] (MA-1723 Winter Wolf / MA-1726 Wolf lane,
-// Ettercap byte-twin) arms buildHitConditionClause →
-// handlePlainDamage.maybeApplyHitClause → applyHitClauseConditions (:699):
-// poisoned lands on the victim's activeConditions + meta.source + a
-// condition-applied log on every resolved hit. No escape DC, no expiry clock
-// on the pure hit_conditions lane (MA-1541/MA-1723 precedent) — the prose
-// "until the start of the wyvern's next turn" anchor is the recorded
-// advisory residual of this lane.
-//
-// handlers family map / cited owners (never duplicated here):
-// - handlePlainDamage.test.js + .multiTarget.test.js — base damage resolution
-//   and multi-target iteration own the resolved-hit plumbing.
-// - handlePlainDamage.hitClause.test.js — generic MA-0010 lane owner: grant
-//   payload + provenance meta + reason bytes (:299, poisoned DC-less rows
-//   :239/:244/:248), already-active dedupe (:411), Large-or-smaller size
-//   ladder incl. Huge refusal and 'Medium or Small' pass (:421), clause-
-//   absent zero-write (:384), unresolved-hit zero-write (:399), PFEG ward
-//   split (:461).
-// - MonsterAction.ma1732-wyvern-sting-hit-conditions.test.jsx — data owner:
-//   Sting row bytes + clause fingerprint.
-// Ticket residue held here: the real wyvern row's grant leg exact write/log
-// bytes, the no-DC / no-clock legs, and a faithful-store zero-write control.
-//
-// old→new: grant+meta+no-DC+log (old 1-3) → test 1 (exact bytes);
-// dedupe (old 4) → cited hitClause.test.js:411, removed;
-// clause-absent control (old 5) → test 2 (#934 state survives);
-// Huge-gate (old 6) → cited hitClause.test.js:421, removed.
+// @maintained-by-ai 2026-12-24
+// MA-1732 grant leg: the Wyvern "Sting" poisoned rider through the REAL disk
+// row. One-field DATA fix hit_conditions:["poisoned"] — the Ettercap byte-twin
+// shape of the MA-0010 hit_conditions lane — arms buildHitConditionClause(STING)
+// → handlePlainDamage.maybeApplyHitClause → applyHitClauseConditions, which
+// grants Poisoned on the victim's activeConditions + meta.source + one
+// condition-applied log on every resolved hit. This file is the ONLY end-to-end
+// tie of the wyvern row through the clause seam: hitClause.test.js's
+// HIT_CLAUSE_ROWS catalogue deliberately excludes wyvern (its row bytes +
+// "+7" chip identity are pinned by
+// MonsterAction.ma1732-wyvern-sting-hit-conditions.test.jsx), and lane
+// execution is shape-identical across rows (otyugh/Bite is the DC-less
+// poisoned twin in hitClause.test.js's describe.each).
+// OWNED ELSEWHERE — never re-add here:
+//  - lane execution per clause shape, provenance meta, reason bytes →
+//    hitClause.test.js describe.each (DC-less poisoned row: otyugh/Bite)
+//  - clause-absent zero-write + unresolved-hit zero-write → hitClause.test.js
+//    "hit-clause miss flows (generic)" — the stronger version of the control
+//    this file used to hold (trimmed 2026-12-24: same early-return path, its
+//    registerTargetEffect/addExpiration negatives dominate, and a
+//    pre-existing-state mock setup adds no assertion power — any clause-key
+//    write fails both versions)
+//  - already-active dedupe → hitClause.test.js "does not duplicate conditions
+//    already active on the target"
+//  - Large-or-smaller size ladder (Huge refusal, 'Medium or Small' pass) →
+//    hitClause.test.js "hit-clause size gate"
+//  - Sting row bytes + clause fingerprint + sibling non-leak →
+//    MonsterAction.ma1732-wyvern-sting-hit-conditions.test.jsx
+// No escape DC, no expiry clock on the pure hit_conditions lane (MA-1541/
+// MA-1723 precedent) — the prose "until the start of the wyvern's next turn"
+// anchor is the recorded advisory residual of this lane; the
+// addExpiration/registerTargetEffect not-called assertions pin the no-clock
+// leg.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -146,8 +150,8 @@ describe('MA-1732 Wyvern Sting poisoned grant leg', () => {
         vi.clearAllMocks();
         getRuntimeValue.mockReturnValue(null);
         applyDamageToTarget.mockReturnValue({ finalDamage: 11, newHp: 987, damageReduced: false });
-        // Medium-or-Small victim passes the family-wide Large gate (byte-
-        // identical to MA-1723); ladder itself owned by hitClause.test.js:403.
+        // Medium-or-Small victim passes the family-wide Large gate (the ladder
+        // itself is owned by hitClause.test.js "hit-clause size gate").
         loadCombatSummary.mockResolvedValue({
             creatures: [
                 { name: 'Bandit 1', type: 'player', size: 'Medium or Small', ac: 12, currentHp: 11, maxHp: 11 },
@@ -156,31 +160,35 @@ describe('MA-1732 Wyvern Sting poisoned grant leg', () => {
         });
     });
 
-    function stingRoll(context) {
-        return { name: 'Sting', formula: '2d6 + 4', total: 11, rolls: [4, 5], modifier: 4, context };
-    }
-
-    function hitContext(extra = {}) {
-        return {
-            targetName: 'Bandit 1',
-            damageType: 'Piercing',
-            attackerName: 'Wyvern 1',
-            hitClause: buildHitConditionClause(STING),
-            ...extra,
-        };
-    }
-
-    it('resolved Sting hit grants Poisoned — exact write pair, wyvern-source meta with no escape DC, no expiry clock, one condition log byte', async () => {
+    it('real wyvern Sting row: resolved hit grants Poisoned — exact write pair, wyvern-source meta with no escape DC, no expiry clock, one condition log byte', async () => {
         const fn = createLogDamageAndShow(deps);
-        await fn(stingRoll(hitContext()));
+        await fn({
+            name: 'Sting',
+            formula: '2d6 + 4',
+            total: 11,
+            rolls: [4, 3],
+            modifier: 4,
+            context: {
+                targetName: 'Bandit 1',
+                damageType: 'Piercing',
+                attackerName: 'Wyvern 1',
+                // The production seam: buildHitConditionClause arms the clause
+                // off the REAL disk row (MonsterAction's "+7" chip payload).
+                hitClause: buildHitConditionClause(STING),
+            },
+        });
 
         const condWrites = setRuntimeValue.mock.calls.filter(c => c[1] === 'activeConditions');
         expect(condWrites).toEqual([['Bandit 1', 'activeConditions', ['poisoned'], 'test-campaign']]);
 
-        // Deep-equal payload: dc/ability keys must be ABSENT (pure hit_conditions lane).
+        // toStrictEqual (not toEqual) pins the dc/ability keys ABSENT — a pure
+        // hit_conditions lane never authors an escape DC, and toEqual would
+        // ignore an explicit undefined value.
         const metaWrites = setRuntimeValue.mock.calls.filter(c => c[1] === 'activeConditionMeta');
-        expect(metaWrites).toEqual([['Bandit 1', 'activeConditionMeta', { poisoned: { source: 'Wyvern 1' } }, 'test-campaign']]);
+        expect(metaWrites).toStrictEqual([['Bandit 1', 'activeConditionMeta', { poisoned: { source: 'Wyvern 1' } }, 'test-campaign']]);
 
+        // No-clock leg: the pure hit_conditions lane carries no expiry (the
+        // prose turn anchor is advisory — MA-1541/MA-1723 precedent).
         expect(addExpiration).not.toHaveBeenCalled();
         expect(registerTargetEffect).not.toHaveBeenCalled();
 
@@ -192,23 +200,5 @@ describe('MA-1732 Wyvern Sting poisoned grant leg', () => {
             reason: 'Sting (escape DC —)',
             note: null,
         })]);
-    });
-
-    it('control: no hitClause armed (plain attack / miss leg) — zero clause writes and pre-existing Poisoned survives byte-identical', async () => {
-        getRuntimeValue.mockImplementation((name, prop) => {
-            if (name !== 'Bandit 1') return null;
-            if (prop === 'activeConditions') return ['poisoned'];
-            if (prop === 'activeConditionMeta') return { poisoned: { source: 'Wyvern 1' } };
-            return null;
-        });
-        const fn = createLogDamageAndShow(deps);
-        await fn(stingRoll({ targetName: 'Bandit 1', damageType: 'Piercing', attackerName: 'Wyvern 1' }));
-
-        // Base-lane writes (currentHitPoints/hpEffects + campaign lastAttack lanes,
-        // owned by handlePlainDamage.test.js) may fire on any resolved hit; the
-        // clause lane keys must stay untouched so stored Poisoned survives.
-        expect(setRuntimeValue.mock.calls.filter(c =>
-            c[1] === 'activeConditions' || c[1] === 'activeConditionMeta')).toEqual([]);
-        expect(deps.logEntry.mock.calls.map(c => c[0]).filter(e => e.type === 'condition')).toHaveLength(0);
     });
 });

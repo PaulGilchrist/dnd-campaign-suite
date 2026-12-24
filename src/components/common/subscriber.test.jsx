@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render } from '@testing-library/react';
@@ -16,16 +16,18 @@ import { resetSSEClient } from '../../services/ui/sseClient.js';
 // mock is gone: assertions here are observable behavior only — the
 // connection URL, how many connections exist, whether they are closed, and
 // what each handleEvent receives.
+//
+// Scope split: this file is the behavioral home of the shared-pool lifecycle
+// (one connection per campaign, fan-out, URL shape, malformed-frame
+// tolerance, throwing-handler isolation, close-on-last-unsubscribe). The
+// sseClient lanes it does NOT cover (client-id capture, console severity
+// law, pool-forget/re-subscribe) live in src/services/ui/sseClient.test.js.
 class FakeEventSource {
   constructor(url) {
     this.url = url;
     this.closed = false;
     this.onmessage = null;
     this.onerror = null;
-    // Named SSE listeners (the shared sseClient registers its 'client-id'
-    // event via addEventListener). Stored so tests can fire them the way
-    // the browser would; onmessage fan-out semantics are untouched.
-    this.namedListeners = {};
     eventSources.push(this);
   }
 
@@ -33,13 +35,10 @@ class FakeEventSource {
     this.closed = true;
   }
 
-  addEventListener(type, fn) {
-    (this.namedListeners[type] = this.namedListeners[type] || []).push(fn);
-  }
-
-  fireNamed(type, data) {
-    (this.namedListeners[type] || []).forEach(fn => fn({ data }));
-  }
+  // Must exist: sseClient registers its 'client-id' listener here on
+  // connect. Nothing in this file fires named events (that lane is
+  // covered in sseClient.test.js), so no-op is fine.
+  addEventListener() {}
 
   // Deliver a frame the way the browser would (raw SSE data string).
   emitRaw(data) {
@@ -58,56 +57,58 @@ function subscribeUrl(campaignName) {
   if (campaignName) {
     params.set('campaign', campaignName);
   }
-  return `http://localhost/subscribe?${params.toString()}`;
+  return `http://${window.location.hostname}/subscribe?${params.toString()}`;
 }
 
 beforeEach(() => {
   eventSources = [];
-  global.EventSource = FakeEventSource;
+  vi.stubGlobal('EventSource', FakeEventSource);
   // Close/forget any connections left over from a previous test file.
   resetSSEClient();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('Subscriber', () => {
   describe('subscription lifecycle', () => {
-    it('renders nothing', () => {
+    it('renders nothing and opens one SSE connection for the campaign on mount', () => {
       const { container } = render(
         <Subscriber handleEvent={vi.fn()} campaignName="test-campaign" />
       );
 
       expect(container).toBeEmptyDOMElement();
-    });
-
-    it('opens an SSE connection for the campaign on mount', () => {
-      render(
-        <Subscriber handleEvent={vi.fn()} campaignName="test-campaign" />
-      );
-
       expect(eventSources).toHaveLength(1);
       expect(eventSources[0].url).toBe(subscribeUrl('test-campaign'));
       expect(eventSources[0].closed).toBe(false);
     });
 
-    it('shares one connection between multiple subscribers of the same campaign', () => {
+    it('shares one connection between subscribers and closes it only after the last unmounts', () => {
       // Regression guard for the documented production incident: per-instance
       // EventSources exhausted the browser's ~6-connection-per-host pool and
       // starved normal fetches. Subscribers must fan out over one shared
-      // connection via subscribeToSSE, never open their own.
-      render(
+      // connection via subscribeToSSE, never open their own — and that
+      // shared connection must survive until the last subscriber leaves.
+      const { unmount: unmountFirst } = render(
         <Subscriber handleEvent={vi.fn()} campaignName="test-campaign" />
       );
-      render(
+      const { unmount: unmountSecond } = render(
         <Subscriber handleEvent={vi.fn()} campaignName="test-campaign" />
       );
-      render(
+      const { unmount: unmountLast } = render(
         <Subscriber handleEvent={vi.fn()} campaignName="test-campaign" />
       );
 
       expect(eventSources).toHaveLength(1);
+
+      unmountFirst();
+      unmountSecond();
+      expect(eventSources[0].closed).toBe(false); // one subscriber remains
+
+      unmountLast();
+      expect(eventSources[0].closed).toBe(true);
     });
 
     it('subscribes to the campaign-less feed when campaignName is falsy', () => {
@@ -152,21 +153,6 @@ describe('Subscriber', () => {
       expect(handlerB).toHaveBeenCalledWith(event);
     });
 
-    it('closes the connection only after the last subscriber for the campaign unmounts', () => {
-      const { unmount: unmountFirst } = render(
-        <Subscriber handleEvent={vi.fn()} campaignName="test-campaign" />
-      );
-      const { unmount: unmountSecond } = render(
-        <Subscriber handleEvent={vi.fn()} campaignName="test-campaign" />
-      );
-
-      unmountFirst();
-      expect(eventSources[0].closed).toBe(false);
-
-      unmountSecond();
-      expect(eventSources[0].closed).toBe(true);
-    });
-
     it('leaves other campaigns connected when one campaign unmounts', () => {
       const { unmount } = render(
         <Subscriber handleEvent={vi.fn()} campaignName="campaign-a" />
@@ -194,19 +180,6 @@ describe('Subscriber', () => {
   });
 
   describe('event delivery', () => {
-    it('passes parsed event data to handleEvent', () => {
-      const handleEvent = vi.fn();
-      render(
-        <Subscriber handleEvent={handleEvent} campaignName="test-campaign" />
-      );
-
-      const event = { key: 'some-event', data: { text: 'hello' } };
-      eventSources[0].emit(event);
-
-      expect(handleEvent).toHaveBeenCalledTimes(1);
-      expect(handleEvent).toHaveBeenCalledWith(event);
-    });
-
     it('delivers each campaign events only to that campaign subscribers', () => {
       const handlerA = vi.fn();
       const handlerB = vi.fn();

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // ── spell.test.js — automationInfoBuilder spell slice (lane #952 template) ──
 // Unit home for the EXACT emitted info bytes of spellHandlers (spell.js):
 // spell-oriented feature automation rows (free-cast pools, war magic, patron /
@@ -62,6 +62,14 @@
 //     defaults → coercion folded table: 0/'' collapse at || sites, !!
 //     flattens truthy/0 (this module's real operator sites only) #959 (4)
 //   (none)                              → null-automation throw loop (5)
+//   Class A #1186 recharge-honesty test (added post-consolidation,
+//     2026-12-23) → REMOVED as redundant: the '' default is exact-pinned by
+//     the BARE census (a `|| 'long_rest'` regression fails free_spell's
+//     `recharge: ''`) and declared verbatim passthrough by the customs
+//     free_spell row ('short_rest'). Wild Companion / Mantle of Majesty were
+//     field-variant free_spell rows — no new falsifiable path. The executor-
+//     side counter-absence drift stays pinned in
+//     spellPreparationService.wildCompanion.test.js (owner's file).
 
 import { describe, it, expect } from 'vitest'
 import { spellHandlers } from './spell.js'
@@ -447,52 +455,6 @@ describe('spellHandlers', () => {
         // … and 0/"" flatten to false (= BARE).
         expect(build('spell_thief', { oncePerLongRest: 0 })).toEqual(BARE.spell_thief)
         expect(build('free_spell', { concentration: 0, perSpellTracking: '' })).toEqual(BARE.free_spell)
-    })
-
-    it('Class A #1186: counter-less disk rows emit honest absence — recharge stays "" (the phantom free-cast pool is dead at the builder seam)', () => {
-        // Census (fixpass#1186 S115): the two gate-live production shapes carry
-        // NO recharge on disk — Wild Companion (the resourceCost paid lane:
-        // the book pays a slot/Wild Shape use; the counter-absence is
-        // drift-throw-pinned in spellPreparationService.wildCompanion.test.js)
-        // and Mantle of Majesty (freeCasts 'at_will_while_active': the book's
-        // free Command is activation + at-will-while-active). The retired
-        // `|| 'long_rest'` tail fabricated a pool the spellPreparationService
-        // entry.recharge gate would honor. Declared rows keep riding verbatim
-        // (customs table above: 'short_rest').
-        const wc = spellHandlers.free_spell(makeFeature({
-            type: 'free_spell', spell: 'Find Familiar', action: 'action',
-            casting_time: '1 action', resourceCost: 'wild_companion'
-        }, 'Wild Companion'), BASE_STATS)
-        // Exact envelope of the production corrupt face — every byte.
-        expect(wc).toEqual({
-            type: 'free_spell',
-            name: 'Wild Companion',
-            description: '',
-            spell: 'Find Familiar',
-            uses: 1,
-            uses_expression: '',
-            usesMax: 1,
-            recharge: '',
-            action: 'action',
-            duration: '',
-            concentration: false,
-            noConcentration: false,
-            resourceCost: 'wild_companion',
-            freeCasts: '',
-            casting_time: '1 action',
-            perSpellTracking: false,
-            hasAutomation: true
-        })
-        const majesty = spellHandlers.free_spell(makeFeature({
-            type: 'free_spell', spell: 'Command', freeCasts: 'at_will_while_active',
-            action: 'bonus_action', duration: '1_minute', concentration: true,
-            casting_time: '1 bonus action'
-        }, 'Mantle of Majesty'), BASE_STATS)
-        expect(majesty.recharge).toBe('')
-        // The declared face is untouched: an authored recharge rides verbatim.
-        expect(spellHandlers.free_spell(makeFeature({
-            type: 'free_spell', spell: "Divine Smite", uses: 1, recharge: 'long_rest'
-        }, "Paladin's Smite"), BASE_STATS).recharge).toBe('long_rest')
     })
 
     it('throws TypeError for every handler when automation is null or undefined', () => {

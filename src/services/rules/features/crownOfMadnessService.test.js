@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerCrownOfMadness } from './crownOfMadnessService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -18,14 +18,17 @@ vi.mock('../../npcs/monsterUtils.js', () => ({
     getMonsterData: vi.fn(),
 }));
 
-// Base lane: trigger-level behavior of triggerCrownOfMadness — the name gate,
-// target resolution (explicit metaCtx passthrough, initiative-view fallback,
-// every no-target face), the exact action envelope on the happy path
-// (Humanoid monster-data mock, saveDc 15, advantage true, slotLevel default 2),
-// and result/error handling. Helper-internal branches (non-Humanoid rejections,
-// humanoid defaults, DC override tiers, slotLevel 5/3, advantage false,
-// monster-data warning) live in crownOfMadnessService.helpers.test.js —
-// not repeated here.
+// Base lane: trigger-level behavior of triggerCrownOfMadness — the name gate
+// (case-insensitive trigger; non-Crown null refusal incl. the missing-name
+// crash-safety tail), target resolution (initiative-view fallback + every
+// no-target face; the explicit-metaCtx passthrough is pinned by the envelope
+// test's "view not consulted" assertion), the exact action envelope on the
+// happy path (Humanoid monster-data mock, saveDc 15, advantage true,
+// slotLevel default 2), and result/error handling. Helper-internal branches
+// (non-Humanoid rejections, humanoid defaults, DC override tiers, slotLevel
+// 5/3, advantage false, monster-data warning) live in
+// crownOfMadnessService.helpers.test.js — not repeated here; the turn-END
+// repeat-save consumer lives in crownOfMadnessService.turnEnd.test.js.
 describe('crownOfMadnessService', () => {
     const campaignName = 'TestCampaign';
     const mapName = 'testMap';
@@ -60,17 +63,17 @@ describe('crownOfMadnessService', () => {
     });
 
     describe('spell name gate', () => {
-        it.each([
-            'crown of madness',
-            'CrOwN oF mAdNeSs',
-        ])('triggers for "%s" (case-insensitive), resolving the target via the initiative view', async (name) => {
+        // The exact canonical spelling is pinned by the envelope test below
+        // (baseSpell); this mixed-case row pins the case-insensitive gate AND
+        // the initiative-view fallback target resolution in one execution.
+        it('triggers case-insensitively, resolving the target via the initiative view', async () => {
             executeHandler.mockResolvedValue({ type: 'popup' });
             const context = { creatures: [{ name: 'Goblin' }] };
             getCombatContext.mockResolvedValue(context);
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
 
             const result = await triggerCrownOfMadness(
-                { name, level: 2 },
+                { name: 'CrOwN oF mAdNeSs', level: 2 },
                 {},
                 baseStats,
                 campaignName,
@@ -89,60 +92,37 @@ describe('crownOfMadnessService', () => {
             expect(result).toEqual({ type: 'popup' });
         });
 
-        it.each([
-            'Crown of Sorrow',
-            'Madness',
-            '',
-            undefined,
-        ])('returns null without touching the handler for non-Crown spell "%s"', async (name) => {
-            const result = await triggerCrownOfMadness(
-                { name, level: 1 },
-                {},
-                baseStats,
-                campaignName,
-                mapName,
-            );
+        // Near-miss name + missing name (the `(spell.name || '')` tail must not
+        // crash on a name-less row). Substring variants ('Madness', '') fail
+        // the same equality check as the near-miss — not repeated.
+        it.each(['Crown of Sorrow', undefined])(
+            'returns null without touching the handler for a non-Crown spell (%s)',
+            async (name) => {
+                const result = await triggerCrownOfMadness(
+                    { name, level: 1 },
+                    {},
+                    baseStats,
+                    campaignName,
+                    mapName,
+                );
 
-            expect(result).toBeNull();
-            expect(executeHandler).not.toHaveBeenCalled();
-        });
+                expect(result).toBeNull();
+                expect(executeHandler).not.toHaveBeenCalled();
+            },
+        );
     });
 
     describe('target resolution', () => {
-        it('passes metaCtx.targetName straight through without consulting the initiative view', async () => {
-            executeHandler.mockResolvedValue({ type: 'popup' });
-
-            const result = await triggerCrownOfMadness(
-                baseSpell,
-                { targetName: 'Goblin' },
-                baseStats,
-                campaignName,
-                mapName,
-            );
-
-            expect(getTargetFromAttacker).not.toHaveBeenCalled();
-            expect(result).toEqual({ type: 'popup' });
-            expect(executeHandler).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    automation: expect.objectContaining({ targetName: 'Goblin' }),
-                }),
-                baseStats,
-                campaignName,
-                mapName,
-            );
-        });
-
-        // One table for every no-target face: each row must land on the same
-        // popup + console.error outcome with the handler never invoked.
+        // One row per DISTINCT branch of resolveCrownTarget: an absent combat
+        // context (the metaCtx optional chain is crash-safe too; an empty
+        // creatures list rides the same falsy branch as null — not repeated)
+        // vs a populated context whose initiative-view lookup yields no target.
+        // Both must land on the same popup + console.error outcome with the
+        // handler never invoked.
         it.each([
-            ['no combat context', { targetName: null }, null, undefined],
-            ['empty creatures list', { targetName: null }, { creatures: [] }, undefined],
-            ['no target in initiative view', { targetName: null }, { creatures: [{ name: 'Wizard', type: 'player' }, { name: 'Goblin', type: 'npc' }] }, null],
-            ['all creatures named the caster', { targetName: null }, { creatures: [{ name: 'Wizard', type: 'player' }, { name: 'Wizard', type: 'npc' }] }, undefined],
-            ['metaCtx is an empty object', {}, { creatures: [{ name: 'Goblin', type: 'npc' }] }, null],
-            ['metaCtx is null', null, { creatures: [{ name: 'Goblin', type: 'npc' }] }, null],
-            ['metaCtx is undefined', undefined, { creatures: [{ name: 'Goblin', type: 'npc' }] }, null],
-        ])('returns the no-target popup and logs when %s', async (_label, metaCtx, context, attackerTarget) => {
+            ['metaCtx and combat context are both absent', undefined, null, undefined, false],
+            ['the initiative view holds no target for the caster', { targetName: null }, { creatures: [{ name: 'Wizard', type: 'player' }, { name: 'Goblin', type: 'npc' }] }, null, true],
+        ])('returns the no-target popup and logs when %s', async (_label, metaCtx, context, attackerTarget, viewConsulted) => {
             getCombatContext.mockResolvedValue(context);
             getTargetFromAttacker.mockReturnValue(attackerTarget);
 
@@ -157,11 +137,12 @@ describe('crownOfMadnessService', () => {
             expect(result).toEqual(NO_TARGET_POPUP);
             expect(consoleError).toHaveBeenCalledWith(NO_TARGET_LOG);
             expect(executeHandler).not.toHaveBeenCalled();
+            expect(getTargetFromAttacker).toHaveBeenCalledTimes(viewConsulted ? 1 : 0);
         });
     });
 
     describe('action envelope', () => {
-        it('builds the exact Crown of Madness action and returns the handler result unchanged', async () => {
+        it('builds the exact Crown of Madness action for an explicit meta target (initiative view not consulted) and returns the handler result unchanged', async () => {
             const expectedResult = {
                 type: 'popup',
                 payload: { type: 'automation_info', name: 'Crown of Madness', description: 'Crown of Madness affects target.' },
@@ -183,6 +164,9 @@ describe('crownOfMadnessService', () => {
                 mapName,
             );
 
+            // the explicit meta target passes straight through — the initiative
+            // view is never consulted for it
+            expect(getTargetFromAttacker).not.toHaveBeenCalled();
             expect(executeHandler).toHaveBeenCalledWith(
                 {
                     name: 'Crown of Madness',
@@ -194,8 +178,6 @@ describe('crownOfMadnessService', () => {
                 campaignName,
                 mapName,
             );
-            // the spell object travels through by reference, untouched
-            expect(executeHandler.mock.calls[0][0].spell).toBe(baseSpell);
             expect(result).toBe(expectedResult);
         });
 

@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
-// createLogAndShow — campaign.targetEffects SAVE-FLANK seam.
-// Owns how the targetEffects list survives or is consumed when an attack roll
-// resolves, including the Unbreakable Majesty save outcome (2024 Oath of the
-// Crown, public/data/2024/classes.json: "whenever any creature hits you ... the
-// attacker must succeed on a Charisma saving throw ... or the attack misses
-// instead"): a failed save revokes the hit, so hit-consumed tes (vex,
-// distracting_strike_advantage) live on, while the attacker's one-shot sap
-// (disadvantage_next_attack) is consumed by the roll hit OR miss (CLA-158).
-// Twin seam (useLoggedDiceRollAttack.target-effects-majesty.test.js): the
-// attack-side majesty trigger / DC / mark / dispatch and its save prompt.
+// @maintained-by-ai 2026-12-24
+// createLogAndShow — campaign.targetEffects SAVE-FLANK seam: how the targetEffects
+// list survives or is consumed when an attack roll resolves, via
+// attackPostProcessing's clearHitConsumedEffects (hit-only vex / distracting-strike
+// clears) + clearSapDisadvantage (CLA-158: disadvantage_next_attack is consumed by
+// the attacker's next roll, hit OR miss). Owns the hit-consumption composite —
+// including the deliberate same-snapshot quirk where the vex and distracting-strike
+// blocks filter the SAME original snapshot and write independently — plus the
+// zero-write guards (null/empty store, unresolved target, non-attack rollTypes).
+// The Unbreakable Majesty save-outcome face (failed CHA save revokes the hit →
+// hit-consumed te live on, sap still spent; a successful save resolves it) is
+// owned by hitResolution.retire-echo.test.js — same fixture, same store
+// assertions, plus verdict rows and the SSE retire-echo lifecycle. The
+// attack-side trigger / DC / mark / dispatch twin is
+// useLoggedDiceRollAttack.target-effects-majesty.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -71,6 +75,10 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     getCurrentCombatRound: vi.fn(),
 }));
 
+// Majesty mocks stay UN-ARMED (undefined → falsy) in this file so the save-prompt
+// lane never enters these non-majesty tests; the mock blocks exist for
+// hermeticity, not assertions. The save-outcome behavior is owned by
+// hitResolution.retire-echo.test.js (see header).
 vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({
     isUnbreakableMajestyActive: vi.fn(),
     getUnbreakableMajestySaveDc: vi.fn(),
@@ -115,16 +123,7 @@ import { rollD20 } from '../../services/dice/diceRoller.js';
 import { getTargetFromAttacker } from '../../services/rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
-import {
-    isUnbreakableMajestyActive,
-    getUnbreakableMajestySaveDc,
-    hasAttackerTriggeredMajesty,
-    markAttackerTriggeredMajesty,
-} from '../../services/combat/auras/unbreakableMajesty.js';
-import { dispatchUnbreakableMajestySave } from './loggedDiceRollUtils.js';
 import { createLogAndShow } from './useLoggedDiceRollAttack.js';
-
-const MAJESTY_PROMPT_ID = 'majesty-test-guid-1234'; // `majesty-${utils.guid()}`
 
 describe('createLogAndShow - target effects save flank', () => {
     const deps = {
@@ -145,13 +144,6 @@ describe('createLogAndShow - target effects save flank', () => {
         getRuntimeValue.mockReset().mockReturnValue(null);
         setRuntimeValue.mockReset();
         loadCombatSummary.mockReset().mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'npc', ac: 15 }] });
-        // An armed majesty must not leak into non-majesty tests — undefined
-        // (falsy) keeps the save prompt out of those lanes.
-        isUnbreakableMajestyActive.mockReset();
-        hasAttackerTriggeredMajesty.mockReset();
-        getUnbreakableMajestySaveDc.mockReset();
-        markAttackerTriggeredMajesty.mockReset();
-        dispatchUnbreakableMajestySave.mockReset();
     });
 
     // Stateful fake for campaign.targetEffects — getRuntimeValue reads and
@@ -178,27 +170,6 @@ describe('createLogAndShow - target effects save flank', () => {
         return createLogAndShow(deps)(name, bonus, rollType, context);
     }
 
-    function armMajesty(saveDc = 15) {
-        isUnbreakableMajestyActive.mockReturnValue(true);
-        hasAttackerTriggeredMajesty.mockReturnValue(false);
-        getUnbreakableMajestySaveDc.mockReturnValue(saveDc);
-    }
-
-    // no-timers T2: the majesty save prompt waits INDEFINITELY — answer it
-    // exactly as the player would, dispatching the majesty promptId until the
-    // roll settles (bounded poll; never a game clock).
-    async function rollAnsweringMajestySave(success) {
-        let settled = false;
-        const run = roll('Longsword', 3, 'attack', { targetName: 'Goblin' }).then(() => { settled = true; });
-        for (let i = 0; i < 40 && !settled; i++) {
-            await new Promise((r) => setTimeout(r, 5));
-            window.dispatchEvent(new CustomEvent('save-result', {
-                detail: { promptId: MAJESTY_PROMPT_ID, success },
-            }));
-        }
-        await run;
-    }
-
     describe('hit consumption', () => {
         it('clears hit-consumed te and consumes attacker sap, preserving te not up for this hit', async () => {
             const vexGoblin = { effect: 'next_attack_advantage', target: 'TestWizard', vexTarget: 'Goblin', source: 'Vex' };
@@ -216,7 +187,6 @@ describe('createLogAndShow - target effects save flank', () => {
             // snapshot and write independently, so the distracting write
             // resurrects the just-cleared vex(Goblin); the sap block re-reads
             // freshest and strips only its own.
-            expect(targetEffectWrites().length).toBeGreaterThan(0);
             expect(teStore).toEqual([vexGoblin, vexOrc, distractBySelf, other]);
         });
 
@@ -230,38 +200,6 @@ describe('createLogAndShow - target effects save flank', () => {
 
             expect(targetEffectWrites()).toHaveLength(1);
             expect(teStore).toEqual([other]);
-        });
-    });
-
-    describe('majesty save outcome drives consumption', () => {
-        const vex = { effect: 'next_attack_advantage', target: 'TestWizard', vexTarget: 'Goblin', source: 'Vex' };
-        const distract = { effect: 'distracting_strike_advantage', target: 'Goblin', source: 'OtherEnemy' };
-        const sap = { effect: 'disadvantage_next_attack', target: 'TestWizard', source: 'Hand of Harm' };
-        const other = { effect: 'other_effect', target: 'TestWizard' };
-
-        it('failed CHA save revokes the hit — hit-consumed te live on, sap still spent', async () => {
-            armMajesty();
-            mockTargetEffects([vex, distract, sap, other]);
-
-            await rollAnsweringMajestySave(false);
-
-            // Roll total was a hit (18 ≥ 15) yet nothing hit-consumed was
-            // cleared — proof the save-fail revocation reaches this seam.
-            expect(teStore).toEqual([vex, distract, other]);
-        });
-
-        it('successful CHA save resolves the hit — hit-consumed te clear as normal', async () => {
-            armMajesty(17);
-            mockTargetEffects([vex, distract, sap, other]);
-
-            await rollAnsweringMajestySave(true);
-
-            expect(dispatchUnbreakableMajestySave).toHaveBeenCalledWith(
-                'test-campaign', 'Goblin', 'TestWizard', 17, MAJESTY_PROMPT_ID,
-            );
-            // Same-snapshot quirk applies: vex(Goblin) is resurrected by the
-            // distracting write, then the sap clear strips only sap.
-            expect(teStore).toEqual([vex, other]);
         });
     });
 
@@ -283,7 +221,7 @@ describe('createLogAndShow - target effects save flank', () => {
         });
     });
 
-    describe('edge cases', () => {
+    describe('zero-write guards', () => {
         it('does not write targetEffects when the list is null or empty', async () => {
             mockTargetEffects(null);
             await roll('Longsword', 3, 'attack', { targetName: 'Goblin' });
@@ -299,6 +237,11 @@ describe('createLogAndShow - target effects save flank', () => {
                 { effect: 'next_attack_advantage', target: 'TestWizard', vexTarget: 'Goblin' },
                 { effect: 'disadvantage_next_attack', target: 'TestWizard' },
             ]);
+            // No attacker row on the board → the no-target refusal gate stays
+            // inert and the roll proceeds with an unresolved target; the
+            // sap/te clears must still refuse to write (clearSapDisadvantage
+            // is targetName-gated — without the guard the attacker's sap would
+            // be consumed by a targetless roll).
             getTargetFromAttacker.mockReturnValue(null);
 
             await roll('Longsword', 3, 'attack', {});

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-24
 // MA-0694: Empyrean "Bolster" legendary self-buff lane on the monsterSelfBuff
 // seam (§165 header-swallow fix: Bolster is a gated child — the shared legendary
 // gate spends upstream in the modal BEFORE arming, the child row authors NO uses).
@@ -20,12 +20,20 @@
 //     exhausted gate, not-self-buff, enlarge/invisible, duration-note branches
 //   ./monsterSelfBuff.ma2071-*.test.js ....... ziz legendary-child twin (spend-free shape)
 //   ../combat/conditions/conditionEffects.bolster.test.js ... te CONSUMER fold (+1 adv)
-//   ../combat/conditions/targetEffectDefinitions.test.js:105-106 .. registry rows
+//   ../combat/conditions/targetEffectDefinitions.test.js ..... registry rows
 //     `bolstered` + `bolster_advantage` exact table bytes (old "registry" test DELETED, #1012)
 //   ../automation/handlers/buffs/tempHpService.js .... replace-if-larger implementation
+//   ../../components/encounter/MonsterCardModal.legendary-uses-empyrean.test.jsx ...
+//     modal-level gated legendary seam (header counter, chip spend, refire
+//     BEFORE spend) — this file owns the service seam beneath it
 // Old->new: header/shockwave/smite disk mirrors DROPPED (legendary-economy lane,
 // not consumed here — reported); standalone refusal test folded into honest
 // double press; duration-note + builder direct-units folded into press-path bytes.
+// Maintainer trim 2026-12-24: the disk-row + inert-helper describes
+// CONSOLIDATED into one contract test — the press-path tests below already
+// re-prove temp_hp/radius/rounds behaviorally, the ziz twin pins the inert
+// PRESS path (thp:null/allyNames:[]), so only the helper-level defaults and
+// the exact automation bytes stay unit-pinned here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isMonsterSelfBuffRow,
@@ -113,7 +121,7 @@ afterEach(() => {
 });
 
 describe('MA-0694 Bolster disk row (by name) + inert helpers', () => {
-  it('Bolster rides the self-buff seam verbatim: automation {type,effect,rounds:2,temp_hp:10,ally_radius_ft:30}, NO own uses (§165 child)', () => {
+  it('Bolster automation bytes exact + NO own uses (§165 child); non-Bolster rows and degenerate inputs stay byte-inert (helpers default 0)', () => {
     expect(BOLSTER.automation).toEqual({ type: 'monster_self_buff', effect: 'bolstered', rounds: 2, temp_hp: 10, ally_radius_ft: 30 });
     expect(BOLSTER.uses).toBeUndefined();
     expect(BOLSTER.maxUses).toBeUndefined();
@@ -121,9 +129,9 @@ describe('MA-0694 Bolster disk row (by name) + inert helpers', () => {
     expect(selfBuffRounds(BOLSTER)).toBe(2);
     expect(bolsterTempHp(BOLSTER)).toBe(10);
     expect(bolsterAllyRadiusFt(BOLSTER)).toBe(30);
-  });
-
-  it('non-bolster self-buff rows are byte-inert to the new fields: no bolster keys authored, helpers default to 0', () => {
+    // Non-Bolster rows author no bolster keys; helpers coerce missing fields
+    // and absent rows to 0 (the inert press path itself is pinned by the
+    // ziz twin — thp:null/allyNames:[] — this is the helper-level floor).
     expect(ENLARGE.automation).toEqual({ type: 'monster_self_buff', effect: 'enlarged', rounds: 10 });
     expect(bolsterTempHp(ENLARGE)).toBe(0);
     expect(bolsterAllyRadiusFt(ENLARGE)).toBe(0);

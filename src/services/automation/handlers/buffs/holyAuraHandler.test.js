@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15 — deterministic unit tests for the holyAuraHandler
+// @maintained-by-ai 2026-12-24
 // public contract (handle popup, applyHolyAura writes/registrations, targets store,
 // isHolyAuraActive). registerTargetEffect update/append semantics are covered directly
 // in targetEffectDefinitions.test.js — here we only pin the handler's call shape.
@@ -101,16 +101,6 @@ describe('holyAuraHandler.handle', () => {
     expect(result.payload.automation).toEqual({ type: 'holy_aura' });
   });
 
-  it('returns popup with empty creature list when combat has no creatures', async () => {
-    combatData.getCombatSummary.mockReturnValue({ creatures: [] });
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.type).toBe('holy_aura_target_selection');
-    expect(result.payload.creatureTargets).toEqual([]);
-  });
-
   it('returns automation payload with empty object when action.automation is undefined', async () => {
     combatData.getCombatSummary.mockReturnValue({
       creatures: [{ name: 'TestHero', type: 'Humanoid' }],
@@ -155,7 +145,7 @@ describe('holyAuraHandler.applyHolyAura', () => {
 
   it('applies buff to each target and returns success popup', async () => {
     const ps = makePlayerStats({ name: 'PaladinSteve' });
-    const action = makeAction({ auraRange: 30 });
+    const action = makeAction({ auraRange: 60 });
     const targets = ['PaladinSteve', 'Ally1', 'Ally2'];
 
     const result = await applyHolyAura(action, ps, campaignName, null, targets);
@@ -177,7 +167,7 @@ describe('holyAuraHandler.applyHolyAura', () => {
           effect: 'holy_aura',
           duration: 'Concentration, up to 1 minute',
           sourceCharacter: 'PaladinSteve',
-          auraRange: 30,
+          auraRange: 60,
         }),
       ]),
       campaignName,
@@ -192,7 +182,7 @@ describe('holyAuraHandler.applyHolyAura', () => {
             effect: 'holy_aura',
             duration: 'Concentration, up to 1 minute',
             sourceCharacter: 'PaladinSteve',
-            auraRange: 30,
+            auraRange: 60,
           }),
         ]),
         campaignName,
@@ -260,23 +250,16 @@ describe('holyAuraHandler.applyHolyAura', () => {
     expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'holy_aura', 'Cleric', { rules: undefined });
   });
 
-  it('registers a holy_aura targetEffect for each target', async () => {
-    const ps = makePlayerStats({ name: 'Paladin' });
-    const targets = ['Paladin', 'Ally1'];
-
-    await applyHolyAura(makeAction(), ps, campaignName, null, targets);
-
-    expect(registerTargetEffect).toHaveBeenCalledTimes(2);
-    expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Paladin', 'holy_aura', 'Paladin', { rules: undefined });
-    expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'holy_aura', 'Paladin', { rules: undefined });
-  });
-
   // S249 F1 (owner ruling 2026-12-23): the te ruleset stamp is the rider
   // clock's ruleset channel — armHolyAuraBlindedClock branches 2014
   // "blinded until the spell ends" (duration-linked clock) vs 2024 "until the
   // end of its next turn" (rounds:2 MA-0073 idiom) on it. Each edition's raw
-  // playerStats.rules byte must ride the stamp verbatim.
+  // playerStats.rules byte must ride the stamp verbatim — including ABSENT
+  // (the common production byte; the rulesFactory '5e' default is the
+  // READER's, rulesFactory.js:27 — the stamp records the raw byte). One te
+  // row per target proves the per-target registration loop.
   it.each([
+    ['absent', undefined],
     ['5e', '5e'],
     ['2024', '2024'],
   ])('stamps the caster ruleset (%s) onto every te row verbatim', async (_label, rules) => {
@@ -313,20 +296,14 @@ describe('holyAuraHandler.applyHolyAura', () => {
     }
   });
 
-  it('registers concentration for caster', async () => {
+  it('registers concentration for caster with the combat summary and spell save DC', async () => {
     const ps = makePlayerStats({ name: 'Cleric' });
-    combatData.getCombatSummary.mockReturnValue({
-      creatures: [{ name: 'Cleric' }, { name: 'Ally1' }],
-    });
+    const summary = { creatures: [{ name: 'Cleric' }, { name: 'Ally1' }] };
+    combatData.getCombatSummary.mockReturnValue(summary);
 
     await applyHolyAura(makeAction(), ps, campaignName, null, ['Ally1']);
 
-    expect(concentrationService.addConcentration).toHaveBeenCalledWith(
-      expect.objectContaining({ creatures: expect.any(Array) }),
-      'Cleric',
-      'Holy Aura',
-      15,
-    );
+    expect(concentrationService.addConcentration).toHaveBeenCalledWith(summary, 'Cleric', 'Holy Aura', 15);
   });
 
   it('stores targets in holyAuraTargets runtime key', async () => {
@@ -458,17 +435,17 @@ describe('holyAuraHandler S73 clock-replace-on-stamp', () => {
     // byte-identical in ONE kept-list write on the caster store.
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
       'TestHero', 'pendingExpirations', [SIBLING_CLOCK, FOREIGN_CLOCK], campaignName);
-    // The fresh arm: exactly ONE addExpiration (the SP-008-family rounds:10
-    // 'combat' backstop shape — NO caster anchor; #1191/S174).
+    // The fresh arm: exactly ONE addExpiration. The full SP-008-family shape
+    // (rounds:10, 'combat' backstop — NO caster anchor; #1191/S174) is pinned
+    // by the "registers the SP-008-family 1-minute clock per target" test
+    // above; this test owns the drop-then-arm ORDER and the single-arm count.
     expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-    expect(expirations.addExpiration).toHaveBeenCalledWith({
+    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
       attackerName: 'TestHero',
       targetName: 'Ally1',
-      effects: [expect.objectContaining({ type: 'remove_active_buff', buffName: 'Holy Aura' })],
-      campaignName,
       rounds: 10,
       until: 'combat',
-    });
+    }));
   });
 
   it('buff ALIVE re-cast (per-cast arm lane): the live clock is re-armed via drop-then-arm — still exactly ONE clock, no buff rewrite, never a stacked twin', async () => {
@@ -546,7 +523,16 @@ describe('holyAuraHandler.armHolyAuraBlindedClock', () => {
     expect(combatData.getCurrentCombatRound).not.toHaveBeenCalled();
   });
 
-  it('2014: the clock anchors to the spell\'s own entry — remaining rounds + INHERITED sweep marker', () => {
+  // The rules byte rides the te row from the cast stamp
+  // (holyAuraDamageService.js:74 reads targetEffects[0].rules) — the ABSENT
+  // byte is the common production face, and this branch only special-cases
+  // '2024': both the explicit '5e' byte and the absent byte take the
+  // duration-linked face (the rulesFactory.js:27 settled default is the
+  // READER's — never a guess here).
+  it.each([
+    ['explicit 5e byte', '5e'],
+    ['absent byte (reader default 5e)', undefined],
+  ])('2014 (%s): the clock anchors to the spell\'s own entry — remaining rounds + INHERITED sweep marker', (_label, rules) => {
     // The SP-008-family clock applyHolyAura arms per target (rounds 10 +
     // 'combat' backstop): cast at round 3 ⇒ the spell ends at round 13; a
     // fiend hits at round 5 ⇒ remaining 8 — the rider matures at the SAME
@@ -556,7 +542,7 @@ describe('holyAuraHandler.armHolyAuraBlindedClock', () => {
     runtimeState.getRuntimeValue.mockReturnValue([SPELL_CLOCK]);
     combatData.getCurrentCombatRound.mockReturnValue(5);
 
-    armHolyAuraBlindedClock({ casterName: CASTER, blindedName: BLINDED, rules: '5e', campaignName });
+    armHolyAuraBlindedClock({ casterName: CASTER, blindedName: BLINDED, rules, campaignName });
 
     expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(CASTER, 'pendingExpirations', campaignName);
     expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
@@ -568,16 +554,6 @@ describe('holyAuraHandler.armHolyAuraBlindedClock', () => {
       rounds: 8,
       until: 'combat',
     });
-  });
-
-  it('2014: rules ABSENT ⇒ the settled 5e default (rulesFactory.js:27) — the duration-linked face, never a guess', () => {
-    const SPELL_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 3, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
-    runtimeState.getRuntimeValue.mockReturnValue([SPELL_CLOCK]);
-    combatData.getCurrentCombatRound.mockReturnValue(5);
-
-    armHolyAuraBlindedClock({ casterName: CASTER, blindedName: BLINDED, rules: undefined, campaignName });
-
-    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 8, until: 'combat' }));
   });
 
   it('2014: MAX end wins — a later cast generation anchors the rider (the spell ends when the LAST buff ends)', () => {

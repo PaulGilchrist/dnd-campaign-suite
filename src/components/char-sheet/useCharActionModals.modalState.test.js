@@ -1,13 +1,18 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useCharActionModals from './useCharActionModals.js';
 
-// This lane owns setModalState merge/clear/updater SEMANTICS (source:
-// useCharActionModals.js:13-19 — falsy clears to {}, truthy shallow-merges).
-// Return shape + sub-hook arg pins live in useCharActionModals.integration.test.js;
-// setModalState ref-stability and the pipeline-pause store args are pinned in
+// This lane owns the setModalState contract in useCharActionModals.js:
+// falsy clears all state to {}, truthy shallow-merges ({...prev, ...updates} —
+// wholesale key replacement, never deep merge). Return shape + sub-hook arg
+// pins live in useCharActionModals.integration.test.js; setModalState ref-
+// stability and the pipeline-pause store args are pinned in
 // useCharActionModals.additional.test.js — not restated here.
+// No function-updater test lives here on purpose: spreading a function yields
+// no own enumerable props (JS language trivia, not app behavior) and no caller
+// passes a function — see the falsy-classes comment below for the same pruning
+// logic applied to it.each rows.
 
 // Sub-hook mocks are required: the real modules pull in the combat pipeline /
 // runtime-store import graph. Each mock supplies every key the hook destructures
@@ -32,6 +37,8 @@ vi.mock('./useModalHandlers.js', () => ({
     handleGenericDamageTypeSkip: vi.fn(),
     handleDamageTypeModifierChoice: vi.fn(),
     handleDamageTypeModifierSkip: vi.fn(),
+    handleElementalStrikesChoice: vi.fn(),
+    handleElementalStrikesSkip: vi.fn(),
     handleEnhancedUnarmedChoice: vi.fn(),
     handleEnhancedUnarmedSkip: vi.fn(),
     handleFeatureChoiceConfirm: vi.fn(),
@@ -56,9 +63,8 @@ vi.mock('../../hooks/combat/useCombatSuperiorityModal.js', () => ({
 }));
 
 // The hook only reads [pendingDamage, setPendingDamage] for 'pipeline-pause';
-// no pendingDamage behavior is exercised in this lane (its byte-pin belongs to
-// additional.test.js), so the previous shared-state setter state machine here was
-// dead mock machinery against the transitive import graph — purged.
+// no pendingDamage behavior is exercised in this lane (its pin belongs to
+// additional.test.js), so the mock returns the default with a no-op setter.
 vi.mock('../../hooks/runtime/useSyncedState.js', () => ({
   useSyncedState: vi.fn((_characterKey, _key, defaultValue) => [defaultValue, vi.fn()]),
 }));
@@ -79,13 +85,9 @@ const makeArgs = () => ({
 const mount = () => renderHook(() => useCharActionModals(makeArgs()));
 
 describe('useCharActionModals — setModalState contract', () => {
-  it('starts with an empty modalState object', () => {
+  it('initial state is {} and each update shallow-merges: preserves untouched keys, replaces overwritten keys wholesale (no deep merge), adds new keys, retains explicit nulls, and treats {} as a no-op', () => {
     const { result } = mount();
     expect(result.current.modalState).toEqual({});
-  });
-
-  it('shallow-merges each update: preserves untouched keys, replaces overwritten keys wholesale (no deep merge), adds new keys, retains explicit nulls, and treats {} as a no-op', () => {
-    const { result } = mount();
 
     act(() => {
       result.current.setModalState({
@@ -124,11 +126,13 @@ describe('useCharActionModals — setModalState contract', () => {
     });
   });
 
+  // One row per falsy CLASS, not per falsy value: every falsy value takes the
+  // identical `!updates` branch, so null (canonical clear), undefined (the
+  // omitted-argument caller) and one non-nullish falsy ('' — catches `=== null`
+  // / `== null` narrowing) pin the whole branch. false/0 add no discrimination.
   it.each([
     ['null', null],
     ['undefined', undefined],
-    ['false', false],
-    ['0', 0],
     ['empty string', ''],
   ])('clears all accumulated state when called with %s', (_label, falsyValue) => {
     const { result } = mount();
@@ -142,26 +146,5 @@ describe('useCharActionModals — setModalState contract', () => {
       result.current.setModalState(falsyValue);
     });
     expect(result.current.modalState).toEqual({});
-  });
-
-  it('does not invoke function updaters (unlike React setState): the spread yields no own enumerable props, so existing keys are preserved untouched', () => {
-    const { result } = mount();
-    act(() => {
-      result.current.setModalState({ divineFuryChoice: { type: 'Radiant' } });
-    });
-
-    // Plain function (not vi.fn — mock functions carry enumerable internals that
-    // the spread would copy): call-count side effect pins "never invoked" without
-    // polluting the merged state.
-    let updaterCalls = 0;
-    const updater = () => {
-      updaterCalls += 1;
-      return { updated: true };
-    };
-    act(() => {
-      result.current.setModalState(updater);
-    });
-    expect(updaterCalls).toBe(0);
-    expect(result.current.modalState).toEqual({ divineFuryChoice: { type: 'Radiant' } });
   });
 });

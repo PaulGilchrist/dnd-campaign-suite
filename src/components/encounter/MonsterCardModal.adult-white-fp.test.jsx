@@ -1,19 +1,29 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-0147 regression: Adult White Dragon Frightful Presence (legendary_actions[2])
 // previously authored only name/description/save_dc/save_type — no save_effect —
 // so extractConditionsFromSaveEffect → [] and the MA-0017 damageless-save seam
 // applied NOTHING on a failed save (no activeConditions, no te, no condition log).
 // Data fix mirrors the verified MA-0048 Adult Blue Dracolich FP row:
 // save_effect (frightened) + dc_success:"none" + success_immunity + repeat_save.
-// Lane canon: chip render 'DC 14 Charisma' + gated spend + cooldown + spend log
-// → MonsterCardModal.legendary-uses.test.jsx:1467,1513-1530; service arming +
-// turn-end repeat-save + 24h immunity grant on this row →
-// frightfulPresenceService.test.js (trackFrightfulPresence arm-lane describe +
-// applyFrightfulPresenceTurnEnd repeat-save/immunity describes); gate truth table →
-// MonsterCardHelpers.gaze-immunity.test.js:41-50. This file keeps ONLY the
-// two seams pinned nowhere else: the disk row's full-service shape
-// (dc_success none, zero damage, exact repeat_save/success_immunity objects,
-// byte-key mirror) and the modal click → save-context forwarding.
+// Lane canon (cited by describe/it name — line cites drift under maintenance):
+// base numeric pins (save_dc 14 / Charisma / cooldown clause true) →
+// monsterLegendaryUses.test.js "numeric/advisory pin" table; generic gated-press
+// economy (exhaustion refusal, boundary latch, cooldown-stamp mechanic,
+// spend-log bytes) → MonsterCardModal.legendary-uses.test.jsx (MA-0092/MA-0114
+// lanes) + monsterLegendaryUses.test.js, and legendary-uses.test.jsx explicitly
+// delegates THIS row's gated press here ("byte-locked (with their gated presses)
+// by MonsterCardModal.adult-white-fp.test.jsx") — so the row-specific press
+// spend + once-per-turn stamp are pinned by the modal test below; service
+// arming + turn-end repeat-save + 24h immunity grant →
+// frightfulPresenceService.test.js (trackFrightfulPresence arm-lane +
+// applyFrightfulPresenceTurnEnd describes — its header cites this file for the
+// disk-row shape); success_immunity parsing + no-fallback guard + row-click gate
+// truth table → MonsterCardHelpers.gaze-immunity.test.js ("MA-0030 authored
+// success_immunity parsing" + "row-click gate truth table" describes).
+// This file keeps ONLY the seams pinned nowhere else: the disk row's
+// full-service shape (dc_success none, zero damage, exact
+// repeat_save/success_immunity objects, byte-key mirror) and the modal gated
+// press → 1-use spend + cooldown stamp + save-context forwarding.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -114,7 +124,7 @@ describe('MA-0147 MonsterCardModal FP save roll context', () => {
     runtime.store['Adult White Dragon 1.monsterLegendaryUses'] = { max: 3, used: 0 };
   });
 
-  it('legendary FP click opens CHARISMA save at DC 14 with frightened conditions, dcSuccess none, repeatSave + successImmunity forwarded', async () => {
+  it('legendary FP gated press spends 1 + stamps the once-per-turn cooldown, then opens CHARISMA save at DC 14 with frightened conditions, dcSuccess none, repeatSave + successImmunity forwarded', async () => {
     const m = makeMonster({ ...AWD, name: 'Adult White Dragon' });
     render(<MonsterCardModal {...makeProps(m, { creatureName: 'Adult White Dragon 1', creatures: CREATURES })} />);
     const chip = fpSaveChip();
@@ -134,5 +144,11 @@ describe('MA-0147 MonsterCardModal FP save roll context', () => {
       repeatSave: { condition: 'frightened', save_type: 'Charisma', duration_minutes: 1 },
       successImmunity: { effect: 'frightful_presence_immunity', duration: '24_hours', duration_minutes: 1440 },
     });
+    // Row-specific gated press (delegated here by legendary-uses.test.jsx):
+    // exactly 1 use spent + the row's "can't take this action again until the
+    // start of its next turn" clause stamped as the once-per-turn cooldown —
+    // the enforcement face the later-boundary refusal lane keys on.
+    await waitFor(() => expect(runtime.store['Adult White Dragon 1.monsterLegendaryUses']).toEqual({ max: 3, used: 1 }));
+    expect(runtime.store['Adult White Dragon 1.monsterLegendaryActionCooldowns']).toMatchObject({ frightful_presence: { round: 1, usedBefore: 0 } });
   });
 });

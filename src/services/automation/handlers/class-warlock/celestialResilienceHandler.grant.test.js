@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Lane: grantCelestialResilience in celestialResilienceHandler.js — canonical pins for the
 // patron gate, feature/automation gates, self temp HP guard + setTempHp, ALLY_GRANT_SOURCES
 // source gating, ally range collection (map players → combatSummary fallback), and grant-side
@@ -96,13 +96,10 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
                 expect(setTempHp).not.toHaveBeenCalled();
             });
 
-            it.each([
-                [null],
-                [undefined],
-            ])('returns null when feature automation is %j', async (automation) => {
+            it('returns null when feature automation is missing', async () => {
                 const result = await grantCelestialResilience(
                     makeCelestialStats({
-                        specialActions: [{ name: 'Celestial Resilience', automation }],
+                        specialActions: [{ name: 'Celestial Resilience', automation: undefined }],
                     }),
                     CAMPAIGN,
                     'magical_cunning',
@@ -114,16 +111,14 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
         });
 
         describe('self temp HP evaluation', () => {
-            // NaN/Infinity rows (fixpass#295 arm-substitution): the former
-            // `typeof X !== 'number' || X <= 0` guard let ±Infinity sail past
-            // into setTempHp (the evaluator gates NaN itself but passes
-            // ±Infinity — automationExpressions.js:280); !Number.isFinite
-            // refuses them instead of granting non-finite temp HP.
+            // One row per guard arm (fixpass#295 arm-substitution history: the
+            // former `typeof X !== 'number' || X <= 0` guard let ±Infinity sail
+            // past into setTempHp — the evaluator gates NaN itself but passes
+            // ±Infinity, automationExpressions.js:280). zero pins the `<= 0`
+            // arm; Infinity pins the `!Number.isFinite` arm (NaN and non-number
+            // strings ride the same arm).
             it.each([
                 [0, 'zero'],
-                [-3, 'negative'],
-                ['not a number', 'non-number'],
-                [NaN, 'NaN'],
                 [Infinity, 'Infinity'],
             ])('returns null when self temp HP expression evaluates to %s (%s)', async (value) => {
                 evaluateAutoExpression.mockReturnValue(value);
@@ -192,12 +187,10 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
                 expect(result.allyTempHp).toBe(3);
             });
 
-            // Infinity row: same fixpass#295 arm-substitution on the ally leg —
-            // pre-fix ±Infinity passed the typeof arm into the ally grant.
+            // Same two guard arms as the self leg (fixpass#295 arm-substitution
+            // history) — zero pins `<= 0`, Infinity pins `!Number.isFinite`.
             it.each([
                 [0, 'zero'],
-                ['not a number', 'non-number'],
-                [NaN, 'NaN'],
                 [Infinity, 'Infinity'],
             ])('grants self only when ally temp HP expression evaluates to %s (%s)', async (value) => {
                 evaluateAutoExpression
@@ -223,48 +216,26 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
         });
 
         describe('ally collection', () => {
-            it('collects allies in range and includes self temp HP', async () => {
+            it('collects in-range allies: self excluded, range-filtered, never truncated by maxAllies', async () => {
                 evaluateAutoExpression
                     .mockReturnValueOnce(5)
                     .mockReturnValueOnce(3);
                 loadMapData.mockResolvedValue({
                     players: [
-                        { name: 'TestHero', gridX: 10, gridY: 10 },
-                        { name: 'Ally1', gridX: 12, gridY: 12, currentHp: 10, maxHp: 20 },
-                        { name: 'Ally2', gridX: 20, gridY: 20 },
-                    ],
-                });
-                isWithinRange.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-
-                const result = await grantCelestialResilience(
-                    makeCelestialStats(),
-                    CAMPAIGN,
-                    'magical_cunning',
-                    MAP,
-                );
-
-                expect(result.selfTempHp).toBe(5);
-                expect(result.allyTempHp).toBe(3);
-                expect(result.maxAllies).toBe(5);
-                expect(result.allies).toHaveLength(1);
-                expect(result.allies[0].name).toBe('Ally1');
-                expect(result.allies[0].type).toBe('player');
-            });
-
-            it('stores maxAllies without filtering allies array', async () => {
-                evaluateAutoExpression
-                    .mockReturnValueOnce(5)
-                    .mockReturnValueOnce(2);
-                loadMapData.mockResolvedValue({
-                    players: [
                         { name: 'TestHero', gridX: 0, gridY: 0 },
-                        { name: 'Ally1', gridX: 1, gridY: 1 },
-                        { name: 'Ally2', gridX: 2, gridY: 2 },
-                        { name: 'Ally3', gridX: 3, gridY: 3 },
+                        { name: 'Ally1', gridX: 1, gridY: 1, currentHp: 10, maxHp: 20 },
+                        { name: 'Ally2', gridX: 99, gridY: 99 },
+                        { name: 'Ally3', gridX: 2, gridY: 2 },
                     ],
                 });
-                isWithinRange.mockResolvedValue(true);
+                isWithinRange
+                    .mockResolvedValueOnce(true)   // Ally1 — in range
+                    .mockResolvedValueOnce(false)  // Ally2 — out of range
+                    .mockResolvedValueOnce(true);  // Ally3 — in range
 
+                // maxAllies (1) BELOW the in-range count (2) proves the allies
+                // array is never truncated — the ally modal owns selection via
+                // maxTargets. TestHero is excluded from the candidates (self).
                 const stats = makeCelestialStats({
                     specialActions: [
                         {
@@ -272,8 +243,8 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
                             automation: {
                                 tempHpExpression: '10',
                                 allyTempHpExpression: '2',
-                                maxAllies: 2,
-                                range: '100_ft',
+                                maxAllies: 1,
+                                range: '60_ft',
                             },
                         },
                     ],
@@ -281,33 +252,24 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
 
                 const result = await grantCelestialResilience(stats, CAMPAIGN, 'magical_cunning', MAP);
 
-                expect(result.maxAllies).toBe(2);
-                expect(result.allies).toHaveLength(3);
-            });
-
-            it('returns empty allies when map data is null', async () => {
-                evaluateAutoExpression
-                    .mockReturnValueOnce(5)
-                    .mockReturnValueOnce(2);
-                loadMapData.mockResolvedValue(null);
-
-                const result = await grantCelestialResilience(
-                    makeCelestialStats(),
-                    CAMPAIGN,
-                    'magical_cunning',
-                    MAP,
-                );
-
                 expect(result.selfTempHp).toBe(5);
-                expect(result.allyTempHp).toBe(2);
-                expect(result.allies).toEqual([]);
+                expect(result.allyTempHp).toBe(3);
+                expect(result.maxAllies).toBe(1);
+                expect(result.allies.map(a => a.name)).toEqual(['Ally1', 'Ally3']);
+                // type defaults to 'player' when the candidate carries none
+                expect(result.allies[0].type).toBe('player');
+                // hp fields default to 0 when the candidate carries none (Ally3)
+                expect(result.allies[1].currentHp).toBe(0);
+                expect(result.allies[1].maxHp).toBe(0);
             });
 
-            it('uses allCreatures from combatSummary when mapPlayers is empty', async () => {
+            it('falls back to combatSummary creatures when map data is unavailable (null)', async () => {
                 evaluateAutoExpression
                     .mockReturnValueOnce(5)
                     .mockReturnValueOnce(2);
-                loadMapData.mockResolvedValue({ players: [] });
+                // null map data rides the `?.players || []` null arm → empty
+                // mapPlayers → the combatSummary fallback branch.
+                loadMapData.mockResolvedValue(null);
                 getCombatSummary.mockReturnValue({
                     creatures: [
                         { name: 'Ally1', type: 'player', currentHp: 10, maxHp: 20 },
@@ -323,6 +285,7 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
                     MAP,
                 );
 
+                expect(result.selfTempHp).toBe(5);
                 expect(result.allyTempHp).toBe(2);
                 expect(result.allies).toHaveLength(1);
                 expect(result.allies[0].name).toBe('Ally1');

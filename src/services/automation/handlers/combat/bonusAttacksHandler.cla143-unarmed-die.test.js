@@ -1,10 +1,12 @@
 // CLA-143: Flurry of Blows unarmed_strike rows must roll the Unarmed Strike
 // die, not attacks[0] (staff-first sheets rolled 1d6 instead of lv20 1d12).
-// Lane: resolveFlurryWeaponStats die selection (both call sites — handle modal
-// and applyFlurryOfBlows recompute) + the CLA-143 rolled-total honesty in
+// Lane: resolveFlurryWeaponStats die selection at BOTH call sites (handle
+// modal + applyFlurryOfBlows recompute) — the weaponType/name entry faces and
+// the attacks[0] degradation faces — plus the CLA-143 rolled-total honesty in
 // buildFlurryAbilityDesc. Healing/Harm lanes live in the cla144 sibling;
-// generic handle/apply mechanics in the main bonusAttacksHandler.test.js.
-// @maintained-by-ai 2026-10-15
+// generic handle/apply mechanics (and the ruling-4.6 RAW gate) in the main
+// bonusAttacksHandler.test.js.
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../encounters/combatData.js', () => ({
@@ -73,6 +75,13 @@ const flurryAction = {
   },
 };
 
+// A bonus_attacks row that authors NO attackType — the generic contract face
+// (fixpass#1039 ledger #15: the 2014 Patient Defense row left the
+// bonus_attacks lane for the dedicated patient_defense type, pinned on disk
+// in patientDefenseHandler.test.js, but resolveFlurryWeaponStats still keeps
+// attacks[0] for any attackType-less bonus_attacks row).
+const noTypeAction = { name: 'Some Flurry', automation: { type: 'bonus_attacks', attacks: 2 } };
+
 // lv20 2024 monk sheet with Quarterstaff equipped first (attacks[0] = staff 1d6+5)
 function makeStaffFirstMonk() {
   return {
@@ -96,6 +105,13 @@ function makeStaffFirstMonk() {
   };
 }
 
+// A sheet whose only attack row is the staff — an unarmed_strike row on it has
+// no unarmed entry to find (the `|| attacks[0]` tail face).
+function makeStaffOnlyMonk() {
+  const monk = makeStaffFirstMonk();
+  return { ...monk, attacks: [monk.attacks[0]] };
+}
+
 function makeCombatSummary() {
   return { creatures: [{ name: 'Bandit 1', currentHp: 11, maxHp: 11, ac: 12 }] };
 }
@@ -111,14 +127,26 @@ describe('CLA-143 resolveFlurryWeaponStats — unarmed_strike die', () => {
     applyDamageToTarget.mockReturnValue({ finalDamage: 11, newHp: 0 });
   });
 
-  it('handle modal payload uses the Unarmed Strike die when staff is attacks[0]', async () => {
-    const result = await handle(flurryAction, makeStaffFirstMonk(), campaignName, mapName);
+  // The core CLA-143 face: the unarmed entry's die wins over attacks[0] (the
+  // staff). The entry is found by weaponType:'unarmed' first, then by the
+  // 'Unarmed Strike' name fallback for rows that lost weaponType.
+  it.each([
+    { face: 'weaponType', stripWeaponType: false },
+    { face: 'name match', stripWeaponType: true },
+  ])('handle modal picks the Unarmed Strike die via the $face when the staff is attacks[0]', async ({ stripWeaponType }) => {
+    const monk = makeStaffFirstMonk();
+    if (stripWeaponType) {
+      monk.attacks = monk.attacks.map(a => (a.name === 'Unarmed Strike' ? { ...a, weaponType: undefined } : a));
+    }
+    const result = await handle(flurryAction, monk, campaignName, mapName);
     expect(result.type).toBe('modal');
     expect(result.payload.damageFormula).toBe('1d12+5');
     expect(result.payload.attackBonus).toBe(11);
     expect(result.payload.damageType).toBe('Bludgeoning');
   });
 
+  // The second call site: applyFlurryOfBlows recomputes the same resolver and
+  // must ROLL and LOG the unarmed die end-to-end, not the staff die.
   it('applyFlurryOfBlows rolls and logs the Unarmed Strike die (1d12+5), not the staff die', async () => {
     await applyFlurryOfBlows({
       action: flurryAction, playerStats: makeStaffFirstMonk(), campaignName,
@@ -130,42 +158,31 @@ describe('CLA-143 resolveFlurryWeaponStats — unarmed_strike die', () => {
     expect(damageLogs[0][1].formula).toBe('1d12+5');
   });
 
-  it('name-matches Unarmed Strike rows when weaponType is absent, before attacks[0]', async () => {
-    const monk = makeStaffFirstMonk();
-    monk.attacks = monk.attacks.map(a => (a.name === 'Unarmed Strike' ? { ...a, weaponType: undefined } : a));
-    const result = await handle(flurryAction, monk, campaignName, mapName);
-    expect(result.payload.damageFormula).toBe('1d12+5');
-    expect(result.payload.attackBonus).toBe(11);
-  });
-
-  it('falls back to attacks[0] when no unarmed entry exists', async () => {
-    const noUnarmed = { ...makeStaffFirstMonk(), attacks: [makeStaffFirstMonk().attacks[0]] };
-    const result = await handle(flurryAction, noUnarmed, campaignName, mapName);
+  // The attacks[0] degradation faces — both keep the FIRST attack row's die:
+  // a row that authors no attackType at all, and an unarmed_strike row whose
+  // sheet has no unarmed entry to find.
+  it.each([
+    ['a row with no attackType', noTypeAction, makeStaffFirstMonk()],
+    ['an unarmed_strike row with no unarmed entry', flurryAction, makeStaffOnlyMonk()],
+  ])('degrades to attacks[0] for %s', async (_label, action, monk) => {
+    const result = await handle(action, monk, campaignName, mapName);
+    expect(result.type).toBe('modal');
     expect(result.payload.damageFormula).toBe('1d6+5');
   });
 
-  // fixpass#1039 (ledger #15, SESSION 34): the disengage_dodge fixture half
-  // migrated OUT of this lane — the 2014 Patient Defense row no longer authors
-  // bonus_attacks (BOOK: Dodge-as-bonus-action, NO attacks). The disk row is
-  // the dedicated patient_defense type now (a byte-shape mirror of the 2024
-  // row), dispatched to patientDefenseHandler in BOTH rulesets — pinned on
-  // disk in patientDefenseHandler.test.js ("2014 mirror" suite). The generic
-  // attackType-less contract below survives: resolveFlurryWeaponStats still
-  // keeps attacks[0] for any bonus_attacks row that authors no attackType.
-  it('non-unarmed_strike rows (no attackType) keep attacks[0] behavior byte-identical', async () => {
-    const noType = { name: 'Some Flurry', automation: { type: 'bonus_attacks', attacks: 2 } };
-    const result = await handle(noType, makeStaffFirstMonk(), campaignName, mapName);
-    expect(result.payload.damageFormula).toBe('1d6+5');
-  });
-
-  it('ability_use ledger reports rolled totals honestly when applied death-clamps to 0', async () => {
+  // CLA-143 ledger honesty: applied totals death-clamp to 0 on corpses, so
+  // "Total damage dealt: 0" alone was dishonest — the rolled total must ride
+  // along when it diverges.
+  it('ability_use ledger reports the rolled total when applied clamps to 0', async () => {
     applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 0 });
     await applyFlurryOfBlows({
       action: flurryAction, playerStats: makeStaffFirstMonk(), campaignName,
       _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1,
     });
     const abilityEntry = addEntry.mock.calls.find(c => c[1].type === 'ability_use');
-    expect(abilityEntry[1].description).toContain('Total damage dealt: 0');
-    expect(abilityEntry[1].description).toContain('rolled 11');
+    // The fixture is RAW-true (ruling 4.6) — a missing row is a gate failure,
+    // not a silent pass.
+    expect(abilityEntry).toBeDefined();
+    expect(abilityEntry[1].description).toContain('Total damage dealt: 0 (rolled 11, clamped by resistances or death)');
   });
 });

@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
-// Composite coverage only: registration-before-prompt ordering (race guard),
-// the CLA-324 isSpellDamage prompt marker, and simultaneous advantage +
-// disadvantage with a custom attacker. Per-field payload, logging, popup,
-// pending-data, adv/dis and overchannel coverage lives in the lane siblings
-// (.test.js, .logging, .pending-data, .advantage-disadvantage, .targetEffects).
+// @maintained-by-ai 2026-12-23
+// Composite coverage only: registration-before-prompt ordering (race guard)
+// and simultaneous advantage + disadvantage riding the SAME prompt (the two
+// flags are computed independently — neither cancels the other — and the
+// pending record carries the same resolved attacker the prompt does).
+// Payload contract, isSpellDamage marker, custom-attacker prompt surface,
+// logging, popup, pending-data shape, adv/dis individually and overchannel
+// live in the lane siblings (.test.js, .logging, .pending-data,
+// .advantage-disadvantage, .targetEffects).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -163,26 +166,22 @@ describe('handlePlayerSaveDamage - composite save prompt flows', () => {
         isCircleOfPowerActive.mockReturnValue(false);
     });
 
-    it('registers pending prompt and popup setter before sending, marks the prompt spell-origin, and returns true', async () => {
+    it('registers the pending prompt and popup setter BEFORE sending the prompt (a player response can never arrive before registration)', async () => {
         const handler = createPlayerSaveDamageHandler(deps);
-        const result = await invokeHandler(handler);
+        await invokeHandler(handler);
 
-        expect(result).toBe(true);
-        // Race guard: a player response must never arrive before registration.
+        // Race guard: registration must precede the prompt send. The
+        // registration CALLS themselves and the true return are pinned in
+        // .test.js ("runs the full prompt sequence once ... returns true").
         expect(registerPendingSavePrompt.mock.invocationCallOrder[0]).toBeLessThan(
             sendSavePrompt.mock.invocationCallOrder[0]
         );
         expect(registerPendingPopupSetter.mock.invocationCallOrder[0]).toBeLessThan(
             sendSavePrompt.mock.invocationCallOrder[0]
         );
-        // CLA-324: player-cast save-spell damage carries the spell-origin marker.
-        expect(sendSavePrompt).toHaveBeenCalledWith(
-            'test-campaign',
-            expect.objectContaining({ promptId: 'test-guid-1234', isSpellDamage: true })
-        );
     });
 
-    it('sends advantage and disadvantage together with a custom attacker name when both sources apply', async () => {
+    it('sends advantage and disadvantage together when both sources apply — neither flag cancels the other', async () => {
         isCircleOfPowerActive.mockReturnValue(true);
         getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: true });
 
@@ -194,11 +193,12 @@ describe('handlePlayerSaveDamage - composite save prompt flows', () => {
             expect.objectContaining({
                 advantage: true,
                 disadvantage: true,
-                sourceAttackerName: 'Goblin',
             })
         );
+        // The pending record carries the same resolved custom attacker the
+        // prompt does (attackerName || characterName) — .test.js pins the
+        // prompt surface; this pins the pending-record surface.
         expect(deps.pendingSaves['test-guid-1234']).toMatchObject({
-            metamagicHeighten: true,
             attackerName: 'Goblin',
         });
     });

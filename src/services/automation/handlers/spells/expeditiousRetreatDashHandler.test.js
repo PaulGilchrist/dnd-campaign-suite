@@ -1,8 +1,8 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // SP-128 lane: Expeditious Retreat Dash handler (bonus-action Dash → speed_boost
 // grant). Owns: cast grant (exact buff/latch/expiration/log bytes), serialization
-// of second same-turn click via a faithful store, round-wrap re-arm, and guard
-// refusals. Cross-lane owners (not duplicated here): cast stamp + grant flag →
+// of second same-turn click via a faithful store, round-wrap re-arm, guard
+// refusals, and turn-owner leniency when no owner is known (gridless §42). Cross-lane owners (not duplicated here): cast stamp + grant flag →
 // rules/features/expeditiousRetreatService.test.js; turn-start latch re-offer →
 // rules/effects/turnStartEffects.expeditious-retreat-dash-offer.test.js;
 // concentration purge of flag/latch/buff → concentrationService.sp128-er-purge.test.js;
@@ -26,7 +26,6 @@ vi.mock('../../../ui/logService.js', () => ({
 
 vi.mock('../../../encounters/combatData.js', () => ({
     getCurrentCombatRound: vi.fn(),
-    getCombatSummary: vi.fn(() => null),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -76,7 +75,9 @@ describe('expeditiousRetreatDashHandler (SP-128)', () => {
         vi.mocked(setRuntimeValue).mockImplementation(async (name, k, value) => {
             store.set(key(name, k), value);
         });
-        vi.mocked(getCombatContext).mockResolvedValue({ round: currentRound, activeCreatureName: CASTER });
+        // The handler reads ONLY activeCreatureName from context (turn-owner
+        // gate fallback); the latch round comes from getCurrentCombatRound.
+        vi.mocked(getCombatContext).mockResolvedValue({ activeCreatureName: CASTER });
         vi.mocked(getCurrentCombatRound).mockImplementation(() => currentRound);
     });
 
@@ -142,14 +143,29 @@ describe('expeditiousRetreatDashHandler (SP-128)', () => {
     it('re-arms on a later round: second grant succeeds, latch moves, stale buff replaced not stacked', async () => {
         await handle(ACTION, { name: CASTER, speed: 30 }, CAMPAIGN_NAME);
 
+        // Round flows through getCurrentCombatRound (latch source) — context
+        // is unchanged, so only the round advances.
         currentRound = 5;
-        vi.mocked(getCombatContext).mockResolvedValue({ round: 5, activeCreatureName: CASTER });
         const result = await handle(ACTION, { name: CASTER, speed: 30 }, CAMPAIGN_NAME);
 
         expect(result.type).toBe('popup');
         expect(logCalls('expeditious_retreat_dash_refused')).toHaveLength(0);
         expect(store.get(key(CASTER, LATCH))).toEqual({ round: 5, activeCreature: CASTER });
         expect(store.get(key(CASTER, 'activeBuffs'))).toEqual([stampBuffEntry(30)]);
+    });
+
+    it('grants when the turn owner is unknown (no initiative owner, no active creature): lenient, not refused', async () => {
+        // Gate 4 is deliberately lenient when neither turn-walk authority nor
+        // the context mirror names an owner (FT-104 / gridless §42 precedent) —
+        // pinning this prevents a future "fix" from breaking gridless play.
+        vi.mocked(getCombatContext).mockResolvedValue({ activeCreatureName: null });
+
+        const result = await handle(ACTION, { name: CASTER, speed: 30 }, CAMPAIGN_NAME);
+
+        expect(result.type).toBe('popup');
+        expect(logCalls('expeditious_retreat_dash_refused')).toHaveLength(0);
+        expect(logCalls('dash_bonus')).toHaveLength(1);
+        expect(store.get(key(CASTER, LATCH))).toEqual({ round: 4, activeCreature: CASTER });
     });
 
     it.each([

@@ -1,4 +1,11 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
+// 2026-12-24 full re-audit: all 32 rows re-classified, all KEPT — every face has a unique
+// detection role (default/custom pairs pin both arms of each `|| default` tail; each corrupt
+// face pins a distinct falsy-check mutation the others cannot catch — 42 truthy-but-not-string,
+// '30_ft' truthy-but-not-number, NaN truthy-but-not-finite, '' blank; single-bucket exact
+// equality already catches a lost pre-router `continue` because every double-push lands in the
+// SAME bucket — projected_ward is in the router reactions set, routePassiveRule defaults to
+// passives). Ownership splits below re-verified against the siblings on that date.
 // Cross-cutting breadth lane for automationCollector.js — only rows whose HOME is nowhere else:
 // the SPECIAL_AUTOMATIONS pre-router exact row shapes (relentless / arcane_ward / spell_breaker /
 // projected_ward), cantrip_range_bonus regex extraction, and the three collectTurnStartEffects rows

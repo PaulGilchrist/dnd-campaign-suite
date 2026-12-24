@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-23
 // Canonical lane for the useSpellUpcastFlow hook seam: ladder building for
-// damage / heal / upcast_at_slot_level / summon-HP rows. Consumed live by
+// damage / heal / upcast_at_slot_level / summon-HP rows (incl. the Class A
+// corrupt-summon refusal guard). Consumed live by
 // CharActions/CharBonusActions/CharReactions and CharSpells (via
 // SpellDetailPopup) for buildUpcastLevels.
 // (The slot-level picker state machine — gateUpcast/pendingUpcast/
@@ -20,13 +21,13 @@ import { renderHook } from '@testing-library/react';
 import { useSpellUpcastFlow } from './useSpellUpcastFlow.js';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
+// The hook reads ONLY getRuntimeValue (slot counts); no set-runtime lane here.
 
 const mockGetRuntimeValue = vi.fn(() => null);
-const mockSetRuntimeValue = vi.fn();
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
   getRuntimeValue: (...args) => mockGetRuntimeValue(...args),
-  setRuntimeValue: (...args) => mockSetRuntimeValue(...args),
+  setRuntimeValue: vi.fn(),
 }));
 
 // ── Fixtures (mirrors of real spells.json rows) ────────────────────────────
@@ -194,6 +195,23 @@ describe('useSpellUpcastFlow', () => {
     ])('leaves summon %s inert (no ladder)', (_label, spell) => {
       const { result } = renderFlow();
       expect(result.current.buildUpcastLevels(spell)).toEqual([]);
+    });
+
+    it('refuses a corrupt summon row (no baseLevel AND no spell.level) loudly with no ladder — Class A validate-first guard, never a fabricated "above 1"', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const { result } = renderFlow();
+        expect(result.current.buildUpcastLevels({
+          name: 'Corrupt Summon',
+          automation: { type: 'summon_spirit', hpPerLevelAbove: 5, variants: [] },
+        })).toEqual([]);
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        const msg = String(errSpy.mock.calls[0][0]);
+        expect(msg).toContain('refusing the summon HP ladder');
+        expect(msg).toContain('Corrupt Summon');
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 });

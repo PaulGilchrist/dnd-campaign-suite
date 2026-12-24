@@ -1,33 +1,36 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // Lane: automationPassives BASE — the generic passive dispatch/collection
-// framework: hasPassiveEffect + delegate census, collectWeaponMastery plumbing
-// (extra/replace/choice/kind aggregation, null shapes), the un-gated legs of
+// framework: hasPassiveEffect shapes + the *Has*-style delegate census,
+// collectWeaponMastery plumbing (magic-prefix baseName, extra/replace/choice/
+// kind aggregation, meleeOnly gate, null shapes), the un-gated legs of
 // getDamageResistances (passive_immunity / passive_buff / fiendish_resilience
 // union, dedupe-if-authored), resilient-sphere store-read routing, GW-fight
-// delegation, and getDamageReduction eligibility/resolution.
-// Family map (cited, never duplicated): elementalAdept #965 owns multi-adept
-// name-keyed chosen-type routing, store-byte-governs, union arms, and
-// minDamage consumption here in automationPassives.elementalAdept.test.js —
-// this base lane keeps only the single-passive elemental_adept happy/absence
-// rows for both predicates. fortifiedHealth #966 owns resolveHealingBonuses*
-// + mark latch (base never imports them). landResistance #967 owns the
-// landMappings ladder; stormbornResistance #968 owns the type:'resistance'
-// gate truth-tables — base pins only their mocked-zero non-interference rows
-// (#937). wm008-kindgate owns kind-gate × replaceMastery precedence.
-// Old -> new: 58 its -> 26 blocks. hasPassiveEffect 5->2; wrappers 2->1
-// delegate table (15 rows, now covering every *Has*-style export);
-// collectWeaponMastery 10->7 (mis-titled "kind mastery does not match"
-// absent-row removed #910/#921 — its kind-gate legs live in wm008;
-// replace-survives folded into the aggregation test; meleeOnly ranged/
-// melee its into one gate table); isResistantToDamageType 4->2;
-// hasIgnoreResistance 7->1 table (adept single-passive rows kept per #965
-// lane header); hasMinDamage 4->1 table; getDamageResistances 8->3
-// (type-router census incl. fiendish casing byte and mocked-zero ticket
-// rows; dedupe-union kept exact authored order #864); resilient sphere
-// 7->2 with name+key routed store mocks replacing order-dependent
-// mockReturnValueOnce sequences (#908); GW apply 2->1 both legs;
-// getDamageReduction 9->6 (null-shape/empty-damageTypes/case rows folded
-// into the eligibility table; FT-045 and chosen-gate kept whole).
+// delegation, hasHealingMaximizationForTarget's beacon_of_hope target leg, and
+// getDamageReduction eligibility/resolution + getDamageReductionDetails source
+// labels.
+// Family map (cited, never duplicated): elementalAdept #965 owns ALL
+// elemental_adept predicate legs (per-passive name routing, store-byte-governs,
+// union arms, minDamage consumption) — base keeps no adept rows;
+// fortifiedHealth #966 owns resolveHealingBonuses* + mark latch;
+// landResistance #967 owns the landMappings ladder; stormbornResistance #968
+// owns the type:'resistance' gate truth-tables (closed-gate → [] included) —
+// base keeps no mocked-zero gate rows; wm008-kindgate owns kind-gate ×
+// replaceMastery precedence; applyDamage.heavyArmorMaster.test.js owns the
+// FT-045 end-to-end wiring (REAL resolver + real 2024 disk row + the
+// 'Heavy Armor Master' source label) — base's 5e disk-pin keeps only the
+// data-authority marker check, and 'proficiency_bonus' resolution is the
+// sibling's e2e job, so the hand-authored FT-045 unit lock retired here.
+// Old -> new (this pass): 75 its -> 64, inclusive of 2 added gap-fills
+// (hasHealingMaximizationForTarget — mocked-everywhere with zero real
+// coverage; getDamageReductionDetails source labels). Trimmed: hasPassiveEffect
+// multi-match folded into the census via a decoy first passive;
+// hasIgnoreResistance adept rows -> #965; hasMinDamage 'explicitly false'
+// folded into 'unset' (same falsy branch); getDamageResistances mocked-zero
+// gate rows -> #967/#968; getDamageReduction table lost the empty/null
+// damageTypes twins (same covers-all branch as 'absent') and the
+// zero/negative rows (unfalsifiable at the total surface — the >0 guard is
+// pinned falsifiably via details sources); entry-resolution lost the
+// empty-expression row (mock-indistinguishable from the fallthrough).
 // Pure predicates: no logging, no timers, zero network, no wall-clock.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -35,6 +38,7 @@ import {
   hasPassiveEffect,
   collectWeaponMastery,
   hasHealingMaximization,
+  hasHealingMaximizationForTarget,
   hasRerollHealingOnes,
   hasTacticalShift,
   hasSpeedyOpportunityDisadvantage,
@@ -48,6 +52,7 @@ import {
   hasGreatWeaponFighting,
   applyGreatWeaponFightingToDamage,
   getDamageReduction,
+  getDamageReductionDetails,
   hasTruesight,
   hasFastWrestler,
   hasTwoWeaponFighting,
@@ -127,22 +132,8 @@ beforeEach(() => {
 // ── hasPassiveEffect ──────────────────────────────────────────────
 
 describe('hasPassiveEffect', () => {
-  it('matches type AND effect together, among many passives', () => {
-    const multi = {
-      automation: {
-        passives: [
-          { type: 'passive_buff', effect: 'blindsight' },
-          { type: 'passive_rule', effect: 'superior_dice' },
-          { type: 'passive_immunity', effect: 'fire' },
-        ],
-      },
-    }
-    expect(hasPassiveEffect(multi, 'passive_rule', 'superior_dice')).toBe(true)
-    // Right effect on the wrong type (and vice-versa) never matches.
-    expect(hasPassiveEffect(multi, 'passive_buff', 'superior_dice')).toBe(false)
-    expect(hasPassiveEffect(multi, 'passive_rule', 'blindsight')).toBe(false)
-  })
-
+  // Type+effect matching (incl. scanning past the first passive) is pinned by
+  // the delegate census below — every wrapper routes through here.
   it('returns false when stats, automation, or passives are absent or empty', () => {
     expect(hasPassiveEffect(null, 'passive_rule', 'superior_dice')).toBe(false)
     expect(hasPassiveEffect({}, 'passive_rule', 'superior_dice')).toBe(false)
@@ -175,7 +166,8 @@ describe('has*-style delegate wrappers', () => {
   it.each(DELEGATES.map(({ fn, type = 'passive_rule', effect }) => ({
     label: `${fn.name} <-> ${type}/${effect}`,
     fn,
-    armed: ps([{ type, effect }]),
+    // Decoy rides first: proves the scan reaches past index 0 (multi-passive stats).
+    armed: ps([{ type: 'passive_buff', effect: 'decoy' }, { type, effect }]),
     effect,
     type,
   })))('$label is true armed, false without its exact passive', ({ fn, armed, type, effect }) => {
@@ -184,6 +176,29 @@ describe('has*-style delegate wrappers', () => {
     // Armed flag on the wrong type must not qualify either.
     const wrongType = type === 'passive_rule' ? 'passive_buff' : 'passive_rule'
     expect(fn(ps([{ type: wrongType, effect }]))).toBe(false)
+  })
+})
+
+// ── hasHealingMaximizationForTarget (beacon_of_hope target leg) ────
+
+describe('hasHealingMaximizationForTarget', () => {
+  // Every healing-handler consumer lane MOCKS this predicate; the real
+  // store-read routing is pinned here (base lane's targetEffect reader
+  // alongside the resilient-sphere lookup below).
+  it('true from the caster\'s own flag, else from a beacon_of_hope targetEffect on THIS target only', () => {
+    const casterArmed = ps([{ type: 'passive_rule', effect: 'maximize_healing_dice' }])
+    expect(hasHealingMaximizationForTarget(casterArmed, 'Ally', 'test-campaign')).toBe(true)
+
+    // Default store mock answers null => non-array effects => false; no targetName is an early-out.
+    expect(hasHealingMaximizationForTarget(ps([]), 'Ally', 'test-campaign')).toBe(false)
+    expect(hasHealingMaximizationForTarget(ps([]), null, 'test-campaign')).toBe(false)
+
+    getRuntimeValue.mockImplementation((name, key) =>
+      name === 'campaign' && key === 'targetEffects'
+        ? [{ effect: 'beacon_of_hope', target: 'Ally' }]
+        : null)
+    expect(hasHealingMaximizationForTarget(ps([]), 'Ally', 'test-campaign')).toBe(true)
+    expect(hasHealingMaximizationForTarget(ps([]), 'Other', 'test-campaign')).toBe(false)
   })
 })
 
@@ -337,16 +352,13 @@ describe('isResistantToDamageType', () => {
 // ── hasIgnoreResistance ───────────────────────────────────────────
 
 describe('hasIgnoreResistance', () => {
-  // Single-passive framework rows. Multi-adept name routing, store-byte-
-  // governs, and union arms live in automationPassives.elementalAdept.test.js (#965).
+  // passive_rule arm legs only. ALL elemental_adept legs (per-passive name
+  // routing, store-byte-governs, union arms, chosen absence) live stronger in
+  // automationPassives.elementalAdept.test.js (#965) — no adept rows here.
   const ROWS = [
-    { label: 'passive_rule arm with empty damageTypes covers all types', passives: [{ type: 'passive_rule', effect: 'ignore_resistance', damageTypes: [] }], damageType: 'fire', expected: true },
     { label: 'passive_rule arm without damageTypes covers all types', passives: [{ type: 'passive_rule', effect: 'ignore_resistance' }], damageType: 'any', expected: true },
     { label: 'passive_rule arm matches case-insensitively', passives: [{ type: 'passive_rule', effect: 'ignore_resistance', damageTypes: ['Fire', 'Cold'] }], damageType: 'COLD', expected: true },
     { label: 'passive_rule arm misses non-listed type', passives: [{ type: 'passive_rule', effect: 'ignore_resistance', damageTypes: ['fire', 'cold'] }], damageType: 'lightning', expected: false },
-    { label: 'elemental_adept chosen type matches case-insensitively', passives: [{ type: 'damage_type_choice', effect: 'elemental_adept', name: 'ec' }], damageType: 'fire', chosen: 'Fire', expected: true },
-    { label: 'elemental_adept with non-matching chosen type', passives: [{ type: 'damage_type_choice', effect: 'elemental_adept', name: 'ec' }], damageType: 'fire', chosen: 'cold', expected: false },
-    { label: 'elemental_adept with no chosen value', passives: [{ type: 'damage_type_choice', effect: 'elemental_adept', name: 'ec' }], damageType: 'fire', expected: false },
     { label: 'foreign passive arms never qualify', passives: [{ type: 'passive_buff', effect: 'test' }], damageType: 'fire', expected: false },
   ]
 
@@ -363,13 +375,14 @@ describe('hasIgnoreResistance', () => {
 // ── hasMinDamage ──────────────────────────────────────────────────
 
 describe('hasMinDamage', () => {
-  // Only the elemental_adept leg supplies minDamage; consumption semantics
-  // per #965 lane (multi-passive, foreign-effect at scale live there).
+  // The elemental_adept minDamage leg — the happy path + passive_rule control
+  // live stronger in automationPassives.elementalAdept.test.js (#965); this
+  // table pins the remaining falsifiers. Row 1 anchors falsifiability (a
+  // broken always-false implementation must fail here).
   const adept = (extra = {}) => ({ type: 'damage_type_choice', effect: 'elemental_adept', name: 'ec', ...extra })
   const ROWS = [
     { label: 'armed adept with matching chosen type', passives: [adept({ minDamage: true })], chosen: 'fire', expected: true },
     { label: 'minDamage unset', passives: [adept()], chosen: 'fire', expected: false },
-    { label: 'minDamage explicitly false', passives: [adept({ minDamage: false })], chosen: 'fire', expected: false },
     { label: 'chosen type does not match', passives: [adept({ minDamage: true })], chosen: 'cold', expected: false },
     { label: 'no chosen value stored', passives: [adept({ minDamage: true })], expected: false },
     { label: 'foreign damage_type_choice effect even with minDamage', passives: [{ type: 'damage_type_choice', effect: 'elemental_affinity', name: 'ea', minDamage: true }], chosen: 'fire', expected: false },
@@ -386,8 +399,10 @@ describe('hasMinDamage', () => {
 
 describe('getDamageResistances', () => {
   // Type-router census over the un-gated legs. Stormborn/Full-of-Stars gate
-  // truth-tables live in automationPassives.stormbornResistance.test.js (#968);
-  // landMappings ladder in automationPassives.landResistance.test.js (#967).
+  // truth-tables (closed-gate → [] included) live in
+  // automationPassives.stormbornResistance.test.js (#968); the landMappings
+  // ladder and no-land-byte → [] in automationPassives.landResistance.test.js
+  // (#967) — no mocked-zero gate rows here.
   it.each([
     { label: 'passive_immunity contributes damageResistance', passives: [{ type: 'passive_immunity', damageResistance: ['fire', 'cold'] }], expected: ['fire', 'cold'] },
     { label: 'passive_buff contributes resistances', passives: [{ type: 'passive_buff', resistances: ['necrotic', 'psychic'] }], expected: ['necrotic', 'psychic'] },
@@ -396,8 +411,6 @@ describe('getDamageResistances', () => {
     { label: 'passive_immunity without damageResistance array contributes nothing', passives: [{ type: 'passive_immunity' }], expected: [] },
     { label: 'passive_buff without resistances array contributes nothing', passives: [{ type: 'passive_buff', effect: 'test' }], expected: [] },
     { label: 'unknown type contributes nothing', passives: [{ type: 'mystery', damageResistance: ['fire'] }], expected: [] },
-    { label: 'Stormborn gate closed (store byte unset) emits nothing (#937 mocked-zero)', passives: [{ type: 'resistance', name: 'Stormborn', damageTypes: ['Cold', 'Lightning', 'Thunder'] }], expected: [] },
-    { label: 'land_resistance with no land-type byte maps to nothing (#937 mocked-zero)', passives: [{ type: 'land_resistance', landMappings: { arid: 'Fire' } }], expected: [] },
   ])('$label', ({ passives, chosen = null, expected }) => {
     getChosenRuntimeValue.mockReturnValue(chosen)
     expect(getDamageResistances(ps(passives))).toEqual(expected)
@@ -492,17 +505,30 @@ describe('applyGreatWeaponFightingToDamage', () => {
 describe('getDamageReduction', () => {
   const reduction = (auto) => ({ automation: { passives: [auto] } })
 
+  // Name+key-routed store for the damage_taken_of_chosen_resistance_type gate
+  // (shared by the gate test and the details-source pin below).
+  const gatedStats = {
+    name: 'TestChar',
+    campaignName: 'test-campaign',
+    automation: { passives: [{ type: 'damage_reduction', damageTypes: ['fire'], reduction: 5, trigger: 'damage_taken_of_chosen_resistance_type' }] },
+  }
+  const gateRoute = (chosen, used) => (name, key) => {
+    if (name !== 'TestChar') return null
+    if (key === 'resistanceChosenDamageType') return chosen
+    if (key === 'resistanceUsedThisTurn') return used
+    return null
+  }
+
   it.each([
     { label: 'flat reduction on matching type', auto: { type: 'damage_reduction', damageTypes: ['fire'], reduction: 2 }, damageType: 'fire', expected: 2 },
     { label: 'reaction-flagged entries are skipped', auto: { type: 'damage_reduction', reaction: true, damageTypes: ['fire'], reduction: 5 }, damageType: 'fire', expected: null },
-    { label: 'zero reduction is skipped', auto: { type: 'damage_reduction', damageTypes: ['fire'], reduction: 0 }, damageType: 'fire', expected: null },
-    { label: 'negative reduction is skipped', auto: { type: 'damage_reduction', damageTypes: ['fire'], reduction: -3 }, damageType: 'fire', expected: null },
     { label: 'non-matching damage type is skipped', auto: { type: 'damage_reduction', damageTypes: ['fire'], reduction: 5 }, damageType: 'cold', expected: null },
-    { label: 'empty damageTypes covers all types', auto: { type: 'damage_reduction', damageTypes: [], reduction: 3 }, damageType: 'fire', expected: 3 },
     { label: 'absent damageTypes covers all types', auto: { type: 'damage_reduction', reduction: 4 }, damageType: 'fire', expected: 4 },
-    { label: 'null damageTypes defaults to all types', auto: { type: 'damage_reduction', damageTypes: null, reduction: 2 }, damageType: 'any-type', expected: 2 },
     { label: 'damage types match case-insensitively', auto: { type: 'damage_reduction', damageTypes: ['Fire'], reduction: 5 }, damageType: 'fire', expected: 5 },
     { label: 'foreign automation type never reduces', auto: { type: 'passive_buff', damageTypes: ['fire'], reduction: 9 }, damageType: 'fire', expected: null },
+    // Zero/negative reductions are NOT rows here — they are indistinguishable
+    // at the total surface (null either way); the >0 guard is pinned
+    // falsifiably via getDamageReductionDetails sources below.
   ])('$label', ({ auto, damageType, expected }) => {
     expect(getDamageReduction(reduction(auto), damageType, false)).toBe(expected)
   })
@@ -539,7 +565,6 @@ describe('getDamageReduction', () => {
       { type: 'damage_reduction', damageTypes: ['fire'], reductionExpression: '1 + 2' },
     ] } }
     expect(getDamageReduction(separate, 'fire', false)).toBe(8)
-    expect(getDamageReduction(reduction({ type: 'damage_reduction', damageTypes: ['fire'], reductionExpression: '' }), 'fire', false)).toBeNull()
     expect(getDamageReduction(reduction({ type: 'damage_reduction', damageTypes: ['fire'] }), 'fire', false)).toBeNull()
   })
 
@@ -549,31 +574,20 @@ describe('getDamageReduction', () => {
     expect(getDamageReduction(withCondition, 'fire', false)).toBeNull()
   })
 
-  it('FT-045: Heavy Armor Master reaction row reduces B/P/S by PB only while wearing heavy armor', () => {
-    evaluateAutoExpression.mockImplementation((expr) => (expr === 'proficiency_bonus' ? 5 : 0))
-    const ham = { automation: { reactions: [{
-      type: 'damage_reduction', name: 'Heavy Armor Master',
-      reductionExpression: 'proficiency_bonus',
-      damageTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
-      condition: 'wearing_heavy_armor', reaction: false,
-    }] } }
-    expect(getDamageReduction(ham, 'Slashing', true)).toBe(5)
-    expect(getDamageReduction(ham, 'Bludgeoning', true)).toBe(5)
-    expect(getDamageReduction(ham, 'Piercing', true)).toBe(5)
-    expect(getDamageReduction(ham, 'Slashing', false)).toBeNull()
-    expect(getDamageReduction(ham, 'Fire', true)).toBeNull()
-  })
-
   // B3 Class B (owner-approved triage 2026-12-20, B2-2 follow-on #1): the 5e
   // DISK row (public/data/feats.json heavy-armor-master) must CARRY the markers
   // this lane gates on. Pre-fix the row authored neither damageTypes nor
-  // condition, so both gates above were no-ops and the flat 3 applied to ANY
-  // damage type with no armor check. The trigger string stays on the row for
-  // the reaction lane (matchesSupplementalTrigger); its nonmagical half is
-  // GM-adjudicated (CLA-023/B2-2) and is never read here — the damageTypes
-  // marker carries the verifiable B/P/S half. Disk-anchored behavioral pin:
-  // matching types reduce by the row's authored 3; a non-matching type and
-  // the bare-armor holder do NOT reduce.
+  // condition, so the type and armor gates were no-ops and the flat 3 applied
+  // to ANY damage type with no armor check. The hand-authored FT-045 unit lock
+  // that stood here retired this pass: this disk pin is strictly stronger (real
+  // row, real markers), and the 'proficiency_bonus' resolver leg is owned
+  // end-to-end by applyDamage.heavyArmorMaster.test.js (real resolver, no mock).
+  // The trigger string stays on the row for the reaction lane
+  // (matchesSupplementalTrigger); its nonmagical half is GM-adjudicated
+  // (CLA-023/B2-2) and is never read here — the damageTypes marker carries the
+  // verifiable B/P/S half. Disk-anchored behavioral pin: matching types reduce
+  // by the row's authored 3; a non-matching type and the bare-armor holder do
+  // NOT reduce.
   it('5e disk Heavy Armor Master row reduces B/P/S by 3 only while wearing heavy armor', () => {
     evaluateAutoExpression.mockImplementation((expr) => (expr === '3' ? 3 : 0))
     const row = feats5e.find(f => f.index === 'heavy-armor-master')
@@ -589,18 +603,6 @@ describe('getDamageReduction', () => {
   })
 
   it('gates damage_taken_of_chosen_resistance_type on chosen byte match and used-flag', () => {
-    const gatedStats = {
-      name: 'TestChar',
-      campaignName: 'test-campaign',
-      automation: { passives: [{ type: 'damage_reduction', damageTypes: ['fire'], reduction: 5, trigger: 'damage_taken_of_chosen_resistance_type' }] },
-    }
-    const gateRoute = (chosen, used) => (name, key) => {
-      if (name !== 'TestChar') return null
-      if (key === 'resistanceChosenDamageType') return chosen
-      if (key === 'resistanceUsedThisTurn') return used
-      return null
-    }
-
     getRuntimeValue.mockImplementation(gateRoute('fire', false))
     expect(getDamageReduction(gatedStats, 'fire', false)).toBe(5)
 
@@ -609,5 +611,26 @@ describe('getDamageReduction', () => {
 
     getRuntimeValue.mockImplementation(gateRoute('fire', true)) // already spent this turn
     expect(getDamageReduction(gatedStats, 'fire', false)).toBeNull()
+  })
+
+  it('getDamageReductionDetails reports contributing sources and skips zero reductions', () => {
+    expect(getDamageReductionDetails(null, 'fire', false)).toEqual({ total: null, sources: [] })
+
+    // Named rows keep their name; nameless rows fall back to 'Damage Reduction';
+    // a zero-reduction row contributes NEITHER a source nor a total (the >0
+    // guard — a third 'Damage Reduction' entry would fail this toEqual).
+    const mixed = { automation: { passives: [
+      { type: 'damage_reduction', name: 'Skillful Reduction', damageTypes: ['fire'], reduction: 2 },
+      { type: 'damage_reduction', damageTypes: ['fire'], reduction: 3 },
+      { type: 'damage_reduction', damageTypes: ['fire'], reduction: 0 },
+    ] } }
+    expect(getDamageReductionDetails(mixed, 'fire', false)).toEqual({
+      total: 5,
+      sources: ['Skillful Reduction', 'Damage Reduction'],
+    })
+
+    // The chosen-resistance trigger row labels 'Resistance' once its store gate passes.
+    getRuntimeValue.mockImplementation(gateRoute('fire', false))
+    expect(getDamageReductionDetails(gatedStats, 'fire', false)).toEqual({ total: 5, sources: ['Resistance'] })
   })
 })

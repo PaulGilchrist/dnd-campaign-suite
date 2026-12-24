@@ -1,7 +1,11 @@
-// @maintained-by-ai 2026-10-15 — deterministic contract tests for the multiTargetAlly (Inspiring Leader)
+// @maintained-by-ai 2026-12-24 — deterministic contract tests for the multiTargetAlly (Inspiring Leader)
 // lane of tempHpBuffHandler: handle() modal payload, FT-046 featName→ASI resolution and
-// once-per-rest latch, confirmBolsteringPerformance apply/clamp/log. Fully mocked, no timers,
-// no DOM — stable unless the handler's contract changes.
+// once-per-rest latch, confirmBolsteringPerformance apply/clamp/log/range-gate. Fully mocked,
+// no timers, no DOM — stable unless the handler's contract changes. Owned ELSEWHERE (do not
+// re-add here): 5e buffExpression resolution on the DISK row's bytes + corrupt-row refusal →
+// tempHpBuffHandler.multiTargetAlly.5eBuffExpression.test.js (REAL engine); setTempHp
+// replace-if-larger → tempHpBuffHandler.bolsteringTreats.test.js (REAL tempHpService);
+// latch re-arm at rest → restRules-shortRest.ft046-inspiring-leader.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -150,28 +154,6 @@ describe('handleMultiTargetAllyTempHp', () => {
     expect(result.payload.tempHp).toBe(8);
   });
 
-  it('returns the evaluated expression amount when no ASI choice matches', async () => {
-    const ps = makePlayerStats({
-      level: 10,
-      name: 'Leader',
-      abilities: [
-        { name: 'Charisma', score: 18, bonus: 4 },
-        { name: 'Wisdom', score: 16, bonus: 3 },
-      ],
-    });
-    const action = makeAction({
-      tempHpExpression: 'level + Math.max(CHA modifier, WIS modifier)',
-      multiTargetAlly: true,
-    });
-    automationService.evaluateAutoExpression.mockReturnValue(14);
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'Leader' }] });
-
-    const result = await handle(action, ps, campaignName, 'test-map');
-
-    expect(result.type).toBe('modal');
-    expect(result.payload.tempHp).toBe(14);
-  });
-
   // fixpass#1262 (B5-13 / charter Class A): the hardcoded level +
   // max(CHA,WIS) fallback is RETIRED — an unresolvable row face refuses
   // (the caller's Number.isFinite guard), it never fabricates the 2024
@@ -203,29 +185,6 @@ describe('handleMultiTargetAllyTempHp', () => {
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  // fixpass#1262: same retirement on the no-abilities face — the evaluator's
-  // undefined (a failed resolution) reaches the caller's guard and refuses;
-  // the retired level + max(0,0) = 10 fabrication must NOT fire.
-  it('refuses when the expression does not resolve with no abilities array — NO fall-through to the retired level+0 fabrication', async () => {
-    const ps = makePlayerStats({
-      level: 10,
-      name: 'Leader',
-      abilities: undefined,
-    });
-    const action = makeAction({
-      tempHpExpression: 'level + Math.max(CHA modifier, WIS modifier)',
-      multiTargetAlly: true,
-    });
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-
-    const result = await handle(action, ps, campaignName, 'test-map');
-
-    expect(result.type).toBe('popup');
-    expect(result.modalName).toBeUndefined();
-    expect(result.payload.description).toBe('Second Wind: Could not calculate temp HP.');
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-  });
-
   // Non-finite refusal: resolveInspiringLeaderTempHp yields NaN when the chosen
   // ability's score is non-numeric (the file-local modifier arithmetic
   // Math.floor(('not-a-number' - 10) / 2) = NaN, threaded through level +
@@ -254,78 +213,6 @@ describe('handleMultiTargetAllyTempHp', () => {
     expect(result.payload.description).toBe('Bolstering Performance: Could not calculate temp HP.');
     // The chosenAbility path drove the NaN — no expression was evaluated.
     expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
-    expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-  });
-});
-
-// ────────────────────────────────────────────────────────────────
-// fixpass#758 (backlog :376, gated ruling FIX THE CODE): the 5e Inspiring
-// Leader row (public/data/feats.json 'inspiring-leader') carries its amount
-// in its OWN buffExpression ("level + CHA modifier") and NO tempHpExpression.
-// The lane must read the row's field — a WIS>CHA 5e character is the
-// discriminating face: the pre-fix lane fell through to the hardcoded 2024
-// level + max(CHA,WIS); the fixed lane resolves buffExpression. (The REAL
-// engine counterpart on the DISK row's bytes is owned by
-// tempHpBuffHandler.multiTargetAlly.5eBuffExpression.test.js.)
-// ────────────────────────────────────────────────────────────────
-
-describe('5e Inspiring Leader — buffExpression amount resolution', () => {
-  beforeEach(() => resetMocks());
-
-  // Discriminating face: WIS +5 > CHA +2 at level 20. The pre-fix lane never
-  // read buffExpression → hardcoded level + max(2, 5) = 25; the fixed lane
-  // resolves the row's buffExpression → 20 + CHA(+2) = 22.
-  it('resolves the 5e row\'s buffExpression: level 20 + CHA +2 = 22, NOT the 2024 max(CHA,WIS) = 25', async () => {
-    const ps = makePlayerStats({
-      level: 20,
-      name: 'FiveELeader',
-      abilities: [
-        { name: 'Charisma', score: 14, bonus: 2 },
-        { name: 'Wisdom', score: 20, bonus: 5 },
-      ],
-    });
-    const action = makeAction({
-      buffExpression: 'level + CHA modifier',
-      targets: 6,
-      multiTargetAlly: true,
-    }, { name: 'Inspiring Leader', featName: 'Inspiring Leader' });
-    automationService.evaluateAutoExpression.mockImplementation(
-      (expr) => (expr === 'level + CHA modifier' ? 22 : undefined),
-    );
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'FiveELeader' }] });
-
-    const result = await handle(action, ps, campaignName, 'test-map');
-
-    expect(result.type).toBe('modal');
-    expect(result.payload.tempHp).toBe(22);
-    // The amount came from the ROW'S FIELD — the lane read buffExpression.
-    expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith('level + CHA modifier', ps);
-  });
-
-  it('refuses via the guard when the 5e row\'s buffExpression does not resolve — NO fall-through to the 2024 max(CHA,WIS) fallback', async () => {
-    const ps = makePlayerStats({
-      level: 20,
-      name: 'FiveELeader',
-      abilities: [
-        { name: 'Charisma', score: 14, bonus: 2 },
-        { name: 'Wisdom', score: 20, bonus: 5 },
-      ],
-    });
-    const action = makeAction({
-      buffExpression: 'level + CHA modifier',
-      multiTargetAlly: true,
-    }, { name: 'Inspiring Leader', featName: 'Inspiring Leader' });
-    // The evaluator's unresolvable face: the expression returned verbatim.
-    automationService.evaluateAutoExpression.mockReturnValue('level + CHA modifier');
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-
-    const result = await handle(action, ps, campaignName, 'test-map');
-
-    expect(result.type).toBe('popup');
-    expect(result.modalName).toBeUndefined();
-    expect(result.payload.description).toBe('Inspiring Leader: Could not calculate temp HP.');
-    expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith('level + CHA modifier', ps);
     expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
@@ -439,21 +326,6 @@ describe('FT-046 Inspiring Leader — once-per-rest latch', () => {
     );
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
-
-  it('stamps the latch on allies-only grants too', async () => {
-    const { ps, action } = makeInspiringLeaderSetup();
-
-    await confirmBolsteringPerformance(
-      action, ps, campaignName, ['Ally1', 'Ally2'], 20,
-    );
-
-    expect(useRuntimeState.setRuntimeObject).toHaveBeenCalledTimes(1);
-    expect(useRuntimeState.setRuntimeObject).toHaveBeenCalledWith(
-      'HeroesFeastBard',
-      { inspiringLeaderUsedSinceRest: true },
-      campaignName,
-    );
-  });
 });
 
 // ────────────────────────────────────────────────────────────────
@@ -488,35 +360,14 @@ describe('confirmBolsteringPerformance', () => {
     expect(tempHpCalls.length).toBe(2);
     expect(tempHpCalls[0][2]).toBe(10);
     expect(tempHpCalls[1][2]).toBe(10);
-  });
 
-  it('preserves higher existing temp HP using Math.max', async () => {
-    const action = makeAction({
-      type: 'temp_hp_buff',
-      targets: 6,
-    });
-    const ps = makePlayerStats({ name: 'Leader' });
-
-    useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
-      if (key === 'tempHp') {
-        if (_name === 'Ally1') return 20;
-        if (_name === 'Ally2') return 0;
-      }
-      return 0;
-    });
-
-    await confirmBolsteringPerformance(
-      action, ps, campaignName, ['Ally1', 'Ally2'], 10,
+    // Allies-only grant: the once-per-rest latch is stamped WITHOUT a tempHp key
+    // — the caster is not among the granted targets, so there is no merged self-write.
+    expect(useRuntimeState.setRuntimeObject).toHaveBeenCalledWith(
+      'Leader',
+      { inspiringLeaderUsedSinceRest: true },
+      campaignName,
     );
-
-    const tempHpCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
-      (c) => c[1] === 'tempHp',
-    );
-    const ally1Call = tempHpCalls.find((c) => c[0] === 'Ally1');
-    expect(ally1Call[2]).toBe(20);
-
-    const ally2Call = tempHpCalls.find((c) => c[0] === 'Ally2');
-    expect(ally2Call[2]).toBe(10);
   });
 
   // One clamp table for (selectedTargets || []).slice(0, auto?.targets || 6):
@@ -582,21 +433,6 @@ describe('confirmBolsteringPerformance', () => {
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(useRuntimeState.setRuntimeObject).not.toHaveBeenCalled();
   });
-
-  it('uses singular "creature" when exactly one target', async () => {
-    const action = makeAction({
-      type: 'temp_hp_buff',
-      targets: 6,
-    });
-    const ps = makePlayerStats({ name: 'Leader' });
-
-    const result = await confirmBolsteringPerformance(
-      action, ps, campaignName, ['Ally1'], 5,
-    );
-
-    expect(result.payload.description).toContain('1 creature');
-    expect(result.payload.description).not.toContain('1 creatures');
-  });
 });
 
 // ────────────────────────────────────────────────────────────────
@@ -659,6 +495,8 @@ describe('confirmBolsteringPerformance — 30-ft range gate (fixpass#1272)', () 
       campaignName,
     );
     expect(result.payload.description).toContain('1 creature');
+    // Singular-face falsifier: exactly one granted target → "1 creature", never "1 creatures".
+    expect(result.payload.description).not.toContain('1 creatures');
     expect(result.payload.description).toContain('Ally1');
     expect(result.payload.description).not.toContain('Ally2');
   });

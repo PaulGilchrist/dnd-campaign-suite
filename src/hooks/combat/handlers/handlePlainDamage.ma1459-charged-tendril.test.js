@@ -1,24 +1,29 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-23
 // MA-1459: Shambling Mound "Charged Tendril" size-conditional pull rider —
 // the fix that made the promised transport clause LAND (§944: pull clauses
 // grep-zero-inert on attack rows). Locks: (1) the data↔parser seam —
 // shambling-mound.actions[1] authors structured hit_pull:{distance_ft:5,
 // size_limit:'Medium'} which buildHitConditionClause carries onto the
-// hit-clause payload, parseHitPull being structured-key-only; (2) on a
-// resolved hit a Medium-or-smaller victim (incl. MA-0553 range sizes like
-// "Medium or Small", which pass on their LARGEST named size) gets the
-// registered pulled_toward te {duration:'instant', value:5} — the PC Warping
-// Implosion pull-marker convention (SaveAttackAoeModal:191/:1485), NO
-// addExpiration clock — plus ONE grant log carrying the RAW pull sentence +
-// the §42 GM token-move advisory; (3) a Large victim is refused with a
-// pull_refused log and zero te (the Medium gate is stricter than the family
-// Large-or-smaller gate, so it must run BEFORE it); (4) zero-state lanes —
-// rows without the key and unresolved hits (miss) never touch pull state.
+// hit-clause payload, parseHitPull being structured-key-only (the keyless
+// real-row byte-inertness is pinned via Engulf; the generic riderless-row
+// clause-null and no-clause-handler-zero-state lanes are pinned in
+// handlePlainDamage.hitClause.test.js); (2) on a resolved hit a Medium-or-
+// smaller victim (incl. MA-0553 range sizes like "Medium or Small", which
+// pass on their LARGEST named size) gets the registered pulled_toward te
+// {duration:'instant', value:5} — the PC Warping Implosion pull-marker
+// convention (SaveAttackAoeModal:191/:1485), NO addExpiration clock — plus
+// ONE grant log carrying the RAW pull sentence + the §42 GM token-move
+// advisory; (3) a Large victim is refused with a pull_refused log and zero
+// te (the Medium gate is stricter than the family Large-or-smaller gate,
+// so it must run BEFORE it); (4) an unresolved hit (miss) with the pull
+// clause never touches pull state.
 // Registry shape of pulled_toward is pinned in targetEffectDefinitions.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
-    rollExpression: vi.fn((formula) => formula === '1d6 + 4' ? { rolls: [3], total: 7 } : { rolls: [2, 3], total: 5 }),
+    // No die is rolled on the pull lane itself; any unexpected formula must
+    // fail the test honestly (null), never fabricate a roll (ma1451 idiom).
+    rollExpression: vi.fn((formula) => formula === '1d6 + 4' ? { rolls: [3], total: 7 } : null),
     rollExpressionDoubled: vi.fn(),
     parseConstant: vi.fn(),
     formatDamageFormula: vi.fn((formula) => formula),
@@ -115,16 +120,15 @@ describe('MA-1459 Shambling Mound Charged Tendril pulled_toward producer', () =>
         applyDamageToTarget.mockResolvedValue({ finalDamage: 10, newHp: 972, damageReduced: false });
     });
 
-    async function resolveHit({ cs = csWith(BANDIT), targetName = 'Bandit 1', action = TENDRIL } = {}) {
+    async function resolveHit({ cs = csWith(BANDIT), targetName = 'Bandit 1' } = {}) {
         await createPlainDamageHandler(deps)({
-            name: action.name, formula: '1d6 + 4', total: 7, rolls: [3], modifier: 4,
+            name: TENDRIL.name, formula: '1d6 + 4', total: 7, rolls: [3], modifier: 4,
             adjustedTotal: 10, combatSummary: cs,
-            context: { targetName, damageType: 'Bludgeoning', attackerName: 'Shambling Mound 1', hitClause: buildHitConditionClause(action) },
+            context: { targetName, damageType: 'Bludgeoning', attackerName: 'Shambling Mound 1', hitClause: buildHitConditionClause(TENDRIL) },
         });
     }
 
     const logged = () => deps.logEntry.mock.calls.map(c => c[0]);
-    const loggedPull = () => logged().some(e => JSON.stringify(e).toLowerCase().includes('pull'));
 
     it('SEAM: data row authors hit_pull; clause carries {5, Medium}; parser is strict + byte-inert', () => {
         expect(TENDRIL.hit_pull).toEqual({ distance_ft: 5, size_limit: 'Medium' });
@@ -135,7 +139,8 @@ describe('MA-1459 Shambling Mound Charged Tendril pulled_toward producer', () =>
             targetEffect: null,
             pull: { distanceFt: 5, sizeLimit: 'Medium' },
         });
-        expect(parseHitPull({})).toBeNull();
+        // Structured-key-only + validation law: every malformed shape and
+        // every real sibling row without the key stays byte-inert null.
         expect(parseHitPull({ hit_pull: { distance_ft: 0, size_limit: 'Medium' } })).toBeNull();
         expect(parseHitPull({ hit_pull: { distance_ft: 5 } })).toBeNull();
         expect(parseHitPull({ hit_pull: { distance_ft: 5, size_limit: 'Gigantic' } })).toBeNull();
@@ -162,10 +167,8 @@ describe('MA-1459 Shambling Mound Charged Tendril pulled_toward producer', () =>
         expect(grant.reason).toBe('Charged Tendril — pulls Bandit 1 5 feet straight toward Shambling Mound 1');
         // fixpass#659 (§-in-rendered-copy residual, the #653/#656 idiom): the
         // §-marker is banned from the rendered grant copy (the #633/#634
-        // semantic-inverse shape); the retained operational clause stays
-        // pinned byte-exact — the §-regression failure is the guard assertion.
-        expect(grant.note).not.toContain('§');
-        expect(grant.note).toContain('(gridless)');
+        // semantic-inverse shape); the byte-exact pin IS the §-regression
+        // guard — any §-reintroduction or wording drift fails this line.
         expect(grant.note).toBe('Bandit 1 (Medium or smaller) is pulled 5 ft toward Shambling Mound 1. Token move is GM-enforced advisory — no token-position consumer in this engine (gridless).');
     });
 
@@ -181,14 +184,11 @@ describe('MA-1459 Shambling Mound Charged Tendril pulled_toward producer', () =>
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
     });
 
-    it('ZERO-STATE LANES: keyless row and miss produce no pull registration or logs', async () => {
-        const inertRow = { name: 'Bite', attack_bonus: 5, damage_dice_primary: '1d6 + 1', damage_type_primary: 'Piercing' };
-        expect(buildHitConditionClause(inertRow)).toBeNull();
-
-        await resolveHit({ action: inertRow });
+    it('UNRESOLVED HIT: a miss carrying the pull clause arms no te and logs no pull row', async () => {
         await resolveHit({ targetName: 'Nobody' });
 
         expect(registerTargetEffect).not.toHaveBeenCalled();
-        expect(loggedPull()).toBe(false);
+        const pullLogs = logged().filter(e => JSON.stringify(e).toLowerCase().includes('pull'));
+        expect(pullLogs).toHaveLength(0);
     });
 });

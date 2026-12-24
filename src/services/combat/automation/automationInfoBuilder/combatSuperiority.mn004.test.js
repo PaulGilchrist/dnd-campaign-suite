@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-24
 // MN-004: Commanding Presence reaction row never rendered — DISPATCH had no
 // combat_superiority_commanding_presence_reaction entry, so the collector's
 // `if (!info) continue` dropped the feature before it reached automation.reactions.
@@ -62,7 +62,7 @@ describe('MN-004 combat_superiority_commanding_presence_reaction builder', () =>
         expect(builder(feature)).toEqual(FULL_ENVELOPE)
     })
 
-    it('reads reaction fields from automation; a missing reactionEffect rides through undefined to the #748 guard', () => {
+    it('custom rows read every reaction field from automation; a minimal row rides undefined with no fabricated defaults', () => {
         const custom = builder({
             name: 'Maneuver X (Reaction)',
             description: 'custom desc',
@@ -121,10 +121,14 @@ describe('MN-004 combat_superiority_commanding_presence_reaction builder', () =>
             [{ name: FEATURE_NAME, description: DESCRIPTION, automation: AUTO }],
             BASE_STATS,
         )
-        const BUCKETS = ['actions', 'bonusActions', 'reactions', 'specialActions', 'passives', 'autoEffects', 'saveModifiers', 'primalKnowledge', 'ritualSpells']
-        expect(Object.fromEntries(BUCKETS.map(b => [b, automation[b].map(r => r.type)])))
-            .toEqual({ ...Object.fromEntries(BUCKETS.map(b => [b, []])), reactions: [AUTO.type] })
+        // Bucket exclusivity derived from the collector's ACTUAL result keys —
+        // a future bucket that starts receiving this row fails here instead of
+        // slipping past a hand-enumerated list.
+        const bucketsCarryingRow = Object.entries(automation)
+            .filter(([, rows]) => rows.some(r => r.type === AUTO.type))
+            .map(([bucket]) => bucket)
+        expect(bucketsCarryingRow).toEqual(['reactions'])
         // Same envelope as the direct builder call — the collector stamps nothing.
-        expect(automation.reactions[0]).toEqual(FULL_ENVELOPE)
+        expect(automation.reactions).toEqual([FULL_ENVELOPE])
     })
 })

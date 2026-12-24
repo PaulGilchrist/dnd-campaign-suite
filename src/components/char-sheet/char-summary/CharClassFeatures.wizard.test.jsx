@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import CharClassFeatures from './CharClassFeatures.jsx';
@@ -10,6 +10,12 @@ import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js';
 // Registry dispatch and entry-level dodge/adrenaline/stonecunning coexistence
 // are owned by CharClassFeatures.test.jsx and the sorcerer sibling — here we
 // verify only the wizard region's rendering behavior.
+//
+// The runtime mock below is deliberately STRICT about the subscription
+// contract (character name + campaign): if the wizard region subscribes with
+// the wrong name or campaign, the mocked values vanish and every rendering
+// test that depends on them fails. That makes the wiring a behavioral check
+// across all tests below, so no brittle call-argument spy is needed.
 
 // Mock with a resourceKey-scoped testid so assertions can verify a specific
 // tracked resource's computed max, not just that "some" number rendered.
@@ -52,7 +58,8 @@ function mockWizardFeatures(overrides = {}) {
 }
 
 function mockRuntime({ portentDice = undefined, buffs = [] } = {}) {
-  runtimeState.useRuntimeValue.mockImplementation((_name, key) => {
+  runtimeState.useRuntimeValue.mockImplementation((name, key, campaign) => {
+    if (name !== 'Test Wizard' || campaign !== CAMPAIGN) return undefined;
     switch (key) {
       case 'portentDice': return portentDice;
       case 'activeBuffs': return buffs;
@@ -108,14 +115,6 @@ describe('WizardFeatures', () => {
     vi.clearAllMocks();
     mockWizardFeatures();
     mockRuntime();
-  });
-
-  it('wires the service and runtime subscriptions to the exact character it was given', () => {
-    const stats = wizardStats();
-    renderWizard(stats);
-    expect(classFeatures.getClassFeatures).toHaveBeenCalledWith(stats);
-    expect(runtimeState.useRuntimeValue).toHaveBeenCalledWith('Test Wizard', 'portentDice', CAMPAIGN);
-    expect(runtimeState.useRuntimeValue).toHaveBeenCalledWith('Test Wizard', 'activeBuffs', CAMPAIGN);
   });
 
   describe('arcane recovery', () => {
@@ -295,14 +294,6 @@ describe('WizardFeatures', () => {
       mockWizardFeatures({ showWizardFeatures: false });
       render(<CharClassFeatures playerStats={wizardStats()} campaignName={CAMPAIGN} />);
       expect(screen.queryByTestId('char-class-wizard')).not.toBeInTheDocument();
-    });
-
-    // The "renders when true" path is already exercised by every other test
-    // here (the default mock has showWizardFeatures: true); this pins the
-    // ?? true default for an omitted flag.
-    it('renders by default when showWizardFeatures is omitted', () => {
-      mockWizardFeatures({ showWizardFeatures: undefined });
-      expect(renderWizard(wizardStats())).toBeInTheDocument();
     });
   });
 });

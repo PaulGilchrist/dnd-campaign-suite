@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-1673/MA-1674: Vrock "Spores" and "Stunning Scream" (both DC 15
 // Constitution, 20-ft Emanation) ride the SaveAttackAoeModal picker via the
 // MA-0590 emanation parse with the FIX DATA dc_success:"none" — success pays
@@ -14,10 +14,12 @@
 // the dice decisive so the outcome holds under either key spelling
 // (live cs carries abbr keys, computeNpcSave reads full-word — §163) and the
 // lane stays green across the fix instead of enshrining the mismatch.
-// Owned elsewhere: key-order/data pins (MonsterCardModal.legendary-uses-*),
-// usage-counter spend chips (MonsterAction/MonsterCardModal usage lanes),
-// copy-honesty family canon (thunderclap-sphere), skip/cancel
-// (creature-selection lane).
+// Owned elsewhere: the row's data bytes — dc_success:"none"/dice/type/
+// save_effect (vrock-spores-dc-success.test.js) and the MA-0633 usage triple
+// (monsterAbilityUses.vrock-stunning-scream.test.js) — plus key-order/data
+// pins (MonsterCardModal.legendary-uses-*), usage-counter spend chips
+// (MonsterAction/MonsterCardModal usage lanes), copy-honesty family canon
+// (thunderclap-sphere), skip/cancel (creature-selection lane).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -216,16 +218,16 @@ async function mixedConfirm({ row, damageType, condition }) {
 }
 
 describe('MA-1673/MA-1674 Vrock emanation picker seam (live monsters.json rows)', () => {
-  it('Spores mixed confirm: nat 1 FAIL pays FULL 1d10 Poison + Poisoned w/ meta; nat 20 SAVE pays ZERO, grants nothing', async () => {
-    const row = vrockRow('Spores');
-    expect(row.dc_success).toBe('none'); // the fix data — never the 'half' default
-    await mixedConfirm({ row, damageType: 'Poison', condition: 'poisoned' });
-  });
-
-  it('Stunning Scream mixed confirm: nat 1 FAIL pays FULL 3d6 Thunder + Stunned w/ meta; nat 20 SAVE pays ZERO, grants nothing', async () => {
-    const row = vrockRow('Stunning Scream');
-    expect(row.dc_success).toBe('none');
-    expect(row).toMatchObject({ usage: '1/Day', uses: 1, maxUses: 1 }); // MA-0633 numeric triple (no NaN string gate)
-    await mixedConfirm({ row, damageType: 'Thunder', condition: 'stunned' });
-  });
+  // The row's data bytes (dc_success:"none", dice, damage_type_primary,
+  // save_effect, the MA-0633 usage triple) are locked by the dedicated
+  // data-lock lanes named in the header — pinned there, not re-asserted here.
+  // This lane pins the picker's end-to-end adjudication of the two live rows.
+  it.each([
+    { action: 'Spores', damageType: 'Poison', condition: 'poisoned' },
+    { action: 'Stunning Scream', damageType: 'Thunder', condition: 'stunned' },
+  ])('$action mixed confirm: nat 1 FAIL pays FULL $damageType + applies $condition w/ meta; nat 20 SAVE pays ZERO, grants nothing',
+    async ({ action, damageType, condition }) => {
+      const row = vrockRow(action);
+      await mixedConfirm({ row, damageType, condition });
+    });
 });

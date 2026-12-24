@@ -1,52 +1,45 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 /**
- * Feature-decision lane: steps/features/stalkersFlurry.js (CLA-326) — the
- * ranger Gloom Stalker lv11 (2024) attack_rider post-hit decision on an armed
- * weapon_attack_hit: rider-shape filter, no-target gate, once-per-round gate
- * (holder-name latch, FT-082-style — never the cs.activeCreatureName mirror),
- * modal-pause contract (result carries ONLY `modal`, no `data`, so the
- * triggering hit's damage waits at the resume seam), resolved-option lanes
- * (Mass Fear call bytes incl. the secondary-target effectTarget byte-swap;
- * Sudden Strike pendingSuddenStrike arm + pendingSuddenStrikeTarget verbatim),
- * exact sideEffects write sequence (canonical markOncePerTurn delegation +
- * clearSkipFlag + five null clears), armed/unarmed oncePerTurn pair (#903/#936),
- * and the real-helper object-stamp round-trip (fixpass#42).
+ * Feature-decision lane: steps/features/stalkersFlurry.js — the ranger Gloom
+ * Stalker lv11 (2024) attack_rider post-hit decision on an armed
+ * weapon_attack_hit: rider-shape filter (every single-clause deviation bails
+ * with zero reads), the target gates (null cs / null target / nameless target
+ * → { data }, zero side effects, target gate ahead of the round gate), the
+ * once-per-round gate (exact checkOncePerTurnWithSkip args; refusal passes
+ * { data } through; oncePerTurn:false never consults it), the modal-pause
+ * contract (result carries ONLY `modal`, no `data`, so the triggering hit's
+ * damage waits at the resume seam — CLA-326), the resolved-option lanes (Mass
+ * Fear exact resolveMassFear payload incl. the secondary-target effectTarget
+ * byte-swap; Sudden Strike pendingSuddenStrike arm ± pendingSuddenStrikeTarget),
+ * the bogus-choice honest latch, and the exact sideEffects tail (canonical
+ * markOncePerTurn delegation + clearSkipFlag + five modal-state null clears;
+ * the unarmed face skips the stamp only).
  *
  * Lane map (cited, not re-pinned here):
- *  - Pipeline wiring of stalkersFlurryPostDamage (idx 19, damage:applied→
- *    cleave:check) → attackRollDamageSteps.test.js #1039 (structural cite).
+ *  - Pipeline wiring of stalkersFlurryPostDamage → attackRollDamageSteps.test.js
+ *    #1039 (structural cite). The featureModules consumer
+ *    (attackRollPostDamage.js buildFeatureRidersStep) reads condition/handler
+ *    only — the module's `name` is never consumed, so no name pin lives here.
  *  - Rider-filter exclusion of this feature by eldritchStrikes →
- *    eldritchStrikes.test.js #1051; THIS file owns the feature's OWN
- *    resolved decision lane it excludes.
+ *    eldritchStrikes.test.js; THIS file owns the feature's OWN decision lane.
  *  - Rider dispatch → attackRiderHandler.test.js · Mass Fear internals →
  *    massFearHandler.test.js (here only the exact call bytes) · modal UI →
- *    modals/shared/AttackRiderModal.test.jsx · resume seam (CLA-326) →
+ *    modals/shared/AttackRiderModal.test.jsx · resume seam →
  *    useAttackDamageResolution.stalkersFlurryResume.test.js +
  *    CharActionModals.stalkersFlurry-resume.test.jsx · pendingSuddenStrike
  *    consumer → attackRollPostDamage lane · pending keys cleared →
- *    attackRollHousekeeping.
- *  - No wall-clock in source (turn-based, #app); source carries zero
- *    console.* lines — debug-log audit clean (#1056).
+ *    attackRollHousekeeping · oncePerTurn helper internals (object-stamp shape,
+ *    same-round block, next-round re-arm, skip face, clear) →
+ *    oncePerTurn.test.js.
  *
- * StubStore decoy + determinism re-arm per #1057 exemplar: wrong-campaign reads
- * return a loud decoy object; a stale-mirror option planted under the wrong
- * character must NOT resolve the lane (modal still offered — FT-074 class).
- *
- * Old→new: modal assertions tightened from toMatchObject fragments to exact
- * full-result bytes incl. the no-`data` pause contract; mass-fear payload moved
- * from objectContaining to exact toEqual and its stamp filter-counts replaced by
- * the exhaustive ordered write sequence; once-per-turn guard gained exact
- * gate-arg pins + zero-store-read reach proof (#1035/#1026); sudden-strike
- * folded a secondary-target arm/no-arm pair; added contract+condition table,
- * rider-shape filter table, target-gate table, bogus-choice latch honesty
- * (#950), and the unarmed gate pair.
- * fixpass#42 (census blocker): the sideEffects bare-number latch write migrated
- * to the canonical markOncePerTurn object stamp — ARMED_SIDE_BYTES is now the
- * five null clears, the stamp is pinned as the delegation call, and the retired
- * round-fallback watch (the lane's own second context read) is replaced by the
- * write-side unarmed face + a real-helper round-trip on this lane's key.
- * All 4 mocked modules are imported by stalkersFlurry.js — verified, no dead
- * mocks (#1049).
+ * Trim pass 2026-12-24: dropped the step-name pin (name never consumed), the
+ * null-playerStats TypeError pin (incidental crash on an input the pipeline
+ * never produces; the sibling eldritchStrikes lane omits it), and the
+ * real-helper object-stamp round-trip (fully redundant with oncePerTurn.test.js,
+ * which owns every face the round-trip asserted); consolidated the condition /
+ * rider-filter / target-gate it.each tables into single-pass tests per the
+ * sibling house style; extracted the shared sideEffects tail into one helper.
+ * All 4 mocked modules are imported by stalkersFlurry.js — no dead mocks.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -107,8 +100,9 @@ const KEY_USED = "_Stalker's_Flurry_usedRound";
 const KEY_SKIP = "_Stalker's_Flurry_skippedRound";
 const KEY_OPT = "_Stalker's_Flurry_option";
 
-// Full armed sideEffects write sequence (the five null clears; the latch stamp
-// is delegated to markOncePerTurn — pinned separately as the canonical object).
+// The lane's sideEffects tail: the five modal-state null clears. The latch
+// stamp is delegated to markOncePerTurn (the canonical object writer) and
+// pinned separately as LATCH_STAMP_ARGS.
 const ARMED_SIDE_BYTES = [
   ['FeyRanger', KEY_OPT, null, CAMPAIGN],
   ['FeyRanger', 'stalkersFlurryChosenTarget', null, CAMPAIGN],
@@ -117,8 +111,9 @@ const ARMED_SIDE_BYTES = [
   ['FeyRanger', 'stalkersFlurryOptions', null, CAMPAIGN],
 ];
 
-// The canonical object stamp markOncePerTurn writes (fixpass#42: the lane's
-// former bare-number write migrated to the family's markOncePerTurn contract).
+// FT-082: the latch stamp is the canonical markOncePerTurn object write with
+// the HOLDER's stats — never the cs.activeCreatureName mirror, never a
+// bare-number write.
 const LATCH_STAMP_ARGS = ["Stalker's Flurry", KEY_USED];
 
 function makeCtx(passives = [SF]) {
@@ -139,6 +134,19 @@ function stubStore(map = {}) {
   });
 }
 
+// The shared sideEffects tail contract: canonical latch stamp (holder-scoped,
+// FT-082) + skip-flag clear + the exact write sequence. `stamped: false` is
+// the unarmed face (oncePerTurn:false never stamps the latch).
+function expectSideEffectsTail(ctx, { stamped = true, writes = ARMED_SIDE_BYTES } = {}) {
+  if (stamped) {
+    expect(markOncePerTurn).toHaveBeenCalledWith(...LATCH_STAMP_ARGS, ctx.playerStats, CAMPAIGN);
+  } else {
+    expect(markOncePerTurn).not.toHaveBeenCalled();
+  }
+  expect(clearSkipFlag).toHaveBeenCalledWith(KEY_SKIP, ctx.playerStats, CAMPAIGN);
+  expect(setRuntimeValue.mock.calls).toEqual(writes);
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   // Determinism re-arm: every stub re-armed even if only some tests tweak it.
@@ -151,65 +159,65 @@ beforeEach(() => {
 
 // ── Tests ────────────────────────────────────────────────────────
 
-describe('stalkersFlurry contract + condition', () => {
-  it('step name is stalkersFlurry', () => {
-    expect(stalkersFlurry.name).toBe('stalkersFlurry');
+describe('stalkersFlurry', () => {
+  it('condition is true iff automation.passives exists — contents are not validated (the handler filter is the only content gate)', () => {
+    expect(stalkersFlurry.condition({ campaignName: CAMPAIGN, playerStats: { automation: { passives: [SF] } } })).toBe(true);
+    // Empty passives stays true by design: an existence check, not a content
+    // check — the rider filter below rejects off-shape riders downstream.
+    expect(stalkersFlurry.condition({ campaignName: CAMPAIGN, playerStats: { automation: { passives: [] } } })).toBe(true);
+    expect(stalkersFlurry.condition({ campaignName: CAMPAIGN, playerStats: { automation: {} } })).toBe(false);
+    expect(stalkersFlurry.condition({ campaignName: CAMPAIGN, playerStats: {} })).toBe(false);
   });
 
-  it.each([
-    ['passives present', { automation: { passives: [SF] } }, true],
-    ['passives empty array (truthy — filter rejects downstream)', { automation: { passives: [] } }, true],
-    ['automation without passives', { automation: {} }, false],
-    ['no automation at all', {}, false],
-  ])('condition: %s → %s', (_label, playerStats, expected) => {
-    expect(stalkersFlurry.condition({ campaignName: CAMPAIGN, playerStats })).toBe(expected);
+  it('off-shape passives bail with null and zero context/store/gate/modal reads — every single-clause deviation is rejected', async () => {
+    // Each variant deviates from SF on exactly one predicate clause, so a
+    // clause dropped from the source lets one variant match and fails here.
+    const offShape = [
+      { ...SF, name: 'Stalkers Flurry' }, // near-miss name
+      { ...SF, type: 'passive' },         // wrong type
+      { ...SF, trigger: 'melee_hit' },    // wrong trigger
+      { ...SF, chooseOne: false },        // chooseOne false
+      { ...SF, options: [] },             // empty options
+    ];
+    for (const passives of [[], offShape]) {
+      const ctx = makeCtx(passives);
+
+      expect(await stalkersFlurry.handler(ctx, PREV)).toBeNull();
+
+      expect(getCombatContext).not.toHaveBeenCalled();
+      expect(getRuntimeValue).not.toHaveBeenCalled();
+      expect(checkOncePerTurnWithSkip).not.toHaveBeenCalled();
+      expect(ctx.setAttackRiderModal).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(resolveMassFear).not.toHaveBeenCalled();
+    }
   });
 
-  it('throws TypeError honestly when playerStats is null', () => {
-    expect(() => stalkersFlurry.condition({ campaignName: CAMPAIGN, playerStats: null })).toThrow(TypeError);
-  });
-});
+  it('target gates pass { data } through with zero side effects — null cs short-circuits before the target lookup; a nameless target still refuses (t?.name shape)', async () => {
+    // Null combat context: no target lookup at all.
+    getCombatContext.mockResolvedValue(null);
+    const ctxNoCs = makeCtx();
+    expect(await stalkersFlurry.handler(ctxNoCs, PREV)).toEqual({ data: PREV });
+    expect(getTargetFromAttacker).not.toHaveBeenCalled();
 
-describe('rider filter — off-shape passives bail with zero reads', () => {
-  it.each([
-    ['no passives', []],
-    ['near-miss name (no space-apostrophe)', [{ ...SF, name: 'Stalkers Flurry' }]],
-    ['wrong type', [{ ...SF, type: 'passive' }]],
-    ['wrong trigger', [{ ...SF, trigger: 'melee_hit' }]],
-    ['chooseOne false', [{ ...SF, chooseOne: false }]],
-    ['empty options', [{ ...SF, options: [] }]],
-  ])('%s → null, bails before any context/store/modal touch', async (_label, passives) => {
-    const ctx = makeCtx(passives);
+    // Context present but target unresolvable, then nameless: consulted, refused.
+    getCombatContext.mockResolvedValue(CS);
+    getTargetFromAttacker.mockReturnValue(null);
+    const ctxNoTarget = makeCtx();
+    expect(await stalkersFlurry.handler(ctxNoTarget, PREV)).toEqual({ data: PREV });
+    getTargetFromAttacker.mockReturnValue({});
+    const ctxNameless = makeCtx();
+    expect(await stalkersFlurry.handler(ctxNameless, PREV)).toEqual({ data: PREV });
 
-    expect(await stalkersFlurry.handler(ctx, PREV)).toBeNull();
-
-    expect(getCombatContext).not.toHaveBeenCalled();
+    // Every gate pass: the target lookup is pinned, and nothing past the
+    // target gate fired — gate-order reach: the round gate (#1035) sits behind.
+    expect(getTargetFromAttacker).toHaveBeenCalledWith(CS, 'FeyRanger');
+    expect(checkOncePerTurnWithSkip).not.toHaveBeenCalled();
     expect(getRuntimeValue).not.toHaveBeenCalled();
-    expect(checkOncePerTurnWithSkip).not.toHaveBeenCalled();
-    expect(ctx.setAttackRiderModal).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(resolveMassFear).not.toHaveBeenCalled();
-  });
-});
-
-describe('gates → { data: prevData } with zero side effects', () => {
-  it.each([
-    ['no combat context (cs null)', null, TARGET],
-    ['no target from attacker', CS, null],
-    ['target without name', CS, {}],
-  ])('%s', async (_label, cs, target) => {
-    getCombatContext.mockResolvedValue(cs);
-    getTargetFromAttacker.mockReturnValue(target);
-    const ctx = makeCtx();
-
-    expect(await stalkersFlurry.handler(ctx, PREV)).toEqual({ data: PREV });
-
-    // gate-order reach pins: the target gate precedes the round gate (#1035)
-    if (cs) expect(getTargetFromAttacker).toHaveBeenCalledWith(cs, 'FeyRanger');
-    else expect(getTargetFromAttacker).not.toHaveBeenCalled();
-    expect(checkOncePerTurnWithSkip).not.toHaveBeenCalled();
-    expect(ctx.setAttackRiderModal).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(ctxNoCs.setAttackRiderModal).not.toHaveBeenCalled();
+    expect(ctxNoTarget.setAttackRiderModal).not.toHaveBeenCalled();
+    expect(ctxNameless.setAttackRiderModal).not.toHaveBeenCalled();
   });
 
   it('once-per-turn gate refuses a second trigger in the same round — exact gate args, no modal, no store reads past the gate', async () => {
@@ -235,10 +243,8 @@ describe('gates → { data: prevData } with zero side effects', () => {
     expect(checkOncePerTurnWithSkip).not.toHaveBeenCalled();
     expect(result.modal.props.action.oncePerTurn).toBe(false);
   });
-});
 
-describe('fresh armed hit, option unchosen → modal pause (CLA-326)', () => {
-  it('offers the modal with exact bytes, holds data at the resume seam, writes nothing — stale option under the wrong character never resolves', async () => {
+  it('fresh armed hit, option unchosen → modal pause with exact bytes, holds data at the resume seam, writes nothing — stale option under the wrong character never resolves', async () => {
     // stale-mirror falsifier (FT-074 class): a resolved option planted under
     // the wrong character must NOT be consumed by the FeyRanger lane.
     stubStore({ [`StaleMirrorName.${KEY_OPT}`]: 'Mass Fear' });
@@ -256,9 +262,7 @@ describe('fresh armed hit, option unchosen → modal pause (CLA-326)', () => {
     expect(resolveMassFear).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
-});
 
-describe('resolved option lanes', () => {
   it('Mass Fear → exact resolveMassFear payload with secondary-target byte-swap, then exact latch/clear write sequence', async () => {
     // secondaryTarget ('Goblin 2') ≠ combat target ('Thug 1'): distinguishes
     // effectTarget = secondaryTarget || t.name bytes (#1022).
@@ -287,11 +291,7 @@ describe('resolved option lanes', () => {
     // The lane's own context reads stop at the entry read — the sideEffects
     // round read moved inside markOncePerTurn (canonical writer, mocked here).
     expect(getCombatContext.mock.calls).toEqual([[CAMPAIGN]]);
-    expect(clearSkipFlag).toHaveBeenCalledWith(KEY_SKIP, ctx.playerStats, CAMPAIGN);
-    // FT-082: the latch is delegated to the canonical stamper with the HOLDER's
-    // stats — never the cs.activeCreatureName mirror, never a bare-number write.
-    expect(markOncePerTurn).toHaveBeenCalledWith(...LATCH_STAMP_ARGS, ctx.playerStats, CAMPAIGN);
-    expect(setRuntimeValue.mock.calls).toEqual(ARMED_SIDE_BYTES);
+    expectSideEffectsTail(ctx);
   });
 
   it.each([
@@ -318,9 +318,7 @@ describe('resolved option lanes', () => {
 
     await result.sideEffects();
 
-    expect(setRuntimeValue.mock.calls).toEqual([...preBytes, ...ARMED_SIDE_BYTES]);
-    expect(markOncePerTurn).toHaveBeenCalledWith(...LATCH_STAMP_ARGS, ctx.playerStats, CAMPAIGN);
-    expect(clearSkipFlag).toHaveBeenCalledWith(KEY_SKIP, ctx.playerStats, CAMPAIGN);
+    expectSideEffectsTail(ctx, { writes: [...preBytes, ...ARMED_SIDE_BYTES] });
   });
 
   it('bogus chosen byte matches no option → no lane effect, but the once-per-turn latch is still consumed (honest latch)', async () => {
@@ -336,62 +334,16 @@ describe('resolved option lanes', () => {
 
     // honest latch: the bogus choice still consumes the once-per-turn slot —
     // via the canonical stamper, same as every resolved lane.
-    expect(markOncePerTurn).toHaveBeenCalledWith(...LATCH_STAMP_ARGS, ctx.playerStats, CAMPAIGN);
-    expect(setRuntimeValue.mock.calls).toEqual(ARMED_SIDE_BYTES);
-    expect(clearSkipFlag).toHaveBeenCalledWith(KEY_SKIP, ctx.playerStats, CAMPAIGN);
+    expectSideEffectsTail(ctx);
   });
 
-  it('oncePerTurn:false never stamps the latch — markOncePerTurn skipped, the five null clears still run', async () => {
+  it('oncePerTurn:false never stamps the latch — markOncePerTurn skipped, the clear + five null clears still run', async () => {
     stubStore({ [`FeyRanger.${KEY_OPT}`]: 'Mass Fear' });
     const ctx = makeCtx([{ ...SF, oncePerTurn: false }]);
 
     const result = await stalkersFlurry.handler(ctx, PREV);
     await result.sideEffects();
 
-    expect(markOncePerTurn).not.toHaveBeenCalled();
-    expect(setRuntimeValue.mock.calls).toEqual(ARMED_SIDE_BYTES);
-  });
-});
-
-// fixpass#42 census blocker: this lane used to write a BARE NUMBER to the
-// usedRound key — the legacy numeric read branches that tolerated it have
-// since been removed from oncePerTurn.js.
-// The writer now delegates to markOncePerTurn — the faces below run the REAL
-// helper functions (importActual past the file mock) against a stub store on
-// this lane's own key/holder, proving the object stamp the lane writes is the
-// object stamp the lane's gate consumes: same-round block, next-round re-arm,
-// and the skip face. (Helper-internal bytes stay owned by oncePerTurn.test.js.)
-describe('canonical object-stamp round-trip (real oncePerTurn helpers)', () => {
-  it('markOncePerTurn stamp blocks the same round, re-arms the next round, and the skip face blocks then clears', async () => {
-    const real = await vi.importActual('../../../automation/common/oncePerTurn.js');
-    const store = {};
-    getRuntimeValue.mockImplementation((character, key) => store[`${character}.${key}`] ?? null);
-    setRuntimeValue.mockImplementation((character, key, value) => { store[`${character}.${key}`] = value; });
-    getCombatContext.mockResolvedValue({ round: 3 });
-
-    const gate = () => real.checkOncePerTurnWithSkip(SF.name, KEY_USED, KEY_SKIP, STATS, CAMPAIGN);
-
-    // First use in the round: gate clear, then the canonical stamp lands as
-    // the { round, activeCreature } object — holder-scoped off its own store.
-    expect(await gate()).toBeNull();
-    await real.markOncePerTurn(SF.name, KEY_USED, STATS, CAMPAIGN);
-    expect(store[`FeyRanger.${KEY_USED}`]).toEqual({ round: 3, activeCreature: 'FeyRanger' });
-
-    // Same round: the object face blocks a second trigger.
-    const blocked = await gate();
-    expect(blocked.payload.description).toBe(`${SF.name} can only be used once per turn.`);
-
-    // Next round: re-arms — forward-progressing rounds are the equivalence the
-    // numeric→object migration relies on (rounds never run backwards).
-    getCombatContext.mockResolvedValue({ round: 4 });
-    expect(await gate()).toBeNull();
-
-    // Skip face (the lane's decline flag): object stamp blocks the same round;
-    // clearSkipFlag — which the lane's sideEffects call — re-opens it.
-    await real.setSkipFlag(KEY_SKIP, STATS, CAMPAIGN);
-    const skipBlocked = await gate();
-    expect(skipBlocked.payload.description).toBe(`${SF.name} was not used this turn.`);
-    await real.clearSkipFlag(KEY_SKIP, STATS, CAMPAIGN);
-    expect(await gate()).toBeNull();
+    expectSideEffectsTail(ctx, { stamped: false });
   });
 });

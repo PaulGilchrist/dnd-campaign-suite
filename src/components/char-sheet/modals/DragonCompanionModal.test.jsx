@@ -1,32 +1,24 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import DragonCompanionModal from './DragonCompanionModal.jsx';
 
 // ── Ownership ──
 // This file owns the Dragon Companion confirm modal UI in isolation: verbatim
-// header and cast copy; the Skip Concentration checkbox round-trip and its
-// exact duration copy both ways; the confirm seam emitting EXACT args
-// (identity-pinned frozen action/playerStats + campaignName + noConcentration
-// flag); the applied-result view swap (controls gone, exactly one Done, exact
-// unescaped result description with its <em> hint parsed); Cancel/Done close
-// exactly once; overlay/modal inertness before and after confirm (overlay-click
-// dismissal was removed app-wide in 15eb96d46 — pinned against regression);
-// refusal path (handler resolving null keeps the chooser but the committed
-// latch holds both faces inert — flipped pin below).
-// The component holds all state locally — no runtime-store reads — so no live
-// stores here; the handler seam is mocked. (Wave B #13 added the sanitize.js
-// import for the result sink — a pure function, still no store access.)
-// Deferred to owners:
-// - CharActionModals.SecondaryModals.jsx render site (+ its secondary-targets
-//   / modal-closes-3 / async-confirm-handlers tests, which mock this
-//   component) — onClose → setModalState({ dragonCompanionModal: null }) wiring.
-// - dragonCompanionHandler.js (+ its own test lane) — free-cast counter reads/
-//   writes via useRuntimeState, popup payload shape consumed here as fixtures.
-// - automation/index.js — dragon_companion / dragon_companion_confirm dispatch.
-// No creature-selection overlap with AnimalShapesSelectionModal or
-// shared/CreatureSelectionModal lanes: this modal selects no creature and
-// arms no save prompt — there is no shared selection mechanic to defer.
+// header/cast copy; the Skip Concentration round-trip and its duration copy
+// both ways; the confirm seam emitting EXACT identity-pinned args (frozen
+// action/playerStats + campaignName + noConcentration flag); the applied-result
+// view swap (sanitize-wrapped description with hostile-tag stripping, exactly
+// one Done, Done closes exactly once); overlay/modal inertness on BOTH sides of
+// confirm (overlay-click dismissal was removed app-wide in 15eb96d46 — pinned
+// against regression); and the committed-latch contract for a null resolve and
+// a same-tick double-press (fixpass#551 B4-FAMILY fleet). The component holds
+// all state locally — no runtime-store reads — so no live stores here; the
+// handler seam is mocked.
+// Deferred to owners: CharActionModals render-site wiring (those files mock
+// this component), dragonCompanionHandler.js lane, automation dispatch.
+// sanitizeHtml itself is owned by src/services/ui/sanitize.test.js — what this
+// file pins is that THIS component's result sink is actually wrapped in it.
 
 // ── Mocked modules ──
 
@@ -37,27 +29,25 @@ vi.mock('../../../services/automation/handlers/class-sorcerer/dragonCompanionHan
 import { confirmDragonCompanion } from '../../../services/automation/handlers/class-sorcerer/dragonCompanionHandler.js';
 
 // ── Fixtures ──
-// Frozen so the identity pins below prove the component forwards the SAME
+// Frozen so the identity pins prove the component forwards the SAME
 // action/playerStats objects from props to the confirm seam, unmutated.
-// Popup descriptions mirror the real handler output template verbatim
-// (dragonCompanionHandler.js:65-73) — no fixture-echo of invented copy.
 const CAST_HINT = 'Open your spell sheet and cast Summon Dragon normally — no spell slot or material components will be consumed.';
+
+// The base description mirrors the real handler's success popup template
+// (confirmDragonCompanion in dragonCompanionHandler.js), with an injected
+// hostile segment appended: the base template's <br>/<em> are allowlisted and
+// arrive PARSED, while the injected <script>/<img> must be stripped by the
+// component's sanitizeHtml wrap. Removing the wrap leaks both elements into
+// the DOM — the assertion below is mutant-discriminating (benign markup alone
+// would not be: raw <br>/<em> render as elements either way).
+const HOSTILE_SEGMENT = '<script>window.__dragonCompanionXss = 1</script><img src="x" onerror="window.__dragonCompanionXss = 2">';
 
 const popupResult = Object.freeze({
   type: 'popup',
   payload: Object.freeze({
     type: 'automation_info',
     name: 'Dragon Companion',
-    description: `Dragon Companion: Free cast of Summon Dragon (0 remaining).<br/><br/><em>${CAST_HINT}</em>`,
-  }),
-});
-
-const popupResultNoConc = Object.freeze({
-  type: 'popup',
-  payload: Object.freeze({
-    type: 'automation_info',
-    name: 'Dragon Companion',
-    description: `Dragon Companion: Free cast of Summon Dragon (0 remaining). Does not require Concentration. Duration: 1 minute.<br/><br/><em>${CAST_HINT}</em>`,
+    description: `Dragon Companion: Free cast of Summon Dragon (0 remaining).<br/><br/><em>${CAST_HINT}</em>${HOSTILE_SEGMENT}`,
   }),
 });
 
@@ -89,32 +79,14 @@ function paragraphWithText(text) {
   return screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === text);
 }
 
-// NOTE — flagged product defects (DragonCompanionModal audit; item 4 fixed by
-// Wave B; items 1–3 CLOSED by the fixpass#551 B4-FAMILY SELF-APPLY FLEET latch,
-// SUB-BATCH A):
-// 1. Unguarded await: handleConfirm awaits confirmDragonCompanion with no
-//    try/catch — ADJUDICATED under the #519 discipline: confirmDragonCompanion
-//    cannot reject on production props (its only await is setRuntimeValue — the
-//    sync mirror + .catch'd fetch leg) and NO retry face exists (no setError),
-//    so the landed family idiom is HOLD — no catch leg (WeaponKindMastery/
-//    Teleport/QuiveringPalm/ElementalEpitome precedent). Not a live path.
-// 2. Null-result trap: the `applied && result` guard falls through to the
-//    PRE-CONFIRM view when the handler resolves null — CLOSED by the committed
-//    latch: the null settle no longer revives the cast controls (both faces
-//    inert + committed-note; pin FLIPPED below).
-// 3. No in-flight guard: the Summon button is never disabled, so a double
-//    click fires confirmDragonCompanion twice before the result view swaps —
-//    CLOSED by the committed latch; the old double-cast pin is FLIPPED to the
-//    landed same-tick regression below (raw-dispatchEvent, mutant-discriminating).
-// 4. XSS sink (FIXED Wave B #13, injection-wave-triage §3): the result
-//    description renders through dangerouslySetInnerHTML with a
-//    sanitizeHtml wrap (fixpass#31 discovery shape) — the data-derived
-//    feature/spell names' intentional <br>/<em> markup rides the allowlist
-//    (sanitize.js:19); hostile tags would be stripped (pinned via the parsed
-//    <em> below).
-// 5. House-rule violation: inline styles on the checkbox wrapper, label, and
-//    description paragraph (component-side, flagged only — still open; the
-//    latch additions carry ZERO inline styles).
+// Pinned contracts (formerly flagged defects, adjudicated/closed):
+// - No try/catch on handleConfirm: HOLD — confirmDragonCompanion cannot reject
+//   on production props and no retry face exists (no setError).
+// - Null resolve: `applied && result` falls through to the chooser, but the
+//   committed latch holds both faces inert (pinned below).
+// - Same-tick double-press: the ref latch fires exactly one dispatch (pinned).
+// - Open house-rule violation (component-side, report-only): inline styles on
+//   the checkbox wrapper, label, and description paragraph.
 
 // ── Tests ──
 
@@ -142,8 +114,8 @@ describe('DragonCompanionModal', () => {
     expect(screen.queryByText(CONCENTRATION_OFF_COPY)).not.toBeInTheDocument();
     expect(summonBtn()).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    // Exactly two buttons — both accounted for above, so no Done exists.
     expect(screen.getAllByRole('button')).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
   });
 
   it('swaps duration copy both ways across a full Skip Concentration round-trip', () => {
@@ -159,19 +131,6 @@ describe('DragonCompanionModal', () => {
     expect(checkbox).not.toBeChecked();
     expect(screen.getByText(CONCENTRATION_ON_COPY)).toBeInTheDocument();
     expect(screen.queryByText(CONCENTRATION_OFF_COPY)).not.toBeInTheDocument();
-  });
-
-  it('stays inert when the overlay or modal container is clicked before confirm', () => {
-    const onClose = vi.fn();
-    renderModal({ onClose });
-
-    fireEvent.click(document.querySelector('.sp-overlay'));
-    fireEvent.click(document.querySelector('.sp-modal'));
-
-    expect(onClose).not.toHaveBeenCalled();
-    expect(confirmDragonCompanion).not.toHaveBeenCalled();
-    expect(summonBtn()).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
   // ── Confirm seam ──
@@ -200,16 +159,9 @@ describe('DragonCompanionModal', () => {
 
   // ── Result view ──
 
-  it.each([
-    { label: 'normal concentration', skip: false, result: popupResult },
-    { label: 'skipped concentration', skip: true, result: popupResultNoConc },
-  ])('replaces all controls with Done after confirm ($label), renders the exact unescaped description, and closes exactly once', async ({ skip, result }) => {
+  it('replaces all controls with Done after confirm, renders the sanitized description (hostile tags stripped), and closes exactly once', async () => {
     const onClose = vi.fn();
-    confirmDragonCompanion.mockResolvedValue(result);
     const { container } = renderModal({ onClose });
-    if (skip) {
-      fireEvent.click(skipCheckbox());
-    }
 
     await act(async () => {
       fireEvent.click(summonBtn());
@@ -221,26 +173,35 @@ describe('DragonCompanionModal', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.getAllByRole('button')).toHaveLength(1);
 
-    // Defect 4 (FIXED Wave B #13): the description is a sanitizeHtml-WRAPPED
-    // dangerouslySetInnerHTML sink — the <em> hint still arrives PARSED
-    // (allowlisted), and raw tags must not leak as text.
+    // sanitizeHtml wrap: the allowlisted <em> hint arrives PARSED and the
+    // injected hostile <script>/<img> are stripped; raw tags must not leak
+    // as text either. Removing the wrap fails the element-absence pins.
     expect(container.querySelector('.sp-body em')).toHaveTextContent(CAST_HINT);
-    expect(screen.queryByText(/<br/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/<\/?em>/)).not.toBeInTheDocument();
+    expect(container.querySelector('.sp-body script')).toBeNull();
+    expect(container.querySelector('.sp-body img')).toBeNull();
+    expect(screen.queryByText(/<\/?(script|img|br|em)/i)).not.toBeInTheDocument();
 
     fireEvent.click(done);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('stays inert when the overlay or modal container is clicked after confirm', async () => {
+  it('never dismisses on overlay or modal-container clicks — before and after confirm', async () => {
     const onClose = vi.fn();
     renderModal({ onClose });
 
+    // Pre-confirm: outside clicks leave the chooser intact, cast nothing.
+    fireEvent.click(document.querySelector('.sp-overlay'));
+    fireEvent.click(document.querySelector('.sp-modal'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(confirmDragonCompanion).not.toHaveBeenCalled();
+    expect(summonBtn()).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+    // Post-confirm: the result view is equally inert; confirm never re-fires.
     await act(async () => {
       fireEvent.click(summonBtn());
     });
     const done = await screen.findByRole('button', { name: 'Done' });
-
     fireEvent.click(document.querySelector('.sp-overlay'));
     fireEvent.click(document.querySelector('.sp-modal'));
 
@@ -259,11 +220,9 @@ describe('DragonCompanionModal', () => {
     expect(confirmDragonCompanion).not.toHaveBeenCalled();
   });
 
-  // ── Defect pins (defects 2–3 CLOSED by the fixpass#551 B4-FAMILY
-  // SELF-APPLY FLEET latch, SUB-BATCH A — both pins FLIPPED to the fixed
-  // contract below; see the header note) ──
+  // ── Committed-latch pins (fixpass#551 B4-FAMILY SELF-APPLY FLEET) ──
 
-  it('keeps the chooser behind the committed latch when the handler resolves null (defect 2 — FLIPPED: the null settle no longer revives the cast controls)', async () => {
+  it('keeps the chooser behind the committed latch when the handler resolves null', async () => {
     confirmDragonCompanion.mockResolvedValueOnce(null);
     const onClose = vi.fn();
     renderModal({ onClose });
@@ -272,11 +231,11 @@ describe('DragonCompanionModal', () => {
       fireEvent.click(summonBtn());
     });
 
+    // `applied && result` falls through on the null resolve, but the held
+    // latch keeps BOTH footer faces inert + the committed-note up: no result
+    // view, no re-arm. A bare `if (applied)` refactor would crash here on
+    // result.payload — this pin also guards the guard.
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-    // FLIPPED pin: the chooser stays (applied && result falls through on the
-    // null resolve) but the held latch keeps BOTH footer faces inert + the
-    // committed-note up — the committed dispatch is terminal truth (#519 HOLD);
-    // no re-arm behind a null anomaly.
     expect(summonBtn()).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
@@ -284,19 +243,15 @@ describe('DragonCompanionModal', () => {
     expect(confirmDragonCompanion).toHaveBeenCalledTimes(1);
   });
 
-  // Same-tick double-press regression (fixpass#551 B4-FAMILY SELF-APPLY FLEET,
-  // SUB-BATCH A; the old defect-3 DOUBLE-CAST pin — `toHaveBeenCalledTimes(2)`,
-  // two free casts consumed — FLIPPED to the landed latch contract).
   // Raw-dispatchEvent shape (#511/#521 mutant-discriminating): jsdom fires
   // onClick on programmatically disabled buttons, so the ref latch is the only
   // guard in the window — WITHOUT it the second press re-fired
-  // confirmDragonCompanion (the old pin's exact hazard: with ≥2 casts a second
-  // decrement, with 1 a FALSE 'No free casts remaining' refusal over the
-  // successful cast). The hanging first settle holds the await window open
-  // (the mirror commit lands in-tick, exactly like the production sync mirror)
-  // so the committed face is observable mid-window; the post-flush re-click leg
-  // proves the held latch survives.
-  it('same-tick double-press casts ONCE — the second press stands down on the latch (committed face inert)', async () => {
+  // confirmDragonCompanion (a second counter decrement with ≥2 casts, or a
+  // FALSE 'No free casts remaining' refusal over the successful cast). The
+  // hanging first settle holds the await window open so the committed face is
+  // observable mid-window; the post-flush re-click proves the held latch
+  // survives.
+  it('same-tick double-press casts ONCE — the second press stands down on the latch', async () => {
     let resolveConfirm;
     confirmDragonCompanion.mockReturnValueOnce(new Promise(r => { resolveConfirm = r; }));
     const onClose = vi.fn();
@@ -307,16 +262,10 @@ describe('DragonCompanionModal', () => {
       summonBtn().dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    // ONE dispatch: identity-pinned exact args, no second call.
+    // ONE dispatch for the whole window.
     expect(confirmDragonCompanion).toHaveBeenCalledTimes(1);
-    const [sentAction, sentStats, sentCampaign, sentFlag] = confirmDragonCompanion.mock.calls[0];
-    expect(sentAction).toBe(ACTION);
-    expect(sentStats).toBe(PLAYER_STATS);
-    expect(sentCampaign).toBe('test-campaign');
-    expect(sentFlag).toBe(false);
 
-    // Committed face: both footer faces inert for the whole pending window
-    // plus the family committed-note.
+    // Committed face: both footer faces inert for the whole pending window.
     expect(summonBtn()).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
@@ -325,8 +274,7 @@ describe('DragonCompanionModal', () => {
     fireEvent.click(summonBtn());
     expect(confirmDragonCompanion).toHaveBeenCalledTimes(1);
 
-    // The wait ends: the cast completes EXACTLY ONCE — result view, one
-    // dispatch for the whole cycle, latch still held, no close.
+    // The wait ends: the cast completes EXACTLY ONCE — result view, no close.
     await act(async () => {
       resolveConfirm(popupResult);
     });

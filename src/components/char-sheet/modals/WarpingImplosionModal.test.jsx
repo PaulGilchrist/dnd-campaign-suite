@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import WarpingImplosionModal from './WarpingImplosionModal.jsx';
@@ -53,7 +53,7 @@ describe('WarpingImplosionModal', () => {
         SaveAttackAoeModal.mockClear();
     });
 
-    it('choice phase shows the 120-foot teleport rules copy and spends the free use via one button', () => {
+    it('choice phase shows the teleport rules copy and offers exactly the free-use action when a use remains', () => {
         render(<WarpingImplosionModal {...baseProps()} />);
         expect(screen.getByText(/120 feet/)).toBeTruthy();
         expect(screen.getByText(/DC 13/)).toBeTruthy();
@@ -75,7 +75,7 @@ describe('WarpingImplosionModal', () => {
         expect(screen.getByText(/not enough Sorcery Points to restore/i)).toBeTruthy();
     });
 
-    it('free-use confirm spends nothing extra, stays inert until clicked, then hands the exact payload to the AoE picker', async () => {
+    it('free-use confirm stays inert until clicked, then hands the exact AoE-picker payload (restoreWithSP=false); picker close propagates onClose', async () => {
         const onClose = vi.fn();
         render(<WarpingImplosionModal {...baseProps({ onClose })} />);
         expect(handler.applyWarpingImplosion).not.toHaveBeenCalled();
@@ -107,30 +107,26 @@ describe('WarpingImplosionModal', () => {
         expect(onClose).toHaveBeenCalled();
     });
 
-    it('restore confirm spends 5 SP via restoreWithSP=true and still opens the AoE picker', async () => {
-        render(<WarpingImplosionModal {...baseProps({ hasRemaining: false })} />);
-        fireEvent.click(screen.getByRole('button', { name: /Restore & Teleport/ }));
-        await waitFor(() => expect(screen.getByTestId('save-attack-aoe-modal')).toBeTruthy());
-        expect(handler.applyWarpingImplosion).toHaveBeenCalledWith(action, playerStats, 'test-campaign', true);
-    });
-
-    it('refusal at confirm shows the handler message and never opens the picker; Done closes the modal', async () => {
+    it('refusal popup shows the handler message (honest fallback when the payload carries none), never opens the picker, and Done closes', async () => {
         handler.applyWarpingImplosion.mockResolvedValue({
             type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Warping Implosion',
-                description: 'Warping Implosion: No remaining uses. Restore with 5 Sorcery Points or finish a Long Rest. Nothing spent.',
-                automation: action.automation,
-            },
+            payload: { description: 'Warping Implosion: No remaining uses. Restore with 5 Sorcery Points or finish a Long Rest. Nothing spent.' },
         });
         const onClose = vi.fn();
-        render(<WarpingImplosionModal {...baseProps({ onClose })} />);
+        const { unmount } = render(<WarpingImplosionModal {...baseProps({ onClose })} />);
         fireEvent.click(screen.getByRole('button', { name: /Teleport & Implosion/ }));
         await waitFor(() => expect(screen.getByText(/No remaining uses.*Nothing spent\./)).toBeTruthy());
         expect(screen.queryByTestId('save-attack-aoe-modal')).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-        expect(onClose).toHaveBeenCalled();
+        expect(onClose).toHaveBeenCalledTimes(1);
+        unmount();
+
+        // Payload with no description → the honest fallback copy, still no picker.
+        handler.applyWarpingImplosion.mockResolvedValue({ type: 'popup', payload: {} });
+        render(<WarpingImplosionModal {...baseProps({ onClose })} />);
+        fireEvent.click(screen.getByRole('button', { name: /Teleport & Implosion/ }));
+        await waitFor(() => expect(screen.getByText(/Unable to use this feature\./)).toBeTruthy());
+        expect(screen.queryByTestId('save-attack-aoe-modal')).toBeNull();
     });
 
     it('cancel closes without touching resources', () => {
@@ -141,20 +137,15 @@ describe('WarpingImplosionModal', () => {
         expect(handler.applyWarpingImplosion).not.toHaveBeenCalled();
     });
 
-    // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
-    // FLEET, SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528
-    // idiom): ONE latch guards BOTH mutually-exclusive legs (free-use +
-    // SP-restore — either leg commits the feature use: uses decrement or SP
-    // spend). Raw-dispatchEvent same-tick shape (#511/#521
-    // mutant-discriminating): jsdom fires onClick on programmatically disabled
-    // buttons, so the ref latch is the only guard in the window — WITHOUT it
-    // the second dispatch re-fires applyWarpingImplosion (times(2): uses 1 →
-    // -1 or double SP spend + double log rows). HOLD verdict (#519
-    // discipline): the handler cannot reject (sync reads + awaited
-    // setRuntimeValue sync-mirror + sync spendSorceryPoints + floating
-    // addEntry .catch) and NO retry face exists (the message phase is the
-    // popup REFUSAL result face, not a reject face) — the latch holds through
-    // the settle; the phase swap is the terminal truth.
+    // ── Committed latch during dispatch (ShieldBashChoiceModal fixpass#481
+    // family idiom): ONE latch guards BOTH mutually-exclusive legs (either
+    // leg commits the feature use: uses decrement or SP spend). The raw
+    // dispatchEvent same-tick shape is mutant-discriminating: jsdom fires
+    // onClick on programmatically disabled buttons, so without the ref latch
+    // the second dispatch re-fires applyWarpingImplosion (uses 1 → -1 or
+    // double SP spend + double log rows). HOLD verdict: the handler cannot
+    // reject on production props and NO retry face exists — the latch holds
+    // through the settle; the phase swap is the terminal truth.
     it.each([
         ['free-use leg', baseProps(), /Teleport & Implosion/, false],
         ['SP-restore leg', baseProps({ hasRemaining: false, canRestore: true }), /Restore & Teleport/, true],

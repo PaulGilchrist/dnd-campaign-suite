@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 // METAMAGIC / HEALING_POOL / ABILITY_USE CONTENT lane — owns the entry bytes rendered by
 // MetamagicEntry (LogSpellEntry.jsx), HealingPoolEntry, and AbilityUseEntry. Routing and
 // type→component dispatch (including the metamagic/metamagic_use shared-alias leg and the
@@ -6,7 +6,8 @@
 // — never re-proved here; only the CONTENT inside each leaf is pinned. Producer services
 // (metamagic point-spend, healing pool draws) own payload shape, not these rendered bytes.
 // NOT owned here: Log.jsx container routing (#879), spell.metamagic option list on spell
-// entries (LogSpell.test.jsx), psionic_sorcery bytes, death_save type lane (#877).
+// entries (LogSpell.test.jsx), psionic_sorcery bytes, death_save type lane (#877),
+// ability_use description sanitization (LogSinks.sanitize.test.jsx).
 //
 // old->new map (18 -> 10):
 //   non-empowered content/full + icon -> T1 exact bytes, spellName distinct from options
@@ -25,6 +26,21 @@
 //   death save success + failure -> T8 death-save polarity matrix
 //   source tag show/hide -> T9 kept, exact bytes
 //   minimal entry -> T10 default-path absence guards plus ability-name byte
+//
+// trim map (10 -> 9, 2026-12-24 pass):
+//   T3 STRENGTHENED — singular-die leg asserts exact textContent: toHaveTextContent
+//     substring-matches, so 'Rerolled 1 die' passed even against a broken always-'dice'
+//     render (and the plural leg can't catch it — 'Rerolled 2 dice' vs '...die' share no
+//     substring in that direction). Exact bytes close the hole.
+//   T5 root-class pin dropped — HealingPoolEntry is a single branch-independent return
+//     whose exact root bytes #879 already pins (healing_pool fixture). T1's metamagic
+//     root pin STAYS: MetamagicEntry has two separate returns and #879's metamagic
+//     fixtures are empowered-shaped only, so T1 is the sole non-empowered root pin.
+//   T6 CONSOLIDATED — rolls: [] and rolls: undefined hit the same flat branch; kept the
+//     undefined leg only (strictly stronger: a dropped Array.isArray guard throws there).
+//   T9 + T10 FOLDED into one conditional-blocks test — T10's root pin duplicates #879's
+//     minimal ability_use fixture and its name byte duplicates T7; the unique coverage
+//     (source-tag gating + save/death-save absence guards) is preserved verbatim.
 
 import { screen, cleanup } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -106,7 +122,9 @@ describe('MetamagicEntry - empowered path', () => {
 
     cleanup();
     setup(Log, [meta({ rerolledDiceCount: 1 })]);
-    expect(q('.log-empowered-dice-info')).toHaveTextContent('Rerolled 1 die');
+    // Exact byte, not toHaveTextContent: substring matching would let this pass
+    // against a broken always-'dice' render.
+    expect(q('.log-empowered-dice-info').textContent).toBe('Rerolled 1 die');
   });
 
   it('maps damageDifference to negative/neutral polarity legs exactly', () => {
@@ -131,7 +149,6 @@ describe('HealingPoolEntry - dice and flat pool legs', () => {
       sourceName: 'Zar', amount: 10, poolAfter: 15,
       rolls: [3, 5, 2], diceUsed: 3, dieType: 6,
     })]);
-    expect(q('.log-entry.log-healing')).toBeInTheDocument();
     expect(q('.log-healing .log-character')).toHaveTextContent('Zar');
     expect(q('.log-entry.log-healing .log-name')).toHaveTextContent('Lay on Hands → Rogue (+10 HP)');
     expect(q('.log-hp-delta')).toHaveTextContent('Rolled 3d6:');
@@ -139,13 +156,9 @@ describe('HealingPoolEntry - dice and flat pool legs', () => {
     expect(q('.log-hp-current')).toHaveTextContent('= 10 HP from pool, 15 remaining');
   });
 
-  it('renders flat-pool bytes for both empty and undefined rolls', () => {
-    setup(Log, [pool({ rolls: [], amount: 5, poolAfter: 20 })]);
-    expect(q('.log-hp-delta')).toHaveTextContent('Used 5 HP point from pool with');
-    expect(q('.log-hp-current')).toHaveTextContent('20 remaining');
-    expect(q('.log-dice-rolls')).not.toBeInTheDocument();
-
-    cleanup();
+  it('renders flat-pool bytes when no dice were rolled', () => {
+    // rolls: undefined is the stronger leg of the flat branch — [] takes the same
+    // path, and a dropped Array.isArray guard throws here instead.
     setup(Log, [pool({ rolls: undefined, amount: 3, poolAfter: 17 })]);
     expect(q('.log-hp-delta')).toHaveTextContent('Used 3 HP point from pool with');
     expect(q('.log-hp-current')).toHaveTextContent('17 remaining');
@@ -195,19 +208,19 @@ describe('AbilityUseEntry - save, death save, source, minimal', () => {
     expect(q('.log-ability-death-save .log-save-result')).toHaveClass('log-condition-failure');
   });
 
-  it('shows source tag only when it differs from the ability name', () => {
+  it('shows the source tag only when it differs and hides optional blocks on a minimal entry', () => {
     setup(Log, [abilityUse({ abilityName: 'Second Wind', source: 'Fighter Level 2' })]);
     expect(q('.log-source-tag')).toHaveTextContent('Fighter Level 2');
 
+    // Source equal to the ability name adds nothing — suppressed.
     cleanup();
     setup(Log, [abilityUse({ abilityName: 'Second Wind', source: 'Second Wind' })]);
     expect(q('.log-source-tag')).not.toBeInTheDocument();
-  });
 
-  it('renders a minimal entry with header byte and no save or death-save blocks', () => {
+    // Minimal entry: every optional block stays absent (the root pin is #879's and
+    // the ability-name byte is T7's — not re-proved here).
+    cleanup();
     setup(Log, [abilityUse()]);
-    expect(q('.log-entry.log-ability-use')).toBeInTheDocument();
-    expect(q('.log-entry.log-ability-use .log-name')).toHaveTextContent('Healing Hands');
     expect(q('.log-ability-save-details')).not.toBeInTheDocument();
     expect(q('.log-ability-death-save')).not.toBeInTheDocument();
     expect(q('.log-source-tag')).not.toBeInTheDocument();

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-0558 data lock: Death Cultist Spellcasting rode the MA-0524/0532
 // markup-gap twin template. Pre-fix ONLY the tier header carried <strong>;
 // Speak with Dead/Thaumaturgy were plain text — extractSpellNamesFromSpellcasting
@@ -7,19 +7,32 @@
 // absent; MA-0532 Spellcasting-row fork). DATA fix: <em> on each spell name
 // + trailing numeric save_dc 14 + save_type Wisdom; headers byte-kept,
 // strip-tags byte-equality proves markup-only diff.
+// Trimmed 2026-12-24: 5→2, twin-shape of ma0532's 5→2 (#652/ma0576/ma0619/
+// bullywug #2090 precedent): the three data-lock its fold into ONE (strip-tags
+// full-text + BY-name extraction + exact {} gate map + save_dc/save_type pair +
+// DC-arith tied to the field, ma1958 shape); the chip-render test merges into
+// the cast e2e as its opening fingerprint. Drops: spell_save_dc/
+// spellcasting_ability echoes — UNREAD on this lane (isUtilitySpellCastRow
+// short-circuits on the name "Spellcasting", MonsterCardHelpers.js:501;
+// isSpellOriginAction only feeds attack-chip options, MonsterCardModal.jsx:1780;
+// monsterSpellcastingAbility only feeds the Counterspell lane this monster
+// lacks — ma0532/ma0536/ma0860 precedent); /spell save DC 14/ regex (strip-tags
+// full-text pins the prose); per-chip /Day negative (class owned at
+// spellcasting.test.jsx:275 ungated-spell leg). Dead mocks purged by empirical
+// bisect (ma0532/bullywug precedent, same lanes): damageUtils, rangeValidation,
+// mapsService, abilityLookup. dataLoader mock switched to the FULL disk tables
+// (ma0532/ma0619 pattern) — the old subset pinned findMonsterSpell's
+// 2024-fallback shape instead of production 5e-first resolution.
 // Cite-skip owners: chip render + per-day counters spellcasting.test.jsx
 // :184/:275 (MA-0003/MA-0012); gated spend/refusal wording :281/:317/:518
 // (MA-0276) + usage.test.js:16-38 (#571); advisory no-save-roll class
-// ma0524:222 (Sleep); Speak with Dead damageless advisory + row-DC log →
-// ma1959-orcus-wand-spellcasting (file-level cite — the old :37/:329 line
-// numbers are dead). The at-Will Thaumaturgy ungated-twice row-DC log is
-// pinned HERE (this file's 'ungated advisory casts' it) — the old
-// ma0611-djinni:2353 cite-skip died with the djinni trim. Distinct here:
-// the full At Will two-spell row —
-// exact toEqual gate map {} subsumes the ungated/At Will negatives (#653),
-// the DC 14 + Wisdom save_dc pair is this row's orphaned fork fix (seam
-// e2e only, per ticket claim), and zero save rolls across BOTH damageless
-// spells in one cast lane is row-specific (asserted inline in the cast e2e).
+// ma0524:222 (Sleep); damageless advisory + row-DC log → ma1959-orcus-wand-
+// spellcasting (file-level cite). Distinct here: the full At Will two-spell
+// row — exact toEqual gate map {} subsumes the ungated/At Will negatives
+// (#653), the DC 14 + Wisdom pair is this row's orphaned fork fix (seam e2e
+// only, per ticket claim), and zero save rolls across BOTH damageless spells
+// + an ungated repeat cast (Speak with Dead ×2) in one lane is row-specific
+// (asserted inline in the cast e2e).
 import { readFileSync } from 'node:fs';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -29,14 +42,15 @@ import { extractSpellNamesFromSpellcasting, extractSpellcastingSpellUses } from 
 
 const monsters = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'));
 const spells5e = JSON.parse(readFileSync('public/data/spells.json', 'utf8'));
+const spells2024 = JSON.parse(readFileSync('public/data/2024/spells.json', 'utf8'));
 
 const dc = monsters.find(m => m.index === 'death-cultist');
 const dcRow = dc.actions.find(a => a.name === 'Spellcasting');
-const SPEAK_WITH_DEAD = spells5e.find(s => s.name === 'Speak with Dead');
-const THAUMATURGY = spells5e.find(s => s.name === 'Thaumaturgy');
 
 const REAL_SPELLS = ['Speak with Dead', 'Thaumaturgy'];
 
+// Pre-fix description fingerprint (git HEAD, monsters.json) — markup-only diff
+// proof: strip every tag from the FIXED row and it equals this byte-for-byte.
 const DC_PLAIN_ORIGINAL = 'The cultist casts one of the following spells, using Wisdom as the spellcasting ability (spell save DC 14):\nAt Will: Speak with Dead, Thaumaturgy';
 const stripTags = (d) => d.replace(/<br>/g, '\n').replace(/<[^>]+>/g, '');
 
@@ -48,8 +62,10 @@ vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
+// dataLoader LIVE: render suspends until loadSpells resolves — full disk tables
+// so findMonsterSpell resolves 5e-first exactly as in production.
 vi.mock('../../services/ui/dataLoader.js', () => ({
-  loadSpells: vi.fn((version) => Promise.resolve(version === '2024' ? [] : [SPEAK_WITH_DEAD, THAUMATURGY])),
+  loadSpells: vi.fn((ruleset) => Promise.resolve(ruleset === '2024' ? spells2024 : spells5e)),
 }));
 
 vi.mock('../../hooks/combat/useLoggedDiceRoll.js', () => {
@@ -75,30 +91,6 @@ vi.mock('../../services/combat/conditions/conditionEffects.js', () => ({
   computeConditionEffects: vi.fn(() => ({ ...defaultConditionEffects })),
   combineAttackModes: vi.fn(() => 'normal'),
   CONDITIONS_THAT_CANNOT_ACT: new Set(['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious']),
-}));
-
-vi.mock('../../services/rules/combat/damageUtils.js', () => ({
-  extractDamageTypes: vi.fn(() => []),
-  formatDamageTypes: vi.fn((types) => (types || []).join(', ') || ''),
-  getTargetFromAttacker: vi.fn(() => null),
-  getResistanceNotice: vi.fn(() => null),
-  findCreatureByName: vi.fn(({ creatures } = {}, name) => (creatures || []).find(c => c.name === name) || null),
-  getCombatContext: vi.fn().mockResolvedValue(null),
-}));
-
-vi.mock('../../services/rules/combat/rangeValidation.js', () => ({
-  computeRangeEffect: vi.fn(() => ({ mode: 'normal', reason: '' })),
-  getDistanceFeet: vi.fn(() => null),
-  getNearestPlacedItem: vi.fn(() => null),
-  rangeToFeet: vi.fn((r) => (typeof r === 'number' ? r : 60)),
-}));
-
-vi.mock('../../services/maps/mapsService.js', () => ({
-  loadMapData: vi.fn().mockResolvedValue(null),
-}));
-
-vi.mock('../../services/shared/abilityLookup.js', () => ({
-  getAbilitySaveModifier: vi.fn(() => 0),
 }));
 
 const runtime = vi.hoisted(() => {
@@ -143,45 +135,31 @@ function renderCultist() {
   render(<MonsterCardModal {...makeProps(m, { creatureName: MONSTER_NAME, creatures })} />);
 }
 
-// ── Data lock: death-cultist Spellcasting row ────────────────────────────────
+// ── Data lock: death-cultist Spellcasting row (fork fix + markup-only proof) ──
 
 describe('MA-0558 monsters.json data lock: Death Cultist Spellcasting row', () => {
-  it('extracts both BY-name em-marked spells with an exact {} gate map — tier header skipped, At Will ungated (exact map subsumes the negatives, #653)', () => {
+  it('em-marked At Will row: strip-tags equals pre-fix bytes, both BY-name spells extract ungated (exact {} gate map subsumes the negatives, #653), and the row-level save_dc 14 + save_type Wisdom pair the advisory seam reads is present (8 + WIS +3 + PB +3 = 14)', () => {
+    expect(stripTags(dcRow.description)).toBe(DC_PLAIN_ORIGINAL);
     expect(extractSpellNamesFromSpellcasting(dcRow.description)).toEqual(REAL_SPELLS);
     expect(extractSpellcastingSpellUses(dcRow.description)).toEqual({});
-  });
-
-  it('ORIGIN save_dc seam: numeric save_dc 14 + save_type Wisdom (8 + WIS +3 + PB +3) — the pair the advisory cast log reads, no longer orphaned by the Spellcasting-row fork', () => {
     expect(dcRow.save_dc).toBe(14);
     expect(dcRow.save_type).toBe('Wisdom');
-    expect(dcRow.spell_save_dc).toBe(14);
-    expect(dcRow.spellcasting_ability).toBe('Wisdom');
-    expect(dcRow.description).toMatch(/spell save DC 14/);
-    expect(8 + dc.ability_score_modifiers.wis + dc.proficiency_bonus).toBe(14);
-  });
-
-  it('markup-only diff proof: stripped text equals the pre-fix description byte-for-byte', () => {
-    expect(stripTags(dcRow.description)).toBe(DC_PLAIN_ORIGINAL);
+    expect(8 + dc.ability_score_modifiers.wis + dc.proficiency_bonus).toBe(dcRow.save_dc);
   });
 });
 
-// ── Modal: two chips, ungated advisory casts print row DC 14 ─────────────────
+// ── Modal: two chips live + ungated advisory cast e2e (the MA-0558 fork fix) ──
 
-describe('MA-0558 MonsterCardModal Death Cultist Spellcasting chips', () => {
+describe('MA-0558 MonsterCardModal Death Cultist Spellcasting', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
   });
 
-  it('renders exactly two spell chips — the zero-chip inert row is gone, neither At Will name carries a /Day counter', () => {
+  it('two spell chips render from the marked row (zero-chip inert row is gone) and ungated advisory casts — Thaumaturgy once + Speak with Dead twice — log row DC 14 Wisdom with zero save rolls on both damageless spells and zero uses spent', async () => {
     renderCultist();
-    const links = spellLinks();
-    expect(links.map(el => el.textContent.split('(')[0].trim())).toEqual(REAL_SPELLS);
-    expect(links.every(el => !/\/Day/.test(el.textContent))).toBe(true);
-  });
+    expect(spellLinks().map(el => el.textContent.split('(')[0].trim())).toEqual(REAL_SPELLS);
 
-  it('ungated advisory casts — Thaumaturgy once + Speak with Dead twice log row DC 14 Wisdom, zero save rolls on both damageless spells, zero uses spent', async () => {
-    renderCultist();
     await act(async () => { fireEvent.click(linkByText('Thaumaturgy')); });
     await waitFor(() => expect(abilityUseEntries('Thaumaturgy').length).toBe(1));
     await act(async () => { fireEvent.click(linkByText('Speak with Dead')); });

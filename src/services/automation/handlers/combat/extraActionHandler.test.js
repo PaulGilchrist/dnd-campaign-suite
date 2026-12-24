@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Generic-gates lane for extraActionHandler (extra_action / Action Surge),
 // dispatched via automation/index.js `extra_action: handleExtraAction` and
 // fed by thiefsReflexesService-style extra_action infos. Owns: oncePerCombat,
@@ -97,15 +97,9 @@ describe('extraActionHandler.handle', () => {
   });
 
   describe('oncePerCombat check', () => {
-    it('blocks when combat round > 1 and writes nothing', async () => {
-      loadCombatSummary.mockResolvedValue({ round: 2, creatures: [] });
-      seedStore({ actionSurgeUses: 2 });
-
-      const result = await handle(makeAction({ oncePerCombat: true, uses: 2 }), playerStats, campaignName);
-
-      expectBlocked(result, 'Action Surge can only be used once per combat.');
-    });
-
+    // The block path (round > 1 refusal message + zero writes) is pinned in
+    // 'gate precedence' below — its late-round seed discriminates the same
+    // gate AND its precedence over firstRoundOnly in one test.
     it('forces uses to 0 on round 1 even when the bank shows 2 (spend-out, not decrement)', async () => {
       seedStore({ actionSurgeUses: 2 });
 
@@ -113,17 +107,6 @@ describe('extraActionHandler.handle', () => {
 
       expectSuccess(result);
       expectUsesSet('actionSurgeUses', 0);
-    });
-  });
-
-  describe('firstRoundOnly check', () => {
-    it('blocks when current round > 1 and writes nothing', async () => {
-      loadCombatSummary.mockResolvedValue({ round: 2, creatures: [] });
-      seedStore({ actionSurgeUses: 1 });
-
-      const result = await handle(makeAction({ firstRoundOnly: true, uses: 1 }), playerStats, campaignName);
-
-      expectBlocked(result, 'Action Surge can only be used in the first round of combat.');
     });
   });
 
@@ -252,10 +235,11 @@ describe('extraActionHandler.handle', () => {
       expectBlocked(result, 'Action Surge can only be used once per combat.');
     });
 
-    it('firstRoundOnly refuses before the uses check (zero-uses seed proves precedence)', async () => {
-      // Upstream-of-turn refusal: ordering pin mirrored by cla004's
-      // 'refuses at 0 uses before the turn gate'. With uses seeded to 0 the
-      // message proves firstRoundOnly is evaluated first.
+    it('firstRoundOnly blocks past round 1 and refuses before the uses check (zero-uses seed proves precedence)', async () => {
+      // Sole firstRoundOnly gate pin: the zero-uses seed makes the message
+      // prove firstRoundOnly is evaluated before the uses gate. Upstream-of-
+      // turn ordering is mirrored by cla004's 'refuses at 0 uses before the
+      // turn gate'.
       loadCombatSummary.mockResolvedValue({ round: 3, creatures: [] });
       seedStore({ actionSurgeUses: 0 });
 

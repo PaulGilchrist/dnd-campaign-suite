@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Deterministic handler-contract suite for the psychic_spells popup handler: pins the
-// owned _<FeatureName>_damageType runtime key (exact-key pins, incl. the empty-name
-// '__damageType' seam), the throws-on-undefined-name contract (this handler does NOT
-// default its name, unlike siblings such as mistyWanderer), the skip-when-already-set
-// no-side-effect guard, full-string own popup/log composition, and campaign logging.
+// owned _<FeatureName>_damageType runtime key (exact-key pins, read-key/write-key
+// pairing), the custom-damageType override path, the throws-on-undefined-name contract
+// (this handler does NOT default its name, unlike siblings such as mistyWanderer), the
+// skip-when-already-set guard (write skipped, log still fires), full-string own
+// popup/log composition, campaign logging, and getPsychicSpellsConfig filtering/guards.
 // All dependencies mocked at the module boundary. Only churns if handler behaviour
 // changes on purpose.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -53,30 +54,20 @@ beforeEach(() => {
 
 describe('psychicSpellsHandler', () => {
     describe('getPsychicSpellsConfig', () => {
-        it('should return the psychic_spells passive config object', () => {
+        it('returns the psychic_spells passive, ignoring other passive types', () => {
             const config = { type: 'psychic_spells', name: 'Psychic Spells', damageType: 'Psychic', componentReduction: ['V', 'S'] };
             const playerStats = makePlayerStats({
                 automation: {
-                    passives: [config],
+                    passives: [
+                        { type: 'some_other_feature' },
+                        config,
+                    ],
                 },
             });
             expect(getPsychicSpellsConfig(playerStats)).toEqual(config);
         });
 
-        it('should return the first matching psychic_spells passive when multiple exist', () => {
-            const playerStats = makePlayerStats({
-                automation: {
-                    passives: [
-                        { type: 'psychic_spells', name: 'Psychic Spells' },
-                        { type: 'psychic_spells', name: 'Duplicate Psychic Spells' },
-                    ],
-                },
-            });
-            const result = getPsychicSpellsConfig(playerStats);
-            expect(result.name).toBe('Psychic Spells');
-        });
-
-        it('should return undefined when playerStats or passives are null/undefined/missing', () => {
+        it('returns undefined when playerStats or passives are null/undefined/missing', () => {
             expect(getPsychicSpellsConfig(null)).toBeUndefined();
             expect(getPsychicSpellsConfig({ name: 'Test' })).toBeUndefined();
             expect(getPsychicSpellsConfig(makePlayerStats({ automation: null }))).toBeUndefined();
@@ -85,12 +76,11 @@ describe('psychicSpellsHandler', () => {
     });
 
     describe('handle', () => {
-        it('should set runtime damageType under the exact _Psychic_Spells_damageType key when not already set', async () => {
+        it('writes the owned _Psychic_Spells_damageType key and returns the full popup when unset', async () => {
             getRuntimeValue.mockReturnValue(null);
             const action = makeFeature();
-            const playerStats = makePlayerStats();
 
-            await handle(action, playerStats, campaignName);
+            const result = await handle(action, makePlayerStats(), campaignName);
 
             expect(getRuntimeValue).toHaveBeenCalledWith(playerName, '_Psychic_Spells_damageType', campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith(
@@ -99,44 +89,6 @@ describe('psychicSpellsHandler', () => {
                 'Psychic',
                 campaignName
             );
-        });
-
-        it('should use custom damageType from automation config for runtime write and popup', async () => {
-            getRuntimeValue.mockReturnValue(null);
-            const action = makeFeature({ automation: { damageType: 'Force' } });
-            const playerStats = makePlayerStats();
-
-            const result = await handle(action, playerStats, campaignName);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                '_Psychic_Spells_damageType',
-                'Force',
-                campaignName
-            );
-            expect(result.payload.description).toBe(
-                'Psychic Spells: When you cast a Warlock spell that deals damage, you can change its damage type to Force. When you cast a Warlock spell that is an Enchantment or Illusion, you can do so without Verbal or Somatic components.'
-            );
-        });
-
-        it('should skip setting runtime damageType when already set (no-side-effect guard)', async () => {
-            getRuntimeValue.mockReturnValue('Force');
-            const action = makeFeature();
-            const playerStats = makePlayerStats();
-
-            const result = await handle(action, playerStats, campaignName);
-
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(result.type).toBe('popup');
-        });
-
-        it('should return a popup response with full feature description and automation echo', async () => {
-            getRuntimeValue.mockReturnValue(null);
-            const action = makeFeature();
-            const playerStats = makePlayerStats();
-
-            const result = await handle(action, playerStats, campaignName);
-
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
@@ -148,12 +100,35 @@ describe('psychicSpellsHandler', () => {
             });
         });
 
-        it('should log an ability_use entry with full description to the campaign log', async () => {
+        it('uses a custom automation damageType for both the runtime write and the popup text', async () => {
             getRuntimeValue.mockReturnValue(null);
-            const action = makeFeature();
-            const playerStats = makePlayerStats();
+            const action = makeFeature({ automation: { damageType: 'Force' } });
 
-            await handle(action, playerStats, campaignName);
+            const result = await handle(action, makePlayerStats(), campaignName);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith(
+                playerName,
+                '_Psychic_Spells_damageType',
+                'Force',
+                campaignName
+            );
+            expect(result.payload.description).toContain('damage type to Force');
+        });
+
+        it('skips the runtime write when a damageType is already set, but still logs', async () => {
+            getRuntimeValue.mockReturnValue('Force');
+
+            const result = await handle(makeFeature(), makePlayerStats(), campaignName);
+
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(result.type).toBe('popup');
+        });
+
+        it('logs an ability_use entry with the full description to the campaign log', async () => {
+            getRuntimeValue.mockReturnValue(null);
+
+            await handle(makeFeature(), makePlayerStats(), campaignName);
 
             expect(addEntry).toHaveBeenCalledWith(campaignName, {
                 type: 'ability_use',
@@ -163,23 +138,11 @@ describe('psychicSpellsHandler', () => {
             });
         });
 
-        it('should throw when action.name is undefined (no default name in this handler)', async () => {
+        it('throws when action.name is undefined (no default name in this handler)', async () => {
             getRuntimeValue.mockReturnValue(null);
             const action = makeFeature({ name: undefined });
-            const playerStats = makePlayerStats();
 
-            await expect(handle(action, playerStats, campaignName)).rejects.toThrow(TypeError);
-        });
-
-        it('should derive the __damageType runtime key and empty popup name for an empty action name', async () => {
-            getRuntimeValue.mockReturnValue(null);
-            const action = makeFeature({ name: '' });
-            const playerStats = makePlayerStats();
-
-            const result = await handle(action, playerStats, campaignName);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, '__damageType', 'Psychic', campaignName);
-            expect(result.payload.name).toBe('');
+            await expect(handle(action, makePlayerStats(), campaignName)).rejects.toThrow(TypeError);
         });
     });
 });

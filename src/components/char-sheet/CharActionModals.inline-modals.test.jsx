@@ -1,19 +1,21 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 // CharActionModals inline-modal wiring tests — behaviors NOT covered elsewhere:
 // - BastionOfLaw confirm → handleApply payload flows into setPopupHtml, then
 //   modal closes. (Arg routing → secondary-targets.test.jsx; close-on-onClose →
 //   same file. This is the only lane asserting the payload→popup display path.)
-// - moonlightStepFallbackModal full contract: metadata render + "Yes, Consume
-//   Slot" → confirmTeleport args, popup payload, modal cleared + same-tick
-//   double-press latch (fixpass#546: ONE slot consumption, settle-release).
+// - moonlightStepFallbackModal full contract IN ONE TEST: metadata render +
+//   "Yes, Consume Slot" → confirmTeleport args, popup payload, modal cleared,
+//   plus the same-tick double-press latch (fixpass#546: ONE slot consumption,
+//   settle-release). The happy-path contract and the latch regression share
+//   one mount/click path — split renders added count, not coverage.
 // - naturesSanctuaryCreaturesModal isMove title/note/confirmLabel ternary
 //   mapping through HealingModals. (Confirm dispatch →
 //   target-selection-handlers.test.jsx; skip close → mass-healing-skips.test.jsx.)
 // - clockworkCavalcadeRepairModal Repair-confirm click (canonical keeper;
 //   title + Cancel-close live in full-rendering.test.jsx).
 //
-// Consolidated: moonlightStepFallback render+flow merged into one test per
-// mounted tree; naturesSanctuary isMove variants parameterized.
+// Consolidated: moonlightStepFallback render+flow+latch merged into one test
+// per mounted tree; naturesSanctuary isMove variants parameterized.
 // NaturesSanctuary confirm-click removed — byte-identical path to
 // target-selection-handlers.test.jsx.
 //
@@ -85,32 +87,6 @@ describe('CharActionModals — inline modals', () => {
     expect(setModalState).toHaveBeenCalledWith({ bastionOfLawModal: null });
   });
 
-  it('moonlightStepFallbackModal: renders slot-fallback prompt and consumes a slot via confirmTeleport on Yes', async () => {
-    const { confirmTeleport } = await import('../../services/automation/handlers/class-warlock/tempTeleportHandler.js');
-    const setModalState = vi.fn();
-    const setPopupHtml = vi.fn();
-    const modalData = { action: { name: 'Moonlight Step' }, playerStats: {}, campaignName: 'test-campaign', slotLevel: 1 };
-    render(<CharActionModals
-      {...createBaseProps({ setPopupHtml })}
-      modalState={{ moonlightStepFallbackModal: modalData }}
-      setModalState={setModalState}
-    />);
-
-    expect(screen.getByText(/No Moonlight Step uses remaining/)).toBeInTheDocument();
-    expect(screen.getByText('Yes, Consume Slot')).toBeInTheDocument();
-    expect(screen.getByText('No')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByText('Yes, Consume Slot'));
-
-    expect(confirmTeleport).toHaveBeenCalledWith(modalData.action, {}, 'test-campaign', false, 1);
-    expect(setModalState).toHaveBeenCalledWith({ moonlightStepFallbackModal: null });
-    await waitFor(() => {
-      const html = setPopupHtml.mock.calls[0]?.[0] ?? '';
-      expect(html).toContain('Moonlight Step');
-      expect(html).toContain('Teleported');
-    });
-  });
-
   // fixpass#546 (B-sev-1 member 2): the inline button is UNMOUNT-FIRST
   // (setModalState clears the lane, THEN awaits confirmTeleport) — the
   // same-tick window before React's unmount flush leaves the button rendered
@@ -119,8 +95,9 @@ describe('CharActionModals — inline modals', () => {
   // carrier (InlineChoiceModals.jsx, #520 M5 idiom) keyed on the lane state
   // object is the only guard in this window. Mutant-discriminating: without
   // the claim the second press re-dispatches (times(2) legs below). Raw-
-  // dispatchEvent shape (#511/#521).
-  it('moonlightStepFallbackModal: same-tick double-press consumes ONE slot — the second press stands down, and the claim releases on settle (never wedged)', async () => {
+  // dispatchEvent shape (#511/#521). The render contract and settle-popup
+  // content ride the same mount — one test, no split renders.
+  it('moonlightStepFallbackModal: renders the slot-fallback contract; a same-tick double-press consumes ONE slot, the settle popup shows the result, and the claim releases (never wedged)', async () => {
     const { confirmTeleport } = await import('../../services/automation/handlers/class-warlock/tempTeleportHandler.js');
     const setModalState = vi.fn();
     const setPopupHtml = vi.fn();
@@ -133,22 +110,31 @@ describe('CharActionModals — inline modals', () => {
       setModalState={setModalState}
     />);
 
+    // Render contract: the fallback prompt, its consume button, and its dismiss.
+    expect(screen.getByText(/No Moonlight Step uses remaining/)).toBeInTheDocument();
+    expect(screen.getByText('Yes, Consume Slot')).toBeInTheDocument();
+    expect(screen.getByText('No')).toBeInTheDocument();
+
+    // Same-tick double-press → ONE dispatch against the lane: exact slot args,
+    // one clear. (Second press stands down on the WeakSet claim.)
     const button = screen.getByRole('button', { name: /Yes, Consume Slot/i });
     act(() => {
       button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-
-    // ONE dispatch against the lane — exact slot args, one clear.
     expect(confirmTeleport).toHaveBeenCalledTimes(1);
     expect(confirmTeleport).toHaveBeenCalledWith(modalData.action, {}, 'test-campaign', false, 2);
     expect(setModalState).toHaveBeenCalledTimes(1);
     expect(setModalState).toHaveBeenCalledWith({ moonlightStepFallbackModal: null });
 
-    // Settle: the popup leg fires once; the finally released the claim.
+    // Settle: the popup leg fires once with the confirmTeleport result; the
+    // finally released the claim.
     resolveTeleport({ type: 'popup', payload: { name: 'Moonlight Step', description: 'Teleported' } });
     await waitFor(() => {
       expect(setPopupHtml).toHaveBeenCalledTimes(1);
+      const html = setPopupHtml.mock.calls[0][0];
+      expect(html).toContain('Moonlight Step');
+      expect(html).toContain('Teleported');
     });
 
     // The claim released on settle — a fresh press against the same lane

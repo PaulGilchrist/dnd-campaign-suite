@@ -1,14 +1,26 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
-// Complex-handler dispatch/gate seam for useSpellMetamagicFlow.
-// Owns: the dispatch registry that routes gated spells into their dedicated lanes
-// (two-stage Enhance Ability, custom Protection from Poison / Stone Skin) and the
-// unarmed-lane no-op guard those confirms share. Spell routing tables live in the
-// twins: per-spell execute payloads → complex-handlers.spells, charm/heal routing →
-// complex-handlers.charm-heal. Skip lanes → skip.test.js / special-paths.rollback,
-// stage machines → gate-two-stage.test.js / useTwoStageHandlers.enhanceAbility,
-// poison slot semantics → useCustomHandlers.protectionFromPoison, popup payloads →
+// @maintained-by-ai 2026-12-24
+// Complex-lane dispatch seam for useSpellMetamagicFlow: the two gate eligibility
+// faces no sibling pins, plus the Stone Skin consume → apply → log → clear
+// lifecycle through the FULL hook on the 2024 disk row.
+// Owns: (1) TARGET ELIGIBILITY — Protection from Poison gates includeCaster (RAW
+// touch spell: the caster is a valid target) while Stone Skin excludes the caster
+// (willing-creature-only); the gate.test.js registry rows carry no caster flags
+// for these two, so the faces are pinned here. (2) The Stone Skin confirm
+// lifecycle: the Diamond Dust leg, the synthesized protection_from_energy
+// automation payload (type + B/P/S damageTypes + the row-read duration + the
+// willing_creature target token that routes buffHandler resolution to the chosen
+// target instead of the caster), the cast row, and the pending clear.
+// Removed as siblings' stronger coverage: the unarmed-lane no-op guards for all
+// three complex lanes (handler-guards.test.js sweeps every guarded handler with
+// the full zero-side-effect contract — dispatch/pay/log/refund/apply + exposure
+// by name; Stone Skin's additionally pinned in useCustomHandlers.stoneSkin.
+// test.js) and the Enhance Ability gate row (caster-inclusive pending →
+// gate.test.js; stage 'ability' entry + full lifecycle → gate-two-stage.test.js).
+// Stone Skin confirm internals (slot+dust pay seam, skip legs, corrupt-pending
+// belt) → useCustomHandlers.stoneSkin.test.js; PFP confirm internals →
+// useCustomHandlers.protectionFromPoison.test.js; popup payloads →
 // confirm-payloads.test.js. Stone Skin fields are disk-derived from
-// public/data/2024/spells.json (lv4, Action, Touch — the old lv3 fixture was stale).
+// public/data/2024/spells.json (lv4, Action, Touch).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
@@ -126,55 +138,41 @@ async function renderGated(spell, { onExecute = vi.fn(), playerStats = makePlaye
   return { result, onExecute, spell };
 }
 
-// ─── Dispatch registry: each complex spell arms its own lane ──────────────────
+// ─── Dispatch registry: the two target-eligibility faces no sibling pins ───────
+// gate.test.js arms both pendings but its registry rows carry no caster flags
+// for these two spells, so the includeCaster vs willing-only faces live here.
 
-const DISPATCH_ROWS = [
-  // two-stage lane (useTwoStageHandlers): stage machine opens at 'ability';
-  // gate includes the caster among target candidates
-  { spell: 'Enhance Ability', pending: 'pendingEnhanceAbility', handler: 'handleEnhanceAbilityConfirm', stage: 'enhanceAbilityStage', stageValue: 'ability', arg: { targetName: 'Goblin A' }, targets: ['TestSorcerer', 'Goblin A', 'Goblin B', 'Goblin C'] },
-  // custom lane (useCustomHandlers): confirm takes the target array directly;
-  // gate includes the caster among target candidates
-  { spell: 'Protection from Poison', pending: 'pendingProtectionFromPoison', handler: 'handleProtectionFromPoisonConfirm', arg: ['Goblin A'], targets: ['TestSorcerer', 'Goblin A', 'Goblin B', 'Goblin C'] },
-  // custom consume lane (useCustomHandlers): confirm takes a string target;
-  // gate arms willing creatures only (no caster)
-  { spell: 'Stone Skin', pending: 'pendingStoneSkin', handler: 'handleStoneSkinConfirm', arg: 'Goblin A', targets: ['Goblin A', 'Goblin B', 'Goblin C'] },
+const ELIGIBILITY_ROWS = [
+  // includeCaster gate (spellGates.js protectionFromPoison): RAW touch spell —
+  // the caster is a valid target and leads the picker list.
+  { spell: 'Protection from Poison', pending: 'pendingProtectionFromPoison', targets: ['TestSorcerer', 'Goblin A', 'Goblin B', 'Goblin C'] },
+  // Caster-excluded gate: Stone Skin targets a WILLING creature other than the
+  // caster — the picker lists the other combatants only.
+  { spell: 'Stone Skin', pending: 'pendingStoneSkin', targets: ['Goblin A', 'Goblin B', 'Goblin C'] },
 ];
 
-describe('useSpellMetamagicFlow — complex lane dispatch registry', () => {
+describe('useSpellMetamagicFlow — complex lane dispatch: target eligibility faces', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  for (const row of DISPATCH_ROWS) {
-    const spell = SPELL_ROWS[row.spell];
-
-    it(`${row.spell}: gateMetamagic routes to ${row.pending} armed with combat targets`, async () => {
-      const { result } = await renderGated(spell);
+  for (const row of ELIGIBILITY_ROWS) {
+    it(`${row.spell}: gateMetamagic arms ${row.pending} with the ${row.targets.includes('TestSorcerer') ? 'caster-inclusive' : 'willing-only (caster excluded)'} target list`, async () => {
+      const { result } = await renderGated(SPELL_ROWS[row.spell]);
 
       expect(result.current[row.pending]).not.toBeNull();
-      if (row.stage) {
-        expect(result.current[row.stage]).toBe(row.stageValue);
-      }
       expect(result.current[row.pending].creatureTargets).toEqual(row.targets);
-    });
-
-    it(`${row.spell}: confirm on an unarmed lane is a silent no-op`, async () => {
-      const { result, onExecute } = await renderGated(SPELL_ROWS['Fireball']);
-
-      await act(async () => {
-        await result.current[row.handler](row.arg);
-      });
-
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(onExecute).not.toHaveBeenCalled();
     });
   }
 });
 
 // ─── Stone Skin confirm: the consume → apply → log → clear lifecycle seam ─────
-// Unique to this file — no sibling pins the diamond-dust consumption or the
-// protection_from_energy automation payload (skip rollback lives in
-// special-paths.rollback, popup payload in confirm-payloads).
+// The synthesized protection_from_energy payload (type + B/P/S damageTypes +
+// the disk row's authored duration + the willing_creature target token) is
+// pinned nowhere else end-to-end: useCustomHandlers.stoneSkin.test.js pins the
+// module-unit seam (duration only) and confirm-payloads pins the apply call +
+// popup on a synthetic row without automation. Skip rollback lives in
+// special-paths.rollback; payment internals in useCustomHandlers.stoneSkin.
 
 describe('useSpellMetamagicFlow — Stone Skin consume lane', () => {
   beforeEach(() => {
@@ -200,6 +198,9 @@ describe('useSpellMetamagicFlow — Stone Skin consume lane', () => {
           // Class A #1089: the lane READS the 2024 disk row's authored
           // automation duration instead of hardcoding it.
           duration: 'Concentration, up to 1 hour',
+          // buffHandler.js:311 — the willing_creature token routes the buff's
+          // target resolution to the chosen creature instead of the caster.
+          target: 'willing_creature',
         }),
       }),
       expect.any(Object),

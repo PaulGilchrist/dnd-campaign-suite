@@ -1,20 +1,21 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // CLA-208 regression lane: Land's Aid style save+heal area features must restore
 // real HP to EB-joined monsters. Monster HP lives in combatSummary.currentHp
 // (applyDamage NPC branch), NOT in the per-name runtime currentHitPoints —
-// so the heal must go through applyHealingToTarget/modifyHitPoints, and the
-// result must persist to combatSummary (cache + storage).
+// so the heal must go through the REAL applyHealing.js → modifyHitPoints chain
+// and persist to combatSummary (cache + storage). The engine legs themselves
+// are unit-covered by services/rules/combat/applyHealing.test.js; this file
+// pins the MODAL's wiring end-to-end.
 //
-// This suite uses the REAL applyHealing.js + hpModifier.js, mocking only
-// transport (runtime store, storage, SSE/log), range checks, the resistance
-// engine (applyDamage) and dice. Sibling lanes: healFlows.test.jsx owns radio
-// gating, one-of-two arbitration, report/Done (applyHealing mocked);
+// Mocks are transport-only (runtime store, storage, SSE/log, dice, range, and
+// the resistance engine as a plain HP sink). Sibling lanes: healFlows.test.jsx
+// owns radio gating, one-of-two arbitration, report/Done (applyHealing mocked);
 // saveFlows.test.jsx owns save routing and pending-player UI.
 import { render, fireEvent, waitFor, act, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SaveAttackHealModal from './SaveAttackHealModal.jsx';
 
-// ── Mocked modules ──
+// ── Mocked modules (transport only) ──
 
 vi.mock('../../../../services/rules/combat/rangeValidation.js', () => ({
   getDistanceFeet: vi.fn(() => 10),
@@ -67,12 +68,11 @@ vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
     return { finalDamage: dmg, oldHp, newHp: creature.currentHp };
   }),
   computeDamageAfterEvasion: vi.fn((raw, success) => (success ? Math.floor(raw / 2) : raw)),
-  computeDamageAfterSave: vi.fn((raw, success) => (success ? Math.floor(raw / 2) : raw)),
   hasEvasionForSave: vi.fn(() => false),
   normalizeSaveType: vi.fn(t => String(t).toLowerCase()),
 }));
 
-// ── Re-import mocked modules (applyHealing.js is NOT mocked — real logic) ──
+// ── Re-import mocked modules (applyHealing.js + hpModifier.js are REAL) ──
 
 import * as logService from '../../../../services/ui/logService.js';
 import * as diceRoller from '../../../../services/dice/diceRoller.js';
@@ -85,14 +85,14 @@ import { getCheckboxByName } from './SaveAttackHealModal.test-utils.js';
 
 const NPC = 'Animated Rug of Smothering 1';
 const MAX_HP = 27;
-const SAVE_DAMAGE = 7; // 4d6 mock total, save fails (d20 4 vs DC 17) → full damage
+const SAVE_DAMAGE = 7; // 4d6 mock total; the CON save fails (d20 4 vs DC 17) → full damage
+const WOUNDED_HP = MAX_HP - SAVE_DAMAGE; // 20 — the deficit the heal must restore from
 
-function makeProps(overrides) {
+function makeProps() {
   return {
     combatSummary: {
       creatures: [
-        { name: 'Wild_Sage_Druid', type: 'player', maxHp: 122 },
-        { name: NPC, type: 'npc', maxHp: MAX_HP, currentHp: MAX_HP, saveBonuses: { con: 0 } },
+        { name: NPC, type: 'npc', maxHp: MAX_HP, currentHp: MAX_HP },
       ],
     },
     attackerName: 'Wild_Sage_Druid',
@@ -107,7 +107,6 @@ function makeProps(overrides) {
     damageType: 'Necrotic',
     healExpression: '4d6',
     onClose: vi.fn(),
-    ...(overrides || {}),
   };
 }
 
@@ -131,8 +130,8 @@ function scriptDice(healTotal) {
   });
 }
 
-// Select the rug, resolve the save (fails → 7 necrotic, currentHp 20), then
-// radio-select it and heal.
+// Select the rug, resolve the save (fails → 7 necrotic, currentHp 27 → 20),
+// then radio-select it and heal.
 async function applyFeatureAndHeal(props, getByRole, healTotal) {
   scriptDice(healTotal);
   fireEvent.click(getCheckboxByName(NPC));
@@ -140,7 +139,7 @@ async function applyFeatureAndHeal(props, getByRole, healTotal) {
     fireEvent.click(getByRole('button', { name: /Land's Aid \(1 target\)/ }));
   });
   await waitFor(() => {
-    expect(getRug(props).currentHp).toBe(MAX_HP - SAVE_DAMAGE);
+    expect(getRug(props).currentHp).toBe(WOUNDED_HP);
   });
   await act(async () => {
     fireEvent.click(document.querySelector('input[type="radio"][name="healTarget"]'));
@@ -153,17 +152,9 @@ async function applyFeatureAndHeal(props, getByRole, healTotal) {
 // ── Tests ──
 
 describe('SaveAttackHealModal — NPC heal restores combatSummary HP (CLA-208)', () => {
-  let props;
-
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: vi.fn() });
-    props = makeProps();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   it.each([
@@ -171,12 +162,16 @@ describe('SaveAttackHealModal — NPC heal restores combatSummary HP (CLA-208)',
     { case: 'clamps to maxHp when the roll exceeds the deficit', heal: 10, actualHeal: 7, newHp: 27 },
     { case: 'applies the full roll when it lands below maxHp', heal: 4, actualHeal: 4, newHp: 24 },
   ])('$case — heal 4d6=$heal restores $actualHeal HP (20 → $newHp of 27)', async ({ heal, actualHeal, newHp }) => {
+    const props = makeProps();
     const { getByRole } = render(<SaveAttackHealModal {...props} />);
     await applyFeatureAndHeal(props, getByRole, heal);
 
-    // DECISIVE (CLA-208): NPC HP actually restored on combatSummary.currentHp.
+    // DECISIVE (CLA-208): the real applyHealing → modifyHitPoints chain wrote
+    // restored HP onto combatSummary.currentHp — the EB-joined monster's
+    // canonical HP source, not the per-name runtime bucket.
     expect(getRug(props).currentHp).toBe(newHp);
 
+    // The heal report rides SSE with the clamped/actual numbers.
     expect(healingRoll.logHealingToSSE).toHaveBeenCalledTimes(1);
     expect(healingRoll.logHealingToSSE).toHaveBeenCalledWith('test-campaign', {
       targetName: NPC,
@@ -190,9 +185,12 @@ describe('SaveAttackHealModal — NPC heal restores combatSummary HP (CLA-208)',
     expect(storage.set).toHaveBeenCalledWith('combatSummary', props.combatSummary, 'test-campaign');
     expect(setCombatSummaryCache).toHaveBeenCalledWith(props.combatSummary, 'test-campaign');
 
-    // Popup reports the actual (nonzero) heal — the user-visible CLA-208 proof.
+    // The popup reports the rolled amount, the actual (clamped) heal and the
+    // new HP — the user-visible CLA-208 proof.
     await waitFor(() => {
-      expect(document.querySelector('.sp-body').textContent).toContain(`actual: ${actualHeal}`);
+      expect(document.querySelector('.sp-body').textContent).toContain(
+        `healed for ${heal} HP (actual: ${actualHeal}). Current HP: ${newHp} / ${MAX_HP}`,
+      );
     });
 
     // Healing roll logged with the rolled formula and total.

@@ -1,13 +1,17 @@
-// @maintained-by-ai 2026-10-14: 2026-10-14
+// @maintained-by-ai 2026-12-23
 // Guard/early-return coverage for handlePlayerSaveDamage at the DIRECT handler
-// seam: target resolution, non-player target, the careful-spell not-in-ally-list
-// bail-out, and the #52 Contact Patron null/empty character-list refusal (the
-// seams where the handler must touch nothing — via the
-// useLoggedDiceRollDamage wrapper these fall through to plain damage and cannot be
-// observed as "no side effects"). Positive careful/contact-patron application,
-// invisibility seams, pending-save payloads, advantage/disadvantage and logging
-// legs live in the sibling handlePlayerSaveDamage.*.test.js files and
-// ../useLoggedDiceRollDamage.{careful-spell,auto-save}.test.js.
+// seam: the player-target resolution guard (unresolvable target AND non-player
+// target — one guard, one parameterized test) and the #52-family null/empty
+// character-list loud refusals (Contact Patron + Careful Spell forced-success —
+// the seams where the handler must touch nothing; a truthy return stops the
+// lane so the wrapper cannot fall through to unadjudicated plain damage).
+// The careful-spell not-in-ally-list bail-out is NOT re-pinned here: its
+// observable contract (fall-through to plain damage) is asserted more strongly
+// at the wrapper seam in ../useLoggedDiceRollDamage.careful-spell.test.js
+// ("the target is outside the ally list"). Positive careful/contact-patron
+// application, invisibility seams, pending-save payloads, advantage/
+// disadvantage and logging legs live in the sibling
+// handlePlayerSaveDamage.*.test.js files.
 
 vi.mock('../../runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -135,40 +139,26 @@ describe('handlePlayerSaveDamage - early returns', () => {
         getRuntimeValue.mockReturnValue(null);
     });
 
-    it('returns undefined when the target cannot be resolved from the combat summary', async () => {
+    // Both cases pin the ONE target guard (handlePlayerSaveDamage.js:344
+    // `if (!target || target.type !== 'player') return;`): findTargetByContext
+    // resolving no creature (missing summary / no creatures list / name match)
+    // and a resolved non-player target. Mutant: drop either half of the guard →
+    // the case REDs (undefined return + expectUntouched).
+    it.each([
+        { title: 'the combat summary is missing', combatSummary: undefined },
+        { title: 'the combat summary has no creature list', combatSummary: {} },
+        { title: 'the target name matches no creature', combatSummary: { creatures: [{ name: 'SomeoneElse', type: 'player' }] } },
+        {
+            title: 'the resolved target is not a player',
+            targetName: 'Goblin',
+            combatSummary: { creatures: [{ name: 'Goblin', type: 'npc' }] },
+        },
+    ])('early-returns undefined, touching nothing, when $title', async ({ targetName = 'TestWizard', combatSummary }) => {
         const deps = makeDeps();
         const handler = createPlayerSaveDamageHandler(deps);
-        const context = { saveDc: 11, saveType: 'DEX', dcSuccess: 'half', damageType: 'Fire', targetName: 'TestWizard' };
+        const context = { saveDc: 11, saveType: 'DEX', dcSuccess: 'half', damageType: 'Fire', targetName };
 
-        // Missing combat summary, missing creatures list, and a name that matches
-        // no creature all resolve via findTargetByContext to no target.
-        for (const combatSummary of [undefined, {}, { creatures: [{ name: 'SomeoneElse', type: 'player' }] }]) {
-            expect(await invoke(handler, context, combatSummary)).toBeUndefined();
-        }
-        expectUntouched(deps);
-    });
-
-    it('returns undefined when the resolved target is not a player', async () => {
-        const deps = makeDeps();
-        const handler = createPlayerSaveDamageHandler(deps);
-        const context = { saveDc: 11, saveType: 'DEX', dcSuccess: 'half', damageType: 'Fire', targetName: 'Goblin' };
-
-        const result = await invoke(handler, context, { creatures: [{ name: 'Goblin', type: 'npc' }] });
-
-        expect(result).toBeUndefined();
-        expectUntouched(deps);
-    });
-
-    it('returns undefined for a careful spell on an ally outside the ally list, without applying damage', async () => {
-        getAllyList.mockReturnValue(['OtherAlly']);
-        const deps = makeDeps();
-        const handler = createPlayerSaveDamageHandler(deps);
-        const context = { saveDc: 11, saveType: 'DEX', dcSuccess: 'half', damageType: 'Fire', targetName: 'Ally1', metamagicCareful: true };
-
-        const result = await invoke(handler, context, { creatures: [{ name: 'Ally1', type: 'player' }] });
-
-        expect(result).toBeUndefined();
-        expect(getAllyList).toHaveBeenCalledWith('TestWizard');
+        expect(await invoke(handler, context, combatSummary)).toBeUndefined();
         expectUntouched(deps);
     });
 

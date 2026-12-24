@@ -1,15 +1,23 @@
-// @maintained-by-ai 2026-10-17
-// @improved-by-ai
-// Stroke-of-luck seam: AttackResultPopup owns WHICH miss→hit converters
-// (Stroke of Luck, Boon of Combat Prowess) get wired to its host callback,
-// WHICH featureKey each offer routes (so the host charges the right resource),
-// and that one converted attack pays out EXACTLY ONCE — the popup threads
-// hit=true into DiceRollResult after any conversion, so the unused second
-// offer unmounts and can never route a second spend.
+// @maintained-by-ai 2026-12-24
+// Stroke-of-luck seam: two popup-owned behaviors —
+//   1. A converted attack pays out EXACTLY ONCE: the popup threads hit=true
+//      into DiceRollResult after any miss→hit conversion, so the unused
+//      second offer unmounts and can never route a second spend through the
+//      shared host callback. The routed featureKey is exact ("strokeOfLuck"
+//      charges the host's Stroke-of-Luck resource, never the boon's) and a
+//      conversion alone never closes the popup.
+//   2. No converter is offered on a HITTING attack — the only end-to-end pin
+//      of the Boon offer's `!hit` gate (CLA-339 pins the Stroke side only).
 // Deliberately NOT repeated here (sibling files own those seams):
-//   • rendering     — branch selection, boon miss→hit line flip, FT-007 round latch
-//   • close-behavior— Done paths + dice-roll-done dispatch after conversion
-//   • DiceRollResult.* — component-internal offer gates, stroke reroll display
+//   • DiceRollResult.stroke-of-luck — CLA-339 offer gates (failed-only offers,
+//     hidden on successes/crits/auto-misses) + exact-arg identity of both keys.
+//   • DiceRollResult.boon-of-combat-prowess — boon offer on a miss + the
+//     standalone miss→hit flip; DiceRollResult.interactive — the
+//     "20 (Stroke of Luck)" face + result row.
+//   • rendering       — popup hit-override flip (boon), FT-007 round latch,
+//                       boon featureKey routing at the popup seam.
+//   • close-behavior  — Done paths + dice-roll-done dispatch after conversion.
+//   • stroke-of-luck-crit — 2024 stroke nat-20 crit channel + Done isCrit.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import AttackResultPopup from './AttackResultPopup.jsx';
@@ -80,88 +88,43 @@ describe('AttackResultPopup — miss-to-hit offers', () => {
     getRuntimeValue.mockReturnValue(null); // FT-007 latch: boon never spent this round
   });
 
-  describe('offer visibility', () => {
-    it('offers both converters on a failed attack when both flags are set', () => {
-      renderPopup(missPopup({ strokeOfLuck: true, autoRerollForAttack: true }));
+  it('offers no converter on a hitting attack even when both flags are set', () => {
+    // rolls 18 + 3 = 21 vs AC 15 — a numerically consistent hit so the
+    // popup's own recompute also reports HIT (offers gate on failure).
+    // The Boon side is the load-bearing pin here: no sibling file verifies
+    // the boon offer's !hit gate; CLA-339 covers the Stroke side only.
+    renderPopup(missPopup({ rolls: [18], hit: true, strokeOfLuck: true, autoRerollForAttack: true }));
 
-      expect(strokeButton()).toBeInTheDocument();
-      expect(boonButton()).toBeInTheDocument();
-      // Nothing adjudicated yet: no conversion receipts on screen.
-      expect(screen.queryByText(/Stroke of Luck:/i)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Miss converted to Hit/i)).not.toBeInTheDocument();
-    });
-
-    it('offers no converter on a hitting attack even when both flags are set', () => {
-      // rolls 18 + 3 = 21 vs AC 15 — a numerically consistent hit so the
-      // popup's own recompute also reports HIT (offers gate on failure).
-      renderPopup(missPopup({ rolls: [18], hit: true, strokeOfLuck: true, autoRerollForAttack: true }));
-
-      expect(strokeButton()).not.toBeInTheDocument();
-      expect(boonButton()).not.toBeInTheDocument();
-    });
+    expect(strokeButton()).not.toBeInTheDocument();
+    expect(boonButton()).not.toBeInTheDocument();
   });
 
-  describe('click routing', () => {
-    it('routes Stroke of Luck as strokeOfLuck exactly once and keeps the popup open', () => {
-      const onStrokeOfLuck = vi.fn();
-      const onClose = vi.fn();
-      renderPopup(missPopup({ strokeOfLuck: true }), { onStrokeOfLuck, onClose });
+  it('a Stroke of Luck conversion consumes the attack: charged exactly "strokeOfLuck" once, popup stays open, and the Boon offer can never route a second spend', () => {
+    const onStrokeOfLuck = vi.fn();
+    const onClose = vi.fn();
+    renderPopup(missPopup({ strokeOfLuck: true, autoRerollForAttack: true }), { onStrokeOfLuck, onClose });
 
-      fireEvent.click(strokeButton());
+    // Non-vacuity precondition: BOTH converters are offered on the miss —
+    // a popup that never offered Boon would pass the consumption checks
+    // below trivially.
+    expect(strokeButton()).toBeInTheDocument();
+    expect(boonButton()).toBeInTheDocument();
 
-      // The featureKey is the popup's contract: it tells the host which
-      // resource to charge. A generic (once) assertion would pass if the
-      // popup mislabeled the spend as the boon.
-      expect(onStrokeOfLuck).toHaveBeenCalledTimes(1);
-      expect(onStrokeOfLuck).toHaveBeenCalledWith('strokeOfLuck');
-      expect(onClose).not.toHaveBeenCalled();
-    });
+    fireEvent.click(strokeButton());
 
-    it('routes Boon of Combat Prowess as boonOfCombatProwess exactly once and keeps the popup open', () => {
-      const onStrokeOfLuck = vi.fn();
-      const onClose = vi.fn();
-      renderPopup(missPopup({ autoRerollForAttack: true }), { onStrokeOfLuck, onClose });
+    // If the popup ever stops overriding hit, the Boon offer survives — try
+    // the double-spend (the real defect to catch); the count assertion below
+    // fails if a second spend routed.
+    if (boonButton()) fireEvent.click(boonButton());
 
-      fireEvent.click(boonButton());
-
-      expect(onStrokeOfLuck).toHaveBeenCalledTimes(1);
-      expect(onStrokeOfLuck).toHaveBeenCalledWith('boonOfCombatProwess');
-      expect(onClose).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('one conversion per attack', () => {
-    // Popup-owned: the popup reports hit=true into DiceRollResult after ANY
-    // conversion, which unmounts BOTH offered converters. If the popup ever
-    // stops overriding hit, the second offer survives and this fails.
-    it.each([
-      { first: 'Stroke of Luck', firstKey: 'strokeOfLuck', second: 'Boon of Combat Prowess' },
-      { first: 'Boon of Combat Prowess', firstKey: 'boonOfCombatProwess', second: 'Stroke of Luck' },
-    ])('using $first first consumes the attack — $second can never route a second spend', ({ first, firstKey, second }) => {
-      const onStrokeOfLuck = vi.fn();
-      renderPopup(missPopup({ strokeOfLuck: true, autoRerollForAttack: true }), { onStrokeOfLuck });
-
-      const buttonFor = (label) => (label === 'Stroke of Luck' ? strokeButton() : boonButton());
-      fireEvent.click(buttonFor(first));
-      // If the surviving second offer is still mounted, try the double-spend
-      // (a real defect to catch); otherwise there is nothing left to click.
-      if (buttonFor(second)) fireEvent.click(buttonFor(second));
-
-      expect(onStrokeOfLuck).toHaveBeenCalledTimes(1);
-      expect(onStrokeOfLuck).toHaveBeenCalledWith(firstKey);
-      expect(buttonFor(second)).not.toBeInTheDocument();
-    });
-
-    it('reports Stroke of Luck as an authoritative hit even when the boosted 20 still fails AC', () => {
-      // popup-owned missToHitApplied override: 20 + 3 = 23 < AC 25 would
-      // compute a miss from the roll data alone — only the popup's hit=true
-      // override can flip this line (the rendering sibling covers the boon).
-      renderPopup(missPopup({ strokeOfLuck: true, targetAc: 25 }));
-
-      fireEvent.click(strokeButton());
-
-      expect(screen.getByText('✓ HIT (23 vs AC 25)')).toBeInTheDocument();
-      expect(screen.getByText(/20 \(Stroke of Luck\)/)).toBeInTheDocument();
-    });
+    // The featureKey is the popup's contract: it tells the host which
+    // resource to charge. A generic (once) assertion would pass if the
+    // popup mislabeled the spend as the boon.
+    expect(onStrokeOfLuck).toHaveBeenCalledTimes(1);
+    expect(onStrokeOfLuck).toHaveBeenCalledWith('strokeOfLuck');
+    // A conversion alone never closes the popup — only Done pays out.
+    expect(onClose).not.toHaveBeenCalled();
+    // The consumed attack: the unused second offer is unmounted.
+    expect(boonButton()).not.toBeInTheDocument();
   });
 });

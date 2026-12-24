@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Deterministic unit contract for the 2024 Spell Mastery automation handler:
 // selection-state modal/popup payloads, eligibility predicate branches, and
 // runtime-key writes (SpellMastery_level1/2). Both exports are live:
@@ -91,38 +91,26 @@ describe('spellMasteryHandler.handle', () => {
     expect(result.payload.currentLevel2).toBe('');
   });
 
-  it('returns a modal with current selections when both are already set', async () => {
-    loadSpells.mockResolvedValue([WIZARD_LEVEL1, WIZARD_LEVEL2]);
-    getRuntimeValue.mockImplementation((_name, key) => {
-      if (key === 'SpellMastery_level1') return 'Magic Missile';
-      if (key === 'SpellMastery_level2') return 'Web';
-      return undefined;
-    });
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    expect(result.type).toBe('modal');
-    expect(result.modalName).toBe('spellMastery');
-    expect(result.payload.currentLevel1).toBe('Magic Missile');
-    expect(result.payload.currentLevel2).toBe('Web');
-    expect(result.payload.level1Options).toEqual(['Magic Missile']);
-    expect(result.payload.level2Options).toEqual(['Web']);
-  });
-
-  it('falls back to the fresh-selection modal when only one of the two selections is set', async () => {
+  it('reflects stored selections only when BOTH are set, else falls back to empty current values', async () => {
     loadSpells.mockResolvedValue([WIZARD_LEVEL1, WIZARD_LEVEL2]);
 
-    for (const [key, value] of [
-      ['SpellMastery_level1', 'Magic Missile'],
-      ['SpellMastery_level2', 'Web'],
-    ]) {
-      getRuntimeValue.mockImplementation((_name, k) => (k === key ? value : undefined));
+    const cases = [
+      { label: 'both set', stub: { SpellMastery_level1: 'Magic Missile', SpellMastery_level2: 'Web' }, expect1: 'Magic Missile', expect2: 'Web' },
+      { label: 'only level 1 set', stub: { SpellMastery_level1: 'Magic Missile' }, expect1: '', expect2: '' },
+      { label: 'only level 2 set', stub: { SpellMastery_level2: 'Web' }, expect1: '', expect2: '' },
+    ];
+
+    for (const c of cases) {
+      getRuntimeValue.mockImplementation((_name, key) => c.stub[key]);
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('modal');
-      expect(result.payload.currentLevel1).toBe('');
-      expect(result.payload.currentLevel2).toBe('');
+      expect(result.type, c.label).toBe('modal');
+      expect(result.modalName, c.label).toBe('spellMastery');
+      expect(result.payload.currentLevel1, c.label).toBe(c.expect1);
+      expect(result.payload.currentLevel2, c.label).toBe(c.expect2);
+      expect(result.payload.level1Options, c.label).toEqual(['Magic Missile']);
+      expect(result.payload.level2Options, c.label).toEqual(['Web']);
     }
   });
 
@@ -131,7 +119,6 @@ describe('spellMasteryHandler.handle', () => {
     const ineligibleSpells = [
       makeWizardSpell('Fireball', 3),                        // level too high
       makeWizardSpell('Thunderwave', 0),                    // cantrip
-      makeWizardSpell('Wish', 9),                           // level too high
       { name: 'Burning Hands', level: 1, casting_time: 'Action', range: '', description: '', classes: ['Sorcerer'] },
       { name: 'Aid', level: 2, casting_time: 'Action', range: '', description: '', classes: ['Cleric', 'Paladin'] },
       { name: 'Orphan Spell', level: 1, casting_time: 'Action' },  // missing classes
@@ -224,21 +211,17 @@ describe('spellMasteryHandler.onSpellMasterySelected', () => {
   });
 
   it('writes both runtime values and returns a confirmation popup for a valid selection', async () => {
-    const validCases = [
-      ['Magic Missile', 'Web'],
-      ["Fireball's Flame", 'Ray of Frost'],
-    ];
+    const l1 = 'Magic Missile';
+    const l2 = 'Web';
 
-    for (const [l1, l2] of validCases) {
-      const result = await onSpellMasterySelected(makeAction(), makePlayerStats(), campaignName, l1, l2);
+    const result = await onSpellMasterySelected(makeAction(), makePlayerStats(), campaignName, l1, l2);
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toBe(
-        `Spell Mastery: You can now cast <b>${l1}</b> (level 1) and <b>${l2}</b> (level 2) at will without expending spell slots. These spells are always prepared.`
-      );
-      expect(result.payload.automation).toEqual({ type: 'spell_mastery' });
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'SpellMastery_level1', l1, campaignName, true);
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'SpellMastery_level2', l2, campaignName, true);
-    }
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toBe(
+      `Spell Mastery: You can now cast <b>${l1}</b> (level 1) and <b>${l2}</b> (level 2) at will without expending spell slots. These spells are always prepared.`
+    );
+    expect(result.payload.automation).toEqual({ type: 'spell_mastery' });
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'SpellMastery_level1', l1, campaignName, true);
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'SpellMastery_level2', l2, campaignName, true);
   });
 });

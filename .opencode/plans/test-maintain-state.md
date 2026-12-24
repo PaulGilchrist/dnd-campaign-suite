@@ -1,0 +1,136 @@
+# test-maintain state (updated 2026-12-23, RUN6 START — fresh delta queue rebuild)
+
+## RUN6 START (2026-12-23)
+- Recovery rebuilt entirely from disk: ledger/state files were DELETED by commit a84cd8956 "Cleanup - LEAN"; last state recovered from `git show a84cd8956~1`: last boundary was BATCH #352 GREEN (2026-12-15, run2#3541–#3555) plus run2#3556 (bastionOfLawHandler, stop-session, its 3 SOURCE items already flushed — no pending flush).
+- Lane numbering continues: this run = RUN6, lanes run2#3557+, batches #353+.
+- Recount at RUN6 start: total 3881 | dated-marker 3869 | unmarked 12 | QUEUE 1470 (unmarked:12, changed-since-maintained:1458). Queue grew 310 → 1470 because the SESSION 37-38 fixpass program (#1284–#1380, 75 passes) touched many test-adjacent sources since 2026-12-15. Expected, not a stall.
+- Marker canon: LOCAL `date +%F` = **2026-12-23**.
+- Batch #353 head: src/components/encounter/MonsterCardModal.s121-spellcasting-mod.test.jsx (lanes run2#3557–#3571).
+- Working tree carries uncommitted SESSION-38 fixpass work (tree GREEN per bugs.md wrap). Subagents edit ONLY their assigned test file; scoped git only.
+- BATCH #353 DISPATCH COMPLETE (2026-12-23): 15 batch lanes run2#3557–#3571 ALL GATE-PASS + 5 spill lanes run2#3572–#3576 (dispatched before the boundary, counted toward batch #354) ALL GATE-PASS. Ledger + bug flush DONE (4 items: 3 🗑 dead-code Class E [MonsterCardHelpers.js:3101, dynamicHeal.js:96, InlineChoiceModals.jsx:224] + 1 📌 [dispatchers.js:358 guard-gap, mirrored to future-tidyup.md]) → test-maintain-bugs.md.
+- ORCHESTRATOR ERROR NOTE (run2#3575): dispatch prompt carried a transcription typo (CharSpells.Popups.Table.test.jsx — does not exist; queue row 19 is CharSpells.Table.test.jsx). Subagent reconciled to the real queue row, worked it, stamped today — valid, no collision. LESSON: copy queue paths VERBATIM, never pattern-complete.
+- Boundary check RUNNING → /tmp/batch353.log (npm run lint && npm run test:run, zero subagents in flight). Batch result + PROGRESS REPORT appended here when it lands; batch #354 dispatches only after.
+- BATCH #353 GREEN (2026-12-23): lint clean; 4103 files, 41,192 passed, ZERO failures EXIT:0 (164s, /tmp/batch353.log). 15 batch lanes + 5 spill lanes all GATE-PASS; 4 bug items flushed (3 🗑 + 1 📌).
+- ## Batch #353 — PROGRESS: completed 2431 / remaining 1450 (total 3881). Strict drop holds (1470→1450, exact −20).
+- Batch #354 head: from the fresh recount (lanes run2#3577–#3591). Marker canon: LOCAL date 2026-12-23.
+- BATCH #354 DISPATCH COMPLETE (2026-12-23): 15 batch lanes run2#3577–#3591 ALL GATE-PASS + spill lane run2#3592 (CharActionModals.rendering, REMOTE) in flight, counted toward batch #355. Ledger flushed (35 run2# lines total); bug flush DONE (1 🔴 SpellDetailPopup.jsx:64, 2 ⚠ handlePlainDamage.js:737 + CharAbilities.jsx ||-family, 2 🗑 CharClassFeatures.jsx:876 + handleNpcSaveDamage.js:616-622/:775-777, 1 📌 test-hygiene family → mirrored to future-tidyup.md).
+- Batch #354 boundary check PENDING drain of run2#3592 → then /tmp/batch354.log + PROGRESS REPORT → batch #355 dispatch.
+- BATCH #354 GREEN (2026-12-23): lint clean; 4103 files, 41,168 passed, ZERO failures EXIT:0 (/tmp/batch354.log; −24 tests vs #353 = net reduction). 15/15 batch lanes GATE-PASS; bug flush done (1 🔴 + 2 ⚠ + 2 🗑 + 1 📌 family).
+- NOTE: run2#3592 (CharActionModals.rendering) was a spill lane dispatched after the 15th lane landed — GATE-PASS, counted toward batch #355. Batch #354's 15 lanes = run2#3577–#3591.
+- ## Batch #354 — PROGRESS: completed 2447 / remaining 1434 (total 3881). Strict drop holds (1450→1434, exact −16).
+- Batch #355 head: from the fresh recount (lanes run2#3593–#3607). Marker canon: LOCAL date 2026-12-23.
+- BATCH #355 DISPATCH COMPLETE (2026-12-23): 15 batch lanes run2#3593–#3607 ALL GATE-PASS + spill lanes run2#3592/3608/3609 GATE-PASS (counted toward #356), run2#3610 (secondaryDamage, LOCAL) + 2 more spill slots in flight. Ledger flushed (51 run2# lines total: #353 20 + #354 15 + #355 16). Bug flush DONE (1 ⚠ semantics-ruling CharConditions dual-total + 2 ⚠ latent Class-A/popup + 2 🗑 Class-E + 4 📌 families → mirrored).
+- Batch #355 boundary check PENDING drain → then /tmp/batch355.log + PROGRESS REPORT → batch #356 dispatch.
+- BATCH #355 GREEN (2026-12-23): lint clean; 4103 files, 41,158 passed, ZERO failures EXIT:0 (/tmp/batch355.log; −10 vs #354). 15/15 batch lanes GATE-PASS; spill lanes 3592/3608/3609/3610 GATE-PASS (counted toward #356). Bug flush done.
+- PENDING FLUSH for #356: run2#3610 SOURCE BUG — handlePlainDamage.js:224 secondary-leg invisibility end gates on raw finalDamage > 0 while primary flow (:1615-1619) uses resolveAppliedDamage counting intercepted damageDealt (intercepted leg never ends invisibility; same raw pattern :815; unpinned) — 🔴-grade behavioral inconsistency, report-only.
+- ## Batch #355 — PROGRESS: completed 2465 / remaining 1416 (total 3881). Strict drop holds (1434→1416, exact −18).
+- Batch #356 head: from the fresh recount (lanes run2#3611–#3625). Marker canon: LOCAL date 2026-12-23.
+> ## ORCHESTRATOR NOTE — 2026-12-24 DAY BOUNDARY (mid batch #356)
+> Local date rolled 2026-12-23 → 2026-12-24 mid-batch. Marker canon is the LOCAL `date +%F`: run2#3611–#3618 are stamped 2026-12-23, run2#3619 onward 2026-12-24. BOTH stamp dates are VALID completions (marker ≥ lastChange → not re-queued); the day tick is expected, NOT a stall. Batch #356's boundary check + progress report use the fresh recount at completion time.
+- BATCH #356 DISPATCH COMPLETE (2026-12-24): 15 batch lanes run2#3611–#3625 ALL GATE-PASS (run2#3611–#3618 stamped 2026-12-23, run2#3619–#3625 stamped 2026-12-24 — day-boundary rule, both valid). Ledger flushed (66 run2# lines). Bug flush DONE (3 ⚠ latent + 2 🗑 Class-E + 1 📌 charter-excluded + 1 📌 stale-comment family → mirrored).
+- In flight (spill, counted toward #357): run2#3626 combatSuperiorityAttackRider (LOCAL), run2#3627 mn003 grantAttack (REMOTE), run2#3628 combatSuperiorityHandler (LOCAL). Boundary check PENDING their drain → /tmp/batch356.log + PROGRESS REPORT.
+- BATCH #356 GREEN + MEGA-FLUSH COMPLETE (2026-12-24): boundary check ran after ALL work drained — lint clean; 4103 files, 40,864 passed, ZERO failures EXIT:0 (/tmp/batch356.log; −294 vs the #355 check = cumulative trims of 98 lanes). Ledger: 152 run2# lines (ALL lanes #3557–#3708 GATE-PASS; the #3608–#3610 gap lanes were gated-but-unflushed and are now inserted at their chronological position). Bug flush: 32 items (3 🔴 + 11 🗑 + 8 ⚠ + 10 📌) + cross-file family mirrored.
+- ## MEGA-FLUSH PROGRESS: completed 2563 / remaining 1318 (total 3881). 1434→1318 = −116 vs 117 flushed lanes; 1 file re-queued by the day-boundary effect (2026-12-23 marker vs 2026-12-24 dirty-tree lastChange) — expected, not a stall. Strict drop holds.
+- LESSON RECORDED (orchestrator): do NOT let continuous spill dispatch defer a boundary check indefinitely — the drain rule exists so the suite runs against a settled tree; when the 15th lane lands, run the check even if spill slots could take work.
+- Batch #357 head: from the 1318 recount (lanes run2#3709–#3723). Marker canon: LOCAL date 2026-12-24.
+- BATCH #357 DISPATCH COMPLETE (2026-12-24): 15 batch lanes run2#3709–#3723 ALL GATE-PASS; NO spill lanes this batch (the hold-lesson honored — free slots held so the boundary check ran at drain). Ledger flushed (167 run2# lines total). Bug flush DONE (3 🔴 + 4 🗑 + 2 ⚠ + 5 📌 = 14 items + cross-file family mirrored).
+- Batch #357 boundary check RUNNING → /tmp/batch357.log (zero subagents in flight). Batch result + PROGRESS REPORT appended here when it lands; batch #358 dispatches only after.
+- BATCH #357 GREEN (2026-12-24): lint clean; 4103 files, 40,835 passed, ZERO failures EXIT:0 (/tmp/batch357.log; −29 net). 15/15 lanes GATE-PASS; 14 bug items flushed. NO spill lanes (hold-lesson honored).
+- ## Batch #357 — PROGRESS: completed 2578 / remaining 1303 (total 3881). Strict drop holds (1318→1303, exact −15).
+- Batch #358 head: from the 1303 recount (lanes run2#3724–#3738). Marker canon: LOCAL date 2026-12-24.
+- BATCH #358 DISPATCH COMPLETE (2026-12-24): 15 batch lanes run2#3724–#3738 ALL GATE-PASS + spill lanes run2#3739/3740 GATE-PASS (counted toward #359) + run2#3741/3742 in flight. Ledger flushed (182 run2# lines). Bug flush DONE (4 ⚠/🗑 + 2 📌 = 6 items + cross-file family mirrored).
+- DISPATCH ERROR NOTE (run2#3742): the first dispatch prompt omitted the file path; a correction follow-up with the verbatim path (reactionSpellHandler.test.js) was sent to the same subagent session before it could act on a wrong file. Lesson: populate the path BEFORE dispatching.
+- Batch #358 boundary check PENDING drain of run2#3741 + run2#3742 → then /tmp/batch358.log + PROGRESS REPORT → batch #359 dispatch.
+- BATCH #358 SPILL FLUSH COMPLETE (2026-12-24): 14 spill lanes run2#3739–#3752 ALL GATE-PASS (counted toward batch #359). Ledger: 196 run2# lines. Bug flush: 15 items (1 🔴 + 5 🗑 + 5 ⚠ + 4 📌 incl. the turnStartEffects re-adjudication flag) + cross-file family mirrored.
+- ALL SUBAGENTS DRAINED — batch #358 boundary check RUNNING → /tmp/batch358.log. On completion: record GREEN + PROGRESS REPORT (fresh recount), then dispatch batch #359 at full cap (2 LOCAL + 1 REMOTE) from the recount head.
+- BATCH #358 GREEN (2026-12-24): lint clean; 4103 files, 40,732 passed, ZERO failures EXIT:0 (/tmp/batch358.log; −103 net). 15/15 batch lanes + 14 spill lanes GATE-PASS; 30 bug items flushed across the batch + spill flushes.
+- ## Batch #358 — PROGRESS: completed 2607 / remaining 1274 (total 3881). Strict drop holds (1303→1274, exact −29).
+- Batch #359 head: from the 1274 recount (lanes run2#3753–#3767). Marker canon: LOCAL date 2026-12-24.
+- BATCH #359 DISPATCH COMPLETE (2026-12-24): 15 batch lanes run2#3753–#3767 ALL GATE-PASS + spill lanes run2#3757/3761/3764/3765/3766 GATE-PASS (counted toward #360) + run2#3768 (actionPipeline, LOCAL) in flight. Ledger: 211 run2# lines. Bug flush: 3 items (1 🔴 + 1 🗑 + 1 ⚠) + 1 📌 owner-call + 2 corroborations + cross-file family mirrored.
+- Batch #359 boundary check PENDING drain of run2#3768 → then /tmp/batch359.log + PROGRESS REPORT → batch #360 dispatch.
+- BATCH #359 GREEN (2026-12-24): lint clean; 4103 files, 40,700 passed, ZERO failures EXIT:0 (/tmp/batch359.log; −32 net). 15/15 batch lanes + spill run2#3768 GATE-PASS; 3 new bug items + 1 📌 + 2 corroborations flushed.
+- ## Batch #359 — PROGRESS: completed 2623 / remaining 1258 (total 3881). Strict drop holds (1274→1258, exact −16).
+- Batch #360 head: from the 1258 recount (lanes run2#3769–#3783). Marker canon: LOCAL date 2026-12-24. run2#3768's outcome is in the mirror awaiting the #360 flush.
+- BATCH #360 DISPATCH COMPLETE (2026-12-24): 15 batch lanes run2#3769–#3783 ALL GATE-PASS + spill lanes run2#3784/3785 GATE-PASS (counted toward #361). Ledger: 226 run2# lines (batch #360's 15 flushed; #3784/#3785 outcomes in the mirror awaiting the #361 flush). Bug flush: 2 🔴 + 3 ⚠ + 1 🗑 + 4 📌 = 10 items + 2 corroborations + cross-file family mirrored.
+- ALL SUBAGENTS DRAINED — batch #360 boundary check RUNNING → /tmp/batch360.log. On completion: record GREEN + PROGRESS REPORT (fresh recount), then dispatch batch #361 at full cap.
+- BATCH #360 GREEN (2026-12-24): lint clean; 4103 files, 40,665 passed, ZERO failures EXIT:0 (/tmp/batch360.log; −35 net). 15/15 batch lanes + 2 spills GATE-PASS; 10 bug items + 2 corroborations flushed.
+- ## Batch #360 — PROGRESS: completed 2640 / remaining 1241 (total 3881). Strict drop holds (1258→1241, exact −17).
+- Batch #361 head: from the 1241 recount (lanes run2#3786–#3800). Marker canon: LOCAL date 2026-12-24. Spill outcomes #3784/#3785 in the mirror await the #361 flush.
+- BATCH #361 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3786–#3800 ALL GATE-PASS (no spills this batch — every slot went to a batch lane). All subagents drained to zero.
+- Batch #361 boundary check RUNNING -> /tmp/batch361.log. On completion: flush ledger (15 lines) + bugs (5 ⚠ + 2 🗑 + 5 📌 + cross-file family) + tidyup mirror + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #362 (lanes run2#3801–#3815).
+- BATCH #361 GREEN (2026-12-24): lint clean; 4103 files, 40,595 passed, ZERO failures EXIT:0 (/tmp/batch361.log; −70 net). 15/15 lanes GATE-PASS, no spills. Ledger: 241 run2# lines. Bug flush: 0 🔴 + 5 ⚠ + 2 🗑 + 5 📌 = 12 items + 2 corroborations + cross-file family mirrored.
+- ## Batch #361 — PROGRESS: completed 2655 / remaining 1226 (total 3881). Strict drop holds (1241→1226, exact −15).
+- Batch #362 head: from the 1226 recount (lanes run2#3801–#3815). Marker canon: LOCAL date 2026-12-24.
+- BATCH #362 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3801–#3815 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #362 boundary check RUNNING -> /tmp/batch362.log. On completion: flush ledger (15 lines) + bugs (1 🔴 + 2 ⚠ + 1 🗑 + 2 📌 + INFO notes) + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #363 (lanes run2#3816–#3830).
+- BATCH #362 GREEN (2026-12-24): lint clean; 4103 files, 40,517 passed, ZERO failures EXIT:0 (/tmp/batch362.log; −78 net). 15/15 lanes GATE-PASS, no spills. Ledger: 256 run2# lines. Bug flush: 1 🔴 + 2 ⚠ + 1 🗑 + 2 📌 = 6 items + 3 INFO notes.
+- ## Batch #362 — PROGRESS: completed 2670 / remaining 1211 (total 3881). Strict drop holds (1226→1211, exact −15).
+- Batch #363 head: from the 1211 recount (lanes run2#3816–#3830). Marker canon: LOCAL date 2026-12-24.
+- BATCH #363 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3816–#3830 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #363 boundary check RUNNING -> /tmp/batch363.log. On completion: flush ledger (15 lines) + bugs (1 ⚠ BendFateModal dead-branch/||-collapse + 1 📌 DragonCompanion inline styles + 2 INFO) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #364 (lanes run2#3831–#3845).
+- BATCH #363 GREEN (2026-12-24): lint clean; 4103 files, 40,464 passed, ZERO failures EXIT:0 (/tmp/batch363.log; −53 net). 15/15 lanes GATE-PASS, no spills. Ledger: 271 run2# lines. Bug flush: 1 ⚠ + 1 📌 + 2 INFO + 6 re-verified corroboration items.
+- ## Batch #363 — PROGRESS: completed 2685 / remaining 1196 (total 3881). Strict drop holds (1211→1196, exact −15).
+- Batch #364 head: from the 1196 recount (lanes run2#3831–#3845). Marker canon: LOCAL date 2026-12-24.
+- BATCH #364 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3831–#3845 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #364 boundary check RUNNING -> /tmp/batch364.log. On completion: flush ledger (15 lines) + bugs (2 ⚠ SacredWeaponModal + 4 📌 inline-style family + 3 INFO) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #365 (lanes run2#3846–#3860).
+- BATCH #364 GREEN (2026-12-24): lint clean; 4103 files, 40,406 passed, ZERO failures EXIT:0 (/tmp/batch364.log; −58 net). 15/15 lanes GATE-PASS, no spills. Ledger: 286 run2# lines. Bug flush: 2 ⚠ + 4 📌 (inline-style family) + 3 INFO.
+- ## Batch #364 — PROGRESS: completed 2700 / remaining 1181 (total 3881). Strict drop holds (1196→1181, exact −15).
+- Batch #365 head: from the 1181 recount (lanes run2#3846–#3860). Marker canon: LOCAL date 2026-12-24.
+- BATCH #365 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3846–#3860 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #365 boundary check RUNNING -> /tmp/batch365.log. On completion: flush ledger (15 lines) + bugs (1 🔴 CharSheet.handlers NaN-brick + 4 ⚠ + 1 🗑 + 4 📌 + INFO) + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #366 (lanes run2#3861–#3875).
+- BATCH #365 GREEN (2026-12-24): lint clean; 4103 files, 40,350 passed, ZERO failures EXIT:0 (/tmp/batch365.log; −56 net). 15/15 lanes GATE-PASS, no spills. Ledger: 301 run2# lines. Bug flush: 1 🔴 (CharSheet.handlers NaN-brick) + 4 ⚠ + 1 🗑 + 4 📌 + 1 INFO.
+- ## Batch #365 — PROGRESS: completed 2715 / remaining 1166 (total 3881). Strict drop holds (1181→1166, exact −15).
+- Batch #366 head: from the 1166 recount (lanes run2#3861–#3875). Marker canon: LOCAL date 2026-12-24.
+- BATCH #366 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3861–#3875 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #366 boundary check RUNNING -> /tmp/batch366.log. On completion: flush ledger (15 lines) + bugs (3 ⚠ + 3 🗑 + 2 📌 + cross-file family) + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #367 (lanes run2#3876–#3890).
+- BATCH #366 GREEN (2026-12-24): lint clean; 4103 files, 40,315 passed, ZERO failures EXIT:0 (/tmp/batch366.log; −35 net). 15/15 lanes GATE-PASS, no spills. Ledger: 316 run2# lines. Bug flush: 3 ⚠ + 3 🗑 + 2 📌 + 1 INFO + cross-file family mirrored.
+- ## Batch #366 — PROGRESS: completed 2730 / remaining 1151 (total 3881). Strict drop holds (1166→1151, exact −15).
+- Batch #367 head: from the 1151 recount (lanes run2#3876–#3890). Marker canon: LOCAL date 2026-12-24.
+- BATCH #367 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3876–#3890 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #367 boundary check RUNNING -> /tmp/batch367.log. On completion: flush ledger (15 lines) + bugs (2 ⚠ + 1 🗑 + INFO notes) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #368 (lanes run2#3891–#3905).
+- BATCH #367 GREEN (2026-12-24): lint clean; 4103 files, 40,295 passed, ZERO failures EXIT:0 (/tmp/batch367.log; −20 net). 15/15 lanes GATE-PASS, no spills. Ledger: 331 run2# lines. Bug flush: 2 ⚠ + 1 🗑 + 1 📌 + 3 INFO + cross-file family mirrored.
+- ## Batch #367 — PROGRESS: completed 2745 / remaining 1136 (total 3881). Strict drop holds (1151→1136, exact −15).
+- Batch #368 head: from the 1136 recount (lanes run2#3891–#3905). Marker canon: LOCAL date 2026-12-24.
+- BATCH #368 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3891–#3905 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #368 boundary check RUNNING -> /tmp/batch368.log. On completion: flush ledger (15 lines) + bugs (1 ⚠ SaveAttackHealModal ?? 0 fallback + 1 📌 :3721 fragile idiom + INFO notes) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #369 (lanes run2#3906–#3920).
+- BATCH #368 GREEN (2026-12-24): lint clean; 4103 files, 40,279 passed, ZERO failures EXIT:0 (/tmp/batch368.log; −16 net). 15/15 lanes GATE-PASS, no spills. Ledger: 346 run2# lines. Bug flush: 1 ⚠ (SaveAttackHealModal ?? 0 fallback) + 1 📌 (:3721 fragile idiom) + 2 INFO + cross-file family mirrored.
+- ## Batch #368 — PROGRESS: completed 2760 / remaining 1121 (total 3881). Strict drop holds (1136→1121, exact −15).
+- Batch #369 head: from the 1121 recount (lanes run2#3906–#3920). Marker canon: LOCAL date 2026-12-24.
+- BATCH #369 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3906–#3920 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #369 boundary check RUNNING -> /tmp/batch369.log. On completion: flush ledger (15 lines) + bugs (1 ⚠ effectDescriptions Cursed + 1 🗑 MonsterCardModal:517 + INFO notes) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #370 (lanes run2#3921–#3935).
+- BATCH #369 GREEN (2026-12-24): lint clean; 4103 files, 40,269 passed, ZERO failures EXIT:0 (/tmp/batch369.log; −10 net). 15/15 lanes GATE-PASS, no spills. Ledger: 361 run2# lines. Bug flush: 1 ⚠ (Cursed description = Poisoned copy) + 1 🗑 (MonsterCardModal:517 dead ??) + 4 INFO + cross-file family mirrored.
+- ## Batch #369 — PROGRESS: completed 2775 / remaining 1106 (total 3881). Strict drop holds (1121→1106, exact −15).
+- Batch #370 head: from the 1106 recount (lanes run2#3921–#3935). Marker canon: LOCAL date 2026-12-24.
+- BATCH #370 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3921–#3935 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero. Orchestrator follow-up applied to run2#3926 (sibling-gated-press hole — applied successfully).
+- Batch #370 boundary check RUNNING -> /tmp/batch370.log. On completion: flush ledger (15 lines) + bugs (1 ⚠ ConditionEffectBadges click-affordance + 1 📌 clairvoyant hardcoded reason + INFO notes) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #371 (lanes run2#3936–#3950).
+- BATCH #370 GREEN (2026-12-24): lint clean; 4103 files, 40,234 passed, ZERO failures EXIT:0 (/tmp/batch370.log; −35 net). 15/15 lanes GATE-PASS, no spills. Ledger: 376 run2# lines. Bug flush: 1 ⚠ (ConditionEffectBadges click-affordance) + 1 📌 (clairvoyant hardcoded reason) + 2 INFO + cross-file family mirrored. Orchestrator follow-up to run2#3926 applied (sibling-gated-press hole).
+- ## Batch #370 — PROGRESS: completed 2790 / remaining 1091 (total 3881). Strict drop holds (1106→1091, exact −15).
+- Batch #371 head: from the 1091 recount (lanes run2#3936–#3950). Marker canon: LOCAL date 2026-12-24.
+- BATCH #371 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3936–#3950 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #371 boundary check RUNNING -> /tmp/batch371.log. On completion: flush ledger (15 lines) + bugs (4 ⚠ + 1 🗑 + 2 📌 + INFO notes) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #372 (lanes run2#3951–#3965).
+- BATCH #371 GREEN (2026-12-24): lint clean; 4103 files, 40,201 passed, ZERO failures EXIT:0 (/tmp/batch371.log; −33 net). 15/15 lanes GATE-PASS, no spills. Ledger: 391 run2# lines. Bug flush: 4 ⚠ + 1 🗑 (computeConcentrationDc dead export) + 2 📌 + 3 INFO + cross-file family mirrored.
+- ## Batch #371 — PROGRESS: completed 2805 / remaining 1076 (total 3881). Strict drop holds (1091→1076, exact −15).
+- Batch #372 head: from the 1076 recount (lanes run2#3951–#3965). Marker canon: LOCAL date 2026-12-24.
+- BATCH #372 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3951–#3965 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #372 boundary check RUNNING -> /tmp/batch372.log. On completion: flush ledger (15 lines) + bugs (1 ⚠ speed||30 + 1 🗑 isBattleMaster dead export + INFO notes) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #373 (lanes run2#3966–#3980).
+- BATCH #372 GREEN (2026-12-24): lint clean; 4103 files, 40,179 passed, ZERO failures EXIT:0 (/tmp/batch372.log; −22 net). 15/15 lanes GATE-PASS, no spills. Ledger: 406 run2# lines. Bug flush: 1 ⚠ (speed || 30 fabrication) + 1 🗑 (isBattleMaster dead export) + 2 INFO + cross-file family mirrored.
+- ## Batch #372 — PROGRESS: completed 2820 / remaining 1061 (total 3881). Strict drop holds (1076→1061, exact −15).
+- Batch #373 head: from the 1061 recount (lanes run2#3966–#3980). Marker canon: LOCAL date 2026-12-24.
+- BATCH #373 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3966–#3980 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #373 boundary check RUNNING -> /tmp/batch373.log. On completion: flush ledger (15 lines) + bugs (3 ⚠ + 2 🗑 + 3 📌 + INFO notes) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #374 (lanes run2#3981–#3995).
+- BATCH #373 GREEN (2026-12-24): lint clean; 4103 files, 40,162 passed, ZERO failures EXIT:0 (/tmp/batch373.log; −17 net). 15/15 lanes GATE-PASS, no spills. Ledger: 421 run2# lines. Bug flush: 3 ⚠ + 2 🗑 + 3 📌 + 4 INFO + cross-file family mirrored.
+- ## Batch #373 — PROGRESS: completed 2835 / remaining 1046 (total 3881). Strict drop holds (1061→1046, exact −15).
+- Batch #374 head: from the 1046 recount (lanes run2#3981–#3995). Marker canon: LOCAL date 2026-12-24.
+- INCIDENT (run2#3990, 2026-12-24): dispatch prompt transcribed the queue path as .test.jsx; the real file (and queue line 10) is .test.js. Subagent reconciled correctly; GATE-PASS on the actual path; no work lost. Lesson: copy queue paths verbatim (the earlier typo lesson holds).
+- BATCH #374 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3981–#3995 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero. Incident: run2#3990 path transcription (.jsx vs .js) — reconciled, recorded above.
+- Batch #374 boundary check RUNNING -> /tmp/batch374.log. On completion: flush ledger (15 lines) + bugs (6 ⚠ + 1 🗑 + 2 📌 + INFO notes) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #375 (lanes run2#3996–#4010).
+- BATCH #374 GREEN (2026-12-24): lint clean; 4103 files, 40,142 passed, ZERO failures EXIT:0 (/tmp/batch374.log; −20 net). 15/15 lanes GATE-PASS, no spills. Ledger: 436 run2# lines. Bug flush: 6 ⚠ + 1 🗑 + 2 📌 + 4 INFO + cross-file family mirrored.
+- ## Batch #374 — PROGRESS: completed 2850 / remaining 1031 (total 3881). Strict drop holds (1046→1031, exact −15).
+- Batch #375 head: from the 1031 recount (lanes run2#3996–#4010). Marker canon: LOCAL date 2026-12-24.
+- BATCH #375 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#3996–#4010 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #375 boundary check RUNNING -> /tmp/batch375.log. On completion: flush ledger (15 lines) + bugs (7 ⚠ + 2 🗑 + 1 📌 + INFO notes incl. the ~20-service slotLevel || family) + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #376 (lanes run2#4011–#4025).
+- BATCH #375 GREEN (2026-12-24): lint clean; 4103 files, 40,109 passed, ZERO failures EXIT:0 (/tmp/batch375.log; −33 net). 15/15 lanes GATE-PASS, no spills. Ledger: 451 run2# lines. Bug flush: 7 ⚠ + 2 🗑 + 1 📌 + 5 INFO + cross-file family mirrored.
+- ## Batch #375 — PROGRESS: completed 2865 / remaining 1016 (total 3881). Strict drop holds (1031→1016, exact −15).
+- Batch #376 head: from the 1016 recount (lanes run2#4011–#4025). Marker canon: LOCAL date 2026-12-24.
+- BATCH #376 DISPATCH COMPLETE (2026-12-24): 15/15 lanes run2#4011–#4025 ALL GATE-PASS (no spills — every slot went to a batch lane). All subagents drained to zero.
+- Batch #376 boundary check RUNNING -> /tmp/batch376.log. On completion: flush ledger (15 lines) + bugs (5 ⚠ + 1 🗑 + 2 📌 + INFO notes) + cross-file family to tidyup + state, recount, record GREEN + PROGRESS REPORT, then dispatch batch #377 (lanes run2#4026–#4040).

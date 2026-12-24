@@ -1,5 +1,5 @@
-// @maintained-by-ai 2026-10-16
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+// @maintained-by-ai 2026-12-24
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharBonusActions from './CharBonusActions.jsx';
 
@@ -216,25 +216,18 @@ describe('CharBonusActions - Interactive', () => {
     });
   });
 
-  describe('bonus attack row click lanes', () => {
-    it('dispatches onAttackClick when the hit bonus is clicked', () => {
-      const attack = { name: 'Main Gauche', range: 5, hitBonus: 5, damage: '1d4+3', damageType: 'Piercing', type: 'Bonus Action' };
-      const onAttackClick = vi.fn();
-      render(<CharBonusActions playerStats={createStats({ attacks: [attack] })} campaignName={CAMPAIGN} onAttackClick={onAttackClick} exhaustionPenalty={0} />);
-
-      const hitCell = screen.getByText('+5');
-      expect(hitCell).toHaveClass('clickable');
-      fireEvent.click(hitCell);
-      expect(onAttackClick).toHaveBeenCalledWith(attack);
-    });
-
+  describe('save DC bonus attack damage routing', () => {
+    // Adjacent lanes are pinned elsewhere: the 'DC 14 CON' hit-column display
+    // for save DC rows in CharBonusActions.rendering.test.jsx, and the plain
+    // hit-cell onAttackClick dispatch in CharBonusActions.edgeCases.test.jsx
+    // (Run2 #22 delegation arm). This lane pins the damage-cell routing unique
+    // to save DC attacks: the damage chip dispatches onResolveSpellDamage (the
+    // save pipeline), never the simple damage roll.
     it('dispatches onResolveSpellDamage when a save DC attack\'s damage is clicked', () => {
       const saveDcAttack = { name: 'Cone of Cold', range: 60, saveDc: 14, saveType: 'CON', damage: '8d8', damageType: 'Cold', type: 'Bonus Action' };
       const onResolveSpellDamage = vi.fn();
       render(<CharBonusActions playerStats={createStats({ attacks: [saveDcAttack] })} campaignName={CAMPAIGN} onResolveSpellDamage={onResolveSpellDamage} />);
 
-      // Hit column shows the save DC instead of a to-hit bonus.
-      expect(screen.getByText('DC 14 CON')).toBeInTheDocument();
       fireEvent.click(screen.getByText('8d8'));
       expect(onResolveSpellDamage).toHaveBeenCalledWith(saveDcAttack);
     });
@@ -257,42 +250,38 @@ describe('CharBonusActions - Interactive', () => {
       expect(!!screen.queryByText('Eat Bolstering Treat:')).toBe(show);
     });
 
-    it.each([
-      { label: 'regular treat spends a bolsteringTreat', bolstering: 2, chef: 0, cannotAct: false, spentKey: 'bolsteringTreat', remaining: 1 },
-      { label: 'chef count takes precedence', bolstering: 2, chef: 2, cannotAct: false, spentKey: 'chefBolsteringTreats', remaining: 1 },
-      { label: 'cannotAct blocks all consumption', bolstering: 2, chef: 0, cannotAct: true, spentKey: null },
-    ])('click: $label', async ({ bolstering, chef, cannotAct, spentKey, remaining }) => {
-      mockTreatCounts(bolstering, chef);
+    // Single-press consumption (bolsteringTreat lane, chef precedence, the
+    // temp-HP grant, and the temp_hp log stamps) is pinned STRONGER in
+    // CharBonusActions.doublePressLatch.test.jsx (mirror-runtime, count-based
+    // census) — not duplicated here. The cannotAct leg is unique to this file:
+    // the treat row stays VISIBLE under cannotAct (unlike Apply Poison), so
+    // the handler's assertCanAct gate is the only refusal.
+    it('cannotAct blocks consumption — zero writes', () => {
+      mockTreatCounts(2, 0);
       const stats = createStats({ proficiency: 3, bonusActions: [{ name: 'TestFeature', description: 'test' }] });
-      render(<CharBonusActions playerStats={stats} campaignName={CAMPAIGN} cannotAct={cannotAct} />);
+      render(<CharBonusActions playerStats={stats} campaignName={CAMPAIGN} cannotAct />);
+      expect(screen.getByText('Eat Bolstering Treat:')).toBeInTheDocument();
+
       fireEvent.click(screen.getByText('Eat Bolstering Treat:'));
 
-      if (spentKey) {
-        await waitFor(() => {
-          expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', spentKey, remaining, CAMPAIGN);
-        });
-        expect(setTempHp).toHaveBeenCalledWith('TestCharacter', 3, CAMPAIGN);
-        // #7 family conversion (owner ruling 2026-12-20 W-LOGFAMILY): the treat
-        // grant rides the dedicated temp_hp row class — canonical stamps.
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'temp_hp', targetName: 'TestCharacter', amount: 3, sourceName: 'Bolstering Treat' }));
-      } else {
-        expect(setTempHp).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-      }
+      expect(setTempHp).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
     });
 
-    // NaN-GATE family corrupt-face pin (fixpass#18 idiom, #361 pattern) — the
+    // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
     // validate-first guard in handleEatBolsteringTreat: pre-fix, a corrupt
     // treat-uses bucket coerced to NaN, `NaN <= 0` was FALSE, and the spend
-    // wrote NaN−1 (plus a temp-HP grant). Driven through the click-time FRESH
-    // read (the row renders from a finite pool; another writer corrupts the
-    // bucket before the click).
+    // wrote NaN−1 (plus a temp-HP grant). Two discriminating faces cover the
+    // `!Number.isFinite` branch: a non-numeric string (Number() coercion →
+    // NaN — objects and NaN literals coerce identically) and Infinity (the
+    // branch's other failure mode). Driven through the click-time FRESH read
+    // (the row renders from a finite pool; another writer corrupts the bucket
+    // before the click).
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
-    ])('click: refuses loudly with zero writes when the treat bucket is corrupted before the click (%s)', async (_label, corrupt) => {
+    ])('click: refuses loudly with zero writes when the treat bucket is corrupted before the click (%s)', (_label, corrupt) => {
       mockTreatCounts(2, 0); // the row renders visible from the finite pool
       const stats = createStats({ proficiency: 3, bonusActions: [{ name: 'TestFeature', description: 'test' }] });
       render(<CharBonusActions playerStats={stats} campaignName={CAMPAIGN} />);
@@ -344,31 +333,43 @@ describe('CharBonusActions - Interactive', () => {
       }
     });
 
-    it('click spends a dose, arms poisoned weapons, and logs the use', async () => {
-      mockPoisonDoses(2);
-      render(<CharBonusActions playerStats={poisonStats()} campaignName={CAMPAIGN} />);
-      fireEvent.click(screen.getByText('Apply Poison:'));
+    // The single-press commit census (dose spend, weapon arm, ability_use log)
+    // is also pinned in CharBonusActions.doublePressLatch.test.jsx (mirror
+    // runtime); this lane adds the faces the latch file does not cover: the
+    // poisonedWeaponsActive VALUE and the numeric-string dose face — the
+    // validate-first guard checks finiteness, not typeof, so finite numeric
+    // strings ride the historical spend path untouched (Number('2') − 1 = 1).
+    it.each([
+      { label: 'numeric doses', doses: 2 },
+      { label: 'numeric-string doses', doses: '2' },
+    ])('click: $label spends a dose, arms poisoned weapons, and logs the use', ({ doses }) => {
+      mockPoisonDoses(doses);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        render(<CharBonusActions playerStats={poisonStats()} campaignName={CAMPAIGN} />);
+        fireEvent.click(screen.getByText('Apply Poison:'));
 
-      await waitFor(() => {
         expect(setRuntimeValue).toHaveBeenCalledWith('PoisonCharacter', 'poisonDoses', 1, CAMPAIGN);
-      });
-      expect(setRuntimeValue).toHaveBeenCalledWith('PoisonCharacter', 'poisonedWeaponsActive', true, CAMPAIGN);
-      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'ability_use', abilityName: 'Apply Poison' }));
+        expect(setRuntimeValue).toHaveBeenCalledWith('PoisonCharacter', 'poisonedWeaponsActive', true, CAMPAIGN);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'ability_use', abilityName: 'Apply Poison' }));
+        // Finite faces never trip the validate-first refusal.
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
     // validate-first guard in handleApplyPoison: pre-fix, a corrupt poisonDoses
     // bucket coerced to NaN, `NaN <= 0` was FALSE (the gate PASSED), and the
-    // spend wrote NaN−1 into the bucket. Driven through the click-time FRESH
-    // read (the row renders from a finite pool; another writer corrupts the
-    // bucket before the click — the row's visibility gate fails closed on NaN,
-    // so the race is the reachability lane).
+    // spend wrote NaN−1 into the bucket. Two discriminating faces cover the
+    // `!Number.isFinite` branch (see the treat lane's census note). Driven
+    // through the click-time FRESH read (the row's visibility gate fails closed
+    // on NaN, so the race is the reachability lane).
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
-    ])('click: refuses loudly with zero writes when poisonDoses is corrupted before the click (%s)', async (_label, corrupt) => {
+    ])('click: refuses loudly with zero writes when poisonDoses is corrupted before the click (%s)', (_label, corrupt) => {
       mockPoisonDoses(2); // the row renders visible from the finite pool
       render(<CharBonusActions playerStats={poisonStats()} campaignName={CAMPAIGN} />);
       // Another writer corrupts the bucket before the click.
@@ -388,24 +389,12 @@ describe('CharBonusActions - Interactive', () => {
         consoleErrorSpy.mockRestore();
       }
     });
-
-    it('finite numeric-string dose face rides the historical spend path untouched', async () => {
-      mockPoisonDoses('2');
-      render(<CharBonusActions playerStats={poisonStats()} campaignName={CAMPAIGN} />);
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        fireEvent.click(screen.getByText('Apply Poison:'));
-        await waitFor(() => {
-          expect(setRuntimeValue).toHaveBeenCalledWith('PoisonCharacter', 'poisonDoses', 1, CAMPAIGN);
-        });
-        expect(consoleErrorSpy).not.toHaveBeenCalled();
-      } finally {
-        consoleErrorSpy.mockRestore();
-      }
-    });
   });
 
   describe('Sacred Weapon hit bonus on bonus attacks', () => {
+    // CharActions' own inline sacred-weapon copy is pinned in
+    // CharActions.sacredWeapon2024.test.jsx — this matrix pins THIS
+    // component's sacredWeaponBonusFor lane (bonus-action attacks).
     it.each([
       { label: 'adds CHA to melee attacks', weaponType: 'melee', cha: 4, hasBuff: true, hit: '+9', title: 'Base: +5, Sacred Weapon: +4' },
       { label: 'adds CHA to unarmed attacks', weaponType: 'unarmed', cha: 4, hasBuff: true, hit: '+9', title: 'Base: +5, Sacred Weapon: +4' },

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-24
 // Base lane for useLoggedDiceRollSaves.createSaves: the quick-roll save seam
 // (pending guards → roll → damage threading → sendSaveResult → pending removal →
 // popup) and the Glorious Defense counterattack outcome routing.
@@ -202,7 +202,7 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
         });
 
         it('CLA-324: grants against_spell save advantage only for spell-origin saves', async () => {
-            deps.pendingSaves['prompt-1'] = makePending({
+            const mindSliver = {
                 targetName: 'Wiz',
                 saveType: 'INT',
                 saveDc: 13,
@@ -210,8 +210,8 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
                 name: 'Mind Sliver',
                 formula: '1d6',
                 rolls: [4],
-                isSpellDamage: true,
-            });
+            };
+            deps.pendingSaves['prompt-1'] = makePending({ ...mindSliver, isSpellDamage: true });
             deps.charactersRef.current = [{
                 name: 'Wiz',
                 saveModifiers: [
@@ -223,24 +223,37 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
 
             await quickRollPlayerSave('prompt-1', 'Wiz', 'INT', 13);
             expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'INT', 13, false, true);
+
+            // The "only" leg at the lane level: same character, NON-spell origin →
+            // no advantage. The lane threads isSpellDamage through the census; an
+            // over-granting lane (saveModifiers present ⇒ always advantage) fails here.
+            deps.pendingSaves['prompt-2'] = makePending(mindSliver);
+            await quickRollPlayerSave('prompt-2', 'Wiz', 'INT', 13);
+            expect(rollSaveForCreature).toHaveBeenLastCalledWith(expect.any(Object), 'INT', 13, false, false);
         });
 
         it('popup reports HP from runtime hitPoints for players and from the summary for npcs', async () => {
             const { quickRollPlayerSave } = createSaves(deps);
 
+            // The runtime hitPoints bucket (the canonical player MAX bucket) is
+            // deliberately DIFFERENT from the summary row's maxHp — pins the
+            // player leg's SOURCE (a summary-reading regression shows 20, not 25).
             deps.pendingSaves['prompt-1'] = makePending({ targetName: 'Ally', rawDamage: 10 });
             mockCreatures({ name: 'Ally', type: 'player', ac: 16, currentHp: 20, maxHp: 20 });
             applyDamageToTarget.mockReturnValue({ finalDamage: 5, newHp: 15, damageReduced: true });
-            mockRuntime({ 'Ally|hitPoints': 20 });
+            mockRuntime({ 'Ally|hitPoints': 25 });
             await quickRollPlayerSave('prompt-1', 'Ally', 'DEX', 15);
             expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
                 targetCurrentHp: 15,
-                targetMaxHp: 20,
+                targetMaxHp: 25,
             }));
 
+            // NPC leg: the summary row is the source — a conflicting runtime
+            // bucket must NOT leak into the NPC popup.
             deps.pendingSaves['prompt-2'] = makePending({ rawDamage: 10 });
             mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
             applyDamageToTarget.mockReturnValue({ finalDamage: 10, newHp: 5, damageReduced: false });
+            mockRuntime({ 'Goblin|hitPoints': 99 });
             await quickRollPlayerSave('prompt-2', 'Goblin', 'DEX', 15);
             expect(deps.setPopupHtml).toHaveBeenLastCalledWith(expect.objectContaining({
                 targetCurrentHp: 5,
@@ -252,7 +265,11 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
     // #57 (owner ruling 2026-12-20 — B1-3 parity): the 2014 Resistance armed
     // d4-to-one-save folds at the quick-roll seam too — Bless folds here; the
     // armed d4 now parallels it (the once-then-ends lifecycle is owned by
-    // resistanceHandler.test.js — these pins own the seam wiring).
+    // resistanceHandler.test.js — this pin owns the seam wiring). Unarmed is
+    // byte-inert by the core happy path's untouched-total pin — the consume
+    // call when unarmed has no observable effect at this seam, so no separate
+    // face (the sibling seam's DC-flip pin lives in
+    // saveProcessing.resistance-save.test.js).
     describe('quickRollPlayerSave - Resistance d4 fold (#57)', () => {
         it('the armed d4 folds into the save total — consumed with the target + normalized save type', async () => {
             consumeResistanceSaveBonus.mockReturnValue({ bonus: 3, applied: true });
@@ -268,71 +285,54 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
                 total: 21, // the queued 18 + the armed d4 3
             }));
         });
-
-        it('unarmed: byte-inert zero — the total is untouched', async () => {
-            deps.pendingSaves['prompt-1'] = makePending();
-            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
-            const { quickRollPlayerSave } = createSaves(deps);
-
-            await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15);
-
-            expect(consumeResistanceSaveBonus).toHaveBeenCalledTimes(1);
-            expect(sendSaveResult).toHaveBeenCalledWith('test-campaign', 'Goblin', expect.objectContaining({
-                promptId: 'prompt-1',
-                total: 18,
-            }));
-        });
     });
 
     // B5-6 (single-shape law): the lane's FOURTH computeSaveAdvantage copy
     // converged onto the shared canonical census (services/shared/
     // saveRollAdvantage.js — W15(a) "REROLLS READ ALL ADVANTAGE SOURCES").
-    // These faces pin the lane ASSERTS THROUGH THE CANONICAL CONTRACT: the
-    // census-widening sources the fourth shape never read, and the SP-014
-    // beacon target-match the fourth shape over-granted. A re-fork of a
-    // narrower census into this lane fails these pins RED.
+    // One table pins the lane ASSERTS THROUGH THE CANONICAL CONTRACT: the
+    // census-widening sources the fourth shape never read, the save-condition
+    // match, and the SP-014 beacon target-match pair (the fourth shape
+    // over-granted cross-target). The census LOGIC itself is owned by
+    // saveRollAdvantage.test.js — these rows own the lane's wiring INTO it.
+    // A re-fork of a narrower census into this lane fails these pins RED.
     describe('quickRollPlayerSave - converged canonical census (B5-6)', () => {
-        it('Zealous Presence grants advantage (census widening — the fourth shape never read the buff)', async () => {
-            mockRuntime({ 'Goblin|activeBuffs': [{ effect: 'advantage_attacks_and_saves' }] });
-            deps.pendingSaves['prompt-1'] = makePending();
+        it.each([
+            {
+                label: 'Zealous Presence grants advantage (census widening — the fourth shape never read the buff)',
+                runtime: { 'Goblin|activeBuffs': [{ effect: 'advantage_attacks_and_saves' }] },
+                saveType: 'DEX',
+                expected: true,
+            },
+            {
+                label: "condition-matched saveModifiers grant on the save's own condition (CLA-034 via the canonical census)",
+                runtime: {},
+                characters: [{ name: 'Goblin', saveModifiers: [{ target: 'saving_throw', effect: 'advantage', condition: 'poison' }] }],
+                pending: { saveType: 'CON', saveConditions: ['poison'] },
+                saveType: 'CON',
+                expected: true,
+            },
+            {
+                label: "the target's own beacon_of_hope grants on WIS saves (continuity with the fourth shape)",
+                runtime: { 'campaign|targetEffects': [{ target: 'Goblin', effect: 'beacon_of_hope' }] },
+                saveType: 'WIS',
+                expected: true,
+            },
+            {
+                label: 'a cross-target beacon_of_hope never grants (SP-014 target match — the fourth shape over-granted)',
+                runtime: { 'campaign|targetEffects': [{ target: 'Someone Else', effect: 'beacon_of_hope' }] },
+                saveType: 'WIS',
+                expected: false,
+            },
+        ])('$label', async ({ runtime, characters = [], pending = {}, saveType, expected }) => {
+            mockRuntime(runtime);
+            deps.charactersRef.current = characters;
+            deps.pendingSaves['prompt-1'] = makePending(pending);
             mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
             const { quickRollPlayerSave } = createSaves(deps);
 
-            await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15);
-            expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'DEX', 15, false, true);
-        });
-
-        it('condition-matched saveModifiers grant on the save\'s own condition (CLA-034 via the canonical census)', async () => {
-            deps.pendingSaves['prompt-1'] = makePending({ saveType: 'CON', saveConditions: ['poison'] });
-            deps.charactersRef.current = [{
-                name: 'Goblin',
-                saveModifiers: [{ target: 'saving_throw', effect: 'advantage', condition: 'poison' }],
-            }];
-            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
-            const { quickRollPlayerSave } = createSaves(deps);
-
-            await quickRollPlayerSave('prompt-1', 'Goblin', 'CON', 15);
-            expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'CON', 15, false, true);
-        });
-
-        it('the target\'s own beacon_of_hope grants on WIS saves (continuity with the fourth shape)', async () => {
-            mockRuntime({ 'campaign|targetEffects': [{ target: 'Goblin', effect: 'beacon_of_hope' }] });
-            deps.pendingSaves['prompt-1'] = makePending();
-            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
-            const { quickRollPlayerSave } = createSaves(deps);
-
-            await quickRollPlayerSave('prompt-1', 'Goblin', 'WIS', 15);
-            expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'WIS', 15, false, true);
-        });
-
-        it('a cross-target beacon_of_hope never grants (SP-014 target match — the fourth shape over-granted)', async () => {
-            mockRuntime({ 'campaign|targetEffects': [{ target: 'Someone Else', effect: 'beacon_of_hope' }] });
-            deps.pendingSaves['prompt-1'] = makePending();
-            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
-            const { quickRollPlayerSave } = createSaves(deps);
-
-            await quickRollPlayerSave('prompt-1', 'Goblin', 'WIS', 15);
-            expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'WIS', 15, false, false);
+            await quickRollPlayerSave('prompt-1', 'Goblin', saveType, 15);
+            expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), saveType, 15, false, expected);
         });
     });
 
@@ -389,10 +389,13 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
         // carries defect-naming copy — NOT the misleading "no uses remaining"
         // exhaustion row (a corrupt store is NOT an exhaustion face) — zero writes,
         // no W13=A row.
+        // Representative coercion classes for the ONE isFinite guard: 'abc'
+        // ('' / {} / a literal NaN all converge to Number(...) NaN) and
+        // Infinity (the numeric non-finite class). The full 4-row family is
+        // pinned at the handler twin (gloriousDefenseHandler.test.js) — same
+        // guard, same classes; re-listing all four here adds no confidence.
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('refuses loudly with zero writes when gloriousDefenseUses is %s', async (_label, corrupt) => {
             mockRuntime({
@@ -535,21 +538,32 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
             }));
         });
 
-        it('counters the lastAttack attacker (not any current target)', async () => {
-            mockRuntime({
-                'TestFighter|gloriousDefenseUses': 2,
-                'campaign|lastAttack': lastAttack(9, 'Red Dragon'),
-            });
+        // The attacker-target pin above ('Goblin' exists ONLY in lastAttack) is
+        // the "counters the lastAttack attacker, not any current target" face —
+        // a second test with a different attacker string re-ran the same line.
+        it('an unset bucket defaults to max(1, CHA from charactersRef) — CHA +3 flips d20(10) to a miss and the spend drops 3 → 2', async () => {
+            // The hook's OWN default leg (`storedUses ?? usesMax`, usesMax from
+            // the charactersRef Charisma bonus — the handler twin's uses-default
+            // test covers the HANDLER, not this wiring). d20(10)+7 = 17: vs
+            // AC 16+3 = 19 → MISS → counterattack; a chaMod-1 reading would hit
+            // (17 ≥ 17) and block — the verdict threads the charactersRef CHA.
+            deps.charactersRef.current = [{ name: 'TestFighter', abilities: [{ name: 'Charisma', bonus: 3 }] }];
+            mockRuntime({ 'campaign|lastAttack': lastAttack(10) });
             mockCreatures({
                 type: 'player',
                 name: 'TestFighter',
                 attacks: [{ name: 'Longsword', hitBonus: 5, range: 5 }],
             });
             const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
+
             await triggerGloriousDefenseCounterAttack();
+
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'gloriousDefenseUses', 2, 'test-campaign');
             expect(deps.logAndShow).toHaveBeenCalledWith('Longsword', 5, 'attack', expect.objectContaining({
-                targetName: 'Red Dragon',
+                targetName: 'Goblin',
             }));
+            // Success face: no block popup on any of the refusal legs.
+            expect(deps.setPopupHtml).not.toHaveBeenCalled();
         });
     });
 });

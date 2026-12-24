@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-24
 /**
  * §18 D3 — 2024 dual-ruleset classifier audit (real-data census lane).
  *
@@ -15,6 +15,10 @@
  * are hand-derived ONCE from the classifier decision order
  * (classifyBucket.js: row lane → automation.action → normalizeCastingTime
  * → safe default 'action'), never recomputed from the implementation.
+ *
+ * Consolidation (2026-12-24): per-dialect it.each blocks (24 spell cases +
+ * 4 passive-family cases) collapsed into message-tagged loops — same
+ * assertions, fewer test slots; failure messages still name the dialect/row.
  *
  * Removed from this lane (forwarding cites, 2026-10-19):
  *   - canTakeAction/turnState gate tests — the gate consumes an already-
@@ -94,28 +98,31 @@ describe('D3 audit: spell casting_time census of the REAL spell files', () => {
         expect(distinctSorted(spells5e.map((s) => s.casting_time))).toEqual(sorted(CASTING_GOLDEN_5E.map(([ct]) => ct)));
     });
 
-    it.each(CASTING_GOLDEN_2024)('2024 verbatim spell row, casting_time %s → %s', (casting_time, bucket) => {
-        const row = spells2024.find((s) => (s.casting_time ?? null) === casting_time); // real row, fed as authored
-        expect(row).toBeDefined();
-        expect(classifyBucket(row)).toBe(bucket);
+    it('every 2024 casting_time dialect classifies to its golden bucket (real rows fed as authored)', () => {
+        for (const [casting_time, bucket] of CASTING_GOLDEN_2024) {
+            const row = spells2024.find((s) => (s.casting_time ?? null) === casting_time);
+            expect(row, `2024 disk drift: no row with casting_time ${JSON.stringify(casting_time)}`).toBeDefined();
+            expect(classifyBucket(row), `2024 dialect ${JSON.stringify(casting_time)}`).toBe(bucket);
+        }
     });
 
-    it.each(CASTING_GOLDEN_5E)('5e verbatim spell row, casting_time %s → %s', (casting_time, bucket) => {
-        const row = spells5e.find((s) => s.casting_time === casting_time);
-        expect(row).toBeDefined();
-        expect(classifyBucket(row)).toBe(bucket);
+    it('every 5e casting_time dialect classifies to its golden bucket (real rows fed as authored)', () => {
+        for (const [casting_time, bucket] of CASTING_GOLDEN_5E) {
+            const row = spells5e.find((s) => s.casting_time === casting_time);
+            expect(row, `5e disk drift: no row with casting_time ${JSON.stringify(casting_time)}`).toBeDefined();
+            expect(classifyBucket(row), `5e dialect ${JSON.stringify(casting_time)}`).toBe(bucket);
+        }
     });
 
     // Compound reaction shapes — the §18 D3 bugfix: leading-form resolution
     // existed for bonus ONLY, so '1 reaction, …' defaulted to an Action charge.
-    // Shapes are real authored text (Fighter Telekinetic Thrust automation in
-    // 2024 classes.json; the counterspell wording on 5e sheets), fed as the
-    // casting-time shapes the classifier documents.
-    it.each([
-        ['1 reaction, after attack', 'reaction'],
-        ['1 reaction, when targeted', 'reaction'],
-    ])('compound casting_time %s → %s (leading-form), not a default action charge', (casting_time, bucket) => {
-        expect(classifyBucket({ type: 'spell', automation: { casting_time } })).toBe(bucket);
+    // '1 reaction, after attack' is real authored text (Fighter Telekinetic
+    // Thrust automation in 2024 classes.json); '…when targeted' is the
+    // counterspell-style interrupt shape. Both exercise the leading-form
+    // reaction leg the normalizer passes through unchanged.
+    it('compound reaction casting_time resolves by leading form, not a default action charge', () => {
+        expect(classifyBucket({ type: 'spell', automation: { casting_time: '1 reaction, after attack' } })).toBe('reaction');
+        expect(classifyBucket({ type: 'spell', automation: { casting_time: '1 reaction, when targeted' } })).toBe('reaction');
     });
 });
 
@@ -126,27 +133,28 @@ describe('D3 audit: 2024 clicked-row dialects from the REAL feats/classes JSON',
     it('underscored bonus_action rows charge the BONUS bucket (D3 fix: was defaulting to action)', () => {
         const bonus = rows.filter((r) => r.type === 'bonus_action' || r.automation.action === 'bonus_action');
         expect(bonus.length).toBeGreaterThanOrEqual(20); // feats ×9 typed + class/subclass automation rows
-        for (const r of bonus) expect(classifyBucket(r)).toBe('bonusAction');
+        for (const r of bonus) expect(classifyBucket(r), `bonus row ${r.name}`).toBe('bonusAction');
     });
 
     // The passive family lives in automation.type on rows with NO lane type —
-    // exactly where D3 found them defaulting to a chargeable action. These are
-    // all four such tokens present in the authored JSON (conditional_advantage
+    // exactly where D3 found them defaulting to a chargeable action. All four
+    // tokens present in the authored JSON are censused (conditional_advantage
     // only ever arrives under a typed row, so it is not in this census).
-    it.each(['passive_rule', 'passive_buff', 'passive_immunity', 'save_proficiency'])(
-        'passive family %s (real untyped row) → passive, never a slot charge',
-        (autoType) => {
+    it('passive family on real untyped rows → passive, never a slot charge', () => {
+        for (const autoType of ['passive_rule', 'passive_buff', 'passive_immunity', 'save_proficiency']) {
             const family = rows.filter((r) => !r.type && r.automation.type === autoType);
-            expect(family.length).toBeGreaterThan(0);
-            for (const r of family) expect(classifyBucket(r)).toBe('passive');
-        },
-    );
+            expect(family.length, `no real untyped rows with automation.type ${autoType}`).toBeGreaterThan(0);
+            for (const r of family) expect(classifyBucket(r), `passive-family row ${r.name} (${autoType})`).toBe('passive');
+        }
+    });
 
     it('row lane beats automation on real feat benefits (passive prose never charges)', () => {
         const passiveRow = rows.find((r) => r.type === 'passive' && String(r.automation.type).includes('reaction'));
-        expect(passiveRow).toBeDefined(); // real feats: passive row carrying reaction_bonus
+        expect(passiveRow, 'no real passive row carrying reaction automation').toBeDefined(); // real feats: Leap Aside (passive + reaction_bonus)
         expect(classifyBucket(passiveRow)).toBe('passive');
-        expect(classifyBucket(rows.find((r) => r.type === 'reaction'))).toBe('reaction');
+        const reactionRow = rows.find((r) => r.type === 'reaction');
+        expect(reactionRow, 'no real reaction-typed row').toBeDefined();
+        expect(classifyBucket(reactionRow)).toBe('reaction');
     });
 
     it('non-lane benefit types follow the documented order: casting_time first, then safe default action', () => {
@@ -154,18 +162,21 @@ describe('D3 audit: 2024 clicked-row dialects from the REAL feats/classes JSON',
         // the real special benefit (Bolstering Performance) still lands passive
         // via its automation casting_time — not via the default.
         const special = rows.find((r) => r.type === 'special');
+        expect(special, 'no real special-typed row').toBeDefined();
         expect(classifyBucket(special)).toBe('passive');
         // A row with no lane, no action token and no casting_time defaults to
         // the chargeable 'action' bucket (documented safe direction).
         const noCasting = rows.find((r) => r.type === 'damage' && !r.automation.action && !r.automation.casting_time);
-        expect(noCasting).toBeDefined();
+        expect(noCasting, 'no real signal-less damage row').toBeDefined();
         expect(classifyBucket(noCasting)).toBe('action');
     });
 
     it('focus_points is never a classifier input: a Focus cast still costs the Action', () => {
         // Focus Points spend their own latch upstream (resourceCost 'Focus' in
         // the automation-info sorcery lane); the bucket must stay 'action' so
-        // no future wiring can make a Focus cast slot-free.
+        // no future wiring can make a Focus cast slot-free. Also pins the
+        // unknown-action-token fall-through: 'cast_spell' is not in
+        // ACTION_BUCKET, so resolution continues to the casting lane.
         expect(classifyBucket({ automation: { action: 'cast_spell', casting_time: 'Action', focus_points: 1 } })).toBe('action');
     });
 });

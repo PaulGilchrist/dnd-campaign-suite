@@ -1,43 +1,48 @@
-// @maintained-by-ai 2026-10-19
-// Base lane for ConditionEffectBadges: empty-state canonical (cited by auras
-// #828 / pass-without-trace), plus the base counter/flag faces the sibling
-// lanes explicitly delegate here (save-ability, no-oa-speedy #827): the
-// 'Speed -N' accumulator branches (incl. the 'Speed 0' >=1000 threshold),
-// 'Disadv vs'/'No Adv vs' with guard precedence, '+5 to hit' rider bonus,
-// Insp. Move from inspiringMovementNoOA, the CLA-353 negatives, and the
-// 'No OA' badge faces under owner ruling 4.7 (2026-12-21): the
-// defender-side noOpportunityAttacks-carrier positive + the Disengage
-// mover-side negative (the registry generic copy renders instead).
-// Dropped per carried recs: 'Save Disadv' rider row (#822 — common.test.jsx:82-97
-// owns the surviving-badge + tooltip face through the same guard); 'No OA'
-// label row (#827 — no-oa-speedy.test.jsx:90-99 owns the full face through
-// the same guard). Golden te/aura/control/spell faces, dedupe/order (common
-// #822), click→store removal (#825 lanes), and isLocalhost gating (#820)
-// live in the sibling lanes — never re-pin them here.
+// @maintained-by-ai 2026-12-24
+// Base lane for ConditionEffectBadges: the empty-state canonical (cited by
+// auras #828 / pass-without-trace — and it carries the CLA-353 negative
+// face too: with no flag and no te, the always-on no-OA passive must render
+// ZERO badges, which the exact-count pin proves), plus the base
+// counter/flag faces the sibling lanes explicitly delegate here
+// (save-ability, no-oa-speedy #827): the 'Speed -N' accumulator branches
+// (incl. the 'Speed 0' >=1000 threshold), 'Disadv vs'/'No Adv vs' with
+// guard precedence, '+5 to hit' rider bonus, Insp. Move from
+// inspiringMovementNoOA, the 'No OA' badge faces under owner ruling 4.7
+// (2026-12-21) — the defender-side noOpportunityAttacks-carrier positive +
+// the Disengage mover-side negative (the registry generic copy renders
+// instead) — and the B5-13 consumer-side ac_penalty guard faces
+// (fixpass#1245). Dropped per carried recs: 'Save Disadv' rider row (#822
+// — common.test.jsx:82-97 owns the surviving-badge + tooltip face through
+// the same guard); 'No OA' label row (#827 — no-oa-speedy.test.jsx:90-99
+// owns the full fallback-tooltip face through the same guard); the
+// standalone CLA-353 negative test (2026-12-24 pass — same render as the
+// empty-state canonical with strictly weaker assertions; the exact-count 0
+// pin subsumes it). Golden te/aura/control/spell faces, dedupe/order
+// (common #822), the frozen_grip speed collision (ma1012), click→store
+// removal (#825 lanes), and isLocalhost gating (#820) live in the sibling
+// lanes — never re-pin them here.
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { computeConditionEffects } from '../../services/combat/conditions/conditionEffects.js';
 
+// Trimmed to the two functions the component imports (#828 pattern, as
+// spell-effects): the transitive readers of useRuntimeState never execute
+// in this lane's render path.
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
-    getStore: vi.fn(() => new Map()),
-    useSyncedState: vi.fn(() => [null, vi.fn()]),
-    listeners: new Map(),
-    getRuntimeValue: vi.fn((_name, _key, _campaign) => null),
+    getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
 }));
 
-// Falsy-guard house shape (control-spells/effect-removal pattern): every
-// accumulator guard reads falsy except the reason arrays the builders and
-// applyActiveBuffs may read/push; makeEffects flips exactly the flags a
-// test exercises. Trimmed from 43 fields (REC #830) — unused fields read
-// undefined-falsy safely at jsx:235-294.
+// Falsy-guard house shape (save-ability lane pattern): attackAdvantageReasons
+// is the ONLY accumulator field with no reader-side fallback (applyVowOfEnmity
+// and the buff handlers push into it directly; this lane feeds neither buffs
+// nor allCreatures, but the field stays for safety). Every numeric/boolean
+// guard reads undefined-falsy; makeEffects flips exactly the flags a test
+// exercises.
 const defaultEffects = {
     attackAdvantageReasons: [],
-    targetAdvantageReasons: [],
-    saveAdvantageReasons: [],
-    saveDisadvantage: [],
 };
 
 function makeEffects(overrides = {}) {
@@ -77,6 +82,12 @@ describe('ConditionEffectBadges', () => {
     });
 
     describe('empty state', () => {
+        // Canonical zero-badge pin (cited by auras #828 / pass-without-trace).
+        // It also carries the CLA-353 negative face: the tactical_shift_no_oa
+        // passive is permanent for lv5+ Fighters and must NEVER render an
+        // always-on badge — with no runtime flag and no te, the exact-count 0
+        // proves no guard fires without its flag (a flagless firing would
+        // render ≥1 badge).
         it('should render nothing when conditions is empty and no effects apply', () => {
             renderBadges();
             // Exact count of 0 badges — testid catches span badges too,
@@ -114,18 +125,6 @@ describe('ConditionEffectBadges', () => {
             // Exactly one badge — the key-pinned runtime mock must not light
             // Stealth Attack / Mnv. Move / No OA (Crit) siblings.
             expect(screen.queryAllByTestId('creature-badge')).toHaveLength(1);
-        });
-
-        // CLA-353: the tactical_shift_no_oa passive is permanent for lv5+ Fighters —
-        // it must never render an always-on badge. Protection shows only via the
-        // no_opportunity_attacks te written at Second Wind activation (owner
-        // ruling 4.7(a): through the registry generic badge, never the 'No OA'
-        // defender-side badge).
-        it('does not render any no-OA move badge without inspiringMovementNoOA or the te (CLA-353)', () => {
-            renderBadges();
-            expect(screen.queryByText('Insp. Move')).not.toBeInTheDocument();
-            expect(screen.queryByText('No OA')).not.toBeInTheDocument();
-            expect(screen.queryAllByTestId('creature-badge')).toHaveLength(0);
         });
 
         // Owner ruling 4.7(c) (2026-12-21): the 'No OA' badge is the

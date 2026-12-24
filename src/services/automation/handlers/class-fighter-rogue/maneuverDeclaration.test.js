@@ -1,11 +1,14 @@
+// @maintained-by-ai 2026-12-23
 // S252 F1 — the pre-roll maneuver-declaration lane (2014 Lunging Attack).
 // BOOK: "When you make a melee weapon attack on your turn, you can expend one
 // superiority die to increase your reach for that attack by 5 feet. If you
 // hit, you add the superiority die to the attack's damage roll."
 // Pins: the declaration act (validate-first gates → roll → expend → stamp →
-// logEntries) + the per-attack consumption leg (stamp clear + die transfer +
-// corrupt-stamp loud refusal). The reach consumer lives in
-// contextBuilder-map.test.js (applyDeclaredManeuverReach); the damage fold in
+// logEntries) + the corrupt-stamp loud-refusal leg of the store. The consume
+// leg's HAPPY path (stamp clear + die transfer) and no-stamp inertness are
+// pinned through the REAL leg in contextBuilder-map.test.js
+// (applyDeclaredManeuverReach) — do NOT re-pin them here. The reach consumer
+// lives in contextBuilder-map.test.js; the damage fold in
 // attackRollDamageSteps-bonuses-basic.test.js; the miss hygiene in
 // attackPostProcessing.declaredManeuverDie.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -17,7 +20,6 @@ import {
     consumeDeclaredManeuverReach,
     isMeleeWeaponAttack,
     DECLARED_MANEUVER_KEY,
-    DECLARED_MANEUVER_DIE_KEY,
 } from './maneuverDeclarationStore.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../../services/ui/logService.js';
@@ -159,14 +161,20 @@ describe('S252 F1 — declareManeuverForAttack (the declaration act)', () => {
         expect(refusal[1].description).toContain('Nothing spent.');
     });
 
-    it('refuses at 0 dice (5e — no Relentless free-d8 rescue) — refusal row, zero writes', async () => {
+    it('refuses at 0 dice even for a Relentless holder (5e — the free-d8 latch is 2024-only) — refusal row, zero writes', async () => {
         mockRuntime({
             'TestFighter.BattleMasterManeuvers_selection': ['Lunging Attack'],
             'TestFighter.superiorityDice': 0,
         });
+        // The passive makes the gate claim real: 5e never rides the CLA-286
+        // free-d8 rescue, so even a Relentless holder at 0 dice is refused
+        // (the latch mechanics themselves are pinned in
+        // combatSuperiorityUtils.test.js — this pins the DECLARATION LANE's
+        // refusal ordering: no roll, no spend, no stamp).
+        const stats = makePlayerStats({ automation: { passives: [{ type: 'passive_rule', effect: 'relentless' }] } });
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const result = await declareManeuverForAttack('Lunging Attack', makePlayerStats(), 'test-campaign');
+        const result = await declareManeuverForAttack('Lunging Attack', stats, 'test-campaign');
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('No Superiority Dice remaining');
@@ -177,29 +185,15 @@ describe('S252 F1 — declareManeuverForAttack (the declaration act)', () => {
     });
 });
 
-describe('S252 F1 — consumeDeclaredManeuverReach (the per-attack consumption leg)', () => {
+// The consume leg's happy path (valid stamp → reach + clear + die transfer)
+// and no-stamp inertness are pinned through the REAL leg in
+// contextBuilder-map.test.js (applyDeclaredManeuverReach) — not re-pinned here.
+// What is unique to THIS leaf is the corrupt-stamp refusal branch: loud,
+// cleared, zero sticky.
+describe('S252 F1 — consumeDeclaredManeuverReach (corrupt-stamp loud refusal)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mockRuntime();
-    });
-
-    it('a valid stamp: returns the reach, clears the declaration, transfers the die to the sticky', () => {
-        mockRuntime({
-            'TestFighter.declaredManeuver': { maneuverName: 'Lunging Attack', dieValue: 4, reachFeet: 5, round: 1, timestamp: 1 },
-        });
-
-        const reach = consumeDeclaredManeuverReach('TestFighter', 'test-campaign');
-
-        expect(reach).toBe(5);
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', DECLARED_MANEUVER_KEY, null, 'test-campaign');
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', DECLARED_MANEUVER_DIE_KEY, 4, 'test-campaign');
-    });
-
-    it('no stamp: null, zero writes', () => {
-        mockRuntime({});
-
-        expect(consumeDeclaredManeuverReach('TestFighter', 'test-campaign')).toBeNull();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it.each([

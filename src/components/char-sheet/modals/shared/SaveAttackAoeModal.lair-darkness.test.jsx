@@ -1,15 +1,20 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 // MA-0043 zoneOnly picker seam — Shroud of Darkness (canonical darkness lair
-// action, NO save). Render is inert: save-less copy (15-foot darkness, no DC
-// wording, GM-enforced dispel clause), caster excluded, ZERO writes. Confirm
-// writes a zone te per covered creature (`lair_darkness`, source=caster,
-// dc null, duration until_end_of_zone), the caster tracking key
-// `_lair_darkness_<caster>` {radiusFt:15, saveDc null, no repeat}, one
-// ability_use log carrying the advisory dispel clause, and the summary
-// "armed over" note. ZERO save prompts, ZERO damage, ZERO dice rolls,
-// ZERO lastAttack stamp — saves stay canonically absent, not silently
-// resolved. zoneTe payload shape is disk-pinned by the MonsterCardModal.
-// lair-darkness lane; here it is a hand-authored fixture through the seam.
+// action, NO save). ONE lifecycle test (same fixture/flow as the pre-split
+// render-inert + confirm-arms pair, consolidated): inert render — save-less
+// copy (15-foot darkness, no DC wording, GM-enforced dispel clause), caster
+// excluded, ZERO writes — then Confirm writes a zone te per covered creature
+// (`lair_darkness`, source=caster, dc null, duration until_end_of_zone,
+// FULL-shape pinned: no saveType/recurringDie keys fabricated), the caster
+// tracking key `_lair_darkness_<caster>` {radiusFt:15, saveDc null, no
+// repeat}, and EXACTLY ONE ability_use log carrying the advisory dispel
+// clause + the summary "armed over" note. ZERO save prompts, ZERO damage,
+// ZERO dice rolls, ZERO lastAttack stamp — saves stay canonically absent,
+// not silently resolved. zoneTe payload shape is disk-pinned by the
+// MonsterCardModal.lair-darkness lane; here it is a hand-authored fixture
+// through the seam. Family map (#216): save-less pure arm (this lane) vs
+// save+damage zone arm (lair-zone, MA-0042) vs damageless save+zone
+// composite (lair-sand-cloud).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -63,6 +68,9 @@ vi.mock('../../../../services/rules/combat/rangeCheck.js', () => ({
   isDistanceInRange: vi.fn(() => true),
 }));
 
+// Lane-distinctive picker stub (NOT-IN-KIT per SaveAttackAoeModal.test-utils
+// header): captures the {targets, description, note} split keys this lane
+// asserts on.
 const seen = vi.hoisted(() => ({ targets: [], description: '', note: '' }));
 vi.mock('./CreatureSelectionModal.jsx', () => ({
   default: ({ title, targets, description, note, onConfirm, onSkip }) => {
@@ -127,8 +135,11 @@ beforeEach(() => {
 });
 
 describe('MA-0043 zoneOnly darkness picker', () => {
-  it('render is inert: save-less copy (15-foot darkness, no DC), caster excluded, zero writes', () => {
-    renderDarkness();
+  it('inert save-less render → confirm arms lair_darkness te + tracking + exactly one advisory log; zero saves, damage, rolls, lastAttack', async () => {
+    const { getByText } = renderDarkness();
+
+    // Phase 1 — render is inert: save-less picker copy (15-foot darkness, no
+    // DC wording), caster excluded, zero writes.
     expect(seen.targets.map(t => t.name)).toEqual(['Thug 1', 'ElderPaladin']);
     expect(seen.description).toMatch(/15-foot.*darkness/i);
     expect(seen.description).toMatch(/No saving throw/i);
@@ -139,21 +150,31 @@ describe('MA-0043 zoneOnly darkness picker', () => {
     expect(savePrompts.sendSavePrompt).not.toHaveBeenCalled();
     expect(applyDamageToTarget).not.toHaveBeenCalled();
     expect(rollExpression).not.toHaveBeenCalled();
-  });
 
-  it('confirm arms lair_darkness te + tracking + one advisory log with the summary note — zero saves, damage, rolls, lastAttack', async () => {
-    const { getByText } = renderDarkness();
-    await waitFor(() => expect(seen.targets.length).toBe(2));
+    // Phase 2 — Confirm arms the zone; the save lane never runs at all.
     fireEvent.click(getByText('Confirm'));
     await waitFor(() => expect(runtime.store['campaign.targetEffects']).toBeTruthy());
 
-    const te = runtime.store['campaign.targetEffects'].filter(t => t.effect === 'lair_darkness');
-    expect(te.map(t => t.target).sort()).toEqual(['ElderPaladin', 'Thug 1']);
-    expect(te[0].source).toBe('Adult Black Dragon 1');
-    expect(te[0].dc).toBeNull();
-    expect(te[0].radiusFt).toBe(15);
-    expect(te[0].duration).toBe('until_end_of_zone');
+    // Zone te: one per covered creature, FULL shape — dc null (never a
+    // fabricated DC), NO saveType/recurringDie keys (save-less row),
+    // persistent until_end_of_zone. toEqual treats the still-inert undefined
+    // recurringType/repeatSave/noun keys as absent — identical to the on-disk
+    // JSON shape.
+    const tes = runtime.store['campaign.targetEffects'].filter(t => t.effect === 'lair_darkness');
+    expect(tes.map(t => t.target).sort()).toEqual(['ElderPaladin', 'Thug 1']);
+    for (const target of ['Thug 1', 'ElderPaladin']) {
+      expect(tes.find(t => t.target === target)).toEqual({
+        effect: 'lair_darkness',
+        source: 'Adult Black Dragon 1',
+        target,
+        duration: 'until_end_of_zone',
+        dc: null,
+        radiusFt: 15,
+        repeatTurnEnd: false,
+      });
+    }
 
+    // Caster tracking blob for any future zone consumer.
     const tracking = runtime.store['Adult Black Dragon 1._lair_darkness_Adult_Black_Dragon_1'];
     expect(tracking.saveDc).toBeNull();
     expect(tracking.radiusFt).toBe(15);
@@ -162,16 +183,21 @@ describe('MA-0043 zoneOnly darkness picker', () => {
     expect(tracking.duration).toBe('until dismissed or used again (advisory)');
     expect(tracking.affectedNames.sort()).toEqual(['ElderPaladin', 'Thug 1']);
 
-    const logs = addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'ability_use');
-    expect(logs.length).toBe(1);
-    expect(logs[0].characterName).toBe('Adult Black Dragon 1');
-    expect(logs[0].abilityName).toBe('Shroud of Darkness');
-    expect(logs[0].description).toMatch(/lair_darkness zone armed \(radius 15 ft, no save\)/);
-    expect(logs[0].description).toMatch(/dispel only by 2nd-level\+ light — GM-enforced/);
-    expect(logs[0].description).toMatch(/Duration until dismissed or used again \(advisory\) — GM-enforced/);
+    // EXACTLY one log entry total — the advisory arm log (clause + duration
+    // prose verbatim); no save-damage roll logs leaked from a save lane.
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    const log = addEntry.mock.calls[0][1];
+    expect(log.type).toBe('ability_use');
+    expect(log.characterName).toBe('Adult Black Dragon 1');
+    expect(log.abilityName).toBe('Shroud of Darkness');
+    expect(log.description).toMatch(/lair_darkness zone armed \(radius 15 ft, no save\)/);
+    expect(log.description).toMatch(/dispel only by 2nd-level\+ light — GM-enforced/);
+    expect(log.description).toMatch(/Duration until dismissed or used again \(advisory\) — GM-enforced/);
 
-    expect(getByText(/lair_darkness armed over/)).toBeTruthy();
+    // Summary note.
+    getByText(/lair_darkness armed over/);
 
+    // Saves stay canonically absent: zero prompts, damage, rolls, lastAttack.
     expect(savePrompts.sendSavePrompt).not.toHaveBeenCalled();
     expect(applyDamageToTarget).not.toHaveBeenCalled();
     expect(rollExpression).not.toHaveBeenCalled();

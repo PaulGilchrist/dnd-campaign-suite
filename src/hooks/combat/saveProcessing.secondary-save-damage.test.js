@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-10-19
-// MA-0427 save-path SECONDARY damage lane (saveProcessing.js applySecondarySaveDamageLeg,
-// :1436). Fixture is the authored Brazen Gorgon "Smelting Charge" row (monsters.json:
+// @maintained-by-ai 2026-12-24
+// MA-0427 save-path SECONDARY damage lane (saveProcessing.js
+// applySecondarySaveDamageLeg). Fixture is the authored Brazen Gorgon "Smelting
+// Charge" row (monsters.json:
 // DEX save DC 16, damage_dice_primary "2d8 + 4" Piercing PLUS damage_dice_secondary
 // "3d8" Fire). This file owns, and only this:
 //   - dual row: failure = full + full, success = half + half with EACH leg floored
@@ -26,7 +27,10 @@
 // RENDER of these popup fields — no overlap with this save-adjudication lane.
 // Old→new map: old test 1 (failure) + old test 2 (success) + old test 4 dual-prompt →
 // folded it.each rows; old test 3 (single row) + old test 4 single-prompt → one
-// byte-inert test; NEW: unparseable-secondary GM-adjudicate branch (source :1442).
+// byte-inert test; unparseable-secondary GM-adjudicate + typeless-secondary
+// pre-roll refusal → one expectSecondaryLegRefused helper (two distinct source
+// guards: applySecondarySaveDamageLeg's null-roller branch and its no-type
+// guard), each its own named test pinning its own error + roll-spend face.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
@@ -149,6 +153,30 @@ function saveDamageEntries() {
     return gmLog.filter(e => e.rollType === 'save-damage');
 }
 
+// Shared refusal invariants for the two corrupt-secondary guards in
+// applySecondarySaveDamageLeg: loud console.error, primary leg untouched, zero
+// secondary writes. expectedRolls pins whether the secondary formula was even
+// SPENT — the typeless guard refuses BEFORE the roll (nothing wasted); the
+// unparseable guard lets the roll happen and honestly gets null back.
+async function expectSecondaryLegRefused(context, { expectedError, expectedRolls }) {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+        await resolveSave(context, false);
+
+        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining(expectedError));
+        expect(rollExpression.mock.calls.map(c => c[0])).toEqual(expectedRolls);
+
+        const entries = saveDamageEntries();
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject({ formula: '2d8 + 4', finalDamage: 15, saveType: 'DEX', saveDc: 16, saveResult: 'failure' });
+        expect(damageCalls).toEqual([{ damage: 15, damageTypes: ['Piercing'] }]);
+        expect(popup.targetCurrentHp).toBe(54);
+        expect(Object.keys(popup).filter(k => k.startsWith('secondary'))).toEqual([]);
+    } finally {
+        errSpy.mockRestore();
+    }
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     for (const k of Object.keys(runtimeStore)) delete runtimeStore[k];
@@ -225,22 +253,10 @@ describe('MA-0427 save-path secondary damage (Smelting Charge)', () => {
     });
 
     it('unparseable secondary formula: secondary leg never applies, console.error routes it to GM, primary untouched', async () => {
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            await resolveSave({ ...dualContext, autoDamageSecondaryFormula: 'bogus(' }, false);
-
-            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('GM adjudicate'));
-            expect(rollExpression.mock.calls.map(c => c[0])).toEqual(['2d8 + 4', 'bogus(']);
-
-            const entries = saveDamageEntries();
-            expect(entries).toHaveLength(1);
-            expect(entries[0]).toMatchObject({ formula: '2d8 + 4', finalDamage: 15, saveType: 'DEX', saveDc: 16, saveResult: 'failure' });
-            expect(damageCalls).toEqual([{ damage: 15, damageTypes: ['Piercing'] }]);
-            expect(popup.targetCurrentHp).toBe(54);
-            expect(Object.keys(popup).filter(k => k.startsWith('secondary'))).toEqual([]);
-        } finally {
-            errSpy.mockRestore();
-        }
+        await expectSecondaryLegRefused({ ...dualContext, autoDamageSecondaryFormula: 'bogus(' }, {
+            expectedError: 'GM adjudicate',
+            expectedRolls: ['2d8 + 4', 'bogus('], // the formula WAS spent — the roller honestly returned null
+        });
     });
 
     // fixpass#1152 (S83 face [c]): the CLAIM-THEN-CRASH twin — a corrupt
@@ -248,25 +264,12 @@ describe('MA-0427 save-path secondary damage (Smelting Charge)', () => {
     // "applying typeless" and then throw through the engine's [] guard
     // (applyDamage.js:82) after the primary leg already applied.
     it('typeless secondary (corrupt context): refuses BEFORE the roll — loud console.error, no secondary roll/apply/log, primary untouched, no crash', async () => {
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            await resolveSave({ ...dualContext, autoDamageSecondaryDamageType: null }, false);
-
-            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('never fabricate'));
-            // Pre-roll refusal: the secondary formula NEVER rolls (nothing spent).
-            // MUTANT: revert the guard → '3d8' rolls + the leg applies with
-            // damageTypes [] (the real engine throws; this mock records the
-            // empty call) — the roll + damageCalls assertions redden.
-            expect(rollExpression.mock.calls.map(c => c[0])).toEqual(['2d8 + 4']);
-
-            const entries = saveDamageEntries();
-            expect(entries).toHaveLength(1);
-            expect(entries[0]).toMatchObject({ formula: '2d8 + 4', finalDamage: 15, saveType: 'DEX', saveDc: 16, saveResult: 'failure' });
-            expect(damageCalls).toEqual([{ damage: 15, damageTypes: ['Piercing'] }]);
-            expect(popup.targetCurrentHp).toBe(54);
-            expect(Object.keys(popup).filter(k => k.startsWith('secondary'))).toEqual([]);
-        } finally {
-            errSpy.mockRestore();
-        }
+        // MUTANT: revert the no-type guard → '3d8' rolls + the leg applies with
+        // damageTypes [] (the real engine throws; this mock records the empty
+        // call) — expectedRolls and damageCalls redden.
+        await expectSecondaryLegRefused({ ...dualContext, autoDamageSecondaryDamageType: null }, {
+            expectedError: 'never fabricate',
+            expectedRolls: ['2d8 + 4'], // pre-roll refusal: '3d8' is NEVER spent
+        });
     });
 });

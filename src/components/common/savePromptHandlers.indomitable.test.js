@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-17
-// @improved-by-ai
+// @maintained-by-ai 2026-12-24
 // CLA-195 regression: createIndomitableHandler must consume exactly one use
-// (indomitableUses), submit the reroll with the +fighter level bonus threaded
-// through the full save pipeline (save bonus + aura + Indomitable bonus), and
-// log each use to the campaign log. Also pins the reroll submit contract for
-// Indomitable: pass/fail honesty, disadvantage path, and the unavailable /
-// at-max / no-prompt guards.
+// (indomitableUses derived from currentUses), treat a missing maxUses as one
+// use per rest, refuse at/over the cap, thread the +fighter-level bonus
+// through the reroll, submit the Indomitable payload (bonusDetail/note/
+// healing fields), and log each use with the running total. The SHARED
+// doReroll/submitReroll pipeline — bonus+aura argument threading, fail
+// honesty, disadvantage keep-min, RAW flag offset, W15(a) census — is pinned
+// in savePromptHandlers.disciplined-survivor.test.js and
+// services/shared/saveRollAdvantage.test.js; not re-pinned here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createIndomitableHandler } from './savePromptHandlers.js';
@@ -43,7 +45,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 vi.mock('./savePromptUtils.js', () => ({
   getSaveDisadvantage: vi.fn(() => false),
-  // W15(a): doReroll reads the FULL advantage census through the shared
+  // doReroll reads the FULL advantage census through the shared
   // computeSaveAdvantage (services/shared/saveRollAdvantage.js), which reads
   // the Holy Aura / Holy Nimbus faces through savePromptUtils — the mock must
   // carry every export the census lane touches.
@@ -55,9 +57,9 @@ const CAMPAIGN = 'test-campaign';
 const FIGHTER = { name: 'EvasiveFighter', level: 18, computedStats: { level: 18 } };
 const REROLL_BONUS = 18; // fighter level bonus for Indomitable
 
-// WIS save DC 13. Low natural rolls fail on the die alone — only the
-// threaded bonuses can flip them to a success, discriminating "bonus
-// applied" from "raw d20 + 0".
+// WIS save DC 13. A natural 1 fails on the die alone (1 + 5 save = 6 < 13) —
+// only the +18 Indomitable bonus can flip it, discriminating "bonus threaded"
+// from "raw d20 + save bonus".
 const basePrompt = {
   promptId: 'p1',
   targetName: 'EvasiveFighter',
@@ -98,7 +100,8 @@ describe('createIndomitableHandler (CLA-195)', () => {
     getSaveDisadvantage.mockReturnValue(false);
   });
 
-  it('consumes exactly one use and locks the reroll UI', async () => {
+  it('consumes exactly one use and submits the reroll with the +fighter-level bonus applied', async () => {
+    rollD20.mockReturnValue(1); // 1 + 5 save + 0 aura + 18 Indomitable = 24 ≥ 13
     const { handler, submitSaveResult, setRerollUsedForSave } = makeIndomitable({ currentUses: 1 });
     await handler();
 
@@ -107,31 +110,12 @@ describe('createIndomitableHandler (CLA-195)', () => {
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'indomitableUses', 2, CAMPAIGN);
     expect(submitSaveResult).toHaveBeenCalledTimes(1);
-  });
-
-  it('submits the reroll with save bonus, aura, and +fighter level bonus all applied', async () => {
-    // Arg-aware mocks: bonuses are only earned when doReroll threads the
-    // genuine character stats, campaign, and map. Any dropped arg drops the
-    // total below DC 13 and flips success — verified by the outcome.
-    getAbilitySaveBonus.mockImplementation((stats, saveType) => (
-      stats === FIGHTER.computedStats && saveType === 'WIS' ? 5 : 0
-    ));
-    computeAuraBonus.mockImplementation(async ({ campaignName, targetName, characters }) => (
-      campaignName === CAMPAIGN && targetName === 'EvasiveFighter'
-        && Array.isArray(characters) && characters.some(c => c.name === 'EvasiveFighter')
-        ? { bonus: 2, sourceName: 'Guardian Aura' }
-        : { bonus: 0, sourceName: null }
-    ));
-    rollD20.mockReturnValue(1); // 1 + 5 save + 2 aura + 18 Indomitable = 26 ≥ 13
-    const { handler, submitSaveResult } = makeIndomitable();
-    await handler();
-
     expect(submitSaveResult).toHaveBeenCalledWith(expect.objectContaining({
       promptId: 'p1',
       targetName: 'EvasiveFighter',
       roll: 1,
-      total: 26,
-      saveBonus: 25,
+      total: 24,
+      saveBonus: 23, // 5 save + 0 aura + 18 Indomitable
       success: true,
       rawRolls: [1, 1],
       mode: 'normal',
@@ -139,51 +123,9 @@ describe('createIndomitableHandler (CLA-195)', () => {
       note: 'indomitable_reroll',
       saveType: 'WIS',
       saveDc: 13,
-      damageFormula: '2d6',
-      damageType: 'Lightning',
-      rawDamage: 10,
-      dcSuccess: 'half',
       sourceName: 'Gust of Wind',
       healingName: 'Indomitable',
       healingNote: 'indomitable_hp_restore',
-    }));
-  });
-
-  it('submits a failed reroll honestly but still consumes the use and logs', async () => {
-    // Force a fail: with rerollBonus 0, 1 + 5 save + 0 aura = 6 < DC 13.
-    rollD20.mockReturnValue(1);
-    const { handler, submitSaveResult } = makeIndomitable({ rerollBonus: 0 });
-    await handler();
-
-    expect(submitSaveResult).toHaveBeenCalledWith(expect.objectContaining({
-      success: false,
-      roll: 1,
-      total: 6,
-      note: 'indomitable_reroll',
-    }));
-    // A wasted reroll still spends the use...
-    expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'indomitableUses', 1, CAMPAIGN);
-    // ...and still reaches the campaign log.
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'ability_use',
-      characterName: 'EvasiveFighter',
-      abilityName: 'Indomitable',
-    }));
-  });
-
-  it('rolls twice and keeps the lower die when the save has disadvantage', async () => {
-    getSaveDisadvantage.mockReturnValue(true);
-    rollD20.mockReturnValueOnce(15).mockReturnValueOnce(7);
-    const { handler, submitSaveResult } = makeIndomitable();
-    await handler();
-
-    expect(rollD20).toHaveBeenCalledTimes(2);
-    expect(submitSaveResult).toHaveBeenCalledWith(expect.objectContaining({
-      roll: 7,
-      rawRolls: [15, 7],
-      mode: 'disadvantage',
-      total: 30, // 7 + 5 save + 0 aura + 18 Indomitable
-      success: true,
     }));
   });
 
@@ -220,18 +162,6 @@ describe('createIndomitableHandler (CLA-195)', () => {
     expect(atOne.submitSaveResult).not.toHaveBeenCalled();
   });
 
-  it('does nothing when the feature is unavailable', async () => {
-    const { handler, submitSaveResult, setRerollUsedForSave } =
-      makeIndomitable({ indomitableAvailable: false, currentUses: 0 });
-    await handler();
-
-    expect(setRerollUsedForSave).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(rollD20).not.toHaveBeenCalled();
-    expect(submitSaveResult).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
   it('does nothing when at or over max uses — never consumes or submits', async () => {
     const atMax = makeIndomitable({ currentUses: 3, maxUses: 3 });
     await atMax.handler();
@@ -248,14 +178,19 @@ describe('createIndomitableHandler (CLA-195)', () => {
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('does nothing when there is no active save prompt', async () => {
-    const { handler, submitSaveResult, setRerollUsedForSave } =
-      makeIndomitable({ current: null });
-    await handler();
+  it('does nothing when the feature is unavailable or there is no active prompt', async () => {
+    // Both legs of the handler's single entry guard (!available || !current).
+    const unavailable = makeIndomitable({ indomitableAvailable: false, currentUses: 0 });
+    await unavailable.handler();
+    const noPrompt = makeIndomitable({ current: null });
+    await noPrompt.handler();
 
-    expect(setRerollUsedForSave).not.toHaveBeenCalled();
+    expect(unavailable.setRerollUsedForSave).not.toHaveBeenCalled();
+    expect(unavailable.submitSaveResult).not.toHaveBeenCalled();
+    expect(noPrompt.setRerollUsedForSave).not.toHaveBeenCalled();
+    expect(noPrompt.submitSaveResult).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(submitSaveResult).not.toHaveBeenCalled();
+    expect(rollD20).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
   });
 });

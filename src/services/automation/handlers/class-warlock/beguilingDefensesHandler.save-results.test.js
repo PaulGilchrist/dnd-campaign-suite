@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Save-result sub-lane of the beguilingDefenses pair: covers the save-result
-// listener registered by handle() — promptId guard, lastAttack stamping, the
-// psychic retaliation contract, log composition, and listener teardown.
-// Activation flow (uses gate, heal, save-prompt creation, popup, activation
-// ability_use/hp_change logs) is owned by beguilingDefensesHandler.test.js.
+// listener registered by handle() — promptId guard, listener teardown,
+// lastAttack stamping, the 2024 psychic-retaliation contract (row-sourced
+// saveType stamp + description interpolation), the 5e charm-reflection
+// contract (condition + owner-duration-law clock), log composition, and
+// log-rejection resilience. Activation flow (uses gate, heal, save-prompt
+// creation, popup, activation ability_use/hp_change logs) is owned by
+// beguilingDefensesHandler.test.js.
 // Deterministic: all seams mocked, vi.waitFor only — no game timers.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handle } from './beguilingDefensesHandler.js';
@@ -186,15 +189,14 @@ function getSaveResultHandler(addEventListenerSpy) {
 }
 
 describe('beguilingDefensesHandler - save-result listener', () => {
-    it('applies psychic damage on save failure and falls back to empty characters when null', async () => {
+    it('applies psychic retaliation on save failure and falls back to empty characters when null', async () => {
         setupHappyPath(makeHitAttack('Goblin', playerName));
         getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }], lastAttack: {} });
 
         const spy = vi.spyOn(window, 'addEventListener');
         await handle(makeAction(), makePlayerStats(), campaignName, null, ['Goblin']);
 
-        const handler = getSaveResultHandler(spy);
-        handler({
+        getSaveResultHandler(spy)({
             detail: {
                 promptId: 'test-prompt-id',
                 success: false,
@@ -205,20 +207,21 @@ describe('beguilingDefensesHandler - save-result listener', () => {
         });
 
         await vi.waitFor(() => {
-            expect(applyDamageToTarget).toHaveBeenCalled();
+            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 10, ['Psychic'], { campaignName, characters: ['Goblin'], ignoreResistance: false, attackerName: playerName });
+            // The retaliation row rides the row-sourced saveType (the healthy
+            // WIS face is byte-identical to the retired hardcode).
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'roll',
+                rollType: 'damage',
+                name: 'Beguiling Defenses Psychic Retaliation',
+                targetName: 'Goblin',
+                damageType: 'Psychic',
+                saveResult: 'failure',
+                saveType: 'WIS',
+                saveRoll: 8,
+                saveBonus: 4,
+            }));
         }, { timeout: 100 });
-
-        expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 10, ['Psychic'], { campaignName, characters: ['Goblin'], ignoreResistance: false, attackerName: playerName });
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'roll',
-            rollType: 'damage',
-            name: 'Beguiling Defenses Psychic Retaliation',
-            targetName: 'Goblin',
-            damageType: 'Psychic',
-            saveResult: 'failure',
-            saveRoll: 8,
-            saveBonus: 4,
-        }));
 
         // Scenario 2: characters passed as null → empty-array fallback on the damage call
         vi.clearAllMocks();
@@ -247,41 +250,23 @@ describe('beguilingDefensesHandler - save-result listener', () => {
     // matching the description's interpolation — the hardcoded 'WIS' diverged
     // from the row's authored type on non-WIS rows. Healthy WIS rows (both
     // disk rows author WIS): the stamp is byte-identical to the retired
-    // hardcode. Mutant: restore the hardcoded 'WIS' → the CHA face stamps
-    // 'WIS' → the interpolation assertions redden.
-    it('failure retaliation row stamps the row-sourced saveType (healthy WIS face + non-WIS interpolation)', async () => {
-        // Healthy face: the stamp rides the row's authored WIS (byte-identical
-        // to the retired hardcode).
+    // hardcode (pinned in the retaliation test above). Mutant: restore the
+    // hardcoded 'WIS' → the CHA face stamps 'WIS' → the assertions redden.
+    it('stamps the row-sourced saveType on a non-WIS row (never the hardcoded \'WIS\')', async () => {
         setupHappyPath(makeHitAttack('Goblin', playerName));
         getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }], lastAttack: {} });
 
         const spy = vi.spyOn(window, 'addEventListener');
-        await handle(makeAction(), makePlayerStats(), campaignName, null, ['Goblin']);
-
-        getSaveResultHandler(spy)({
-            detail: { promptId: 'test-prompt-id', success: false, total: 12, roll: 8, bonus: 4 },
-        });
-
-        await vi.waitFor(() => {
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'roll',
-                rollType: 'damage',
-                name: 'Beguiling Defenses Psychic Retaliation',
-                saveResult: 'failure',
-                saveType: 'WIS',
-            }));
-        }, { timeout: 100 });
-
-        // Non-WIS face: the row authors CHA — the stamp + description ride it
-        // (never the hardcoded 'WIS').
-        vi.clearAllMocks();
-        setupHappyPath(makeHitAttack('Goblin', playerName));
-        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }], lastAttack: {} });
-
         await handle(makeAction({ automation: { uses: 1, saveType: 'CHA' } }), makePlayerStats(), campaignName, null, ['Goblin']);
 
         getSaveResultHandler(spy)({
-            detail: { promptId: 'test-prompt-id', success: false, total: 12, roll: 8, bonus: 4 },
+            detail: {
+                promptId: 'test-prompt-id',
+                success: false,
+                total: 12,
+                roll: 8,
+                bonus: 4,
+            },
         });
 
         await vi.waitFor(() => {
@@ -293,14 +278,15 @@ describe('beguilingDefensesHandler - save-result listener', () => {
         }, { timeout: 100 });
     });
 
-    it('ignores save-result event with wrong promptId', async () => {
+    it('ignores wrong promptId and removes the listener after a matching save result', async () => {
         setupHappyPath(makeHitAttack('Goblin', playerName));
         getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }], lastAttack: {} });
 
-        const spy = vi.spyOn(window, 'addEventListener');
+        const addSpy = vi.spyOn(window, 'addEventListener');
+        const removeSpy = vi.spyOn(window, 'removeEventListener');
         await handle(makeAction(), makePlayerStats(), campaignName, null, ['Goblin']);
 
-        const handler = getSaveResultHandler(spy);
+        const handler = getSaveResultHandler(addSpy);
         handler({
             detail: {
                 promptId: 'wrong-prompt-id',
@@ -311,9 +297,23 @@ describe('beguilingDefensesHandler - save-result listener', () => {
             },
         });
 
+        // The guard returns BEFORE any await — the negative faces are
+        // deterministic here (a waitFor would pass vacuously on "not yet").
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'lastAttack', expect.any(Object));
+
+        handler({
+            detail: {
+                promptId: 'test-prompt-id',
+                success: false,
+                total: 12,
+                roll: 8,
+                bonus: 4,
+            },
+        });
+
         await vi.waitFor(() => {
-            expect(applyDamageToTarget).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'lastAttack', expect.any(Object));
+            expect(removeSpy).toHaveBeenCalledWith('save-result', expect.any(Function));
         }, { timeout: 100 });
     });
 
@@ -352,7 +352,7 @@ describe('beguilingDefensesHandler - save-result listener', () => {
         }, { timeout: 100 });
     });
 
-    it('stores save result in lastAttack on save success', async () => {
+    it('on save success: stamps lastAttack and logs the save_result row — no retaliation', async () => {
         setupStampingPath();
 
         const spy = vi.spyOn(window, 'addEventListener');
@@ -384,26 +384,32 @@ describe('beguilingDefensesHandler - save-result listener', () => {
                 }),
                 campaignName
             );
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'save_result',
+                targetName: 'Goblin',
+                saveDc: 15,
+                saveType: 'WIS',
+                success: true,
+                saveRoll: 14,
+                saveBonus: 4,
+            }));
+            // A successful save never retaliates.
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
         }, { timeout: 100 });
     });
 
     it('does not apply psychic damage when halfDamage is 0 on save failure', async () => {
-        findLastAttack.mockResolvedValue(makeAttackResult({
+        // totalDamage 1 → Math.floor(1/2) = 0 — the `halfDamage > 0` guard
+        // skips the retaliation (no 0-damage strike), but the failure row is
+        // still logged honestly with a zero claim.
+        setupHappyPath(makeAttackResult({
             attackEvent: { timestamp: Date.now(), targetName: playerName, damageTypes: ['Piercing'] },
             attackerName: 'Goblin',
             targetName: playerName,
             totalDamage: 1,
             damageTypes: ['Piercing'],
         }));
-        getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'beguilingDefensesUses') return 0;
-            return null;
-        });
         getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }] });
-        buildSaveDc.mockReturnValue(15);
-        createSaveListener.mockReturnValue({ promptId: 'test-prompt-id' });
-        applyHealingToTarget.mockReturnValue({ actualHeal: 0, oldHp: 15, newHp: 15 });
-        applyDamageToTarget.mockReturnValue(null);
 
         const spy = vi.spyOn(window, 'addEventListener');
         await handle(makeAction(), makePlayerStats(), campaignName, null, ['Goblin']);
@@ -419,46 +425,24 @@ describe('beguilingDefensesHandler - save-result listener', () => {
             },
         });
 
-        await vi.waitFor(() => {
-            expect(applyDamageToTarget).not.toHaveBeenCalled();
-        }, { timeout: 100 });
-    });
-
-    it('logs save success on save success', async () => {
-        setupHappyPath(makeHitAttack('Goblin', playerName));
-        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }], lastAttack: {} });
-
-        const spy = vi.spyOn(window, 'addEventListener');
-        await handle(makeAction(), makePlayerStats(), campaignName, null, ['Goblin']);
-
-        const handler = getSaveResultHandler(spy);
-        handler({
-            detail: {
-                promptId: 'test-prompt-id',
-                success: true,
-                total: 18,
-                roll: 14,
-                bonus: 4,
-            },
-        });
-
+        // Wait for the unconditional failure row first — once it lands, the
+        // damage branch has provably executed, so the negative is decisive
+        // (a bare waitFor on "not called" passes vacuously on "not yet").
         await vi.waitFor(() => {
             expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'save_result',
-                targetName: 'Goblin',
-                saveDc: 15,
-                saveType: 'WIS',
-                success: true,
-                saveRoll: 14,
-                saveBonus: 4,
+                type: 'roll',
+                rollType: 'damage',
+                saveResult: 'failure',
+                total: 0,
             }));
         }, { timeout: 100 });
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
     });
 
     it('logs error but still applies psychic damage when retaliation logging rejects', async () => {
         setupHappyPath(makeHitAttack('Goblin', playerName));
         getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }], lastAttack: {} });
-        const errorSpy = vi.spyOn(console, 'error');
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const spy = vi.spyOn(window, 'addEventListener');
         await handle(makeAction(), makePlayerStats(), campaignName, null, ['Goblin']);
@@ -486,30 +470,6 @@ describe('beguilingDefensesHandler - save-result listener', () => {
             );
         }, { timeout: 100 });
         errorSpy.mockRestore();
-    });
-
-    it('removes event listener after handling save result', async () => {
-        setupHappyPath(makeHitAttack('Goblin', playerName));
-        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }], lastAttack: {} });
-
-        const addSpy = vi.spyOn(window, 'addEventListener');
-        const removeSpy = vi.spyOn(window, 'removeEventListener');
-        await handle(makeAction(), makePlayerStats(), campaignName, null, ['Goblin']);
-
-        const handler = getSaveResultHandler(addSpy);
-        handler({
-            detail: {
-                promptId: 'test-prompt-id',
-                success: false,
-                total: 12,
-                roll: 8,
-                bonus: 4,
-            },
-        });
-
-        await vi.waitFor(() => {
-            expect(removeSpy).toHaveBeenCalledWith('save-result', expect.any(Function));
-        }, { timeout: 100 });
     });
 
     // B2-9(b) (owner ruling 2026-12-20) — the 2014 charm-reflection resolution
@@ -543,7 +503,7 @@ describe('beguilingDefensesHandler - save-result listener', () => {
             createSaveListener.mockReturnValue({ promptId });
         }
 
-        it('failed save → charmer Charmed: addCondition + 10-round combat clock + condition row (no psychic retaliation)', async () => {
+        it('failed save → charmer Charmed: addCondition + 10-round combat clock + condition row + lastAttack stamp (no psychic retaliation)', async () => {
             const promptId = '5e-reflect-fail';
             setup5eListener(promptId);
 
@@ -579,37 +539,24 @@ describe('beguilingDefensesHandler - save-result listener', () => {
                 condition: 'Charmed',
                 reason: 'Beguiling Defenses',
             }));
+            // The stamp rides the same save-outcome contract as the 2024 lane.
+            expect(setRuntimeValue).toHaveBeenCalledWith(
+                'campaign',
+                'lastAttack',
+                expect.objectContaining({
+                    attackId: 'charm-attempt',
+                    saveResult: 'failure',
+                    saveDc: 16,
+                    saveType: 'WIS',
+                    saveRoll: 6,
+                    saveBonus: 4,
+                    saveTotal: 10,
+                }),
+                campaignName
+            );
             // The 2014 reflection is NOT the 2024 psychic retaliation.
             expect(applyDamageToTarget).not.toHaveBeenCalled();
             expect(applyHealingToTarget).not.toHaveBeenCalled();
-        });
-
-        it('failed save → stamps the reflection save onto lastAttack', async () => {
-            const promptId = '5e-reflect-stamp';
-            setup5eListener(promptId);
-
-            const spy = vi.spyOn(window, 'addEventListener');
-            await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
-
-            const handler = getSaveResultHandler(spy);
-            handler({ detail: { promptId, success: false, total: 10, roll: 6, bonus: 4 } });
-
-            await vi.waitFor(() => {
-                expect(setRuntimeValue).toHaveBeenCalledWith(
-                    'campaign',
-                    'lastAttack',
-                    expect.objectContaining({
-                        attackId: 'charm-attempt',
-                        saveResult: 'failure',
-                        saveDc: 16,
-                        saveType: 'WIS',
-                        saveRoll: 6,
-                        saveBonus: 4,
-                        saveTotal: 10,
-                    }),
-                    campaignName
-                );
-            }, { timeout: 100 });
         });
 
         it('successful save → save_result row, NO charm applied', async () => {

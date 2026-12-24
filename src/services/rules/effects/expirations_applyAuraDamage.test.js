@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-24
 // Barrel-facing lane for expirations.js re-exports (verifies the barrel wires
 // consumers to the real services). Owns: applyAuraDamage early-return gates
 // (null summary, non-array creatures, damageValue 0/NaN/negative/undefined),
@@ -125,6 +125,7 @@ import { getCombatSummary, loadCombatSummary, getActiveCreatureName, getCurrentC
 import { isWithinRange } from '../../rules/combat/rangeCheck.js';
 import { applyDamageToTarget } from '../../rules/combat/applyDamage.js';
 import { getAllyList } from '../../../hooks/useAllySelection.js';
+import storage from '../../ui/storage.js';
 
 const ACTIVE_KEY = 'innerRadianceActive';
 
@@ -214,7 +215,7 @@ describe('applyAuraDamage — target selection filters', () => {
 describe('applyAuraDamage — early-return gates', () => {
   beforeEach(resetMocks);
 
-  it('returns before loading persistence when no summary exists anywhere', async () => {
+  it('no-ops when no combat summary exists in cache or on disk', async () => {
     auraActiveOnly();
     getCombatSummary.mockReturnValue(null);
     loadCombatSummary.mockResolvedValue(null);
@@ -223,10 +224,14 @@ describe('applyAuraDamage — early-return gates', () => {
       activeKey: ACTIVE_KEY,
       damageValue: 5,
       range: 10,
+      damageType: 'Radiant',
     });
 
+    // The disk fallback was attempted, then the gate returned: zero damage,
+    // zero persistence, zero broadcast.
     expect(loadCombatSummary).toHaveBeenCalledWith('Campaign');
     expect(applyDamageToTarget).not.toHaveBeenCalled();
+    expect(storage.set).not.toHaveBeenCalled();
     expect(window.dispatchEvent).not.toHaveBeenCalled();
   });
 
@@ -274,12 +279,12 @@ describe('applyAuraDamage — early-return gates', () => {
 });
 
 // ---------------------------------------------------------------------------
-// applyAuraDamage — per-creature error recovery
+// applyAuraDamage — per-creature error recovery + combat-summary-updated event
 // ---------------------------------------------------------------------------
-describe('applyAuraDamage — error recovery', () => {
+describe('applyAuraDamage — error recovery and event dispatch', () => {
   beforeEach(resetMocks);
 
-  it('continues past a per-creature failure so the second target still takes exact damage', async () => {
+  it('continues past a per-creature failure — the second target is still damaged and the failure is logged', async () => {
     auraActiveOnly();
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     applyDamageToTarget
@@ -289,22 +294,20 @@ describe('applyAuraDamage — error recovery', () => {
     try {
       await damageEnemies([{ name: 'Orc' }, { name: 'Goblin' }]);
 
+      // The loop survived the first target's throw and reached the second.
+      // (The exact applyDamageToTarget call shape is pinned in the
+      // applyAuraDamage.test.js damage-application lane — not restated here.)
       expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
-      expect(applyDamageToTarget).toHaveBeenCalledWith(
-        expect.any(Object), 'Goblin', 5, ['Radiant'],
-        { campaignName: 'Campaign', characters: [], ignoreResistance: false, attackerName: 'Test' },
+      expect(damagedNames()).toEqual(['Orc', 'Goblin']);
+      // Loud recovery: the failed target is reported, never silently swallowed.
+      expect(spy).toHaveBeenCalledWith(
+        '[auraDamage] Failed to apply damage to Orc:',
+        expect.any(Error),
       );
     } finally {
       spy.mockRestore();
     }
   });
-});
-
-// ---------------------------------------------------------------------------
-// applyAuraDamage — dispatches combat-summary-updated event
-// ---------------------------------------------------------------------------
-describe('applyAuraDamage — event dispatch', () => {
-  beforeEach(resetMocks);
 
   it('broadcasts exactly one combat-summary-updated event after damaging', async () => {
     auraActiveOnly();

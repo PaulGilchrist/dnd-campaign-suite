@@ -1,13 +1,19 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-23
 /**
- * CharAbilities — click → roll context matrix (owner lane).
- * Owns the clicked-cell roll contract: which bonus reaches each roll fn and
- * exactly what context makeCheckContext / makeSaveContext stamp (or omit).
+ * CharAbilities — click → roll contract (owner lane).
+ * Owns the clicked-cell roll contract: which bonus reaches each roll fn (at
+ * rest and exhaustion-penalized), the ability-description popup, and exactly
+ * what context makeCheckContext / makeSaveContext stamp (or omit).
  *
  * Exact-match assertions pin BOTH presence and absence of context keys, so
  * one parameterized row replaces a per-flag test without losing signal.
+ * Check/save cells are pressed by accessible name — stable across bonus text,
+ * '(Adv)' suffixes and the exhaustion penalty; skill cells carry no label and
+ * are pressed by their unique "Name (+N)" text.
  *
  * Covered by sibling lanes (do NOT re-add here):
+ * - roll-chip-labels: chip accessible-name routing and rest-state press
+ *   baselines (STR check / WIS save at penalty 0, with times(1) + negatives).
  * - missingCoverage: modifier stacking order, bardicInspirationDie stamping,
  *   luckyDisadvantageActive prop, advantage tooltip sources.
  * - saveBonus: saveBonusExpression parsing (owns the AUTO FAIL click guard).
@@ -40,12 +46,11 @@ vi.mock('../../services/ui/dataLoader.js', () => ({
   loadEquipment: vi.fn(() => Promise.resolve([])),
 }));
 
+// CharAbilities.jsx and conditionEffects.js (its transitive graph) read the
+// runtime store ONLY through getRuntimeValue — the mock keeps that one lane.
 const mockStore = new Map();
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
-  useSyncedState: vi.fn(() => [null, vi.fn()]),
   getRuntimeValue: vi.fn((key, prop) => mockStore.get(`${key}:${prop}`) ?? null),
-  setRuntimeValue: vi.fn(),
-  useRuntimeValue: vi.fn((key, prop) => mockStore.get(`${key}:${prop}`) ?? null),
 }));
 
 const mockAllAbilityScores = [
@@ -57,9 +62,6 @@ const mockAllAbilityScores = [
   { full_name: 'Charisma', description: 'CHA desc' },
 ];
 
-// Fixture keeps clicked-cell texts unique: bonus column {+4,+2,+1,+0,-1,+0},
-// save column {+6,+4,+3,+0,+1,+2}. STR is always the first row, so a plain
-// '+4'/' +6' lookup lands on Strength before any later row reuses a value.
 function createPlayerStats(overrides = {}) {
   return {
     name: 'Test Fighter',
@@ -92,12 +94,10 @@ function renderAbilities({ conditionEffects = {}, playerStats = createPlayerStat
   );
 }
 
-function clickClickable(container, text, { prefix = false } = {}) {
-  const cell = Array.from(container.querySelectorAll('.clickable'))
-    .find(el => (prefix ? el.textContent.startsWith(text) : el.textContent === text));
-  expect(cell, `clickable cell "${text}" not found`).toBeTruthy();
-  fireEvent.click(cell);
-}
+// Accessible-name presses for the Strength check/save cells (aria-labels are
+// penalty- and suffix-independent; the roll-chip-labels lane owns their census).
+const pressStrCheck = () => fireEvent.click(screen.getByLabelText('Strength ability check'));
+const pressStrSave = () => fireEvent.click(screen.getByLabelText('Strength saving throw'));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -108,28 +108,28 @@ describe('clicked cells roll the displayed value', () => {
   it('clicking an ability name opens its description popup', () => {
     renderAbilities();
     fireEvent.click(screen.getByText('Strength'));
+    expect(mockRoll.setPopupHtml).toHaveBeenCalledTimes(1);
     expect(mockRoll.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('STR desc'));
-  });
-
-  it('clicking the STR bonus rolls the displayed bonus with no context', () => {
-    const { container } = renderAbilities();
-    clickClickable(container, '+4');
-    expect(mockRoll.rollAbilityCheck).toHaveBeenCalledWith('Strength', 4, {});
-  });
-
-  it('clicking the STR save rolls the displayed save with only the base save-context keys', () => {
-    const { container } = renderAbilities();
-    clickClickable(container, '+6');
-    expect(mockRoll.rollSavingThrow).toHaveBeenCalledWith('Strength', 6, {
-      forcedMode: undefined,
-      autoFail: undefined,
-    });
+    // The popup is ability-specific: no other ability's description rides along.
+    expect(mockRoll.setPopupHtml).not.toHaveBeenCalledWith(expect.stringContaining('DEX desc'));
   });
 
   it('clicking a skill rolls its computed bonus with no context', () => {
-    const { container } = renderAbilities();
-    clickClickable(container, 'Athletics', { prefix: true });
+    renderAbilities();
+    fireEvent.click(screen.getByText('Athletics (+8)'));
     expect(mockRoll.rollSkillCheck).toHaveBeenCalledWith('Athletics', 8, {});
+  });
+
+  it('clicked cells roll the exhaustion-penalized displayed value', () => {
+    // Displayed cells read 4−2 / 6−2 / 8−2; the roll fns must receive the same
+    // penalized numbers (the click handlers subtract the penalty themselves).
+    renderAbilities({ exhaustionPenalty: 2 });
+    pressStrCheck();
+    expect(mockRoll.rollAbilityCheck).toHaveBeenCalledWith('Strength', 2, {});
+    pressStrSave();
+    expect(mockRoll.rollSavingThrow).toHaveBeenCalledWith('Strength', 4, {});
+    fireEvent.click(screen.getByText('Athletics (+6)'));
+    expect(mockRoll.rollSkillCheck).toHaveBeenCalledWith('Athletics', 6, {});
   });
 });
 
@@ -137,7 +137,7 @@ describe('makeCheckContext stamps feature flags exactly', () => {
   // All condition-effect feature flags active at once: one exact-match pins
   // every flag's presence, its renamed keys, and the absence of spurious ones.
   it('stamps every check feature flag onto the ability-check context', () => {
-    const { container } = renderAbilities({
+    renderAbilities({
       conditionEffects: {
         strokeOfLuck: true,
         luckyAdvantage: true,
@@ -150,7 +150,7 @@ describe('makeCheckContext stamps feature flags exactly', () => {
         darkOnesLuck: true,
       },
     });
-    clickClickable(container, '+4');
+    pressStrCheck();
     expect(mockRoll.rollAbilityCheck).toHaveBeenCalledWith('Strength', 4, {
       strokeOfLuck: true,
       luckyAdvantage: true,
@@ -168,10 +168,10 @@ describe('makeCheckContext stamps feature flags exactly', () => {
   });
 
   it('stamps strCheckReplace with the Strength score alongside forcedMode disadvantage', () => {
-    const { container } = renderAbilities({
+    renderAbilities({
       conditionEffects: { strCheckReplace: true, abilityCheckDisadvantage: true },
     });
-    clickClickable(container, '+4');
+    pressStrCheck();
     expect(mockRoll.rollAbilityCheck).toHaveBeenCalledWith('Strength', 4, {
       forcedMode: 'disadvantage',
       strCheckReplace: true,
@@ -206,30 +206,32 @@ describe('makeCheckContext forcedMode resolution', () => {
 
   for (const { name, conditionEffects, context } of cases) {
     it(`clicking the STR bonus resolves forcedMode: ${name}`, () => {
-      const { container } = renderAbilities({ conditionEffects });
-      clickClickable(container, '+4');
+      renderAbilities({ conditionEffects });
+      pressStrCheck();
       expect(mockRoll.rollAbilityCheck).toHaveBeenCalledWith('Strength', 4, context);
     });
   }
 });
 
 describe('makeSaveContext stamping', () => {
-  // Clicks the STR save cell; '+6' also matches the '(Adv)' suffix text.
+  // Expected contexts list ONLY meaningful keys: a missing key and an
+  // undefined-valued key are the same assertion (toEqual semantics), so the
+  // base { forcedMode, autoFail } shape is never re-pinned key-by-key.
   const cases = [
     {
       name: 'saveDisadvantage forces disadvantage and merges with strokeOfLuck',
       conditionEffects: { saveDisadvantage: ['str'], strokeOfLuck: true },
-      context: { forcedMode: 'disadvantage', autoFail: undefined, strokeOfLuck: true },
+      context: { forcedMode: 'disadvantage', strokeOfLuck: true },
     },
     {
       name: 'saveAdvantageCount forces advantage',
       conditionEffects: { saveAdvantageCount: 2 },
-      context: { forcedMode: 'advantage', autoFail: undefined },
+      context: { forcedMode: 'advantage' },
     },
     {
       name: 'saveAdvantageAbilities forces advantage for the listed ability',
       conditionEffects: { saveAdvantageAbilities: ['STR'] },
-      context: { forcedMode: 'advantage', autoFail: undefined },
+      context: { forcedMode: 'advantage' },
     },
     // Retired (owner ruling 2026-12-19 Q1): 'restoreBalance normalizes the roll
     // mode' pinned the deleted dead-counter leg in resolveSaveForcedMode (flag
@@ -246,8 +248,6 @@ describe('makeSaveContext stamping', () => {
         d20Floor10: true,
       },
       context: {
-        forcedMode: undefined,
-        autoFail: undefined,
         autoReroll: true,
         autoRerollCondition: 'frightened',
         autoRerollBonus: 3,
@@ -262,8 +262,8 @@ describe('makeSaveContext stamping', () => {
 
   for (const { name, conditionEffects, context } of cases) {
     it(name, () => {
-      const { container } = renderAbilities({ conditionEffects });
-      clickClickable(container, '+6', { prefix: true });
+      renderAbilities({ conditionEffects });
+      pressStrSave();
       expect(mockRoll.rollSavingThrow).toHaveBeenCalledWith('Strength', 6, context);
     });
   }

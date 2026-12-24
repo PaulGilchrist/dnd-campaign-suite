@@ -1,5 +1,4 @@
-// @maintained-by-ai 2026-10-17
-// @improved-by-ai
+// @maintained-by-ai 2026-12-24
 // MA-0038 unit tests — resolveConcentrationRoll: te-driven concentration
 // disadvantage (Adult Black Dragon's Cloud of Insects failed-save clause).
 //
@@ -15,6 +14,9 @@
 //
 // Covered elsewhere, not repeated here:
 // - Modal queue / dismissal / submission contract: ConcentrationPromptModal.test.jsx
+// - Attacker-modifier concentration_breaker keep-low + the 2024 War Caster
+//   concentration_saving_throws keep-high face (end-to-end):
+//   ConcentrationPromptModal.test.jsx
 // - Holy Aura advantage end-to-end and advantage-vs-breaker offsets:
 //   ConcentrationPromptModal.holy-aura.test.jsx
 // - Restore Balance (CLA-295, B4-2) armed-flag seam:
@@ -118,27 +120,44 @@ describe('resolveConcentrationRoll — concentration_disadvantage te (MA-0038)',
     expect(r.disadvantageSource).toBe('Cloud of Insects');
   });
 
-  it('ignores a concentration_disadvantage te carried by a different creature', async () => {
-    targetEffects = [{ target: 'Goblin 1', effect: 'concentration_disadvantage', source: BREAKER, actionName: 'Cloud of Insects' }];
+  // The 2014 War Caster face (public/data/feats.json war-caster automation):
+  // the damage-triggered token shape the GM tracker deliberately does NOT
+  // collect (createConcentrationHandlers.test.jsx) — this lane's own census
+  // must still read it off the character. The 2024 concentration_saving_throws
+  // face is pinned end-to-end in ConcentrationPromptModal.test.jsx, not here.
+  it('grants keep-high advantage and attributes the source for the 2014 War Caster concentration_spell_damage face', async () => {
+    const warCaster = {
+      ...roller,
+      saveModifiers: [{ source: 'War Caster', target: 'saving_throw', condition: 'concentration_spell_damage', effect: 'advantage', abilities: ['Constitution'] }],
+    };
+    diceQueue = [5, 16];
+
+    const r = await runRoll([warCaster]);
+
+    expect(r.rawRolls).toEqual([5, 16]);
+    expect(r.roll).toBe(16); // keep-high
+    expect(r.mode).toBe('advantage');
+    expect(r.advantageSources).toEqual(['War Caster']);
+    expect(r.disadvantageSource).toBeNull();
+  });
+
+  // The two plain-roll store states (mismatched te / empty te) take the SAME
+  // single-die fall-through path — one parameterized pin, full baseline shape.
+  // (The empty-store state is also pinned RB-side in
+  // concentrationPromptRoll.restore-balance.test.js "plain check ⇒ never
+  // consults"; the bonusDetail-undefined + attribution-null census stays here.)
+  it.each([
+    { label: 'a concentration_disadvantage te carried by a different creature', effects: [{ target: 'Goblin 1', effect: 'concentration_disadvantage', source: BREAKER, actionName: 'Cloud of Insects' }] },
+    { label: 'no te at all', effects: [] },
+  ])('leaves a plain single d20 when the store holds $label', async ({ effects }) => {
+    targetEffects = effects;
     diceQueue = [15];
 
     const r = await runRoll();
 
     expect(r.rawRolls).toEqual([15]);
-    expect(r.mode).toBe('normal');
-    expect(r.disadvantageSource).toBeNull();
+    expect(r.roll).toBe(15);
     expect(r.total).toBe(18);
-    expect(r.success).toBe(true);
-  });
-
-  it('leaves a plain single d20 when the store holds no te at all', async () => {
-    diceQueue = [11];
-
-    const r = await runRoll();
-
-    expect(r.rawRolls).toEqual([11]);
-    expect(r.roll).toBe(11);
-    expect(r.total).toBe(14);
     expect(r.success).toBe(true);
     expect(r.mode).toBe('normal');
     expect(r.advantageSources).toEqual([]);

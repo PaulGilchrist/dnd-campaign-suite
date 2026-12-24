@@ -1,8 +1,11 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Deterministic: every external dependency (combat context, dice, damage, log,
 // runtime store) is mocked, so this suite pins the handler's contract —
-// early-return popups, hit/miss resolution, die-size selection, attribute
-// fallbacks, log/popup formats — without touching moving app parts.
+// validate-first die refusal, early-return popups, hit/miss/N-A resolution,
+// attribute fallbacks, and the log/popup formats — without touching moving
+// app parts. Sibling suites (bardicInspirationHandler, reactionBonusHandler)
+// mock this module and cover only the dispatch/chain lanes, so every branch
+// below is pinned here and nowhere else.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
@@ -113,10 +116,28 @@ describe('agileStrikeHandler.handle', () => {
       expect(diceRoller.rollD20).not.toHaveBeenCalled();
       expect(logService.addEntry).not.toHaveBeenCalled();
     });
+
+    it('returns the strike popup anyway when the log write fails, and logs the failure loudly', async () => {
+      // The handler fire-and-forgets the log row with a .catch — a rejected
+      // addEntry must not swallow the strike result, and the failure must be
+      // loud (console.error), never silent.
+      mockAttack({ target: makeTarget({ ac: 14 }), d20: 10, damageRoll: { total: 5, rolls: [5] } });
+      logService.addEntry.mockRejectedValue(new Error('Log service error'));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('HIT');
+        expect(consoleErrorSpy).toHaveBeenCalledWith('[agileStrikeHandler:log-error]', expect.any(Error));
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 
   describe('attack resolution', () => {
-    it('hits when total meets AC: rolls once, applies DEX+die bludgeoning damage, returns popup with full details', async () => {
+    it('hits on an exact-AC boundary: one d20, DEX+die bludgeoning damage, full-detail popup, and an ability_use log row', async () => {
       // DEX(3) + PROF(2) = 5 hit bonus; d20(9) + 5 = 14 >= AC 14 = HIT (exact boundary)
       const action = makeAction();
       mockAttack({ target: makeTarget({ name: 'Ogre', ac: 14 }), d20: 9, damageRoll: { total: 3, rolls: [3] } });
@@ -142,7 +163,20 @@ describe('agileStrikeHandler.handle', () => {
       expect(result.payload.description).toContain('d20(9) + 5 = 14 vs AC 14');
       expect(result.payload.description).toContain('1d8');
       expect(result.payload.description).toContain('HIT');
-      expect(logService.addEntry).toHaveBeenCalled();
+      // The campaign log gets the ability_use row for the same strike
+      // (consolidated from the retired standalone logging test — identical path).
+      expect(logService.addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'ability_use',
+          characterName: 'Bard',
+          abilityName: 'Agile Strikes',
+          timestamp: expect.any(Number),
+        }),
+      );
+      const logEntry = logService.addEntry.mock.calls[0][1];
+      expect(logEntry.description).toContain('used Agile Strikes on Ogre');
+      expect(logEntry.description).toContain('Bludgeoning damage');
     });
 
     it('misses and skips damage when total is below AC', async () => {
@@ -201,21 +235,22 @@ describe('agileStrikeHandler.handle', () => {
   });
 
   describe('bardic die size', () => {
-    // Owner ruling 1.5 (2026-12-21): the valid-metadata arms stay; the
-    // `['1d6', undefined]` fabrication arm moved to the refusal block below.
-    it.each([
-      ['1d10', 10],
-      ['1d12', 12],
-    ])('rolls %s when bardicDie is %s', async (expected, bardicDie) => {
-      const automation = { type: 'agile_strike', bardicDie };
+    // Owner ruling 1.5 (2026-12-21): the valid-metadata arm — the die rides the
+    // action metadata and interpolates into the roll expression + log text.
+    // Single case: the `1d${bardicDie}` interpolation is value-independent, and
+    // the non-default die is also proven through the automation-absent lane in
+    // 'action shape flexibility' below. The absent/corrupt arm is pinned in the
+    // refusal block.
+    it('interpolates a non-default bardicDie into the roll expression and log', async () => {
+      const automation = { type: 'agile_strike', bardicDie: 12 };
       const action = makeAction({ automation });
       mockAttack({ target: makeTarget({ ac: 10 }) });
 
       await handle(action, makePlayerStats(), campaignName);
 
-      expect(diceRoller.rollExpression).toHaveBeenCalledWith(expected);
+      expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d12');
       const logEntry = logService.addEntry.mock.calls[0][1];
-      expect(logEntry.description).toContain(expected);
+      expect(logEntry.description).toContain('1d12');
     });
   });
 
@@ -226,14 +261,17 @@ describe('agileStrikeHandler.handle', () => {
   // die is NOT a feature row), no rolls. (Was: "rolls 1d6 when bardicDie is
   // undefined" — the bare behavioral pin of the deleted fallback, migrated
   // per the no-legacy policy.)
+  //
+  // The cases pin the guard's DISTINCT rejection sub-conditions: NaN via an
+  // absent field, non-positive (0), and the fractional die fixpass#1006 added
+  // (1.5 → '1d1.5' junk; isInteger subsumes isFinite — the finite-and-positive
+  // contract admitted it before). Any other NaN-producing input (e.g. the
+  // string 'abc') takes the same path as the absent field — not re-pinned.
   describe('bardic die refusal', () => {
     it.each([
       ['missing', undefined],
       ['a corrupt 0', 0],
-      ['a non-numeric string', 'abc'],
-      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
-      // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
-      // isFinite (the finite-and-positive contract admitted it before).
+      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3).
       ['a FRACTIONAL die (1.5)', 1.5],
     ])('refuses loudly with zero writes when bardicDie is %s', async (_label, bardicDie) => {
       const automation = { type: 'agile_strike' };
@@ -306,38 +344,6 @@ describe('agileStrikeHandler.handle', () => {
         ['Bludgeoning'],
         expect.any(Object),
       );
-    });
-  });
-
-  describe('logging', () => {
-    it('logs an ability_use entry with hit/miss and damage details', async () => {
-      mockAttack({ target: makeTarget({ ac: 14 }), d20: 9, damageRoll: { total: 3, rolls: [3] } });
-
-      await handle(makeAction(), makePlayerStats(), campaignName);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          characterName: 'Bard',
-          abilityName: 'Agile Strikes',
-          timestamp: expect.any(Number),
-        }),
-      );
-      const logEntry = logService.addEntry.mock.calls[0][1];
-      expect(logEntry.description).toContain('d20(9) + 5 = 14 vs AC 14');
-      expect(logEntry.description).toContain('HIT');
-      expect(logEntry.description).toContain('Bludgeoning damage');
-    });
-
-    it('handles addEntry failure gracefully', async () => {
-      mockAttack({ target: makeTarget({ ac: 14 }), d20: 10, damageRoll: { total: 5, rolls: [5] } });
-      logService.addEntry.mockRejectedValue(new Error('Log service error'));
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('HIT');
     });
   });
 

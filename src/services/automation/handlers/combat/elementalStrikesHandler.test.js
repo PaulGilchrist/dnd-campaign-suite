@@ -1,3 +1,4 @@
+// @maintained-by-ai 2026-12-23
 // B3 (fixpass#1137) — Elemental Attunement ELEMENTAL STRIKES shared save-or-move leg.
 // The service is lane-agnostic (both the hook handler and the standalone pause twin call
 // it after the typed damage lands). Pins: the validate-first refusals (no target /
@@ -43,11 +44,15 @@ describe('elementalStrikesHandler.applyElementalStrikesSave', () => {
         vi.clearAllMocks();
     });
 
-    it('arms the save off the row contract and logs the move ONLY on a FAILED save', async () => {
-        createSaveListener.mockReturnValue({ promptId: 'p1', promise: Promise.resolve({ success: false }) });
+    it.each([
+        ['FAILED save → logs the move row', { success: false }, true],
+        ['SUCCESSFUL save → NO move row (trigger row only)', { success: true }, false],
+    ])('%s', async (_label, saveResult, expectMoveRow) => {
+        createSaveListener.mockReturnValue({ promptId: 'p1', promise: Promise.resolve(saveResult) });
 
         await applyElementalStrikesSave(BASE);
 
+        // The save is armed off the row's contract, whichever way it resolves.
         expect(createSaveListener).toHaveBeenCalledWith('test-campaign', {
             targetName: 'Goblin',
             attackerName: 'TestMonk',
@@ -56,35 +61,16 @@ describe('elementalStrikesHandler.applyElementalStrikesSave', () => {
         });
         const descriptions = loggedDescriptions();
         expect(descriptions.some((d) => d.includes('must make a STR saving throw (DC 15)'))).toBe(true);
-        expect(descriptions.some((d) => d.includes('failed the STR save') && d.includes('may move it up to 10 feet'))).toBe(true);
+        expect(descriptions.some((d) => d.includes('failed the STR save') && d.includes('may move it up to 10 feet'))).toBe(expectMoveRow);
     });
 
-    it('logs NO move row on a SUCCESSFUL save (trigger row only)', async () => {
-        createSaveListener.mockReturnValue({ promptId: 'p1', promise: Promise.resolve({ success: true }) });
-
-        await applyElementalStrikesSave(BASE);
-
-        const descriptions = loggedDescriptions();
-        expect(descriptions.some((d) => d.includes('must make a STR saving throw'))).toBe(true);
-        expect(descriptions.some((d) => d.includes('may move it up to 10 feet'))).toBe(false);
-    });
-
-    it('refuses LOUDLY with no target — no save armed, nothing logged', async () => {
+    it.each([
+        ['no target', { ...BASE, targetName: null }],
+        ['non-finite DC', { ...BASE, saveDc: NaN }],
+    ])('refuses LOUDLY on %s — no save armed, nothing logged', async (_label, input) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
-            await applyElementalStrikesSave({ ...BASE, targetName: null });
-            expect(createSaveListener).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-            expect(errSpy).toHaveBeenCalled();
-        } finally {
-            errSpy.mockRestore();
-        }
-    });
-
-    it('refuses LOUDLY on a non-finite DC — no save armed, nothing logged', async () => {
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            await applyElementalStrikesSave({ ...BASE, saveDc: NaN });
+            await applyElementalStrikesSave(input);
             expect(createSaveListener).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
             expect(errSpy).toHaveBeenCalled();

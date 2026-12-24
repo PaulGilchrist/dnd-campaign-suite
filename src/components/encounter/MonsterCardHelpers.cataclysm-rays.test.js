@@ -1,23 +1,21 @@
-// @maintained-by-ai 2026-10-18 — MA-0673 OWNER truth-table: Elemental Cataclysm
+// @maintained-by-ai 2026-12-24 — MA-0673 OWNER truth-table: Elemental Cataclysm
 // "Cataclysmic Event" structured rays[] → eye-rays picker seam (no pooled
 // 13d6 VAR shell). Locks ONLY this lane's MA-0673 branches: buildEyeRayAction's
-// aoe route (MonsterCardHelpers.js:3167), eyeRaySaveSpellInfo's spellInfo gate
-// (:3187, consumer MonsterCardModal.jsx:570-572), the popup events chooser
-// (:3224), the ability_use/advisory log legs (:3245/:3193) and the registered
-// burning te (targetEffectDefinitions.js:172). Shared-seam owners, cited not
-// re-tested: parseEyeRays validation + comma-dice rejection —
-// MonsterCardHelpers.eye-rays.test.js:57-63; picker d4 die=len / reroll-if-used
-// / exhaust guard (fixture-agnostic, re-pinned gazer:71-79, spectator:99-108) —
-// MonsterCardHelpers.eye-rays.test.js:196-226; single-target byte-inert
-// synthesis (description/save_effect null, row-DC stamp) —
-// MonsterCardHelpers.gazer-eye-rays.test.js:81-91; secondary-dice transport
-// reader — MonsterCardModal.ma0962-half-dragon-claw-secondary.test.js:36-43.
-// Full-byte popup/log strings are intentional MA-0673 template pins (#498);
-// disk fixtures cited by name (#387). No timers.
+// aoe route (buildCataclysmEventAction), eyeRaySaveSpellInfo's spellInfo gate
+// (consumer: MonsterCardModal.jsx executeBlockSaveRoll lane), the popup events
+// chooser (buildEyeRayPickerPopup) and the ability_use/advisory log legs.
+// Shared-seam owners, cited not re-tested: parseEyeRays validation, the picker
+// die=len / reroll-if-used / exhaust truth table, and the single-target
+// synthesis + single-target ability_use damage leg —
+// MonsterCardHelpers.eye-rays.test.js; single-target byte-inert synthesis —
+// MonsterCardHelpers.gazer-eye-rays.test.js; secondary-dice transport reader —
+// MonsterCardModal.ma0962-half-dragon-claw-secondary.test.js; burning te
+// registry row — targetEffectDefinitions.test.js. Full-byte popup/log strings
+// are intentional MA-0673 template pins (#498); disk fixtures cited by name
+// (#387). No timers.
 import { describe, it, expect } from 'vitest';
-import { parseEyeRays, pickEyeRay, buildEyeRayAction, eyeRaySaveSpellInfo, buildEyeRayPickerPopup, buildEyeRayAbilityUseLog, buildEyeRayAdvisoryLog } from './MonsterCardHelpers.js';
+import { parseEyeRays, buildEyeRayAction, eyeRaySaveSpellInfo, buildEyeRayPickerPopup, buildEyeRayAbilityUseLog, buildEyeRayAdvisoryLog } from './MonsterCardHelpers.js';
 import { breathAoeShape, buildSecondaryDamageTransport } from './MonsterCardModal.jsx';
-import { getEffectDefinition } from '../../services/combat/conditions/targetEffectDefinitions.js';
 import monsters from '../../../public/data/monsters.json';
 
 const list = Array.isArray(monsters) ? monsters : monsters.monsters;
@@ -34,7 +32,7 @@ describe('MA-0673 disk fixture — Cataclysmic Event rays[] (monsters.json)', ()
     expect(row.save_dc).toBe(23);
     expect(row.save_type).toBeUndefined();
     expect(row.damage_dice_primary).toBeUndefined();
-    // RAW per-event damage map, byte-on-disk (parser comma-rejection owned by eye-rays.test.js:62).
+    // RAW per-event damage map, byte-on-disk (parser comma-rejection owned by eye-rays.test.js).
     expect(rays.map(r => [r.damage_dice, r.damage_type, r.damage_dice_secondary ?? null, r.damage_type_secondary ?? null, r.save_ability, r.dc_success])).toEqual([
       ['13d6', 'Fire', null, null, 'Dexterity', 'half'],
       ['5d8', 'Bludgeoning', '5d8', 'Cold', 'Strength', 'half'],
@@ -42,12 +40,10 @@ describe('MA-0673 disk fixture — Cataclysmic Event rays[] (monsters.json)', ()
       ['4d8', 'Bludgeoning', '4d8', 'Acid', 'Strength', 'half'],
     ]);
     expect(rays.map(r => r.conditions)).toEqual([[], ['prone'], [], ['prone', 'restrained']]);
-    // die = len(rays) = 4 picker seam on THIS fixture (full picker truth table: eye-rays.test.js:196-226).
-    expect(pickEyeRay({ rays, rollDie: () => 3 }).ray.key).toBe('raging_storm');
   });
 });
 
-describe('MA-0673 buildEyeRayAction aoe branch (MonsterCardHelpers.js:3167)', () => {
+describe('MA-0673 buildEyeRayAction aoe branch (buildCataclysmEventAction)', () => {
   it('freezing_waves: event-named row, shape note, both pools, speed_zero rider, row DC stamped onto both legs', () => {
     const act = buildEyeRayAction(row, byKey.freezing_waves);
     expect(act.name).toBe('Freezing Waves (Cataclysmic Event)');
@@ -61,7 +57,7 @@ describe('MA-0673 buildEyeRayAction aoe branch (MonsterCardHelpers.js:3167)', ()
     expect(act.damage_dice_secondary).toBe('5d8');
     expect(act.damage_type_secondary).toBe('Cold');
     expect(act.eyeRay.save_dc).toBe(23);
-    // Both pools reach the save leg (transport reader owner: ma0962:36-43).
+    // Both pools reach the save leg (transport reader owner: ma0962 test).
     expect(buildSecondaryDamageTransport(act)).toMatchObject({ autoDamageSecondaryFormula: '5d8', autoDamageSecondaryDamageType: 'Cold' });
   });
 
@@ -70,6 +66,7 @@ describe('MA-0673 buildEyeRayAction aoe branch (MonsterCardHelpers.js:3167)', ()
   // every other eye-ray monster authors its own statblock DC (12-22). A row
   // missing save_dc passes through UNDEFINED; the downstream grant lane
   // (beholderEyeRayService) refuses it LOUDLY — never a guessed save difficulty.
+  // (Single-target branch twin: eye-rays.test.js F25 flip.)
   it('F25 flip: a row without save_dc passes through UNDEFINED — no fabricated DC 16 (AoE leg)', () => {
     const noDcRow = { ...row };
     delete noDcRow.save_dc;
@@ -89,10 +86,10 @@ describe('MA-0673 buildEyeRayAction aoe branch (MonsterCardHelpers.js:3167)', ()
   });
 });
 
-describe('MA-0673 spellInfo gate + per-event coverage shapes (MonsterCardModal.jsx:570-572)', () => {
+describe('MA-0673 spellInfo gate + per-event coverage shapes (MonsterCardModal executeBlockSaveRoll lane)', () => {
   it('AoE rays carry spellInfo null so breathAoeShape parses each event shape; single-target keeps its spellInfo leg', () => {
     // Swallowing Earth RAW Cube renders as the largest supported Radius (90 ft)
-    // — the MA-0673 accepted cube→radius residual (MonsterCardModal.jsx:107).
+    // — the MA-0673 accepted cube→radius residual (breathAoeShape in MonsterCardModal.jsx).
     const shapes = {
       clinging_flames: { shape: 'Radius', feet: 60, rangeGateFt: null },
       freezing_waves: { shape: 'Cone', feet: 90, rangeGateFt: 90 },
@@ -111,7 +108,7 @@ describe('MA-0673 spellInfo gate + per-event coverage shapes (MonsterCardModal.j
   });
 });
 
-describe('MA-0673 presentation templates + burning te', () => {
+describe('MA-0673 presentation templates', () => {
   it('popup lists the four-event chooser with picked marker (beholder popup byte-identical without events)', () => {
     const html = buildEyeRayPickerPopup({ monsterName: 'Elemental Cataclysm', ray: byKey.freezing_waves, roll: 2, targetName: 'each creature in the area', die: 4, dc: 23, events: rays });
     expect(html).toContain('at each creature in the area');
@@ -123,17 +120,11 @@ describe('MA-0673 presentation templates + burning te', () => {
     expect(buildEyeRayPickerPopup({ monsterName: 'Beholder', ray: fear, roll: 3, targetName: 'Grommak', die: 10, dc: 16 })).not.toContain('mc-eye-ray-chooser');
   });
 
-  it('ability_use logs both pools + coverage (AoE) and stays byte-identical single-target; advisory records the RAW rider', () => {
+  it('ability_use logs both pools + coverage (AoE); advisory records the RAW rider', () => {
     expect(buildEyeRayAbilityUseLog({ monsterName: 'Elemental Cataclysm', ray: byKey.freezing_waves, targetName: 'each creature in the area', dc: 23 }).description).toBe(
       'Elemental Cataclysm fires Freezing Waves from Eye Rays at each creature in the area in 90-foot Cone — DC 23 Strength save, 5d8 Bludgeoning + 5d8 Cold damage (half on a successful save).');
-    expect(buildEyeRayAbilityUseLog({ monsterName: 'Beholder', ray: fear, targetName: 'Grommak', dc: 16 }).description).toBe(
-      'Beholder fires Fear Ray from Eye Rays at Grommak — DC 16 Wisdom save, 4d6 Psychic damage (half on a successful save).');
     const advisory = buildEyeRayAdvisoryLog({ monsterName: 'Elemental Cataclysm', ray: byKey.clinging_flames, actionName: 'Cataclysmic Event' });
     expect(advisory.automationType).toBe('eye_ray_advisory');
     expect(advisory.description).toContain('starts burning on Failure OR Success');
-  });
-
-  it('burning te registered so the badge renders and GM can add it', () => {
-    expect(getEffectDefinition('burning')).toMatchObject({ label: 'Burning', icon: 'fa-fire', cls: 'effect-debuff' });
   });
 });

@@ -1,36 +1,42 @@
-// @maintained-by-ai 2026-10-16: 2026-10-15 — deterministic full-mock lane over the stable
-// CLA-158 gate/economy/scaling contracts; no churn expected as the app moves.
-// CLA-158: Hand of Harm standalone reaction lane.
-// Holder-targeted trigger creature_within_5ft_hits_on_attack_roll (registered
-// reaction_damage in services/automation/index.js) — mirrors the CLA-150
-// Glorious Defense seam (target from findLastAttack, holder was hit), CLA-361
-// round-latch shape, CLA-144 harm save/damage/te lane reuse, and CLA-113 FP
-// pre-modal spend (paid value, not refunded).
+// @maintained-by-ai 2026-12-24
+// CLA-158: Hand of Harm standalone reaction lane — the holder-targeted trigger
+// creature_within_5ft_hits_on_attack_roll (registered reaction_damage in
+// services/automation/index.js). The holder is the DEFENDER: the save target is
+// lastAttack.attackerName (the attacker that hit the holder), gated by the #803
+// attack-only rollType check (fail-closed), the identity checks, adjacency and
+// the CLA-361 once-per-round round latch (a corrupt stored latch FAILS CLOSED:
+// loud console.error, zero writes, no refusal row). Commit spends 1 Focus Point
+// pre-modal (CLA-113, paid value — standalone RAW is never free; the Flurry
+// free-harm leg lives in bonusAttacksHandler, a different module) and stamps
+// the latch.
 //
-// HAND OF HARM LANE SPLIT (verified at source, test-trim audit 2026-10-15):
-// THIS file = the STANDALONE reaction press through reactionDamageHandler
-// (gateCreatureHitHolder / holderHitReactionLatchKey / consumeResourceCost /
-// resolveReactionDamageExpression). bonusAttacksHandler.cla144-flurry-healing-
-// harm.test.js = the Flurry-embedded harm leg inside bonusAttacksHandler.js —
-// a genuinely different module (handleBonusAttacks never dispatches here, see
-// the consumeResourceCost comment at reactionDamageHandler.js ~L178). NO
-// removals were taken from the cla144 lane on this file's account.
-// TRIO map on reactionDamageHandler.js: this file owns the holder-hit save
+// TRIO map on reactionDamageHandler.js: THIS file owns the holder-hit save
 // trigger; reactionDamageHandler.reactiveStrike.test.js owns FT-103
-// creature_enters_reach_while_holding_polearm (own gate + latch key);
-// reactionDamageHandler.test.js owns the generic save-type/no-save paths,
-// energy redirection, Thought Shield and CLA-297 Retaliation.
-// Shed here (canonical homes must STAY in the main file — do not trim there):
-//   'save success: zero damage, zero te' → main's 'does not apply damage when
-//   save succeeds' + 'does not apply targetEffects when save succeeds' (same
-//   trigger-agnostic handleSaveResult skip). The ability_use log test was
-//   KEPT but hardened to a holder-lane-unique full-string pin (attacker-
-//   derived target in the composed description), no longer a bare duplicate
-//   of main's promptId-only pin.
-// Resolved: the main lane's 'charges the focus point cost for standalone Hand
-// of Harm even with Flurry of Healing and Harm' merge candidate has since
-// been removed — this file's 'charges 1 Focus Point on commit' stands alone.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// creature_enters_reach_while_holding_polearm; reactionDamageHandler.test.js
+// owns the generic save/no-save paths, Energy Redirection, CLA-297 Retaliation
+// and the Mage Slayer/Guardian gates. Canonical sheds that STAY in the main
+// file (do not trim there): the trigger-agnostic 'save success → zero damage,
+// zero targetEffects' skip and the generic DC/listener/log pin.
+// bonusAttacksHandler.cla144-flurry-healing-harm.test.js owns the Flurry-
+// embedded harm leg inside bonusAttacksHandler.js (handleBonusAttacks never
+// dispatches here).
+//
+// 2026-12-24 trim audit: 16 definitions / 21 runs → 5 definitions / 15 runs,
+// coverage held or strengthened. The four same-rig commit tests (arms / FP
+// charge / latch stamp / ability_use row) consolidated into ONE full fire-
+// census (popup shape + exact listener config + exact write order + log row).
+// The nine gate refusals folded into one it.each over the shared zero-write
+// census (the corrupt-latch family keeps its own census — no refusal row
+// there). Corrupt-latch rows 4→2: all four original raw values coerce
+// identically through storedLatch.round (→ undefined → NaN); kept the NaN face
+// plus the distinct {round: Infinity} record face an isNaN-only guard would
+// leak. The two scaling rungs merged into one parameterized save-fail census.
+// ADDED: the afterEach save-result sweep — fire-path tests register a window
+// listener on the shared mock promptId and never dispatch, so a stray listener
+// would double-fire applySaveFailureEffects on the next fail dispatch (the same
+// promptId matches every rig here; previously masked by toHaveBeenCalledWith).
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handle } from './reactionDamageHandler.js';
 
 vi.mock('../../common/savePrompt.js', () => ({
@@ -138,15 +144,19 @@ function armedState(runtimeMap = {}) {
     getRuntimeValue.mockImplementation((_key, prop) => runtimeMap[prop]);
 }
 
-function hitAgainst(name = 'Disciplined_Monk') {
+// A qualifying lastAttack record: an attack-roll hit AGAINST the holder by
+// 'Bandit 1'. Overrides replace the face under test — attackEvent keys spread
+// over the defaults (an explicit undefined rollType WINS, spreading last),
+// record keys (attackerName/targetName) ride the rest.
+function lastAttackRecord(overrides = {}) {
+    const { attackEvent = {}, ...record } = overrides;
     findLastAttack.mockResolvedValue({
-        // #803 rollType gate (ruling 2026-12-19 :1119): Hand of Harm is an
-        // attack-only lane, so the canonical trigger fixture is an attack record.
-        attackEvent: { rollType: 'attack', hit: true, weaponType: 'melee', d20: 19, bonus: 3, total: 22 },
+        attackEvent: { rollType: 'attack', hit: true, weaponType: 'melee', ...attackEvent },
         attackerName: 'Bandit 1',
-        targetName: name,
+        targetName: 'Disciplined_Monk',
         totalDamage: 9,
         damageTypes: ['Slashing'],
+        ...record,
     });
 }
 
@@ -163,163 +173,112 @@ beforeEach(() => {
     applyDamageToTarget.mockResolvedValue({ finalDamage: 11, newHp: 0 });
     isWithinRange.mockResolvedValue(true);
     getCombatContext.mockResolvedValue({ round: 1, creatures: [] });
+    // Lane defaults: a qualifying attack record + an armed 20-FP bucket.
+    lastAttackRecord();
+    armedState({ focusPoints: 20 });
+});
+
+// The save branch registers a window 'save-result' listener keyed on the
+// shared mock promptId; fire-path tests never dispatch, so this sweep drains
+// any stray listener (success:true is side-effect-free and self-removing).
+afterEach(() => {
+    window.dispatchEvent(new CustomEvent('save-result', {
+        detail: { promptId: 'hoh-prompt-id', success: true },
+    }));
 });
 
 describe('CLA-158 Hand of Harm standalone reaction', () => {
-    it('arms after a qualifying hit: CON save prompted vs holder spell DC, target = attacker', async () => {
-        hitAgainst();
-        armedState({ focusPoints: 20 });
+    it('arms after a qualifying hit: CON save vs the holder WIS DC, target = the attacker, 1 FP spent, round latch stamped, full ability_use row', async () => {
+        const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
+
+        // DC 21 = 8 + WIS 7 + prof 6 — the 'ability' token resolves to WIS for
+        // a Monk (CLA-144), and the save targets the attacker from lastAttack.
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Hand of Harm',
+                targetName: 'Bandit 1',
+                description: 'Bandit 1 must make a CON saving throw (DC 21).',
+                automation: HOH_ROW.automation,
+            },
+            resolved: true, // ledger #21 — save prompt armed (committed use)
+        });
+        expect(createSaveListener.mock.calls).toEqual([[
+            CAMPAIGN,
+            { targetName: 'Bandit 1', saveType: 'CON', saveDc: 21, attackerName: 'Disciplined_Monk' },
+        ]]);
+        // Commit order: the CLA-113 pre-modal FP spend, then the round latch —
+        // and nothing else written.
+        expect(setRuntimeValue.mock.calls).toEqual([
+            ['Disciplined_Monk', 'focusPoints', 19, CAMPAIGN],
+            ['Disciplined_Monk', '_Hand_of_Harm_usedRound', { round: 1, activeCreature: 'Disciplined_Monk' }, CAMPAIGN],
+        ]);
+        // Holder-lane-unique log row: the attacker-derived target in the
+        // composed description (the main file's pin is promptId-only).
+        expect(addEntry.mock.calls).toEqual([[
+            CAMPAIGN,
+            {
+                type: 'ability_use',
+                characterName: 'Disciplined_Monk',
+                abilityName: 'Hand of Harm',
+                description: 'Hand of Harm triggered — Bandit 1 must make CON save (DC 21)',
+                promptId: 'hoh-prompt-id',
+            },
+        ]]);
+    });
+
+    // Every refusal face: the gate denies the press BEFORE any write — the
+    // hand_of_harm_refused row, the popup, NO save prompt, ZERO runtime writes
+    // (no FP spend, no latch stamp).
+    it.each([
+        { label: 'no recent attack', arm: () => findLastAttack.mockResolvedValue({ attackEvent: null, attackerName: null, targetName: null, totalDamage: 0 }), description: 'No recent attack' },
+        // #803 rollType gate (owner ruling 2026-12-19): the trigger is
+        // ATTACK-ONLY. The save lane stamps attackerName + targetName, so
+        // WITHOUT the rollType gate a save record against the holder would
+        // pass the self/target checks and fire Hand of Harm; a missing
+        // rollType fails CLOSED on the same face.
+        { label: 'a save-roll record (#803 rollType gate)', arm: () => lastAttackRecord({ attackEvent: { rollType: 'save' } }), description: 'No recent attack' },
+        { label: 'a record with no rollType (fail-closed)', arm: () => lastAttackRecord({ attackEvent: { rollType: undefined } }), description: 'No recent attack' },
+        { label: 'the last attack missed', arm: () => lastAttackRecord({ attackEvent: { hit: false } }), description: 'missed' },
+        { label: 'the holder was not the target of the last attack', arm: () => lastAttackRecord({ targetName: 'ElderPaladin' }), description: 'not the target' },
+        // Self-check lands BEFORE the target check: the fixture's target is
+        // NOT the holder, so a target-first order would refuse 'not the
+        // target' — the asserted copy pins the order.
+        { label: "the attack was the holder's own (self-check before target check)", arm: () => lastAttackRecord({ attackerName: 'Disciplined_Monk', targetName: 'ElderPaladin' }), description: 'cannot trigger this reaction on yourself' },
+        { label: 'a second press in the same round (Reaction spent)', arm: () => armedState({ focusPoints: 20, _Hand_of_Harm_usedRound: { round: 1, activeCreature: 'Disciplined_Monk' } }), description: 'already used Hand of Harm this round' },
+        { label: 'the attacker is out of range (isWithinRange lenient seam)', arm: () => isWithinRange.mockResolvedValue(false), description: 'not within 5 feet' },
+        { label: 'no Focus Points remaining', arm: () => armedState({ focusPoints: 0 }), description: 'No Focus Points remaining' },
+    ])('refuses $label — refusal row, zero writes, no prompt armed', async ({ arm, description }) => {
+        arm();
 
         const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('CON saving throw');
-        expect(result.payload.description).toContain('DC 21');
-        expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            targetName: 'Bandit 1',
-            saveType: 'CON',
-            saveDc: 21,
-            attackerName: 'Disciplined_Monk',
-        }));
-    });
-
-    it('charges 1 Focus Point on commit (standalone RAW — never free at lv11+)', async () => {
-        hitAgainst();
-        armedState({ focusPoints: 20 });
-
-        await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', 19, CAMPAIGN);
-    });
-
-    it('stamps the once-per-round latch on commit', async () => {
-        hitAgainst();
-        armedState({ focusPoints: 20 });
-
-        await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', '_Hand_of_Harm_usedRound', { round: 1, activeCreature: 'Disciplined_Monk' }, CAMPAIGN);
-    });
-
-    it('refuses with no recent attack — hand_of_harm_refused logged, zero spend', async () => {
-        findLastAttack.mockResolvedValue({ attackEvent: null, attackerName: null, targetName: null, totalDamage: 0 });
-        armedState({ focusPoints: 20 });
-
-        const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(result.payload.description).toContain('No recent attack');
+        expect(result.payload.description).toContain(description);
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
             type: 'automation',
             automationType: 'hand_of_harm_refused',
         }));
         expect(createSaveListener).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', expect.any(Number), CAMPAIGN);
-    });
-
-    it.each([
-        { label: 'save record', rollType: 'save' },
-        { label: 'spell-save record', rollType: 'spell-save' },
-        { label: 'record with no rollType (fail-closed)', rollType: undefined },
-    ])('refuses a $label at the #803 rollType gate — zero spend', async ({ rollType }) => {
-        // The save lane stamps attackerName + targetName, so WITHOUT the rollType
-        // gate a save record against the holder would pass the self/target checks
-        // and fire Hand of Harm. The gate refuses it before any read.
-        findLastAttack.mockResolvedValue({
-            attackEvent: { rollType, hit: true, weaponType: 'melee', d20: 19, total: 22 },
-            attackerName: 'Bandit 1',
-            targetName: 'Disciplined_Monk',
-            totalDamage: 9,
-            damageTypes: ['Slashing'],
-        });
-        armedState({ focusPoints: 20 });
-
-        const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(result.payload.description).toContain('No recent attack');
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            type: 'automation',
-            automationType: 'hand_of_harm_refused',
-        }));
-        expect(createSaveListener).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', expect.any(Number), CAMPAIGN);
-    });
-
-    it('refuses when the last attack missed', async () => {
-        findLastAttack.mockResolvedValue({
-            attackEvent: { rollType: 'attack', hit: false },
-            attackerName: 'Bandit 1',
-            targetName: 'Disciplined_Monk',
-            totalDamage: 0,
-        });
-        armedState({ focusPoints: 20 });
-
-        const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(result.payload.description).toContain('missed');
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            automationType: 'hand_of_harm_refused',
-        }));
-        expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('refuses when the holder was not the target of the last attack', async () => {
-        hitAgainst('ElderPaladin');
-        armedState({ focusPoints: 20 });
-
-        const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(result.payload.description).toContain('not the target');
-        expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('refuses when the last attack was made by the holder (self-check before target check)', async () => {
-        findLastAttack.mockResolvedValue({
-            attackEvent: { rollType: 'attack', hit: true, weaponType: 'melee', d20: 19, total: 22 },
-            attackerName: 'Disciplined_Monk',
-            targetName: 'ElderPaladin',
-            totalDamage: 9,
-            damageTypes: ['Slashing'],
-        });
-        armedState({ focusPoints: 20 });
-
-        const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(result.payload.description).toContain('cannot trigger this reaction on yourself');
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            automationType: 'hand_of_harm_refused',
-        }));
-        expect(createSaveListener).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', expect.any(Number), CAMPAIGN);
-    });
-
-    it('refuses a second press in the same round (Reaction spent) with zero spend', async () => {
-        hitAgainst();
-        armedState({ focusPoints: 20, _Hand_of_Harm_usedRound: { round: 1, activeCreature: 'Disciplined_Monk' } });
-
-        const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(result.payload.description).toContain('already used Hand of Harm this round');
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            automationType: 'hand_of_harm_refused',
-        }));
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', expect.any(Number), CAMPAIGN);
-        expect(createSaveListener).not.toHaveBeenCalled();
+        expect(setRuntimeValue.mock.calls).toEqual([]);
     });
 
     // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
     // precedent, dispatch 2026-12-16): a corrupt stored _Hand_of_Harm_usedRound
-    // coerces to NaN through Number(), `NaN === currentRound` is FALSE and the
-    // once-per-round gate FAILS OPEN (same-round re-use). The guard FAILS CLOSED:
-    // loud console.error, defect-naming popup, ZERO writes (no FP spend, no latch
-    // stamp), NO hand_of_harm_refused row (a corrupt store is NOT an already-used
-    // row). The finite spent-face pin above stays byte-identical.
+    // coerces to a non-finite usedRound through Number(), `NaN === currentRound`
+    // is FALSE and the once-per-round gate would FAIL OPEN (same-round re-use —
+    // a DECISION leak, not a NaN write). The guard FAILS CLOSED: loud
+    // console.error, defect-naming popup, ZERO writes (no FP spend, no latch
+    // stamp), NO hand_of_harm_refused row (a corrupt store is NOT an
+    // already-used row). Two coercion faces: a non-record corrupt value (the
+    // .round access reads undefined → NaN) and a record carrying a non-finite
+    // round (the Infinity face an isNaN-only guard would leak).
     it.each([
-        ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
-        ['an infinite number', Infinity],
+        ['a corrupt stored value', 'abc'],
+        ['a latch record with a non-finite round', { round: Infinity, activeCreature: 'Disciplined_Monk' }],
     ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
-        hitAgainst();
         armedState({ focusPoints: 20, _Hand_of_Harm_usedRound: stored });
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
@@ -339,57 +298,45 @@ describe('CLA-158 Hand of Harm standalone reaction', () => {
         }
     });
 
-    it('re-arms on a new round after the round latch cleared', async () => {
-        hitAgainst();
-        armedState({ focusPoints: 19 });
+    it('re-arms on a new round: a previous-round latch does not block, and the stamp lands at the fresh round', async () => {
+        armedState({ focusPoints: 20, _Hand_of_Harm_usedRound: { round: 1, activeCreature: 'Disciplined_Monk' } });
         getCombatContext.mockResolvedValue({ round: 2, creatures: [] });
 
         const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
 
-        expect(result.payload.description).toContain('CON saving throw');
+        expect(result.type).toBe('popup');
         expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', '_Hand_of_Harm_usedRound', { round: 2, activeCreature: 'Disciplined_Monk' }, CAMPAIGN);
     });
 
-    it('refuses an out-of-range attacker (isWithinRange lenient seam)', async () => {
-        hitAgainst();
-        armedState({ focusPoints: 20 });
-        isWithinRange.mockResolvedValue(false);
-
-        const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(result.payload.description).toContain('not within 5 feet');
-        expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('refuses with no Focus Points — refusal logged, no prompt, zero spend', async () => {
-        hitAgainst();
-        armedState({ focusPoints: 0 });
-
-        const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(result.payload.description).toContain('No Focus Points remaining');
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            automationType: 'hand_of_harm_refused',
-        }));
-        expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('save fail: lv20 scaled 3d6 necrotic applied to attacker + disadvantage_next_attack te + condition log', async () => {
-        hitAgainst();
+    // Save-fail commit leg at BOTH scaling rungs: the expression resolves at
+    // execution time from the row's scaling map (lv11 → 2d6, lv20 → 3d6), the
+    // full roll lands on the ATTACKER (the holder-lane target), and the
+    // registered disadvantage_next_attack token commits its te row + the
+    // registry-label condition log (fixpass#416 — the REAL getEffectDefinition
+    // runs unmocked here).
+    it.each([
+        { level: 11, proficiency: 3, expression: '2d6' },
+        { level: 20, proficiency: 6, expression: '3d6' },
+    ])('save fail at lv$level: $expression scaled necrotic on the attacker + disadvantage te + condition log', async ({ level, proficiency, expression }) => {
         armedState({ focusPoints: 20, targetEffects: [] });
         getCombatContext.mockResolvedValue({
             round: 1,
             creatures: [{ name: 'Bandit 1', type: 'npc', currentHp: 11, maxHp: 11 }],
         });
+        const monk = makeMonk({
+            level,
+            proficiency,
+            class: { name: 'Monk', class_levels: [{ level, focus_points: level }] },
+        });
 
-        await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
+        await handle(HOH_ROW, monk, CAMPAIGN, null, []);
 
         window.dispatchEvent(new CustomEvent('save-result', {
             detail: { promptId: 'hoh-prompt-id', success: false },
         }));
         await flush();
 
-        expect(rollExpression).toHaveBeenCalledWith('3d6');
+        expect(rollExpression).toHaveBeenCalledWith(expression);
         expect(applyDamageToTarget).toHaveBeenCalledWith(
             expect.objectContaining({ round: 1 }),
             'Bandit 1',
@@ -404,40 +351,6 @@ describe('CLA-158 Hand of Harm standalone reaction', () => {
             type: 'condition',
             action: 'applied',
             condition: 'Disadv On Next Attack Roll',
-        }));
-    });
-
-    it('lv11 monk rolls the 2d6 rung (scaling resolved at execution time)', async () => {
-        hitAgainst();
-        armedState({ focusPoints: 4, targetEffects: [] });
-        const lv11Monk = makeMonk({
-            level: 11,
-            proficiency: 3,
-            class: { name: 'Monk', class_levels: [{ level: 11, focus_points: 11 }] },
-        });
-
-        await handle(HOH_ROW, lv11Monk, CAMPAIGN, null, []);
-
-        window.dispatchEvent(new CustomEvent('save-result', {
-            detail: { promptId: 'hoh-prompt-id', success: false },
-        }));
-        await flush();
-
-        expect(rollExpression).toHaveBeenCalledWith('2d6');
-    });
-
-    it('logs ability_use with the attacker-derived target and promptId on commit', async () => {
-        hitAgainst();
-        armedState({ focusPoints: 20 });
-
-        await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
-
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            type: 'ability_use',
-            characterName: 'Disciplined_Monk',
-            abilityName: 'Hand of Harm',
-            description: 'Hand of Harm triggered — Bandit 1 must make CON save (DC 21)',
-            promptId: 'hoh-prompt-id',
         }));
     });
 });

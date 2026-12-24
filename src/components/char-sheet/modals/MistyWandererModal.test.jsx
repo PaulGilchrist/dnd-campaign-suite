@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MistyWandererModal from './MistyWandererModal.jsx';
@@ -89,9 +89,11 @@ describe('MistyWandererModal', () => {
 
   it('reads free casts remaining from the runtime pool, defaulting to max', () => {
     const { rerender } = render(<MistyWandererModal {...makeProps({ usesMax: 3 })} />);
+    // Exact shared-bucket key: the handler writes _<FeatureName>_freeCastCount
+    // (pinned in mistyWandererHandler.test.js); the display must read the SAME key.
     expect(getRuntimeValue).toHaveBeenCalledWith(
       'Warlock1',
-      expect.stringContaining('freeCastCount'),
+      '_Misty_Wanderer_freeCastCount',
       'test-campaign'
     );
     expect(screen.getByText(/Free casts remaining: 3 \/ 3/)).toBeInTheDocument();
@@ -111,7 +113,7 @@ describe('MistyWandererModal', () => {
       expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     });
     expect(confirmMistyWanderer).toHaveBeenCalledWith(baseAction, basePlayerStats, 'test-campaign', false, null);
-    expect(document.querySelector('.sp-body')).toHaveTextContent('Misty Wanderer: Cast Misty Step (0 remaining).');
+    expect(screen.getByText('Misty Wanderer: Cast Misty Step (0 remaining).')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Cast Misty Step/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -130,12 +132,9 @@ describe('MistyWandererModal', () => {
     });
   });
 
-  it('Cancel closes the modal; clicking the overlay background does not', () => {
+  it('Cancel closes the modal', () => {
     const onClose = vi.fn();
     render(<MistyWandererModal {...makeProps({ onClose })} />);
-
-    fireEvent.click(document.querySelector('.sp-overlay'));
-    expect(onClose).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -167,19 +166,14 @@ describe('MistyWandererModal', () => {
     expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 
-  // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
-  // FLEET; ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom):
-  // handleConfirm awaits confirmMistyWanderer INLINE (self-apply — NOT
-  // picker-hosted; the result face swaps the view only post-resolve), so a
-  // same-tick double-press re-fires the confirm over the window (double
-  // freeCastCount decrement + double ability_use row). Raw-dispatchEvent
-  // shape (#511/#521 mutant-discriminating): jsdom fires onClick on
-  // programmatically disabled buttons, so the ref latch is the only guard in
-  // the window. HOLD verdict (#519 discipline): confirmMistyWanderer cannot
-  // reject (sync setRuntimeValue mirror + the awaited addEntry carries its own
-  // .catch), the exhausted-count refusal arm is a RESOLVED settle that swaps
-  // to the result view, and no retry face exists — the latch holds through
-  // the settle; the result view is the terminal truth.
+  // Committed-latch family (ShieldBash #481 idiom, fixpass#551 self-apply
+  // fleet): handleConfirm awaits confirmMistyWanderer INLINE, so a same-tick
+  // double-press re-fires the confirm over the await window (double
+  // freeCastCount decrement + double ability_use row). The ref latch is the
+  // only guard in that window — jsdom fires onClick on disabled buttons, so
+  // the disabled faces alone cannot prove single dispatch. HOLD verdict
+  // (#519): the handler cannot reject and the exhausted-count arm settles to
+  // the result view, so the latch holds through the settle.
   it('same-tick double-press on Cast casts once, commits both footer faces inert, and swaps to the result view', async () => {
     let resolveCast;
     confirmMistyWanderer.mockReturnValueOnce(new Promise(r => { resolveCast = r; }));

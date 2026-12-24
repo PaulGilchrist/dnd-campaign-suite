@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-24
 // Lane: confirm/skip seam of celestialResilienceHandler.js only.
 // grant.test.js owns grantCelestialResilience (patron gate, self temp HP, ally
 // collection, grant-side row-face refusals — Class A #1125 retired the
@@ -157,7 +157,7 @@ describe('celestialResilienceHandler - confirmCelestialResilience / skipCelestia
         it('grants before logging: survives addEntry rejection without throwing', async () => {
             evaluateAutoExpression.mockReturnValue(3);
             addEntry.mockRejectedValueOnce(new Error('log error'));
-            const errorSpy = vi.spyOn(console, 'error');
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const result = await confirmCelestialResilience(
                 makeAction(),
@@ -169,6 +169,8 @@ describe('celestialResilienceHandler - confirmCelestialResilience / skipCelestia
             expect(result.type).toBe('popup');
             // setTempHp happens before addEntry, so grants land even if logging fails
             expect(setTempHp).toHaveBeenCalledTimes(2);
+            // the rejected log did not abort the loop — both targets were attempted
+            expect(addEntry).toHaveBeenCalledTimes(2);
             expect(errorSpy).toHaveBeenCalledWith(
                 '[celestialResilience] Error:',
                 expect.any(Error),
@@ -206,7 +208,7 @@ describe('celestialResilienceHandler - confirmCelestialResilience / skipCelestia
 
         it('handles addEntry rejection without throwing', async () => {
             addEntry.mockRejectedValueOnce(new Error('log error'));
-            const errorSpy = vi.spyOn(console, 'error');
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const result = await skipCelestialResilience(
                 makeAction(),

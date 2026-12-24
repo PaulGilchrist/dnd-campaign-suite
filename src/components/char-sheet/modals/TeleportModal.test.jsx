@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TeleportModal from './TeleportModal.jsx';
@@ -72,24 +72,28 @@ describe('TeleportModal', () => {
     expect(screen.getByRole('radio', { name: '150 ft— Once per Rage' })).toBeInTheDocument();
   });
 
-  it('submits the selected distance to confirmTeleport and shows the handler result', async () => {
-    // Standard (default) leg — payload must carry useExtended=false
+  // fixpass#1061 (ledger #34(i) deferred lane): the `characters` roster prop
+  // (carried by the teleport-modal payload from the handler through both modal
+  // hosts) rides through to confirmTeleport as the 6th arg — the shadow-step
+  // leg consults the 2024 Blinded-immunity oracle with it at the save seam
+  // (tempTeleportHandler applyImprovedShadowStep). This modal never spends
+  // slots — consumedSlotLevel stays explicitly empty.
+  it('submits the selected distance and roster through to confirmTeleport and shows the handler result', async () => {
+    // Standard (default) leg with the roster threaded — payload must carry
+    // useExtended=false and the roster as the 6th arg.
     const onClose = vi.fn();
+    const roster = [{ name: 'Goblin', rules: '2024', immunities: ['blinded'] }];
     tempTeleportHandler.confirmTeleport.mockResolvedValue({
       type: 'popup',
       payload: { description: 'Teleported 60 ft' },
     });
     const action = makeAction({ automation: { distance: '30 ft', extendedDistance: '60 ft' } });
-    const { unmount } = render(<TeleportModal action={action} {...makeProps({ onClose })} />);
+    const { unmount } = render(<TeleportModal action={action} {...makeProps({ onClose, characters: roster })} />);
     fireEvent.click(screen.getByRole('button', { name: /Teleport/ }));
 
     await waitFor(() => {
-      // fixpass#1061: the 6-arg confirmTeleport shape — consumedSlotLevel
-      // stays explicitly empty (this modal never spends slots) and the
-      // characters roster prop rides as the 6th arg (undefined on this
-      // no-roster pin; the roster-threaded face is pinned below).
       expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledWith(
-        action, mockPlayerStats, mockCampaignName, false, undefined, undefined
+        action, mockPlayerStats, mockCampaignName, false, undefined, roster
       );
     });
     expect(screen.getByText('Teleported 60 ft')).toBeInTheDocument();
@@ -97,7 +101,9 @@ describe('TeleportModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     unmount();
 
-    // Extended leg — selecting the extended radio must flip the payload flag
+    // Extended leg, no roster prop — selecting the extended radio must flip
+    // the payload flag, and the absent roster must not be fabricated (the 6th
+    // arg stays undefined).
     const props = makeProps();
     render(<TeleportModal action={action} {...props} />);
     const extendedRadio = screen.getByRole('radio', { name: '60 ft— Once per Rage' });
@@ -108,27 +114,6 @@ describe('TeleportModal', () => {
     await waitFor(() => {
       expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledWith(
         action, mockPlayerStats, mockCampaignName, true, undefined, undefined
-      );
-    });
-  });
-
-  // fixpass#1061 (ledger #34(i) deferred lane): the `characters` roster prop
-  // (carried by the teleport-modal payload from the handler through both modal
-  // hosts) rides through to confirmTeleport as the 6th arg — the shadow-step
-  // leg consults the 2024 Blinded-immunity oracle with it at the save seam.
-  it('threads the characters roster prop through to confirmTeleport', async () => {
-    tempTeleportHandler.confirmTeleport.mockResolvedValue({
-      type: 'popup',
-      payload: { description: 'Teleported 30 ft' },
-    });
-    const roster = [{ name: 'Goblin', rules: '2024', immunities: ['blinded'] }];
-    const action = makeAction({ automation: { distance: '30 ft' } });
-    render(<TeleportModal action={action} {...makeProps({ characters: roster })} />);
-    fireEvent.click(screen.getByRole('button', { name: /Teleport/ }));
-
-    await waitFor(() => {
-      expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledWith(
-        action, mockPlayerStats, mockCampaignName, false, undefined, roster
       );
     });
   });
@@ -254,77 +239,49 @@ describe('TeleportModal', () => {
   });
 
   // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
-  // FLEET; ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom): ONE
-  // handleConfirm serves BOTH legs — the async confirmTeleport leg and the
-  // elemental-stride sync leg. Raw-dispatchEvent same-tick shape
-  // (#511/#521 mutant-discriminating): jsdom fires onClick on programmatically
-  // disabled buttons, so the ref latch is the only guard in the window —
-  // WITHOUT it the second dispatch re-fires confirmTeleport (times(2):
-  // double token move + double log rows). HOLD verdict (#519 discipline):
-  // confirmTeleport cannot reject (sync setRuntimeValue mirror +
+  // FLEET; ShieldBash #481 family idiom): ONE handleConfirm serves both
+  // legs. The async leg is the discriminating one — raw-dispatchEvent
+  // same-tick shape (#511/#521 mutant-discriminating): jsdom fires onClick
+  // on programmatically disabled buttons, so the ref latch is the only guard
+  // in the window — WITHOUT it the second dispatch re-fires confirmTeleport
+  // (times(2): double token move + double log rows). HOLD verdict (#519
+  // discipline): confirmTeleport cannot reject (sync setRuntimeValue mirror +
   // applyTeleportTokenMove internal catch + floating addEntry .catch) and no
   // retry face exists — the latch holds through the settle; the applied view
-  // is the terminal truth.
-  describe('Committed latch during dispatch', () => {
-    it('async leg: same-tick double-press teleports once, commits both footer faces inert, and holds through the settle', async () => {
-      let resolveTeleport;
-      tempTeleportHandler.confirmTeleport.mockReturnValueOnce(
-        new Promise(r => { resolveTeleport = r; })
-      );
-      const action = makeAction({ automation: { distance: '30 ft' } });
-      render(<TeleportModal action={action} {...makeProps()} />);
+  // is the terminal truth. The elemental-stride sync leg is value-idempotent
+  // (pure setResult/setApplied, no service/log axis) — the same ref closes
+  // its window uniformly with no separately observable diff.
+  it('same-tick double-press teleports once, commits both footer faces inert, and holds through the settle', async () => {
+    let resolveTeleport;
+    tempTeleportHandler.confirmTeleport.mockReturnValueOnce(
+      new Promise(r => { resolveTeleport = r; })
+    );
+    const action = makeAction({ automation: { distance: '30 ft' } });
+    render(<TeleportModal action={action} {...makeProps()} />);
 
-      act(() => {
-        const teleportBtn = screen.getByRole('button', { name: /Teleport/ });
-        teleportBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        teleportBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
-      expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledTimes(1);
-
-      // Committed face: both footer faces inert for the whole pending window
-      // plus the family committed-note.
-      expect(screen.getByRole('button', { name: /Teleport/ })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-      // User-face re-click during the pending window — still no second dispatch.
-      fireEvent.click(screen.getByRole('button', { name: /Teleport/ }));
-      expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledTimes(1);
-
-      // The wait ends on the handler result: the applied view replaces the
-      // chooser — one dispatch for the whole cycle, latch still held.
-      await act(async () => {
-        resolveTeleport({ type: 'popup', payload: { description: 'Teleported 30 ft' } });
-      });
-      expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
-      expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledTimes(1);
+    act(() => {
+      const teleportBtn = screen.getByRole('button', { name: /Teleport/ });
+      teleportBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      teleportBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledTimes(1);
 
-    it('elemental-stride sync leg: same-tick double-press commits ONE applied view (the sync window is the same-tick re-entry)', () => {
-      // The sync leg is value-idempotent (pure setResult/setApplied, no
-      // service/log axis), so the double-press carries no observable state
-      // diff even unguarded — the ref guard closes the window uniformly and
-      // this leg pins the committed behavior: the applied view renders once,
-      // confirmTeleport is never consulted, Done closes.
-      const onClose = vi.fn();
-      render(
-        <TeleportModal
-          action={makeAction({ automation: { options: [{ effect: 'teleport', teleportDistance: '60 ft' }] } })}
-          {...makeProps({ triggeredByElementalStride: true, onClose })}
-        />
-      );
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note.
+    expect(screen.getByRole('button', { name: /Teleport/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
 
-      act(() => {
-        const teleportBtn = screen.getByRole('button', { name: /Teleport/ });
-        teleportBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        teleportBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: /Teleport/ }));
+    expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledTimes(1);
 
-      expect(screen.getByText(/Teleported 60 ft/)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-      expect(tempTeleportHandler.confirmTeleport).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-      expect(onClose).toHaveBeenCalledTimes(1);
+    // The wait ends on the handler result: the applied view replaces the
+    // chooser — one dispatch for the whole cycle, latch still held.
+    await act(async () => {
+      resolveTeleport({ type: 'popup', payload: { description: 'Teleported 30 ft' } });
     });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(tempTeleportHandler.confirmTeleport).toHaveBeenCalledTimes(1);
   });
 });

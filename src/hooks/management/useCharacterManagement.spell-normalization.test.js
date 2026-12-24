@@ -1,12 +1,21 @@
+// @maintained-by-ai 2026-12-23
 // PP23 / held item #25 integration pin (owner ruling SESSION 10,
 // 2026-12-15) at the UPLOAD ingest seam: a drifted-name character JSON
 // entered through the sheet's Upload lane stores CANONICAL spell names —
 // the PUT/POST body carries the canonical spelling against the character's
-// OWN ruleset master list, unknown/homebrew names byte-identical, and a
-// spell-less upload never touches the loader (the guard the pre-fix
-// fixtures ride on). Harness mirrors useCharacterManagement.test.js (the
-// file-upload contract home); this focused file owns ONLY the boundary
-// normalization leg of handleUploadChange.
+// OWN ruleset master list, unknown/homebrew names and non-string entries
+// byte-identical, and a spell-less upload never touches the loader (the
+// guard the pre-fix fixtures ride on). Harness mirrors
+// useCharacterManagement.test.js (the file-upload contract home); this
+// focused file owns ONLY the boundary-normalization WIRING of
+// handleUploadChange — that the hook routes every persisted payload
+// through normalizeCharacterSpellList and stores its RESULT.
+// Do NOT re-add here: the normalizer's fold matrix / no-op law /
+// extension-field shapes are pinned at the strongest level in
+// services/character/spellNameNormalization.test.js, the wizard's own
+// seam (create/edit lanes) in
+// hooks/wizard/useCharacterWizard.spell-normalization.test.js, and the
+// malformed-entry passthrough leg rides the PUT-body test below.
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import useCharacterManagement from './useCharacterManagement.js';
@@ -88,7 +97,7 @@ describe('useCharacterManagement — spell-name boundary normalization (PP23/#25
     vi.unstubAllGlobals();
   });
 
-  it('an existing-name upload with drifted spell names stores CANONICAL names (PUT body) against the character ruleset list', async () => {
+  it('an existing-name upload stores the NORMALIZED payload through updateCharacter (PUT body): canonical drift, byte-identical unknown/non-string entries, against the character ruleset list', async () => {
     const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
     const existing = [{ name: 'Pippin', level: 5, updatedAt: 111 }];
 
@@ -101,7 +110,7 @@ describe('useCharacterManagement — spell-name boundary normalization (PP23/#25
       name: 'Pippin',
       level: 5,
       rules: '5e',
-      spells: ['fireball', '  mage   hand  ', 'FIRE BOLT', 'Boom Dagger'],
+      spells: ['fireball', '  mage   hand  ', 'FIRE BOLT', 'Boom Dagger', null, 42],
     };
     await act(async () => {
       result.current.handleUploadChange(createMockEvent([createMockFile('Pippin.json', JSON.stringify(uploaded))]));
@@ -109,8 +118,10 @@ describe('useCharacterManagement — spell-name boundary normalization (PP23/#25
 
     expect(loadSpells).toHaveBeenCalledWith('5e');
     expect(createCharacter).not.toHaveBeenCalled();
-    // The PUT body carries canonical spellings; the unknown homebrew name and
-    // the roster-loaded stamp echo ride through byte-identical.
+    // The PUT body carries canonical spellings for the drifted names; the
+    // unknown homebrew name and the non-string entries (the seam never drops
+    // or coerces them) ride through byte-identical, alongside the
+    // roster-loaded stamp echo.
     expect(updateCharacter).toHaveBeenCalledWith(
       'test-campaign',
       'Pippin.json',
@@ -118,7 +129,7 @@ describe('useCharacterManagement — spell-name boundary normalization (PP23/#25
         name: 'Pippin',
         level: 5,
         rules: '5e',
-        spells: ['Fireball', 'Mage Hand', 'Fire Bolt', 'Boom Dagger'],
+        spells: ['Fireball', 'Mage Hand', 'Fire Bolt', 'Boom Dagger', null, 42],
         updatedAt: 111,
       },
       'Pippin.json',
@@ -155,32 +166,10 @@ describe('useCharacterManagement — spell-name boundary normalization (PP23/#25
     });
 
     await act(async () => {
-      result.current.handleUploadChange(createMockEvent([createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 3 })) ]));
+      result.current.handleUploadChange(createMockEvent([createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 3 }))]));
     });
 
     expect(loadSpells).not.toHaveBeenCalled();
     expect(updateCharacter).toHaveBeenCalledWith('test-campaign', 'Merry.json', { name: 'Merry', level: 3 }, 'Merry.json');
-  });
-
-  it('malformed spell-list entries ride through untouched (the seam never invents data)', async () => {
-    const { updateCharacter } = await import('../../services/campaign/campaignService.js');
-
-    const { result } = renderHook(() => useCharacterManagement('test-campaign'));
-    act(() => {
-      result.current.setCharacters([{ name: 'Merry', level: 3 }]);
-    });
-
-    const uploaded = { name: 'Merry', level: 3, rules: '5e', spells: [null, 42, 'fireball'] };
-    await act(async () => {
-      result.current.handleUploadChange(createMockEvent([createMockFile('Merry.json', JSON.stringify(uploaded))]));
-    });
-
-    // JSON round-trip keeps null/42 as-is; the drifted name canonicalizes.
-    expect(updateCharacter).toHaveBeenCalledWith(
-      'test-campaign',
-      'Merry.json',
-      { name: 'Merry', level: 3, rules: '5e', spells: [null, 42, 'Fireball'] },
-      'Merry.json',
-    );
   });
 });
