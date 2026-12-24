@@ -3,10 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /* OWNER MAP — execution/index.js pre-chain lane (#1382/#1458/#1461/ */
 /* #1462/#1470/#1474/#1495). OWNED HERE: ambush DEGRADE family        */
-/* (fix#126 — resolveMagicalAmbushInvisible guards :138-154 pure-     */
-/* throw, resolveMagicalAmbushOrDegrade hub catch :167-174, single    */
-/* hub call :928), SP-002 null-activeConditions CONTINUE (:145-152,   */
-/* proven tolerance-not-catch via console absence), lastActionSpell-  */
+/* (fix#126 — resolveMagicalAmbushContext pure-throw guards,          */
+/* resolveMagicalAmbushContextOrDegrade hub catch, single hub call;    */
+/* S287: the ruleset discriminant routes the legs — 2024 reads         */
+/* activeConditions, 2014 reads the hidden state), SP-002 null-        */
+/* activeConditions CONTINUE (:145-152, proven tolerance-not-catch     */
+/* via console absence), lastActionSpell-                              */
 /* Cast casings (:84-86) + endFriends/endInvisibility transport        */
 /* (:76-80) (#1382), cast-log bytes (logGenericSpellCast :283-303),   */
 /* Hunter's Mark/Hex consumption exits + CLA-389 single-write         */
@@ -169,6 +171,7 @@ vi.mock('./modalSpells.js', () => ({
   handleConjureVolley: vi.fn(() => ({ handled: false })),
   handleSilence: vi.fn(() => ({ handled: false })),
   handleSleep: vi.fn(() => ({ handled: false })),
+  handleColorSpray: vi.fn(() => ({ handled: false })),
 }));
 
 vi.mock('./triggerSpells.js', () => ({
@@ -429,6 +432,11 @@ describe('executeSpellCast — early resolutions', () => {
       // pair — the absence of ANY console.error below proves TOLERANCE, not
       // catch-and-continue. (An empty-passives fixture could not tell the
       // two apart: magicalAmbush false short-circuits the .some.)
+      // S287 migration (strongest form): the null-conditions tolerance is the
+      // 2024 leg's contract — the S287 ruleset discriminant reads conditions
+      // ONLY for rules === '2024'. The fixture names its ruleset so the pin
+      // exercises the leg that owns the read (the 2014 leg's census is the
+      // sibling arm below).
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
         getRuntimeValue.mockImplementation((_character, key) => (
@@ -440,6 +448,7 @@ describe('executeSpellCast — early resolutions', () => {
         isCreatureInSilenceZone.mockReturnValue(true);
 
         const playerStats = makePlayerStats({
+          rules: '2024',
           automation: { passives: [{ type: 'passive_rule', effect: 'magical_ambush' }] },
         });
         const result = await runCast(makeSpell(), playerStats);
@@ -456,6 +465,44 @@ describe('executeSpellCast — early resolutions', () => {
           ['campaign', 'targetEffects'],
           ['campaign', 'targetEffects'],
           ['TestWizard', 'activeConditions', CAMPAIGN],
+        ]);
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('S287: the 2014 leg NEVER reads activeConditions — a null-conditions caster routes to the hidden-state read (the discriminant\'s other face, tolerance by absence)', async () => {
+      // The S287 ruleset discriminant (owner ruling 2026-12-23, Decision 2):
+      // 2014 keys the per-observer hidden STATE, so the resolver reads the
+      // campaign targetEffects bucket (3-arg resolver idiom) and NEVER the
+      // caster's activeConditions — a null conditions key is tolerated by
+      // absence (no read, no throw, no degrade catch). The armed bytes are
+      // pinned in index.magicalAmbushTransport; this arm pins the leg's READ
+      // census + the tolerance-by-absence face.
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        getRuntimeValue.mockImplementation((_character, key) => {
+          if (key === 'activeConditions') return null;
+          if (key === 'targetEffects') return [{ target: 'TestWizard', effect: 'hidden' }];
+          return [];
+        });
+        getSilenceSource.mockReturnValue('SilenceCaster');
+        isCreatureInSilenceZone.mockReturnValue(true);
+
+        const playerStats = makePlayerStats({
+          rules: '5e',
+          automation: { passives: [{ type: 'passive_rule', effect: 'magical_ambush' }] },
+        });
+        const result = await runCast(makeSpell(), playerStats);
+
+        expect(result).toStrictEqual(SILENCE_POPUP);
+        // Exact read census: teleport gate + antimagic (2-arg), then the
+        // hidden-state read (3-arg) — and NO activeConditions read anywhere.
+        expect(getRuntimeValue.mock.calls).toEqual([
+          ['campaign', 'targetEffects'],
+          ['campaign', 'targetEffects'],
+          ['campaign', 'targetEffects', CAMPAIGN],
         ]);
         expect(spy).not.toHaveBeenCalled();
       } finally {

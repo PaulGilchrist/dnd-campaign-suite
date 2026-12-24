@@ -19,6 +19,9 @@ import { endFriendsOnHostileAction } from '../../../features/friendsService.js';
 import { endInvisibilityOnHostileAction } from '../../../features/invisibilityService.js';
 import { getPsychicSpellsConfig } from '../../../../automation/handlers/class-warlock/psychicSpellsHandler.js';
 import { isInnateSorceryActive } from '../../../../combat/buffs/buffService.js';
+// S287 (owner ruling 2026-12-23, Decision 2 "model it"): the per-observer
+// hidden tracking the 2014 Magical Ambush resolver keys on.
+import { getHiddenState, isHiddenFromState } from '../../../../combat/conditions/hiddenStateService.js';
 import { resolveSpellDamageWithTypes } from '../../../core/spellDamageUtils.js';
 import { triggerConfusion } from '../../../features/confusionService.js';
 import { resolveHealingBonusesWithDetails, hasHealingMaximizationForTarget, hasRerollHealingOnes, markFortifiedHealthUsedIfGranted } from '../../../../combat/automation/automationService.js';
@@ -29,7 +32,7 @@ import { gateForcecageTeleportAttempt } from '../../../../automation/handlers/sp
 // fix#296 (#1473): handleFear import retired — its only dispatch site (the :279-era
 // no-damage arm) deleted below as double-dead; the route home modalSpells.handleFear
 // stays byte-stable (owner constraint) as exported surface.
-import { handlePowerWordHeal, handlePowerWordKill, handleMassSuggestion, handleCalmEmotions, handleHypnoticPatternEarly, handleConfusionEarly, handleShapechange, handleConjureVolley, handleSilence, handleSleep } from './modalSpells.js';
+import { handlePowerWordHeal, handlePowerWordKill, handleMassSuggestion, handleCalmEmotions, handleHypnoticPatternEarly, handleConfusionEarly, handleShapechange, handleConjureVolley, handleSilence, handleSleep, handleColorSpray } from './modalSpells.js';
 import { handleRegenerate, handleSeeInvisibility, handleFleshToStone, handleHoldMonster, handleBanishment, handleMaze, handlePowerWordStun, handleSlow, handleBane, handleBless, handleBeaconOfHope, handleSuggestion, handleCommand, handleOttoDance, handleResilientSphere, handleBlur, handleExpeditiousRetreat, handleFriends, handleCrownOfMadness, handleAnimalFriendship, handleDominateBeast, handleDominateMonster, handleDominatePerson, handleRayOfEnfeeblement, handleCompelledDuel, handleGlobeOfInvulnerability, handleForcecage, handleStinkingCloud, handleSleetStorm, handleFaerieFire, handleTashasHideousLaughter, handleImprisonment, handleHeroism, handleLongstrider, handleSpareTheDying, handleEnhanceAbility, handleGenericAutomation } from './triggerSpells.js';
 // LANE GZ (GX4=C owner ruling 2026-11-30): the hour-scale spell legs live in
 // a dedicated sibling module — the 22 hub tests' exhaustive
@@ -116,11 +119,82 @@ async function runTriggerChain(triggers) {
 }
 
 // Antimagic Field: block when caster or target is inside an active field.
+//
+// S300 (owner ruling B, 2026-12-23 — the S286 fork): Antimagic Field
+// suppresses "Spells and other magical effects" — MAGICAL effects ONLY. A
+// feature attack is NOT a spell (the book's category law, S243/#1275), so
+// whether the field reaches it is a property of the FEATURE, not of the lane.
+// Pre-fix this gate blocked EVERY `_isFeatureAttack` envelope as if it were a
+// spell — a NON-magical/martial feature attack was WRONGLY suppressed (a
+// parity violation: a class/race whose feature is non-magical had its feature
+// swallowed by AMF). The criterion (BOOK > DATA > CODE):
+//   • 2024 — Rules Glossary "Magical Effect" (2024 PHB app. C; SRD 5.2.1,
+//     verbatim): "An effect is magical if it is created by a spell, a magic
+//     item, or a phenomenon that a rule labels as magical."
+//   • 2014 — the book defines NO "magical effect"; the house criterion is
+//     DERIVED from book principles: a feature attack is magical when its
+//     SOURCE is inherently magical (a spell-like / arcane / divine / primal
+//     manifestation — the effect could not exist without the magic that
+//     creates it), and non-magical (martial/mundane) when its source is a
+//     weapon-based or purely physical/manifold exercise. The SAME criterion
+//     is applied across BOTH editions wherever the book is silent, so no
+//     class/race is disadvantaged against another (owner parity law).
+// The signal is DATA-DRIVEN: each feature-attack data row carries an
+// `automation.magical` boolean (JSON decides, code follows); the producer
+// (useActionSpellMetamagic castNoSpellAttack) threads it onto the
+// `_isFeatureAttack` envelope as `_featureMagical`, and this gate consults
+// it. The census's only disk resident — Wrath of the Sea (2024 Circle of the
+// Sea) — is labelled `magical: false`: it fails all three 2024-glossary prongs
+// (a class feature, not a spell; not a magic item; no rule labels the ocean-
+// spray emanation magical — the 2024 Wild Shape text deliberately dropped the
+// 2014 "magically" wording, and the feature is a Bonus Action, not a Magic
+// action), and the derived house criterion lands the same way (a natural
+// phenomenon manifested through a natural-transformation resource, not a
+// spell-like/arcane/divine manifestation).
 async function checkAntimagicField(spell, playerStats, globeTargetName, campaignName) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const antimagicEffects = storedEffects.filter(te => te.effect === 'antimagic_field');
     const casterAffected = antimagicEffects.some(te => te.target === playerStats.name);
     const targetAffected = globeTargetName ? antimagicEffects.some(te => te.target === globeTargetName) : false;
+
+    // S300 feature-attack consult — runs ONLY when a field is actually in play
+    // (no field ⇒ the magical question never arises ⇒ the label stays inert,
+    // even when absent/corrupt; the INERT-census discipline, not a guard into
+    // blankness). Non-feature spells skip this entirely (they are magical by
+    // the glossary's first prong — their block faces below are unchanged).
+    if (spell._isFeatureAttack && (casterAffected || targetAffected)) {
+        if (spell._featureMagical === false) {
+            // NON-magical feature attack: the field suppresses MAGICAL effects
+            // only, so this passes through AMF UNBLOCKED — no AMF log, no popup
+            // (name-neutral: there is nothing honest to disclose about a field
+            // that does not reach it).
+            return null;
+        }
+        if (spell._featureMagical !== true) {
+            // Validate-first (no-fallback law, charter Class A): the envelope
+            // carries NO valid boolean magical classification, so the field
+            // cannot honestly render a verdict — and a silent default would
+            // FABRICATE one (fail-open passes a possibly-magical effect; fail-
+            // closed blocks a possibly-non-magical one). LOUD + honest refusal:
+            // console.error naming the defect, then a block face whose popup and
+            // log state the TRUE reason (a data defect, NOT a magical verdict).
+            // The field does not guess: nothing is suppressed or released on its
+            // authority.
+            console.error('[spellCast] checkAntimagicField: feature attack carries no valid magical classification (_featureMagical is not a boolean) — the Antimagic Field consult refuses honestly:', spell.name);
+            const defectDescription = `${spell.name} — Antimagic Field cannot be consulted: this feature attack carries no valid magical classification. The field does not guess, so nothing is suppressed or released. Fix the feature's data row (automation.magical).`;
+            await addEntry(campaignName, {
+                type: 'automation', creatureName: playerStats.name, name: 'Antimagic Field',
+                description: defectDescription, timestamp: Date.now(),
+            }).catch((e) => { console.error("[index:log-error]", e); });
+            return { automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'Antimagic Field', description: defectDescription } } };
+        }
+        // `_featureMagical === true` → MAGICAL feature attack: the field
+        // suppresses it exactly as it suppresses a spell. Fall through to the
+        // block faces below — their name-neutral popup/log bytes are UNCHANGED
+        // (S286 census falsified the "spell-flavored popup" claim: the text was
+        // already name-neutral; the ONLY defect was the block decision, now
+        // corrected to consult the data-driven label).
+    }
 
     if (casterAffected) {
         await addEntry(campaignName, {
@@ -141,42 +215,144 @@ async function checkAntimagicField(spell, playerStats, globeTargetName, campaign
     return null;
 }
 
-function resolveMagicalAmbushInvisible(playerStats, campaignName) {
+// S287 (owner ruling 2026-12-23, Decision 2 "model it") — the Magical Ambush
+// cast-seam resolution, ONE pass returning the full context:
+//   null                               → the caster carries no magical_ambush passive.
+//   { mode: 'invisible', armed, ... }  → 2024: the Invisible CONDITION keys the
+//                                        feature (2024 PHB: "If you have the
+//                                        Invisible condition when you cast a spell
+//                                        on a creature, it has Disadvantage on any
+//                                        saving throw it makes against the spell on
+//                                        the same turn").
+//   { mode: 'hidden', armed, hiddenFromAll, hiddenFrom }
+//                                      → 2014: being "hidden from a creature" keys
+//                                        it (2014 PHB: "if you are hidden from a
+//                                        creature when you cast a spell on it, the
+//                                        creature has disadvantage on any saving
+//                                        throw it makes against the spell this turn")
+//                                        — the per-observer hidden STATE
+//                                        (hiddenStateService), NOT the Invisible
+//                                        condition.
+// BOOK-VERIFIED 2026-12-23 (2014: dndroll/dndfifthed wikidot + mormy
+// characterforge; 2024: dnd2024.wikidot + dungeonsanddragonsfan + D&D Beyond;
+// the app's own disk rows public/data/classes.json:9990-9997 +
+// public/data/2024/classes.json:9915-9922 byte-match both texts). Discriminant
+// idiom = the fleet's `rules === '2024'` (rulesFactory.js:28,
+// trackedResources.js:236) — everything else is 2014.
+// fix#126 law preserved: the passives/conditions guards stay LOUD + PURE-throw
+// (the exported resolveMagicalAmbushInvisible twin below wraps this).
+function resolveMagicalAmbushContext(playerStats, campaignName, targetName) {
     const passives = playerStats.automation?.passives;
     if (passives == null) {
         console.error('[spellCast] magicalAmbush check: playerStats.automation.passives is missing');
         throw new Error('playerStats.automation.passives is required for magical ambush check');
     }
     const magicalAmbush = passives.some(p => p.type === 'passive_rule' && p.effect === 'magical_ambush');
-    // SP-002: a missing/null caster activeConditions key (e.g. after an Admin clear) is a
-    // legitimate empty state — treat it as [] instead of aborting the already-paid cast.
-    const rawConditions = getRuntimeValue(playerStats.name, 'activeConditions', campaignName);
-    if (rawConditions != null && !Array.isArray(rawConditions)) {
-        console.error('[spellCast] casterConditions: activeConditions is not an array');
-        throw new Error('activeConditions must be an array for caster');
+    if (!magicalAmbush) return null;
+    if (playerStats.rules === '2024') {
+        // SP-002: a missing/null caster activeConditions key (e.g. after an
+        // Admin clear) is a legitimate empty state — treat it as [] instead of
+        // aborting the already-paid cast.
+        const rawConditions = getRuntimeValue(playerStats.name, 'activeConditions', campaignName);
+        if (rawConditions != null && !Array.isArray(rawConditions)) {
+            console.error('[spellCast] casterConditions: activeConditions is not an array');
+            throw new Error('activeConditions must be an array for caster');
+        }
+        const casterConditions = rawConditions == null ? [] : rawConditions;
+        const armed = casterConditions.some(c => String(c).toLowerCase() === 'invisible');
+        return { mode: 'invisible', armed, hiddenFromAll: false, hiddenFrom: [] };
     }
-    const casterConditions = rawConditions == null ? [] : rawConditions;
-    return magicalAmbush && casterConditions.some(c => String(c).toLowerCase() === 'invisible');
+    // 2014 — hidden FROM THE SPELL'S TARGET CREATURE (per-observer). No target
+    // creature at the cast seam (overlay-armed / area / no target): the
+    // per-observer premise is not established here → armed false; the AREA lane
+    // resolves per-creature from hiddenFromAll/hiddenFrom instead (Decision 1ii
+    // additive signal). A GM-stamped hidden-from-all row covers the overlay
+    // target name too (hidden from everyone includes it) — armed stays honest.
+    const hidden = getHiddenState(playerStats.name, campaignName);
+    if (hidden === null) {
+        return { mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: [] };
+    }
+    const armed = targetName != null && isHiddenFromState(hidden, targetName);
+    return { mode: 'hidden', armed, hiddenFromAll: hidden.hiddenFromAll, hiddenFrom: hidden.hiddenFrom };
 }
 
 // fix#126 (#1495): hub-side self-catch for the ambush resolver's LOUD guards
-// (:132/:140 — the resolver stays PURE-throw for its exported contract (:864;
-// census: executeSpellCast is its ONLY caller — the re-export has zero production
+// (the resolver stays PURE-throw for its exported contract — census:
+// executeSpellCast is its ONLY caller — the re-export has zero production
 // importers). Unguarded at the hub the rejection killed executeSpellCast WHOLE —
 // the paid slot plus every post-cast rider (surge/heals/marks, the fix#121(a)/
 // CLA-389 merges). Mirrors this file's resolved-shape tail law: the fix#119
 // confusion-await arm (`await r.result.catch(console.error)`) and the rider
 // `.catch` family — a failing NON-CRITICAL resolution degrades to its zero-bonus
-// shape (hasInvisible false => the fold ships the explicit metamagicHeighten:false
-// byte, index.generic-metaCtx #1495) and the cast proceeds. The ambush
-// disadvantage is lost; never the spell.
-function resolveMagicalAmbushOrDegrade(playerStats, campaignName) {
+// shape (null context => hasInvisible false => the fold ships the explicit
+// metamagicHeighten:false byte, index.generic-metaCtx #1495) and the cast
+// proceeds. The ambush disadvantage is lost; never the spell.
+// S299 (owner ruling 2026-12-23 — Class C family-extension of S287/S296):
+// THIS wrapper is the exported face for the cast-less modal-open door
+// (useActionSpellMetamagic's showSaveAttackAoeModal) — that door never
+// reaches executeSpellCast, so it has no metaCtx and no CLA-219 stamp
+// path. The exported face carries the FULL per-observer context
+// { mode, armed, hiddenFromAll, hiddenFrom } (the boolean
+// resolveMagicalAmbushInvisible face is insufficient for the 2014
+// per-observer shape) + this wrapper's fix#126 degrade posture: a failing
+// NON-CRITICAL resolution degrades to null (loud, twice-logged) and the
+// door's modal still opens — the ambush disadvantage is lost; never the
+// cast. The raw resolver above is untouched: still PURE-throw, still
+// called only internally (this wrapper + the boolean twin); S299 adds
+// exactly ONE new caller — this wrapper, at the door.
+export function resolveMagicalAmbushContextOrDegrade(playerStats, campaignName, targetName) {
     try {
-        return resolveMagicalAmbushInvisible(playerStats, campaignName);
+        return resolveMagicalAmbushContext(playerStats, campaignName, targetName);
     } catch (e) {
         console.error('[spellCast] Magical Ambush resolution failed:', e);
-        return false;
+        return null;
     }
+}
+
+// fix#126 exported twin (:1329 re-export) — the boolean armed face. S287: the
+// name's "Invisible" is the 2024 leg's key; the 2014 leg keys the hidden state
+// (the ruleset discriminant lives in resolveMagicalAmbushContext). The contract
+// is unchanged: pure-throw, boolean result, executeSpellCast the only caller.
+function resolveMagicalAmbushInvisible(playerStats, campaignName, targetName) {
+    return resolveMagicalAmbushContext(playerStats, campaignName, targetName)?.armed === true;
+}
+
+// S287 + CLA-219: the cast-seam ambush resolution + the fold + the additive
+// signal stamp, hoisted as ONE unit — the §45 complexity-ceiling idiom (helper
+// hoisted to hold executeSpellCast's ceiling — monsterUtilitySpellCast.js
+// precedent). Returns a FRESH metaCtx (the caller object is never mutated —
+// the CLA-219 caller-purity law) + the armed boolean the downstream opts
+// (savePath, noDamagePath, statusEffects fallback) keep carrying. fix#126:
+// the degrade (null context) ships the zero-bonus shape — the fold's explicit
+// metamagicHeighten:false byte and NO signal key.
+async function applyCastSeamAmbush(metaCtx, getTargetInfo, playerStats, campaignName) {
+    // S287: the 2014 discriminant keys "hidden FROM A CREATURE" (per-observer),
+    // so the armed check takes the cast-seam target name. The overlay-armed
+    // lane's 'overlay-<id>' target is not a creature (armed stays false there
+    // unless the caster is hidden from all; the area lane resolves per-creature
+    // from the signal).
+    const ambushTargetName = getTargetInfo ? (await getTargetInfo())?.name || null : null;
+    const ambushContext = resolveMagicalAmbushContextOrDegrade(playerStats, campaignName, ambushTargetName);
+    // The variable keeps the CLA-219 name so the fold expression stays
+    // BYTE-IDENTICAL; since S287 it means "ambush armed per the ruleset
+    // discriminant" (2024 Invisible condition / 2014 hidden-from-target).
+    const hasInvisible = ambushContext?.armed === true;
+    // CLA-219: Magical Ambush folds into the verified Heightened Spell transport
+    // (metaCtx.metamagicHeighten) at this single choke point, so every save lane —
+    // dedicated handlers, PC save prompt, NPC inline adjudicator, charm lane —
+    // honours the disadvantage without per-lane threading.
+    const folded = { ...metaCtx, metamagicHeighten: hasInvisible || !!metaCtx?.metamagicHeighten };
+    // S287 (Decision 1ii ADDITIVE STAMP — owner ruling 2026-12-23): a SEPARATE
+    // Magical Ambush signal rides beside the byte-identical fold — the shared
+    // metamagicHeighten flag and its ~30 readers stay untouched. The AREA-save
+    // lane (handleAoeDamage → aoeService) consumes it for per-creature save
+    // disadvantage on the overlay-armed path; the single-target save lanes keep
+    // consuming the folded flag. Key ABSENT when the caster carries no
+    // magical_ambush passive (honest absence — one canonical shape per concept).
+    if (ambushContext !== null) {
+        return { metaCtx: { ...folded, magicalAmbush: ambushContext }, hasInvisible };
+    }
+    return { metaCtx: folded, hasInvisible };
 }
 
 // Silence: verbal components are impossible inside a Silence zone.
@@ -1140,15 +1316,15 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
     if (block) return block;
 
     // --- Spell resolution (inline) ---
-    // fix#126 (#1495): self-caught ambush resolution — see resolveMagicalAmbushOrDegrade
-    // (:147-:165) for the fix#119-mirror law; degrades to hasInvisible:false here,
-    // so the fold below ships the explicit metamagicHeighten:false byte.
-    const hasInvisible = resolveMagicalAmbushOrDegrade(playerStats, campaignName);
-    // CLA-219: Magical Ambush folds into the verified Heightened Spell transport
-    // (metaCtx.metamagicHeighten) at this single choke point, so every save lane —
-    // dedicated handlers, PC save prompt, NPC inline adjudicator, charm lane —
-    // honours the disadvantage without per-lane threading.
-    metaCtx = { ...metaCtx, metamagicHeighten: hasInvisible || !!metaCtx?.metamagicHeighten };
+    // fix#126 (#1495) + S287: the cast-seam ambush resolution + the CLA-219
+    // fold + the S287 additive signal stamp — hoisted as ONE unit
+    // (applyCastSeamAmbush, §45 ceiling idiom; the degrade ships the
+    // zero-bonus shape). The folded metaCtx is a FRESH object (caller purity);
+    // hasInvisible keeps feeding the downstream opts (savePath, noDamagePath,
+    // statusEffects fallback) exactly as before.
+    const castSeamAmbush = await applyCastSeamAmbush(metaCtx, getTargetInfo, playerStats, campaignName);
+    metaCtx = castSeamAmbush.metaCtx;
+    const hasInvisible = castSeamAmbush.hasInvisible;
 
     const silenceBlock = await checkSilenceBlock(spell, playerStats, campaignName);
     if (silenceBlock) return silenceBlock;
@@ -1203,6 +1379,14 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
         },
         () => passThrough(handleShapechange({ fullSpell, metaCtx, playerStats, campaignName, mapName, characters })),
         () => passThrough(handleSleep({ fullSpell, spellSaveDc, playerStats, campaignName, metaCtx, characters })),
+        // S291 (owner ruling 2026-12-23 — "all book written rules to be honestly
+        // implemented"; Class C family-extension of S247's #1337): the 5e Color
+        // Spray HP-pool face — the no-dc 5e row routes to ColorSprayModal (the
+        // book-true 6d10 ascending-HP-pool model, mirror of 5e Sleep's no-dc
+        // branch above); the 2024 row carries dc CON so handleColorSpray DECLINES
+        // here (!fullSpell.dc) and keeps its landed save-path lane. Sits beside
+        // the handleSleep leg, before the generic save/no-save paths.
+        () => passThrough(handleColorSpray({ fullSpell, playerStats, campaignName })),
         // fix#121(b) integrity (#1455): mass heals routed through automation land inside
         // massHealUtils.confirmFn, which fires the post-cast SELF-heal rider itself
         // (CLA-038, massHealUtils.js:218-223). The chain outcome flags 'self' so the
@@ -1325,5 +1509,6 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
 // 2024/classes.json:13366 Spell Breaker — full QED in helpers.js:113 comment).
 // Surface pinned by spellCastService.test.js:233 'barrel surface + zero boundary';
 // kept per run2#1462 liveness-proof precedent. resolveMagicalAmbushInvisible twin
-// (:131) stays pure-throw for its exported contract — hub self-catches at :162 (fix#126).
+// (above — S287: the boolean face of resolveMagicalAmbushContext) stays pure-throw
+// for its exported contract — hub self-catches via resolveMagicalAmbushContextOrDegrade (fix#126).
 export { refundSpellBreakerSlot, resolveMagicalAmbushInvisible };

@@ -46,6 +46,8 @@ export default function InlineChoiceModals({
     handleDamageTypeModifierSkip,
     handleElementalStrikesChoice,
     handleElementalStrikesSkip,
+    handleFlurryElementalStrikesChoice,
+    handleFlurryElementalStrikesSkip,
     handleFeatureChoiceConfirm,
     handleFeatureChoiceSkip,
     handleClockworkCavalcadeRepairConfirm,
@@ -57,14 +59,15 @@ export default function InlineChoiceModals({
         damageTypeChoice,
         featureChoice,
         clockworkCavalcadeRepairModal,
+        flurryElementalChoice,
     } = mergedModalState;
-    const anyInlineModalOpen = [moonlightStepFallbackModal, divineFuryChoice, damageTypeChoice, featureChoice, clockworkCavalcadeRepairModal].some(Boolean);
+    const anyInlineModalOpen = [moonlightStepFallbackModal, divineFuryChoice, damageTypeChoice, featureChoice, clockworkCavalcadeRepairModal, flurryElementalChoice].some(Boolean);
 
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = React.useRef(null);
     useOverlayEntranceFocus(overlayRef, anyInlineModalOpen);
 
-    if (!moonlightStepFallbackModal && !divineFuryChoice && !damageTypeChoice && !featureChoice && !clockworkCavalcadeRepairModal) {
+    if (!moonlightStepFallbackModal && !divineFuryChoice && !damageTypeChoice && !featureChoice && !clockworkCavalcadeRepairModal && !flurryElementalChoice) {
         return null;
     }
 
@@ -165,6 +168,44 @@ export default function InlineChoiceModals({
                                 else if (pendingDamage?._elementalStrikes) handleElementalStrikesSkip();
                                 else handleGenericDamageTypeSkip();
                             }}>Skip</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {flurryElementalChoice && (
+                // S288 (fixpass — Flurry of Blows EA per-strike extension): the Flurry
+                // lane's per-strike Elemental Strikes chooser — the same EA chooser
+                // family as the damageTypeChoice face above, keyed on its OWN
+                // modalState key (the Flurry pause is NOT a pipeline pause — there is
+                // no pendingDamage stash to route on). The strike loop AWAITS the
+                // answer before the strike's damage lands, so the copy names the
+                // strike + target honestly. The book grants the choice per hit
+                // ("Whenever you hit with your Unarmed Strike, you can cause it to
+                // deal your choice of Acid, Cold, Fire, Lightning, or Thunder damage
+                // rather than its normal damage type"); Skip = the decline (normal
+                // type, no save).
+                <div className="sp-overlay" ref={overlayRef}>
+                    <div className="sp-modal">
+                        <div className="sp-header">
+                            <i className="fa-solid fa-bolt"></i> Elemental Strikes — Damage Type
+                        </div>
+                        <div className="sp-body">
+                            <p>Strike {flurryElementalChoice.attackNumber} of {flurryElementalChoice.numAttacks} — {flurryElementalChoice.targetName}: choose the damage type for this Unarmed Strike, or Skip for its normal damage type.</p>
+                            <div style={{ textAlign: 'center', marginTop: '16px' }}>
+                                {flurryElementalChoice.types.map((type) => (
+                                    <button
+                                        key={type}
+                                        className="sp-roll-btn"
+                                        style={{ margin: '0 6px 8px 6px' }}
+                                        onClick={() => handleFlurryElementalStrikesChoice(type)}
+                                    >
+                                        {type}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="sp-actions">
+                            <button className="sp-dismiss-btn" onClick={handleFlurryElementalStrikesSkip}>Skip</button>
                         </div>
                     </div>
                 </div>

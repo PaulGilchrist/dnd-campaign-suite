@@ -2,7 +2,7 @@ import React, { useState, useCallback, useMemo } from 'react';
 import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
-import { triggerSleep } from '../../../../services/rules/features/sleepService.js';
+import { triggerSleep, resolveSleepHpPoolSpell } from '../../../../services/rules/features/sleepService.js';
 
 function SleepModal({
     action,
@@ -13,6 +13,7 @@ function SleepModal({
     saveDc,
     characters,
     metamagicHeighten,
+    hpPool,
     onClose,
 }) {
     const [heightenTarget, setHeightenTarget] = useState(null);
@@ -52,9 +53,49 @@ function SleepModal({
         onClose();
     }, [campaignName, playerStats, action.name, saveDc, spell, heightenTarget, characters, onClose]);
 
+    // S247 FACE 2 (owner ruling 2026-12-23) — the 5e HP-pool face's confirm:
+    // resolveSleepHpPoolSpell rolls the 5d8 pool + resolves ascending-current-HP
+    // coverage over the selected creatures (the table declares the 20-foot sphere
+    // — the app's list-selection AoE doctrine, the 2024 face is the precedent).
+    // The cast/pool/condition rows are logged by the service itself (no separate
+    // "Selecting" row — the cast row IS the confirm record). NO save fields ride
+    // this face (5e Sleep has no save).
+    const handleHpPoolConfirm = useCallback(async (selectedNames) => {
+        await resolveSleepHpPoolSpell({
+            spell,
+            metaCtx: { selectedTargets: selectedNames },
+            playerStats,
+            campaignName,
+            characters,
+        });
+        onClose();
+    }, [campaignName, playerStats, spell, characters, onClose]);
+
     const handleCreatureSelectionSkip = useCallback(() => {
         onClose();
     }, [onClose]);
+
+    // S247 FACE 2 — the hpPool payload flag discriminates the two faces
+    // (handleSleep sets it on the 5e no-dc row; the 2024 save row carries dc +
+    // no flag). All hooks above run unconditionally (rules-of-hooks); the branch
+    // is render-only. The 5e face has NO save, so it omits the Heightened Spell
+    // target picker (Heightened only affects saves — CreatureSelectionModal
+    // guards the heighten props).
+    if (hpPool) {
+        return (
+            <CreatureSelectionModal
+                title={action.name}
+                icon="fa-moon"
+                targets={eligibleTargets}
+                description={`Select the creatures within 20 feet of the point you choose. This spell has no save — roll 5d8: the total is how many hit points of creatures it can affect, applied in ascending order of their current hit points (ignoring unconscious creatures).`}
+                note={`Starting with the lowest current hit points, each affected creature falls <strong>Unconscious</strong> until the spell ends, it takes damage, or someone uses an action to shake or slap it awake. Subtract each creature's hit points from the total before moving on — a creature's hit points must be equal to or less than the remaining total to be affected. Undead and creatures immune to being charmed aren't affected.`}
+                confirmLabel={action.name}
+                confirmIcon="fa-moon"
+                onConfirm={handleHpPoolConfirm}
+                onSkip={handleCreatureSelectionSkip}
+            />
+        );
+    }
 
     return (
         <CreatureSelectionModal

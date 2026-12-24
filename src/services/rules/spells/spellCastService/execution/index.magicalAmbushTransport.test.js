@@ -1,15 +1,18 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-23
 /* ------------------------------------------------------------------ */
-/*  OWNER: CLA-219 fold TRANSPORT — the hub consumer lanes of the     */
-/*  resolveMagicalAmbushInvisible result: hasInvisible and the        */
-/*  metamagicHeighten fold (index.js :933). Three lanes + the resolver */
-/*  discriminants:                                                  */
+/*  OWNER: CLA-219 fold TRANSPORT + S287 DISCRIMINANT/SIGNAL — the    */
+/*  hub consumer lanes of the cast-seam ambush resolution: the        */
+/*  armed boolean, the metamagicHeighten fold, and the S287 additive  */
+/*  magicalAmbush signal. Three lanes + the resolver discriminants:  */
 /*   - dedicated-handler chain (:391 handleCommand echo),            */
-/*   - savePath opts (:1041-1043: stamped metaCtx + RAW hasInvisible */
-/*     + real disk formula + threaded store reader),                 */
-/*   - status-effects fallback rollDamage context (:305-318),        */
-/*   - resolve discriminants (:144 passive_rule+magical_ambush AND   */
-/*     :153 case-coerced invisible condition).                       */
+/*   - savePath opts (stamped metaCtx + RAW hasInvisible + real      */
+/*     disk formula + threaded store reader),                        */
+/*   - status-effects fallback rollDamage context,                   */
+/*   - resolve discriminants: S287 (owner ruling 2026-12-23,         */
+/*     Decision 2 "model it") — 2024 keys the Invisible CONDITION;   */
+/*     2014 keys the per-observer HIDDEN state (hiddenStateService   */
+/*     te rows, "hidden from a creature" — 2014 PHB). The pre-S287  */
+/*     invisible-for-both law MIGRATED to this per-ruleset face.     */
 /*                                                                     */
 /*  Ownership reconciled — cited, NEVER re-grown here:                 */
 /*   - ambush THROW family + SP-002 null-conditions degrade family:   */
@@ -31,6 +34,8 @@
 /*     pinned below).                                                 */
 /*   - savePath-internal metamagicHeighten discrimination:            */
 /*     savePath-aoe-meta / savePath-single-target (module-direct).    */
+/*   - hidden-state store shape + the area-lane signal fold:          */
+/*     hiddenStateService.test.js (S287).                             */
 /*                                                                     */
 /*  FIXTURE TRUTH: disk rows pulled programmatically from both ruleset */
 /*  datasets; the Magical Ambush passive bytes come from               */
@@ -44,33 +49,44 @@
 /*  castingTimeUtils run REAL (pure guards).                          */
 /*                                                                     */
 /*  LAWS PINNED: (1) the fold stamps metamagicHeighten on every lane's */
-/*  payload and the caller object is never mutated (fresh spread);     */
-/*  (2) BOTH disk discriminants AND an invisible condition are         */
-/*  required, case-coerced (:153 String().toLowerCase); (3) an         */
-/*  explicit sorcerer Heightened metaCtx survives the fold OR while    */
-/*  opts.hasInvisible stays resolution-only — the asymmetry is         */
-/*  asserted, not hidden; (4) the fold adds ZERO store writes — the    */
-/*  only write on a fold lane is the CLA-399 lastActionSpellCast stamp */
-/*  (write censuses). NO-CLOCK: cast-seam instantaneous; the only      */
-/*  invisibility removal is the endInvisibilityOnHostileAction service */
-/*  call — zero duration bytes stored by this lane.                    */
+/*  payload and the caller object is never mutated (fresh spread);    */
+/*  (2) BOTH disk discriminants AND the RULESET KEY are required —    */
+/*     2024: the case-coerced invisible condition (:153 String()      */
+/*     toLowerCase); 2014: the hidden-from-target per-observer state  */
+/*     (the Invisible condition alone NO LONGER arms a 2014 caster —  */
+/*     the migrated invisible-for-both law); (3) an explicit          */
+/*     sorcerer Heightened metaCtx survives the fold OR while         */
+/*     opts.hasInvisible stays resolution-only — the asymmetry is      */
+/*     asserted, not hidden; (4) the fold adds ZERO store writes —    */
+/*     the only write on a fold lane is the CLA-399 lastActionSpellCast */
+/*     stamp (write censuses); (5) S287 ADDITIVE SIGNAL — the          */
+/*     magicalAmbush cast-seam signal rides metaCtx beside the fold   */
+/*     (exact bytes per arm) and the key is ABSENT for a caster       */
+/*     without the passive (honest absence). NO-CLOCK: cast-seam      */
+/*     instantaneous; the hidden state carries NO clock (class 5 —    */
+/*     hiddenStateService); the only invisibility removal is the      */
+/*     endInvisibilityOnHostileAction service call — zero duration    */
+/*     bytes stored by this lane.                                     */
 /*                                                                     */
 /*  QUIRK (reported, pinned, NOT fixed): runStatusEffectsFallback's    */
-/*  `hasInvisible || metaCtx?.metamagicHeighten` (:314) is a           */
-/*  tautological inline-dup (#1357/58 class) — :933 already folds      */
-/*  hasInvisible into metaCtx.metamagicHeighten, so the first operand  */
-/*  can never change the result.                                       */
+/*  `hasInvisible || metaCtx?.metamagicHeighten` is a tautological     */
+/*  inline-dup (#1357/58 class) — the chokepoint already folds        */
+/*  hasInvisible into metaCtx.metamagicHeighten, so the first         */
+/*  operand can never change the result.                              */
 /*                                                                     */
-/*  KILL MATRIX: K1 fold removed at :933 -> every true arm fails;      */
-/*  K2 :153 coercion/case dropped -> T2 'Invisible' arm fails;         */
-/*  K3 :144 discriminants ('passive_rule'/'magical_ambush') flipped -> */
-/*  T2 decoy arms fail; K4 :933 OR -> && / caller side dropped ->      */
-/*  T3 explicit-heightened arm fails; K5 hasInvisible dropped from     */
-/*  savePathOpts (:1043) -> T3 opts.hasInvisible fails; K6 fold        */
-/*  mutates caller instead of spreading -> T1/T3 caller snapshots      */
-/*  fail; K7 any new store write on a fold lane -> write censuses      */
-/*  fail; K8 fake spell fixture (no status_effects / wrong damage      */
-/*  bytes) -> disk-derived formula+payload pins fail loudly.           */
+/*  KILL MATRIX: K1 fold removed -> every true arm fails; K2 :153     */
+/*  coercion/case dropped -> T2 'Invisible' arm fails; K3 disk        */
+/*  discriminants ('passive_rule'/'magical_ambush') flipped -> T2     */
+/*  decoy arms fail; K4 fold OR -> && / caller side dropped -> T3     */
+/*  explicit-heightened arm fails; K5 hasInvisible dropped from       */
+/*  savePathOpts -> T3 opts.hasInvisible fails; K6 fold mutates       */
+/*  caller instead of spreading -> T1/T3 caller snapshots fail; K7    */
+/*  any new store write on a fold lane -> write censuses fail; K8     */
+/*  fake spell fixture (no status_effects / wrong damage bytes) ->    */
+/*  disk-derived formula+payload pins fail loudly; K9 S287 ruleset    */
+/*  discriminant flipped (2024 leg keyed hidden / 2014 leg keyed      */
+/*  invisible) -> the per-ruleset arms fail; K10 the additive signal  */
+/*  stamp removed -> every signal arm + the absence arm fail.         */
 /*                                                                     */
 /*  Campaign lockdown: test-campaign.                                   */
 /* ------------------------------------------------------------------ */
@@ -212,6 +228,7 @@ vi.mock('./modalSpells.js', () => ({
   handleConjureVolley: vi.fn(() => ({ handled: false })),
   handleSilence: vi.fn(() => ({ handled: false })),
   handleSleep: vi.fn(() => ({ handled: false })),
+  handleColorSpray: vi.fn(() => ({ handled: false })),
 }));
 
 vi.mock('./triggerSpells.js', () => {
@@ -321,9 +338,23 @@ const writeCensus = (spellName) => [
   ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: CASTER, spellName, round: 1 }), CAMPAIGN],
 ];
 
-function ambushSetup(passives, conditions, rules = '2024') {
-  getRuntimeValue.mockImplementation((who, key) =>
-    (who === CASTER && key === 'activeConditions') ? conditions : undefined);
+/* S287 signal builders — the exact additive-stamp bytes the chokepoint
+ * rides beside the fold (mode/armed/hiddenFromAll/hiddenFrom). The 2014
+ * hidden rows seed the campaign targetEffects bucket (the hidden te shape:
+ * observers absent = hidden from ALL — the GM EffectAdder convention; a
+ * non-empty list narrows per observer). */
+const invisibleSignal = (armed) => ({ mode: 'invisible', armed, hiddenFromAll: false, hiddenFrom: [] });
+const hiddenSignal = (armed, hiddenFromAll = false, hiddenFrom = []) => ({ mode: 'hidden', armed, hiddenFromAll, hiddenFrom });
+const hiddenTeRow = (observers) => observers === undefined
+  ? { target: CASTER, effect: 'hidden' }
+  : { target: CASTER, effect: 'hidden', observers };
+
+function ambushSetup(passives, conditions, rules = '2024', targetEffects = null) {
+  getRuntimeValue.mockImplementation((who, key) => {
+    if (who === CASTER && key === 'activeConditions') return conditions;
+    if (who === 'campaign' && key === 'targetEffects') return targetEffects;
+    return undefined;
+  });
   return ambushCaster(rules, passives);
 }
 
@@ -349,33 +380,48 @@ beforeEach(() => {
 });
 
 describe('CLA-219 fold transport — dedicated Command handler lane (:391)', () => {
-  it('stamps metamagicHeighten from invisible+disk-passive on both rulesets, echoes the fresh stamped metaCtx to handleCommand with the caller untouched, passes the lane popup through, and pays only the CLA-399 stamp write + the cast-event record', async () => {
+  it('stamps metamagicHeighten + the S287 magicalAmbush signal from the ruleset key on both rulesets, echoes the fresh stamped metaCtx to handleCommand with the caller untouched, passes the lane popup through, and pays only the CLA-399 stamp write + the cast-event record', async () => {
     consumeCommand();
 
+    // S287 (owner ruling 2026-12-23, Decision 2): the pre-S287 invisible-for-both
+    // law MIGRATED to the per-ruleset discriminant — 2024 keys the Invisible
+    // CONDITION; 2014 keys the hidden-from-target STATE (the Invisible condition
+    // alone no longer arms a 2014 caster). Target = 'HexWarlock' (baseOpts).
     const arms = [
-      ['5e / invisible', '5e', ['invisible'], true],
-      ['2024 / invisible', '2024', ['invisible'], true],
-      ['2024 / visible control', '2024', [], false],
+      // 2024 leg — the Invisible condition (unchanged law).
+      ['2024 / invisible condition', '2024', ['invisible'], null, true, invisibleSignal(true)],
+      ['2024 / visible control', '2024', [], null, false, invisibleSignal(false)],
+      // 2024 does NOT key the 2014 hidden state — a hidden te without the
+      // condition is inert for 2024 (the discriminant's other face).
+      ['2024 / hidden te only, no condition', '2024', [], [hiddenTeRow(['HexWarlock'])], false, invisibleSignal(false)],
+      // 2014 leg — the hidden state (the migrated face).
+      ['5e / invisible condition only', '5e', ['invisible'], null, false, hiddenSignal(false)],
+      ['5e / hidden from target', '5e', [], [hiddenTeRow(['HexWarlock'])], true, hiddenSignal(true, false, ['HexWarlock'])],
+      ['5e / hidden from all (GM EffectAdder convention)', '5e', [], [hiddenTeRow()], true, hiddenSignal(true, true)],
+      ['5e / hidden from another observer only', '5e', [], [hiddenTeRow(['Goblin'])], false, hiddenSignal(false, false, ['Goblin'])],
+      ['5e / visible control', '5e', [], null, false, hiddenSignal(false)],
     ];
 
-    for (const [label, rules, conditions, expected] of arms) {
+    for (const [label, rules, conditions, targetEffects, expected, expectedSignal] of arms) {
       vi.clearAllMocks();
-      const playerStats = ambushSetup(REAL_PASSIVE, conditions, rules);
+      const playerStats = ambushSetup(REAL_PASSIVE, conditions, rules, targetEffects);
       const caller = {};
       const spell = diskRow('Command', rules);
 
       const result = await executeSpellCast(spell, caller, baseOpts(playerStats));
 
       const [[captured]] = handleCommand.mock.calls;
-      // :933 injects the key always — defined boolean, never absent.
-      expect(captured.metaCtx, label).toEqual({ metamagicHeighten: expected });
-      // Fresh object at :933 — caller snapshot untouched (K6).
+      // The chokepoint injects the fold key always — defined boolean, never
+      // absent — and the S287 signal beside it (exact bytes per arm).
+      expect(captured.metaCtx, label).toEqual({ metamagicHeighten: expected, magicalAmbush: expectedSignal });
+      // Fresh object at the chokepoint — caller snapshot untouched (K6).
       expect(captured.metaCtx, label).not.toBe(caller);
       expect(caller, label).toEqual({});
       // :391 -> passThrough; the lane's visible popup survives to the caller.
       expect(result.automationPopup.modalName, label).toBe('commandChoice');
       // Zero-extra-writes law: the CLA-399 stamp + the cast-event record are
-      // the ONLY store writes.
+      // the ONLY store writes (the hidden-state read is a READ — write census
+      // stays exact).
       expect(setRuntimeValue.mock.calls, label).toEqual(writeCensus('Command'));
       // Ruleset disk routing on this file's both-ruleset arms (the shared
       // lookupFullSpell law is pinned in spellCastService.execute.test.js).
@@ -385,62 +431,94 @@ describe('CLA-219 fold transport — dedicated Command handler lane (:391)', () 
   });
 });
 
-describe('CLA-219 resolve discriminants via the fold (resolveMagicalAmbushInvisible :144/:153)', () => {
-  it('requires BOTH passive_rule+magical_ambush disk bytes AND an invisible condition — decoys false, lowercase and capitalised store rows both true, empty passives false', async () => {
+describe('CLA-219 resolve discriminants via the fold (S287 ruleset discriminant)', () => {
+  it('requires BOTH passive_rule+magical_ambush disk bytes AND the ruleset key — 2024 Invisible condition (decoys false, lowercase and capitalised store rows both true, empty passives false with the signal key ABSENT)', async () => {
     consumeCommand();
     const arms = [
-      ['lowercase store row', REAL_PASSIVE, ['invisible'], true],
-      ['capitalised store row coerced (:153)', REAL_PASSIVE, ['Invisible'], true],
-      ['passive_rule, wrong effect', [{ name: 'Witch Bolt', ...AMBUSH_AUTOMATION, effect: 'wrong_effect' }], ['invisible'], false],
-      ['magical_ambush, wrong type', [{ name: 'Magical Ambush', ...AMBUSH_AUTOMATION, type: 'wrong_type' }], ['invisible'], false],
-      ['empty passives (non-throwing empty state)', [], ['invisible'], false],
+      ['lowercase store row', REAL_PASSIVE, ['invisible'], null, { metamagicHeighten: true, magicalAmbush: invisibleSignal(true) }],
+      ['capitalised store row coerced (:153)', REAL_PASSIVE, ['Invisible'], null, { metamagicHeighten: true, magicalAmbush: invisibleSignal(true) }],
+      ['passive_rule, wrong effect', [{ name: 'Witch Bolt', ...AMBUSH_AUTOMATION, effect: 'wrong_effect' }], ['invisible'], null, { metamagicHeighten: false }],
+      ['magical_ambush, wrong type', [{ name: 'Magical Ambush', ...AMBUSH_AUTOMATION, type: 'wrong_type' }], ['invisible'], null, { metamagicHeighten: false }],
+      ['empty passives (non-throwing empty state)', [], ['invisible'], null, { metamagicHeighten: false }],
     ];
 
-    for (const [label, passives, conditions, expected] of arms) {
+    for (const [label, passives, conditions, targetEffects, expectedMetaCtx] of arms) {
       vi.clearAllMocks();
-      const playerStats = ambushSetup(passives, conditions);
+      const playerStats = ambushSetup(passives, conditions, '2024', targetEffects);
 
       await executeSpellCast(diskRow('Command', '2024'), {}, baseOpts(playerStats));
 
       const [[captured]] = handleCommand.mock.calls;
-      expect(captured.metaCtx, label).toEqual({ metamagicHeighten: expected });
+      expect(captured.metaCtx, label).toEqual(expectedMetaCtx);
+      // Honest absence: no magical_ambush passive -> NO signal key at all
+      // (one canonical shape per concept — never a fabricated null object).
+      if (expectedMetaCtx.magicalAmbush === undefined) {
+        expect(captured.metaCtx, label).not.toHaveProperty('magicalAmbush');
+      }
+    }
+  });
+
+  it('S287: the 2014 leg keys the hidden-from-target STATE — the Invisible condition alone does NOT arm, the hidden te does (per-observer list or GM hidden-from-all)', async () => {
+    consumeCommand();
+    const arms = [
+      ['5e / invisible condition only (pre-S287 law migrated)', ['invisible'], null, { metamagicHeighten: false, magicalAmbush: hiddenSignal(false) }],
+      ['5e / hidden from target', [], [hiddenTeRow(['HexWarlock'])], { metamagicHeighten: true, magicalAmbush: hiddenSignal(true, false, ['HexWarlock']) }],
+      ['5e / hidden from all', [], [hiddenTeRow()], { metamagicHeighten: true, magicalAmbush: hiddenSignal(true, true) }],
+      ['5e / hidden from another observer only', [], [hiddenTeRow(['Goblin'])], { metamagicHeighten: false, magicalAmbush: hiddenSignal(false, false, ['Goblin']) }],
+      ['5e / no hidden state', [], null, { metamagicHeighten: false, magicalAmbush: hiddenSignal(false) }],
+    ];
+
+    for (const [label, conditions, targetEffects, expectedMetaCtx] of arms) {
+      vi.clearAllMocks();
+      const playerStats = ambushSetup(REAL_PASSIVE, conditions, '5e', targetEffects);
+
+      await executeSpellCast(diskRow('Command', '5e'), {}, baseOpts(playerStats));
+
+      const [[captured]] = handleCommand.mock.calls;
+      expect(captured.metaCtx, label).toEqual(expectedMetaCtx);
     }
   });
 });
 
-describe('CLA-219 stamped metaCtx + hasInvisible ride savePath opts (:1041-1043)', () => {
-  it('delivers the disk-resolved formula, both ambush carries, and the threaded store-reader identity to handleSavePath across invisible/visible/explicit-heightened arms', async () => {
+describe('CLA-219 stamped metaCtx + hasInvisible ride savePath opts', () => {
+  it('delivers the disk-resolved formula, both ambush carries, and the threaded store-reader identity to handleSavePath across invisible/visible/explicit-heightened/hidden arms', async () => {
     const arms = [
-      ['2024 invisible', '2024', ['invisible'], undefined, true, true],
-      ['5e visible control', '5e', [], undefined, false, false],
-      ['2024 explicit sorcerer Heightened while visible', '2024', [], { metamagicHeighten: true }, true, false],
+      // label, rules, conditions, targetEffects, callerExtra, expectedMeta, expectedRaw, expectedSignal
+      ['2024 invisible', '2024', ['invisible'], null, undefined, true, true, invisibleSignal(true)],
+      ['5e visible control', '5e', [], null, undefined, false, false, hiddenSignal(false)],
+      ['2024 explicit sorcerer Heightened while visible', '2024', [], null, { metamagicHeighten: true }, true, false, invisibleSignal(false)],
+      // S287: the 2014 hidden-from-target arm — the fold fires from the hidden
+      // STATE (the migrated face), and the signal carries the per-observer data.
+      ['5e hidden from target', '5e', [], [hiddenTeRow(['HexWarlock'])], undefined, true, true, hiddenSignal(true, false, ['HexWarlock'])],
     ];
 
-    for (const [label, rules, conditions, callerExtra, expectedMeta, expectedRaw] of arms) {
+    for (const [label, rules, conditions, targetEffects, callerExtra, expectedMeta, expectedRaw, expectedSignal] of arms) {
       vi.clearAllMocks();
-      const playerStats = ambushSetup(REAL_PASSIVE, conditions, rules);
+      const playerStats = ambushSetup(REAL_PASSIVE, conditions, rules, targetEffects);
       const caller = { ...callerExtra };
 
       await executeSpellCast(diskRow('Phantasmal Killer', rules), caller, baseOpts(playerStats));
 
       const [[opts]] = handleSavePath.mock.calls;
-      // Exact key-set at the damage seam: the :933 fold SURVIVES the CLA-134
-      // fresh re-spread (:1038 adds finalFormula + featsOfChaosArmedAt —
-      // semantics owned by aoeSpells.test.js:375, presence pinned here).
+      // Exact key-set at the damage seam: the fold SURVIVES the CLA-134
+      // fresh re-spread (which adds finalFormula + featsOfChaosArmedAt —
+      // semantics owned by aoeSpells.test.js:375, presence pinned here), and
+      // the S287 additive signal rides beside it.
       expect(opts.metaCtx, label).toEqual({
         metamagicHeighten: expectedMeta,
+        magicalAmbush: expectedSignal,
         finalFormula: null,
         featsOfChaosArmedAtCast: false,
       });
-      // Asymmetry pinned: the :933 OR keeps the explicit flag TRUE while the
+      // Asymmetry pinned: the fold OR keeps the explicit flag TRUE while the
       // resolution-only key stays FALSE for a visible caster (K4/K5).
       expect(opts.hasInvisible, label).toBe(expectedRaw);
       // Formula is REAL disk resolution bytes, not a mock default.
       expect(opts.formula, label).toBe('4d10');
-      // The mocked store reader itself is threaded into the lane (:1042).
+      // The mocked store reader itself is threaded into the lane.
       expect(opts.getRuntimeValue, label).toBe(getRuntimeValue);
       expect(opts.campaignName, label).toBe(CAMPAIGN);
-      // Caller untouched across the two spreads (:933 + :1038).
+      // Caller untouched across the spreads (fold + signal + CLA-134).
       expect(opts.metaCtx, label).not.toBe(caller);
       expect(caller, label).toEqual(callerExtra || {});
       expect(setRuntimeValue.mock.calls, label).toEqual(writeCensus('Phantasmal Killer'));
@@ -448,8 +526,8 @@ describe('CLA-219 stamped metaCtx + hasInvisible ride savePath opts (:1041-1043)
   });
 });
 
-describe('CLA-219 fallback rollDamage context carries the stamp (runStatusEffectsFallback :305-318)', () => {
-  it('routes an unhandled DC status-effect disk row (Telekinesis) through the fallback with the exact rollDamage payload — metamagicHeighten true, zero generic dispatch', async () => {
+describe('CLA-219 fallback rollDamage context carries the stamp (runStatusEffectsFallback)', () => {
+  it('routes an unhandled DC status-effect disk row (Telekinesis) through the fallback with the exact rollDamage payload — metamagicHeighten true, the S287 signal rides the metaCtx spread, zero generic dispatch', async () => {
     const playerStats = ambushSetup(REAL_PASSIVE, ['invisible']);
     const spell = diskRow('Telekinesis', '2024');
     const opts = baseOpts(playerStats);
@@ -467,9 +545,13 @@ describe('CLA-219 fallback rollDamage context carries the stamp (runStatusEffect
       context: {
         targetName: 'HexWarlock',
         attackerName: CASTER,
-        // :314 spread + inline-dup (tautological post-:933 — see header
-        // QUIRK): both feed the same folded value.
+        // spread + inline-dup (tautological post-fold — see header QUIRK):
+        // both feed the same folded value.
         metamagicHeighten: true,
+        // S287: the additive signal rides the ...metaCtx spread into the
+        // fallback context (the status-effects lane is single-target — it
+        // consumes the folded flag; the signal rides for shape honesty).
+        magicalAmbush: invisibleSignal(true),
         spellSchool: 'Transmutation',
         saveDc: 14,
         saveType: 'STR',

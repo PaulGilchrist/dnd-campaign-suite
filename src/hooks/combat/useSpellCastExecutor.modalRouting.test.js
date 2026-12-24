@@ -33,6 +33,7 @@ const MODAL_ROUTE_MAP = [
   // fix#308: ['fear','fearModal'] row REMOVED in lockstep with the retired
   // useSpellCastExecutor consumer key + modalSpells.handleFear (census-dead).
   ['sleep', 'sleepModal'],
+  ['colorSpray', 'colorSprayModal'], // S291 (owner ruling 2026-12-23 — 5e Color Spray HP-pool chooser, modalSpells.handleColorSpray's no-dc face)
   ['hypnoticPattern', 'hypnoticPatternModal'],
   ['calmEmotions', 'calmEmotionsModal'],
   ['massSuggestion', 'massSuggestionModal'],

@@ -29,7 +29,7 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/openHandTechniqu
 import { applyOpenHandTechnique } from '../../services/automation/handlers/class-fighter-rogue/openHandTechniqueHandler.js';
 
 describe('useModalHandlers', () => {
-    it('returns exactly the 20 handlers consumers wire into CharActionModals', () => {
+    it('returns exactly the 22 handlers consumers wire into CharActionModals', () => {
         const handlers = useModalHandlers({});
 
         expect(Object.keys(handlers).sort()).toEqual([
@@ -44,6 +44,8 @@ describe('useModalHandlers', () => {
             'handleEnhancedUnarmedSkip',
             'handleFeatureChoiceConfirm',
             'handleFeatureChoiceSkip',
+            'handleFlurryElementalStrikesChoice',
+            'handleFlurryElementalStrikesSkip',
             'handleFlurryOfBlowsConfirm',
             'handleFlurryOfBlowsSkip',
             'handleGenericDamageTypeChoice',

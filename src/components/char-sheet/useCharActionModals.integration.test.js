@@ -68,6 +68,8 @@ const makeModalHandlersResult = () => ({
   handleConstellationSelect: vi.fn(),
   handleFlurryOfBlowsConfirm: vi.fn(),
   handleFlurryOfBlowsSkip: vi.fn(),
+  handleFlurryElementalStrikesChoice: vi.fn(),
+  handleFlurryElementalStrikesSkip: vi.fn(),
   handleOpenHandFromFlurryConfirm: vi.fn(),
   handleOpenHandFromFlurrySkip: vi.fn(),
 });
@@ -99,7 +101,7 @@ describe('useCharActionModals — integration', () => {
     useModalHandlers.mockReturnValue(mhResult);
   });
 
-  it('exposes exactly the 33 public keys consumers rely on, each by same-instance identity', () => {
+  it('exposes exactly the 35 public keys consumers rely on, each by same-instance identity', () => {
     const args = makeArgs();
     const { result } = renderHook(() => useCharActionModals(args));
 
@@ -124,6 +126,8 @@ describe('useCharActionModals — integration', () => {
       'handleEnhancedUnarmedSkip',
       'handleFeatureChoiceConfirm',
       'handleFeatureChoiceSkip',
+      'handleFlurryElementalStrikesChoice',
+      'handleFlurryElementalStrikesSkip',
       'handleFlurryOfBlowsConfirm',
       'handleFlurryOfBlowsSkip',
       'handleGenericDamageTypeChoice',

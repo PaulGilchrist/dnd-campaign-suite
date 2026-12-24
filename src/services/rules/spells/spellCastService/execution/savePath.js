@@ -131,6 +131,18 @@ function buildConditionOnlyAoePopup({ fullSpell, spell, metaCtx, playerStats, ca
                 activeOverlay,
                 metamagicCareful: metaCtx?.metamagicCareful || false,
                 metamagicHeighten: !!(hasInvisible || metaCtx?.metamagicHeighten), // fix#358 (#1464): strict boolean — 'false || undefined' shipped undefined when the hub :825 pre-stamp is bypassed; !! mirrors that fold and this file's :169 coercion
+                // S298 (owner ruling 2026-12-23 — Class C family-extension of
+                // S296/S287): the Magical Ambush cast-seam signal (stamped
+                // beside the byte-identical CLA-219 fold at the
+                // execution/index.js chokepoint) rides metaCtx into the
+                // condition-only picker payload — the modal folds it
+                // per-creature beside the heighten source (resolveNpcTarget)
+                // and onto the player prompt payload, mirroring the S296
+                // saveAttackAoe threading exactly. HONEST ABSENCE: the key is
+                // ABSENT when the caster carries no magical_ambush passive —
+                // the same shape S287 stamps on metaCtx — so the modal fold
+                // stays byte-inert for every other condition-only row.
+                ...(metaCtx?.magicalAmbush ? { magicalAmbush: metaCtx.magicalAmbush } : {}),
                 includeCaster,
             },
         },
@@ -162,6 +174,18 @@ function buildSaveAttackAoePopup({ fullSpell, spell, metaCtx, playerStats, campa
                 activeOverlay,
                 metamagicCareful: metaCtx?.metamagicCareful || false,
                 metamagicHeighten: !!(hasInvisible || metaCtx?.metamagicHeighten), // fix#358 (#1464): strict boolean — 'false || undefined' shipped undefined when the hub :825 pre-stamp is bypassed; !! mirrors that fold and this file's :169 coercion
+                // S296 (owner ruling 2026-12-23 — Class C family-extension of
+                // S287): the Magical Ambush cast-seam signal (stamped beside
+                // the byte-identical CLA-219 fold at the execution/index.js
+                // chokepoint) rides metaCtx into the picker payload — the
+                // modal folds it per-creature beside the heighten/corona/
+                // rider/ability sources (computeNpcSave + promptDisadvantage),
+                // mirroring the S287 aoeService overlay-armed fold exactly.
+                // HONEST ABSENCE: the key is ABSENT when the caster carries no
+                // magical_ambush passive — the same shape S287 stamps on
+                // metaCtx — so the modal fold stays byte-inert for every other
+                // picker row (monster cards, feature attacks, other casters).
+                ...(metaCtx?.magicalAmbush ? { magicalAmbush: metaCtx.magicalAmbush } : {}),
                 overchannelActive: !!overchannelActive,
                 overchannelUseCount: overchannelUseCount || 0,
                 overchannelSpellLevel: slotLevel,

@@ -10,6 +10,8 @@ import { addExpiration } from '../effects/expirationQueue.js';
 import { sweepClassForRounds } from '../effects/durationLadder.js';
 import { executeHandler } from '../../automation/index.js';
 import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
+import { rollDice } from '../../dice/diceRoller.js';
+import { resolveHpPool } from './hpPoolResolution.js';
 
 export const SLEEP_TE_EFFECT = 'sleep_staged';
 
@@ -501,4 +503,202 @@ export async function triggerSleep({ spell, metaCtx, playerStats, campaignName, 
         console.error(`[sleepService] Failed to execute ${spell.name} handler:`, e);
         return null;
     }
+}
+
+// ── 5e Sleep hit-point-pool face (S247 FACE 2 — owner ruling 2026-12-23 "all
+// book written rules to be honestly implemented and accurate to those rules").
+// The 2014 PHB p.276 Sleep is a NO-SAVE hit-point-pool spell: "Roll 5d8; the
+// total is how many hit points of creatures this spell can affect. Creatures
+// within 20 feet of a point you choose within range are affected in ascending
+// order of their current hit points (ignoring unconscious creatures). Starting
+// with the creature that has the lowest current hit points, each creature
+// affected by this spell falls unconscious until the spell ends, the sleeper
+// takes damage, or someone uses an action to shake or slap the sleeper awake.
+// Subtract each creature's hit points from the total before moving on to the
+// creature with the next lowest hit points. A creature's hit points must be
+// equal to or less than the remaining total for that creature to be affected.
+// Undead and creatures immune to being charmed aren't affected by this spell."
+// #1257 stripped the 5e row's fabricated save block (a verbatim copy of the 2024
+// block) markers-only, leaving the book-true HP-pool model GM-adjudicated; this
+// face implements it. The subsystem is SHARED with 2014 Color Spray (#1264
+// stripped it to the same no-save HP-pool face) — the pure resolution lives in
+// hpPoolResolution.js (one copy); this face owns the Sleep-specific pool roll,
+// the area/immunity gates, and the Unconscious staging.
+//
+// TARGETING (the app's AoE doctrine): the book's "a point you choose within
+// range" + "within 20 feet of" geometry is table-adjudicated on the map (the
+// app has no point-picker for a sphere; EVERY area spell here rides the
+// list-selection picker — the 2024 Sleep face is the precedent). The modal
+// collects the creatures the table declares to be in the sphere
+// (metaCtx.selectedTargets); this face resolves the pool over THOSE candidates.
+
+// Stage ONE 5e HP-pool target — DIRECT Unconscious (NO save, NO staged repeat
+// ladder; contrast the 2024 stageSleepTargets 'incapacitated' ladder). The te
+// rides stage 'unconscious' so applySleepTurnEnd's stage-'incapacitated' filter
+// NEVER touches it (5e Sleep has no repeat save) and carries NO dc/saveType (5e
+// Sleep has no save). The te IS the wake-machinery carrier — wakeSleepOnDamage
+// (applyDamage.js) + the shake lane (sleepShakeHandler → wakeSleepTarget) key on
+// sleep_staged at ANY stage, so the book's damage/shake enders work untouched.
+// The finite owner-law clock: 1 minute ⇒ 10 rounds at 1 round = 6 seconds,
+// until derived via sweepClassForRounds (the escalateSleepTe staging shape —
+// maturity OR sweep, whichever hits first; never a wall-clock timer).
+function stageSleepHpPoolTarget(campaignName, casterName, targetName) {
+    const sleepEffect = {
+        target: targetName,
+        effect: SLEEP_TE_EFFECT,
+        source: casterName,
+        condition: 'unconscious',
+        stage: 'unconscious',
+        label: 'Sleep',
+        logLabel: 'Sleep spell',
+        // The 5e Sleep disk duration "1 minute" ⇒ 10 rounds (the display/
+        // provenance minute count the escalation clock counts at 1 round = 6s).
+        unconsciousMinutes: 1,
+        until: 'combat',
+    };
+    const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
+    // Source-matched dedup (the stageSleepTargets fix#343 shape — registry law:
+    // target+effect+source dedup; a same-source re-cast resets in place).
+    const existingIdx = sleepIndex(effects, targetName, casterName);
+    if (existingIdx >= 0) {
+        effects[existingIdx] = sleepEffect;
+    } else {
+        effects.push(sleepEffect);
+    }
+    writeTargetEffectsBucket(effects, campaignName);
+
+    applyCondition(targetName, 'unconscious', campaignName, false);
+
+    const stunRounds = 1 * 10; // 1 minute ⇒ 10 rounds (1 round = 6 seconds)
+    addExpiration({
+        attackerName: casterName,
+        targetName,
+        effects: [
+            { type: 'condition', condition: 'unconscious' },
+            { type: 'remove_target_effect', effectKey: SLEEP_TE_EFFECT, source: casterName, target: targetName },
+        ],
+        campaignName,
+        rounds: stunRounds,
+        until: sweepClassForRounds(stunRounds),
+    });
+}
+
+// Assemble the 5e HP-pool candidates from the modal's selection — the book's
+// gates (S247 FACE 2): drop the caster, creatures not in combat, already-
+// Unconscious creatures ("ignoring unconscious creatures"), and immune creatures
+// ("Undead and creatures immune to being charmed aren't affected" — isSleepImmune
+// is the sleep-specific oracle: undead/construct types, Exhaustion/magical-sleep
+// immunity, trance, and the 5e charm clause). Returns the { name, currentHp }
+// candidates (the ascending resolution order is resolveHpPool's) + the immune
+// names (for the cast log). Extracted from resolveSleepHpPoolSpell to keep it
+// under the complexity ceiling (the compulsionHandler BATCH-2 extraction idiom).
+async function assembleSleepHpPoolCandidates({ cs, selected, casterName, campaignName, characters }) {
+    const candidates = [];
+    const immuneNames = [];
+    for (const name of selected) {
+        if (name === casterName) continue;
+        const creature = cs.creatures.find(c => c.name === name);
+        if (!creature) continue;
+        const conditions = getRuntimeValue(name, 'activeConditions', campaignName) || [];
+        if (Array.isArray(conditions) && conditions.some(c => lower(c) === 'unconscious')) continue;
+        if (await isSleepImmune(campaignName, creature, characters)) {
+            immuneNames.push(name);
+            continue;
+        }
+        candidates.push({ name, currentHp: creature.currentHp });
+    }
+    return { candidates, immuneNames };
+}
+
+/**
+ * Resolve a 5e Sleep cast through the hit-point-pool model (S247 FACE 2). Called
+ * by the SleepModal HP-pool face on confirm (the 2024 save face rides
+ * triggerSleep → the sleep handler instead). Rolls the 5d8 pool (+2d8 per slot
+ * above 1st), resolves it over the selected candidates in ascending current-HP
+ * order (resolveHpPool — the shared pure core), and stages each affected creature
+ * Unconscious (stageSleepHpPoolTarget). Returns the cast popup.
+ */
+export async function resolveSleepHpPoolSpell({ spell, metaCtx, playerStats, campaignName, characters }) {
+    const casterName = playerStats.name;
+    const spellName = spell?.name || 'Sleep';
+
+    const cs = getCombatSummary(campaignName);
+    if (!cs?.creatures || cs.creatures.length === 0) {
+        return sleepHpPoolPopup(spellName, 'No creatures in combat. Sleep has no effect.');
+    }
+
+    // Paid slot level (the CLA-312 face — SpellDetailPopup threads upcastLevel on
+    // the cast envelope; a base cast carries the row's level). Loud refusal when
+    // neither face is present (no-fallbacks law — never fabricate a slot level).
+    const paidLevel = metaCtx?.slotLevel ?? spell?.upcastLevel ?? spell?.level;
+    if (paidLevel == null) {
+        console.error('[sleepService] resolveSleepHpPoolSpell: slot level is missing (metaCtx.slotLevel, spell.upcastLevel and spell.level)');
+        throw new Error('slot level is required for Sleep (5e HP-pool)');
+    }
+
+    // The 5e Sleep pool: 5d8, +2d8 per slot level above 1st (PHB p.276 + the
+    // row's higher_level "roll an additional 2d8 for each slot level above 1st").
+    // diceRoller is the canonical dice lane (global seeding + the GM overlay see it).
+    const poolDice = 5 + 2 * (paidLevel - 1);
+    const { total: poolTotal, rolls: poolRolls } = rollDice(poolDice, 8);
+
+    // The selected candidates (the modal's list selection — the table declares the
+    // creatures in the 20-foot sphere). The book's gates (caster / unconscious /
+    // immunity) live in assembleSleepHpPoolCandidates (extracted to keep this
+    // function under the complexity ceiling — the compulsionHandler BATCH-2
+    // extraction idiom).
+    const selected = Array.isArray(metaCtx?.selectedTargets) ? metaCtx.selectedTargets : [];
+    const { candidates, immuneNames } = await assembleSleepHpPoolCandidates({ cs, selected, casterName, campaignName, characters });
+
+    const { affected } = resolveHpPool({ candidates, poolTotal });
+
+    stageSleepHpPoolAffected({ campaignName, casterName, affected, spellName });
+    logSleepHpPoolCast({ campaignName, casterName, spellName, poolTotal, poolDice, poolRolls, affected, immuneNames });
+
+    return sleepHpPoolPopup(spellName, sleepHpPoolResolutionDescription({ spellName, poolTotal, affected, immuneNames }));
+}
+
+// The cast popup shape (shared by the no-combat + resolution faces).
+function sleepHpPoolPopup(name, description) {
+    return { type: 'popup', payload: { type: 'automation_info', name, description } };
+}
+
+// The resolution popup copy: the pool total + the affected list + the immune
+// count. Extracted from resolveSleepHpPoolSpell to keep it under the complexity
+// ceiling (the compulsionHandler BATCH-2 extraction idiom).
+function sleepHpPoolResolutionDescription({ spellName, poolTotal, affected, immuneNames }) {
+    const affectedList = affected.length ? ` (${affected.join(', ')})` : '';
+    const immuneNote = immuneNames.length ? `, ${immuneNames.length} immune` : '';
+    return `${spellName} (HP pool ${poolTotal}): ${affected.length} Unconscious${affectedList}${immuneNote}.`;
+}
+
+// Stage every affected creature Unconscious + log its condition row (the book's
+// wake enders — damage / shake — ride the note). Extracted from
+// resolveSleepHpPoolSpell to keep it under the complexity ceiling (the
+// compulsionHandler BATCH-2 extraction idiom).
+function stageSleepHpPoolAffected({ campaignName, casterName, affected, spellName }) {
+    for (const name of affected) {
+        stageSleepHpPoolTarget(campaignName, casterName, name);
+        addEntry(campaignName, {
+            type: 'condition',
+            action: 'applied',
+            characterName: name,
+            condition: 'Unconscious',
+            reason: `${spellName} spell`,
+            sourceName: casterName,
+            note: `${name} falls Unconscious. The effect ends early if ${name} takes damage or someone uses an action to shake or slap ${name} awake.`,
+        }).catch((e) => { console.error('[sleepService] Error logging HP-pool unconscious:', e); });
+    }
+}
+
+// The cast row: the pool roll + the resolution summary (one roll, logged — the
+// diceRoller roll is visible to global seeding + the GM overlay). Extracted from
+// resolveSleepHpPoolSpell to keep it under the complexity ceiling.
+function logSleepHpPoolCast({ campaignName, casterName, spellName, poolTotal, poolDice, poolRolls, affected, immuneNames }) {
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: casterName,
+        abilityName: spellName,
+        description: `${casterName} casts ${spellName}! HP pool ${poolTotal} (${poolDice}d8: ${poolRolls.join(', ')}). ${affected.length} creature(s) fall Unconscious${affected.length ? ` (${affected.join(', ')})` : ''}${immuneNames.length ? `; ${immuneNames.length} immune (undead / charm-immune / does not sleep)` : ''}.`,
+    }).catch((e) => { console.error('[sleepService] Error logging HP-pool cast:', e); });
 }

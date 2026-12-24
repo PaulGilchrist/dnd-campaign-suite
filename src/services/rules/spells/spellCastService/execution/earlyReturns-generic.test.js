@@ -177,6 +177,7 @@ vi.mock('./modalSpells.js', () => ({
   handleConjureVolley: vi.fn(() => ({ handled: false })),
   handleSilence: vi.fn(() => ({ handled: false })),
   handleSleep: vi.fn(() => ({ handled: false })),
+  handleColorSpray: vi.fn(() => ({ handled: false })),
 }));
 
 vi.mock('./savePath.js', () => ({
@@ -395,16 +396,23 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
     // — HP-pool model, NO save; the removed block was a verbatim copy of the
     // 2024 block), so the row no longer carries automation.type ⇒ counted in
     // NEITHER bucket (the Symbol precedent above; same mechanism as #1206's
-    // Stone Skin). The row still casts bare through this lane with zero
-    // generic dispatch (the violation check below covers it) — 5e Sleep is the
-    // honest GM-adjudicated cast (#1257 F1 end-state until the HP-pool model
-    // is implemented). The 2024 'Sleep' row keeps automation+effects.fail ⇒
+    // Stone Skin). S247 FACE 2 (owner ruling 2026-12-23) IMPLEMENTED the HP-pool
+    // model: the row is now consumed by the handleSleep modal arm (its 5e no-dc
+    // HP-pool face) with zero generic dispatch (the violation check below covers
+    // it) — the GM-adjudicated cast is RETIRED. The 2024 'Sleep' row keeps automation+effects.fail ⇒
     // stays in DECLINED_2024 (the generic gate's effects.fail guard declines
     // it; that lane rides the handleSleep modal).
     // #1264: the 5e Color Spray row's fabricated dc+automation were REMOVED (2014
     // book: no save — 6d10 HP pool; the block was a verbatim copy of the 2024 row),
     // so it LEFT the declined list — a row with no automation.type is counted in
-    // NEITHER bucket (same mechanism as the #1263 Sleep census above).
+    // NEITHER bucket (same mechanism as the #1263 Sleep census above). S292 WIRED
+    // the HP-pool model: the row is now consumed by the handleColorSpray modal arm
+    // (its 5e no-dc HP-pool face — producer bytes pinned by
+    // modalSpells.colorSpray.test.js, hub reachability by earlyReturns-modal.test.js)
+    // with zero generic dispatch (the violation check below covers it) — the cast
+    // formerly ended at the noSavePath no-op (#946's GM-adjudicated honest state),
+    // now RETIRED. In THIS lane the producer stays a declined mock, so the census
+    // counts are unchanged (no automation.type ⇒ NEITHER bucket).
     const DECLINED_5E = ['Dominate Monster', 'Entangle', "Irresistible Dance", 'Regenerate', "Resilient Sphere"].sort();
     const DECLINED_2024 = ['Arms of Hadar', 'Color Spray', 'Entangle', "Otiluke's Resilient Sphere", "Otto's Irresistible Dance", 'Regenerate', 'Sleep'].sort();
     const EXPECTED = [
@@ -550,11 +558,14 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
   /*  CLA-219 stamped metaCtx rides the REAL envelope                  */
   /* ---------------------------------------------------------------- */
 
-  it('forwards the :680-stamped metamagicHeighten (magical_ambush passive + invisible condition) through the REAL :710 join into the handler envelope', async () => {
+  it('forwards the stamped metamagicHeighten + the S287 magicalAmbush signal (magical_ambush passive + Invisible condition — the 2024 leg) through the REAL :710 join into the handler envelope', async () => {
     executeHandler.mockResolvedValue(POPUP);
     getRuntimeValue.mockImplementation((who, key) =>
       (key === 'activeConditions' && who === 'TestWizard') ? ['invisible'] : []);
+    // S287: the Invisible-condition discriminant is the 2024 leg (the 2014 leg
+    // keys the hidden state — pinned in index.magicalAmbushTransport.test.js).
     const playerStats = makePlayerStats({
+      rules: '2024',
       automation: { passives: [{ type: 'passive_rule', effect: 'magical_ambush' }] },
     });
     const spell = diskRow('Barkskin', spells5e);
@@ -562,10 +573,15 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
     await executeSpellCast(spell, { targetName: 'Goblin' }, makeOpts(playerStats));
 
     const [action] = executeHandler.mock.calls[0];
-    // Stamped at the :680 chokepoint and carried by the real triggerSpells
+    // Stamped at the chokepoint and carried by the real triggerSpells
     // envelope — a handler that loses the stamp would silently mis-heighten.
-    // (The discriminants + Command-lane echo live in index.magicalAmbushTransport.test.js;
+    // The S287 additive signal rides beside it (exact bytes). (The
+    // discriminants + Command-lane echo live in index.magicalAmbushTransport.test.js;
     // caller purity in index.generic-metaCtx.test.js.)
-    expect(action.metaCtx).toEqual({ targetName: 'Goblin', metamagicHeighten: true });
+    expect(action.metaCtx).toEqual({
+      targetName: 'Goblin',
+      metamagicHeighten: true,
+      magicalAmbush: { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] },
+    });
   });
 });

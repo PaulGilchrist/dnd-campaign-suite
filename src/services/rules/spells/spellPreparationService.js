@@ -4,6 +4,7 @@ import { breakConcentration, addConcentration, cleanupConcentrationEffects } fro
 import * as storageService from '../../../services/ui/storage.js';
 import { isPsionicSpell, hasPsionicSorcery } from './metamagicRules.js';
 import { getClassFeatures } from '../../character/classFeatures.js';
+import { readSubraceSpellGrants } from '../../character/race-rules/subraceSpellGrants.js';
 import { addEntry } from '../../ui/logService.js';
 import { normalizeCastingTime } from '../../shared/castingTimeUtils.js';
 
@@ -184,6 +185,166 @@ function perSpellFreeCastAvailable(passive, playerName, spellName, keyPrefix, ct
   const stored = getRuntimeValue(playerName, freeCastCountKey, campaignName);
   const count = stored != null ? Number(stored) : usesMax;
   return count > 0;
+}
+
+// ── S293: race-grant free-cast channel — book-stated usage limits on race-
+// granted SPELLS ─────────────────────────────────────────────────────────────
+// Several races grant spells with BOOK-STATED free-cast usage limits: "You can
+// cast it once without a spell slot, and you regain the ability to cast it in
+// that way when you finish a Long Rest" (PHB 2024 Elf Elven Lineage + Tiefling
+// Fiendish Legacy; PHB 2024 Gnome Forest Gnome is Proficiency-Bonus-times/Long
+// Rest) and the 5e faces (PHB 2014 Drow Magic + Infernal Legacy "once with
+// this trait ... when you finish a long rest"; EEPCC Earth Genasi Merge with
+// Stone). The disk encodes the limit ON the grant face:
+//   • 2024: automation.options entries carry a `levelNSpellFreeCast` usage spec
+//     beside each `levelNSpell` grant (public/data/2024/races.json).
+//   • 5e: `spells` rows carry a `free_cast` usage spec (public/data/races.json
+//     — read through the canonical subraceSpellGrants reader, ruling 5.5(2)).
+// NO spec = an unlimited grant (the Beguiling precedent — no stated limit = no
+// limit: Forest Gnome's Minor Illusion, the High Elf cantrip, Dancing Lights,
+// Thaumaturgy). This channel authorizes the FREE-CAST leg while the per-spell
+// latch (the CLA-308 key shape) holds uses; a spent latch falls through to slot
+// payment — the paid leg stays BYTE-IDENTICAL (no narrowing: the book still
+// allows casting with a slot). The slotless-host unpaid commit that a spent
+// latch would otherwise leave unbounded is refused at the paying seams
+// (the SP-005 family completion in useSpellMetamagicGates/useMetamagicHandler/
+// useActionSpellMetamagic).
+
+const RACE_LINEAGE_FEATURE_TYPES = new Set(['elfish_lineage', 'gnomish_lineage', 'fiendish_legacy']);
+
+// Mirror of spellCalc2024.js resolveLineageName — the cast seam has no
+// playerSummary, and the persisted race shape is the same object: the Tiefling
+// subrace name IS the legacy option name (ruling 5.5(1)); the sheet-chooser
+// runtime selection refines it when no subrace is set. Every other lineage
+// resolves by exact subrace name.
+function resolveRaceLineageOptionName(playerStats, campaignName) {
+  const raceName = playerStats?.race?.name;
+  const subraceName = playerStats?.race?.subrace?.name;
+  if (raceName === 'Tiefling') {
+    return subraceName || getRuntimeValue(playerStats?.name, '_fiendishLegacySelection', campaignName) || null;
+  }
+  return subraceName || null;
+}
+
+// Validate a usage spec's shape (no-fallback law): uses = positive integer or
+// the disk idiom 'proficiency_bonus' (the Goliath Cloud's Jaunt spelling —
+// races.json subrace automation); recharge = 'long_rest' (every book face this
+// build encodes recharges at the Long Rest). A malformed spec is LOUD and the
+// spell's free-cast leg is refused — the cast falls through to slot payment
+// (fail-safe toward consumption, never toward free-casting).
+function isRaceFreeCastSpec(spec) {
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return false;
+  const usesValid = (Number.isInteger(spec.uses) && spec.uses > 0) || spec.uses === 'proficiency_bonus';
+  return usesValid && spec.recharge === 'long_rest';
+}
+
+// This character's race-grant free-cast usage specs — ONE shape for both
+// edition faces: { featureName, spellName, spec, minCharacterLevel }. The two
+// per-edition lanes are edition-exclusive by disk shape (5e traits carry no
+// automation options; 2024 options carry no `spells` face). READ-ONLY.
+export function collectRaceGrantFreeCastSpecs(playerStats, campaignName) {
+  return [
+    ...collectLineageFreeCastSpecs(playerStats, campaignName),
+    ...collectTraitFreeCastSpecs(playerStats),
+  ];
+}
+
+// The 2024 lane: the lineage automation entries (the collector routes the disk
+// trait's automation into playerStats.automation.specialActions —
+// automationRouter.js:285-286) — resolve the chosen lineage option and pair
+// each `levelNSpell` with its `levelNSpellFreeCast` spec.
+function collectLineageFreeCastSpecs(playerStats, campaignName) {
+  const specs = [];
+  const lineageName = resolveRaceLineageOptionName(playerStats, campaignName);
+  if (!lineageName) return specs;
+  for (const entry of playerStats?.automation?.specialActions || []) {
+    if (!RACE_LINEAGE_FEATURE_TYPES.has(entry.type)) continue;
+    const option = (entry.options || []).find(o => o.name === lineageName);
+    if (!option) continue;
+    for (const [key, spellName] of Object.entries(option)) {
+      const gate = key.match(/^level(\d+)Spell$/);
+      if (!gate || typeof spellName !== 'string') continue;
+      const spec = option[`${key}FreeCast`];
+      if (spec === undefined) continue; // no stated limit = unlimited (Beguiling precedent)
+      if (!isRaceFreeCastSpec(spec)) {
+        console.error(`[spellPreparationService] malformed ${key}FreeCast on lineage option "${option.name}" for ${playerStats?.name} — expected { uses: positive-integer | 'proficiency_bonus', recharge: 'long_rest' }; the free-cast leg for "${spellName}" is refused (slot payment only):`, spec);
+        continue;
+      }
+      specs.push({ featureName: entry.name, spellName, spec, minCharacterLevel: Number(gate[1]) });
+    }
+  }
+  return specs;
+}
+
+// The 5e lane: the race/subrace traits' `spells` faces via the canonical
+// subraceSpellGrants reader (ruling 5.5(2)) — the `free_cast` rows only.
+function collectTraitFreeCastSpecs(playerStats) {
+  const specs = [];
+  const traits = [
+    ...(playerStats?.race?.traits || []),
+    ...(playerStats?.race?.subrace?.racial_traits || []),
+  ];
+  for (const trait of traits) {
+    const { grants } = readSubraceSpellGrants(trait, `cast seam / ${trait?.name || 'unnamed trait'}`);
+    for (const grant of grants) {
+      if (!grant.freeCast) continue;
+      specs.push({ featureName: trait.name, spellName: grant.name, spec: grant.freeCast, minCharacterLevel: grant.minCharacterLevel });
+    }
+  }
+  return specs;
+}
+
+// Resolve the latch maximum off the usage spec: a positive integer verbatim, or
+// the character's Proficiency Bonus (the Forest Gnome Speak with Animals face —
+// "a number of times equal to your Proficiency Bonus"). A PB face on a
+// character without a finite proficiency is a LOUD refusal — never a fabricated
+// count (no-fallback law).
+function raceFreeCastMaxUses(spec, playerStats) {
+  if (spec.uses === 'proficiency_bonus') {
+    const pb = Number(playerStats?.proficiency);
+    if (!Number.isFinite(pb) || pb < 1) {
+      console.error(`[spellPreparationService] race-grant free-cast max unresolved — proficiency_bonus face on a character without a finite proficiency (${playerStats?.name}):`, spec);
+      return null;
+    }
+    return pb;
+  }
+  return spec.uses; // isRaceFreeCastSpec already validated the positive integer
+}
+
+// The CLA-308 per-spell latch key shape (one free cast PER SPELL per Long Rest
+// — the same counter family as Phantasmal Creatures / Shadow Arts; null =
+// fresh, the Long Rest re-arm).
+export function raceFreeCastLatchKey(featureName, spellName) {
+  return `_${featureName.replace(/\s+/g, '_')}_${spellName.replace(/\s+/g, '_')}_freeCastCount`;
+}
+
+// The race-grant channel's verdict for one cast: true = the book free-cast leg
+// is available (the latch holds uses); false = a spec matched the spell but the
+// latch is spent or the grant doesn't cover THIS cast (the FREE_CAST_CHECKS
+// entry's `|| undefined` then keeps the scan going — a spent race latch must
+// NOT block another feature's fresh free cast of the same spell, e.g. Shadow
+// Arts' Darkness on a Drow Warrior). No matching spec → false → undefined.
+function raceGrantFreeCastAvailable({ playerName, spellName, spellLevel, playerStats, campaignName }) {
+  for (const spec of collectRaceGrantFreeCastSpecs(playerStats, campaignName)) {
+    if (spec.spellName !== spellName) continue;
+    // Level gate: the grant unlocks at the character level the disk key names
+    // (the calc lane gates the ROW identically — a below-gate cast has no row
+    // and never reaches the cast lane; the gate is the belt). An unresolvable
+    // character level fails safe toward the paid leg.
+    if (spec.minCharacterLevel != null) {
+      if (playerStats?.level == null) continue;
+      if (playerStats.level < spec.minCharacterLevel) continue;
+    }
+    // CLA-312 feat-lane law: the free cast is fixed to the spell's base level —
+    // an escalated upcast selection pays a slot instead.
+    if (freeCastGrantPastBaseLevel(null, playerStats, spellName, spellLevel)) continue;
+    const maxUses = raceFreeCastMaxUses(spec.spec, playerStats);
+    if (maxUses == null) continue; // the loud refusal already fired — no fabricated count
+    const stored = getRuntimeValue(playerName, raceFreeCastLatchKey(spec.featureName, spellName), campaignName);
+    const count = stored != null ? Number(stored) : maxUses;
+    return count > 0;
+  }
+  return false;
 }
 
 // Per-spell counter probe: returns the feature name when the stored latch exists and
@@ -556,6 +717,17 @@ const FREE_CAST_CHECKS = [
   (ctx) => perSpellFreeCastAvailable(
     findAutomationPassive(ctx.playerStats, 'shadow_arts'), ctx.playerName, ctx.spellName, 'Shadow_Arts', ctx) || undefined,
 
+  // S293: race-grant free-cast channel — species lineages/legacies and 5e race
+  // traits with book-stated free-cast usage limits (Drow Faerie Fire/Darkness
+  // 1/LR, Forest Gnome Speak with Animals PB/LR, Earth Genasi Pass Without
+  // Trace 1/LR, ...). The spec resolves off the disk grant faces (2024
+  // automation.options `levelNSpellFreeCast` / 5e traits' `spells` free_cast
+  // rows); the per-spell latch (CLA-308 key shape) gates the free-cast leg. A
+  // spent latch falls through to slot payment (no narrowing — the book still
+  // allows casting with a slot), and the slotless-host unpaid commit is
+  // refused at the paying seams (SP-005 family completion).
+  (ctx) => raceGrantFreeCastAvailable(ctx) || undefined,
+
   (ctx) => scanFreeCastEntries(ctx.playerStats?.automation?.actions || [], ctx),
 
   ({ playerName, spellName, campaignName }) => activeBuffFreeCast(playerName, spellName, '_War_Gods_Blessing_active',
@@ -646,6 +818,53 @@ function restorePerSpellFreeCastCounter(passive, playerName, spellName, keyPrefi
   const stored = getRuntimeValue(playerName, freeCastCountKey, campaignName);
   if (stored != null && Number(stored) < usesMax) {
     setRuntimeValue(playerName, freeCastCountKey, Number(stored) + 1, campaignName);
+  }
+}
+
+// S293: the race-grant consume leg — the CLA-308 consumePerSpellFreeCastCounter
+// shape against the disk-resolved specs: a matching spec whose latch still holds
+// uses decrements + writes ONE ability_use row (the file's slotless-free logging
+// idiom, the Favored Enemy remaining-count note shape). A spent latch is a
+// ZERO-WRITE no-op — the cast was authorized by another channel (a fresh free
+// cast of the same spell, e.g. Shadow Arts) or it is a paid cast; an enforcement
+// row only stamps when a race free cast actually consumed.
+function consumeRaceGrantFreeCastCounter(playerStats, playerName, spellName, campaignName) {
+  for (const spec of collectRaceGrantFreeCastSpecs(playerStats, campaignName)) {
+    if (spec.spellName !== spellName) continue;
+    const maxUses = raceFreeCastMaxUses(spec.spec, playerStats);
+    if (maxUses == null) return; // the loud refusal already fired — never write a fabricated latch
+    const latchKey = raceFreeCastLatchKey(spec.featureName, spellName);
+    const stored = getRuntimeValue(playerName, latchKey, campaignName);
+    const count = stored != null ? Number(stored) : maxUses;
+    if (count <= 0) return; // spent — no-op
+    setRuntimeValue(playerName, latchKey, count - 1, campaignName);
+    const remaining = count - 1;
+    addEntry(campaignName, {
+      type: 'ability_use',
+      characterName: playerName,
+      abilityName: spec.featureName,
+      spellName: spellName,
+      note: `${spec.featureName} free cast of ${spellName} — no spell slot consumed. ${remaining} free cast${remaining === 1 ? '' : 's'} of ${spellName} remaining until your next Long Rest.`,
+      timestamp: Date.now(),
+    }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
+    return;
+  }
+}
+
+// S293: the race-grant restore leg — roll the per-spell latch back on a
+// cancelled/skipped cast (the restorePerSpellFreeCastCounter shape: refund ONLY
+// a consumed stamp, capped at the disk grant; fresh/absent writes nothing).
+function restoreRaceGrantFreeCastCounter(playerStats, playerName, spellName, campaignName) {
+  for (const spec of collectRaceGrantFreeCastSpecs(playerStats, campaignName)) {
+    if (spec.spellName !== spellName) continue;
+    const maxUses = raceFreeCastMaxUses(spec.spec, playerStats);
+    if (maxUses == null) return;
+    const latchKey = raceFreeCastLatchKey(spec.featureName, spellName);
+    const stored = getRuntimeValue(playerName, latchKey, campaignName);
+    if (stored != null && Number(stored) < maxUses) {
+      setRuntimeValue(playerName, latchKey, Number(stored) + 1, campaignName);
+    }
+    return;
   }
 }
 
@@ -880,6 +1099,10 @@ function decrementFreeCastResource({ playerName, spellName, spellLevel, playerSt
   // per Long Rest) and log the slotless cast with its source and resource note.
   consumePerSpellFreeCastCounter(findAutomationPassive(playerStats, 'shadow_arts'), playerName, spellName, 'Shadow_Arts', campaignName);
 
+  // S293: race-grant free-cast — consume the per-spell latch (1/LR or PB/LR,
+  // per the book face) and log the slotless cast with the race feature name.
+  consumeRaceGrantFreeCastCounter(playerStats, playerName, spellName, campaignName);
+
   const arcanums = playerStats?.class?.arcanums || [];
   if (arcanums.includes(spellName) && isMysticArcanumLevel(spellLevel)) {
     // CLA-231: decrement the counter keyed by the cast spell's own level.
@@ -1015,6 +1238,10 @@ function incrementFreeCastResource(playerName, spellName, spellLevel, playerStat
   // CLA-308: Shadow Arts — roll back the per-spell free-cast counter (one per spell
   // per Long Rest) when a cast is cancelled/skipped.
   restorePerSpellFreeCastCounter(findAutomationPassive(playerStats, 'shadow_arts'), playerName, spellName, 'Shadow_Arts', campaignName);
+
+  // S293: race-grant free-cast — roll back the per-spell latch when a cast is
+  // cancelled/skipped.
+  restoreRaceGrantFreeCastCounter(playerStats, playerName, spellName, campaignName);
 
   const arcanums = playerStats?.class?.arcanums || [];
   if (arcanums.includes(spellName) && isMysticArcanumLevel(spellLevel)) {

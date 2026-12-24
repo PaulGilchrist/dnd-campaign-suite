@@ -301,3 +301,60 @@ describe('useActionSpellMetamagic - castNoSpellAttack category law (no spell lev
     expect(executeSpellCast.mock.calls[0][0].baseLevel).toBe(0);
   });
 });
+
+// ── S300 (owner ruling B, 2026-12-23 — the S286 fork): the DATA-DRIVEN
+// magical label rides the feature-attack envelope. Antimagic Field suppresses
+// "Spells and other magical effects" — MAGICAL ones only, and a feature attack
+// is NOT a spell (category law S243/#1275), so the lane threads the feature
+// row's `automation.magical` (JSON decides, code follows) onto BOTH pipeline
+// faces as `_featureMagical`; the AMF block-check consult blocks ONLY when it
+// is true (pinned at the hub in execution/execution-block-checks.test.js).
+// HONEST ABSENCE: a row that carries no `automation.magical` threads
+// `undefined` — never a fabricated verdict — and the consuming block-check
+// validates it and refuses loudly rather than guessing.
+describe('useActionSpellMetamagic - castNoSpellAttack S300 magical label thread (_featureMagical)', () => {
+  setupBeforeEach();
+
+  it.each([
+    ['magical', { magical: true }, true],
+    ['non-magical', { magical: false }, false],
+  ])('a %s feature row threads _featureMagical=%s onto BOTH pipeline faces', async (_label, automation, expected) => {
+    const { prepareSpellCast, executeSpellCast } = await services();
+    prepareSpellCast.mockClear();
+    executeSpellCast.mockClear();
+
+    await clickDamage({
+      playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
+    }, {
+      name: 'Wrath of the Sea',
+      spellLevel: undefined,
+      automation: { type: 'wrath_of_the_sea', ...automation },
+    });
+
+    // The label rides BOTH faces (the `_isFeatureAttack` idiom) — read from
+    // the row's automation.magical (data-driven: the JSON row decides).
+    expect(prepareSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
+    expect(prepareSpellCast.mock.calls[0][0]._featureMagical).toBe(expected);
+    expect(executeSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
+    expect(executeSpellCast.mock.calls[0][0]._featureMagical).toBe(expected);
+  });
+
+  it('honest absence: a feature row with NO automation.magical threads _featureMagical=undefined — never a fabricated verdict', async () => {
+    const { prepareSpellCast, executeSpellCast } = await services();
+    prepareSpellCast.mockClear();
+    executeSpellCast.mockClear();
+
+    await clickDamage({
+      playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
+    }, {
+      name: 'Wrath of the Sea',
+      spellLevel: undefined,
+      // No automation at all — the label's absence is honest (undefined).
+    });
+
+    expect(prepareSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
+    expect(prepareSpellCast.mock.calls[0][0]._featureMagical).toBeUndefined();
+    expect(executeSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
+    expect(executeSpellCast.mock.calls[0][0]._featureMagical).toBeUndefined();
+  });
+});

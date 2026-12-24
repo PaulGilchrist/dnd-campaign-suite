@@ -23,8 +23,11 @@
 // vitest-4 clearAllMocks RETAINS implementations — beforeEach re-seeds every store.
 // No timers: applyShortRest advances state only when called.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { applyShortRest } from './restRules.js'
-import { getShortRestResources } from './restRules-constants.js'
+import { getShortRestResources, LONG_REST_RESOURCES } from './restRules-constants.js'
+import { getRuntimeUsesKey } from '../../shared/usesKey.js'
 
 // Mock dependencies
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -285,6 +288,201 @@ describe('applyShortRest', () => {
         expect(updates).not.toHaveProperty('darkOnesLuckUses')
       } else {
         expect(updates.darkOnesLuckUses).toBeNull()
+      }
+    })
+  })
+
+  // S294: the 5e Dragonborn Breath Weapon row authors recharge:'short_rest'
+  // ("...you cannot use it again until you complete a short or long rest") but
+  // its latch was LONG_REST_RESOURCES-only, so a short rest left it spent.
+  // The fix is the ruleset-gated owned-only helper (addBreathWeaponShortRest-
+  // ReArm), NOT SHORT_REST_RESOURCES: both rulesets derive the SAME key
+  // ('breathWeaponUses') and that array fans out unconditionally, which would
+  // re-arm the 2024 LR-only row too. Same shape + same falsifier as the Dark
+  // One's Own Luck block above.
+  describe('S294 Dragonborn Breath Weapon 5e short-rest re-arm', () => {
+    const LATCH = 'breathWeaponUses'
+
+    function dragonborn(rules, recharge) {
+      return makeStats({
+        rules,
+        race: { name: 'Dragonborn', traits: [{ name: 'Breath Weapon', automation: { uses: 1, recharge } }] },
+      })
+    }
+
+    it('disk canon: the 5e races.json row authors short_rest and the 2024 row long_rest — the divergence the gate reads', () => {
+      const read = (file, raceName) => {
+        const races = JSON.parse(readFileSync(resolve(process.cwd(), file), 'utf8'))
+        const list = Array.isArray(races) ? races : races.races || []
+        const race = list.find(r => r?.name === raceName)
+        return race.traits.find(t => t?.name === 'Breath Weapon')?.automation
+      }
+
+      // The rest clause on disk is what makes the SR re-arm correct — if either
+      // row's recharge narrows/widens, this pin forces the helper to be
+      // re-adjudicated rather than silently drifting from the book.
+      expect(read('public/data/races.json', 'Dragonborn').recharge).toBe('short_rest')
+      expect(read('public/data/2024/races.json', 'Dragonborn').recharge).toBe('long_rest')
+    })
+
+    it('both rulesets derive the SAME latch key — the reason the unconditional array cannot carry it', () => {
+      expect(getRuntimeUsesKey('Breath Weapon')).toBe(LATCH)
+      // Strongest-form falsifier: if the key ever leaks into SHORT_REST_
+      // RESOURCES, the 2024 LR-only row gets re-armED at a short rest.
+      expect(getShortRestResources()).not.toContain(LATCH)
+      // ...and the LR superset still owns it (CLA-130: an unregistered latch
+      // dies permanently after a long rest too).
+      expect(LONG_REST_RESOURCES).toContain(LATCH)
+    })
+
+    it.each([
+      ['5e Dragonborn: spent breath null-re-arms in the atomic batch', dragonborn('5e', 'short_rest'), null],
+      ['2024 Dragonborn: NO short-rest re-arm (LR-only row)', dragonborn('2024', 'long_rest'), undefined],
+      ['5e Dragonborn with no Breath Weapon trait: no ghost row', makeStats({ race: { name: 'Dragonborn', traits: [] } }), undefined],
+      ['non-Dragonborn: no ghost row', makeStats({ race: { name: 'Human', traits: [] } }), undefined],
+    ])('%s', async (_desc, stats, want) => {
+      stubRuntime({ [LATCH]: 0 })
+      await applyShortRest(stats, CAMPAIGN)
+      const updates = batchUpdates()
+      if (want === undefined) {
+        expect(updates).not.toHaveProperty(LATCH)
+      } else {
+        expect(updates[LATCH]).toBeNull()
+      }
+    })
+  })
+
+  // S300 re-audit (owner doctrine 2026-12-23 — "never defer a book-true
+  // deviation"): the two 2024 short-rest recovery pools.
+  //
+  // (1) "Regain ONE expended use on a Short Rest" — 2024 Channel Divinity
+  // (Cleric/Paladin) + Wild Shape (Druid). Book across mirrors (dnd2024.wikidot
+  // / Roll20 Compendium / dnd-wiki / PocketDM / the FoundryVTT official 2024
+  // SRD pack, which encodes recovery [lr→recoverAll, sr→formula '1']): "You
+  // regain one of its expended uses when you finish a Short Rest, and you
+  // regain all expended uses when you finish a Long Rest." The 2014 rows are
+  // FULL-regain at a short rest (Cleric CD: "When you finish a short or long
+  // rest, you regain your expended uses"; Wild Shape: "You regain expended
+  // uses when you finish a short or long rest" — wikidot-verified), so the
+  // unconditional null stays correct for 5e; the 2024 face overwrites with the
+  // book's +1 capped at max (add2024OneUseShortRestRecharge).
+  //
+  // (2) War Priest's short-rest recharge is 2024-ONLY — the key LEFT
+  // SHORT_REST_RESOURCES (unconditional fan-out, CLA-048 law) and rides
+  // addWarPriestShortRestReArm instead. 2014 PHB p.63: "You regain all
+  // expended uses when you finish a long rest" (LR-only).
+  describe('S300 2024 one-use-on-SR pools + War Priest gated recharge', () => {
+    const CD = 'channelDivinityCharges'
+    const WS = 'wildShapeUses'
+
+    // Recursive feature finder — the disk-canon pins tie to the RIGHT feature
+    // row (class objects nest class_levels / subclasses / majors).
+    function findFeature(node, name) {
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          const hit = findFeature(item, name)
+          if (hit) return hit
+        }
+        return null
+      }
+      if (node && typeof node === 'object') {
+        if (node.name === name && (node.description || node.automation)) return node
+        for (const value of Object.values(node)) {
+          const hit = findFeature(value, name)
+          if (hit) return hit
+        }
+      }
+      return null
+    }
+
+    const classOf = (file, name) => {
+      const data = JSON.parse(readFileSync(resolve(process.cwd(), file), 'utf8'))
+      const list = Array.isArray(data) ? data : data.classes || []
+      return list.find(c => c?.name === name)
+    }
+
+    it('disk canon: the 2024 rows carry the one-use-on-SR clause and the 2014 rows the full-regain clause — the divergence the gate reads', () => {
+      // If either edition's clause narrows/widens, this pin forces the helper
+      // to be re-adjudicated rather than silently drifting from the book.
+      expect(findFeature(classOf('public/data/2024/classes.json', 'Cleric'), 'Channel Divinity').description)
+        .toContain('You regain one of its expended uses when you finish a Short Rest')
+      expect(findFeature(classOf('public/data/2024/classes.json', 'Druid'), 'Wild Shape').description)
+        .toContain('You regain one expended use when you finish a Short Rest')
+      expect(findFeature(classOf('public/data/classes.json', 'Cleric'), 'Channel Divinity').description)
+        .toContain('When you finish a short or long rest, you regain your expended uses')
+      expect(findFeature(classOf('public/data/classes.json', 'Druid'), 'Wild Shape').description)
+        .toContain('You regain expended uses when you finish a short or long rest')
+    })
+
+    it('disk canon: War Priest recharge — 2024 short-or-long, 2014 long-rest-only, and the 5e row declares the uses economy on the seeded key', () => {
+      const wp2024 = findFeature(classOf('public/data/2024/classes.json', 'Cleric'), 'War Priest')
+      const wp5e = findFeature(classOf('public/data/classes.json', 'Cleric'), 'War Priest')
+      expect(wp2024.automation.recharge).toBe('short_or_long_rest')
+      expect(wp5e.automation.recharge).toBe('long_rest')
+      // The 5e row (S300 build) declares the same uses economy the 2024 row
+      // rides: WIS-mod floor-1 expression on the trackedResources-seeded key.
+      expect(wp5e.automation.resourceKey).toBe('warPriestUses')
+      expect(wp5e.automation.uses_expression).toBe('WIS modifier_min_1')
+    })
+
+    it('membership falsifier: warPriestUses stays OUT of SHORT_REST_RESOURCES (unconditional fan-out would re-arm 2014) and stays IN LONG_REST_RESOURCES (both editions regain all at LR)', () => {
+      expect(getShortRestResources()).not.toContain('warPriestUses')
+      expect(LONG_REST_RESOURCES).toContain('warPriestUses')
+    })
+
+    function clericWithCD(overrides = {}) {
+      return makeStats({
+        class: { name: 'Cleric', major: { name: 'Life Domain' } },
+        level: 6,
+        _trackedResources: { [CD]: { current: 1, max: 2 } },
+        ...overrides,
+      })
+    }
+
+    it.each([
+      ['2024 Cleric CD 1/2 → the book\'s +1 capped at max', clericWithCD({ rules: '2024' }), { [CD]: 1 }, 2],
+      ['2024 Cleric CD 0/2 → regains exactly ONE', clericWithCD({ rules: '2024' }), { [CD]: 0 }, 1],
+      ['2024 Cleric CD at max → the null fan-out stands (nothing to regain)', clericWithCD({ rules: '2024' }), { [CD]: 2 }, null],
+      ['5e Cleric CD 0/2 → the null fan-out stands (2014: FULL regain at a short rest)', clericWithCD({ rules: '5e' }), { [CD]: 0 }, null],
+      ['2024 non-owner → the null fan-out stands (owned-only gate, no overwrite)', clericWithCD({ rules: '2024', _trackedResources: {} }), { [CD]: 0 }, null],
+    ])('%s', async (_desc, stats, stub, want) => {
+      stubRuntime(stub)
+      await applyShortRest(stats, CAMPAIGN)
+      expect(batchUpdates()[CD]).toBe(want)
+    })
+
+    it('2024 Druid Wild Shape 0/2 → regains exactly ONE on a short rest', async () => {
+      stubRuntime({ [WS]: 0 })
+      await applyShortRest(makeStats({
+        rules: '2024',
+        class: { name: 'Druid', major: { name: 'Moon' } },
+        level: 5,
+        _trackedResources: { [WS]: { current: 0, max: 2 } },
+      }), CAMPAIGN)
+      expect(batchUpdates()[WS]).toBe(1)
+    })
+
+    function warCleric(overrides = {}) {
+      return makeStats({
+        class: { name: 'Cleric', major: { name: 'War' } },
+        level: 1,
+        _trackedResources: { warPriestUses: { current: 0, max: 3 } },
+        ...overrides,
+      })
+    }
+
+    it.each([
+      ['2024 Cleric owner: spent War Priest uses null-re-arm in the atomic batch', warCleric({ rules: '2024' }), null],
+      ['5e Cleric owner: NO short-rest re-arm (2014 book: "when you finish a long rest")', warCleric({ rules: '5e' }), undefined],
+      ['2024 non-Cleric: no ghost row (owned-only gate)', warCleric({ rules: '2024', _trackedResources: {} }), undefined],
+    ])('%s', async (_desc, stats, want) => {
+      stubRuntime({ warPriestUses: 0 })
+      await applyShortRest(stats, CAMPAIGN)
+      const updates = batchUpdates()
+      if (want === undefined) {
+        expect(updates).not.toHaveProperty('warPriestUses')
+      } else {
+        expect(updates.warPriestUses).toBeNull()
       }
     })
   })

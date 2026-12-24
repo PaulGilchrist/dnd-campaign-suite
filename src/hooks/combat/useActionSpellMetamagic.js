@@ -5,7 +5,15 @@ import { classifyBucket } from '../../services/combat/automation/classifyBucket.
 import { getCurrentSorceryPoints, getMaxSorceryPoints, spendSorceryPoints, logMetamagicUse } from './useMetamagic.js'
 import { isPsionicSpell, hasPsionicSorcery } from '../../services/rules/spells/metamagicRules.js'
 import { prepareSpellCast, isFreeCastAuthorized } from '../../services/rules/spells/spellPreparationService.js'
+import { resolveUnpaidConfirmRefusal, addUnpaidCastRefusalRow } from './useConfirmableFlow.js'
 import { executeSpellCast } from '../../services/rules/spells/spellCastService.js'
+// S299 (owner ruling 2026-12-23 — Class C family-extension of S287/S296):
+// the cast-seam Magical Ambush resolver twin, exported from execution/index.js
+// FOR THIS DOOR — the cast-less modal-open lane has no metaCtx (it never
+// reaches executeSpellCast's CLA-219 chokepoint), so the signal is resolved
+// at the door and stamped into the modal payload (honest absence: null → key
+// absent). Deep path: the spellCastService.js barrel is not a S299 edit lane.
+import { resolveMagicalAmbushContextOrDegrade } from '../../services/rules/spells/spellCastService/execution/index.js'
 import { routeCastModal } from './useSpellCastExecutor.js'
 
 const AREA_SHAPES = ['emanation', 'cone', 'line', 'sphere', 'cube', 'cylinder', 'square', 'circle', 'wall', 'cage', 'floor', 'area'];
@@ -14,6 +22,33 @@ function parseAoERangeFeet(range) {
     if (range === 'Self') return 0
     if (typeof range === 'number') return range
     return parseInt(String(range).replace(/[^0-9]/g, '')) || 0
+}
+
+// S299 (owner ruling 2026-12-23 — Class C family-extension of S287/S296):
+// the cast-less modal-open door's magicalAmbush stamp — ONE cohesive unit
+// (the §45 complexity-ceiling idiom: showSaveAttackAoeModal sits AT the
+// lint ceiling, so the resolver call + the honest-absence conditional
+// spread ride this hoisted helper instead of widening the payload assembly).
+// The door chip click IS the action-spell cast (CharActions' "SINGLE ENTRY
+// POINT for action spell casting" for save-DC spells), but it never reaches
+// executeSpellCast — so the CLA-219 chokepoint's metaCtx.magicalAmbush
+// signal has no path here; the signal is resolved AT THE DOOR with the
+// exported fix#126 degrade twin (reused as-is, never forked) and stamped
+// into the payload — the exact shape S296 threads via savePath's
+// buildSaveAttackAoePopup, which this same modal folds per-creature
+// (computeNpcSave + promptDisadvantage → ambushDisadvantagesCreature).
+// targetName is null — no target exists at modal-open (the picker selects
+// them): the AREA-lane shape (S287 Decision 1ii) — 2014 `armed` stays
+// false and hiddenFromAll/hiddenFrom ride for the modal's per-observer
+// fold; 2024 `armed` (the Invisible condition) is target-independent.
+// The ruleset discriminant lives in the resolver (playerStats.rules).
+// HONEST ABSENCE: null (no magical_ambush passive, or the fix#126
+// degrade) → EMPTY spread — the key stays ABSENT and the fold stays
+// byte-inert for every other caster, mirroring the S287 metaCtx shape
+// one-for-one.
+function magicalAmbushStamp(playerStats, campaignName) {
+    const magicalAmbush = resolveMagicalAmbushContextOrDegrade(playerStats, campaignName, null)
+    return magicalAmbush ? { magicalAmbush } : {}
 }
 
 function showSaveAttackAoeModal(attack, playerStats, campaignName, setModalState) {
@@ -30,6 +65,9 @@ function showSaveAttackAoeModal(attack, playerStats, campaignName, setModalState
         saveType: attack.saveType || 'DEX',
         saveDc: attack.saveDc || playerStats.spellAbilities?.saveDc,
         dcSuccess: attack.saveSuccess === 0 ? 'none' : (attack.saveSuccess === 0.5 ? 'half' : attack.saveSuccess),
+        // S299: the cast-seam magicalAmbush stamp (honest absence: key
+        // ABSENT without the passive) — see magicalAmbushStamp above.
+        ...magicalAmbushStamp(playerStats, campaignName),
     }})
     return true
 }
@@ -200,15 +238,31 @@ export function useActionSpellMetamagic({
         //    `_shapechangeFormChange` lane-stamp idiom) rides the envelope so
         //    the chronicle stamps the landed feature-use shape (ability_use):
         //    no spellLevel, no cantrip label, no spell claim.
+        //
+        // S300 (owner ruling B, 2026-12-23 — the S286 fork): Antimagic Field
+        // suppresses "Spells and other magical effects" — MAGICAL effects only.
+        // A feature attack is NOT a spell (the category law above), so whether
+        // the field reaches it is a property of the FEATURE, not of the lane.
+        // The magical/non-magical signal is DATA-DRIVEN: each feature-attack
+        // data row carries an `automation.magical` boolean (JSON decides, code
+        // follows — the census's only disk resident, Wrath of the Sea
+        // [2024 Circle of the Sea], is labelled `magical: false`). This lane
+        // THREADS that label onto the not-a-spell envelope as `_featureMagical`
+        // on BOTH pipeline faces (the same `_isFeatureAttack` idiom), and the
+        // AMF block-check consult (execution/index.js checkAntimagicField)
+        // blocks ONLY when `_featureMagical === true`. The label is read
+        // HONESTLY: a row that carries no `automation.magical` threads
+        // `undefined` (absence, never a fabricated verdict) — the consuming
+        // block-check validates it and refuses loudly rather than guessing.
         const metaCtx = {};
-        const result = await prepareSpellCast({ name: attack.name, level: 0, baseLevel: 0, _isFeatureAttack: true }, metaCtx, {
+        const result = await prepareSpellCast({ name: attack.name, level: 0, baseLevel: 0, _isFeatureAttack: true, _featureMagical: attack.automation?.magical }, metaCtx, {
             playerName: playerStats.name,
             playerStats,
             campaignName,
             isUpcast: false,
             freeCastAuthorized: false,
         });
-        const castResult = await executeSpellCast({ name: attack.name, level: 0, baseLevel: 0, _isFeatureAttack: true }, result.metaCtx, {
+        const castResult = await executeSpellCast({ name: attack.name, level: 0, baseLevel: 0, _isFeatureAttack: true, _featureMagical: attack.automation?.magical }, result.metaCtx, {
             rollAttack,
             rollDamage,
             playerStats,
@@ -248,6 +302,21 @@ export function useActionSpellMetamagic({
             isUpcast: false,
             freeCastAuthorized,
         });
+        // S293 / SP-005 family completion: an UNPAID leveled cast REFUSES here —
+        // executeSpellCast never runs (no cast row, no effects, zero slot bytes;
+        // the shared SP-005 gate keeps the free/psionic/quick-ritual exemptions
+        // and an unstamped metaCtx — the cantrip-shaped rows — non-refusing).
+        // Cited artifact: the caller's chargeSlot at resolve already tapped the
+        // economy (no-op while enforcement off, L5-002) — the refusal closes the
+        // free-cast commit, not the resolve-time charge.
+        const refusal = resolveUnpaidConfirmRefusal(result.metaCtx, spellLevel, attack.name);
+        if (refusal) {
+            if (setPopupHtml) {
+                setPopupHtml({ type: 'automation_info', name: attack.name, automationType: 'unpaid_cast_refused', description: refusal });
+            }
+            addUnpaidCastRefusalRow(campaignName, playerStats.name, attack.name, refusal);
+            return;
+        }
         const castResult = await executeSpellCast({ ...spell, name: attack.name, level: spellLevel }, result.metaCtx, {
             rollAttack,
             rollDamage,
@@ -370,6 +439,16 @@ export function useActionSpellMetamagic({
             isUpcast: false,
             freeCastAuthorized,
         });
+        // S293 / SP-005 family completion — same unpaid refusal face as
+        // castKnownSpell (an UNPAID leveled cast never reaches executeSpellCast).
+        const refusal = resolveUnpaidConfirmRefusal(result.metaCtx, spellLevel, attack.name);
+        if (refusal) {
+            if (setPopupHtml) {
+                setPopupHtml({ type: 'automation_info', name: attack.name, automationType: 'unpaid_cast_refused', description: refusal });
+            }
+            addUnpaidCastRefusalRow(campaignName, playerStats.name, attack.name, refusal);
+            return;
+        }
         // CLA-230 + CLA-216: thread the press-time attack ctx's roll-riding
         // flags (forcedMode + attribution reason; the Halfling Lucky autoReroll
         // triple) into the spell attack roll — previously only

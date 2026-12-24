@@ -134,9 +134,15 @@ describe('spellValidation', () => {
         '2024',
       );
 
-      // the chosen lineage option's row (cantrip / level-3 / level-5 spell fields,
-      // bucketed by DISK level) + the Rock Gnome subrace prose (dedupes both cantrips)
-      expect(sources.race.spells).toStrictEqual(['Protection from Energy']);
+      // S293 data-fidelity migration: the 2024 PHB Gnomish Lineage has NO level
+      // ladder — Rock Gnome is cantrip-only ("You know the Mending and
+      // Prestidigitation cantrips" + the clockwork device). The retired
+      // fabricated level3Spell 'Prestidigitation' / level5Spell 'Protection from
+      // Energy' option rows are GONE, so the leveled-spell set is empty; both
+      // cantrips remain in the allowed set (Mending via the option's `cantrip`
+      // field, Prestidigitation via the chosen subrace's prose — book-true:
+      // "You know the Mending and Prestidigitation cantrips", PHB 2024).
+      expect(sources.race.spells).toStrictEqual([]);
       expect(sources.race.cantrips).toStrictEqual(['Mending', 'Prestidigitation']);
       // the cross-contamination closure, byte-exact: the Forest Gnome lineage's
       // grants are absent from a Rock Gnome's allowed set
@@ -157,7 +163,11 @@ describe('spellValidation', () => {
         '2024',
       );
 
-      expect(sources.race.spells).toStrictEqual(['Speak with Animals', 'Call Lightning']);
+      // S293 data-fidelity migration: Speak with Animals is the LEVEL-1 grant
+      // (level1Spell — "You also always have the Speak with Animals spell
+      // prepared", PHB 2024); the retired fabricated level5Spell 'Call Lightning'
+      // is GONE (no 2024 PHB face grants it to Gnomes).
+      expect(sources.race.spells).toStrictEqual(['Speak with Animals']);
       expect(sources.race.cantrips).toStrictEqual(['Minor Illusion']);
       // the mirror exclusion: the Rock Gnome lineage's grants are absent
       expect(sources.race.spells).not.toContain('Protection from Energy');

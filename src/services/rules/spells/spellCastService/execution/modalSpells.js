@@ -165,25 +165,98 @@ function handleHypnoticPatternEarly({ fullSpell, spellSaveDc, playerStats, campa
 }
 
 function handleSleep({ fullSpell, spellSaveDc, playerStats, campaignName, metaCtx, characters }) {
-    if (fullSpell.name && fullSpell.name.toLowerCase() === 'sleep' && fullSpell.dc) {
-        const sleepModalPayload = {
-            action: { name: 'Sleep', automation: { type: 'sleep' } },
-            spell: fullSpell,
-            playerStats,
-            campaignName,
-            saveType: 'WIS',
-            saveDc: spellSaveDc,
-            characters: characters || null,
-            metamagicCareful: metaCtx?.metamagicCareful || false,
-            metamagicHeighten: metaCtx?.metamagicHeighten,
-        };
+    if (fullSpell.name && fullSpell.name.toLowerCase() === 'sleep') {
+        if (fullSpell.dc) {
+            // 2024 SAVE face (the row carries dc — the book-true 2024 save model:
+            // save → Incapacitated → repeat → Unconscious, verified vs SRD 5.2
+            // mirrors). Payload byte-identical (pinned earlyReturns-modal :716).
+            const sleepModalPayload = {
+                action: { name: 'Sleep', automation: { type: 'sleep' } },
+                spell: fullSpell,
+                playerStats,
+                campaignName,
+                saveType: 'WIS',
+                saveDc: spellSaveDc,
+                characters: characters || null,
+                metamagicCareful: metaCtx?.metamagicCareful || false,
+                metamagicHeighten: metaCtx?.metamagicHeighten,
+            };
+            return {
+                handled: true,
+                result: {
+                    automationPopup: {
+                        type: 'modal',
+                        modalName: 'sleep',
+                        payload: sleepModalPayload,
+                    },
+                },
+            };
+        }
+        // 5e HP-POOL face (S247 FACE 2 — owner ruling 2026-12-23; 2014 PHB p.276:
+        // NO save — "Roll 5d8; the total is how many hit points of creatures this
+        // spell can affect"). The 5e row carries NO dc (#1257 stripped the fabricated
+        // save block — a verbatim copy of the 2024 block — markers-only), so this
+        // branch is the book-true HP-pool model the app GM-adjudicated until now.
+        // The modal collects the creatures the table declares to be in the 20-foot
+        // sphere (the app's list-selection AoE doctrine — the 2024 face is the
+        // precedent); resolveSleepHpPoolSpell rolls the 5d8 pool + resolves
+        // ascending-current-HP coverage. NO save fields ride this payload (5e Sleep
+        // has no save); hpPool:true is the modal's face discriminator.
         return {
             handled: true,
             result: {
                 automationPopup: {
                     type: 'modal',
                     modalName: 'sleep',
-                    payload: sleepModalPayload,
+                    payload: {
+                        action: { name: 'Sleep' },
+                        spell: fullSpell,
+                        playerStats,
+                        campaignName,
+                        characters: characters || null,
+                        hpPool: true,
+                    },
+                },
+            },
+        };
+    }
+    return { handled: false };
+}
+
+// S291 (owner ruling 2026-12-23 — "all book written rules to be honestly
+// implemented"; Class C family-extension of S247's #1337 HP-pool wiring): the
+// 5e Color Spray HP-POOL face — the MIRROR of handleSleep's 5e no-dc branch.
+// 2014 PHB p.222: NO save — "Roll 6d10; the total is how many hit points of
+// creatures this spell can affect". #1264 stripped the 5e row's fabricated save
+// block (a verbatim copy of the 2024 row) markers-only, leaving the book-true
+// HP-pool model GM-adjudicated; this arm implements it. The 2024 row (dc CON —
+// the book-true 2024 save model: CON save, blinded on a failed save) DECLINES
+// here (!fullSpell.dc) and keeps its landed save-path lane (saveOnlyHandler's
+// blinded staging) — the dc-presence discriminator is handleSleep's, roles
+// mirrored. The modal collects the creatures the table declares to be in the
+// 15-foot cone originating from the caster (the app's list-selection AoE
+// doctrine — the S247 Sleep precedent); resolveColorSprayHpPoolSpell rolls the
+// 6d10 pool + resolves ascending-current-HP coverage on confirm. NO save fields
+// ride this payload (5e Color Spray has no save); ColorSprayModal is SINGLE-
+// FACE (the 2024 save face never routes here), so it carries no hpPool face
+// discriminator and NO characters roster transport (the book names NO immunity
+// clause for this spell — the gates read the targets' own activeConditions in
+// the runtime store; there is no player-roster oracle to feed, contrast 5e
+// Sleep's undead/charm-immune gate).
+function handleColorSpray({ fullSpell, playerStats, campaignName }) {
+    if (fullSpell.name && fullSpell.name.toLowerCase() === 'color spray' && !fullSpell.dc) {
+        return {
+            handled: true,
+            result: {
+                automationPopup: {
+                    type: 'modal',
+                    modalName: 'colorSpray',
+                    payload: {
+                        action: { name: 'Color Spray' },
+                        spell: fullSpell,
+                        playerStats,
+                        campaignName,
+                    },
                 },
             },
         };
@@ -364,4 +437,5 @@ export {
     handleConjureVolley,
     handleSilence,
     handleSleep,
+    handleColorSpray,
 };

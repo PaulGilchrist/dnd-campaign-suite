@@ -17,6 +17,10 @@ import { applyWardingBond } from '../../rules/features/wardingBondService.js';
 import { wakeSleepOnDamage } from '../../rules/features/sleepService.js';
 import { breakHypnoticPatternOnDamage } from '../features/hypnoticPatternService.js';
 import { checkPsychicVeil } from '../../rules/features/psychicVeilService.js';
+// S302 — the hidden-state reveal seam: taking damage ENDS the target's hidden
+// state (the Hide popup's promise; mirrors the SP-107 wakeSleepOnDamage leg
+// below). Inert when the target carries no hidden te / Hide-granted marker.
+import { revealHiddenOnDamageTaken } from '../../combat/conditions/hiddenRevealService.js';
 import { checkHolyAuraDamage } from '../../rules/features/holyAuraDamageService.js';
 import { checkDarkOnesBlessing } from '../../rules/features/darkOnesBlessingService.js';
 import { checkUndyingSentinel } from '../../rules/features/undyingSentinelService.js';
@@ -1592,6 +1596,10 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
   // SP-107: Sleep ends on a target that takes damage (staged Incapacitated or Unconscious).
   if (actualDamageTaken > 0) {
     wakeSleepOnDamage(campaignName, creature.name, actualDamageTaken);
+    // S302: the hidden-state reveal seam — taking damage ENDS the target's
+    // hidden state (the Hide popup's promise; the dispatch-mandated damage
+    // terminator). Inert (zero writes, zero logs) when no hidden state.
+    revealHiddenOnDamageTaken(campaignName, creature.name, actualDamageTaken);
   }
 
   recordActualDamageInLastAttack(isSecondary, wardDamage, campaignName);

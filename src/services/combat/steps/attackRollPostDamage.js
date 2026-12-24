@@ -9,7 +9,8 @@ import { featureModules } from './features/index.js';
 import { shieldBash } from './features/shieldBash.js';
 import { applyMasteryEffect } from '../../automation/handlers/combat/weaponMasteryHandler.js';
 import { isWithinRange } from '../../rules/combat/rangeCheck.js';
-import { createSaveListener, buildSaveDc } from '../../automation/common/savePrompt.js';
+import { createSaveListener } from '../../automation/common/savePrompt.js';
+import { resolveElementalStrikesOffer } from '../../automation/handlers/combat/elementalStrikesHandler.js';
 import { addCondition } from '../../combat/conditions/conditionSaveService.js';
 import { checkOncePerTurn, markOncePerTurn } from '../../automation/common/oncePerTurn.js';
 
@@ -247,57 +248,35 @@ export function buildDamageTypeModifiersStep() {
   };
 }
 
-// B3 (fixpass#1137) — the book-fixed Elemental Strikes type set (PHB 2024 pp.106-107,
-// Warrior of the Elements lv3: "your choice of Acid, Cold, Fire, Lightning, or Thunder
-// damage"). The EA row carries NO damageTypes field — the five types are the RULE (the
-// book text), not a configurable, so they live here as the canonical set rather than
-// being parsed out of the row's prose or fabricated per-strike.
-const ELEMENTAL_STRIKE_DAMAGE_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
-
-// B3 (fixpass#1137) — the Elemental Attunement per-strike damage-type chooser face.
-// Returns the damageTypeChoice pause (the synthesis-family modal the Empowered-Strikes /
-// unarmed-rider faces already use) carrying an `_elementalStrikes` token with the row's
-// OWN save contract precomputed, or null when the face does not fire (EA inactive / no
-// row / corrupt contract). The modal commit (type swap + the shared save-or-move leg)
-// lives in the lane handlers (useModalHandlers.handleElementalStrikesChoice / the
-// standalone twin) + elementalStrikesHandler.applyElementalStrikesSave.
+// B3 (fixpass#1137) + S288 (fixpass — Flurry of Blows EA per-strike extension) — the
+// Elemental Attunement per-strike damage-type chooser face. The GATE (row + active flag
+// + save-contract validation + buildSaveDc) is the shared resolveElementalStrikesOffer
+// (elementalStrikesHandler.js) — ONE canonical gate for both this pipeline face and the
+// Flurry lane's per-strike chooser face (bonusAttacksHandler.js); the offer is refused
+// LOUDLY inside the shared gate (corrupt contract / non-finite DC — the strike lands at
+// its normal damage type, nothing fabricated). This wrapper keeps the pipeline pause
+// shape: the offer becomes the damageTypeChoice pause (the synthesis-family modal the
+// Empowered-Strikes / unarmed-rider faces already use) carrying an `_elementalStrikes`
+// token with the row's OWN save contract precomputed. The modal commit (type swap + the
+// shared save-or-move leg) lives in the lane handlers
+// (useModalHandlers.handleElementalStrikesChoice / the standalone twin) +
+// elementalStrikesHandler.applyElementalStrikesSave.
 async function resolveElementalStrikesChoice(ctx, ps, damage) {
-  // Row FIRST (a playerStats read — no runtime I/O): a character WITHOUT the EA feature
-  // short-circuits here without ever reading the active flag. The flag is only ever set
-  // by EA activation (which requires this row), so a missing row means "no EA" — never an
-  // anomaly worth a loud log. This also keeps the read off every non-EA character's hit.
-  const eaRow = ps.class?.major?.features?.find(f => f.automation?.type === 'elemental_attunement');
-  if (!eaRow) return null;
-  if (!getRuntimeValue(ps.name, 'elementalAttunementActive', ctx.campaignName)) return null;
-  // Here: the character HAS EA and the attunement is active. Validate the row's OWN save
-  // contract (no-fallback law) — a missing/incomplete contract refuses the choice LOUDLY;
-  // the strike lands at its normal damage type, nothing fabricated.
-  const auto = eaRow.automation;
-  if (!auto || typeof auto.saveType !== 'string' || auto.saveDc == null || !auto.saveAbility) {
-    console.error('[attackRollPostDamage] Elemental Attunement active but the elemental_attunement row / save contract (saveType/saveDc/saveAbility) is missing or incomplete — Elemental Strikes choice not offered; the strike lands at its normal damage type.', ps.name);
-    return null;
-  }
-  // Consume the row's OWN save contract (saveType:STR / saveDc:ability / saveAbility:WIS
-  // — the canonical fleet contract, fleet-consistent with Open Hand Technique #1073);
-  // never re-authored here.
-  const saveDc = buildSaveDc(auto, ps);
-  if (!Number.isFinite(saveDc)) {
-    console.error('[attackRollPostDamage] Elemental Strikes save DC resolved non-finite — choice not offered; the strike lands at its normal damage type.', ps.name);
-    return null;
-  }
+  const offer = resolveElementalStrikesOffer(ps, ctx.campaignName);
+  if (!offer) return null;
   return {
     data: {
       ...damage,
       _elementalStrikes: {
-        featureName: eaRow.name,
-        saveType: auto.saveType,
-        saveDc,
+        featureName: offer.featureName,
+        saveType: offer.saveType,
+        saveDc: offer.saveDc,
         targetName: ctx.targetName ?? null,
       },
     },
     modal: {
       type: 'damageTypeChoice',
-      props: { title: 'Elemental Strikes — Damage Type', types: ELEMENTAL_STRIKE_DAMAGE_TYPES },
+      props: { title: 'Elemental Strikes — Damage Type', types: offer.types },
     },
   };
 }

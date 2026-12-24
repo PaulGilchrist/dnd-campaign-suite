@@ -584,4 +584,43 @@ describe('AoE overlay path', () => {
 
         errorSpy.mockRestore();
     });
+
+    // ── S287 pins (Decision 1ii additive signal + warning adjudication) ──────
+    // The chokepoint stamps metaCtx.magicalAmbush beside the byte-identical
+    // CLA-219 fold; it rides buildSingleTargetSaveContext into this lane and
+    // must reach BOTH save handoffs. MUTANT: un-thread magicalAmbush from the
+    // processSaveNpcs / queuePlayerSavePrompts handoffs -> pin 1 RED.
+    it('S287 — the magicalAmbush cast-seam signal rides into the NPC save handoff and the player prompt queue (2014 hidden shape)', async () => {
+        affectedNpcAndPlayer();
+        const hiddenSignal = { mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Goblin'] };
+
+        await cast({ ...saveCtx, magicalAmbush: hiddenSignal });
+
+        expect(processAoeNpcs).toHaveBeenCalledWith(expect.objectContaining({ magicalAmbush: hiddenSignal }));
+        expect(sendAoePlayerSaves).toHaveBeenCalledWith(expect.objectContaining({ magicalAmbush: hiddenSignal }));
+    });
+
+    it('S287 — an ARMED ambush explains the heighten flag: the paid-Heighten warning is suppressed (ambush-only spent nothing; hidden/invisible + paid is mechanically redundant — Ambush disadvantages every creature in the area)', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await cast({ ...saveCtx, metamagicHeighten: true, magicalAmbush: { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] } });
+
+        expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('Heightened Spell'));
+        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.not.stringContaining('Heightened Spell is not applied'));
+        // The cast still proceeds — the suppression changes the NOTE, never the lane.
+        expect(deps.logEntry).toHaveBeenCalledTimes(1);
+
+        errorSpy.mockRestore();
+    });
+
+    it('S287 control — the flag with a NOT-armed signal still warns (a genuinely-lost paid Heighten — the S277 face survives; the gate discriminates on ARMED, not on signal presence)', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await cast({ ...saveCtx, metamagicHeighten: true, magicalAmbush: { mode: 'invisible', armed: false, hiddenFromAll: false, hiddenFrom: [] } });
+
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Heightened Spell'));
+        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Heightened Spell is not applied'));
+
+        errorSpy.mockRestore();
+    });
 });

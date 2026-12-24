@@ -1,18 +1,20 @@
 // @maintained-by-ai 2026-10-15: 2026-10-15
 // Canonical lane for the useSpellUpcastFlow hook seam: ladder building for
-// damage / heal / upcast_at_slot_level / summon-HP rows plus cantrip
-// auto-level resolution. Consumed live by CharActions/CharBonusActions/
-// CharReactions and CharSpells (via SpellDetailPopup) for buildUpcastLevels.
+// damage / heal / upcast_at_slot_level / summon-HP rows. Consumed live by
+// CharActions/CharBonusActions/CharReactions and CharSpells (via
+// SpellDetailPopup) for buildUpcastLevels.
 // (The slot-level picker state machine — gateUpcast/pendingUpcast/
 // handleUpcastConfirm/Cancel — was a producerless retired lane, deleted
 // 2026-12-23 per the S224 producerless-lane census; the live upcast
-// selector is SpellDetailPopup's own.)
+// selector is SpellDetailPopup's own. getCantripAutoLevel — zero production
+// callers since that census — was deleted 2026-12-23 per the S289 Class E
+// census.)
 // NOT covered here (sibling lanes): CLA-050 fixed-level clamp (cla050 file), metamagic
 // gate maxTargets parsing (useSpellMetamagicFlow.upcast), Magic Missile darts (sp075),
 // heal-slot seam (cla086), Aid ladder (sp127). Fixtures mirror real spells.json rows:
 // Burning Hands 3d6→11d6, Cure Wounds/Healing Word "{n}d{die} + MOD", 2024 Hunter's
-// Mark 1d6 ladder (Foe Slayer d6→d10 at Ranger 20), Eldritch Blast 1/5/11/17 tiers,
-// Bestial Spirit +5 HP per slot above 2.
+// Mark 1d6 ladder (Foe Slayer d6→d10 at Ranger 20), Bestial Spirit +5 HP
+// per slot above 2.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useSpellUpcastFlow } from './useSpellUpcastFlow.js';
@@ -64,24 +66,6 @@ const TARGETS_LADDER_SPELL = {
   name: 'Charm Monster',
   level: 4,
   upcast_at_slot_level: { 4: '1 target', 5: '2 targets', 6: '3 targets' },
-};
-
-// spells.json: cantrip scales at character levels 1/5/11/17.
-const ELDRITCH_BLAST = {
-  name: 'Eldritch Blast',
-  level: 0,
-  damage: {
-    damage_type: 'Force',
-    damage_at_character_level: { 1: '1d10', 5: '2d10', 11: '3d10', 17: '4d10' },
-  },
-};
-
-// Cantrips only carry slot ladders via homebrew/feature transforms
-// (cf. warMagicCantripHandler stamped rows) — defensive fallback branch.
-const SLOT_LADDER_CANTRIP = {
-  name: 'Stamped Cantrip',
-  level: 0,
-  damage: { damage_at_slot_level: { 1: '1d8', 2: '2d8' } },
 };
 
 // 2024 spells.json Hunter's Mark: flat 1d6 Force 1..9 (upcast extends
@@ -210,51 +194,6 @@ describe('useSpellUpcastFlow', () => {
     ])('leaves summon %s inert (no ladder)', (_label, spell) => {
       const { result } = renderFlow();
       expect(result.current.buildUpcastLevels(spell)).toEqual([]);
-    });
-  });
-
-  // ── getCantripAutoLevel ────────────────────────────────────────────────
-
-  describe('getCantripAutoLevel', () => {
-    it.each([
-      [0, null],
-      [1, 1],
-      [5, 5],
-      [10, 5],
-      [11, 11],
-      [17, 17],
-      [20, 17],
-    ])('Eldritch Blast at player level %i resolves to tier %s', (playerLevel, expected) => {
-      const { result } = renderFlow();
-      expect(result.current.getCantripAutoLevel(ELDRITCH_BLAST, playerLevel)).toBe(expected);
-    });
-
-    it('falls back to damage_at_slot_level when no character-level ladder', () => {
-      const { result } = renderFlow();
-      expect(result.current.getCantripAutoLevel(SLOT_LADDER_CANTRIP, 0)).toBeNull();
-      expect(result.current.getCantripAutoLevel(SLOT_LADDER_CANTRIP, 2)).toBe(2);
-      expect(result.current.getCantripAutoLevel(SLOT_LADDER_CANTRIP, 17)).toBe(2);
-    });
-
-    it('prefers damage_at_character_level over damage_at_slot_level', () => {
-      const { result } = renderFlow();
-      const spell = {
-        name: 'Both Ladders',
-        level: 0,
-        damage: {
-          damage_at_character_level: { 1: '1d10', 5: '2d10' },
-          damage_at_slot_level: { 1: '1d8', 3: '2d8' },
-        },
-      };
-      expect(result.current.getCantripAutoLevel(spell, 3)).toBe(1);
-    });
-
-    it.each([
-      ['no damage property', { name: 'No Damage', level: 0 }],
-      ['empty ladders', { name: 'Empty', level: 0, damage: { damage_at_character_level: {}, damage_at_slot_level: {} } }],
-    ])('returns null for cantrip with %s', (_label, spell) => {
-      const { result } = renderFlow();
-      expect(result.current.getCantripAutoLevel(spell, 5)).toBeNull();
     });
   });
 });

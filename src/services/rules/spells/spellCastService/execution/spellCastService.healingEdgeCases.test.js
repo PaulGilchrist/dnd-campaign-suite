@@ -173,6 +173,7 @@ vi.mock('./modalSpells.js', () => ({
   handleConjureVolley: vi.fn(() => ({ handled: false })),
   handleSilence: vi.fn(() => ({ handled: false })),
   handleSleep: vi.fn(() => ({ handled: false })),
+  handleColorSpray: vi.fn(() => ({ handled: false })),
 }));
 
 // Exactly the names index.js imports from ./triggerSpells.js — nothing more.
@@ -420,15 +421,15 @@ describe('executeSpellCast heal-ladder edges — the arms index.genericHealForti
       ['[spellCast] executeSpellCast: slot level is missing (metaCtx.slotLevel and spell.level) for healing spell'],
     ]);
     // Paid before the throw: the forcecage-gate + antimagic targetEffects
-    // reads, the magical-ambush activeConditions read, the hostile
-    // Battle-Magic stamp (disk Heal is '1 action'), and exactly the generic
-    // cast log — spellLevel spell.level || 0 lands the probe null as 0.
-    // endSanctuaryOnCast is post-cast and never happens because the throw
-    // outruns the post-cast merge.
+    // reads, the hostile Battle-Magic stamp (disk Heal is '1 action'), and
+    // exactly the generic cast log — spellLevel spell.level || 0 lands the
+    // probe null as 0. (S287: the magical-ambush activeConditions read is
+    // GONE — the resolver gates its reads on the magical_ambush passive and
+    // this caster carries none.) endSanctuaryOnCast is post-cast and never
+    // happens because the throw outruns the post-cast merge.
     expect(getRuntimeValue.mock.calls).toEqual([
       ['campaign', 'targetEffects'],
       ['campaign', 'targetEffects'],
-      [CASTER, 'activeConditions', CAMPAIGN],
     ]);
     expect(setRuntimeValue.mock.calls).toEqual([
       [CASTER, 'lastActionSpellCast', 1, CAMPAIGN],
@@ -489,7 +490,6 @@ describe('executeSpellCast heal-ladder edges — the arms index.genericHealForti
       expect(getRuntimeValue.mock.calls).toEqual([
         ['campaign', 'targetEffects'],
         ['campaign', 'targetEffects'],
-        [CASTER, 'activeConditions', CAMPAIGN],
         [TARGET, 'hitPoints'],
         [TARGET, 'currentHitPoints'],
         ['campaign', 'targetEffects'],
@@ -527,7 +527,6 @@ describe('executeSpellCast heal-ladder edges — the arms index.genericHealForti
     expect(getRuntimeValue.mock.calls).toEqual([
       ['campaign', 'targetEffects'],
       ['campaign', 'targetEffects'],
-      [CASTER, 'activeConditions', CAMPAIGN],
       ['campaign', 'targetEffects'],
     ]);
 

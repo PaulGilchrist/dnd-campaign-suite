@@ -75,7 +75,6 @@ vi.mock('../../../hooks/combat/DiceRollContext.js', () => ({
 vi.mock('../../../hooks/combat/useSpellUpcastFlow.js', () => ({
   useSpellUpcastFlow: () => ({
     buildUpcastLevels: () => [],
-    getCantripAutoLevel: () => null,
   }),
 }));
 

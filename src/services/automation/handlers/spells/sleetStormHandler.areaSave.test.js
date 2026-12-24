@@ -1,4 +1,20 @@
-// @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: 20→19 cases (lane-delta guards describe folded into the failed-save ordered-census test — identical execution path, its 4 not-called pins added there; redundant write-census block trimmed from the consumes-ONLY test; all header/inline source line refs re-verified vs current bytes: process :390-432, gates :293-328, reads :392/:303/:334/:350, handle tracking :63-72, expiry :93-97, index dispatch :539/:561)
+// @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: 20→19 cases (lane-delta guards describe folded into the failed-save ordered-census test — identical execution path, its 4 not-called pins added there; redundant write-census block trimmed from the consumes-ONLY test; all header/inline source line refs re-verified vs current bytes: process :529-606, gates :395-434, reads :531/:406/:443/:486, handle tracking :83-112, expiry :133-137, index dispatch :539/:561)
+// @maintained-by-ai 2026-12-23 — S297 [#1347 S249 follow-on 1]: ruleset-
+//   conditional DEX-fail outcome (owner ruling 2026-12-23 "all book written
+//   rules honestly implemented"). BOOK VERIFY at current bytes: the 2014 SRD
+//   (open5e wotc-srd, PHB 276) — DEX failure = "it falls prone" ONLY, the
+//   turn-start CON save is the SOLE concentration-loss path (official PHB
+//   errata V2.0 trigger); the 2024 text (public/data/2024/spells.json
+//   verbatim; D&D Beyond / DungeonLib / Wikidot / Roll20 mirrors) — "must
+//   succeed on a Dexterity saving throw or have the Prone condition and lose
+//   Concentration", the fold covers BOTH the entry AND the start-of-turn
+//   seam. The lane delta is now EDITION-CONDITIONAL: the 2014/default area
+//   DEX-fail break omission is BOOK-TRUE (the CON leg owns the loss) and its
+//   census pins stand UNREVERSED; the 2024 fold's break is BOOK-MANDATED at
+//   this seam and rides applySleetAreaSaveFailure behind the S249 rules
+//   discriminant (pinned in the S297 describe below). The prose faces are
+//   edition-aware — the 2014/default DEX-fail rows no longer over-claim the
+//   break; the 2024 rows state the book outcome the lane now delivers.
 // ── sleetStorm QUARTET seam map (shared subject: sleetStormHandler.js) ──
 // lane (this) — .areaSave: processSleetStormAreaSave ONLY — the recurring
 //   per-creature DEX-save lane, fired at the caster-turn initiative seam by
@@ -7,14 +23,16 @@
 //   In-area enumeration itself lives in expireStaleEffects (targetEffects
 //   filter effect==='sleet_storm' && source===caster → per-target re-force,
 //   :46-48); pinned over there in expirations_expireStaleEffects.test.js.
-// RAW check (2024 Essentials, sleetStormHandler.js:390-432): weather area
+// RAW check (2024 Essentials, sleetStormHandler.js:529-606): weather area
 //   spell, 20-ft-radius / 40-ft-tall cylinder, heavily obscured, difficult
 //   terrain, Concentration ≤ 1 minute. Save is DEX (NOT CON) and there is NO
 //   damage — appliedDamage: 0 on every addTargetResult, no damage dice in the
 //   module ("2d8 cold + 1d4 bludgeoning" is ice storm, not sleet storm).
-//   Fail = Prone + concentration loss. Turn-based: the area persists via
-//   runtime-store tracking + concentration, expired only at round seams —
-//   no clocks here (grep-verified: zero timers in module).
+//   Fail = Prone; the 2024 fold adds "and lose Concentration" (S297 — the
+//   2014/default face is Prone-only, the CON leg owns the loss). Turn-based:
+//   the area persists via runtime-store tracking + concentration, expired
+//   only at round seams — no clocks here (grep-verified: zero timers in
+//   module).
 // Siblings (split verified by CONTENT, honest):
 //   #1961 .handle         — handle() cast-time application: per-target
 //     applySleetStormProneTarget (activeConditionMeta, breakConcentration,
@@ -28,8 +46,8 @@
 // Split is honest by content: this is the ONLY quartet file that imports
 // processSleetStormAreaSave; siblings all import handle().
 // Gate ORDER (sleet-DISTINCT bytes; do not family-merge blindly): sleet's
-//   shouldSkipSleetAreaSave runs map/in-area (:293-301) → already-prone
-//   (:303-305) → player immunity (:310-328). The grease twin (#1921) runs
+//   shouldSkipSleetAreaSave runs map/in-area (:396-404) → already-prone
+//   (:406-408) → player immunity (:413-431). The grease twin (#1921) runs
 //   immunity BEFORE the prone read — the exact-array read censuses below
 //   fail if either lane re-orders. Where an assertion is identical except
 //   the handler name, a family-wide it.each consolidation is a REPORT-ONLY
@@ -40,11 +58,11 @@
 //   :276/:284) into createSaveListener, both save_result rows and every prose
 //   surface (raw ability token — no registry derivation applies; saveType is
 //   'DEX'/'CON'/'STR'/…, never a condition name). The sole producer (handle
-//   :63-72) always writes saveType:'DEX' (the 2024 rows author
+//   :83-112) always writes saveType:'DEX' (the 2024 rows author
 //   saveType:'DEX'; the 5e row authors no automation), so prod bytes are
-//   unchanged. The CONDITION prose ('Prone … lose Concentration') stays
-//   hardcoded — the :2485 condition-prose face, separate owner sign-off, NOT
-//   this line. The old HONEST BYTE pin ('consumes ONLY saveDc/radius') was
+//   unchanged. The CONDITION prose is EDITION-AWARE since S297 — the
+//   2014/default DEX-fail face states Prone only (the CON leg's rows carry
+//   the loss); the 2024 fold face states the book's full outcome. The old HONEST BYTE pin ('consumes ONLY saveDc/radius') was
 //   flipped in place below per its own "re-pin if the lane ever
 //   parameterises" note. tracking.duration/timestamp/mapName are stored by
 //   handle but never read by this lane (persistence lives in expiration +
@@ -54,17 +72,21 @@
 //   owner duration law (AGENTS.md 2026-11-29: ≥1 minute ⇒ FINITE minutes×10
 //   rounds + until:'combat' marker) — #1961 handle.test.js pins the bytes.
 // Arity (per #1878): every getRuntimeValue CALL this lane makes is 3-arg in
-//   source bytes (:392 tracking, :303+:334 activeConditions, :350
+//   source bytes (:531 tracking, :406+:443 activeConditions, :486
 //   concentration) while the real getRuntimeValue is 2-param (read-side
 //   campaignName is inert) — censuses below match the source calls, not the
 //   signature. setRuntimeValue writes ARE 4-arg with campaignName threaded.
-// Lane-delta guards (positive pins live in #1961 — the handle lane's
-//   applySleetStormProneTarget carries them; the area lane's
-//   applySleetAreaSaveFailure intentionally omits them): no
+// Lane-delta guards (EDITION-CONDITIONAL since S297 — positive pins live in
+//   #1961): the 2014/default area DEX-fail keeps the ORIGINAL delta —
+//   applySleetAreaSaveFailure omits the handle lane's heavy side effects (no
 //   activeConditionMeta/targetEffects write, no addExpiration, no
 //   breakConcentration/getCombatSummary, no 'condition'/'concentration_lost'
-//   log entries, no storeSpellLastAttack — all pinned inside the
-//   failed-save ordered-census test below (folded in 2026-12-13).
+//   log entries, no storeSpellLastAttack) — BOOK-TRUE for 2014 (the SRD's
+//   DEX failure = prone only; the turn-start CON leg is the loss path), and
+//   its census pins stand UNREVERSED. The 2024 fold's
+//   breakConcentration/getCombatSummary/concentration_lost ride the SAME
+//   function behind the S249 rules discriminant (the 2024 text folds the loss
+//   into the DEX failure at BOTH seams); pinned in the S297 describe below.
 // Flags (reported, not silently kept):
 //   • PRODUCTION DEFECT FIXED 2026-11-23 (await census finale):
 //     shouldSkipSleetAreaSave :310 called async getCombatContext WITHOUT
@@ -81,7 +103,7 @@
 //     (finite minutes×10 rounds:10 + until:'combat' marker since the owner
 //     duration law 2026-11-29 — 1 round = 6 seconds; the 2026-10 Infinity
 //     sentinel is RETIRED) is PRODUCED at
-//     sleetStormHandler.js:93-97 (handle lane) and consumed by
+//     sleetStormHandler.js:133-137 (handle lane) and consumed by
 //     clearExpirationEffects.js EXPIRATION_HANDLERS — the clock nulls the
 //     tracking key (pin: clearExpirationEffects.grease-sleet-zone-expiry.test.js).
 //   • registry note (re-verified 2026-12-13): automation/index.js dispatches
@@ -160,6 +182,7 @@ import * as automationImmunities from '../../../combat/automation/automationImmu
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
 import * as combatData from '../../../encounters/combatData.js';
 import * as damageRollback from '../../common/damageRollback.js';
+import * as storageMock from '../../../ui/storage.js';
 
 // ── Constants & Helpers ────────────────────────────────────────
 
@@ -419,7 +442,9 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
         payload: {
           type: 'automation_info',
           name: 'Sleet Storm',
-          description: 'Goblin failed the DEX save (DC 15). Becomes Prone and loses Concentration.',
+          // S297: 2014/default face — Prone only; the CON leg's clause
+          // (when it fires) carries the concentration outcome.
+          description: 'Goblin failed the DEX save (DC 15). Becomes Prone.',
         },
       });
 
@@ -441,7 +466,7 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
           type: 'ability_use',
           characterName: casterName,
           abilityName: 'Sleet Storm',
-          description: 'Goblin must make a DEX save (DC 15) or become Prone and lose Concentration (Sleet Storm area).',
+          description: 'Goblin must make a DEX save (DC 15) or become Prone (Sleet Storm area).',
           promptId: 'p-fail',
         }],
         [campaignName, {
@@ -452,7 +477,7 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
           saveDc: 15,
           saveType: 'DEX',
           success: false,
-          description: 'Goblin failed DEX save against Sleet Storm. Becomes Prone and loses Concentration.',
+          description: 'Goblin failed DEX save against Sleet Storm. Becomes Prone.',
         }],
       ]);
 
@@ -488,7 +513,10 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
       // write/log censuses above already exclude activeConditionMeta/
       // targetEffects writes and 'condition'/'concentration_lost' log
       // entries; these four pin the remaining handle-lane side effects
-      // (their positive pins live in #1961 handle.test.js).
+      // (their positive pins live in #1961 handle.test.js). S297: these
+      // four ARE the 2014/default lane-delta law (book-true — the CON leg
+      // owns the loss); the 2024 fold's break is pinned in the S297
+      // describe below, behind the rules discriminant.
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(concentrationService.breakConcentration).not.toHaveBeenCalled();
       expect(combatData.getCombatSummary).not.toHaveBeenCalled();
@@ -516,7 +544,7 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
           type: 'ability_use',
           characterName: casterName,
           abilityName: 'Sleet Storm',
-          description: 'Goblin must make a DEX save (DC 15) or become Prone and lose Concentration (Sleet Storm area).',
+          description: 'Goblin must make a DEX save (DC 15) or become Prone (Sleet Storm area).',
           promptId: 'p-ok',
         }],
         [campaignName, {
@@ -558,11 +586,12 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
       // note: the lane now FORWARDS tracking.saveType (grease twin
       // greaseAreaSaveHandler :276/:284 idiom) into the listener, both log
       // rows and every prose surface — a raw ability token, no registry
-      // derivation. The sole producer (handle :68) writes 'DEX', so the
+      // derivation. The sole producer (handle :88) writes 'DEX', so the
       // shipped-DEX legs (the full censuses above) stay byte-identical; the
       // divergent-'CON' leg proves the forwarding (the #441 divergent-census
-      // shape). The CONDITION prose ('Prone … lose Concentration') stays
-      // hardcoded — the :2485 condition-prose face, separate sign-off.
+      // shape). The CONDITION prose is EDITION-AWARE since S297 — this
+      // tracking carries NO rules byte (the settled 5e default), so the
+      // divergent-token face states Prone only.
       routeRuntime({ tracking: makeTracking({ saveType: 'CON', radius: 30 }) });
       monsterContext();
       mockSave(false);
@@ -575,7 +604,7 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
         saveType: 'CON', // FORWARDED from tracking, not hardcoded
         saveDc: 15,
       });
-      expect(result.payload.description).toBe('Goblin failed the CON save (DC 15). Becomes Prone and loses Concentration.');
+      expect(result.payload.description).toBe('Goblin failed the CON save (DC 15). Becomes Prone.');
       // the OTHER two prose surfaces under the same divergent token — full
       // three-surface coverage (popup + both log rows); the save_result
       // saveType FIELD forwards too
@@ -584,7 +613,7 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
           type: 'ability_use',
           characterName: casterName,
           abilityName: 'Sleet Storm',
-          description: 'Goblin must make a CON save (DC 15) or become Prone and lose Concentration (Sleet Storm area).',
+          description: 'Goblin must make a CON save (DC 15) or become Prone (Sleet Storm area).',
           promptId: 'sleet-area-fail',
         }],
         [campaignName, {
@@ -595,7 +624,7 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
           saveDc: 15,
           saveType: 'CON',
           success: false,
-          description: 'Goblin failed CON save against Sleet Storm. Becomes Prone and loses Concentration.',
+          description: 'Goblin failed CON save against Sleet Storm. Becomes Prone.',
         }],
       ]);
       // (the failure WRITE census is saveType-independent and pinned once, in
@@ -641,6 +670,338 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
         [targetName, 'activeConditions', ['prone'], campaignName],
         ['Test Wizard', '_sleetStorm_concentration_Test_Wizard', [targetName], campaignName],
       ]);
+    });
+  });
+
+  // ─── S249 F2 (owner ruling 2026-12-23 — "all book written rules to be
+  // honestly implemented"): the 2014 CON-save leg (#1273 F2 — unimplemented
+  // in any lane). BOOK: the SRD 5.1 sentence carries NO trigger seam, but the
+  // official PHB errata V2.0 (Nov 2018; D&D Beyond SA&E; dndbeyond/wikidot/
+  // blackcitadelrpg/tabrpg mirrors) settles it: "If a creature STARTS ITS TURN
+  // in the spell's area and is concentrating on a spell, the creature must
+  // make a successful constitution saving throw ... or lose concentration."
+  // The leg rides THIS lane's turn-start seam; failure BREAKS (the cast-lane
+  // break idiom), success KEEPS. The 2024 rows fold concentration loss into
+  // the DEX save — no CON leg (tracking.rules discriminant; absent ⇒ the
+  // settled 5e default, rulesFactory.js:27). Non-concentrating targets: the
+  // existing censuses above ARE the gate proof (every fixture row here is
+  // non-concentrating and pins createSaveListener ×1 — a removed gate would
+  // double the listener spend and redden them). ───
+  describe('S249 F2 — 2014 CON-save leg (concentrating targets)', () => {
+    const FROZEN_CON_NOW = 1700000000000;
+    const CONCENTRATING_SPELL = 'Hold Person';
+
+    function concentratingRow() {
+      return { name: targetName, type: 'monster', concentration: { spell: CONCENTRATING_SPELL, dc: 13 } };
+    }
+
+    // The listener resolves per saveType — the DEX leg and the CON leg each
+    // get their own outcome (no *Once chains; keyed impl, order-drift proof).
+    function mockSavesByType({ dex, con }) {
+      savePrompt.createSaveListener.mockImplementation((_campaign, config) => ({
+        promptId: `sleet-${config.saveType.toLowerCase()}`,
+        promise: Promise.resolve(config.saveType === 'DEX' ? dex : con),
+      }));
+    }
+
+    function seedConcentratingTarget() {
+      damageUtils.getCombatContext.mockResolvedValue({ creatures: [concentratingRow()] });
+      combatData.getCombatSummary.mockReturnValue({ creatures: [concentratingRow()] });
+      concentrationService.breakConcentration.mockReturnValue(CONCENTRATING_SPELL);
+    }
+
+    beforeEach(() => {
+      vi.spyOn(Date, 'now').mockReturnValue(FROZEN_CON_NOW);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('2014 zone + concentrating target, DEX success + CON failure: the CON leg fires at the same seam — break + concentration_lost + save_result, popup carries the CON clause', async () => {
+      routeRuntime({ tracking: makeTracking({ rules: '5e' }) });
+      seedConcentratingTarget();
+      mockSavesByType({ dex: { success: true, roll: 14, total: 14 }, con: { success: false, roll: 3, total: 3 } });
+
+      const result = await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
+
+      // TWO saves at the seam — the DEX save (landed) then the CON save (the
+      // book's turn-start trigger), each at the tracked DC.
+      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
+      expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(1, campaignName, {
+        targetName, saveType: 'DEX', saveDc: 15,
+      });
+      expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(2, campaignName, {
+        targetName, saveType: 'CON', saveDc: 15,
+      });
+
+      // Ordered log census: DEX prompt → DEX outcome → CON prompt → the break
+      // row → the CON outcome (the cast-lane ordering: break rows precede the
+      // save_result — Class D row-family consistency).
+      expect(logService.addEntry.mock.calls).toEqual([
+        [campaignName, {
+          type: 'ability_use',
+          characterName: casterName,
+          abilityName: 'Sleet Storm',
+          description: 'Goblin must make a DEX save (DC 15) or become Prone (Sleet Storm area).',
+          promptId: 'sleet-dex',
+        }],
+        [campaignName, {
+          type: 'save_result',
+          characterName: casterName,
+          rollType: 'save-sleet-storm',
+          targetName,
+          saveDc: 15,
+          saveType: 'DEX',
+          success: true,
+          description: 'Goblin succeeded on DEX save against Sleet Storm.',
+        }],
+        [campaignName, {
+          type: 'ability_use',
+          characterName: casterName,
+          abilityName: 'Sleet Storm',
+          description: 'Goblin is concentrating in the Sleet Storm area and must make a CON save (DC 15) or lose concentration.',
+          promptId: 'sleet-con',
+        }],
+        [campaignName, {
+          type: 'concentration_lost',
+          characterName: targetName,
+          spellName: CONCENTRATING_SPELL,
+          reason: 'Sleet Storm spell',
+          note: `Goblin lost concentration on ${CONCENTRATING_SPELL} due to Sleet Storm.`,
+          timestamp: FROZEN_CON_NOW,
+        }],
+        [campaignName, {
+          type: 'save_result',
+          characterName: casterName,
+          rollType: 'save-sleet-storm',
+          targetName,
+          saveDc: 15,
+          saveType: 'CON',
+          success: false,
+          description: 'Goblin failed CON save against Sleet Storm. Loses concentration.',
+        }],
+      ]);
+
+      // The break — the cast-lane idiom (sync-cache board + persist + event).
+      expect(concentrationService.breakConcentration).toHaveBeenCalledTimes(1);
+      expect(concentrationService.breakConcentration).toHaveBeenCalledWith(
+        { creatures: [concentratingRow()] }, targetName,
+      );
+      expect(storageMock.default.set).toHaveBeenCalledWith('combatSummary', { creatures: [concentratingRow()] }, campaignName);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Sleet Storm',
+          description: 'Goblin succeeded the DEX save (DC 15). Unaffected. Goblin failed the CON save (DC 15) — loses Concentration.',
+        },
+      });
+    });
+
+    it('2014 zone + concentrating target, CON success: keeps Concentration — NO break, NO storage write', async () => {
+      routeRuntime({ tracking: makeTracking({ rules: '5e' }) });
+      seedConcentratingTarget();
+      mockSavesByType({ dex: { success: true, roll: 14, total: 14 }, con: { success: true, roll: 16, total: 16 } });
+
+      const result = await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
+
+      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
+      // NO concentration_lost row, NO break, NO persist — the success face is
+      // the save_result row alone.
+      expect(logService.addEntry.mock.calls.map((c) => c[1].type)).toEqual(['ability_use', 'save_result', 'ability_use', 'save_result']);
+      expect(concentrationService.breakConcentration).not.toHaveBeenCalled();
+      expect(storageMock.default.set).not.toHaveBeenCalled();
+      expect(result.payload.description).toBe('Goblin succeeded the DEX save (DC 15). Unaffected. Goblin succeeded the CON save (DC 15) — keeps Concentration.');
+    });
+
+    it('2024 zone + concentrating target: NO CON leg — the 2024 text folds concentration loss into the DEX save', async () => {
+      routeRuntime({ tracking: makeTracking({ rules: '2024' }) });
+      seedConcentratingTarget();
+      mockSavesByType({ dex: { success: true, roll: 14, total: 14 }, con: { success: false, roll: 3, total: 3 } });
+
+      const result = await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
+
+      // The DEX save alone — the CON listener never arms, the concentrating
+      // row is never consulted for a break, the popup carries NO CON clause.
+      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
+        targetName, saveType: 'DEX', saveDc: 15,
+      });
+      expect(logService.addEntry.mock.calls.map((c) => c[1].type)).toEqual(['ability_use', 'save_result']);
+      expect(concentrationService.breakConcentration).not.toHaveBeenCalled();
+      expect(combatData.getCombatSummary).not.toHaveBeenCalled();
+      expect(result.payload.description).toBe('Goblin succeeded the DEX save (DC 15). Unaffected.');
+    });
+
+    it('zone rules ABSENT ⇒ the settled 5e default (rulesFactory.js:27) — the CON leg fires', async () => {
+      routeRuntime(); // makeTracking() — NO rules byte
+      seedConcentratingTarget();
+      mockSavesByType({ dex: { success: true, roll: 14, total: 14 }, con: { success: false, roll: 3, total: 3 } });
+
+      await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
+
+      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
+      expect(concentrationService.breakConcentration).toHaveBeenCalledTimes(1);
+    });
+
+    it('2014 zone + concentrating target, DEX failure + CON failure: BOTH saves land at the seam — Prone (DEX) AND concentration loss (CON)', async () => {
+      routeRuntime({ tracking: makeTracking({ rules: '5e' }) });
+      seedConcentratingTarget();
+      mockSavesByType({ dex: { success: false, roll: 5, total: 5 }, con: { success: false, roll: 3, total: 3 } });
+
+      const result = await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
+
+      // The landed DEX-failure writes (prone + the caster-side tracker) PLUS
+      // the CON-leg break — the book's two same-seam saves.
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
+        [targetName, 'activeConditions', ['prone'], campaignName],
+        [casterName, CONCENTRATION_KEY, [targetName], campaignName],
+      ]);
+      expect(concentrationService.breakConcentration).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry.mock.calls.map((c) => c[1].type)).toEqual([
+        'ability_use', 'save_result', 'ability_use', 'concentration_lost', 'save_result',
+      ]);
+      // S297: the DEX-failure face states Prone only — the loss rides the
+      // CON clause (the CON leg is the 2014 loss path).
+      expect(result.payload.description).toBe('Goblin failed the DEX save (DC 15). Becomes Prone. Goblin failed the CON save (DC 15) — loses Concentration.');
+    });
+
+    it('2014 zone + concentrating target, DEX failure + CON success: the DEX failure itself breaks NOTHING — the CON success keeps (S297 mutant guard: the fold is 2024-only)', async () => {
+      routeRuntime({ tracking: makeTracking({ rules: '5e' }) });
+      seedConcentratingTarget();
+      mockSavesByType({ dex: { success: false, roll: 5, total: 5 }, con: { success: true, roll: 16, total: 16 } });
+
+      const result = await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
+
+      // The DEX failure applies Prone + the hit list but breaks NOTHING; the
+      // CON success keeps. A 2014 DEX-fail break would double the break spend
+      // and prepend a concentration_lost row ahead of the CON prompt.
+      expect(concentrationService.breakConcentration).not.toHaveBeenCalled();
+      expect(storageMock.default.set).not.toHaveBeenCalled();
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
+        [targetName, 'activeConditions', ['prone'], campaignName],
+        [casterName, CONCENTRATION_KEY, [targetName], campaignName],
+      ]);
+      expect(logService.addEntry.mock.calls.map((c) => c[1].type)).toEqual([
+        'ability_use', 'save_result', 'ability_use', 'save_result',
+      ]);
+      expect(result.payload.description).toBe('Goblin failed the DEX save (DC 15). Becomes Prone. Goblin succeeded the CON save (DC 15) — keeps Concentration.');
+    });
+  });
+
+  // ─── S297 [#1347 S249 follow-on 1 — owner ruling 2026-12-23 "all book
+  // written rules honestly implemented"]: the 2024 FOLD's turn-start break.
+  // BOOK: the 2024 text (public/data/2024/spells.json verbatim; D&D Beyond /
+  // DungeonLib / Wikidot / Roll20 mirrors) — "When a creature enters the
+  // Cylinder for the first time on a turn OR STARTS ITS TURN THERE, it must
+  // succeed on a Dexterity saving throw or have the Prone condition and lose
+  // Concentration" — the fold covers BOTH seams, so the 2024 area DEX-fail
+  // BREAKS (the 2014/default lane keeps its pinned no-break delta — the CON
+  // leg owns that loss). The break idiom self-gates: a non-concentrating
+  // target breaks nothing (no persist, no concentration_lost row) but the
+  // prose still states the book's failure outcome. ───
+  describe('S297 — 2024 folded DEX-fail break (area lane)', () => {
+    const FROZEN_S297 = 1700000000000;
+    const FOLDED_SPELL = 'Hold Person';
+
+    function foldedConcentratingRow() {
+      return { name: targetName, type: 'monster', concentration: { spell: FOLDED_SPELL, dc: 13 } };
+    }
+
+    beforeEach(() => {
+      vi.spyOn(Date, 'now').mockReturnValue(FROZEN_S297);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('2024 zone + DEX failure + concentrating target: the fold breaks at the seam — NO CON leg, every prose face states the book outcome', async () => {
+      routeRuntime({ tracking: makeTracking({ rules: '2024' }) });
+      damageUtils.getCombatContext.mockResolvedValue({ creatures: [foldedConcentratingRow()] });
+      combatData.getCombatSummary.mockReturnValue({ creatures: [foldedConcentratingRow()] });
+      concentrationService.breakConcentration.mockReturnValue(FOLDED_SPELL);
+      mockSave(false, { promptId: 'p-2024-fail' });
+
+      const result = await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
+
+      // The DEX save alone — the 2024 text has NO separate CON save.
+      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
+        targetName, saveType: 'DEX', saveDc: 15,
+      });
+
+      // The fold's break — the landed idiom (sync-cache board + persist + event).
+      expect(concentrationService.breakConcentration).toHaveBeenCalledTimes(1);
+      expect(storageMock.default.set).toHaveBeenCalledWith('combatSummary', { creatures: [foldedConcentratingRow()] }, campaignName);
+
+      // Ordered log census: DEX prompt → the break row → the DEX outcome
+      // (break rows precede the save_result — Class D row-family consistency).
+      expect(logService.addEntry.mock.calls).toEqual([
+        [campaignName, {
+          type: 'ability_use',
+          characterName: casterName,
+          abilityName: 'Sleet Storm',
+          description: 'Goblin must make a DEX save (DC 15) or become Prone and lose Concentration (Sleet Storm area).',
+          promptId: 'p-2024-fail',
+        }],
+        [campaignName, {
+          type: 'concentration_lost',
+          characterName: targetName,
+          spellName: FOLDED_SPELL,
+          reason: 'Sleet Storm spell',
+          note: `Goblin lost concentration on ${FOLDED_SPELL} due to Sleet Storm.`,
+          timestamp: FROZEN_S297,
+        }],
+        [campaignName, {
+          type: 'save_result',
+          characterName: casterName,
+          rollType: 'save-sleet-storm',
+          targetName,
+          saveDc: 15,
+          saveType: 'DEX',
+          success: false,
+          description: 'Goblin failed DEX save against Sleet Storm. Becomes Prone and loses Concentration.',
+        }],
+      ]);
+
+      // The landed failure writes (prone + the caster-side hit list) — the
+      // fold adds NO new runtime writes (the break rides the summary board).
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
+        [targetName, 'activeConditions', ['prone'], campaignName],
+        [casterName, CONCENTRATION_KEY, [targetName], campaignName],
+      ]);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Sleet Storm',
+          description: 'Goblin failed the DEX save (DC 15). Becomes Prone and loses Concentration.',
+        },
+      });
+    });
+
+    it('2024 zone + DEX failure + NON-concentrating target: the break idiom self-gates — board consulted, nothing broken, no persist/row; prose still states the book outcome', async () => {
+      routeRuntime({ tracking: makeTracking({ rules: '2024' }) });
+      monsterContext();
+      combatData.getCombatSummary.mockReturnValue({ creatures: [] });
+      concentrationService.breakConcentration.mockReturnValue(null);
+      mockSave(false);
+
+      const result = await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
+
+      // The fold's break path RAN (board consulted) but the target held
+      // nothing — no persist, no concentration_lost row. (A 2014/default
+      // tracking never consults the board at all — the failed-save ordered-
+      // census's getCombatSummary not-called pin is the contrast.)
+      expect(combatData.getCombatSummary).toHaveBeenCalledTimes(1);
+      expect(concentrationService.breakConcentration).toHaveBeenCalledTimes(1);
+      expect(storageMock.default.set).not.toHaveBeenCalled();
+      expect(logService.addEntry.mock.calls.map((c) => c[1].type)).toEqual(['ability_use', 'save_result']);
+      expect(result.payload.description).toBe('Goblin failed the DEX save (DC 15). Becomes Prone and loses Concentration.');
     });
   });
 

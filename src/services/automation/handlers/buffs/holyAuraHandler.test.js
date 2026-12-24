@@ -22,6 +22,7 @@ vi.mock('../../../combat/concentration/concentrationService.js', () => ({
 
 vi.mock('../../../encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(),
+  getCurrentCombatRound: vi.fn(),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -34,7 +35,7 @@ vi.mock('../../../combat/conditions/targetEffectDefinitions.js', () => ({
 
 // ── Imports ────────────────────────────────────────────────────
 
-import { handle, getHolyAuraTargets, isHolyAuraActive, applyHolyAura } from './holyAuraHandler.js';
+import { handle, getHolyAuraTargets, isHolyAuraActive, applyHolyAura, armHolyAuraBlindedClock } from './holyAuraHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
@@ -223,6 +224,23 @@ describe('holyAuraHandler.applyHolyAura', () => {
     ]);
   });
 
+  // S249 F1 (owner ruling 2026-12-23 — book-honest rider copy; #1273 F1: the
+  // popup used to stamp the 2024 clause for BOTH editions). Each edition's
+  // popup carries ITS OWN book text for the Fiend/Undead CON-save rider, and
+  // never the other edition's clause.
+  it.each([
+    ['5e', 'blinded until the spell ends'],
+    ['2024', 'Blinded until the end of their next turn'],
+  ])('popup rider clause carries the %s book text (SRD 5.1 PHB 251 / SRD 5.2.1)', async (rules, clause) => {
+    const ps = makePlayerStats({ name: 'Cleric', rules });
+
+    const result = await applyHolyAura(makeAction(), ps, campaignName, null, ['Ally1']);
+
+    expect(result.payload.description).toContain(clause);
+    const otherClause = rules === '2024' ? 'blinded until the spell ends' : 'Blinded until the end of their next turn';
+    expect(result.payload.description).not.toContain(otherClause);
+  });
+
   it('does not rewrite activeBuffs when the target already has the buff, but still registers the targetEffect', async () => {
     const ps = makePlayerStats({ name: 'Cleric' });
     runtimeState.getRuntimeValue.mockImplementation((name, key) => {
@@ -236,7 +254,10 @@ describe('holyAuraHandler.applyHolyAura', () => {
       call => call[1] === 'activeBuffs',
     );
     expect(buffWrites).toHaveLength(0);
-    expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'holy_aura', 'Cleric');
+    // S249 F1: the te stamp carries the caster's ruleset as rider-clock
+    // provenance (5th arg extraProps) — the rulesFactory '5e' default is the
+    // READER's (rulesFactory.js:27), the stamp records the raw byte.
+    expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'holy_aura', 'Cleric', { rules: undefined });
   });
 
   it('registers a holy_aura targetEffect for each target', async () => {
@@ -246,8 +267,26 @@ describe('holyAuraHandler.applyHolyAura', () => {
     await applyHolyAura(makeAction(), ps, campaignName, null, targets);
 
     expect(registerTargetEffect).toHaveBeenCalledTimes(2);
-    expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Paladin', 'holy_aura', 'Paladin');
-    expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'holy_aura', 'Paladin');
+    expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Paladin', 'holy_aura', 'Paladin', { rules: undefined });
+    expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'holy_aura', 'Paladin', { rules: undefined });
+  });
+
+  // S249 F1 (owner ruling 2026-12-23): the te ruleset stamp is the rider
+  // clock's ruleset channel — armHolyAuraBlindedClock branches 2014
+  // "blinded until the spell ends" (duration-linked clock) vs 2024 "until the
+  // end of its next turn" (rounds:2 MA-0073 idiom) on it. Each edition's raw
+  // playerStats.rules byte must ride the stamp verbatim.
+  it.each([
+    ['5e', '5e'],
+    ['2024', '2024'],
+  ])('stamps the caster ruleset (%s) onto every te row verbatim', async (_label, rules) => {
+    const ps = makePlayerStats({ name: 'Cleric', rules });
+
+    await applyHolyAura(makeAction(), ps, campaignName, null, ['Ally1', 'Ally2']);
+
+    expect(registerTargetEffect).toHaveBeenCalledTimes(2);
+    expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally1', 'holy_aura', 'Cleric', { rules });
+    expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'Ally2', 'holy_aura', 'Cleric', { rules });
   });
 
   it('registers the SP-008-family 1-minute clock per target (rounds 10, combat backstop, NO caster anchor)', async () => {
@@ -466,5 +505,137 @@ describe('holyAuraHandler S73 clock-replace-on-stamp', () => {
         'TestHero', 'pendingExpirations', expect.any(Array), campaignName);
       expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+// ─── S249 F1 duration-linked blinded clock (owner ruling 2026-12-23 —
+// "all book written rules to be honestly implemented"; #1273 F1) ───
+// The BOOK answers the mechanic: 2014 (SRD 5.1 / PHB 251) "The attacker must
+// succeed on a constitution saving throw or be blinded until the spell ends."
+// — the attacker's blinded condition is tied to the SPELL's duration, so the
+// clock anchors to the spell's own remove_active_buff 'Holy Aura' entry
+// (remaining = spellEnd − currentRound, sweep marker INHERITED so a new
+// combat/rest drains rider + spell together) and the concentration-break seam
+// flushes it with the caster's queue (clearPendingExpirations — the primary
+// ender). 2024 (SRD 5.2.1) "Blinded condition until the end of its next turn"
+// — the MA-0073 rounds:2 idiom, sub-minute ⇒ NO marker (S291 Color Spray
+// bare-condition + finite-clock shape). No live spell clock ⇒ LOUD refusal +
+// NO clock (no-clock law — never fabricate).
+describe('holyAuraHandler.armHolyAuraBlindedClock', () => {
+  const CASTER = 'Cleric';
+  const BLINDED = 'Pit Fiend';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('2024: rounds:2 MA-0073 idiom — bare blinded condition, sub-minute ⇒ NO sweep marker, queue never read', () => {
+    armHolyAuraBlindedClock({ casterName: CASTER, blindedName: BLINDED, rules: '2024', campaignName });
+
+    expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    expect(expirations.addExpiration).toHaveBeenCalledWith({
+      attackerName: CASTER,
+      targetName: BLINDED,
+      effects: [{ type: 'condition', condition: 'blinded' }],
+      campaignName,
+      rounds: 2,
+      until: undefined, // sweepClassForRounds(2) — class 1 sub-minute, no marker
+    });
+    // The 2024 face is a fixed window — it never consults the spell clock.
+    expect(runtimeState.getRuntimeValue).not.toHaveBeenCalled();
+    expect(combatData.getCurrentCombatRound).not.toHaveBeenCalled();
+  });
+
+  it('2014: the clock anchors to the spell\'s own entry — remaining rounds + INHERITED sweep marker', () => {
+    // The SP-008-family clock applyHolyAura arms per target (rounds 10 +
+    // 'combat' backstop): cast at round 3 ⇒ the spell ends at round 13; a
+    // fiend hits at round 5 ⇒ remaining 8 — the rider matures at the SAME
+    // round seam as the spell's own clock, and inherits 'combat' so a new
+    // combat/rest drains BOTH together.
+    const SPELL_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 3, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
+    runtimeState.getRuntimeValue.mockReturnValue([SPELL_CLOCK]);
+    combatData.getCurrentCombatRound.mockReturnValue(5);
+
+    armHolyAuraBlindedClock({ casterName: CASTER, blindedName: BLINDED, rules: '5e', campaignName });
+
+    expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(CASTER, 'pendingExpirations', campaignName);
+    expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    expect(expirations.addExpiration).toHaveBeenCalledWith({
+      attackerName: CASTER,
+      targetName: BLINDED,
+      effects: [{ type: 'condition', condition: 'blinded' }],
+      campaignName,
+      rounds: 8,
+      until: 'combat',
+    });
+  });
+
+  it('2014: rules ABSENT ⇒ the settled 5e default (rulesFactory.js:27) — the duration-linked face, never a guess', () => {
+    const SPELL_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 3, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
+    runtimeState.getRuntimeValue.mockReturnValue([SPELL_CLOCK]);
+    combatData.getCurrentCombatRound.mockReturnValue(5);
+
+    armHolyAuraBlindedClock({ casterName: CASTER, blindedName: BLINDED, rules: undefined, campaignName });
+
+    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 8, until: 'combat' }));
+  });
+
+  it('2014: MAX end wins — a later cast generation anchors the rider (the spell ends when the LAST buff ends)', () => {
+    // Two live generations (the S73 re-stamp can leave a sibling target's
+    // older entry): ends 13 and 16 — the rider anchors to 16 (current 5 ⇒
+    // remaining 11), never the stale earlier end.
+    const OLD_GENERATION = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 3, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
+    const NEW_GENERATION = { target: 'Ally2', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 6, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
+    runtimeState.getRuntimeValue.mockReturnValue([OLD_GENERATION, NEW_GENERATION]);
+    combatData.getCurrentCombatRound.mockReturnValue(5);
+
+    armHolyAuraBlindedClock({ casterName: CASTER, blindedName: BLINDED, rules: '5e', campaignName });
+
+    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 11, until: 'combat' }));
+  });
+
+  it('2014: foreign-buff and corrupt entries are skipped — only a live remove_active_buff Holy Aura clock anchors', () => {
+    const FOREIGN_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Bless' }], appliedRound: 1, expiryRounds: 100, until: 'combat', expireOnCreatureName: null };
+    const CORRUPT_CLOCK = { target: 'Ally2', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: null, expiryRounds: 10 }; // no finite anchor — skipped (expirationQueue resolveExpirationRound law)
+    const SPELL_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 3, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
+    runtimeState.getRuntimeValue.mockReturnValue([FOREIGN_CLOCK, CORRUPT_CLOCK, null, SPELL_CLOCK]);
+    combatData.getCurrentCombatRound.mockReturnValue(5);
+
+    armHolyAuraBlindedClock({ casterName: CASTER, blindedName: BLINDED, rules: '5e', campaignName });
+
+    // The corrupt foreign entries never anchor: rounds 8 = the spell clock's
+    // remaining (NOT 96 from the foreign Bless clock).
+    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 8, until: 'combat' }));
+  });
+
+  it('2014: no live spell clock ⇒ LOUD refusal + NO clock (no-clock law — manual-GM ender only)', () => {
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue();
+
+    for (const stored of [[], null, undefined]) {
+      vi.clearAllMocks();
+      runtimeState.getRuntimeValue.mockReturnValue(stored);
+
+      armHolyAuraBlindedClock({ casterName: CASTER, blindedName: BLINDED, rules: '5e', campaignName });
+
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(consoleError).toHaveBeenCalledWith(
+        '[holyAura] blinded rider armed with NO clock — no live Holy Aura spell clock on the caster (manual-GM ender only; never fabricate):',
+        { casterName: CASTER, blindedName: BLINDED },
+      );
+    }
+    consoleError.mockRestore();
+  });
+
+  it('2014: spell clock at/past maturity this round ⇒ rounds clamped to 0 (fires at the next seam together with the spell)', () => {
+    // End round 13, current round 14 — the spell's own clock is due NOW (its
+    // turn seam hasn't drained it yet); the rider clamps to 0 and matures at
+    // the same next seam (currentRound >= appliedRound + 0).
+    const SPELL_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Holy Aura' }], appliedRound: 3, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
+    runtimeState.getRuntimeValue.mockReturnValue([SPELL_CLOCK]);
+    combatData.getCurrentCombatRound.mockReturnValue(14);
+
+    armHolyAuraBlindedClock({ casterName: CASTER, blindedName: BLINDED, rules: '5e', campaignName });
+
+    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 0, until: 'combat' }));
   });
 });

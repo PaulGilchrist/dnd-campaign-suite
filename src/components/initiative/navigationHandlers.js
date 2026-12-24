@@ -11,6 +11,7 @@ import { applyWeakeningBreathTurnEnd } from '../../services/rules/features/weake
 import { applyParalyzingBreathTurnEnd } from '../../services/rules/features/paralyzingBreathService.js'
 import { applyBlindnessDeafnessTurnEnd } from '../../services/rules/features/blindnessDeafnessService.js'
 import { applyHoldTurnEnd } from '../../services/rules/features/holdMonsterService.js'
+import { applyCrownOfMadnessTurnEnd } from '../../services/rules/features/crownOfMadnessService.js'
 import { applyPetrifyingBiteTurnEnd } from '../../services/rules/features/cockatricePetrifyService.js'
 import { applyEyeRaysTurnEnd } from '../../services/rules/features/beholderEyeRayService.js'
 import { applySoulTomeTrapTurnEnd } from '../../services/rules/features/soulTomeTrapService.js'
@@ -317,6 +318,16 @@ function applyOutgoingTurnEndPasses(activeCreatureName, campaignName, characters
     // is the RAW escape mechanism, holdMonsterService.applyHoldTurnEnd).
     applyHoldTurnEnd(campaignName, activeCreatureName)
         .catch((e) => { console.error('[navigationHandlers] Hold repeat save turn-end failed:', e) })
+    // Crown of Madness (S247 FACE 3 — owner ruling 2026-12-23 "all book written
+    // rules to be honestly implemented") — the OUTGOING creature repeats its WIS
+    // save at the end of its own turn while a crownRepeatSave-marked charmed
+    // condition meta exists (the cast handler stamps the marker on the failed
+    // save; the flat 10-round until:'combat' clock stays as the authored
+    // up-to-1-minute BACKSTOP and CONCENTRATION remains the primary ender — the
+    // repeat save is the RAW escape mechanism,
+    // crownOfMadnessService.applyCrownOfMadnessTurnEnd, the #756 B/D template).
+    applyCrownOfMadnessTurnEnd(campaignName, activeCreatureName)
+        .catch((e) => { console.error('[navigationHandlers] Crown of Madness repeat save turn-end failed:', e) })
     // MA-0501: Petrifying Bite (Cockatrice) — the OUTGOING Restrained target
     // repeats its CON save at the end of its own staged turn; success sheds
     // Restrained and retires the ladder, a failure is the second failure →

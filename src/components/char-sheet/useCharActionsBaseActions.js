@@ -5,6 +5,20 @@ import { hasNaturallyStealthy } from '../../services/combat/automation/automatio
 import { isWithinRange } from '../../services/rules/combat/rangeCheck.js'
 import { stampDisengageActionEvent } from '../../services/automation/common/disengageEvent.js'
 import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
+// S302 — the book-true Hide-check producer (Phase 1+2): the 2014 Passive-
+// Perception contest + the per-observer hidden-te write, shared with the
+// bonus-action chooser's Hide grant. The fabricated flat DC 15 (a charter
+// Class A no-fallback violation for 2014) is retired here; the 2024 DC 15 is
+// book-true (PHB 2024 p.368) and stays. See hideCheckService.js for the cites.
+import {
+    isRules2024,
+    isAlreadyHidden,
+    resolveHideObservers,
+    resolveObserverPerceptions,
+    computeBeatenObservers,
+    writeHiddenState,
+    formatBeatenObservers,
+} from '../../services/combat/conditions/hideCheckService.js'
 
 const SIZE_ORDER = ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan'];
 
@@ -107,35 +121,57 @@ function resolveStealthCheckContext(conditionEffects, playerStats) {
     return { checkContext, skulkerFogOfWarApplied };
 }
 
-// Pure: build the success popup description + log line for a Hide result.
-function buildHideSuccessMessages({ d20Val, stealthBonus, rollTotal, dc, skulkerFogOfWarApplied, naturallyStealthyObscuredBy }) {
-    let successDesc = `Hide successful! (d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You gain the Invisible condition and advantage on Dexterity (Stealth) checks until you attack, take damage, or use Lesser Restoration to remove the condition.`;
-    let successLog = `Stealth check: ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs DC ${dc} — Success. Gained Invisible condition and advantage on Stealth checks.`;
-    if (skulkerFogOfWarApplied) {
-        successDesc = `Hide successful! (Advantage from Skulker - Fog of War) (d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You gain the Invisible condition and advantage on Dexterity (Stealth) checks until you attack, take damage, or use Lesser Restoration to remove the condition.`;
-        successLog = `Stealth check: ${rollTotal} (Advantage from Skulker - Fog of War) (d20: ${d20Val} + ${stealthBonus}) vs DC ${dc} — Success. Gained Invisible condition and advantage on Stealth checks.`;
-    }
+// S302: the citation clause that rides between "Hide successful!/failed!" and
+// the "(d20: ...)" math — Skulker Fog of War / Naturally Stealthy obscurement.
+// Empty for the baseline face. Shared by the 2024 DC lane AND the 2014 contest
+// lane so the trait citation stays ONE shape. The NS clause OVERWRITES the
+// Skulker clause when both apply (the pre-S302 builder order, preserved).
+function hideCitationClause({ skulkerFogOfWarApplied, naturallyStealthyObscuredBy }) {
+    let clause = '';
+    if (skulkerFogOfWarApplied) clause = '(Advantage from Skulker - Fog of War) ';
     if (naturallyStealthyObscuredBy) {
         const obscurement = `${naturallyStealthyObscuredBy.name} (${naturallyStealthyObscuredBy.size}, at least one size larger)`;
-        successDesc = `Hide successful! (Naturally Stealthy - obscured by ${obscurement}) (d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You gain the Invisible condition and advantage on Dexterity (Stealth) checks until you attack, take damage, or use Lesser Restoration to remove the condition.`;
-        successLog = `Stealth check: ${rollTotal} (Naturally Stealthy - obscured by ${obscurement}) (d20: ${d20Val} + ${stealthBonus}) vs DC ${dc} — Success. Gained Invisible condition and advantage on Stealth checks.`;
+        clause = `(Naturally Stealthy - obscured by ${obscurement}) `;
     }
+    return clause;
+}
+
+// Pure: build the success popup description + log line for a 2024 Hide result
+// (DC 15 — book-true for 2024, PHB 2024 p.368 — granting the Invisible
+// condition the 2024 Magical-Ambush resolver reads).
+function buildHideSuccessMessages({ d20Val, stealthBonus, rollTotal, dc, skulkerFogOfWarApplied, naturallyStealthyObscuredBy }) {
+    const citation = hideCitationClause({ skulkerFogOfWarApplied, naturallyStealthyObscuredBy });
+    const successDesc = `Hide successful! ${citation}(d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You gain the Invisible condition and advantage on Dexterity (Stealth) checks until you attack, take damage, or use Lesser Restoration to remove the condition.`;
+    const successLog = `Stealth check: ${rollTotal} ${citation}(d20: ${d20Val} + ${stealthBonus}) vs DC ${dc} — Success. Gained Invisible condition and advantage on Stealth checks.`;
     return { successDesc, successLog };
 }
 
-// Pure: build the failure popup description + log line for a Hide result.
+// Pure: build the failure popup description + log line for a 2024 Hide result.
 function buildHideFailureMessages({ d20Val, stealthBonus, rollTotal, dc, skulkerFogOfWarApplied, naturallyStealthyObscuredBy }) {
-    let failDesc = `Hide failed! (d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You remain visible.`;
-    let failLog = `Stealth check: ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs DC ${dc} — Failure. Did not gain the Invisible condition.`;
-    if (skulkerFogOfWarApplied) {
-        failDesc = `Hide failed! (Advantage from Skulker - Fog of War) (d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You remain visible.`;
-        failLog = `Stealth check: ${rollTotal} (Advantage from Skulker - Fog of War) (d20: ${d20Val} + ${stealthBonus}) vs DC ${dc} — Failure. Did not gain the Invisible condition.`;
-    }
-    if (naturallyStealthyObscuredBy) {
-        const obscurement = `${naturallyStealthyObscuredBy.name} (${naturallyStealthyObscuredBy.size}, at least one size larger)`;
-        failDesc = `Hide failed! (Naturally Stealthy - obscured by ${obscurement}) (d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You remain visible.`;
-        failLog = `Stealth check: ${rollTotal} (Naturally Stealthy - obscured by ${obscurement}) (d20: ${d20Val} + ${stealthBonus}) vs DC ${dc} — Failure. Did not gain the Invisible condition.`;
-    }
+    const citation = hideCitationClause({ skulkerFogOfWarApplied, naturallyStealthyObscuredBy });
+    const failDesc = `Hide failed! ${citation}(d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You remain visible.`;
+    const failLog = `Stealth check: ${rollTotal} ${citation}(d20: ${d20Val} + ${stealthBonus}) vs DC ${dc} — Failure. Did not gain the Invisible condition.`;
+    return { failDesc, failLog };
+}
+
+// Pure: build the success popup description + log line for a 2014 Hide result —
+// the Passive-Perception CONTEST (no flat DC; Basic Rules 2014 ch.7 "HIDING").
+// The beaten observers (whose Passive Wisdom (Perception) the check strictly
+// beat) are named in the copy; they become the hidden te's observers list.
+function buildHideContestSuccessMessages({ d20Val, stealthBonus, rollTotal, beaten, skulkerFogOfWarApplied, naturallyStealthyObscuredBy }) {
+    const citation = hideCitationClause({ skulkerFogOfWarApplied, naturallyStealthyObscuredBy });
+    const beatenList = formatBeatenObservers(beaten);
+    const successDesc = `Hide successful! ${citation}(d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You are hidden from ${beatenList} until you attack, take damage, or a creature finds you.`;
+    const successLog = `Stealth check: ${rollTotal} ${citation}(d20: ${d20Val} + ${stealthBonus}) vs Passive Wisdom (Perception) — Success. Hidden from ${beatenList}.`;
+    return { successDesc, successLog };
+}
+
+// Pure: build the failure popup description + log line for a 2014 Hide result —
+// no observer's Passive Wisdom (Perception) was beaten.
+function buildHideContestFailureMessages({ d20Val, stealthBonus, rollTotal, skulkerFogOfWarApplied, naturallyStealthyObscuredBy }) {
+    const citation = hideCitationClause({ skulkerFogOfWarApplied, naturallyStealthyObscuredBy });
+    const failDesc = `Hide failed! ${citation}(d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) No observer's Passive Wisdom (Perception) was beaten — you remain visible.`;
+    const failLog = `Stealth check: ${rollTotal} ${citation}(d20: ${d20Val} + ${stealthBonus}) vs Passive Wisdom (Perception) — Failure. No observer beaten; you remain visible.`;
     return { failDesc, failLog };
 }
 
@@ -274,31 +310,16 @@ export default function useCharActionsBaseActions({
         return null;
     }
 
-    async function handleHideAction() {
-        // L5-001/002: enforcement gate (no-op while enforcement off). Charge is
-        // deferred until the Stealth roll actually fires — the "already hidden"
-        // refusal below must not consume the action.
-        if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'action', cannotAct, setPopupHtml, source: 'hide-action' }).allowed) return;
-        const currentConditions = getRuntimeValue(playerStats.name, 'activeConditions', campaignName) || [];
-        const isAlreadyInvisible = currentConditions.some(c => String(c).toLowerCase() === 'invisible');
-        if (isAlreadyInvisible) {
-            setPopupHtml({ type: 'automation_info', name: 'Hide', description: 'You are already hidden (Invisible condition active).' });
-            return;
-        }
-        const stealthBonus = computeStealthBonus(conditionEffects, playerStats, exhaustionPenalty);
-        const { checkContext, skulkerFogOfWarApplied } = resolveStealthCheckContext(conditionEffects, playerStats);
-        const naturallyStealthyObscuredBy = hasNaturallyStealthy(playerStats) ? await findLargerObscuringCreature() : null;
-        // L5-002: the Hide action is taken here — charge the action slot.
-        chargeSlot({ creatureName: playerStats.name, bucket: 'action', campaignName });
-        await rollSkillCheck('Stealth', stealthBonus, checkContext);
-        await new Promise(resolve => setTimeout(resolve, 50));
-        const lastAttackData = await getRuntimeValue('campaign', 'lastAttack', campaignName);
-        const rollTotal = lastAttackData?.total;
+    // S302: the 2024 leg — DC 15 (book-true, PHB 2024 p.368) granting the
+    // Invisible condition + the advantage_on_stealth buff. Unchanged grant
+    // shape; the reveal seams (hiddenRevealService) now ENFORCE the popup's
+    // "until you attack, take damage" promise.
+    async function resolveHide2024({ rollTotal, d20Val, stealthBonus, skulkerFogOfWarApplied, naturallyStealthyObscuredBy }) {
         const dc = 15;
-        const d20Val = lastAttackData?.d20 ?? '?';
         const success = rollTotal >= dc;
         const msgArgs = { d20Val, stealthBonus, rollTotal, dc, skulkerFogOfWarApplied, naturallyStealthyObscuredBy };
         if (success) {
+            const currentConditions = getRuntimeValue(playerStats.name, 'activeConditions', campaignName) || [];
             const newConditions = [...currentConditions, 'invisible'];
             await setRuntimeValue(playerStats.name, 'activeConditions', newConditions, campaignName);
             const activeBuffs = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName) || [];
@@ -322,6 +343,94 @@ export default function useCharActionsBaseActions({
                 abilityName: 'Hide',
                 description: failLog,
             }).catch((e) => { console.error("[useCharActionsBaseActions:log-error]", e); });
+        }
+    }
+
+    // S302: the 2014 leg — the Passive-Perception CONTEST (no flat DC). The
+    // Stealth total is compared against every GM-board observer's Passive
+    // Wisdom (Perception); the creatures it strictly beat become the per-
+    // observer hidden te's observers list (S287 shape). 2014 hiding grants the
+    // HIDDEN state, NOT the Invisible condition.
+    async function resolveHide2014({ rollTotal, d20Val, stealthBonus, skulkerFogOfWarApplied, naturallyStealthyObscuredBy }) {
+        const cs = await loadCombatSummary(campaignName);
+        const observerRows = resolveHideObservers(cs, playerStats.name);
+        if (observerRows.length === 0) {
+            // No hostile creature can observe the hider — there is nothing to
+            // contest. NO hidden row is written: an empty observers list means
+            // hidden-from-ALL in the S287 fold, which would be a fabrication.
+            setPopupHtml({ type: 'automation_info', name: 'Hide', description: 'No hostile creatures can observe you — there is nothing to hide from.' });
+            await addEntry(campaignName, {
+                type: 'ability_use',
+                characterName: playerStats.name,
+                abilityName: 'Hide',
+                description: 'Hide: no hostile creatures on the board to contest — nothing to hide from; no hidden state recorded.',
+            }).catch((e) => { console.error("[useCharActionsBaseActions:log-error]", e); });
+            return;
+        }
+        const creatures = Array.isArray(cs?.creatures) ? cs.creatures : [];
+        const perceptions = await resolveObserverPerceptions(observerRows, creatures, getMonsterData);
+        const beaten = computeBeatenObservers(perceptions, rollTotal);
+        if (beaten.length > 0) {
+            writeHiddenState(campaignName, playerStats.name, beaten.map(o => o.name));
+            const activeBuffs = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName) || [];
+            const hasAdvantageOnStealth = activeBuffs.some(b => b.effect === 'advantage_on_stealth');
+            const newBuffs = hasAdvantageOnStealth ? activeBuffs : [...activeBuffs, { name: 'Hide', effect: 'advantage_on_stealth' }];
+            await setRuntimeValue(playerStats.name, 'activeBuffs', newBuffs, campaignName);
+            const { successDesc, successLog } = buildHideContestSuccessMessages({ d20Val, stealthBonus, rollTotal, beaten, skulkerFogOfWarApplied, naturallyStealthyObscuredBy });
+            setPopupHtml({ type: 'automation_info', name: 'Hide', description: successDesc });
+            await addEntry(campaignName, {
+                type: 'ability_use',
+                characterName: playerStats.name,
+                abilityName: 'Hide',
+                description: successLog,
+            }).catch((e) => { console.error("[useCharActionsBaseActions:log-error]", e); });
+        } else {
+            const { failDesc, failLog } = buildHideContestFailureMessages({ d20Val, stealthBonus, rollTotal, skulkerFogOfWarApplied, naturallyStealthyObscuredBy });
+            setPopupHtml({ type: 'automation_info', name: 'Hide', description: failDesc });
+            await addEntry(campaignName, {
+                type: 'ability_use',
+                characterName: playerStats.name,
+                abilityName: 'Hide',
+                description: failLog,
+            }).catch((e) => { console.error("[useCharActionsBaseActions:log-error]", e); });
+        }
+    }
+
+    async function handleHideAction() {
+        // L5-001/002: enforcement gate (no-op while enforcement off). Charge is
+        // deferred until the Stealth roll actually fires — the "already hidden"
+        // refusal below must not consume the action.
+        if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'action', cannotAct, setPopupHtml, source: 'hide-action' }).allowed) return;
+        const rules2024 = isRules2024(playerStats);
+        // Already-hidden refusal — ruleset-aware (S302): the 2014 lane keys the
+        // per-observer hidden te state (S287's reader); the 2024 lane keys the
+        // Invisible condition it grants.
+        if (rules2024) {
+            const currentConditions = getRuntimeValue(playerStats.name, 'activeConditions', campaignName) || [];
+            const isAlreadyInvisible = currentConditions.some(c => String(c).toLowerCase() === 'invisible');
+            if (isAlreadyInvisible) {
+                setPopupHtml({ type: 'automation_info', name: 'Hide', description: 'You are already hidden (Invisible condition active).' });
+                return;
+            }
+        } else if (isAlreadyHidden(playerStats.name, campaignName)) {
+            setPopupHtml({ type: 'automation_info', name: 'Hide', description: 'You are already hidden.' });
+            return;
+        }
+        const stealthBonus = computeStealthBonus(conditionEffects, playerStats, exhaustionPenalty);
+        const { checkContext, skulkerFogOfWarApplied } = resolveStealthCheckContext(conditionEffects, playerStats);
+        const naturallyStealthyObscuredBy = hasNaturallyStealthy(playerStats) ? await findLargerObscuringCreature() : null;
+        // L5-002: the Hide action is taken here — charge the action slot.
+        chargeSlot({ creatureName: playerStats.name, bucket: 'action', campaignName });
+        await rollSkillCheck('Stealth', stealthBonus, checkContext);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        const lastAttackData = await getRuntimeValue('campaign', 'lastAttack', campaignName);
+        const rollTotal = lastAttackData?.total;
+        const d20Val = lastAttackData?.d20 ?? '?';
+        const msgArgs = { rollTotal, d20Val, stealthBonus, skulkerFogOfWarApplied, naturallyStealthyObscuredBy };
+        if (rules2024) {
+            await resolveHide2024(msgArgs);
+        } else {
+            await resolveHide2014(msgArgs);
         }
     }
 

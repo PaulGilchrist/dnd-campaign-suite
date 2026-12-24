@@ -276,6 +276,29 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source'],
   },
   {
+    // S287 (owner ruling 2026-12-23, Decision 2 "model it"): the 2014
+    // Hide-check state — "if you are hidden from a creature when you cast a
+    // spell on it, the creature has disadvantage on any saving throw it makes
+    // against the spell this turn" (2014 PHB Arcane Trickster Magical Ambush;
+    // the 2024 ruleset keys the feature on the Invisible CONDITION instead, so
+    // this key is the 5e/ruleset-discriminant face the resolver reads —
+    // hiddenStateService.js). PER-OBSERVER: te.observers narrows the hidden
+    // state to the listed creatures; observers absent/empty = hidden from ALL
+    // (the GM EffectAdder convention — the picker carries no observers field).
+    // The only engine consumer today is the Magical Ambush resolver + the
+    // overlay-armed area-save fold; attack-roll advantage, Sneak Attack and
+    // the book's reveal ends (seen / noise / attacking) are GM-enforced.
+    // Class 5 (AGENTS.md duration law): no clock, no sweep seam — manual GM
+    // removal only. Badge + EffectAdder door come from this registration.
+    effect: 'hidden',
+    label: 'Hidden',
+    description: 'The creature is hidden (the 2014 Hide-check state — a successful Dexterity (Stealth) check against the observers\u2019 Passive Wisdom (Perception); distinct from the Invisible condition). Hidden from the creatures listed in observers, or from ALL creatures when no observer list is present (the GM picker convention). The 2014 Magical Ambush keys on this state; attack-roll advantage, Sneak Attack, and the reveal ends (seen, noise, attacking) are GM-enforced. Persists until manually removed.',
+    icon: 'fa-user-ninja',
+    cls: 'effect-buff',
+    group: 'Defensive',
+    fields: ['source'],
+  },
+  {
     // MA-0367: Bearded Devil Infernal Glaive failed-save wound — the target
     // loses bleedDie (1d10) untyped Hit Points at the start of each of its
     // turns (turn-start tick consumer: infernalWoundService via
@@ -1391,9 +1414,19 @@ const TARGET_EFFECT_DEFINITIONS = [
     castArmedSaves: true,
   },
   {
+    // S300 re-audit (owner doctrine 2026-12-23 — "never defer a book-true
+    // deviation"): the retired edition-blind "DEX fail = Prone AND lose
+    // Concentration" over-claimed 2014. Book (both editions, mirrors): the
+    // 2014 DEX failure grants PRONE ONLY ("On a failed save, it falls prone" —
+    // SRD 5.1 / PHB 276; the turn-start CON save is the SOLE concentration-loss
+    // path per the official PHB errata V2.0 — the leg S249/S297 landed in
+    // sleetStormHandler); the 2024 text folds the loss into the DEX failure
+    // ("...or have the Prone condition and lose Concentration"). The registry
+    // carries no ruleset signal, so the #8B/#952 idiom: name BOTH editions,
+    // never re-assert one as THE value.
     effect: 'sleet_storm',
     label: 'Sleet Storm',
-    description: 'Area is Heavily Obscured with Difficult Terrain. Creatures entering or starting turn in area must make DEX save or become Prone and lose Concentration. Concentration spell, up to 1 minute.',
+    description: 'Area is Heavily Obscured with Difficult Terrain. A creature that enters the area for the first time on a turn or starts its turn there must make a DEX save (DC indicated). On a failure, the 2024 spell grants the Prone condition and loss of Concentration; the 5e spell grants Prone only — a 5e creature concentrating in the area must also make a CON save (DC indicated) at the start of its turn or lose Concentration. Concentration spell, up to 1 minute.',
     icon: 'fa-snowflake',
     cls: 'effect-debuff',
     group: 'Spells',

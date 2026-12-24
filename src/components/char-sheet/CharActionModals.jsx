@@ -330,6 +330,8 @@ function CharActionModals({
     handlePowerWordFortifyConfirm,
     handleMassHealingWordConfirm,
     handleFlurryOfBlowsConfirm,
+    handleFlurryElementalStrikesChoice,
+    handleFlurryElementalStrikesSkip,
     handleOpenHandFromFlurryConfirm,
     handleOpenHandFromFlurrySkip,
 }) {
@@ -646,6 +648,8 @@ function CharActionModals({
                 handleDivineInterventionCast={handleDivineInterventionCast}
                 handleClockworkCavalcadeChoice={handleClockworkCavalcadeChoice}
                 handleFlurryOfBlowsConfirm={handleFlurryOfBlowsConfirm}
+                handleFlurryElementalStrikesChoice={handleFlurryElementalStrikesChoice}
+                handleFlurryElementalStrikesSkip={handleFlurryElementalStrikesSkip}
                 playerStats={playerStats}
                 campaignName={campaignName}
                 characters={characters}

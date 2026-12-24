@@ -90,18 +90,7 @@ export function useSpellUpcastFlow(playerStats, _campaignName) {
     return summonHpLadderLevels(spell, getAvailableSlotCount);
   }, [getAvailableSlotCount, playerStats.class?.name, playerStats.level]);
 
-  const getCantripAutoLevel = React.useCallback((spell, playerLevel) => {
-    const charDmg = spell.damage?.damage_at_character_level;
-    const slotDmg = spell.damage?.damage_at_slot_level;
-    const dmgObj = (charDmg && Object.keys(charDmg).length) ? charDmg : (slotDmg && Object.keys(slotDmg).length ? slotDmg : null);
-    if (!dmgObj) return null;
-    const levels = Object.keys(dmgObj).map(Number).sort((a, b) => a - b);
-    const applicable = levels.filter(l => l <= playerLevel);
-    return applicable.length > 0 ? Math.max(...applicable) : null;
-  }, []);
-
   return {
     buildUpcastLevels,
-    getCantripAutoLevel,
   };
 }

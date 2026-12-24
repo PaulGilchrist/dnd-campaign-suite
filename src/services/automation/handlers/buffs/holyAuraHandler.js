@@ -2,7 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration, KEY } from '../../../rules/effects/expirations.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
-import { getCombatSummary } from '../../../encounters/combatData.js';
+import { getCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
 import { registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
 
@@ -100,8 +100,17 @@ export async function applyHolyAura(action, playerStats, campaignName, mapName, 
             setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
         }
 
-        // Register targetEffect for badge display on CreatureCard
-        registerTargetEffect(campaignName, targetName, 'holy_aura', casterName);
+        // Register targetEffect for badge display on CreatureCard. S249 F1
+        // (owner ruling 2026-12-23 — "all book written rules to be honestly
+        // implemented"): the caster's ruleset rides the te row as rider-clock
+        // provenance — armHolyAuraBlindedClock below branches the blinded
+        // rider's clock on it (2014 "blinded until the spell ends" vs 2024
+        // "until the end of its next turn"). The reader applies the
+        // rulesFactory.js:27 `rules || '5e'` settled default, so an absent
+        // field is the 5e face, never a guess. registerTargetEffect REPLACES
+        // the (target, effect, source) row on re-registration (:1858-1860), so
+        // the byte is fresh on every cast — no skip-if-exists staleness.
+        registerTargetEffect(campaignName, targetName, 'holy_aura', casterName, { rules: playerStats.rules });
 
         // S73: clock-replace-on-stamp — the old clock for this buff on this
         // target dies BEFORE the fresh one arms (dropQueuedBuffExpiry above).
@@ -132,18 +141,110 @@ export async function applyHolyAura(action, playerStats, campaignName, mapName, 
     const targetList = appliedTargets.join(', ');
     setRuntimeValue(casterName, HOLY_AURA_TARGETS_KEY, appliedTargets, campaignName);
 
+    // S249 F1 (owner ruling 2026-12-23 — book-honest rider copy; #1273 F1:
+    // this popup used to stamp the 2024 clause for BOTH editions). Each
+    // edition's own book text for the Fiend/Undead CON-save rider:
+    // 2014 (SRD 5.1 / PHB 251): "The attacker must succeed on a constitution
+    // saving throw or be blinded until the spell ends."; 2024 (SRD 5.2.1):
+    // "the attacker must succeed on a Constitution saving throw or have the
+    // Blinded condition until the end of its next turn."
+    const riderClause = (playerStats.rules || '5e') === '2024'
+        ? 'Fiends and Undead that hit an affected creature with a melee attack must succeed on a CON saving throw or be Blinded until the end of their next turn.'
+        : 'Fiends and Undead that hit an affected creature with a melee attack must succeed on a CON saving throw or be blinded until the spell ends.';
+
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
             automationType: auto.type,
-            description: `<b>${targetList}</b> gained Advantage on saving throws and other creatures have Disadvantage on attack rolls against them. Fiends and Undead that hit an affected creature with a melee attack must succeed on a CON saving throw or be Blinded until the end of their next turn.`,
+            description: `<b>${targetList}</b> gained Advantage on saving throws and other creatures have Disadvantage on attack rolls against them. ${riderClause}`,
             automation: auto,
             targetCount: appliedTargets.length,
             targetNames: appliedTargets,
         },
     };
+}
+
+// S249 F1 (owner ruling 2026-12-23 — "all book written rules to be honestly
+// implemented and accurate to those rules"): the DURATION-LINKED blinded clock
+// for the Fiend/Undead CON-save rider — the mechanism #1273 F1 found absent
+// ("the app's addCondition arms no duration-linked clock"; its "No-clock
+// policy" premise — the blinded lifetime rides addCondition/its expiry lanes —
+// was FALSE: addCondition takes no duration). The BOOK answers the mechanic,
+// per edition:
+//   • 2014 (SRD 5.1 / PHB 251, verbatim): "The attacker must succeed on a
+//     constitution saving throw or be blinded UNTIL THE SPELL ENDS." — the
+//     blinded condition sits on the ATTACKER (a third party to the spell's
+//     targets) and is tied to the SPELL's duration. The clock anchors to the
+//     spell's OWN backstop entry (the remove_active_buff 'Holy Aura' clock
+//     applyHolyAura arms per target — rounds:10, until:'combat'): the rider
+//     matures at the SAME round as the spell's clock (remaining = spellEnd −
+//     currentRound, clamped at 0 — a clock at/past maturity this round fires
+//     at the next seam together with the spell's), and INHERITS the spell
+//     clock's sweep marker so a new combat/rest drains BOTH at the same seam
+//     (re-deriving from `remaining` would drop the marker for sub-10 remainders
+//     and let the rider outlive the spell across the boundary). The
+//     concentration-break seam flushes it with the rest of the caster's queue
+//     (clearPendingExpirations, concentrationService.js:276-283) — the primary
+//     ender, the D5 doctrine at the top of this file.
+//   • 2024 (SRD 5.2.1, verbatim): "the attacker must succeed on a Constitution
+//     saving throw or have the Blinded condition UNTIL THE END OF ITS NEXT
+//     TURN." — the MA-0073 rounds:2 idiom (saveProcessing.js ac_penalty grant
+//     shape; #1273 F1: "The 2024 clock IS derivable"). Sub-minute ⇒ NO sweep
+//     marker (class 1 — sweepClassForRounds(2) undefined), round-seam maturity
+//     only: the S291 Color Spray bare-condition + finite-clock shape.
+// No live spell clock on the caster ⇒ LOUD refusal + NO clock (the no-clock
+// law — never fabricate; the condition then ends only by manual GM action, the
+// class-5 posture). The ruleset rides the holy_aura te row (stamped at cast
+// from playerStats.rules); absent ⇒ the rulesFactory.js:27 settled '5e'
+// default (the spell-duration tie), never a guessed ruleset.
+export function armHolyAuraBlindedClock({ casterName, blindedName, rules, campaignName }) {
+    if (rules === '2024') {
+        addExpiration({
+            attackerName: casterName,
+            targetName: blindedName,
+            effects: [{ type: 'condition', condition: 'blinded' }],
+            campaignName,
+            rounds: 2,
+            until: sweepClassForRounds(2),
+        });
+        return;
+    }
+
+    // 2014: anchor to the spell's own clock entry — the S73 predicate shape
+    // (dropQueuedBuffExpiry above): a live remove_active_buff 'Holy Aura'
+    // entry IS the spell's duration clock. Max end across entries = when the
+    // LAST buff ends = the spell's end (multi-target casts arm one entry per
+    // target, all at the cast round).
+    const expirations = getRuntimeValue(casterName, KEY, campaignName);
+    let spellEndRound = null;
+    let spellUntil = null;
+    for (const entry of Array.isArray(expirations) ? expirations : []) {
+        if (!entry || !Array.isArray(entry.effects)) continue;
+        const isAuraClock = entry.effects.some(ef => ef?.type === 'remove_active_buff' && ef?.buffName === HOLY_AURA_BUFF_NAME);
+        if (!isAuraClock) continue;
+        if (!Number.isFinite(entry.appliedRound) || !Number.isFinite(entry.expiryRounds)) continue;
+        const endRound = entry.appliedRound + entry.expiryRounds;
+        if (spellEndRound == null || endRound > spellEndRound) {
+            spellEndRound = endRound;
+            spellUntil = entry.until ?? null;
+        }
+    }
+    if (spellEndRound == null) {
+        console.error('[holyAura] blinded rider armed with NO clock — no live Holy Aura spell clock on the caster (manual-GM ender only; never fabricate):', { casterName, blindedName });
+        return;
+    }
+
+    const remaining = Math.max(spellEndRound - getCurrentCombatRound(campaignName), 0);
+    addExpiration({
+        attackerName: casterName,
+        targetName: blindedName,
+        effects: [{ type: 'condition', condition: 'blinded' }],
+        campaignName,
+        rounds: remaining,
+        until: spellUntil,
+    });
 }
 
 export function getHolyAuraTargets(playerName, campaignName) {

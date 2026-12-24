@@ -150,8 +150,10 @@ function makeCtx(selectedNames) {
     return ctx;
 }
 
-// ── RNG stream: resolveNpcTarget draws one Math.random per NPC save (no
-// disadvantage) — a constant 0.82 lands every d20 at floor(0.82*20)+1 = 17:
+// ── RNG stream: resolveNpcTarget draws two Math.random per NPC save (S298's
+// computeNpcSave shape — both dice drawn, min kept only under disadvantage) —
+// a constant 0.82 lands every d20 at floor(0.82*20)+1 = 17, so the kept die is
+// 17 on either branch (these targets carry no disadvantage):
 //   Goblin Wretch: 17 + -5 = 12 < DC 13 → FAILED (negative bonus, mirror of
 //     the SaveAttackAoe FAILED seam — the pre-fix face printed the raw source
 //     where the sign term should be).

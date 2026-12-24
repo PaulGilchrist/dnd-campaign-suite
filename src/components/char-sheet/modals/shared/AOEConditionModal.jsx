@@ -7,6 +7,11 @@ import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, refusedNoEffectResult, logSaveRefusedExternally } from '../../../../services/automation/common/savePrompt.js';
+// S298 (owner ruling 2026-12-23 — Class C family-extension of S296/S287): the
+// Magical Ambush cast-seam signal fold — per-creature save disadvantage on
+// the condition-only-AoE lane, the SAME fold SaveAttackAoeModal (picker lane)
+// and aoeService (overlay-armed lane) apply. Reused as-is — never forked.
+import { ambushDisadvantagesCreature } from '../../../../services/combat/conditions/hiddenStateService.js';
 import { dismissedNoEffectResult, saveEquationText } from './AreaEffectSaveFlow.utils.js';
 import Subscriber from '../../../common/Subscriber.jsx';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
@@ -101,9 +106,27 @@ function buildSaveResultRecord(targetName, success, detail) {
     };
 }
 
-async function resolveNpcTarget({ campaignName, casterName, targetName, target, saveType, saveDc, heightenTarget, conditionList, conditionLabel, carefulSpellProtected, applyConditionsToTarget, registerConditionExpiry }) {
+async function resolveNpcTarget({ campaignName, casterName, targetName, target, saveType, saveDc, heightenTarget, magicalAmbush, conditionList, conditionLabel, carefulSpellProtected, applyConditionsToTarget, registerConditionExpiry }) {
     const saveBonus = target?.saveBonuses?.[normalizeSaveType(saveType).toLowerCase()] ?? 0;
-    const saveRoll = heightenTarget === targetName ? Math.min(Math.floor(Math.random() * 20) + 1, Math.floor(Math.random() * 20) + 1) : Math.floor(Math.random() * 20) + 1;
+    // S298: Magical Ambush folds per-creature beside the heighten source —
+    // the SAME fold SaveAttackAoeModal.computeNpcSave and
+    // aoeService.processAoeNpcs apply (S287 Decision 1ii): the 2024 Invisible
+    // condition (armed) disadvantages EVERY creature in the area; the 2014
+    // leg keys the per-observer hidden state (the cast-seam signal, resolved
+    // at the execution/index.js chokepoint). Book text both rulesets: "any
+    // saving throw it makes against the spell" (Sage Advice 2017: area saves
+    // included) — this lane forces exactly those.
+    const hasSaveDisadvantage = heightenTarget === targetName || ambushDisadvantagesCreature(magicalAmbush, targetName);
+    // S298: both dice are drawn unconditionally and min() kept ONLY when the
+    // branch is live — the computeNpcSave shape (SaveAttackAoeModal.jsx:73-86).
+    // The normal branch keeps the first die (a uniform d20; the second is
+    // discarded), so the kept roll is production-identical to the prior inline
+    // ternary — and the two consecutive draws make the branch semantics
+    // position-independent for the pins (the fold is proven by WHICH die is
+    // kept, not by draw coincidence).
+    const saveRollRaw1 = Math.floor(Math.random() * 20) + 1;
+    const saveRollRaw2 = Math.floor(Math.random() * 20) + 1;
+    const saveRoll = hasSaveDisadvantage ? Math.min(saveRollRaw1, saveRollRaw2) : saveRollRaw1;
     const saveTotal = saveRoll + saveBonus;
     const success = saveTotal >= saveDc;
 
@@ -353,6 +376,17 @@ function AOEConditionModal({
     activeOverlay,
     metamagicCareful,
     metamagicHeighten,
+    // S298 optional Magical Ambush cast-seam signal (byte-inert undefined
+    // default): the S287 signal shape { mode, armed, hiddenFromAll, hiddenFrom }
+    // stamped at the execution/index.js CLA-219 chokepoint and threaded by
+    // savePath's buildConditionOnlyAoePopup — ABSENT for casters without the
+    // magical_ambush passive (honest absence, the S287 metaCtx shape) and for
+    // every other condition-only-AoE row. The modal folds it per-creature
+    // beside the heighten source (resolveNpcTarget) and onto the player prompt
+    // payload (CLA-063 machine truth): 2024 Invisible condition (armed) =
+    // every creature; 2014 = the covered observers of the per-observer hidden
+    // state.
+    magicalAmbush,
     onClose,
 }) {
     const [resultsState, setResults] = useState([]);
@@ -458,7 +492,7 @@ function AOEConditionModal({
                 const carefulSpellProtected = isCarefulSpell && isCarefulAlly(targetName);
                 const npcResult = await resolveNpcTarget({
                     campaignName, casterName: playerStats.name, targetName, target, saveType, saveDc,
-                    heightenTarget, conditionList, conditionLabel, carefulSpellProtected, applyConditionsToTarget,
+                    heightenTarget, magicalAmbush, conditionList, conditionLabel, carefulSpellProtected, applyConditionsToTarget,
                     registerConditionExpiry,
                 });
                 if (npcResult) results.push(npcResult);
@@ -483,6 +517,29 @@ function AOEConditionModal({
                         saveType: saveType,
                         saveDc: saveDc,
                         sourceName: playerStats.name,
+                        // S298: CLA-063 machine truth — the prompt payload
+                        // carries the per-creature Magical Ambush fold
+                        // (getSaveDisadvantage consumes `disadvantage`), the
+                        // PC face of the same fold the auto-rolled NPC leg
+                        // above applies. FALSE is byte-inert for every other
+                        // caster (ambushDisadvantagesCreature is pure on the
+                        // signal — undefined never disadvantages).
+                        // S300 re-audit (owner doctrine 2026-12-23): Heightened
+                        // Spell folds onto the PC face beside the ambush fold —
+                        // the SAME boolean the NPC leg above and
+                        // SaveAttackAoeModal.promptDisadvantage
+                        // (SaveAttackAoeModal.jsx:123-124) apply. Book (both
+                        // editions): Heightened gives "one target of the spell"
+                        // Disadvantage on its save(s) — one of the spell's
+                        // targets, AoE included (2014 PHB Metamagic "give one
+                        // target of the spell disadvantage on its first saving
+                        // throw" + 2024 PHB "one target of the spell
+                        // Disadvantage on saves"; FoundryVTT SRD packs carry
+                        // both verbatim). The picker lists every creature in
+                        // the area, so a heighten selection on a PC used to
+                        // drop the paid metamagic on this leg only.
+                        // heightenTarget null ⇒ the fold is byte-inert.
+                        disadvantage: heightenTarget === targetName || ambushDisadvantagesCreature(magicalAmbush, targetName),
                     });
 
                     const existingPrompts = Array.from(getRuntimeValue('campaign', 'pendingSaveListenerPrompts', campaignName) || []); // fix#339 (#1520-family): read/write symmetric channel vocabulary per fix#153/#198 — reader is arity-2 (useRuntimeState.js:63), scope = SSE-mirrored active-campaign store until #1520
@@ -497,7 +554,7 @@ function AOEConditionModal({
         persistAndNotify(getCombatSummary(campaignName), campaignName);
 
         return { results, prompts };
-    }, [campaignName, playerStats.name, action.name, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, effects, conditionLabel, applyConditionsToTarget, registerConditionExpiry]);
+    }, [campaignName, playerStats.name, action.name, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, magicalAmbush, effects, conditionLabel, applyConditionsToTarget, registerConditionExpiry]);
 
     const handleSaveResult = useCallback((event) => handleSaveResultCore({
         event,

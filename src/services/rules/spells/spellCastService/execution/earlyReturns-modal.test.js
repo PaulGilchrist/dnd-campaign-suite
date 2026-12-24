@@ -24,6 +24,11 @@
 /*     sorcery +1, riders-never) and defers the hub face here —        */
 /*     reconciled: this lane pins the :959 dispatch envelope +         */
 /*     consumption + intercept order, NOT payload internals.           */
+/*   - handleColorSpray          MOCKED — REAL producer bytes owned   */
+/*     by modalSpells.colorSpray.test.js (S291). This lane pins the   */
+/*     S292 hub wire: the 5e row REACHES the producer leg and is      */
+/*     consumed there (the noSavePath no-op is RETIRED), NOT payload  */
+/*     internals.                                                      */
 /*   - handleCalmEmotions / handleConfusionEarly / handleShapechange / */
 /*     handleSleep  REAL — no sibling lane executes these producers;   */
 /*     their external edges (shapechangeHandler.handle, confusion-     */
@@ -198,7 +203,7 @@ vi.mock('../../../../automation/handlers/spells/shapechangeHandler.js', () => ({
 }));
 
 // PARTIAL mock: the four producers no sibling lane runs stay REAL; the
-// four whose exact bytes are pinned elsewhere stay mocked (header map).
+// five whose exact bytes are pinned elsewhere stay mocked (header map).
 vi.mock('./modalSpells.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -207,6 +212,7 @@ vi.mock('./modalSpells.js', async (importOriginal) => {
     handlePowerWordKill: vi.fn(async () => ({ handled: false })),
     handleMassSuggestion: vi.fn(() => ({ handled: false })),
     handleHypnoticPatternEarly: vi.fn(() => ({ handled: false })),
+    handleColorSpray: vi.fn(() => ({ handled: false })),
   };
 });
 
@@ -303,6 +309,7 @@ const {
   handlePowerWordKill: mockPwk,
   handleMassSuggestion: mockMassSuggestion,
   handleHypnoticPatternEarly: mockHypnoticEarly,
+  handleColorSpray: mockColorSpray,
 } = await import('./modalSpells.js');
 const { handleGenericAutomation: mockGeneric } = await import('./triggerSpells.js');
 const {
@@ -403,6 +410,7 @@ describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch enve
     mockPwk.mockResolvedValue({ handled: false });
     mockMassSuggestion.mockReturnValue({ handled: false });
     mockHypnoticEarly.mockReturnValue({ handled: false });
+    mockColorSpray.mockReturnValue({ handled: false });
     triggerConfusion.mockResolvedValue(undefined);
     shapechangeHandle.mockResolvedValue(null);
   });
@@ -709,8 +717,10 @@ describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch enve
   /*  fields) and were removed markers-only. The 2024 row (dc WIS   */
   /*  — the book-true 2024 save model: save → Incapacitated →       */
   /*  repeat → Unconscious, verified vs SRD 5.2 mirrors) arms this  */
-  /*  modal; the 5e row declines the arm (no dc) — pinned in the    */
-  /*  negative test below.                                          */
+   /*  modal's SAVE face; S247 FACE 2 (owner ruling 2026-12-23) made  */
+   /*  handleSleep serve BOTH faces — the 5e no-dc row now REACHES    */
+   /*  the arm with the hpPool payload (pinned below; the decline is  */
+   /*  RETIRED).                                                      */
   /* ---------------------------------------------------------------- */
 
   it('reaches the final modal arm for Sleep at :977 in exact arm order (:955-:976 all ran declined), emits the exact modal bytes with the unmerged fullSpell identity, and never reaches the generic hijack', async () => {
@@ -755,15 +765,78 @@ describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch enve
     expectNoPostCastOrPaths();
   });
 
-  it('#1257 (S223c): the 5e Sleep row (dc+automation removed markers-only — 2014 PHB p.276: HP-pool model, NO save; the removed block was a verbatim copy of the 2024 block) declines the sleep modal arm — no save modal, no handler dispatch, no save path', async () => {
-    const envelope = diskRow('Sleep'); // 5e default — the row now carries neither face
+  it('S247 FACE 2 (owner ruling 2026-12-23 — "all book written rules to be honestly implemented"): the 5e Sleep row (no dc — 2014 PHB p.276 HP-pool model, NO save; #1257 removed the fabricated save block markers-only) REACHES the sleep modal arm with the hpPool payload — the GM-adjudicated stopgap is RETIRED; no save fields ride the payload, no handler dispatch at cast time, no save path', async () => {
+    const envelope = diskRow('Sleep'); // 5e default — the row carries neither face
     expect(envelope.dc).toBeUndefined();
     expect(envelope.automation).toBeUndefined();
 
     const result = await executeSpellCast(envelope, { slotLevel: 1 }, makeOpts());
 
-    expect(result?.automationPopup?.modalName ?? null).not.toBe('sleep');
+    // The 5e HP-pool face: handleSleep's no-dc branch intercepts the row (the
+    // modal arm now serves BOTH Sleep faces — 2024 save via dc, 5e HP-pool via
+    // the hpPool discriminator). The modal collects the 20-foot-sphere candidates;
+    // resolveSleepHpPoolSpell resolves the pool on confirm (NOT a handler dispatch
+    // at cast time — the 5e row has no automation).
+    expect(result?.automationPopup?.modalName).toBe('sleep');
+    expect(result.automationPopup.payload.hpPool).toBe(true);
+    expect(result.automationPopup.payload.saveDc).toBeUndefined();
+    expect(result.automationPopup.payload.saveType).toBeUndefined();
     expect(executeHandler).not.toHaveBeenCalled();
     expect(handleSavePath).not.toHaveBeenCalled();
+  });
+
+  /* ---------------------------------------------------------------- */
+  /*  S292 — Color Spray hub wire (producer MOCKED; payload bytes   */
+  /*  owned by modalSpells.colorSpray.test.js, S291). The 5e row     */
+  /*  (no dc — #1264 stripped the fabricated save block) now REACHES */
+  /*  the handleColorSpray leg and is consumed THERE — the pre-S292 */
+  /*  noSavePath no-op (#946's GM-adjudicated honest state) is      */
+  /*  RETIRED. This face pins the hub dispatch tuple + consumption, */
+  /*  NOT the producer's payload internals or the 2024 dc-decline   */
+  /*  (producer logic — S291's lane; the 2024 save face keeps its   */
+  /*  landed save-path lane).                                       */
+  /* ---------------------------------------------------------------- */
+
+  it('S292 (owner ruling 2026-12-23 — "all book written rules to be honestly implemented"): the 5e Color Spray row (no dc — 2014 PHB p.222 HP-pool model, NO save; #1264 removed the fabricated save block markers-only) REACHES the handleColorSpray producer leg and is consumed there — the pre-S292 noSavePath no-op is RETIRED; the hub tuple carries NO save fields, no generic dispatch, no save/no-save path', async () => {
+    const envelope = diskRow('Color Spray'); // 5e default — the row carries neither face
+    expect(envelope.dc).toBeUndefined();
+    expect(envelope.automation).toBeUndefined();
+    const popup = {
+      type: 'modal',
+      modalName: 'colorSpray',
+      payload: { action: { name: 'Color Spray' } },
+    };
+    mockColorSpray.mockReturnValue({ handled: true, result: { automationPopup: popup } });
+
+    const result = await executeSpellCast(envelope, { slotLevel: 1 }, makeOpts());
+
+    // The hub consumed the cast at the Color Spray leg: the popup envelope
+    // passes through untouched (byte-identity, passThrough).
+    expect(result).toEqual({ automationPopup: popup });
+    expect(result.automationPopup).toBe(popup);
+    // The hub dispatch tuple: ONE object envelope { fullSpell, playerStats,
+    // campaignName } — no spellSaveDc/metaCtx/characters ride the 5e face
+    // (5e Color Spray has no save; ColorSprayModal is single-face). The AoE
+    // row skips the disk lookup (index.js:326-327) — fullSpell IS the cast
+    // envelope (same reference), the Sleep-pin identity law above.
+    expect(mockColorSpray).toHaveBeenCalledTimes(1);
+    expect(mockColorSpray.mock.calls[0].length).toBe(1); // single object envelope, not positional
+    expect(mockColorSpray.mock.calls[0][0].fullSpell).toBe(envelope);
+    expect(mockColorSpray.mock.calls[0][0].playerStats).toBe(playerStats);
+    expect(mockColorSpray.mock.calls[0][0].campaignName).toBe(CAMPAIGN);
+    expect(Object.keys(mockColorSpray.mock.calls[0][0]).sort()).toEqual(['campaignName', 'fullSpell', 'playerStats']);
+    // Every arm BEFORE the Color Spray leg ran-declined: the four MOCKED
+    // producers called (declined), the REAL ones declined by name — their
+    // external edges pinned not-called.
+    expect(mockPwh).toHaveBeenCalledTimes(1);
+    expect(mockPwk).toHaveBeenCalledTimes(1);
+    expect(mockMassSuggestion).toHaveBeenCalledTimes(1);
+    expect(mockHypnoticEarly).toHaveBeenCalledTimes(1);
+    expect(triggerConfusion).not.toHaveBeenCalled();
+    expect(shapechangeHandle).not.toHaveBeenCalled();
+    // Consumed at the leg — the generic arm and BOTH save/no-save paths
+    // never ran (the noSavePath no-op is unreachable from this row), and
+    // the post-cast rider block ran exactly once (:1008 merge).
+    expectNoPostCastOrPaths();
   });
 });

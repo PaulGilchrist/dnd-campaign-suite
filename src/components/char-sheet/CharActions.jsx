@@ -352,6 +352,8 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
         handleCombatSuperiorityConfirm,
         handleFlurryOfBlowsConfirm,
         handleFlurryOfBlowsSkip,
+        handleFlurryElementalStrikesChoice,
+        handleFlurryElementalStrikesSkip,
         handleOpenHandFromFlurryConfirm,
         handleOpenHandFromFlurrySkip,
     } = useCharActionModals({
@@ -829,6 +831,8 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
                     handleMassHealingWordConfirm={handleMassHealingWordConfirm}
                     handleFlurryOfBlowsConfirm={handleFlurryOfBlowsConfirm}
                     handleFlurryOfBlowsSkip={handleFlurryOfBlowsSkip}
+                    handleFlurryElementalStrikesChoice={handleFlurryElementalStrikesChoice}
+                    handleFlurryElementalStrikesSkip={handleFlurryElementalStrikesSkip}
                     handleOpenHandFromFlurryConfirm={handleOpenHandFromFlurryConfirm}
                     handleOpenHandFromFlurrySkip={handleOpenHandFromFlurrySkip}
                 />

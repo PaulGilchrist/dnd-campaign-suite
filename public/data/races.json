@@ -437,11 +437,19 @@
                             },
                             {
                                 "name": "Faerie Fire",
-                                "min_character_level": 3
+                                "min_character_level": 3,
+                                "free_cast": {
+                                    "uses": 1,
+                                    "recharge": "long_rest"
+                                }
                             },
                             {
                                 "name": "Darkness",
-                                "min_character_level": 5
+                                "min_character_level": 5,
+                                "free_cast": {
+                                    "uses": 1,
+                                    "recharge": "long_rest"
+                                }
                             }
                         ]
                     }
@@ -501,7 +509,11 @@
                         "proficiencies": [],
                         "spells": [
                             {
-                                "name": "Pass Without Trace"
+                                "name": "Pass Without Trace",
+                                "free_cast": {
+                                    "uses": 1,
+                                    "recharge": "long_rest"
+                                }
                             }
                         ]
                     }
@@ -1133,11 +1145,19 @@
                     },
                     {
                         "name": "Hellish Rebuke",
-                        "min_character_level": 3
+                        "min_character_level": 3,
+                        "free_cast": {
+                            "uses": 1,
+                            "recharge": "long_rest"
+                        }
                     },
                     {
                         "name": "Darkness",
-                        "min_character_level": 5
+                        "min_character_level": 5,
+                        "free_cast": {
+                            "uses": 1,
+                            "recharge": "long_rest"
+                        }
                     }
                 ]
             }

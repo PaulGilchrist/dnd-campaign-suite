@@ -139,4 +139,34 @@ describe('CharActionModals — inline choice modals', () => {
     fireEvent.click(screen.getByText('Cancel'));
     expect(handleFeatureChoiceSkip).toHaveBeenCalled();
   });
+
+  // S288 (fixpass — Flurry of Blows EA per-strike extension): the Flurry
+  // lane's per-strike Elemental Strikes chooser — keyed on its OWN modalState
+  // key (NOT the pendingDamage-routed damageTypeChoice face: the Flurry pause
+  // is not a pipeline pause). The copy names the strike + target honestly;
+  // the type buttons + Skip dispatch the Flurry answer faces (the strike loop
+  // awaits the answer before the strike's damage lands).
+  it('flurryElementalChoice renders the per-strike EA chooser and dispatches the Flurry answer faces', () => {
+    const handleFlurryElementalStrikesChoice = vi.fn();
+    const handleFlurryElementalStrikesSkip = vi.fn();
+    render(
+      <CharActionModals
+        {...createBaseProps({ handleFlurryElementalStrikesChoice, handleFlurryElementalStrikesSkip })}
+        modalState={{ flurryElementalChoice: { targetName: 'Goblin', attackNumber: 2, numAttacks: 3, types: ['Fire', 'Cold'] } }}
+        setModalState={vi.fn()}
+      />
+    );
+
+    // The honest strike + target naming.
+    expect(screen.getByText(/Strike 2 of 3 — Goblin/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Fire'));
+    expect(handleFlurryElementalStrikesChoice).toHaveBeenCalledWith('Fire');
+
+    fireEvent.click(screen.getByText('Cold'));
+    expect(handleFlurryElementalStrikesChoice).toHaveBeenCalledWith('Cold');
+
+    fireEvent.click(screen.getByText('Skip'));
+    expect(handleFlurryElementalStrikesSkip).toHaveBeenCalled();
+  });
 });

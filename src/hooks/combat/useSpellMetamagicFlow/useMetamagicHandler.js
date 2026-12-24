@@ -1,6 +1,7 @@
 import { getMaxSorceryPoints, spendSorceryPoints, logMetamagicUse } from '../useMetamagic.js'
 import { isFreeCastAuthorized } from '../../../services/rules/spells/spellPreparationService.js'
 import { prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
+import { resolveUnpaidConfirmRefusal, addUnpaidCastRefusalRow } from '../useConfirmableFlow.js'
 import { getConsumedMaterial, consumeMaterial } from '../../../services/rules/spells/materialComponents.js'
 
 const METAMAGIC_CONTEXT_FLAGS = {
@@ -60,7 +61,34 @@ async function prepareMetamagicCast(playerStats, campaignName, pending, metaCtx,
   return result
 }
 
-export function useMetamagicHandler(playerStats, campaignName, cfClearPending, getPending, onExecute) {
+// S293 / SP-005 family completion — the shared unpaid-refusal face for this
+// lane's confirm + skip legs (audit row + popup; the cast never commits — no
+// onExecute, no rider, no cast row; the shared resolveUnpaidConfirmRefusal
+// gate keeps the free/psionic/quick-ritual exemptions and an unstamped metaCtx
+// non-refusing). Hoisted to keep both handlers under the complexity ceiling
+// (§45 idiom). Bounded-scope artifact, cited: the confirm leg spends the
+// chooser's metamagic SP ABOVE before any payment knowledge exists (the
+// pre-existing ordering of this seam) — a refused cast keeps that spend; the
+// free-cast commit itself is closed here.
+function refuseUnpaidMetamagicCast(refusal, { campaignName, casterName, spellName, setPopupHtml }) {
+  addUnpaidCastRefusalRow(campaignName, casterName, spellName, refusal)
+  if (setPopupHtml) {
+    setPopupHtml({ type: 'automation_info', name: spellName, automationType: 'unpaid_cast_refused', description: refusal })
+  }
+}
+
+// The confirm leg's post-payment tail: the unpaid refusal (hoisted out of
+// handleConfirm to hold its complexity ceiling) or the commit hand-off.
+function commitMetamagicCast(result2, pending, { campaignName, playerStats, setPopupHtml, onExecute }) {
+  const refusal = resolveUnpaidConfirmRefusal(result2.metaCtx, resolveGateLevel(pending.spell, pending.spellLevel), pending.spellName)
+  if (refusal) {
+    refuseUnpaidMetamagicCast(refusal, { campaignName, casterName: playerStats.name, spellName: pending.spellName, setPopupHtml })
+    return
+  }
+  onExecute(result2.modifiedSpell, result2.metaCtx)
+}
+
+export function useMetamagicHandler({ playerStats, campaignName, cfClearPending, getPending, onExecute, setPopupHtml }) {
   const handleConfirm = async (result) => {
     const pending = getPending('metamagic')
     if (!pending) return
@@ -90,7 +118,9 @@ export function useMetamagicHandler(playerStats, campaignName, cfClearPending, g
 
     const metaCtx = buildMetamagicContext(pending, result, usePsionicPayment)
     const result2 = await prepareMetamagicCast(playerStats, campaignName, pending, metaCtx, usePsionicPayment)
-    onExecute(result2.modifiedSpell, result2.metaCtx)
+    // S293 / SP-005 family completion: the unpaid refusal + commit hand-off
+    // (hoisted — see commitMetamagicCast).
+    commitMetamagicCast(result2, pending, { campaignName, playerStats, setPopupHtml, onExecute })
   }
 
   const handleSkip = async () => {
@@ -109,6 +139,13 @@ export function useMetamagicHandler(playerStats, campaignName, cfClearPending, g
       isUpcast: false,
       freeCastAuthorized,
     })
+    // S293 / SP-005 family completion — same unpaid refusal face as the
+    // confirm leg (the skip lane pays at the base level: isUpcast false above).
+    const refusal = resolveUnpaidConfirmRefusal(result.metaCtx, pending.spellLevel, pending.spellName)
+    if (refusal) {
+      refuseUnpaidMetamagicCast(refusal, { campaignName, casterName: playerStats.name, spellName: pending.spellName, setPopupHtml })
+      return
+    }
     onExecute(result.modifiedSpell, result.metaCtx)
   }
 

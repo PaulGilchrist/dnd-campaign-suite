@@ -55,6 +55,8 @@ export default function useCharActionModals({
         handleConstellationSelect,
         handleFlurryOfBlowsConfirm,
         handleFlurryOfBlowsSkip,
+        handleFlurryElementalStrikesChoice,
+        handleFlurryElementalStrikesSkip,
         handleOpenHandFromFlurryConfirm,
         handleOpenHandFromFlurrySkip,
     } = useModalHandlers({
@@ -97,6 +99,8 @@ export default function useCharActionModals({
         handleConstellationSelect,
         handleFlurryOfBlowsConfirm,
         handleFlurryOfBlowsSkip,
+        handleFlurryElementalStrikesChoice,
+        handleFlurryElementalStrikesSkip,
         handleOpenHandFromFlurryConfirm,
         handleOpenHandFromFlurrySkip,
     };

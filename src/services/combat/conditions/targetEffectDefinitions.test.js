@@ -14,7 +14,9 @@
 // the setRuntimeValue arg tuple.
 // Census re-verified 2026-12-13 programmatically against the live module: 139 defs,
 // zero shape drift, castArmedSaves set {grease, sleet_storm, stinking_cloud, web}
-// and group set match.
+// and group set match. S287 (2026-12-23) added ONE def — 'hidden' (the 2014
+// Hide-check state Magical Ambush keys on; owner ruling Decision 2 "model it")
+// → 140 defs, group set unchanged.
 // Trim 2026-12-13: merged the empty-[]/null store register rows (identical `|| []`
 // fallback path); dropped 3 abilitySaveDisadvantageActive rows whose branch a sibling
 // row already pins (lowercase-saveType fold, worded-ability mismatch, '' saveType
@@ -59,6 +61,7 @@ const CENSUS = [
   ['frightful_presence_immunity', 'FP Immunity', 'fa-shield-halved', 'effect-buff', 'Defensive', ['source']],
   ['frightful_presence', 'Frightful Presence', 'fa-skull', 'effect-debuff', 'Defensive', ['source']],
   ['gaze_immunity', 'Gaze Immunity', 'fa-eye-slash', 'effect-buff', 'Defensive', ['source']],
+  ['hidden', 'Hidden', 'fa-user-ninja', 'effect-buff', 'Defensive', ['source']],
   ['infernal_wound', 'Infernal Wound', 'fa-droplet', 'effect-debuff', 'Defensive', ['source', 'dc', 'bleedDie'], { bleedDie: '1d10' }],
   ['ink_cloud', 'Ink Cloud', 'fa-smog', 'effect-debuff', 'Defensive', ['source']],
   ['multiattack_defense', 'Multiattack Defense', 'fa-shield-halved', 'effect-target-disadv', 'Defensive', ['source']],
@@ -271,6 +274,11 @@ describe('description copy guards', () => {
     // grant is 2024-only (ottosDanceHandler fix#37 book verify); the registry
     // names BOTH editions in the barkskin #8B idiom, never one as THE value.
     ['ottos_irresistible_dance', ['Its speed is 0', 'The 2024 spell also grants the Charmed condition; the 5e spell grants none']],
+    // S300 re-audit (owner doctrine 2026-12-23): the 2014 DEX failure grants
+    // PRONE ONLY (the turn-start CON save is the sole concentration-loss path —
+    // SRD 5.1 + PHB errata V2.0); the 2024 text folds the loss into the DEX
+    // failure. The registry names BOTH editions in the #8B idiom.
+    ['sleet_storm', ['the 2024 spell grants the Prone condition and loss of Concentration', 'the 5e spell grants Prone only', 'CON save (DC indicated) at the start of its turn']],
   ])('te "%s" copy stays in force', (effect, phrases) => {
     const def = getEffectDefinition(effect);
     for (const phrase of phrases) {
@@ -289,6 +297,14 @@ describe('description copy guards', () => {
     // verify 2026-12-20 — no initial save, speed_zero only); the edition-blind
     // grant claim must never return to ruleset-signal-less registry copy.
     expect(getEffectDefinition('ottos_irresistible_dance').description).not.toContain('It has the Charmed condition');
+  });
+
+  it('S300: the retired edition-blind "become Prone and lose Concentration" fold claim stays out of the Sleet Storm copy', () => {
+    // The 2014 DEX failure grants PRONE ONLY (SRD 5.1 "On a failed save, it
+    // falls prone"; the turn-start CON save — PHB errata V2.0 — is the sole
+    // concentration-loss path); the 2024-only fold must never be re-asserted
+    // as the edition-blind outcome in ruleset-signal-less registry copy.
+    expect(getEffectDefinition('sleet_storm').description).not.toContain('become Prone and lose Concentration');
   });
 });
 

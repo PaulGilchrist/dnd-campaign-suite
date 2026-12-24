@@ -4,6 +4,7 @@ import { cloneDeep } from 'lodash'
 
 import { executeSpellCast, refundSpellBreakerSlot } from './spellCastService.js'
 import spells5e from '../../../../public/data/spells.json'
+import spells2024 from '../../../../public/data/2024/spells.json'
 
 import * as runtime from '../../../hooks/runtime/useRuntimeState.js'
 import * as dice from '../../dice/diceRoller.js'
@@ -423,7 +424,25 @@ describe('spellCastService.js barrel — hub transport lane', () => {
     // the metamagicHeighten:false degrade fold through a completed cast.
     it('degrades a corrupt non-null activeConditions LOUDLY to metamagicHeighten:false — the cast still lands through the real save lane', async () => {
       const spell = blightDisk()
-      const ctx = makeCtx()
+      // S287 migration (strongest form): the corrupt-conditions throw is the
+      // 2024 leg's resolver contract — and the resolver now GATES its reads on
+      // the magical_ambush passive (a caster without it has no conditions read
+      // to corrupt), so the caster carries the real passive + rules '2024'.
+      // The 2024 caster routes lookupFullSpell to the 2024 dataset — the local
+      // re-stub serves it (the file-wide stub pins the 5e master lane for the
+      // other tests' fetch censuses).
+      vi.stubGlobal('fetch', vi.fn((url) => {
+        fetchCalls.push(url)
+        if (url === '/data/spells.json') return Promise.resolve(jsonResponse(spells5e))
+        if (url === '/data/2024/spells.json') return Promise.resolve(jsonResponse(spells2024))
+        return Promise.reject(new Error(`unexpected fetch in master lane: ${url}`))
+      }))
+      const ctx = makeCtx({
+        playerStats: makePlayerStats({
+          rules: '2024',
+          automation: { passives: [{ type: 'passive_rule', effect: 'magical_ambush' }] },
+        }),
+      })
       runtime.getRuntimeValue.mockImplementation((_character, key) => {
         if (key === 'activeConditions') return 'not-an-array'
         return undefined

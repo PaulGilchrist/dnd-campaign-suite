@@ -274,7 +274,14 @@ describe('CharActions Hide/Dodge click lane', () => {
     const { setPopupHtml, rollSkillCheck } = stubRollLane();
     stubRuntimeState({ lastAttack: { d20: 12, bonus: 5, total: 17 } });
 
-    await renderCharActions({ playerStats: makeStealthStats(5) }, setPopupHtml);
+    // S302: pinned to the 2024 lane — the component wiring test proves the
+    // props→handler→store lane (the stamp shape is owned byte-exact by the hook
+    // lane); the 2024 DC-15 → Invisible grant is the face whose stamp wiring
+    // (condition + buff) this row asserts. The 2014 contest's te write is
+    // owned by useCharActionsHideAction.test.js.
+    const stats = makeStealthStats(5);
+    stats.rules = '2024';
+    await renderCharActions({ playerStats: stats }, setPopupHtml);
     await clickByText('Hide');
 
     // Exact bonus pins playerStats skill data reaching the roll; {} proves no

@@ -12,6 +12,7 @@ import { createSaveListener, buildSaveDc } from '../../common/savePrompt.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
+import { resolveElementalStrikesOffer, applyElementalStrikesSave } from './elementalStrikesHandler.js';
 
 // CLA-144: resolve EVERY token in the heal formula to a number before
 // rollExpression — the unresolved literal 'WIS modifier' made parseExpression
@@ -552,6 +553,60 @@ async function applyHandOfHarmDamage({ cs, targetName, damageExpression, handOfH
     }
 }
 
+// S288 (fixpass — Flurry of Blows EA per-strike extension) — the Flurry lane's
+// per-strike Elemental Strikes chooser seam. The book grants the elemental
+// choice per HIT ("Whenever you hit with your Unarmed Strike, you can cause it
+// to deal your choice of Acid, Cold, Fire, Lightning, or Thunder damage rather
+// than its normal damage type" — 2024/classes.json:6713-6726); this lane
+// resolves it by pausing EACH hit strike on the host's chooser
+// (requestElementalChoice — the host opens the modal and resolves the promise
+// on the monk's answer) BEFORE the strike's damage is rolled/applied, so the
+// typed damage lands as the book's "deal your choice of ... damage rather than
+// its normal damage type". Returns the chosen book type, or null = the strike
+// lands at its NORMAL type (an explicit skip, or a validate-first refusal — the
+// EA face is honestly refused, never fabricated: the strike's damage itself is
+// real and lands untouched).
+async function resolveFlurryElementalStrikeChoice({ eaOffer, targetName, playerName, requestElementalChoice, attackNumber, numAttacks }) {
+    // Validate-first (no-fallback law, charter Class A): the host MUST thread the
+    // chooser for an EA-active monk. A missing callback is a host defect — refuse
+    // the EA face LOUDLY (the strike still lands at its normal type — the same
+    // per-strike degrade shape the pipeline face's corrupt-contract refusal
+    // carries: "choice not offered; the strike lands at its normal damage
+    // type"), never fabricate a type or a save.
+    if (typeof requestElementalChoice !== 'function') {
+        console.error(`[bonusAttacksHandler] Refusing Elemental Strikes on ${targetName} for ${playerName} — the Flurry host threaded no elemental-choice chooser (requestElementalChoice). The strike lands at its normal damage type; no save forced.`);
+        return null;
+    }
+    const answer = await requestElementalChoice({ targetName, attackNumber, numAttacks, types: eaOffer.types });
+    // Validate-first on the answer: the book FIXES the five types — a chooser
+    // face that is neither one of them nor an explicit skip is refused loudly,
+    // and the strike lands at its normal type (the EA face is never fabricated).
+    if (answer && typeof answer.chosenType === 'string' && eaOffer.types.includes(answer.chosenType)) {
+        return answer.chosenType;
+    }
+    if (answer && answer.skipped === true) {
+        return null;
+    }
+    console.error(`[bonusAttacksHandler] Refusing Elemental Strikes on ${targetName} for ${playerName} — the elemental chooser answered with neither a book elemental type (${eaOffer.types.join('/')}) nor an explicit skip:`, answer);
+    return null;
+}
+
+// S288 — resolve this Flurry strike's Elemental Strikes face BEFORE the damage
+// roll: the shared offer gate (elementalStrikesHandler.resolveElementalStrikesOffer
+// — row + flag + contract + DC, ONE canonical resolver with the pipeline face) +
+// the per-strike chooser pause. Returns { damageType, elementalStrike }: the
+// strike's damage type (the chosen book type, else the weapon row's normal type)
+// and the offer to fire the shared save-or-move leg for (null = no typed strike,
+// no save). A MISS never reaches here (the host gates on hit — "whenever you
+// hit"); the Hand of Healing leg is a heal, not a typed strike (its own branch).
+async function resolveFlurryStrikeElementalFace({ playerStats, campaignName, targetName, playerName, requestElementalChoice, attackNumber, numAttacks, normalDamageType }) {
+    const eaOffer = resolveElementalStrikesOffer(playerStats, campaignName);
+    if (!eaOffer) return { damageType: normalDamageType, elementalStrike: null };
+    const chosenType = await resolveFlurryElementalStrikeChoice({ eaOffer, targetName, playerName, requestElementalChoice, attackNumber, numAttacks });
+    if (!chosenType) return { damageType: normalDamageType, elementalStrike: null };
+    return { damageType: chosenType, elementalStrike: eaOffer };
+}
+
 async function resolveFlurryHitStrike(ctx) {
     const {
         cs, targetName, damageFormula, damageType, isCrit, campaignName, playerName,
@@ -561,6 +616,12 @@ async function resolveFlurryHitStrike(ctx) {
 
     let damageResult = null;
     let finalDamage = 0;
+    // S288: the strike's EFFECTIVE damage type for the ledger — the weapon
+    // row's normal type by default (a heal lands it, as do a skipped or a
+    // refused EA face — the documented normal-type landing, never a
+    // fabrication); a TYPED Elemental Strikes strike replaces it with the
+    // chosen book type below.
+    let strikeDamageType = damageType;
 
     const isHealingStrike = hasFlurryHealingHarm && ctx.flurryHealingHarmUses > 0 && healingTarget;
     const isHandOfHarmStrike = hasFlurryHealingHarm && !isHealingStrike && handOfHarmAuto;
@@ -574,12 +635,35 @@ async function resolveFlurryHitStrike(ctx) {
         flurryHealingHarmUses = outcome.flurryHealingHarmUses;
         damageResult = outcome.damageResult;
     } else {
-        const outcome = await applyFlurryAttackDamage({ cs, targetName, damageFormula, damageType, isCrit, campaignName, playerName });
+        // S288 (fixpass — Flurry of Blows EA per-strike extension): Elemental
+        // Attunement ELEMENTAL STRIKES — this lane's per-strike EA face. The book
+        // grants the per-hit elemental choice on EVERY Unarmed Strike hit, and
+        // every Flurry strike IS an Unarmed Strike (both rulesets author
+        // attackType:'unarmed_strike'). This lane fires rollExpression +
+        // applyDamageToTarget directly — it BYPASSES the attack pipeline, so the
+        // pipeline's EA face (attackRollPostDamage.js damageTypeModifiers step)
+        // cannot fire here; this face gives the lane the book grant through the
+        // SAME shared machinery: the shared offer gate
+        // (elementalStrikesHandler.resolveElementalStrikesOffer), the per-strike
+        // chooser pause (the host's requestElementalChoice — each hit strike
+        // awaits its own answer BEFORE its damage is rolled, so the typed damage
+        // lands as the book's "deal your choice of ... damage rather than its
+        // normal damage type"), and the shared save-or-move leg
+        // (applyElementalStrikesSave — the canonical commit shape both pipeline
+        // lanes call).
+        const elemental = await resolveFlurryStrikeElementalFace({
+            playerStats, campaignName, targetName, playerName,
+            requestElementalChoice: ctx.requestElementalChoice,
+            attackNumber: ctx.attackNumber, numAttacks: ctx.numAttacks,
+            normalDamageType: damageType,
+        });
+        const outcome = await applyFlurryAttackDamage({ cs, targetName, damageFormula, damageType: elemental.damageType, isCrit, campaignName, playerName });
         // No-fallback law (charter Class A — fixpass#1051, the #1047 A13/A14
         // shape): null is applyFlurryAttackDamage's refusal (it logged the
         // defect loudly) — hand the host the stop BEFORE the ledger/roll
         // accumulations, the Hand of Harm save arming and the rider queue (the
-        // lane stops against the engine's stop contract).
+        // lane stops against the engine's stop contract). The EA save leg below
+        // sits AFTER this gate: a strike that never landed forces no save.
         if (outcome == null) {
             return { refusal: true };
         }
@@ -589,6 +673,28 @@ async function resolveFlurryHitStrike(ctx) {
         // CLA-143: track rolled totals too — finalDamage death-clamps to 0 on
         // corpses, so "Total damage dealt: 0" alone was dishonest in the ledger.
         ctx.totalRolledRef.value += damageResult.rawDamage;
+        // S288: the ledger's effective type — the chosen book type for a typed
+        // strike, the weapon row's normal type otherwise (the face's own
+        // normal-type landing).
+        strikeDamageType = elemental.damageType;
+
+        // S288: a TYPED strike forces the shared save-or-move leg —
+        // fire-and-forget exactly like the pipeline lanes' commit faces
+        // (useModalHandlers.handleElementalStrikesChoice / the standalone twin
+        // in useAttackDamageResolution): the typed damage has landed, the save
+        // prompt parks on the target's screen until answered (adjudication
+        // prompts wait indefinitely — no game timer), and the 10-foot move is
+        // LOG-ONLY (GM-enforced token position — the OHT-push precedent).
+        if (elemental.elementalStrike) {
+            applyElementalStrikesSave({
+                targetName,
+                saveType: elemental.elementalStrike.saveType,
+                saveDc: elemental.elementalStrike.saveDc,
+                playerName,
+                featureName: elemental.elementalStrike.featureName,
+                campaignName,
+            }).catch((e) => { console.error('[bonusAttacksHandler] elementalStrikesSave error:', e); });
+        }
 
         registerHandOfHarmSave({
             isHandOfHarmStrike, handOfHarmAuto, finalDamage, rawDamage: damageResult.rawDamage, cs, targetName,
@@ -607,7 +713,7 @@ async function resolveFlurryHitStrike(ctx) {
         }
     }
 
-    return { damageResult, finalDamage, flurryHealingHarmUses };
+    return { damageResult, finalDamage, flurryHealingHarmUses, strikeDamageType };
 }
 
 function logFlurryStrikeRolls(attackResult, ctx) {
@@ -887,7 +993,7 @@ function buildFlurryResultPopup({ featureName, attackResults, numAttacks, totalD
     return result;
 }
 
-export async function applyFlurryOfBlows({ action, playerStats, campaignName, _mapName, distribution, numAttacks, healingTarget = null }) {
+export async function applyFlurryOfBlows({ action, playerStats, campaignName, _mapName, distribution, numAttacks, healingTarget = null, requestElementalChoice }) {
     const playerName = playerStats.name;
     const featureName = action.name;
 
@@ -947,6 +1053,11 @@ export async function applyFlurryOfBlows({ action, playerStats, campaignName, _m
         };
     }
 
+    // S288: the GLOBAL strike index (across the whole distribution — the
+    // per-target `i + 1` attackNumber resets per target) the Elemental Strikes
+    // chooser request carries, so the modal can name the strike honestly
+    // ("Strike 2 of 3").
+    let strikeIndex = 0;
     for (const [targetName, attackCount] of Object.entries(distribution)) {
         if (!attackCount || attackCount <= 0) continue;
 
@@ -954,10 +1065,15 @@ export async function applyFlurryOfBlows({ action, playerStats, campaignName, _m
         if (!snapshot) continue;
 
         for (let i = 0; i < attackCount; i++) {
+            strikeIndex += 1;
             const d20Roll = rollD20();
             const { totalAttack, isCrit, hit } = rollFlurryAttackRoll(d20Roll, attackBonus, snapshot.ac);
 
             let damageResult = null;
+            // S288: the miss/heal default is the weapon row's normal type (the
+            // existing ledger face); a hit's typed strike replaces it from the
+            // strike resolver's effective type.
+            let strikeDamageType = damageType;
 
             if (hit) {
                 const outcome = await resolveFlurryHitStrike({
@@ -965,6 +1081,11 @@ export async function applyFlurryOfBlows({ action, playerStats, campaignName, _m
                     hasFlurryHealingHarm, healingTarget, handOfHarmAuto, handOfHealingAuto, openHandFeature,
                     pendingOpenHandTargets, playerStats, featureName, targetSnapshots,
                     handOfHarmSavePromises, totalDamageRef, totalRolledRef, flurryHealingHarmUses, _mapName,
+                    // S288: the per-strike Elemental Strikes chooser seam — the
+                    // host's callback (undefined for a non-choosing host; the EA
+                    // face's validate-first guard refuses loudly then, and the
+                    // strike lands at its normal type).
+                    requestElementalChoice, attackNumber: strikeIndex, numAttacks,
                 });
                 // No-fallback law (charter Class A — fixpass#1051): the strike's
                 // damage leg REFUSED (loud console.error inside applyFlurryAttackDamage)
@@ -983,6 +1104,7 @@ export async function applyFlurryOfBlows({ action, playerStats, campaignName, _m
                 }
                 damageResult = outcome.damageResult;
                 flurryHealingHarmUses = outcome.flurryHealingHarmUses;
+                strikeDamageType = outcome.strikeDamageType;
             }
 
             const attackResult = {
@@ -994,12 +1116,12 @@ export async function applyFlurryOfBlows({ action, playerStats, campaignName, _m
                 hit,
                 isCrit,
                 damageResult,
-                _damageType: damageType,
+                _damageType: strikeDamageType,
             };
             attackResults.push(attackResult);
 
             logFlurryStrikeRolls(attackResult, {
-                playerName, featureName, attackBonus, damageFormula, damageType, campaignName, snapshot,
+                playerName, featureName, attackBonus, damageFormula, damageType: strikeDamageType, campaignName, snapshot,
             });
         }
     }

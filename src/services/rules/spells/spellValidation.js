@@ -42,10 +42,15 @@ async function getSpellCatalogIndex(version) {
 }
 
 // #47: the spell fields of a choose-one lineage option (2024 disk schema —
-// automation.options entries): the level-1 cantrip plus the level-3/5 table
-// spells. An option's non-spell fields (spellcastingAbility, darkvisionRange,
-// speedBonus, wizardCantripSwap) are not spell tokens and are never read.
-const LINEAGE_OPTION_SPELL_FIELDS = ['cantrip', 'level3Spell', 'level5Spell'];
+// automation.options entries): the level-1 cantrip plus the level-1/3/5 table
+// spells. S293: 'level1Spell' joined the list with the Gnome data-fidelity
+// fix — the 2024 PHB Gnomish Lineage has NO level ladder; Forest Gnome's
+// Speak with Animals is a level-1 grant ("You also always have the Speak with
+// Animals spell prepared" — PHB 2024), encoded as level1Spell on the option.
+// An option's non-spell fields (spellcastingAbility, darkvisionRange,
+// speedBonus, wizardCantripSwap, the *FreeCast usage specs) are not spell
+// tokens and are never read.
+const LINEAGE_OPTION_SPELL_FIELDS = ['cantrip', 'level1Spell', 'level3Spell', 'level5Spell'];
 
 // #47: a choose-one lineage table lane — the trait's automation.options entries
 // are objects whose `name` IS one of the race's subrace names (2024 Elf

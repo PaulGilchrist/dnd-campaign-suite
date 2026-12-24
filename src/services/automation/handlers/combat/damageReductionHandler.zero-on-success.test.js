@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-15
-// damageReductionHandler — ZERO-ON-SUCCESS (Intervene Shield) lane of the damageReduction quint.
+// damageReductionHandler — ZERO-ON-SUCCESS (Interpose Shield) lane of the damageReduction quint.
 // Owns handle() dispatch into handleZeroOnSuccess, the handleZeroOnSuccess-internal shield
 // gate, the interveneShieldTriggerRefusal gate table, the floor(rawDamage/2) heal maths, and
 // the ability_use + hp_change log composition. Lane map (handle() flow in damageReductionHandler.js):
@@ -149,7 +149,7 @@ function setupMocks() {
 
 // ── Tests ──────────────────────────────────────────────────────
 
-describe('damageReductionHandler — zero_on_success (Intervene Shield)', () => {
+describe('damageReductionHandler — zero_on_success (Interpose Shield)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     setupMocks();
@@ -229,7 +229,7 @@ describe('damageReductionHandler — zero_on_success (Intervene Shield)', () => 
           characterName: 'TestHero',
           abilityName: 'Defensive Reaction',
           // fixpass#325: the heal log interpolates the action's own name — this
-          // fixture carries a CUSTOM name (stock row: 'Intervene Shield'), so
+          // fixture carries a CUSTOM name (stock row: 'Interpose Shield'), so
           // the pin proves the custom name reaches BOTH the abilityName field
           // and the description (the pre-fix hardcoded byte pinned the stock
           // name beside the custom abilityName — the coexistence defect).
@@ -304,7 +304,7 @@ describe('damageReductionHandler — zero_on_success (Intervene Shield)', () => 
 // on auto.effect === 'zero_on_success'; the interveneShieldTriggerRefusal gate
 // table reads the SAVE record — rollType/saveType/saveResult — never the row),
 // so this drill proves the 5e row's authored automation — mirroring the 2024
-// Intervene Shield shape (2024/feats.json) — collects into the reactions bucket
+// Interpose Shield shape (2024/feats.json) — collects into the reactions bucket
 // and is consumed by the SAME handle() path end-to-end. The retained benefit-2
 // row (shield_bonus_to_saves / shield_ac_bonus — inert pending an equipped-
 // shield AC lookup, which has no token precedent) must still collect unchanged.
@@ -324,7 +324,7 @@ describe('5e Shield Master disk row — zero_on_success consumption (PP60 row 7)
     damageRollback.findLastAttack.mockResolvedValue({ attackEvent: validSaveEvent() });
   });
 
-  it('the row authors the zero_on_success automation mirroring the 2024 Intervene Shield shape', () => {
+  it('the row authors the zero_on_success automation mirroring the 2024 Interpose Shield shape', () => {
     const entries = Array.isArray(shieldMaster.automation) ? shieldMaster.automation : [shieldMaster.automation];
     expect(entries.find(a => a.effect === 'zero_on_success')).toMatchObject({
       type: 'damage_reduction',

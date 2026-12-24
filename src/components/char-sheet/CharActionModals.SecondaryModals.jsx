@@ -7,6 +7,7 @@ import WarpingImplosionModal from './modals/WarpingImplosionModal.jsx';
 import AOEConditionModal from './modals/shared/AOEConditionModal.jsx';
 import HypnoticPatternModal from './modals/shared/HypnoticPatternModal.jsx';
 import SleepModal from './modals/shared/SleepModal.jsx';
+import ColorSprayModal from './modals/shared/ColorSprayModal.jsx';
 import TashasLaughterModal from './modals/shared/TashasLaughterModal.jsx';
 import SilenceModal from './modals/SilenceModal.jsx';
 import MassSuggestionModal from './modals/shared/MassSuggestionModal.jsx';
@@ -106,6 +107,15 @@ function SpellEffectModals({ mergedModalState, setModalState, setPopupHtml, char
                 <SleepModal
                     {...mergedModalState.sleepModal}
                     onClose={() => setModalState({ sleepModal: null })}
+                />
+            )}
+            {/* S291 (owner ruling 2026-12-23): the 5e Color Spray HP-pool chooser
+                (modalSpells.handleColorSpray's no-dc face; the 2024 save face
+                keeps its landed save-path lane and never mounts here). */}
+            {mergedModalState.colorSprayModal && (
+                <ColorSprayModal
+                    {...mergedModalState.colorSprayModal}
+                    onClose={() => setModalState({ colorSprayModal: null })}
                 />
             )}
             {mergedModalState.hypnoticPatternModal && (
@@ -653,6 +663,8 @@ function SecondaryModals({
     handleDivineInterventionCast,
     handleClockworkCavalcadeChoice,
     handleFlurryOfBlowsConfirm,
+    handleFlurryElementalStrikesChoice,
+    handleFlurryElementalStrikesSkip,
     playerStats,
     campaignName,
     characters,
@@ -914,6 +926,8 @@ function SecondaryModals({
                 handleDamageTypeModifierSkip={handleDamageTypeModifierSkip}
                 handleElementalStrikesChoice={handleElementalStrikesChoice}
                 handleElementalStrikesSkip={handleElementalStrikesSkip}
+                handleFlurryElementalStrikesChoice={handleFlurryElementalStrikesChoice}
+                handleFlurryElementalStrikesSkip={handleFlurryElementalStrikesSkip}
                 handleFeatureChoiceConfirm={handleFeatureChoiceConfirm}
                 handleFeatureChoiceSkip={handleFeatureChoiceSkip}
                 handleClockworkCavalcadeRepairConfirm={handleClockworkCavalcadeRepairConfirm}

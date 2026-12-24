@@ -1193,7 +1193,7 @@ async function executeMissileThrow({ playerName, targetName, campaignName, featu
         : `${featureName}: The caught missile misses ${targetName}.`);
 }
 
-// Intervene Shield trigger gates — returns a refusal popup, or null when valid.
+// Interpose Shield trigger gates — returns a refusal popup, or null when valid.
 // W13=A (unlogged-refusal family, tail-D): all six gates DENY the zero_on_success
 // press (CharReactions → damage_reduction bucket → handleZeroOnSuccess) with the
 // heal/log writes strictly downstream = Face-D terminal refusals; each fires its
@@ -1241,7 +1241,7 @@ function interveneShieldTriggerRefusal(featureName, auto, playerName, lastAttack
 async function handleZeroOnSuccess(action, playerStats, campaignName) {
     const auto = action.automation;
     const playerName = playerStats.name;
-    const featureName = action.name || 'Intervene Shield';
+    const featureName = action.name || 'Interpose Shield';
 
     if (!hasShield(playerStats)) {
         // W13=A (unlogged-refusal family, tail-D): copy-identical twin of the
@@ -1293,7 +1293,7 @@ async function handleZeroOnSuccess(action, playerStats, campaignName) {
         timestamp: Date.now(),
     }).catch((e) => { console.error("[interveneShield] Error logging:", e); });
 
-    await logInterveneShieldHeal(campaignName, playerName, playerStats, featureName, actualHeal);
+    await logInterposeShieldHeal(campaignName, playerName, playerStats, featureName, actualHeal);
 
     return {
         type: 'popup',
@@ -1308,7 +1308,7 @@ async function handleZeroOnSuccess(action, playerStats, campaignName) {
     };
 }
 
-async function logInterveneShieldHeal(campaignName, playerName, playerStats, featureName, actualHeal) {
+async function logInterposeShieldHeal(campaignName, playerName, playerStats, featureName, actualHeal) {
     if (actualHeal <= 0) return;
     const currentHp = getRuntimeValue(playerName, 'currentHitPoints', campaignName) ?? playerStats.computedStats?.currentHp ?? 0;
     const maxHp = getRuntimeValue(playerName, 'hitPoints', campaignName) ?? playerStats.computedStats?.maxHp ?? 0;

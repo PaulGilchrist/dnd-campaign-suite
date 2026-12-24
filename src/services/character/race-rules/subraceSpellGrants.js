@@ -7,7 +7,12 @@
  *
  * Disk faces (one per concept — the 2026-12-21 census found the subrace faces;
  * #1121 added the first race-level face):
- *  - `trait.spells`: [{ name, min_character_level? }] — DEFINITE grants.
+ *  - `trait.spells`: [{ name, min_character_level?, free_cast? }] — DEFINITE
+ *    grants. S293: `free_cast` ({ uses: positive-integer | 'proficiency_bonus',
+ *    recharge: 'long_rest' }) is the BOOK-STATED free-cast usage limit on the
+ *    grant ("you can cast it once with this trait and regain the ability to do
+ *    so when you finish a long rest" — PHB 2014 Drow Magic / Infernal Legacy;
+ *    EEPCC Earth Genasi Merge with Stone). Absence = unlimited (cantrip rows).
  *    Race-level: Tiefling "Infernal Legacy" (Thaumaturgy; Hellish Rebuke at
  *    character 3; Darkness at 5 — #1121, the book-true PHB ladder; the retired
  *    race-name carrier in spellCalc.js read this face). Subrace racial_traits:
@@ -31,12 +36,33 @@
  * states).
  */
 
-// One `spells` row → { name, minCharacterLevel } or null (loud refusal).
+// S293: the book-stated free-cast usage limit on a `spells` row — the
+// `free_cast` face ({ uses, recharge }). VALIDATION (no-fallback law, same
+// bar as min_character_level): uses is a positive integer or the disk idiom
+// 'proficiency_bonus' (the Goliath Cloud's Jaunt spelling — races.json
+// subraces[].traits[].automation); recharge is 'long_rest' (every book face
+// this build encodes recharges at the long rest — "regain the ability to do
+// so when you finish a long rest"). A malformed face refuses ITS ROW (the
+// disk row is corrupt; granting half of it would fabricate a shape the disk
+// never stated). Absence is honest: no face = an unlimited grant (the
+// Beguiling precedent — no stated limit = no limit; cantrip rows carry none).
+function readFreeCastRow(row, context) {
+    if (row.free_cast === undefined) return null;
+    const fc = row.free_cast;
+    const usesValid = (Number.isInteger(fc?.uses) && fc.uses > 0) || fc?.uses === 'proficiency_bonus';
+    if (!fc || typeof fc !== 'object' || Array.isArray(fc) || !usesValid || fc.recharge !== 'long_rest') {
+        console.error(`[subraceSpellGrants] malformed free_cast on "${row.name}" for ${context}: ${JSON.stringify(fc)} — expected { uses: positive-integer | 'proficiency_bonus', recharge: 'long_rest' }; refusing the row`);
+        return undefined; // sentinel: refuse the row (loud)
+    }
+    return { uses: fc.uses, recharge: fc.recharge };
+}
+
+// One `spells` row → { name, minCharacterLevel, freeCast? } or null (loud refusal).
 // A malformed min_character_level refuses the row — never grants it ungated
 // (that would fabricate a wider grant than the disk states).
 function readSpellRow(row, context) {
     if (!row || typeof row !== 'object' || Array.isArray(row) || typeof row.name !== 'string' || !row.name.trim()) {
-        console.error(`[subraceSpellGrants] malformed spells row for ${context}: ${JSON.stringify(row)} — expected { name, min_character_level? }; refusing the row`);
+        console.error(`[subraceSpellGrants] malformed spells row for ${context}: ${JSON.stringify(row)} — expected { name, min_character_level?, free_cast? }; refusing the row`);
         return null;
     }
     let minCharacterLevel = null;
@@ -47,7 +73,11 @@ function readSpellRow(row, context) {
         }
         minCharacterLevel = row.min_character_level;
     }
-    return { name: row.name.trim(), minCharacterLevel };
+    const freeCast = readFreeCastRow(row, context);
+    if (freeCast === undefined) return null; // malformed free_cast — the row is refused (loud, above)
+    return freeCast
+        ? { name: row.name.trim(), minCharacterLevel, freeCast }
+        : { name: row.name.trim(), minCharacterLevel };
 }
 
 // The DEFINITE-grant face: trait.spells → { name, minCharacterLevel }[] (loud
@@ -56,7 +86,7 @@ function readSpellGrants(trait, context) {
     const grants = [];
     if (trait.spells === undefined) return grants;
     if (!Array.isArray(trait.spells)) {
-        console.error(`[subraceSpellGrants] unexpected spells shape for ${context}: ${JSON.stringify(trait.spells)} — expected an array of { name, min_character_level? } rows; granting nothing`);
+        console.error(`[subraceSpellGrants] unexpected spells shape for ${context}: ${JSON.stringify(trait.spells)} — expected an array of { name, min_character_level?, free_cast? } rows; granting nothing`);
         return grants;
     }
     for (const row of trait.spells) {
@@ -87,7 +117,7 @@ function readChoiceMenu(trait, context) {
 /**
  * @param {object} trait - a racial_traits row (any input; malformed → loud empty)
  * @param {string} context - whose trait this is, for the error messages
- * @returns {{ grants: Array<{ name: string, minCharacterLevel: number|null }>, choicePool: string[], choiceCount: number }}
+ * @returns {{ grants: Array<{ name: string, minCharacterLevel: number|null, freeCast?: { uses: number|string, recharge: string } }>, choicePool: string[], choiceCount: number }}
  */
 export function readSubraceSpellGrants(trait, context) {
     if (!trait || typeof trait !== 'object' || Array.isArray(trait)) {

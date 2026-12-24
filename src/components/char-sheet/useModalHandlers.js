@@ -34,6 +34,20 @@ import { buildSaveDc } from '../../services/automation/common/savePrompt.js';
 // leaves the same target retryable, never wedged.
 const openHandFromFlurryInFlight = new WeakMap();
 
+// S288 (fixpass — Flurry of Blows EA per-strike extension): the per-strike
+// Elemental Strikes chooser carrier for the Flurry lane — the openHandFromFlurry
+// carrier idiom above, adapted to this lane's shape. The Flurry strike loop
+// (bonusAttacksHandler.applyFlurryOfBlows) PAUSES on each hit strike: the host's
+// requestElementalChoice callback arms the resolver here and opens the chooser
+// modal (modalState.flurryElementalChoice — the request object IS the
+// per-lane-instance key); the answer handlers resolve it, and the loop resumes
+// with the monk's answer BEFORE that strike's damage is rolled. The carrier
+// cannot be a useRef (this hook is called as a plain function in tests — the
+// :22-24 constraint above) and cannot live in modalState (state is data; the
+// resolver is a function): the request object is the key, deleted on answer
+// (honest unlatch — a same-tick double-press finds no resolver and is inert).
+const flurryElementalChoiceResolvers = new WeakMap();
+
 // fixpass#1159 (S87 cleave/option-modal token family — #1148's 6a/6b ruling
 // shape composed for this lane's option-label face; the step/standalone twins
 // are resolveUnarmedRiderOption in attackRollPostDamage.js and
@@ -395,6 +409,48 @@ export default function useModalHandlers({
         setModalState({ weaponKindMasteryModal: null });
     };
 
+    // S288 (fixpass — Flurry of Blows EA per-strike extension) — the Flurry
+    // lane's per-strike Elemental Strikes chooser seam (the host half). The
+    // strike loop awaits this callback on EVERY hit of an EA-active monk
+    // (the book's per-hit grant: "Whenever you hit with your Unarmed Strike,
+    // you can cause it to deal your choice of Acid, Cold, Fire, Lightning, or
+    // Thunder damage rather than its normal damage type"). The callback arms
+    // the module carrier's resolver for the request object and opens the
+    // chooser modal; the promise resolves on the monk's answer (a type or an
+    // explicit skip) and the loop resumes with the typed damage BEFORE the
+    // strike lands. The request waits INDEFINITELY (adjudication doctrine — no
+    // game timer); Skip is the decline face (the book's "you can cause it to
+    // deal" — a skip lands the normal type, forces no save).
+    const requestElementalChoice = (request) => new Promise((resolve) => {
+        flurryElementalChoiceResolvers.set(request, resolve);
+        setModalState({ flurryElementalChoice: request });
+    });
+
+    // The chooser's answer faces (InlineChoiceModals routes the type buttons +
+    // Skip here). Unmount-first + honest-unlatch: the resolver is DELETED before
+    // the resolve fires, so a same-tick double-press finds no resolver and is
+    // inert (the openHandFromFlurryInFlight carrier idiom). A handler with no
+    // open request (stale closure / already answered) is a no-op.
+    const handleFlurryElementalStrikesChoice = (chosenType) => {
+        const request = modalState.flurryElementalChoice;
+        if (!request) return;
+        const resolve = flurryElementalChoiceResolvers.get(request);
+        if (!resolve) return;
+        flurryElementalChoiceResolvers.delete(request);
+        setModalState({ flurryElementalChoice: null });
+        resolve({ chosenType });
+    };
+
+    const handleFlurryElementalStrikesSkip = () => {
+        const request = modalState.flurryElementalChoice;
+        if (!request) return;
+        const resolve = flurryElementalChoiceResolvers.get(request);
+        if (!resolve) return;
+        flurryElementalChoiceResolvers.delete(request);
+        setModalState({ flurryElementalChoice: null });
+        resolve({ skipped: true });
+    };
+
     const handleFlurryOfBlowsConfirm = async (result) => {
         const flurryPayload = modalState.flurryOfBlowsModal;
         if (!flurryPayload) return;
@@ -464,7 +520,7 @@ export default function useModalHandlers({
             }
         }
 
-        const applyResult = await applyFlurryOfBlows({ action, playerStats, campaignName, _mapName: mapName, distribution: result.distribution, numAttacks });
+        const applyResult = await applyFlurryOfBlows({ action, playerStats, campaignName, _mapName: mapName, distribution: result.distribution, numAttacks, requestElementalChoice });
         if (!applyResult) return;
 
         if (applyResult.handOfHarmSavePromises && applyResult.handOfHarmSavePromises.length > 0) {
@@ -496,7 +552,7 @@ export default function useModalHandlers({
     };
 
     const executeFlurryWithHealing = async ({ action, playerStats, campaignName, mapName, numAttacks, distribution, healingTarget }) => {
-        const applyResult = await applyFlurryOfBlows({ action, playerStats, campaignName, _mapName: mapName, distribution, numAttacks, healingTarget });
+        const applyResult = await applyFlurryOfBlows({ action, playerStats, campaignName, _mapName: mapName, distribution, numAttacks, healingTarget, requestElementalChoice });
         if (!applyResult) return;
 
         if (applyResult.handOfHarmSavePromises && applyResult.handOfHarmSavePromises.length > 0) {
@@ -528,7 +584,7 @@ export default function useModalHandlers({
     };
 
     const executeFlurryWithoutHealing = async ({ action, playerStats, campaignName, mapName, numAttacks, distribution }) => {
-        const applyResult = await applyFlurryOfBlows({ action, playerStats, campaignName, _mapName: mapName, distribution, numAttacks });
+        const applyResult = await applyFlurryOfBlows({ action, playerStats, campaignName, _mapName: mapName, distribution, numAttacks, requestElementalChoice });
         if (!applyResult) return;
 
         if (applyResult.openHandTargets && applyResult.openHandTargets.length > 0) {
@@ -670,6 +726,8 @@ export default function useModalHandlers({
         handleWeaponKindMasteryClose,
         handleFlurryOfBlowsConfirm,
         handleFlurryOfBlowsSkip,
+        handleFlurryElementalStrikesChoice,
+        handleFlurryElementalStrikesSkip,
         handleOpenHandFromFlurryConfirm,
         handleOpenHandFromFlurrySkip,
     };

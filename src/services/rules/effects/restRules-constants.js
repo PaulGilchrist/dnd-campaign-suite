@@ -104,9 +104,13 @@ export const SHORT_REST_RESOURCES = [
   'psionicEnergy',
   // CLA-355: Telekinetic Thrust re-arms on a Short or Long Rest (app-data truth)
   'telekineticThrustUses',
-  // CLA-382: War Priest recharges on a Short Rest (classes.json 'short_rest').
-  // Null = re-arm (handler reads `getRuntimeValue(...) ?? usesMax`).
-  'warPriestUses',
+  // S300 re-audit: 'warPriestUses' LEFT this array — the War Priest
+  // short-rest recharge is 2024-ONLY (2024 book: "You regain all expended uses
+  // when you finish a Short or Long Rest"; 2014 PHB p.63: "You regain all
+  // expended uses when you finish a long rest" — LR-only), and this array fans
+  // out unconditionally (CLA-048 law). The 2024 re-arm rides the ruleset-gated
+  // addWarPriestShortRestReArm helper (restRules-shortRest.js — the Dark One's
+  // Own Luck shape); the Long Rest null re-arm below stays for both editions.
   'focusPoints',
   'superiorityDice',
   'kiPoints',
@@ -122,7 +126,20 @@ export const SHORT_REST_RESOURCES = [
   // CLA-048: Celestial Revelation recharge is 'long_rest' (2024 races.json) —
   // it must NOT re-arm on a Short Rest; LONG_REST_RESOURCES owns the key.
   '_War_Gods_Blessing_active',
-   'spellThiefUses',
+  // S295 census (shared-key rest-re-arm integrity): 'spellThiefUses' was
+  // REMOVED from this array. The 2024 Rogue > Arcane Trickster lv17
+  // 'Spell Thief' row (public/data/2024/classes.json) authors a
+  // LONG-REST-ONLY face — automation.oncePerLongRest:true + "Once per Long
+  // Rest" (2024 PHB p.132-133, book-verified) — spellThiefHandler refuses
+  // with "Recharges after a Long Rest" (pool default 1), and the Long Rest
+  // lane re-arms it via the dedicated resetSpellThiefTracking (=1) plus the
+  // LONG_REST_RESOURCES batch null below. This unconditional fan-out would
+  // re-arm the spent use at a SHORT rest — the face the disk/book deny
+  // (CLA-048 law: a long-rest-only key must NOT ride this array;
+  // LONG_REST_RESOURCES owns it). The key is edition-EXCLUSIVE (2024-only —
+  // no 5e 'Spell Thief' row exists and no 5e lane writes the key), so unlike
+  // the S294 shared-key shape NO ruleset gate is needed: plain removal is
+  // the whole fix. Pin: restRules-constants.s295-spell-thief.test.js.
    'strokeOfLuckUsed',
    '_Boon_of_Combat_Prowess_usedRound',
     'encouragingSongUses',

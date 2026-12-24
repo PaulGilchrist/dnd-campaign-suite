@@ -15,6 +15,7 @@ import utils from '../../../services/ui/utils.js'
 import { sweepRestClocks } from './zoneDurationClock.js'
 import { getCelestialResilienceSelfTempHp } from './restRules-celestialResilience.js'
 import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
+import { collectRaceGrantFreeCastSpecs, raceFreeCastLatchKey } from '../spells/spellPreparationService.js'
 
 // Campaign targetEffect keys cleared on long rest, in original evaluation order.
 // Each entry is a list of effect keys removed by one read/filter/write cycle.
@@ -594,6 +595,19 @@ function logLongRestSummary(name, playerStats, campaignName, flags) {
 // Shadow Magic: chosen spell + Invisibility) — consumer keys in spellPreparationService
 // are `_${feature}_${Spell}_freeCastCount`; the old `_shadowTouchedSpell_freeCastCount`
 // reset matched no writer/consumer, leaving those free casts permanently spent.
+// S293: race-grant free-cast latches — the book-stated usage limits on
+// race-granted spells (1/LR or PB/LR per face) re-arm at the Long Rest ("you
+// regain the ability to cast it in that way when you finish a Long Rest"). The
+// specs resolve off the same disk faces the cast seam reads (2024 lineage
+// options / 5e traits' free_cast rows); null = fresh is the same re-arm
+// contract as the CLA-252/CLA-308 keys above. Helper hoisted to hold
+// resetPerSpellFreeCastCounters' complexity ceiling (§45 idiom).
+function resetRaceGrantFreeCastCounters(name, playerStats, campaignName) {
+  for (const spec of collectRaceGrantFreeCastSpecs(playerStats, campaignName)) {
+    setRuntimeValue(name, raceFreeCastLatchKey(spec.featureName, spec.spellName), null, campaignName, true)
+  }
+}
+
 function resetPerSpellFreeCastCounters(name, playerStats, campaignName) {
   const passives = playerStats.automation?.passives ?? []
   const phantasmalPassive = passives.find(p => p.type === 'phantasmal_creatures')
@@ -617,6 +631,7 @@ function resetPerSpellFreeCastCounters(name, playerStats, campaignName) {
       setRuntimeValue(name, `_${feature.name.replace(/\s+/g, '_')}_${spellName.replace(/\s+/g, '_')}_freeCastCount`, null, campaignName, true)
     })
   }
+  resetRaceGrantFreeCastCounters(name, playerStats, campaignName)
 }
 
 export async function applyLongRest(playerStats, campaignName) {

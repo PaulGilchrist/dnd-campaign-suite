@@ -43,6 +43,21 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
     applyTurnEndConditionRemoval: vi.fn(),
 }));
 
+// S302: the 2014 Hide contest resolves the GM board's observers + their
+// Passive Wisdom (Perception). Partial-mock the two lookup channels so the
+// contest faces are deterministic (the hider is a player — never an observer —
+// and Goblin 1 is the hostile observer at PP 12).
+vi.mock('../../../encounters/combatData.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    loadCombatSummary: vi.fn(async () => ({
+        creatures: [{ name: 'TestRogue', type: 'player' }, { name: 'Goblin 1', type: 'npc' }],
+    })),
+}));
+vi.mock('../../../npcs/monsterUtils.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    getMonsterData: vi.fn(async (name) => ({ name, senses: { passive_perception: 12 } })),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle, applyBonusActionChoice } from './bonusActionChoiceHandler.js';
@@ -214,7 +229,7 @@ describe('applyBonusActionChoice — known options', () => {
     it.each([
         { action: makeAction(), option: 'Dash', expected: 'Dash selected: You take the Dash bonus action. Speed doubled 30 → 60 ft until the end of the turn.' },
         { action: makeAction(), option: 'Disengage', expected: 'Disengage selected: You take the Disengage bonus action. Your movement doesn\'t provoke opportunity attacks until the end of the turn.' },
-        { action: makeAction(), option: 'Hide', expected: 'Hide selected: Hide failed! Dexterity (Stealth) check undefined (d20: ? + 0) vs DC 15 — you remain visible.' },
+        { action: makeAction(), option: 'Hide', expected: 'Hide selected: Hide failed! Dexterity (Stealth) check undefined (d20: ? + 0) vs Passive Wisdom (Perception) — no observer beaten; you remain visible.' },
         { action: makeFastHandsAction(), option: 'Sleight of Hand', expected: 'Sleight of Hand selected: You use Fast Hands to make a Dexterity (Sleight of Hand) check — pick pocket, palming a small object, hiding a small item, etc.' },
         { action: makeFastHandsAction(), option: 'Thieves\' Tools', expected: 'Thieves\' Tools selected: You use Fast Hands to use thieves\' tools to pick a lock or disarm a trap.' },
         { action: makeFastHandsAction(), option: 'Use an Object', expected: 'Use an Object selected: You use Fast Hands to use an object. Using a magic item that requires an action uses the Utilize action. Normal objects use the standard Action.' },
@@ -225,13 +240,53 @@ describe('applyBonusActionChoice — known options', () => {
         expect(result.payload.description).toBe(expected);
     });
 
-    it('Hide popup reports success with roll breakdown when the stealth check beats DC 15', async () => {
-        const ps = makePlayerStats({ abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
+    it('2024 Hide popup reports success with roll breakdown when the stealth check beats DC 15', async () => {
+        const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? { total: 25, d20: 14 } : null));
 
         const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
 
         expect(result.payload.description).toBe('Hide selected: Hide successful! Dexterity (Stealth) check 25 (d20: 14 + 11) vs DC 15 — you gain the Invisible condition until you attack, take damage, or are detected.');
+    });
+
+    // S302: the 2014 contest leg — the Stealth total beats the observer's
+    // Passive Wisdom (Perception) → the per-observer hidden te is written
+    // (registerTargetEffect → the campaign targetEffects bucket) + the buff.
+    it('2014 Hide writes the per-observer hidden te when the stealth check beats the observer Passive Perception', async () => {
+        const ps = makePlayerStats({ abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
+        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? { total: 25, d20: 14 } : null));
+
+        const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
+
+        expect(result.payload.description).toBe('Hide selected: Hide successful! Dexterity (Stealth) check 25 (d20: 14 + 11) vs Passive Wisdom (Perception) — hidden from Goblin 1 (PP 12).');
+        // registerTargetEffect → writeTargetEffectsBucket → the campaign
+        // targetEffects bucket (the trailing `true` is the SSE-echo skipSync
+        // pass-through registerTargetEffect forwards).
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'campaign', 'targetEffects',
+            [expect.objectContaining({ target: 'TestRogue', effect: 'hidden', source: 'Hide', observers: ['Goblin 1'], duration: null })],
+            campaignName,
+            true,
+        );
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            ps.name, 'activeBuffs', [{ name: 'Hide', effect: 'advantage_on_stealth' }], campaignName,
+        );
+    });
+
+    // S302: the no-observer face — a board with no hostile creature records no
+    // hidden state (an empty observers list would mean hidden-from-ALL).
+    it('2014 Hide reports the no-observer face when no hostile creature can observe', async () => {
+        const combatData = await import('../../../encounters/combatData.js');
+        combatData.loadCombatSummary.mockResolvedValueOnce({
+            creatures: [{ name: 'TestRogue', type: 'player' }, { name: 'Ally NPC', type: 'npc', attitude: 'friendly' }],
+        });
+        const ps = makePlayerStats();
+        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? { total: 25, d20: 14 } : null));
+
+        const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
+
+        expect(result.payload.description).toBe('Hide selected: Hide: no hostile creatures can observe TestRogue — there is nothing to hide from.');
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it('returns popup with automation payload for known options', async () => {
@@ -411,8 +466,8 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
         expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('Hide dispatches the stealth check lane and stamps Invisible + stealth buff on success', async () => {
-        const ps = makePlayerStats({ abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
+    it('2024 Hide dispatches the stealth check lane and stamps Invisible + stealth buff on success', async () => {
+        const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
         const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
             if (key === 'lastAttack') return { total: 25, d20: 14 };

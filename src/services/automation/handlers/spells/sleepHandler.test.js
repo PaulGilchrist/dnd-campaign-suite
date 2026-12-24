@@ -14,9 +14,13 @@
  * non-sleepers, exhaustion-immune) auto-succeed via isSleepImmune.
  *
  * NOTES (honest, pinned where own):
- * - The 5e HP-pool ascending selection (10/20/30/40/50 by slot) is RETired for this module:
- *   this handler implements the 2024 save-or-incapacitate rules only (docs/automations-manifest.json
- *   §6048 expectedBehavior). No ascending-HP code exists here or in sleepService — do not pin it.
+ * - The 5e HP-pool ascending selection is NOT in this module: this handler
+ *   implements the 2024 save-or-incapacitate rules only (docs/automations-manifest.json
+ *   §6048 expectedBehavior). [S247 FACE 2 — owner ruling 2026-12-23: the 5e HP-pool
+ *   face is now IMPLEMENTED in sleepService (resolveSleepHpPoolSpell + the shared
+ *   hpPoolResolution core), pinned in sleepService.hpPool.test.js /
+ *   hpPoolResolution.test.js — NOT here; this save handler still carries no
+ *   ascending-HP code, do not pin it here.]
  * - Wake-on-disturb (damage/shake) is the sibling domain: damage-wake hook lives in
  *   sleepService.wakeSleepOnDamage, shake-awake in sleepShakeHandler — foreign lanes, noted not pinned.
  *   hypnosis/confusion closed siblings share the wake-on-disturb pattern but are distinct modules.

@@ -62,9 +62,9 @@ const playerStats = { name: CASTER, class: { name: 'Sorcerer' }, level: 6 };
 function useHandler(pending) {
   const onExecute = vi.fn();
   const cfClearPending = vi.fn();
-  const { handleConfirm } = useMetamagicHandler(
-    playerStats, CAMPAIGN, cfClearPending, () => pending, onExecute,
-  );
+  const { handleConfirm } = useMetamagicHandler({
+    playerStats, campaignName: CAMPAIGN, cfClearPending, getPending: () => pending, onExecute,
+  });
   return { handleConfirm, onExecute, cfClearPending };
 }
 

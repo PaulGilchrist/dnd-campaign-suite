@@ -68,8 +68,17 @@ function lineageAutomation(raceName) {
 }
 
 // CLA-118/CLA-139 gate: levelNSpell keys unlock at the level encoded in the key.
+// S293: 'level1Spell' joined the ladder with the Gnome data-fidelity fix — the
+// 2024 PHB Gnomish Lineage has NO level-3/5 ladder; Forest Gnome's Speak with
+// Animals is a LEVEL-1 grant (PHB 2024: "You also always have the Speak with
+// Animals spell prepared"), so the gate-1 key unlocks at every level.
 function expectedLadder(option, level) {
-  return [option.cantrip, level >= 3 ? option.level3Spell : null, level >= 5 ? option.level5Spell : null].filter(Boolean);
+  return [
+    option.cantrip,
+    level >= 1 ? option.level1Spell : null,
+    level >= 3 ? option.level3Spell : null,
+    level >= 5 ? option.level5Spell : null,
+  ].filter(Boolean);
 }
 
 // Subrace-backed selectable lineages only (the wizard persists race.subrace, and
@@ -252,6 +261,57 @@ describe('spellCalc2024-lineage', () => {
     expect(noLevel.spells.map(s => s.name).sort()).toEqual(['Druidcraft', 'Magic Missile']);
     expect(noLevel.spells_known).toBe(0);
     expect(errSpy.mock.calls.some(c => String(c[0]).includes('character level missing'))).toBe(true);
+  });
+
+  // ── S293: race-grant free-cast stamp + slotless-container exemption ───────
+  it('S293: the grant lane stamps _raceFreeCastGrant on every limited ladder row; cantrips stay unstamped', () => {
+    const drow = getSpellAbilities(spellsDb, wizardStats(5, lineageAutomation('Elf')), { campaignName: 'test-campaign', race: { name: 'Elf', subrace: { name: 'Drow' } } });
+    expect(drow.spells.find(s => s.name === 'Faerie Fire')._raceFreeCastGrant).toBe(true);
+    expect(drow.spells.find(s => s.name === 'Darkness')._raceFreeCastGrant).toBe(true);
+    // the cantrip grant carries no usage spec — no stamp (Beguiling precedent)
+    expect(drow.spells.find(s => s.name === 'Dancing Lights')._raceFreeCastGrant).toBeUndefined();
+
+    // Forest Gnome: the LEVEL-1 Speak with Animals face is stamped; the cantrip is not.
+    const forest = getSpellAbilities(spellsDb, wizardStats(1, lineageAutomation('Gnome')), { campaignName: 'test-campaign', race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } });
+    expect(forest.spells.find(s => s.name === 'Speak with Animals')._raceFreeCastGrant).toBe(true);
+    expect(forest.spells.find(s => s.name === 'Minor Illusion')._raceFreeCastGrant).toBeUndefined();
+
+    // Rock Gnome: cantrip-only (the fabricated ladder is retired) — no stamped rows.
+    const rock = getSpellAbilities(spellsDb, wizardStats(5, lineageAutomation('Gnome')), { campaignName: 'test-campaign', race: { name: 'Gnome', subrace: { name: 'Rock Gnome' } } });
+    expect(rock.spells.some(s => s._raceFreeCastGrant)).toBe(false);
+  });
+
+  it('S293: the stamp keeps the row alive on a slot-ceiling host — the lv5 Eldritch Knight Fighter (lv1 slots, no lv2)', () => {
+    // Host: the #1268 required_major re-point over the Fighter disk rows — the
+    // lv3+ spellcasting resolves to the EK ladder (1st×3, 2nd×0): a host that
+    // HAS slots whose ceiling sits BELOW the lv2 grant.
+    const fighterLevels = classes.find(c => c.name === 'Fighter').class_levels.slice(0, 5).map(cl => ({
+      ...cl,
+      spellcasting: cl.spellcasting ? { ...cl.spellcasting, required_major: undefined } : cl.spellcasting,
+    }));
+    const stats = {
+      name: 'EKLineage', level: 5, proficiency: 3,
+      class: { name: 'Fighter', spell_casting_ability: 'Intelligence', class_levels: fighterLevels },
+      abilities: makeAbilities(), spells: [],
+      automation: lineageAutomation('Elf'),
+    };
+    const result = getSpellAbilities(spellsDb, stats, { campaignName: 'test-campaign', race: { name: 'Elf', subrace: { name: 'Drow' } } });
+    // Premise: the host has slots but its ceiling is below the lv2 grant.
+    expect(result.spell_slots_level_1).toBeGreaterThan(0);
+    expect(result.spell_slots_level_2 || 0).toBe(0);
+    // The stamped lv2 Darkness row survives the filter…
+    const darkness = result.spells.find(s => s.name === 'Darkness');
+    expect(darkness, 'the _raceFreeCastGrant exemption must keep the lv2 row alive on a lv1-ceiling host').toBeDefined();
+    expect(darkness._raceFreeCastGrant).toBe(true);
+    // …and the control proves the stamp is what keeps it alive: the pre-S293
+    // option shape (no FreeCast siblings) drops the row from this host.
+    const preS293Options = lineageTrait('Elf').trait.automation.options.map(o =>
+      Object.fromEntries(Object.entries(o).filter(([k]) => !k.endsWith('FreeCast'))));
+    const control = getSpellAbilities(spellsDb, {
+      ...stats,
+      automation: { specialActions: [{ type: 'elfish_lineage', name: 'Elfish Lineage', options: preS293Options }] },
+    }, { campaignName: 'test-campaign', race: { name: 'Elf', subrace: { name: 'Drow' } } });
+    expect(control.spells.find(s => s.name === 'Darkness')).toBeUndefined();
   });
 });
 

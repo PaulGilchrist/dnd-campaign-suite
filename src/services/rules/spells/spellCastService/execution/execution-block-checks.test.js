@@ -187,6 +187,7 @@ vi.mock('./modalSpells.js', () => ({
   handleConjureVolley: vi.fn(() => ({ handled: false })),
   handleSilence: vi.fn(() => ({ handled: false })),
   handleSleep: vi.fn(() => ({ handled: false })),
+  handleColorSpray: vi.fn(() => ({ handled: false })),
 }));
 
 vi.mock('./triggerSpells.js', () => ({
@@ -510,13 +511,14 @@ describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, i
     expect(result.automationPopup.type).toBe('popup');
     expect(result.automationPopup.payload.name).toBe('Silence');
     // Full hub gate order: buff -> getTargetInfo -> globe -> forcecage ->
-    // antimagic store read -> (magical ambush read) -> silence lookup.
+    // antimagic store read -> silence lookup. (S287: the magical-ambush read
+    // is GONE from this census — the resolver gates its reads on the
+    // magical_ambush passive, and this caster carries none.)
     expect(orderOf(mockBuffGate)).toBeLessThan(orderOf(opts.getTargetInfo));
     expect(orderOf(opts.getTargetInfo)).toBeLessThan(orderOf(mockGlobeGate));
     expect(orderOf(mockGlobeGate)).toBeLessThan(orderOf(mockForcecageGate));
     expect(getRuntimeValue.mock.calls).toEqual([
       ['campaign', 'targetEffects'],
-      ['TestWizard', 'activeConditions', CAMPAIGN],
     ]);
     expect(getSilenceSource).toHaveBeenCalledTimes(1);
     expect(orderOf(mockForcecageGate)).toBeLessThan(orderOf(getSilenceSource));
@@ -533,5 +535,155 @@ describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, i
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(opts.rollAttack).not.toHaveBeenCalled();
     expect(opts.rollDamage).not.toHaveBeenCalled();
+  });
+
+  /* ------------------------------------------------------------------ */
+  /*  S300 (owner ruling B, 2026-12-23 — the S286 fork): Antimagic Field  */
+  /*  suppresses "Spells and other MAGICAL effects" ONLY. A feature attack */
+  /*  is NOT a spell (category law S243/#1275); whether the field reaches  */
+  /*  it is decided by the DATA-DRIVEN magical label threaded on the       */
+  /*  envelope (`_featureMagical`, from the feature's automation.magical). */
+  /*  The gate consults it ONLY when a field is in play. Parity is pinned  */
+  /*  in BOTH directions (magical blocked / non-magical passes), plus the  */
+  /*  validate-first honest refusal (no valid label + field) and the inert */
+  /*  label face (no valid label + NO field → the consult never runs).     */
+  /* ------------------------------------------------------------------ */
+
+  // The census's only disk resident: Wrath of the Sea (2024 Circle of the
+  // Sea), labelled automation.magical:false — a NON-magical feature attack.
+  // The hub-level envelope here is the production lane shape plus the fields
+  // the early-exit pins read (components for the Silence gate); the AMF gate
+  // itself reads only name / _isFeatureAttack / _featureMagical.
+  const AMF_ON_CASTER = [{ effect: 'antimagic_field', target: 'TestWizard', source: 'Sorcerer' }];
+  const amfOnTargetRows = [{ effect: 'antimagic_field', target: 'Goblin', source: 'Cleric' }];
+
+  function makeFeatureAttack(overrides = {}) {
+    return makeSpell({ name: 'Wrath of the Sea', level: 0, _isFeatureAttack: true, ...overrides });
+  }
+
+  const amfLogs = () => addEntry.mock.calls.filter(([, e]) => e.name === 'Antimagic Field');
+
+  it('S300 parity (caster branch): a MAGICAL feature attack IS blocked by AMF — exact name-neutral popup/log bytes, one store read, nothing past the block phase', async () => {
+    const spell = makeFeatureAttack({ _featureMagical: true });
+    const playerStats = makePlayerStats();
+    const opts = makeOpts(playerStats);
+    getRuntimeValue.mockImplementation((key, prop) =>
+      (key === 'campaign' && prop === 'targetEffects' ? AMF_ON_CASTER : []));
+
+    const result = await executeSpellCast(spell, {}, opts);
+
+    // The magical feature attack is blocked exactly as a spell is — the
+    // name-neutral popup/log bytes are UNCHANGED (S286 census: the text was
+    // already name-neutral; the defect was the block decision, now corrected).
+    expect(result).toEqual(amfPopup('Wrath of the Sea is blocked by Antimagic Field affecting TestWizard.'));
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry.mock.calls[0][0]).toBe(CAMPAIGN);
+    const [, entry] = addEntry.mock.calls[0];
+    expect({ ...entry, timestamp: undefined }).toEqual({
+      type: 'automation',
+      creatureName: 'TestWizard',
+      name: 'Antimagic Field',
+      description: 'Wrath of the Sea blocked — caster is within Antimagic Field.',
+      timestamp: undefined,
+    });
+    expect(getRuntimeValue.mock.calls).toEqual([['campaign', 'targetEffects']]);
+    // Nothing past the block phase ran.
+    expect(getSilenceSource).not.toHaveBeenCalled();
+    expect(opts.rollAttack).not.toHaveBeenCalled();
+    expect(opts.rollDamage).not.toHaveBeenCalled();
+  });
+
+  it('S300 parity (caster branch): a NON-magical feature attack is NOT blocked by AMF — it passes through unblocked (THE FIX; the pre-fix gate swallowed it)', async () => {
+    const spell = makeFeatureAttack({ _featureMagical: false });
+    const playerStats = makePlayerStats();
+    const opts = makeOpts(playerStats);
+    getRuntimeValue.mockImplementation((key, prop) =>
+      (key === 'campaign' && prop === 'targetEffects' ? AMF_ON_CASTER : []));
+    // Exit the cast at the Silence gate so the pin proves the AMF gate returned
+    // null (the cast PROCEEDED past it) without depending on the full
+    // post-block machinery.
+    getSilenceSource.mockReturnValue('SilenceCaster');
+    isCreatureInSilenceZone.mockReturnValue(true);
+
+    const result = await executeSpellCast(spell, {}, opts);
+
+    // The AMF gate did NOT block: the cast proceeded and exited at the Silence
+    // gate. No AMF popup, no AMF log — name-neutral (nothing honest to
+    // disclose about a field that does not reach a non-magical effect).
+    expect(result.automationPopup.payload.name).toBe('Silence');
+    expect(amfLogs()).toHaveLength(0);
+  });
+
+  it('S300 parity (target branch): a magical feature attack IS blocked protecting the target; a non-magical one passes', async () => {
+    getRuntimeValue.mockImplementation((key, prop) =>
+      (key === 'campaign' && prop === 'targetEffects' ? amfOnTargetRows : []));
+
+    // magical → blocked on the target branch (exact popup bytes).
+    const magical = makeFeatureAttack({ _featureMagical: true });
+    const rMagical = await executeSpellCast(magical, {}, makeOpts());
+    expect(rMagical).toEqual(amfPopup('Wrath of the Sea is blocked by Antimagic Field protecting Goblin.'));
+    expect(amfLogs()).toHaveLength(1);
+
+    // non-magical → passes (exits at the Silence gate, no AMF log).
+    addEntry.mockClear();
+    getSilenceSource.mockReturnValue('SilenceCaster');
+    isCreatureInSilenceZone.mockReturnValue(true);
+    const nonMagical = makeFeatureAttack({ _featureMagical: false });
+    const rNon = await executeSpellCast(nonMagical, {}, makeOpts());
+    expect(rNon.automationPopup.payload.name).toBe('Silence');
+    expect(amfLogs()).toHaveLength(0);
+  });
+
+  it('S300 validate-first: a feature attack with NO valid magical classification + a field in play refuses LOUDLY + honestly (true-reason popup, never a fabricated magical verdict)', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const spell = makeFeatureAttack(); // no _featureMagical — the defect
+      const playerStats = makePlayerStats();
+      const opts = makeOpts(playerStats);
+      getRuntimeValue.mockImplementation((key, prop) =>
+        (key === 'campaign' && prop === 'targetEffects' ? AMF_ON_CASTER : []));
+
+      const result = await executeSpellCast(spell, {}, opts);
+
+      // LOUD: console.error names the defect.
+      expect(errorSpy.mock.calls.some(c => String(c[0]).includes('no valid magical classification'))).toBe(true);
+      // HONEST refusal: the popup states the TRUE reason (a data defect), never
+      // a fabricated magical verdict — no "blocked by Antimagic Field" claim.
+      expect(result.automationPopup.payload.name).toBe('Antimagic Field');
+      expect(result.automationPopup.payload.description).toContain('cannot be consulted');
+      expect(result.automationPopup.payload.description).toContain('no valid magical classification');
+      expect(result.automationPopup.payload.description).not.toContain('is blocked by Antimagic Field');
+      // The refusal is logged (every automation logs), stating the true reason.
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry.mock.calls[0][1].description).toContain('cannot be consulted');
+      // Nothing past the block phase ran.
+      expect(getSilenceSource).not.toHaveBeenCalled();
+      expect(opts.rollAttack).not.toHaveBeenCalled();
+      expect(opts.rollDamage).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('S300 inert label: a feature attack with NO valid magical classification passes when NO field is in play (the consult is gated — the magical question never arises)', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const spell = makeFeatureAttack(); // no _featureMagical — but no AMF either
+      const playerStats = makePlayerStats();
+      const opts = makeOpts(playerStats);
+      getRuntimeValue.mockReturnValue([]); // no active effects
+      getSilenceSource.mockReturnValue('SilenceCaster');
+      isCreatureInSilenceZone.mockReturnValue(true);
+
+      const result = await executeSpellCast(spell, {}, opts);
+
+      // No field in play → the consult never runs → the missing label is inert
+      // (NOT a refusal, NOT a console.error). The cast exits at the Silence gate.
+      expect(result.automationPopup.payload.name).toBe('Silence');
+      expect(errorSpy.mock.calls.some(c => String(c[0]).includes('no valid magical classification'))).toBe(false);
+      expect(amfLogs()).toHaveLength(0);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

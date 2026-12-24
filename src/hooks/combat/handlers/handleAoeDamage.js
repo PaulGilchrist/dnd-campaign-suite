@@ -31,12 +31,12 @@ async function applyZeroDamageResults({ combatSummary, creatures, damageType, ca
     }
 }
 
-async function processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, npcResults, mapData }) {
+async function processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, npcResults, mapData, magicalAmbush }) {
     const nonCarefulAffected = affected.filter(a => !isCarefulAlly(a.creature.name));
     const carefulAffected = affected.filter(a => isCarefulAlly(a.creature.name));
     // fixpass#649: processAoeNpcs is async (awaits the engine per NPC) — awaited
     // here so the spread lands the resolved results, not a Promise.
-    npcResults.push(...await processAoeNpcs({ combatSummary, affected: nonCarefulAffected, rawDamage: adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName: casterName, characters, mapData }));
+    npcResults.push(...await processAoeNpcs({ combatSummary, affected: nonCarefulAffected, rawDamage: adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName: casterName, characters, mapData, magicalAmbush }));
     return carefulAffected.filter(a => a.creature.type === 'npc');
 }
 
@@ -155,9 +155,23 @@ async function resolveOverlayContext(context, campaignName) {
     return overlayId ? readAoeContext(campaignName, overlayId) : null;
 }
 
-function queuePlayerSavePrompts({ playersNeedingSave, saveDc, saveType, adjustedTotal, damageType, dcSuccess, campaignName, name, casterName, rolls, formula, modifier, context, pendingSaves, setPopupHtml, mapData }) {
+// S287 (Decision 1ii loose end — the "paid Heighten silently lost" warning
+// adjudication, owner ruling 2026-12-23): the CLA-219-folded metamagicHeighten
+// flag can now be EXPLAINED by Magical Ambush. When the cast-seam ambush is
+// ARMED the flag's source is the fold — an ambush-only cast spent nothing (the
+// pre-S287 warning mis-claimed a paid heighten), and a hidden/invisible + paid
+// cast is mechanically redundant (Magical Ambush already disadvantages EVERY
+// creature in the area — the brief's adjudication: SUPPRESS). The warning fires
+// ONLY when the flag is set WITHOUT an armed ambush — i.e. it can only be a
+// paid Heightened Spell this lane cannot apply (no heighten target picker).
+// Source-accurate: the paid resource was genuinely lost in that case alone.
+function heightenWarnApplicable(context, magicalAmbush) {
+    return !!context?.metamagicHeighten && magicalAmbush?.armed !== true;
+}
+
+function queuePlayerSavePrompts({ playersNeedingSave, saveDc, saveType, adjustedTotal, damageType, dcSuccess, campaignName, name, casterName, rolls, formula, modifier, context, pendingSaves, setPopupHtml, mapData, magicalAmbush }) {
     if (!playersNeedingSave.length || !saveDc || !saveType) return;
-    const playerPrompts = sendAoePlayerSaves({ affected: playersNeedingSave, rawDamage: adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, spellName: name, attackerName: casterName, formula, mapData });
+    const playerPrompts = sendAoePlayerSaves({ affected: playersNeedingSave, rawDamage: adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, spellName: name, attackerName: casterName, formula, mapData, magicalAmbush });
     for (const pp of playerPrompts) {
         pendingSaves[pp.promptId] = buildPendingSaveEntry({ pp, name, formula, modifier, rolls, context, adjustedTotal, saveDc, saveType, dcSuccess, damageType, casterName, campaignName, setPopupHtml });
     }
@@ -184,7 +198,15 @@ export function createAoeDamageHandler(deps) {
     const { characterName, campaignName, characters, setPopupHtml, logEntry, pendingSaves } = deps;
 
     return async function handleAoeDamage({ name, formula, total, rolls, modifier, context, adjustedTotal, displayRolls, gwfBaseRolls, gwfDisplayRolls }) {
-        const { saveDc, saveType, dcSuccess, damageType, attackerName } = context || {};
+        // S287 (Decision 1ii additive stamp — owner ruling 2026-12-23): magicalAmbush
+        // destructures from the SAME context the lane already reads — the
+        // Magical Ambush cast-seam signal (execution/index.js chokepoint) rides
+        // the metaCtx spread through buildSingleTargetSaveContext into this
+        // lane. The shared metamagicHeighten flag stays byte-identical; THIS
+        // signal is what the area-save lanes fold per creature — the
+        // overlay-armed path no longer silently drops the rogue's own
+        // subclass feature. Absent (undefined) for casters without the passive.
+        const { saveDc, saveType, dcSuccess, damageType, attackerName, magicalAmbush } = context || {};
         const aoeCtx = await resolveOverlayContext(context, campaignName);
         const combatSummary = await loadCombatSummary(campaignName);
         if (!aoeCtx || !combatSummary) return;
@@ -210,16 +232,21 @@ export function createAoeDamageHandler(deps) {
         // .handleActionMetamagicConfirm / useMetamagicHandler.handleConfirm)
         // BEFORE the target is resolved, so a pre-charge refusal is unreachable
         // at this seam; the CLA-219-folded metamagicHeighten (paid Heightened
-        // Spell OR Magical Ambush — execution/index.js:1121) then rides
+        // Spell OR Magical Ambush — execution/index.js chokepoint) then rides
         // buildSingleTargetSaveContext into THIS lane, which consumes NO heighten
-        // (S270 deleted the dead heightenTarget read; aoeService's disadvantage
-        // legs read corona/rider/ability sources only) — the paid resource was
+        // (S270 deleted the dead heightenTarget read) — the paid resource was
         // silently lost. The Class A honest shape here is the WARN face: loud
         // console.error + player-visible popup copy (global .warning token,
         // index.css:279). The cast itself proceeds — the spell is valid, only
         // the heighten rider is refused; do NOT re-thread Heightened Spell into
         // this lane (no producer/picker exists — slowHandler B7-A #30 precedent).
-        const heightenInapplicable = !!context?.metamagicHeighten;
+        // S287 (owner ruling 2026-12-23, Decision 1ii loose end) ADJUDICATED the
+        // gate: an ARMED Magical Ambush explains the flag (ambush-only spent
+        // nothing; hidden/invisible + paid is mechanically redundant — Ambush
+        // already disadvantages EVERY creature in the area), so the warning
+        // fires only for a genuinely-lost paid Heighten — see the hoisted
+        // heightenWarnApplicable above for the full rationale.
+        const heightenInapplicable = heightenWarnApplicable(context, magicalAmbush);
         if (heightenInapplicable) {
             console.error(`[handleAoeDamage] overlay-armed cast "${name}" carries the heighten flag but this lane has NO heighten consumer — no picker to choose a heighten target (AoE Heightened lives in SaveAttackAoeModal's picker). A Heightened Spell paid at metamagic-confirm (spendSorceryPoints fires BEFORE the target is resolved) is silently lost here; S277 verdict — honest warn, the cast proceeds.`);
         }
@@ -233,7 +260,7 @@ export function createAoeDamageHandler(deps) {
         const carefulAllyResults = [];
 
         if (saveDc && saveType) {
-            const carefulNpcs = await processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, npcResults, mapData });
+            const carefulNpcs = await processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, npcResults, mapData, magicalAmbush });
             await applyZeroDamageResults({ combatSummary, creatures: carefulNpcs, damageType, campaignName, characters, casterName, results: carefulAllyResults, extra: { carefulSpell: true } });
         } else {
             await processNonSaveCreatures({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, campaignName, characters, casterName, npcResults, carefulAllyResults });
@@ -247,7 +274,7 @@ export function createAoeDamageHandler(deps) {
         await applyZeroDamageResults({ combatSummary, creatures: soulstitchProtectedPlayers, damageType, campaignName, characters, casterName, results: carefulAllyResults, extra: { soulstitchProtected: true } });
         await applyZeroDamageResults({ combatSummary, creatures: carefulSpellPlayers, damageType, campaignName, characters, casterName, results: carefulAllyResults, extra: { carefulSpell: true } });
 
-        queuePlayerSavePrompts({ playersNeedingSave, saveDc, saveType, adjustedTotal, damageType, dcSuccess, campaignName, name, casterName, rolls, formula, modifier, context, pendingSaves, setPopupHtml, mapData });
+        queuePlayerSavePrompts({ playersNeedingSave, saveDc, saveType, adjustedTotal, damageType, dcSuccess, campaignName, name, casterName, rolls, formula, modifier, context, pendingSaves, setPopupHtml, mapData, magicalAmbush });
         const overlayLabel = overlay.label || overlay.shape || 'AoE';
         const allResults = [...npcResults, ...carefulAllyResults];
         // S277 warn face, player-visible leg: the honest copy rides beside the

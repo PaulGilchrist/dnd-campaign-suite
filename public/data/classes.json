@@ -3630,7 +3630,15 @@
                 "name": "War Priest",
                 "level": 1,
                 "prerequisites": [],
-                "description": "Your god delivers bolts of inspiration to you while you are engaged in battle. When you use the Attack action, you can make one weapon attack as a bonus action. You can use this feature a number of times equal to your Wisdom modifier (aminimum of once). You regain all expended uses when you finish a long rest."
+                "description": "Your god delivers bolts of inspiration to you while you are engaged in battle. When you use the Attack action, you can make one weapon attack as a bonus action. You can use this feature a number of times equal to your Wisdom modifier (a minimum of once). You regain all expended uses when you finish a long rest.",
+                "automation": {
+                  "type": "bonus_action_attack",
+                  "action": "bonus_action",
+                  "uses_expression": "WIS modifier_min_1",
+                  "resourceKey": "warPriestUses",
+                  "recharge": "long_rest",
+                  "casting_time": "1 bonus action"
+                }
               }
             ]
           },

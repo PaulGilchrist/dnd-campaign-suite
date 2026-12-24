@@ -11,11 +11,19 @@ vi.mock('../../../ui/logService.js', () => ({
 }));
 vi.mock('../../common/savePrompt.js', () => ({
     createSaveListener: vi.fn(),
+    // S288: resolveElementalStrikesOffer (the shared gate below) consumes the
+    // row's save contract through buildSaveDc — the mock must supply it.
+    buildSaveDc: vi.fn(),
+}));
+// S288: the shared gate reads the EA active flag through the runtime store.
+vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+    getRuntimeValue: vi.fn(),
 }));
 
-import { applyElementalStrikesSave } from './elementalStrikesHandler.js';
+import { applyElementalStrikesSave, resolveElementalStrikesOffer, ELEMENTAL_STRIKE_DAMAGE_TYPES } from './elementalStrikesHandler.js';
 import { addEntry } from '../../../ui/logService.js';
-import { createSaveListener } from '../../common/savePrompt.js';
+import { createSaveListener, buildSaveDc } from '../../common/savePrompt.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 
 const BASE = {
     targetName: 'Goblin',
@@ -80,6 +88,78 @@ describe('elementalStrikesHandler.applyElementalStrikesSave', () => {
             expect(createSaveListener).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
             expect(errSpy).toHaveBeenCalled();
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+});
+
+// S288 (fixpass — Flurry of Blows EA per-strike extension) — the ONE canonical
+// Elemental Attunement offer gate shared by BOTH per-strike faces (the pipeline
+// damageTypeModifiers face + the Flurry lane's chooser face). The gate ORDER is
+// the landed B3 discipline: ROW FIRST (no flag read for a character without the
+// row), then the ACTIVE flag, then validate-first on the row's OWN save
+// contract, then buildSaveDc. Every refusal is loud and returns null — the
+// strike lands at its normal damage type, nothing fabricated.
+describe('elementalStrikesHandler.resolveElementalStrikesOffer', () => {
+    const EA_ROW = { name: 'Elemental Attunement', automation: { type: 'elemental_attunement', saveType: 'STR', saveDc: 'ability', saveAbility: 'WIS' } };
+    const makeStats = (features) => ({ name: 'TestMonk', class: features === undefined ? undefined : { major: { features } } });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('returns the offer off the row\'s OWN contract when the attunement is active', () => {
+        getRuntimeValue.mockReturnValue(true);
+        buildSaveDc.mockReturnValue(15);
+
+        const offer = resolveElementalStrikesOffer(makeStats([EA_ROW]), 'test-campaign');
+
+        expect(getRuntimeValue).toHaveBeenCalledWith('TestMonk', 'elementalAttunementActive', 'test-campaign');
+        // The row's contract is CONSUMED, never re-authored.
+        expect(buildSaveDc).toHaveBeenCalledWith(EA_ROW.automation, expect.objectContaining({ name: 'TestMonk' }));
+        expect(offer).toEqual({
+            featureName: 'Elemental Attunement',
+            saveType: 'STR',
+            saveDc: 15,
+            types: ELEMENTAL_STRIKE_DAMAGE_TYPES,
+        });
+        expect(ELEMENTAL_STRIKE_DAMAGE_TYPES).toEqual(['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder']);
+    });
+
+    it('NO EA ROW: returns null WITHOUT reading the active flag (row-first discipline)', () => {
+        expect(resolveElementalStrikesOffer(makeStats([]), 'test-campaign')).toBeNull();
+        expect(resolveElementalStrikesOffer({ name: 'TestMonk' }, 'test-campaign')).toBeNull();
+        expect(getRuntimeValue).not.toHaveBeenCalled();
+        expect(buildSaveDc).not.toHaveBeenCalled();
+    });
+
+    it('EA row but INACTIVE: returns null (the flag gate)', () => {
+        getRuntimeValue.mockReturnValue(false);
+        expect(resolveElementalStrikesOffer(makeStats([EA_ROW]), 'test-campaign')).toBeNull();
+        expect(buildSaveDc).not.toHaveBeenCalled();
+    });
+
+    it('CORRUPT save contract: refuses LOUDLY (names the holder), returns null — buildSaveDc never runs', () => {
+        getRuntimeValue.mockReturnValue(true);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const badRow = { name: 'Elemental Attunement', automation: { type: 'elemental_attunement' } };
+            expect(resolveElementalStrikesOffer(makeStats([badRow]), 'test-campaign')).toBeNull();
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('save contract'), 'TestMonk');
+            expect(buildSaveDc).not.toHaveBeenCalled();
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+
+    it('non-finite DC: refuses LOUDLY, returns null — nothing fabricated', () => {
+        getRuntimeValue.mockReturnValue(true);
+        buildSaveDc.mockReturnValue(NaN);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            expect(resolveElementalStrikesOffer(makeStats([EA_ROW]), 'test-campaign')).toBeNull();
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('non-finite'), 'TestMonk');
         } finally {
             errSpy.mockRestore();
         }

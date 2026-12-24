@@ -200,6 +200,7 @@ vi.mock('./useCharActionModals.js', async () => {
         combatSuperiorityModal: null, setCombatSuperiorityModal: vi.fn(),
         handleCombatSuperiorityConfirm: vi.fn(), handleAttackRiderManeuverUse: vi.fn(), handleAttackRiderManeuverSkip: vi.fn(),
         handleFlurryOfBlowsConfirm: vi.fn(), handleFlurryOfBlowsSkip: vi.fn(),
+        handleFlurryElementalStrikesChoice: vi.fn(), handleFlurryElementalStrikesSkip: vi.fn(),
         handleOpenHandFromFlurryConfirm: vi.fn(), handleOpenHandFromFlurrySkip: vi.fn(),
       };
     }),

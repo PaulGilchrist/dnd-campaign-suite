@@ -9,14 +9,21 @@
 //   dominateHandler.js:174). rollNpcSave internals (2d20 keep-low, no-creature fallback)
 //   are canon in the charm pair #1884/#1885 (seam map in charmSpellUtils.aura-immunity.test.js).
 // - This handler does NOT consume handleCharmSpell — it owns a distinct single-target lane:
-//   legacy activeConditions charmed write with NO aura-immunity gate and NO activeConditionMeta
-//   (differs from charmSpellUtils.applyCharmFailure by design), plus its own concentration +
+//   legacy activeConditions charmed write with NO aura-immunity gate (differs from
+//   charmSpellUtils.applyCharmFailure by design), plus its own concentration +
 //   combatSummary storage persist (storage.set + 'combat-summary-updated' event) that the
-//   charm lane does not do. All pinned below as own composition.
-// - No turn-start logic lives here: the 'on each of its turns' enforcement is GM
-//   adjudication carried in the note/popup text; the crown_of_madness te
-//   (targetEffectDefinitions.js:753) is a manual GM-registry entry owned by
-//   targetEffectDefinitions.test.js. This handler produces no targetEffect.
+//   charm lane does not do. S247 FACE 3 (owner ruling 2026-12-23): applyCrownCharm NOW stamps
+//   activeConditionMeta.charmed.crownRepeatSave — the SELF-CONTAINED repeat-WIS-save lane
+//   marker (dc/ability/source/featureName ride ON the marker; the charmed meta slot is shared
+//   with the charm lane, whose spread preserves a marker but overwrites a top-level dc, so a
+//   top-level dc read could mis-roll the CoM repeat at a later charm's DC). Adjudicated at the
+//   turn-end seam by crownOfMadnessService.applyCrownOfMadnessTurnEnd (the #756 B/D template).
+//   All pinned below as own composition.
+// - The end-of-turn repeat WIS save is now a LANDED turn-end lane (S247 FACE 3 — the #1271
+//   "GM-adjudicated via the note/popup text" record is RETIRED); the 'on each of its turns'
+//   melee-attack enforcement remains GM adjudication carried in the note/popup text. The
+//   crown_of_madness te (targetEffectDefinitions.js:753) is a manual GM-registry entry owned
+//   by targetEffectDefinitions.test.js. This handler produces no targetEffect.
 // - NPC dispatch arity is honest (#23, owner ruling 2026-12-20): the crown lane forwards
 //   (creature, dc, advantage, disadvantage) — the Heightened disadvantage rides the NPC
 //   auto-roll like every other spell (B4-2's pinned asymmetry deliberately flipped; the
@@ -80,7 +87,7 @@ vi.mock('../../../ui/storage.js', () => ({
   },
 }));
 
-import { handle } from './crownOfMadnessHandler.js';
+import { handle, CROWN_REPEAT_SAVE_MARKER } from './crownOfMadnessHandler.js';
 import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -346,7 +353,7 @@ describe('crownOfMadnessHandler.handle', () => {
         characterName: 'Goblin',
         condition: 'Charmed',
         reason: 'Crown of Madness spell',
-        note: 'Goblin is Charmed by TestCaster. On each of its turns, Goblin must use its action to make a melee attack against a creature chosen by TestCaster before moving.',
+        note: 'Goblin is Charmed by TestCaster. On each of its turns, Goblin must use its action to make a melee attack against a creature chosen by TestCaster before moving. At the end of each of its turns, Goblin can repeat the Wisdom saving throw — on a success, the spell ends.',
         timestamp: expect.any(Number),
       });
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
@@ -359,7 +366,7 @@ describe('crownOfMadnessHandler.handle', () => {
         payload: {
           type: 'automation_info',
           name: 'Crown of Madness',
-          description: 'Goblin failed WIS save and is Charmed by Crown of Madness. On each of its turns, Goblin must use its action to make a melee attack against a creature chosen by TestCaster before moving.',
+          description: 'Goblin failed WIS save and is Charmed by Crown of Madness. On each of its turns, Goblin must use its action to make a melee attack against a creature chosen by TestCaster before moving. At the end of each of its turns, Goblin can repeat the Wisdom saving throw — on a success, the spell ends.',
         },
       });
 
@@ -380,11 +387,45 @@ describe('crownOfMadnessHandler.handle', () => {
 
       getRuntimeValue.mockReturnValue(null);
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'Goblin', 'activeConditions', ['charmed'], campaignName);
+      // S247 FACE 3: applyCrownCharm now interleaves an activeConditionMeta write
+      // after each activeConditions write (the crownRepeatSave marker stamp), so
+      // the activeConditions writes land on odd call indices (1, 3, 5).
+      expect(setRuntimeValue).toHaveBeenNthCalledWith(3, 'Goblin', 'activeConditions', ['charmed'], campaignName);
 
       getRuntimeValue.mockReturnValue('not-an-array');
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(setRuntimeValue).toHaveBeenNthCalledWith(3, 'Goblin', 'activeConditions', ['charmed'], campaignName);
+      expect(setRuntimeValue).toHaveBeenNthCalledWith(5, 'Goblin', 'activeConditions', ['charmed'], campaignName);
+    });
+
+    it('S247 FACE 3: stamps the SELF-CONTAINED crownRepeatSave marker on the charmed meta when the charm lands — dc/ability/source/featureName ride ON the marker, a foreign condition meta survives the spread', async () => {
+      setupBaseMocks({ success: false });
+      // Key-aware reads (applyCrownCharm reads BOTH activeConditions and
+      // activeConditionMeta): empty conditions + a FOREIGN condition meta that
+      // must survive the spread untouched.
+      getRuntimeValue.mockImplementation((who, key) => {
+        if (key === 'activeConditions') return [];
+        if (key === 'activeConditionMeta') return { frightened: { dc: 99 } };
+        return undefined;
+      });
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      // The marker write: charmed.crownRepeatSave = { source, featureName, dc, ability }.
+      // dc = buildSaveDc (stubbed 16), ability = action.automation.saveType 'WIS' lowered.
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditionMeta', {
+        frightened: { dc: 99 },
+        charmed: {
+          [CROWN_REPEAT_SAVE_MARKER]: { source: 'TestCaster', featureName: 'Crown of Madness', dc: 16, ability: 'wis' },
+        },
+      }, campaignName);
+    });
+
+    it('S247 FACE 3: a save SUCCESS never stamps the marker (recordCrownSaveSuccess writes no condition/meta — the charm never landed)', async () => {
+      setupBaseMocks({ success: true });
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it('persists expiration latch + concentration + combatSummary write-back and event', async () => {

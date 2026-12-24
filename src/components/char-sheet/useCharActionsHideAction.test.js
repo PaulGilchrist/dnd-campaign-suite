@@ -15,11 +15,27 @@ import useCharActionsBaseActions from './useCharActionsBaseActions.js';
 import { chargeSlot } from '../../services/combat/chargeEconomy.js';
 import { createHooks, mockSetPopupHtml, mockRollSkillCheck, mockAddEntry, campaignName, basePlayerStats } from './useCharActionsBaseActions.test-utils.js';
 import { CANNOT_ACT_REASON } from '../../services/combat/canTakeAction.js';
+// S302: the 2014 contest lane's two store seams — the already-hidden refusal
+// reads S287's getHiddenState, and the hidden-te write goes through
+// registerTargetEffect. Both partial-mocked (real exports kept) so the contest
+// faces are assertable without the real runtime store.
+import { getHiddenState } from '../../services/combat/conditions/hiddenStateService.js';
+import { registerTargetEffect } from '../../services/combat/conditions/targetEffectDefinitions.js';
 
 // Pin the L5-002 seam the same way the Dodge (#2066) and Grapple (#2067) sites
 // do: a live-returning stub so charge/never-charge is observable.
 vi.mock('../../services/combat/chargeEconomy.js', () => ({
     chargeSlot: vi.fn(() => true),
+}));
+
+vi.mock('../../services/combat/conditions/hiddenStateService.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    getHiddenState: vi.fn(() => null),
+}));
+
+vi.mock('../../services/combat/conditions/targetEffectDefinitions.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    registerTargetEffect: vi.fn(),
 }));
 
 // Fresh channels stub per test (no fixture aliasing between mounts).
@@ -30,6 +46,17 @@ function grv({ conditions = [], lastAttack = null, buffs = [] } = {}) {
         if (key === 'activeBuffs') return buffs;
         return undefined;
     });
+}
+
+// S302: the 2014 contest observer fixture — a board carrying the hider (a
+// player, never an observer) + one hostile NPC whose Passive Wisdom
+// (Perception) is the contest value. getMonsterData resolves the PP.
+function contestBoard(pp = 12) {
+    const loadCombatSummary = vi.fn().mockResolvedValue({
+        creatures: [{ name: 'TestFighter', type: 'player' }, { name: 'Goblin 1', type: 'npc' }],
+    });
+    const getMonsterData = vi.fn().mockResolvedValue({ senses: { passive_perception: pp } });
+    return { loadCombatSummary, getMonsterData };
 }
 
 // Base abilities layout with a listed Stealth skill total on the Dexterity entry
@@ -50,6 +77,10 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
         // clearAllMocks clears call history but NOT the factory-provided
         // chargeSlot implementation (#2065 trap) — intended, it stays live.
         vi.clearAllMocks();
+        // S302: getHiddenState's factory default is null (not hidden); a prior
+        // test's mockReturnValue would otherwise persist (clearAllMocks does not
+        // reset implementations) — force the not-hidden default every test.
+        getHiddenState.mockReturnValue(null);
     });
 
     it('cannotAct gate refuses without reading state, charging, rolling, writing, or logging — and pops the shared reason (RB-1115)', async () => {
@@ -66,12 +97,19 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
         expect(mockAddEntry).not.toHaveBeenCalled();
     });
 
+    // S302: the already-hidden refusal is ruleset-aware. The 2024 lane keys the
+    // Invisible CONDITION it grants (case-insensitive); the 2014 lane keys the
+    // per-observer hidden te state (S287's getHiddenState).
     it.each([
         { name: 'exact lowercase', condition: 'invisible' },
         { name: 'uppercase (case-insensitive match)', condition: 'INVISIBLE' },
-    ])('refuses with the already-hidden popup when the condition is $name — no charge, roll, write, or log', async ({ condition }) => {
+    ])('2024: refuses with the already-hidden popup when the Invisible condition is $name — no charge, roll, write, or log', async ({ condition }) => {
         const srw = vi.fn().mockResolvedValue(undefined);
-        const hooks = createHooks({ getRuntimeValue: grv({ conditions: [condition] }), setRuntimeValue: srw });
+        const hooks = createHooks({
+            getRuntimeValue: grv({ conditions: [condition] }),
+            setRuntimeValue: srw,
+            playerStats: { ...basePlayerStats, rules: '2024' },
+        });
         await useCharActionsBaseActions(hooks).handleHideAction();
 
         expect(mockRollSkillCheck).not.toHaveBeenCalled();
@@ -86,32 +124,55 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
         });
     });
 
-    // Success fixture sits exactly on DC 15 to pin the >= boundary.
+    it('2014: refuses with the already-hidden popup when the hidden te state is active — no charge, roll, write, or log', async () => {
+        getHiddenState.mockReturnValue({ hiddenFromAll: false, hiddenFrom: ['Goblin 1'] });
+        const srw = vi.fn().mockResolvedValue(undefined);
+        const hooks = createHooks({ getRuntimeValue: grv({}), setRuntimeValue: srw });
+        await useCharActionsBaseActions(hooks).handleHideAction();
+
+        expect(getHiddenState).toHaveBeenCalledWith('TestFighter', campaignName);
+        expect(mockRollSkillCheck).not.toHaveBeenCalled();
+        expect(chargeSlot).not.toHaveBeenCalled();
+        expect(srw).not.toHaveBeenCalled();
+        expect(mockAddEntry).not.toHaveBeenCalled();
+        expect(mockSetPopupHtml).toHaveBeenCalledWith({
+            type: 'automation_info',
+            name: 'Hide',
+            description: 'You are already hidden.',
+        });
+    });
+
+    // S302: the 2014 lane is a Passive-Perception CONTEST — the Stealth total
+    // is compared against each observer's Passive Wisdom (Perception); the
+    // creatures it STRICTLY beat (> — a tie keeps the pre-contest "seen" state)
+    // become the hidden te's observers list. NO flat DC. The fixture observer
+    // (Goblin 1) carries PP 12, so total 15 beats, total 10 / undefined do not.
     it.each([
         {
-            name: 'success on the DC 15 boundary',
+            name: 'success when the Stealth total beats the observer Passive Perception',
             lastAttack: { total: 15, d20: 13 },
-            stamps: true,
-            popup: 'Hide successful! (d20: 13 + 0 = 15) You gain the Invisible condition and advantage on Dexterity (Stealth) checks until you attack, take damage, or use Lesser Restoration to remove the condition.',
-            log: 'Stealth check: 15 (d20: 13 + 0) vs DC 15 — Success. Gained Invisible condition and advantage on Stealth checks.',
+            beats: true,
+            popup: 'Hide successful! (d20: 13 + 0 = 15) You are hidden from Goblin 1 (PP 12) until you attack, take damage, or a creature finds you.',
+            log: 'Stealth check: 15 (d20: 13 + 0) vs Passive Wisdom (Perception) — Success. Hidden from Goblin 1 (PP 12).',
         },
         {
-            name: 'failure below DC 15',
+            name: 'failure when the observer Passive Perception beats the Stealth total',
             lastAttack: { total: 10, d20: 8 },
-            stamps: false,
-            popup: 'Hide failed! (d20: 8 + 0 = 10) You remain visible.',
-            log: 'Stealth check: 10 (d20: 8 + 0) vs DC 15 — Failure. Did not gain the Invisible condition.',
+            beats: false,
+            popup: "Hide failed! (d20: 8 + 0 = 10) No observer's Passive Wisdom (Perception) was beaten — you remain visible.",
+            log: 'Stealth check: 10 (d20: 8 + 0) vs Passive Wisdom (Perception) — Failure. No observer beaten; you remain visible.',
         },
         {
             name: 'missing lastAttack data reads as a failure',
             lastAttack: null,
-            stamps: false,
-            popup: 'Hide failed! (d20: ? + 0 = undefined) You remain visible.',
-            log: 'Stealth check: undefined (d20: ? + 0) vs DC 15 — Failure. Did not gain the Invisible condition.',
+            beats: false,
+            popup: "Hide failed! (d20: ? + 0 = undefined) No observer's Passive Wisdom (Perception) was beaten — you remain visible.",
+            log: 'Stealth check: undefined (d20: ? + 0) vs Passive Wisdom (Perception) — Failure. No observer beaten; you remain visible.',
         },
-    ])('rolls Stealth once and reports on $name', async ({ lastAttack, stamps, popup, log }) => {
+    ])('rolls Stealth once and reports on $name', async ({ lastAttack, beats, popup, log }) => {
         const srw = vi.fn().mockResolvedValue(undefined);
-        const hooks = createHooks({ getRuntimeValue: grv({ lastAttack }), setRuntimeValue: srw });
+        const { loadCombatSummary, getMonsterData } = contestBoard(12);
+        const hooks = createHooks({ getRuntimeValue: grv({ lastAttack }), setRuntimeValue: srw, loadCombatSummary, getMonsterData });
         await useCharActionsBaseActions(hooks).handleHideAction();
 
         // L5-002: once the roll fires the action is taken — exactly one charge,
@@ -121,10 +182,14 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
         expect(mockRollSkillCheck).toHaveBeenCalledWith('Stealth', 0, {});
         const conditionWrites = srw.mock.calls.filter(c => c[1] === 'activeConditions');
         const buffWrites = srw.mock.calls.filter(c => c[1] === 'activeBuffs');
-        if (stamps) {
-            expect(conditionWrites).toEqual([['TestFighter', 'activeConditions', ['invisible'], campaignName]]);
+        if (beats) {
+            // 2014: the per-observer hidden te (registerTargetEffect) — NOT the
+            // Invisible condition (2014 hidden ≠ Invisible).
+            expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'TestFighter', 'hidden', 'Hide', { observers: ['Goblin 1'], duration: null });
+            expect(conditionWrites).toEqual([]);
             expect(buffWrites).toEqual([['TestFighter', 'activeBuffs', [{ name: 'Hide', effect: 'advantage_on_stealth' }], campaignName]]);
         } else {
+            expect(registerTargetEffect).not.toHaveBeenCalled();
             expect(conditionWrites).toEqual([]);
             expect(buffWrites).toEqual([]);
         }
@@ -134,6 +199,33 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
             characterName: 'TestFighter',
             abilityName: 'Hide',
             description: log,
+        });
+    });
+
+    // S302: the no-observer face — a board with no hostile creature to contest
+    // records NO hidden state (an empty observers list would mean hidden-from-
+    // ALL in the S287 fold — never fabricated).
+    it('2014: reports the no-observer face and records no hidden state when no hostile creature can observe', async () => {
+        const srw = vi.fn().mockResolvedValue(undefined);
+        const loadCombatSummary = vi.fn().mockResolvedValue({
+            creatures: [{ name: 'TestFighter', type: 'player' }, { name: 'Ally NPC', type: 'npc', attitude: 'friendly' }],
+        });
+        const hooks = createHooks({ getRuntimeValue: grv({ lastAttack: { total: 18, d20: 12 } }), setRuntimeValue: srw, loadCombatSummary });
+        await useCharActionsBaseActions(hooks).handleHideAction();
+
+        expect(chargeSlot).toHaveBeenCalledTimes(1);
+        expect(registerTargetEffect).not.toHaveBeenCalled();
+        expect(srw).not.toHaveBeenCalled();
+        expect(mockSetPopupHtml).toHaveBeenCalledWith({
+            type: 'automation_info',
+            name: 'Hide',
+            description: 'No hostile creatures can observe you — there is nothing to hide from.',
+        });
+        expect(mockAddEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'ability_use',
+            characterName: 'TestFighter',
+            abilityName: 'Hide',
+            description: 'Hide: no hostile creatures on the board to contest — nothing to hide from; no hidden state recorded.',
         });
     });
 
@@ -152,7 +244,8 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
         },
     ])('writes activeBuffs exactly once with byte-exact contents when $name', async ({ buffs, expected }) => {
         const srw = vi.fn().mockResolvedValue(undefined);
-        const hooks = createHooks({ getRuntimeValue: grv({ lastAttack: { total: 18, d20: 12 }, buffs }), setRuntimeValue: srw });
+        const { loadCombatSummary, getMonsterData } = contestBoard(12);
+        const hooks = createHooks({ getRuntimeValue: grv({ lastAttack: { total: 18, d20: 12 }, buffs }), setRuntimeValue: srw, loadCombatSummary, getMonsterData });
         await useCharActionsBaseActions(hooks).handleHideAction();
 
         const buffWrites = srw.mock.calls.filter(c => c[1] === 'activeBuffs');
@@ -263,11 +356,14 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
     // template unchanged ('+ -2'), preserving the existing display shape.
     it('renders the combined negative modifier byte-exact in popup and log (2 - 4 = -2)', async () => {
         const srw = vi.fn().mockResolvedValue(undefined);
+        const { loadCombatSummary, getMonsterData } = contestBoard(12);
         const hooks = createHooks({
             getRuntimeValue: grv({ lastAttack: { total: 11, d20: 13 } }),
             setRuntimeValue: srw,
             playerStats: { ...basePlayerStats, abilities: stealthAbilities(2) },
             exhaustionPenalty: 4,
+            loadCombatSummary,
+            getMonsterData,
         });
         await useCharActionsBaseActions(hooks).handleHideAction();
 
@@ -275,13 +371,13 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
         expect(mockSetPopupHtml).toHaveBeenCalledWith({
             type: 'automation_info',
             name: 'Hide',
-            description: 'Hide failed! (d20: 13 + -2 = 11) You remain visible.',
+            description: "Hide failed! (d20: 13 + -2 = 11) No observer's Passive Wisdom (Perception) was beaten — you remain visible.",
         });
         expect(mockAddEntry).toHaveBeenCalledWith(campaignName, {
             type: 'ability_use',
             characterName: 'TestFighter',
             abilityName: 'Hide',
-            description: 'Stealth check: 11 (d20: 13 + -2) vs DC 15 — Failure. Did not gain the Invisible condition.',
+            description: 'Stealth check: 11 (d20: 13 + -2) vs Passive Wisdom (Perception) — Failure. No observer beaten; you remain visible.',
         });
     });
 });

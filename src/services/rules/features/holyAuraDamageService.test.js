@@ -17,14 +17,21 @@
 // aura trigger belong to features/holyAuraService.test.js; turn-start radiant
 // damage → effects/auraDamageService.test.js (#1284); consumer call shapes →
 // effects/applyAuraDamage.test.js (#1282); SP-008 expiry clear →
-// hpMaxReduceService.aura-of-life.test.js (#1289).
-// No-clock policy: this service stores no duration/countdown — the 'blinded'
-// lifetime is stamped by addCondition/its expiry lanes, never here.
+// hpMaxReduceService.aura-of-life.test.js (#1289). S249 F1 (owner ruling
+// 2026-12-23): the former "No-clock policy" note is RETIRED — its premise
+// (#1273 F1: "the 'blinded' lifetime is stamped by addCondition/its expiry
+// lanes") was FALSE (addCondition takes no duration). The book-tied blinded
+// clock now lives in holyAuraHandler.armHolyAuraBlindedClock (the spell-lane
+// machinery home — 2014 "blinded until the spell ends" duration-linked anchor
+// / 2024 rounds:2 MA-0073 idiom); THIS service delegates to it on the failed-
+// save seam (gated on addCondition's suppressed channel) and pins the
+// delegation call-shape below. The clock's own mechanism bytes are owned by
+// holyAuraHandler.test.js (armHolyAuraBlindedClock describe) — NOT re-pinned here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { checkHolyAuraDamage } from './holyAuraDamageService.js';
 import { rollD20 } from '../../dice/diceRoller.js';
 import { addEntry } from '../../ui/logService.js';
-import { getHolyAuraTargets } from '../../automation/handlers/buffs/holyAuraHandler.js';
+import { getHolyAuraTargets, armHolyAuraBlindedClock } from '../../automation/handlers/buffs/holyAuraHandler.js';
 import { addCondition } from '../../combat/conditions/conditionSaveService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { loadCombatSummary } from '../../encounters/combatData.js';
@@ -34,6 +41,10 @@ vi.mock('../../ui/logService.js', () => ({ addEntry: vi.fn() }));
 vi.mock('../../automation/handlers/buffs/holyAuraHandler.js', () => ({
     handle: vi.fn(),
     getHolyAuraTargets: vi.fn(),
+    // S249 F1: the duration-linked blinded clock mechanism — this service
+    // pins the DELEGATION call-shape; the mechanism bytes live in
+    // holyAuraHandler.test.js.
+    armHolyAuraBlindedClock: vi.fn(),
 }));
 // addCondition is mocked at the seam: delegation call-shape is pinned here;
 // its behavior (merge/dedup/suppression) belongs to conditionSaveService.test.js.
@@ -159,6 +170,7 @@ describe('holyAuraDamageService', () => {
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, saveTuple(12, 3, 15, true, 15));
             expect(addCondition).not.toHaveBeenCalled(); // :53 success seam
+            expect(armHolyAuraBlindedClock).not.toHaveBeenCalled(); // S249 F1: the clock rides the FAILED-save seam only
             expect(loadCombatSummary).not.toHaveBeenCalled(); // :54 fail-seam only
             expect(setRuntimeValue).not.toHaveBeenCalled(); // this service writes nothing directly
             // resolved contract (DiceRollResult.jsx:817-829 consumer)
@@ -322,6 +334,58 @@ describe('holyAuraDamageService', () => {
 
             expect(addCondition).toHaveBeenCalledTimes(1); // delegation precedes the second log
             expect(console.error).toHaveBeenCalledWith('[holyAura] Error:', err);
+            expect(result).toEqual({ roll: 7, modifier: 0, total: 7, success: false, dc: 15 });
+        });
+    });
+
+    // ─── S249 F1 (owner ruling 2026-12-23 — "all book written rules to be
+    // honestly implemented"): the book-tied blinded clock DELEGATION. The
+    // mechanism bytes (2014 duration-linked anchor / 2024 rounds:2 idiom) are
+    // owned by holyAuraHandler.test.js; pinned HERE is the failed-save seam's
+    // call-shape: the ruleset rides the holy_aura te row verbatim, the
+    // suppressed channel withholds BOTH the clock and the application row. ───
+    describe('S249 F1 duration-linked blinded clock delegation', () => {
+        it('failed save + 2024 te: delegates the exact arm call — the ruleset rides the te row verbatim', async () => {
+            rollD20.mockReturnValue(7); // 7 + 0 < 15 → fail
+            seedStore([{ effect: 'holy_aura', target: CREATURE.name, source: CASTER, rules: '2024' }]);
+
+            await checkHolyAuraDamage(CREATURE, ATTACKER, makeSummary(fiend()), CAMPAIGN, 5);
+
+            expect(addCondition).toHaveBeenCalledTimes(1);
+            expect(armHolyAuraBlindedClock).toHaveBeenCalledTimes(1);
+            expect(armHolyAuraBlindedClock).toHaveBeenCalledWith({
+                casterName: CASTER,
+                blindedName: ATTACKER,
+                rules: '2024',
+                campaignName: CAMPAIGN,
+            });
+        });
+
+        it('failed save + te rules ABSENT: rules ride as undefined — the settled 5e default is the MECHANISM reader\'s (rulesFactory.js:27), never laundered at the seam', async () => {
+            rollD20.mockReturnValue(7); // the beforeEach seed te carries NO rules byte
+
+            await checkHolyAuraDamage(CREATURE, ATTACKER, makeSummary(fiend()), CAMPAIGN, 5);
+
+            expect(armHolyAuraBlindedClock).toHaveBeenCalledWith({
+                casterName: CASTER,
+                blindedName: ATTACKER,
+                rules: undefined,
+                campaignName: CAMPAIGN,
+            });
+        });
+
+        it('SUPPRESSED grant (aura / condition immunity): NO clock AND NO application row — the condition never landed (Class D row honesty)', async () => {
+            rollD20.mockReturnValue(7);
+            addCondition.mockReturnValue({ suppressed: true, immunitySource: 'condition immunity' });
+
+            const result = await checkHolyAuraDamage(CREATURE, ATTACKER, makeSummary(fiend()), CAMPAIGN, 5);
+
+            expect(addCondition).toHaveBeenCalledTimes(1);
+            expect(armHolyAuraBlindedClock).not.toHaveBeenCalled();
+            // ONLY the save_result row — the 'Blinded added' condition row is
+            // withheld (it would claim an application that never happened)
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, saveTuple(7, 0, 7, false, 15));
             expect(result).toEqual({ roll: 7, modifier: 0, total: 7, success: false, dc: 15 });
         });
     });

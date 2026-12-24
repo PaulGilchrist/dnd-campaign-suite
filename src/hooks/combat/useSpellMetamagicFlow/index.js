@@ -16,7 +16,7 @@ export function useSpellMetamagicFlow({ playerStats, campaignName, onExecute, se
   const { setPending: cfSetPending, getPending, createConfirmHandler, createSkipHandler, clearPending: cfClearPending } = useConfirmableFlow(playerStats, campaignName)
 
   // Create handler factories
-  const { handleConfirm, handleSkip } = useMetamagicHandler(playerStats, campaignName, cfClearPending, getPending, onExecute)
+  const { handleConfirm, handleSkip } = useMetamagicHandler({ playerStats, campaignName, cfClearPending, getPending, onExecute, setPopupHtml })
   const { handleConfirm: handleMultiTargetConfirm, handleSkip: handleMultiTargetSkip } = useMultiTargetHandler(playerStats, campaignName, cfClearPending, getPending, onExecute)
   const simpleHandlers = useSimpleSpellHandlers({ createConfirmHandler, createSkipHandler, playerStats, campaignName, setPopupHtml, getPending, cfClearPending, onExecute, characters })
   const twoStageHandlers = useTwoStageHandlers({ playerStats, campaignName, cfClearPending, getPending, setPopupHtml })

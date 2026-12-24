@@ -39,6 +39,8 @@ vi.mock('./useModalHandlers.js', () => ({
     handleConstellationSelect: vi.fn(),
     handleFlurryOfBlowsConfirm: vi.fn(),
     handleFlurryOfBlowsSkip: vi.fn(),
+    handleFlurryElementalStrikesChoice: vi.fn(),
+    handleFlurryElementalStrikesSkip: vi.fn(),
     handleOpenHandFromFlurryConfirm: vi.fn(),
     handleOpenHandFromFlurrySkip: vi.fn(),
   })),

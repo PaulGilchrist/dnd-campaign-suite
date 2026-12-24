@@ -173,6 +173,23 @@ describe('fixpass#332 — no-dice / not-found refusals never fold a die onto dam
                 name: 'Maneuvering Attack',
                 description: 'Maneuvering Attack: No Superiority Dice remaining. Recharges on a Short or Long Rest.',
             },
+            // S262 (refusal-row family closure — Class C family extension): the
+            // attack-rider press-time exhaustion gate is a genuine Face-D denial —
+            // economy exhausted AT PRESS, above every roll/spend seam — and
+            // carries the fleet W13=A '<feature-slug>_refused' row before the
+            // unchanged popup (executeAttackRider.js:412). The original
+            // fixpass#332 "ledger stays silent" pin predates S262 and flips to
+            // the strongest form (precedent: the same-function sibling pin in
+            // combatSuperiorityAttackRider.test.js + the knowEnemyHandler
+            // "Flip the old not-called pin").
+            refusalRow: {
+                type: 'automation',
+                automationType: 'maneuvering_attack_refused',
+                reason: 'no_dice_remaining',
+                characterName: CHAR,
+                abilityName: 'Maneuvering Attack',
+                description: 'Maneuvering Attack refused: no Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+            },
         },
         {
             branch: 'not-found refusal',
@@ -182,8 +199,12 @@ describe('fixpass#332 — no-dice / not-found refusals never fold a die onto dam
                 name: 'Goading Attack',
                 description: 'Maneuver "Goading Attack" not found.',
             },
+            // Data-integrity face, not a rules-based denial: buildManeuverNotFoundPopup
+            // is a pure popup builder — developer-only data holes stay
+            // console-only (refusalLog.js header) — ledger silent.
+            refusalRow: null,
         },
-    ])('$branch: attackRiderDieValue unwritten, formula untouched, fabrication chain never ran', async ({ maneuver, popup }) => {
+    ])('$branch: attackRiderDieValue unwritten, formula untouched, fabrication chain never ran', async ({ maneuver, popup, refusalRow }) => {
         const { api, setPopupHtml, setModalState, resume, stashCtx, resumeRef } = UseAttackDamageResolution();
 
         const result = await api.handleAttackRiderManeuverUse(maneuver, ATTACK, HIT_CONTEXT, CURRENT);
@@ -198,9 +219,16 @@ describe('fixpass#332 — no-dice / not-found refusals never fold a die onto dam
         // nor the unevaluated-face resolution was ever reached.
         expect(rollExpression).not.toHaveBeenCalled();
         expect(evaluateAutoExpression).not.toHaveBeenCalled();
-        // Refusal hygiene: neither refusal producer carries logEntries, so the
-        // ledger stays silent; the refusal popup is the terminal face.
-        expect(addEntry).not.toHaveBeenCalled();
+        // Refusal-row hygiene (S262): the no-dice gate carries exactly ONE
+        // fleet W13=A '<feature-slug>_refused' row — nothing spent, so the
+        // row's "Nothing spent." claim is honest (the gate sits above every
+        // roll/spend seam). The not-found branch stays silent (pure popup).
+        if (refusalRow) {
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, { ...refusalRow, timestamp: expect.any(Number) });
+        } else {
+            expect(addEntry).not.toHaveBeenCalled();
+        }
         expect(setPopupHtml).toHaveBeenCalledTimes(1);
         expect(setPopupHtml).toHaveBeenCalledWith(popup);
         // The prompt closes and base damage resumes unstranded.

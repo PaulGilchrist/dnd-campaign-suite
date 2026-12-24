@@ -274,4 +274,36 @@ describe('savePath.js — condition-only AoE save path → aoeCondition modal pa
 
     expect(result.automationPopup.payload.saveType).toBe('CON');
   });
+
+  /* S298 (owner ruling 2026-12-23, Class C family-extension of S296/S287):
+     the Magical Ambush cast-seam signal rides metaCtx into the aoeCondition
+     payload — the modal lane's per-creature fold (resolveNpcTarget + the
+     player prompt payload) needs it, mirroring the S296 saveAttackAoe
+     threading (savePath-aoe-damage T10) exactly. Both ruleset shapes pass
+     through BY REFERENCE; HONEST ABSENCE — a caster without the
+     magical_ambush passive ships NO key at all (the S287 metaCtx shape), so
+     the strict-schema pin above (default metaCtx, no key) stays exact for
+     every other condition-only row. */
+  it('S298: the magicalAmbush signal rides the condition payload by reference (2024 invisible + 2014 hidden shapes) and stays HONESTLY ABSENT for a caster without the passive', async () => {
+    // 2024 leg — the Invisible-condition signal (armed).
+    const invisibleSignal = { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] };
+    const inv = await handleSavePath(makeSavePathArgs({
+      metaCtx: { targetName: 'Goblin', magicalAmbush: invisibleSignal },
+    }));
+    expect(inv.automationPopup.modalName).toBe('aoeCondition');
+    expect(inv.automationPopup.payload.magicalAmbush).toBe(invisibleSignal); // by reference — the modal folds the SAME object
+
+    // 2014 leg — the per-observer hidden-state signal.
+    const hiddenSignal = { mode: 'hidden', armed: false, hiddenFromAll: true, hiddenFrom: [] };
+    const hid = await handleSavePath(makeSavePathArgs({
+      metaCtx: { targetName: 'Goblin', magicalAmbush: hiddenSignal },
+    }));
+    expect(hid.automationPopup.payload.magicalAmbush).toBe(hiddenSignal);
+
+    // Honest absence — no passive → no key (one canonical shape per concept;
+    // the strict-schema pin above keeps the full key-set exact for every
+    // other condition-only row).
+    const absent = await handleSavePath(makeSavePathArgs());
+    expect('magicalAmbush' in absent.automationPopup.payload).toBe(false);
+  });
 });

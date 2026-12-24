@@ -171,6 +171,85 @@ function addDarkOnesLuckShortRestReArm(playerStats, updates) {
   updates.darkOnesLuckUses = null
 }
 
+// S294: the 5e Dragonborn Breath Weapon row (public/data/races.json
+// 'breath-weapon') authors uses:1 + recharge:'short_rest' and its own text
+// reads "you cannot use it again until you complete a short or long rest"
+// (PHB 2014: "Once you use this breath weapon, you can't use it again until
+// you finish a short or long rest") — but the spend latch 'breathWeaponUses'
+// was registered in LONG_REST_RESOURCES only (restRules-constants.js), so a
+// SHORT rest left the breath weapon SPENT. Book-untrue.
+//
+// Deliberately NOT a SHORT_REST_RESOURCES entry: BOTH rulesets derive the
+// SAME latch key (getRuntimeUsesKey('Breath Weapon') === 'breathWeaponUses'),
+// and that array fans out unconditionally — adding the key would re-arm the
+// 2024 Dragonborn too, whose row is LR-only ("regain all expended uses when
+// you finish a Long Rest", public/data/2024/races.json recharge:'long_rest').
+// That is exactly the Dark One's Own Luck trap above (owner ruling gated
+// addendum 6), so this rides the same ruleset-gated helper shape.
+//
+// The gate reads the DISK's own recharge face rather than a hardcoded edition
+// string (Data Authority: the JSON row decides, code follows) — so the 5e row
+// re-arms and the 2024 row provably cannot, from one predicate. Ownership is
+// the trait itself: 'breathWeaponUses' is a HANDLER_OWNED latch (never seeded
+// in _trackedResources, written lazily by saveAttackHandler and read
+// `stored ?? usesMax`), so a `key in _trackedResources` gate would be the
+// CLA-364 trap — it would retire the owner's only re-arm.
+function addBreathWeaponShortRestReArm(playerStats, updates) {
+  const breathWeapon = (playerStats.race?.traits || []).find(t => t?.name === 'Breath Weapon')
+  if (breathWeapon?.automation?.recharge !== 'short_rest') return
+  updates.breathWeaponUses = null
+}
+
+// S300 re-audit (owner doctrine 2026-12-23 — "never defer a book-true
+// deviation"): the 2024 "regain ONE expended use on a Short Rest" pools.
+// Book-verified across mirrors (dnd2024.wikidot / Roll20 Compendium / dnd-wiki
+// / PocketDM / the FoundryVTT official 2024 SRD pack, which encodes recovery
+// [lr→recoverAll, sr→formula '1']):
+//   - 2024 Channel Divinity (Cleric/Paladin): "You regain one of its expended
+//     uses when you finish a Short Rest, and you regain all expended uses when
+//     you finish a Long Rest."
+//   - 2024 Wild Shape (Druid): "You regain one expended use when you finish a
+//     Short Rest, and you regain all expended uses when you finish a Long Rest."
+// The 2014 rows are FULL-regain at a short rest (Cleric CD: "When you finish a
+// short or long rest, you regain your expended uses"; Wild Shape: "You regain
+// expended uses when you finish a short or long rest" — wikidot-verified), so
+// the SHORT_REST_RESOURCES null (full pool) stays correct for them. The 2024
+// face OVERWRITES the unconditional null with the book's +1 capped at max —
+// the addBarbarianRageUpdate overwrite idiom (that array fans out
+// unconditionally; the overwrite is the per-ruleset lane). Owned-only via the
+// load-baked `_trackedResources` seed (GATED_TRACKED_KEYS): a non-owner writes
+// nothing — the long-rest lane's guard idiom.
+function add2024OneUseShortRestRecharge(name, playerStats, updates, campaignName) {
+  if (playerStats.rules !== '2024') return
+  for (const key of ['channelDivinityCharges', 'wildShapeUses']) {
+    const tracked = playerStats._trackedResources?.[key]
+    const max = tracked?.max ?? 0
+    if (!(max > 0)) continue
+    const stored = getRuntimeValue(name, key, campaignName)
+    const current = stored != null ? Number(stored) : (tracked?.current ?? max)
+    if (current < max) {
+      updates[key] = Math.min(max, current + 1)
+    }
+  }
+}
+
+// S300 re-audit (owner doctrine 2026-12-23): War Priest's short-rest recharge
+// is 2024-ONLY. Book-verified: the 2024 War Domain row — "You regain all
+// expended uses when you finish a Short or Long Rest" (dnd2024.wikidot /
+// Roll20 / aidedd / PocketDM); the 2014 PHB p.63 row — "You regain all
+// expended uses when you finish a long rest" (LR-ONLY; rpg.stackexchange PHB
+// quote / Mage Hand Press / Sage Gamers). The SHORT_REST_RESOURCES array fans
+// out unconditionally (CLA-048 law), so the key was REMOVED from it and rides
+// this ruleset-gated helper instead — the addDarkOnesLuckShortRestReArm shape
+// with the edition gate inverted. Owned-only: warPriestUses seeds for Clerics
+// only (trackedResources.js addClericDivineResources), so the re-arm fires
+// only for owners whose load-baked `_trackedResources` carries the key.
+function addWarPriestShortRestReArm(playerStats, updates) {
+  if (playerStats.rules !== '2024') return
+  if (!playerStats._trackedResources?.warPriestUses) return
+  updates.warPriestUses = null
+}
+
 function resetReplenishingMeals(name, playerStats, campaignName) {
   // Chef: Replenishing Meals reset on Short Rest
   const hasReplenishingMeal = (playerStats.automation?.passives ?? []).some(
@@ -522,6 +601,21 @@ export async function applyShortRest(playerStats, campaignName, options = {}) {
 
   // 5e Dark One's Own Luck short-rest re-arm (gated addendum 6 ruling).
   addDarkOnesLuckShortRestReArm(playerStats, updates)
+
+  // S294: 5e Dragonborn Breath Weapon short-rest re-arm (disk-authored
+  // recharge:'short_rest'; the 2024 LR-only row is excluded by the same
+  // predicate — see the helper's rationale).
+  addBreathWeaponShortRestReArm(playerStats, updates)
+
+  // S300: the 2024 one-use-on-SR pools (Channel Divinity / Wild Shape) — the
+  // book's +1 overwrites the unconditional null for 2024 owners (helper
+  // rationale above); the 5e full-regain null stands.
+  add2024OneUseShortRestRecharge(name, playerStats, updates, campaignName)
+
+  // S300: War Priest short-rest recharge is 2024-only (the 2014 row is
+  // LR-only — "when you finish a long rest"); the key left
+  // SHORT_REST_RESOURCES for this gated helper (CLA-048 law).
+  addWarPriestShortRestReArm(playerStats, updates)
 
   const hasImprovedWardingFlare = playerStats.specialActions?.some(f => f.name === 'Improved Warding Flare')
   if (hasImprovedWardingFlare) {

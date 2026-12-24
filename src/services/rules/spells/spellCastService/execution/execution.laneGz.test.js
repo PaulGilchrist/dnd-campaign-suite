@@ -61,6 +61,7 @@ vi.mock('./modalSpells.js', () => ({
   handleConjureVolley: vi.fn(() => ({ handled: false })),
   handleSilence: vi.fn(() => ({ handled: false })),
   handleSleep: vi.fn(() => ({ handled: false })),
+  handleColorSpray: vi.fn(() => ({ handled: false })),
 }));
 vi.mock('./savePath.js', () => ({ handleSavePath: vi.fn(async () => null) }));
 vi.mock('./noSavePath.js', () => ({ handleNoSavePath: vi.fn(async () => null) }));

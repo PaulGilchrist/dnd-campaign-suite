@@ -244,6 +244,19 @@ function applyLineageFeatureSpells(spellAbilities, feature, playerStats, playerS
         if (playerStats.level < Number(gate[1])) return;
         levelSpellCount++;
         addAlwaysPrepared(spellAbilities, spellName);
+        // S293: the book-stated free-cast usage limit on this grant (the disk
+        // option's sibling `levelNSpellFreeCast` key) — stamp the slotless-container
+        // exemption marker so the row survives the slot-level filter (keepSpellRow)
+        // on a host whose slot table tops out BELOW the grant's level (the
+        // FT-035/CLA-356 class law — a slot-limited container keeps the row and
+        // casts it free while the latch holds). Enforcement + the per-spell latch
+        // live in spellPreparationService's race-grant channel; this marker is
+        // filter-only (the cast seam resolves the spec off the disk option, never
+        // off the marker).
+        if (lineageData[`${key}FreeCast`]) {
+            const row = spellAbilities.spells.find(s => s.name === spellName);
+            if (row) row._raceFreeCastGrant = true;
+        }
         stampLegacyAbility(spellName);
     });
 
@@ -792,6 +805,13 @@ function remapSpellRow(spell, allSpells, mageHandLegerdemainActive) {
     if (spell._freeSpellGrantFreeCast) {
         copy._freeSpellGrantFreeCast = true;
     }
+    // S293: carry the race-grant free-cast exemption marker across the detail
+    // remap (the slot-level filter runs AFTER this remap) so a lineage grant
+    // above the holder's slot-table ceiling keeps its castable row (the FT-035
+    // carry twin).
+    if (spell._raceFreeCastGrant) {
+        copy._raceFreeCastGrant = true;
+    }
     // CLA-050: carry the Circle of the Land fixed level across the detail remap
     // (classes.json land levels are canonical): display, slot cost and damage
     // formula all resolve at the stamped level, not the spells-DB base level.
@@ -812,25 +832,32 @@ function remapSpellRow(spell, allSpells, mageHandLegerdemainActive) {
 }
 
 // Slot-level row filter — cantrips, Mystic Arcanum (CLA-231), ritual-only grants
-// (CLA-234), Telekinetic Master free casts (CLA-356), and free_spell-grant rows
-// (FT-035) are exempt; everything else needs a slot at or above its level.
+// (CLA-234), Telekinetic Master free casts (CLA-356), free_spell-grant rows
+// (FT-035), and race-grant free-cast rows (S293) are exempt; everything else
+// needs a slot at or above its level. The four exemption stamps share ONE
+// contract — "this row is castable WITHOUT a slot (a free-cast lane owns it);
+// once its latch is spent, payment still routes through consumeBaseSlot, which
+// refuses without a slot — no slotless smuggling" — so they fold into one
+// census (the complexity-ceiling idiom; the per-stamp origins stay cited):
+//   • _ritualOnly — CLA-234: ritual-only grants (Nature Speaker lv10 grants a
+//     lv5 spell while the Barbarian lv10 slot table has none).
+//   • _telekineticMasterFreeCast — CLA-356: Telekinetic Master's Telekinesis
+//     (Fighter has no spellcasting table).
+//   • _freeSpellGrantFreeCast — FT-035: free_spell automation grants are
+//     data-declared free casts (the feat/feature is the caster; Fey Touched's
+//     lv2 Misty Step on the lv1-slot-only Fighter).
+//   • _raceFreeCastGrant — S293: race-grant free-cast rows with the
+//     book-stated usage limits (a slot-limited container keeps the row while
+//     the latch holds — Forest Gnome's Speak with Animals, Drow Darkness).
+const SLOTLESS_FREE_CAST_EXEMPT_STAMPS = [
+    '_ritualOnly', '_telekineticMasterFreeCast', '_freeSpellGrantFreeCast', '_raceFreeCastGrant',
+];
+
 function keepSpellRow(spell, spellAbilities, arcanumNames) {
     const spellLevel = spell.level !== undefined ? spell.level : 0;
     if (spellLevel === 0) return true;
     if (arcanumNames.has(spell.name)) return true;
-    // CLA-234: ritual-only grants are castable without spell slots —
-    // never drop them for lacking a slot at their level (Nature Speaker lv10
-    // grants a lv5 spell while the Barbarian lv10 slot table has none).
-    if (spell._ritualOnly) return true;
-    // CLA-356: Telekinetic Master's Telekinesis is a slotless free cast — never
-    // drop it for lacking a lv5 slot (Fighter has no spellcasting table).
-    if (spell._telekineticMasterFreeCast) return true;
-    // FT-035: free_spell automation grants are data-declared free casts (the feat/feature
-    // is the caster) — never drop the row for lacking a slot at its level (Fey Touched's
-    // lv2 Misty Step was silently killed on the lv1-slot-only Fighter fallback table).
-    // After the latch is spent, payment still routes through consumeBaseSlot, which
-    // refuses without a slot — no slotless smuggling via this exemption.
-    if (spell._freeSpellGrantFreeCast) return true;
+    if (SLOTLESS_FREE_CAST_EXEMPT_STAMPS.some(stamp => spell[stamp])) return true;
     let hasAnySlot = false;
     for (let i = 1; i <= 9; i++) {
         if ((spellAbilities[`spell_slots_level_${i}`] || 0) > 0) {

@@ -6,6 +6,9 @@ import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCoronaSaveDisadvantageSync } from '../../combat/auras/coronaAuraUtils.js';
 import { isCircleOfPowerActive } from '../../automation/handlers/buffs/circleOfPowerHandler.js';
 import { abilitySaveDisadvantageActive } from '../../combat/conditions/targetEffectDefinitions.js';
+// S287 (owner ruling 2026-12-23, Decision 1ii): the Magical Ambush cast-seam
+// signal fold — per-creature save disadvantage on the overlay-armed area lane.
+import { ambushDisadvantagesCreature } from '../../combat/conditions/hiddenStateService.js';
 import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 import { consumeArmedRestoreBalance } from '../../combat/restoreBalanceState.js';
 
@@ -89,11 +92,17 @@ function resolveNpcSaveDisadvantage({ creature, campaignName, damageType, saveTy
   return false;
 }
 
-export async function processAoeNpcs({ combatSummary, affected, rawDamage, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName, characters, mapData }) {
+export async function processAoeNpcs({ combatSummary, affected, rawDamage, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName, characters, mapData, magicalAmbush }) {
   const results = [];
   for (const { creature } of affected) {
     if (creature.type !== 'npc') continue;
-    const disadvantage = resolveNpcSaveDisadvantage({ creature, campaignName, damageType, saveType, mapData });
+    // S287: Magical Ambush folds per-creature beside the corona/rider/ability
+    // sources — 2024 Invisible condition disadvantages EVERY creature in the
+    // area; 2014 keys the per-observer hidden state (the cast-seam signal,
+    // Decision 1ii additive stamp). Both rulesets' book text: "any saving
+    // throw it makes against the spell" (Crawford 2017: area saves included).
+    const disadvantage = resolveNpcSaveDisadvantage({ creature, campaignName, damageType, saveType, mapData })
+      || ambushDisadvantagesCreature(magicalAmbush, creature.name);
     const advantage = isCircleOfPowerActive(creature.name, campaignName);
     // Restore Balance (CLA-295, BATCH-2): the armed flag is consumed here too —
     // saves are d20 rolls, so the reaction answers them like the attack lane.
@@ -128,7 +137,7 @@ export async function processAoeNpcs({ combatSummary, affected, rawDamage, damag
   return results;
 }
 
-export function sendAoePlayerSaves({ affected, rawDamage, damageType, saveDc, saveType, dcSuccess, campaignName, spellName, attackerName, formula, mapData }) {
+export function sendAoePlayerSaves({ affected, rawDamage, damageType, saveDc, saveType, dcSuccess, campaignName, spellName, attackerName, formula, mapData, magicalAmbush }) {
   const pendingList = [];
   for (const { creature } of affected) {
     if (creature.type !== 'player') continue;
@@ -153,7 +162,11 @@ export function sendAoePlayerSaves({ affected, rawDamage, damageType, saveDc, sa
     const hasAbilitySaveDisadvantage = abilitySaveDisadvantageActive(targetEffects, creature.name, saveType);
     // S270 — the heightenDisadvantage fold term was removed with the dead
     // heightenTarget param (B7-A #30 family — no producer ever stamped it).
-    const disadvantage = coronaResult.disadvantage || hasRiderDisadvantage || hasAbilitySaveDisadvantage;
+    // S287 — Magical Ambush folds per-creature beside the three sources above
+    // (2024 Invisible condition = every creature; 2014 = the per-observer
+    // hidden state from the cast-seam signal — Decision 1ii).
+    const disadvantage = coronaResult.disadvantage || hasRiderDisadvantage || hasAbilitySaveDisadvantage
+      || ambushDisadvantagesCreature(magicalAmbush, creature.name);
 
     sendSavePrompt(campaignName, {
       promptId,

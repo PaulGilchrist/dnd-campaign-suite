@@ -29,6 +29,10 @@ import { processSaveRoll } from './saveProcessing.js';
 import { processInitiativeRoll } from './initiativeProcessing.js';
 import { consumeArmedRestoreBalance } from '../../services/combat/restoreBalanceState.js';
 import { refuseUnarmedAttackPress } from '../../services/combat/noTargetRefusal.js';
+// S302 — the hidden-state reveal seam: an attack roll ENDS the attacker's
+// hidden state (2024 PHB p.368: "you make an attack roll"; the Hide popup's
+// promise). Inert when the attacker carries no hidden state.
+import { revealHiddenOnAttackRoll } from '../../services/combat/conditions/hiddenRevealService.js';
 
 // MN-002: Bait and Switch AC fold for ANY attacker — max with the attacker-side
 // context value; both read the same defender keys, so no double-count.
@@ -58,6 +62,12 @@ async function runAttackPrePhase({ attackerName, name, targetName, combatSummary
         endSanctuary(attackerSanctuary.source, attackerName, campaignName,
             `${attackerName} made an attack, ending Sanctuary.`);
     }
+
+    // S302: the hidden-state reveal seam — the attacker's own attack roll ends
+    // their hidden state (2024 book terminator; the Hide popup promises it).
+    // Mirrors the sanctuary seam above. Inert (zero writes, zero logs) when the
+    // attacker carries no hidden te / Hide-granted Invisible marker.
+    revealHiddenOnAttackRoll(attackerName, campaignName);
 
     if (attackerName && targetName && checkAttackBlockers(attackerName, targetName, campaignName, setPopupHtml, addEntry)) {
         return true;

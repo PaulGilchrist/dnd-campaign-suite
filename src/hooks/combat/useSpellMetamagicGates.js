@@ -10,6 +10,7 @@ import { getCurrentSorceryPoints, getMaxSorceryPoints } from './useMetamagic.js'
 import { isPsionicSpell, hasPsionicSorcery } from '../../services/rules/spells/metamagicRules.js';
 import { tryGateSpell } from './spellGates.js';
 import { getCreatureTargets } from './useSpellMetamagicHelpers.js';
+import { resolveUnpaidConfirmRefusal, addUnpaidCastRefusalRow } from './useConfirmableFlow.js';
 import { resolveTarget } from '../../services/automation/common/targetResolver.js';
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js';
 
@@ -278,10 +279,51 @@ async function tryUnpaidShapechangeRecast(spell, metaCtx, { campaignName, onExec
 
 
 
+// S293 / SP-005 family completion — the direct lane's leveled-cast tail,
+// extracted to hold handleNonSorcererCast under the complexity ceiling (§45
+// idiom): prepareSpellCast pays, an UNPAID leveled cast REFUSES here (no cast
+// row, no material consumption, no rider, zero slot bytes — consumeBaseSlot's
+// false branch spends nothing — and onExecute never fires; the shared SP-005
+// gate keeps the free/psionic/quick-ritual exemptions and an unstamped metaCtx
+// (cantrips) non-refusing), otherwise the commit hand-off runs byte-identically
+// to the pre-S293 ordering. This closes the slotless-host hole a spent
+// race-grant free-cast latch would otherwise leave unbounded: the free leg
+// falls through to slot payment, and a host with zero slots at the level
+// honestly cannot pay.
+async function payAndCommitLeveledCast(spell, metaCtx, {
+  campaignName, playerStats, setPopupHtml, onExecute, consumedMaterial, materialsWaived, freeCastAuthorized
+}) {
+  const isUpcast = spell.isUpcast;
+  const upcastLevel = spell.upcastLevel;
+  const result = await prepareSpellCast(spell, metaCtx, {
+    playerName: playerStats.name,
+    playerStats,
+    campaignName,
+    isUpcast,
+    upcastLevel,
+    freeCastAuthorized,
+    // CLA-271: forward the Psionic Sorcery SP-payment opt-in so prepareSpellCast
+    // pays SP, skips the spell slot and logs psionic_sorcery.
+    usePsionicPayment: !!spell.usePsionicPayment,
+    // CLA-268: forward the Psychic Spells damage-type opt-in so prepareSpellCast
+    // stamps _psychicSpellsOverride and the execution resolver swaps to Psychic.
+    usePsychicDamage: !!spell.usePsychicDamage,
+  });
+  const refusal = resolveUnpaidConfirmRefusal(result.metaCtx, (isUpcast && upcastLevel) || spell.level, spell.name);
+  if (refusal) {
+    refuseUnpaidDirectCast(spell, refusal, { campaignName, playerStats, setPopupHtml });
+    return;
+  }
+  stampPaidSlotLevelOn(metaCtx, upcastLevel);
+  stampPaidSlotLevelOn(result.metaCtx, upcastLevel);
+  if (consumedMaterial && !materialsWaived) await consumeMaterial(playerStats, consumedMaterial.itemName, campaignName);
+  onExecute(result.modifiedSpell, result.metaCtx);
+}
+
 // Non-sorcerer cast path: cantrip auto-leveling, concentration-preserving casts,
 // and the generic prepareSpellCast slot payment. Mirrors the original ordering exactly.
 async function handleNonSorcererCast(spell, metaCtx, {
-  campaignName, consumedMaterial, freeCastAuthorized, materialsWaived, onExecute, playerStats
+  campaignName, consumedMaterial, freeCastAuthorized, materialsWaived, onExecute, playerStats, setPopupHtml
 }) {
   const cantripAutoLevel = resolveCantripAutoLevel(spell, playerStats);
 
@@ -303,26 +345,9 @@ async function handleNonSorcererCast(spell, metaCtx, {
     if (consumedMaterial && !materialsWaived) await consumeMaterial(playerStats, consumedMaterial.itemName, campaignName);
     onExecute(spell, metaCtx);
   } else {
-    const isUpcast = spell.isUpcast;
-    const upcastLevel = spell.upcastLevel;
-    const result = await prepareSpellCast(spell, metaCtx, {
-      playerName: playerStats.name,
-      playerStats,
-      campaignName,
-      isUpcast,
-      upcastLevel,
-      freeCastAuthorized,
-      // CLA-271: forward the Psionic Sorcery SP-payment opt-in so prepareSpellCast
-      // pays SP, skips the spell slot and logs psionic_sorcery.
-      usePsionicPayment: !!spell.usePsionicPayment,
-      // CLA-268: forward the Psychic Spells damage-type opt-in so prepareSpellCast
-      // stamps _psychicSpellsOverride and the execution resolver swaps to Psychic.
-      usePsychicDamage: !!spell.usePsychicDamage,
+    await payAndCommitLeveledCast(spell, metaCtx, {
+      campaignName, playerStats, setPopupHtml, onExecute, consumedMaterial, materialsWaived, freeCastAuthorized
     });
-    stampPaidSlotLevelOn(metaCtx, upcastLevel);
-    stampPaidSlotLevelOn(result.metaCtx, upcastLevel);
-    if (consumedMaterial && !materialsWaived) await consumeMaterial(playerStats, consumedMaterial.itemName, campaignName);
-    onExecute(result.modifiedSpell, result.metaCtx);
   }
 }
 
@@ -356,6 +381,22 @@ function refuseMissingMaterial(spell, consumedMaterial, playerStats, campaignNam
     description: refusal,
     timestamp: Date.now(),
   }).catch((e) => { console.error("[useSpellMetamagicGates:material_refused]", e); });
+}
+
+// S293 / SP-005 family completion — the direct lane's unpaid-refusal face:
+// popup (the material_refused idiom) + the shared `<spell>_refused` audit row
+// (addUnpaidCastRefusalRow). Hoisted to keep handleNonSorcererCast under the
+// complexity ceiling (§45 idiom).
+function refuseUnpaidDirectCast(spell, refusal, { campaignName, playerStats, setPopupHtml }) {
+  if (setPopupHtml) {
+    setPopupHtml({
+      type: 'automation_info',
+      name: spell.name,
+      automationType: 'unpaid_cast_refused',
+      description: refusal,
+    });
+  }
+  addUnpaidCastRefusalRow(campaignName, playerStats.name, spell.name, refusal);
 }
 
 function isPowerWordSpell(spell) {
@@ -523,7 +564,7 @@ export async function gateMetamagic(spell, metaCtx, {
   if (refuseUntargetedWardingBondGate(spell, metaCtx, { playerStats, campaignName, characters, setPopupHtml })) return;
 
   if (!isSorcerer) {
-    await handleNonSorcererCast(spell, metaCtx, { campaignName, consumedMaterial, freeCastAuthorized, materialsWaived, onExecute, playerStats });
+    await handleNonSorcererCast(spell, metaCtx, { campaignName, consumedMaterial, freeCastAuthorized, materialsWaived, onExecute, playerStats, setPopupHtml });
     return;
   }
 

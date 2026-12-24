@@ -17,6 +17,11 @@ import { resolveAoESaveEvasion, evasionLedgerName } from '../../../../services/r
 import { addExpiration, sweepClassForRounds } from '../../../../services/rules/effects/expirationQueue.js';
 import { isWithinRange } from '../../../../services/rules/combat/rangeCheck.js';
 import { getCoronaSaveDisadvantageSync } from '../../../../services/combat/auras/coronaAuraUtils.js';
+// S296 (owner ruling 2026-12-23 — Class C family-extension of S287): the
+// Magical Ambush cast-seam signal fold — per-creature save disadvantage on
+// the picker lane, the SAME fold aoeService applies on the overlay-armed
+// lane (processAoeNpcs + sendAoePlayerSaves). Reused as-is — never forked.
+import { ambushDisadvantagesCreature } from '../../../../services/combat/conditions/hiddenStateService.js';
 import { loadMapData } from '../../../../services/maps/mapsService.js';
 import { stageSleepTargets } from '../../../../services/rules/features/sleepService.js';
 import { stageParalysisTargets } from '../../../../services/rules/features/paralyzingBreathService.js';
@@ -50,9 +55,9 @@ function fireBewitchingRider(action, playerStats, campaignName, storeLastAttack)
         .catch((e) => { console.error('[SaveAttackAoeModal] Bewitching Magic rider error:', e); });
 }
 
-// Decide the NPC's save roll against the AoE DC, honouring heighten / rider / slow / corona-aura disadvantage.
+// Decide the NPC's save roll against the AoE DC, honouring heighten / rider / slow / corona-aura / Magical Ambush disadvantage.
 function computeNpcSave(targetName, ctx) {
-    const { target, saveType, saveDc, heightenTarget, coronaDisadvantage } = ctx;
+    const { target, saveType, saveDc, heightenTarget, coronaDisadvantage, magicalAmbush } = ctx;
     const saveBonus = target?.saveBonuses?.[normalizeSaveType(saveType).toLowerCase()] ?? 0;
     const isHeightenTarget = heightenTarget === targetName;
     const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
@@ -70,7 +75,14 @@ function computeNpcSave(targetName, ctx) {
     // Corona of Light (CLA-063): the picker route must honour the aura exactly
     // like the aoeService sync lane — disadvantage resolved by the caller from
     // the active-map tokens (gridless/unplaced pairs stay lenient).
-    const hasSaveDisadvantage = isHeightenTarget || hasRiderDisadvantage || slowDexDisadvantage || abilitySaveDisadvantage || Boolean(coronaDisadvantage);
+    // S296: Magical Ambush folds per-creature beside every source above — the
+    // SAME fold aoeService.processAoeNpcs applies (S287 Decision 1ii): the
+    // 2024 Invisible condition (armed) disadvantages EVERY creature in the
+    // area; the 2014 leg keys the per-observer hidden state (the cast-seam
+    // signal, resolved at the execution/index.js chokepoint). Book text both
+    // rulesets: "any saving throw it makes against the spell" (Sage Advice
+    // 2017: area saves included) — the picker lane forces exactly those.
+    const hasSaveDisadvantage = isHeightenTarget || hasRiderDisadvantage || slowDexDisadvantage || abilitySaveDisadvantage || Boolean(coronaDisadvantage) || ambushDisadvantagesCreature(magicalAmbush, targetName);
     const saveRoll = hasSaveDisadvantage ? Math.min(saveRollRaw1, saveRollRaw2) : saveRollRaw1;
     const saveTotal = saveRoll + saveBonus;
     const success = saveTotal >= saveDc;
@@ -104,9 +116,12 @@ function buildNpcSaveLogEntry({ action, playerStats, targetDamageFormula, damage
 }
 
 // CLA-063 (picker-route pin): prompt disadvantage channel = heighten target OR
-// Corona of Light aura — same fold shape as sendAoePlayerSaves (aoeService).
-function promptDisadvantage(heightenTarget, coronaDisadvantage, targetName) {
-    return heightenTarget === targetName || Boolean(coronaDisadvantage);
+// Corona of Light aura OR the S296 Magical Ambush signal — same fold shape as
+// sendAoePlayerSaves (aoeService): the 2024 Invisible-condition leg (armed)
+// covers EVERY creature; the 2014 hidden-state leg covers only the covered
+// observers (the cast-seam signal from the execution/index.js chokepoint).
+function promptDisadvantage(heightenTarget, coronaDisadvantage, targetName, magicalAmbush) {
+    return heightenTarget === targetName || Boolean(coronaDisadvantage) || ambushDisadvantagesCreature(magicalAmbush, targetName);
 }
 
 // Corona gate: read the active map document ONCE per cast (same { players,
@@ -392,7 +407,7 @@ async function resolveNpcTarget(ctx) {
 
 // Resolve a PC target: soulstitch/careful auto-protect (returns { result }) or a save prompt ({ prompt }).
 function resolvePcTarget(ctx) {
-    const { action, targetName, combatSummary, characters, resolvedDamage, damageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, isCarefulSpell, isCarefulAlly, heightenTarget, coronaDisadvantage, playerStats, campaignName, saveConditions } = ctx;
+    const { action, targetName, combatSummary, characters, resolvedDamage, damageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, isCarefulSpell, isCarefulAlly, heightenTarget, coronaDisadvantage, magicalAmbush, playerStats, campaignName, saveConditions } = ctx;
     // fixpass#935 (THEME 1.1): validate-first gate — BEFORE the soulstitch/careful
     // writes and BEFORE the prompt: the roll below consumes the scaling-resolved
     // face (ctx.resolvedDamage — resolveAllSavesAndDamage resolves it identically
@@ -462,9 +477,9 @@ function resolvePcTarget(ctx) {
         ...(secondary ? { secondaryRawDamage: secondary.rawDamage, secondaryDamageType: secondary.damageType } : {}),
         dcSuccess,
         // CLA-063: the payload flag is the machine-truth channel consumed by
-        // SavePromptModal — heighten target OR corona aura (see
-        // promptDisadvantage).
-        disadvantage: promptDisadvantage(heightenTarget, coronaDisadvantage, targetName),
+        // SavePromptModal — heighten target OR corona aura OR the S296 Magical
+        // Ambush signal (see promptDisadvantage).
+        disadvantage: promptDisadvantage(heightenTarget, coronaDisadvantage, targetName, magicalAmbush),
         // MA-0079: carry the authored failed-save conditions onto the prompt
         // so the quick-roll lastAttack stamp keeps saveConditions (was []).
         saveConditions: saveConditions || [],
@@ -1831,6 +1846,16 @@ function SaveAttackAoeModal({
     activeOverlay,
     metamagicCareful,
     metamagicHeighten,
+    // S296 optional Magical Ambush cast-seam signal (byte-inert undefined
+    // default): the S287 signal shape { mode, armed, hiddenFromAll, hiddenFrom }
+    // stamped at the execution/index.js CLA-219 chokepoint and threaded by
+    // savePath's buildSaveAttackAoePopup — ABSENT for casters without the
+    // magical_ambush passive (honest absence, the S287 metaCtx shape) and for
+    // every monster-card/feature picker row. The modal folds it per-creature
+    // beside the heighten/corona/rider/ability sources (computeNpcSave +
+    // promptDisadvantage): 2024 Invisible condition (armed) = every creature;
+    // 2014 = the covered observers of the per-observer hidden state.
+    magicalAmbush,
     overchannelActive = false,
     overchannelUseCount = 0,
     overchannelSpellLevel = 1,
@@ -2060,7 +2085,7 @@ function SaveAttackAoeModal({
             // type-less targets auto-roll on the monster branch (the former
             // `type === 'npc'` allowlist misrouted both into the PLAYER prompt).
             const isNpc = target.type !== 'player';
-            const ctx = { action, targetName, target, combatSummary, characters: summaryCharacters, resolvedDamage, damageType, secondaryDamage, secondaryDamageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, radiantSoulFlagKey, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, heightenTarget, coronaDisadvantage, isCarefulSpell, isCarefulAlly, pullMarkerEffect, logSaveSuccess, playerStats, campaignName, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant, auraCharacters: characters };
+            const ctx = { action, targetName, target, combatSummary, characters: summaryCharacters, resolvedDamage, damageType, secondaryDamage, secondaryDamageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, radiantSoulFlagKey, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, heightenTarget, coronaDisadvantage, magicalAmbush, isCarefulSpell, isCarefulAlly, pullMarkerEffect, logSaveSuccess, playerStats, campaignName, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant, auraCharacters: characters };
 
             if (isNpc) {
                 results.push(await resolveNpcTarget(ctx));
@@ -2093,7 +2118,7 @@ function SaveAttackAoeModal({
         armZoneTargets({ zoneTe, selectedNames, casterName: playerStats.name, actionName: action.name, saveDc, saveType, campaignName });
 
         return { results, prompts };
-    }, [campaignName, action, playerStats, damage, damageType, secondaryDamage, secondaryDamageType, radiantSoulChaMod, empoweredEvocationIntMod, dcSuccess, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, overchannelActive, overchannelUseCount, overchannelSpellLevel, pullMarkerEffect, logSaveSuccess, storeLastAttack, zoneTe, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant, characters]);
+    }, [campaignName, action, playerStats, damage, damageType, secondaryDamage, secondaryDamageType, radiantSoulChaMod, empoweredEvocationIntMod, dcSuccess, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, magicalAmbush, overchannelActive, overchannelUseCount, overchannelSpellLevel, pullMarkerEffect, logSaveSuccess, storeLastAttack, zoneTe, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant, characters]);
 
     // fixpass#935 (complexity ratchet — #295-law extraction): the CLA-321 guard
     // moved inside the helper — the handleSaveResult seam is a straight-line

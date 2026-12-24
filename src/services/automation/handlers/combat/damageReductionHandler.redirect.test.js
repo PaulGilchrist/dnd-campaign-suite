@@ -2,7 +2,7 @@
 // damageReductionHandler — REDIRECT lane of the damageReduction quint.
 // Lane map (handle() flow in damageReductionHandler.js):
 //   - equipment gates (requiresShield / requiresShieldOrWeapon) -> damageReductionHandler.test.js
-//   - zero_on_success effect (Intervene Shield)                 -> damageReductionHandler.zero-on-success.test.js
+//   - zero_on_success effect (Interpose Shield)                 -> damageReductionHandler.zero-on-success.test.js
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
 //   - flat/typed reduction, matchesTrigger, deflect heal logs  -> damageReductionHandler.normal.test.js
 //   - redirectAttack dispatch (handleRedirect) + the missile-throw leg

@@ -6,6 +6,10 @@ import { isLineOfSightEnforced, checkLineOfSight } from '../../services/combat/l
 import { isCoverEnforced } from '../../services/combat/coverService.js'
 import { getCombatSummary } from '../../services/encounters/combatData.js'
 import { getTargetFromAttacker } from '../../services/rules/combat/damageUtils.js'
+// S302 — the hidden-state reveal seam: casting a spell ENDS the caster's hidden
+// state (2024 PHB p.368: "you cast a spell with a verbal component"; the Hide
+// popup's promise). Inert when the caster carries no hidden state.
+import { revealHiddenOnSpellCast } from '../../services/combat/conditions/hiddenRevealService.js'
 
 function buildHealPopup(spell, result) {
     const bonusHealDetail = result.bonusDetails?.length > 0
@@ -66,6 +70,12 @@ export function useSpellCastExecutor({ rollAttack, rollDamage, playerStats, getT
             source: 'useSpellCastExecutor',
             charge: true,
         }).allowed) return;
+        // S302: the hidden-state reveal seam — casting ENDS the caster's hidden
+        // state (2024 book terminator; the Hide popup's promise). Fires at cast
+        // COMMIT — the slot is already paid here (pay-early law), so the reveal
+        // rides the same commitment moment. Inert (zero writes, zero logs) when
+        // the caster carries no hidden te / Hide-granted Invisible marker.
+        revealHiddenOnSpellCast(playerStats.name, campaignName);
         const pos = ref.current;
         const promise = executeSpellCast(spell, metaCtx, {
             rollAttack,
@@ -126,6 +136,9 @@ const MODAL_STATE_KEYS = {
     // (modalSpells.handleFear) retired census-dead; no emitter of modalName:'fear'
     // survives repo-wide. Live fear route stays DIRECT: automation/index.js:530.
     sleep: 'sleepModal',
+    // S291 (owner ruling 2026-12-23): the 5e Color Spray HP-pool chooser
+    // (modalSpells.handleColorSpray's no-dc face → ColorSprayModal).
+    colorSpray: 'colorSprayModal',
     hypnoticPattern: 'hypnoticPatternModal',
     calmEmotions: 'calmEmotionsModal',
     massSuggestion: 'massSuggestionModal',

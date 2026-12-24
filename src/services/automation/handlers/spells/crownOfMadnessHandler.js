@@ -17,14 +17,35 @@ import { consumeArmedRestoreBalance } from '../../../combat/restoreBalanceState.
 // strings, so this one constant parses identically for either ruleset) ⇒
 // {rounds:10, until:'combat'} (canonical parser ×10). BACKSTOP ONLY —
 // CONCENTRATION remains the primary ender (clearPendingExpirations,
-// concentrationService.js:289, untouched); first seam wins. #1271 CORRECTION
-// (was: "the repeat-WIS-save lane ends it earlier by RAW" — false for this
-// lane): CoM arms NO repeat-WIS-save lane — the charmed expiration carries no
-// repeatSave descriptor and no turn-end marker (contrast holdMonsterHandler's
-// HOLD_REPEAT_SAVE_MARKER, owner ruling 2026-12-19 Q13 item 1); both books'
-// end-of-turn repeat save is GM-adjudicated via the note/popup text (the
-// handler test's seam map) and unimplemented as a lane in BOTH rulesets.
+// concentrationService.js:289, untouched); first seam wins.
+// S247 FACE 3 (owner ruling 2026-12-23 — "all book written rules to be honestly
+// implemented and accurate to those rules"): the #1271 record ("CoM arms NO
+// repeat-WIS-save lane ... both books' end-of-turn repeat save is GM-adjudicated
+// via the note/popup text ... unimplemented as a lane in BOTH rulesets") is
+// RETIRED — both books DO grant the charmed target an end-of-turn repeat WIS
+// save that ENDS THE SPELL on a success. 2014 PHB: "Also, the target can make a
+// Wisdom saving throw at the end of each of its turns. On a success, the spell
+// ends."; 2024 PHB: "The target repeats the save at the end of each of its turns,
+// ending the spell on itself on a success." applyCrownCharm now stamps the
+// CROWN_REPEAT_SAVE_MARKER lane marker below (only when the charm actually
+// lands), and crownOfMadnessService.applyCrownOfMadnessTurnEnd adjudicates it at
+// the turn-end seam (the #756 B/D template — owner ruling 2026-12-19 Q13 item 1,
+// the holdMonsterService.applyHoldTurnEnd shape). The backstop clock stays armed;
+// the repeat save is the RAW escape mechanism. First seam wins.
 const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
+
+// S247 FACE 3 (owner ruling 2026-12-23): the lane marker this handler stamps
+// into the charmed condition meta (applyCrownCharm) and the turn-end consumer
+// (crownOfMadnessService.applyCrownOfMadnessTurnEnd) keys on — stamped ONLY when
+// the charm actually lands (a save success never reaches the stamp —
+// never-fabricate, the holdMonsterHandler HOLD_REPEAT_SAVE_MARKER law). The field
+// is 'crownRepeatSave', NOT the B/D 'repeatSave' ON PURPOSE (the
+// holdMonsterHandler rationale): applyBlindnessDeafnessTurnEnd scans EVERY
+// repeatSave-marked condition and its copy hardcodes Constitution — a CoM
+// 'repeatSave' marker would double-adjudicate (two saves per turn) and mislabel
+// the WIS save. The handler owns the constant (single source); the consumer
+// imports it.
+export const CROWN_REPEAT_SAVE_MARKER = 'crownRepeatSave';
 
 async function recordCrownSaveSuccess({ campaignName, casterName, action, targetName, dc, saveResult }) {
     await addTargetResult(campaignName, {
@@ -62,6 +83,31 @@ async function applyCrownCharm({ campaignName, casterName, action, playerStats, 
     const filtered = conditions.filter(c => String(c).toLowerCase() !== 'charmed');
     setRuntimeValue(targetName, 'activeConditions', [...filtered, 'charmed'], campaignName);
 
+    // S247 FACE 3 (owner ruling 2026-12-23): stamp the repeat-WIS-save lane
+    // marker into the charmed condition meta (the #756 B/D template —
+    // crownOfMadnessService.applyCrownOfMadnessTurnEnd adjudicates it at the
+    // turn-end seam; holdMonsterHandler.applyParalyzedOnFail is the shape). The
+    // marker is SELF-CONTAINED — dc + ability ride ON it, NOT on the meta top
+    // level: the charmed meta slot is SHARED with the charm lane
+    // (charmSpellUtils.applyCharmFailure writes {dc, ability} and its spread
+    // PRESERVES an existing marker), so a top-level dc read could mis-roll the
+    // CoM repeat at a LATER charm's DC — the marker's own dc is always THIS
+    // CoM cast's. ability derives from the save type with the rules-defined WIS
+    // default (the holdMonsterHandler idiom; both books' CoM save is Wisdom).
+    const existingMeta = getRuntimeValue(targetName, 'activeConditionMeta', campaignName) || {};
+    setRuntimeValue(targetName, 'activeConditionMeta', {
+        ...existingMeta,
+        charmed: {
+            ...(existingMeta.charmed || {}),
+            [CROWN_REPEAT_SAVE_MARKER]: {
+                source: casterName,
+                featureName: action.name,
+                dc,
+                ability: String(action.automation?.saveType || 'WIS').toLowerCase(),
+            },
+        },
+    }, campaignName);
+
     await addTargetResult(campaignName, {
         targetName,
         saveResult: 'failure',
@@ -89,7 +135,7 @@ async function applyCrownCharm({ campaignName, casterName, action, playerStats, 
         characterName: targetName,
         condition: 'Charmed',
         reason: 'Crown of Madness spell',
-        note: `${targetName} is Charmed by ${casterName}. On each of its turns, ${targetName} must use its action to make a melee attack against a creature chosen by ${casterName} before moving.`,
+        note: `${targetName} is Charmed by ${casterName}. On each of its turns, ${targetName} must use its action to make a melee attack against a creature chosen by ${casterName} before moving. At the end of each of its turns, ${targetName} can repeat the Wisdom saving throw — on a success, the spell ends.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[crownOfMadness] Error:", e); });
 
@@ -109,7 +155,7 @@ async function applyCrownCharm({ campaignName, casterName, action, playerStats, 
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${targetName} failed WIS save and is Charmed by Crown of Madness. On each of its turns, ${targetName} must use its action to make a melee attack against a creature chosen by ${casterName} before moving.`,
+            description: `${targetName} failed WIS save and is Charmed by Crown of Madness. On each of its turns, ${targetName} must use its action to make a melee attack against a creature chosen by ${casterName} before moving. At the end of each of its turns, ${targetName} can repeat the Wisdom saving throw — on a success, the spell ends.`,
         },
     };
 }

@@ -3088,7 +3088,7 @@
               "action": "bonus_action",
               "uses_expression": "WIS modifier_min_1",
               "resourceKey": "warPriestUses",
-              "recharge": "short_rest",
+              "recharge": "short_or_long_rest",
               "casting_time": "1 bonus action"
             }
           },
@@ -4250,6 +4250,7 @@
             "level": 3,
             "automation": {
               "type": "wrath_of_the_sea",
+              "magical": false,
               "action": "bonus_action",
               "saveType": "CON",
               "saveDc": "ability",

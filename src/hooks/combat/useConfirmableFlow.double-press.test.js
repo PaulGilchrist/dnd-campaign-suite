@@ -93,7 +93,7 @@ function useWiredFlow(onExecute) {
   const { setPending, getPending, createConfirmHandler, createSkipHandler, clearPending } =
     useConfirmableFlow(playerStats, CAMPAIGN);
   const { handleConfirm, handleSkip } =
-    useMetamagicHandler(playerStats, CAMPAIGN, clearPending, getPending, onExecute);
+    useMetamagicHandler({ playerStats, campaignName: CAMPAIGN, cfClearPending: clearPending, getPending, onExecute });
   return { setPending, getPending, createConfirmHandler, createSkipHandler, clearPending, handleConfirm, handleSkip };
 }
 

@@ -1,4 +1,11 @@
 // @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-23 — S297 [#1347 S249 follow-on 1]: the cast-lane
+//   outcome prose is now RULESET-CONDITIONAL (owner ruling 2026-12-23). This
+//   file's fixtures carry NO rules byte, so every migrated pin below now pins
+//   the ABSENT-rules ⇒ 5e-default idiom (rulesFactory.js:27) with the 2014
+//   book-true PRONE-ONLY faces (the SRD's DEX failure = "it falls prone"; the
+//   turn-start CON leg owns the loss). The 2024 fold's full-outcome faces are
+//   pinned in the new S297 test at the bottom of the summary describe.
 // ── sleetStorm QUARTET seam map (shared subject: sleetStormHandler.js) ──
 // lane (this) — #1962 .handleResults — outcome-reporting of handle()'s body
 //   (L25-158): storeSpellLastAttack, per-target ability_use entries, the
@@ -34,7 +41,7 @@
 //   [Goblin, Orc, TestWizard] — including the caster itself (RAW quirk,
 //   pinned honestly, not sanitized).
 // PROSE FLAG (pinned as-is, contract preservation): the summary hardcodes
-//   'Sleet Storm' in the prose (sleetStormHandler.js:147-148) even when
+//   'Sleet Storm' in the prose (sleetStormHandler.js:227-229) even when
 //   action.name differs — 'uses the action name' pins name-field and the
 //   hardcoded description together.
 // Turn-based: zero timers — every captured save promise resolves immediately;
@@ -220,17 +227,18 @@ describe('sleetStormHandler.handle', () => {
 
       const entries = abilityEntries();
       expect(entries.length).toBe(3);
+      // S297: absent rules ⇒ the 5e default — the 2014 face states Prone only.
       expect(entries.map((c) => c[1].description)).toEqual([
-        'TestWizard casts Sleet Storm! Goblin must make a DEX save (DC 15) or become Prone and lose Concentration.',
-        'TestWizard casts Sleet Storm! Orc must make a DEX save (DC 15) or become Prone and lose Concentration.',
-        'TestWizard casts Sleet Storm! TestWizard must make a DEX save (DC 15) or become Prone and lose Concentration.',
+        'TestWizard casts Sleet Storm! Goblin must make a DEX save (DC 15) or become Prone.',
+        'TestWizard casts Sleet Storm! Orc must make a DEX save (DC 15) or become Prone.',
+        'TestWizard casts Sleet Storm! TestWizard must make a DEX save (DC 15) or become Prone.',
       ]);
       // Exact full entry shape (abilityName = action.name, promptId forwarded).
       expect(entries[0][1]).toEqual({
         type: 'ability_use',
         characterName: casterName,
         abilityName: 'Sleet Storm',
-        description: 'TestWizard casts Sleet Storm! Goblin must make a DEX save (DC 15) or become Prone and lose Concentration.',
+        description: 'TestWizard casts Sleet Storm! Goblin must make a DEX save (DC 15) or become Prone.',
         promptId: 'sleet-prompt',
       });
     });
@@ -261,7 +269,8 @@ describe('sleetStormHandler.handle', () => {
         payload: {
           type: 'automation_info',
           name: 'Sleet Storm',
-          description: 'Sleet Storm affects 3 creature(s). Goblin is Prone and loses Concentration. Orc is Prone and loses Concentration. TestWizard is Prone and loses Concentration. 0 creature(s) saved. Affected creatures are Prone and lose Concentration.',
+          // S297: absent rules ⇒ 5e default — the 2014 face states Prone only.
+          description: 'Sleet Storm affects 3 creature(s). Goblin is Prone. Orc is Prone. TestWizard is Prone. 0 creature(s) saved. Affected creatures are Prone.',
         },
       });
     });
@@ -283,7 +292,7 @@ describe('sleetStormHandler.handle', () => {
       const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
       expect(result.payload.description).toBe(
-        'Sleet Storm affects 2 creature(s). Orc is Prone and loses Concentration. TestWizard is Prone and loses Concentration. 1 creature(s) saved. Affected creatures are Prone and lose Concentration.',
+        'Sleet Storm affects 2 creature(s). Orc is Prone. TestWizard is Prone. 1 creature(s) saved. Affected creatures are Prone.',
       );
       // Roll-free save outcomes normalize via ?? 0 (sleetStormHandler.js:124-125).
       expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName, {
@@ -317,10 +326,28 @@ describe('sleetStormHandler.handle', () => {
       );
 
       // name field is action.name; the summary PROSE keeps its hardcoded
-      // 'Sleet Storm' (L147-148 — prose flag in header, contract pin).
+      // 'Sleet Storm' (:227-229 — prose flag in header, contract pin).
       expect(result.payload.name).toBe('Custom Sleet Storm');
       expect(result.payload.description).toBe(
         'No creatures affected by Sleet Storm. 3 creature(s) saved.',
+      );
+    });
+
+    // S297 [#1347 S249 follow-on 1]: the 2024 fold's faces — the 2024 text
+    // ("must succeed on a Dexterity saving throw or have the Prone condition
+    // and lose Concentration") states the loss on BOTH the prompt and the
+    // summary; the cast lane's break block rides the same discriminant
+    // (pinned in .handle.test.js).
+    it('2024 ruleset: the prompt + summary faces state the folded book outcome', async () => {
+      setupCast(failSaveListener());
+
+      const result = await castOn(['Goblin'], {}, makePlayerStats({ rules: '2024' }));
+
+      expect(abilityEntries()[0][1].description).toBe(
+        'TestWizard casts Sleet Storm! Goblin must make a DEX save (DC 15) or become Prone and lose Concentration.',
+      );
+      expect(result.payload.description).toBe(
+        'Sleet Storm affects 1 creature(s). Goblin is Prone and loses Concentration. 0 creature(s) saved. Affected creatures are Prone and lose Concentration.',
       );
     });
   });
@@ -400,7 +427,7 @@ describe('sleetStormHandler.handle', () => {
       const result = await castOn(['Goblin', 'Orc']);
 
       expect(result.payload.description).toBe(
-        'Sleet Storm affects 1 creature(s). Goblin is Prone and loses Concentration. 1 creature(s) saved. Affected creatures are Prone and lose Concentration.',
+        'Sleet Storm affects 1 creature(s). Goblin is Prone. 1 creature(s) saved. Affected creatures are Prone.',
       );
       // One failure + one success record, both reported.
       expect(damageRollback.addTargetResult).toHaveBeenCalledTimes(2);

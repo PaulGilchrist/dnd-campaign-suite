@@ -49,11 +49,15 @@ import races5e from '../../../../public/data/races.json';
 import spells5e from '../../../../public/data/spells.json';
 
 // The book-true ladder the disk face must carry (PHB 2014 Tiefling) — the
-// Dark Elf Drow Magic face shape, byte-exact.
+// Dark Elf Drow Magic face shape, byte-exact. S293: the leveled rows carry the
+// book-stated free-cast usage limit ("you can cast the hellish rebuke spell as
+// a 2nd-level spell once with this trait and regain the ability to do so when
+// you finish a long rest" — PHB 2014 p.42), encoded as the `free_cast` face
+// (1/Long Rest); the cantrip row carries NO limit (no stated limit = no limit).
 const BOOK_LADDER = [
     { name: 'Thaumaturgy' },
-    { name: 'Hellish Rebuke', min_character_level: 3 },
-    { name: 'Darkness', min_character_level: 5 },
+    { name: 'Hellish Rebuke', min_character_level: 3, free_cast: { uses: 1, recharge: 'long_rest' } },
+    { name: 'Darkness', min_character_level: 5, free_cast: { uses: 1, recharge: 'long_rest' } },
 ];
 
 // Disk rows by name (fix#120: load by name, never hand-transcribe).

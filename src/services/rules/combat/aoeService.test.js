@@ -462,6 +462,42 @@ describe('processAoeNpcs', () => {
     await processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Someone Else' }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
   });
+
+  // S287 (owner ruling 2026-12-23, Decision 1ii additive stamp): the Magical
+  // Ambush cast-seam signal folds PER-CREATURE into the NPC save disadvantage —
+  // the overlay-armed path no longer silently drops the rogue's subclass
+  // feature. 2024 invisible mode: armed disadvantages EVERY creature; 2014
+  // hidden mode: only the creatures the caster's hidden state covers. The fold
+  // rides BEFORE the Restore Balance seam (CLA-295 cancels ANY disadvantage).
+  it('S287: magicalAmbush signal folds per-creature — 2024 armed covers every NPC, 2014 hidden covers only the covered observers', async () => {
+    const goblin = createNpcCreature('Goblin');
+    rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
+    computeDamageAfterEvasion.mockReturnValue(6);
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
+
+    // 2024 invisible armed: every creature in the area is disadvantaged.
+    await processAoeNpcs(npcArgs(goblin, { magicalAmbush: { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] } }));
+    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, true, false);
+
+    // 2024 not armed: the signal contributes nothing.
+    await processAoeNpcs(npcArgs(goblin, { magicalAmbush: { mode: 'invisible', armed: false, hiddenFromAll: false, hiddenFrom: [] } }));
+    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
+
+    // 2014 hidden from the roller: disadvantaged.
+    await processAoeNpcs(npcArgs(goblin, { magicalAmbush: { mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Goblin'] } }));
+    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, true, false);
+
+    // 2014 hidden from ANOTHER observer only: the roller pays nothing.
+    await processAoeNpcs(npcArgs(goblin, { magicalAmbush: { mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Wizard'] } }));
+    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
+
+    // 2014 hidden-from-all (the GM EffectAdder convention): covers every roller.
+    await processAoeNpcs(npcArgs(goblin, { magicalAmbush: { mode: 'hidden', armed: true, hiddenFromAll: true, hiddenFrom: [] } }));
+    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, true, false);
+
+    // Mutant note: un-thread magicalAmbush from the processAoeNpcs fold (or
+    // delete the ambushDisadvantagesCreature term) -> the true arms above RED.
+  });
 });
 
 // ── sendAoePlayerSaves ──────────────────────────────────────────────
@@ -562,5 +598,29 @@ describe('sendAoePlayerSaves', () => {
     expect(promptDisadvantage({ saveType: 'DEX' })).toBe(false);
 
     expect(setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  // S287 (owner ruling 2026-12-23, Decision 1ii additive stamp): the Magical
+  // Ambush cast-seam signal folds per-creature into the PLAYER prompt's
+  // disadvantage — the mirror of the NPC lane arm above. Never consumed (the
+  // player lane stays read-only for the roller, same as every other source).
+  it('S287: prompt disadvantage folds the magicalAmbush signal per-creature — 2024 armed covers every player, 2014 hidden covers the covered observers; never consumed', () => {
+    const hero = createPlayerCreature('Hero');
+    utils.guid.mockReturnValue('guid-ambush');
+    const promptDisadvantage = (magicalAmbush) => {
+      sendAoePlayerSaves({ affected: [{ creature: hero }], ...PLAYER_SAVE_ARGS, magicalAmbush });
+      return sendSavePrompt.mock.lastCall[1].disadvantage;
+    };
+
+    expect(promptDisadvantage({ mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] })).toBe(true);
+    expect(promptDisadvantage({ mode: 'invisible', armed: false, hiddenFromAll: false, hiddenFrom: [] })).toBe(false);
+    expect(promptDisadvantage({ mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Hero'] })).toBe(true);
+    expect(promptDisadvantage({ mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Wizard'] })).toBe(false);
+    expect(promptDisadvantage({ mode: 'hidden', armed: true, hiddenFromAll: true, hiddenFrom: [] })).toBe(true);
+    expect(promptDisadvantage(null)).toBe(false);
+
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    // Mutant note: un-thread magicalAmbush from the sendAoePlayerSaves fold ->
+    // the true arms above RED.
   });
 });

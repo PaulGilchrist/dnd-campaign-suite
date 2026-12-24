@@ -401,11 +401,16 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
     // Pre-fix capture (#1495): the resolver's corrupt-row throw rejected
     // executeSpellCast WHOLE — the paid slot plus EVERY post-cast rider dead.
     // Law: a failing NON-CRITICAL resolution costs its own bonus, never the
-    // cast — the hub self-catches (resolveMagicalAmbushOrDegrade) and the
+    // cast — the hub self-catches (resolveMagicalAmbushContextOrDegrade) and the
     // lane ships metamagicHeighten:false. The passives-missing sibling arm
     // is pinned seam-side by execution-early-resolutions.test.js; the
     // corrupt-activeConditions branch is unique here.
-    const playerStats = makePlayerStats([])
+    // S287 migration (strongest form): the corrupt-conditions throw is the
+    // 2024 leg's resolver contract — and the resolver now GATES its reads on
+    // the magical_ambush passive (a caster without it has no conditions read
+    // to corrupt), so the caster carries the real passive. makePlayerStats
+    // defaults rules to '2024' (the Invisible-condition leg).
+    const playerStats = makePlayerStats([{ type: 'passive_rule', effect: 'magical_ambush' }])
     runtimeState.getRuntimeValue.mockImplementation((entity, key) => {
       if (key === 'activeConditions') return 'not-an-array'
       if (key === 'targetEffects') return []
@@ -419,8 +424,8 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
 
     expect(res).toBeNull()
     // Exact console census, order-bearing: the resolver's LOUD guard byte
-    // then the hub catch byte — nothing else (passives stay a lawful [] so
-    // the overchannel and ward guards never arm their own bytes).
+    // then the hub catch byte — nothing else (the magical_ambush passive arms
+    // no overchannel/ward guard — they read their OWN passives).
     expect(consoleError.mock.calls.map(c => c[0])).toEqual([
       '[spellCast] casterConditions: activeConditions is not an array',
       '[spellCast] Magical Ambush resolution failed:',

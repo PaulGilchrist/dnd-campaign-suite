@@ -75,6 +75,11 @@ describe('useModalHandlers - flurry of blows', () => {
 
             expect(deps.setModalState).toHaveBeenCalledTimes(1);
             expect(deps.setModalState).toHaveBeenCalledWith({ flurryOfBlowsModal: null });
+            // S288 (fixpass — Flurry of Blows EA per-strike extension): the host
+            // threads the per-strike Elemental Strikes chooser callback into every
+            // flurry dispatch (the EA-active monk's strikes pause on it; the
+            // validate-first guard inside the lane refuses loudly when a host
+            // ever stops threading it).
             expect(applyFlurryOfBlows).toHaveBeenCalledWith({
                 action: { name: 'Flurry of Blows' },
                 playerStats: { name: 'TestMonk' },
@@ -82,6 +87,7 @@ describe('useModalHandlers - flurry of blows', () => {
                 _mapName: 'test-map',
                 distribution: 'target1',
                 numAttacks: 2,
+                requestElementalChoice: expect.any(Function),
             });
             expect(deps.setPopupHtml).toHaveBeenCalledWith('Flurry hit 1d6!');
         });
@@ -170,6 +176,7 @@ describe('useModalHandlers - flurry of blows', () => {
                 distribution: 'target1',
                 numAttacks: 2,
                 healingTarget: 'Goblin',
+                requestElementalChoice: expect.any(Function),
             });
             expect(deps.setPopupHtml).toHaveBeenCalledWith('Healing flurry!');
         });
@@ -201,6 +208,7 @@ describe('useModalHandlers - flurry of blows', () => {
                 _mapName: 'test-map',
                 distribution: 'target1',
                 numAttacks: 2,
+                requestElementalChoice: expect.any(Function),
             });
             expect(deps.setPopupHtml).toHaveBeenCalledWith('Harm flurry!');
         });
@@ -298,6 +306,7 @@ describe('useModalHandlers - flurry of blows', () => {
                 _mapName: 'test-map',
                 distribution: 'target1',
                 numAttacks: 2,
+                requestElementalChoice: expect.any(Function),
             });
             expect(deps.setPopupHtml).toHaveBeenCalledWith('Damage only');
         });
@@ -314,6 +323,103 @@ describe('useModalHandlers - flurry of blows', () => {
             expect(applyFlurryOfBlows).not.toHaveBeenCalled();
             expect(deps.setPopupHtml).not.toHaveBeenCalled();
         });
+    });
+});
+
+// S288 (fixpass — Flurry of Blows EA per-strike extension): the Flurry lane's
+// per-strike Elemental Strikes chooser lane. The strike loop (applyFlurryOfBlows)
+// PAUSES on each hit of an EA-active monk: requestElementalChoice arms the
+// module carrier's resolver + opens the chooser modal; the answer faces resolve
+// it and the loop resumes with the typed damage BEFORE the strike lands. The
+// hook is called as a plain function (no React render), so the answering
+// generation is a second useModalHandlers instance that sees the request in its
+// modalState — the production flow's re-rendered closure, reproduced.
+describe('useModalHandlers - flurry elemental strikes chooser (S288)', () => {
+    // A FRESH request object per test — the carrier is a module-level WeakMap
+    // keyed on the request (the openHandFromFlurryInFlight idiom), so shared
+    // keys would leak resolvers across tests.
+    const makeRequest = () => ({ targetName: 'Goblin', attackNumber: 1, numAttacks: 2, types: ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'] });
+
+    // Captures the chooser callback the host threads into applyFlurryOfBlows
+    // (the double-skip test's mockImplementation idiom above).
+    function captureChooserDispatch() {
+        let capturedChoice = null;
+        applyFlurryOfBlows.mockImplementation((args) => {
+            capturedChoice = args.requestElementalChoice;
+            return Promise.resolve({ type: 'popup', payload: 'Flurry hit 1d6!' });
+        });
+        return () => capturedChoice;
+    }
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('the choice face resolves the paused strike with { chosenType } and unmounts the chooser first', async () => {
+        const readCaptured = captureChooserDispatch();
+        const deps = createDeps({ flurryOfBlowsModal: FLURRY_MODAL });
+        const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
+        await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
+        const requestElementalChoice = readCaptured();
+        expect(typeof requestElementalChoice).toBe('function');
+
+        const request = makeRequest();
+        const promise = requestElementalChoice(request);
+        // The request opens the chooser modal with its own payload (the modal
+        // names the strike + target + the book type set).
+        expect(deps.setModalState).toHaveBeenLastCalledWith({ flurryElementalChoice: request });
+
+        // The answering generation (sees the request in modalState) commits it.
+        const answerDeps = createDeps({ flurryElementalChoice: request });
+        const { handleFlurryElementalStrikesChoice } = useModalHandlers(answerDeps);
+        handleFlurryElementalStrikesChoice('Fire');
+
+        await expect(promise).resolves.toEqual({ chosenType: 'Fire' });
+        expect(answerDeps.setModalState).toHaveBeenCalledWith({ flurryElementalChoice: null });
+    });
+
+    it('the Skip face resolves the paused strike with { skipped: true } (the decline)', async () => {
+        const readCaptured = captureChooserDispatch();
+        const deps = createDeps({ flurryOfBlowsModal: FLURRY_MODAL });
+        const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
+        await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
+
+        const request = makeRequest();
+        const promise = readCaptured()(request);
+        const answerDeps = createDeps({ flurryElementalChoice: request });
+        const { handleFlurryElementalStrikesSkip } = useModalHandlers(answerDeps);
+        handleFlurryElementalStrikesSkip();
+
+        await expect(promise).resolves.toEqual({ skipped: true });
+        expect(answerDeps.setModalState).toHaveBeenCalledWith({ flurryElementalChoice: null });
+    });
+
+    it('a same-tick double-press is inert — the resolver is deleted on the first answer (one resolve, one close)', async () => {
+        const readCaptured = captureChooserDispatch();
+        const deps = createDeps({ flurryOfBlowsModal: FLURRY_MODAL });
+        const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
+        await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
+
+        const request = makeRequest();
+        const promise = readCaptured()(request);
+        const answerDeps = createDeps({ flurryElementalChoice: request });
+        const { handleFlurryElementalStrikesChoice } = useModalHandlers(answerDeps);
+        // Both presses run before any re-render flush — the second finds no
+        // resolver (deleted) and adds NOTHING (the carrier-idiom claim).
+        handleFlurryElementalStrikesChoice('Fire');
+        handleFlurryElementalStrikesChoice('Cold');
+
+        await expect(promise).resolves.toEqual({ chosenType: 'Fire' });
+        expect(answerDeps.setModalState).toHaveBeenCalledTimes(1);
+        expect(answerDeps.setModalState).toHaveBeenCalledWith({ flurryElementalChoice: null });
+    });
+
+    it('the answer faces are no-ops with no open request (stale closure / already answered)', () => {
+        const deps = createDeps({});
+        const { handleFlurryElementalStrikesChoice, handleFlurryElementalStrikesSkip } = useModalHandlers(deps);
+        handleFlurryElementalStrikesChoice('Fire');
+        handleFlurryElementalStrikesSkip();
+        expect(deps.setModalState).not.toHaveBeenCalled();
     });
 });
 
