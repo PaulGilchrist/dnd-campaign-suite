@@ -169,6 +169,10 @@ const STORE_KEYS = new Set([
   'TestChar/pendingRiposteDieValue',
   'TestChar/attackRiderDieValue',
   'TestChar/lungingAttackDieValue',
+  // S252 F1: the declared-maneuver die (2014 Lunging Attack declaration lane)
+  // — folded inside the same isMelee gate, its OWN key (the 2024 dash sticky's
+  // persist envelope stays untouched — manifest MN-010).
+  'TestChar/declaredManeuverDieValue',
   'TestChar/commanderStrikeBonus',
   'TestChar/commanderStrikeActive',
   'TestChar/commanderStrikeSource',
@@ -445,16 +449,19 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
   });
 
   // t7: one call consumes ALL pending die stores in pipeline order with
-  // distinguishable bytes (2,4,5,6,7) — labels lowered, plus the verbatim
+  // distinguishable bytes (2,4,5,6,8,7) — labels lowered, plus the verbatim
   // Commander's Strike source stamp read BEFORE its clear (#1022/#786).
   // (The 'Bardic Inspiration' fold rode the deleted modal-rider's
   // bardicInspirationOffenseValue stash — offense now folds on the popup face.)
-  it('t7: superiorityDieBonuses consumes every pending die in order, exact damage acc, then clears all seven store keys', async () => {
+  // S252 F1: the declared-maneuver die (8) joined the isMelee census right
+  // after the 2024 lunging sticky — the declaration lane's own key.
+  it('t7: superiorityDieBonuses consumes every pending die in order, exact damage acc, then clears all eight store keys', async () => {
     seedPending({
       feintingAttackDieValue: 2,
       pendingRiposteDieValue: 4,
       attackRiderDieValue: 5,
       lungingAttackDieValue: 6,
+      declaredManeuverDieValue: 8,
       commanderStrikeBonus: 7,
       commanderStrikeSource: "Commander's Fury",
     });
@@ -468,9 +475,9 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
     const result = await superiority.handler(ctx);
 
     expect(result.data).toEqual({
-      formula: "1d8+3 + 2 [slashing] + 4 [slashing] + 5 [slashing] + 6 [slashing] + 7 [Commander's Fury]",
-      total: 35,
-      rolls: [8, 3, 2, 4, 5, 6, 7],
+      formula: "1d8+3 + 2 [slashing] + 4 [slashing] + 5 [slashing] + 6 [slashing] + 8 [slashing] + 7 [Commander's Fury]",
+      total: 43,
+      rolls: [8, 3, 2, 4, 5, 6, 8, 7],
       isMeleeOrUnarmed: true,
     });
     expect(setRuntimeValue.mock.calls).toEqual([
@@ -478,6 +485,7 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
       ['TestChar', 'pendingRiposteDieValue', null, 'test-campaign'],
       ['TestChar', 'attackRiderDieValue', null, 'test-campaign'],
       ['TestChar', 'lungingAttackDieValue', null, 'test-campaign'],
+      ['TestChar', 'declaredManeuverDieValue', null, 'test-campaign'],
       ['TestChar', 'commanderStrikeBonus', null, 'test-campaign'],
       ['TestChar', 'commanderStrikeActive', null, 'test-campaign'],
       ['TestChar', 'commanderStrikeSource', null, 'test-campaign'],
@@ -501,6 +509,28 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
     }));
     expect(unarmed.data).toEqual({ formula: '1d8+3 + 6 [bludgeoning]', total: 17, rolls: [8, 3, 6], isMeleeOrUnarmed: true });
     expect(setRuntimeValue.mock.calls).toEqual([['TestChar', 'lungingAttackDieValue', null, 'test-campaign']]);
+  });
+
+  // S252 F1 — the declared-maneuver die rides the SAME isMelee gate as the 2024
+  // lunging sticky: ranged must NOT consume it (zero-writes falsifier), and it
+  // folds on its OWN key (the 2024 sticky stays armed — the two keys never
+  // cross-consume).
+  it('S252 F1: declaredManeuverDieValue is consumed only for melee, never ranged — and never alongside the 2024 sticky', async () => {
+    seed('TestChar', 'declaredManeuverDieValue', 8);
+
+    const ranged = await superiority.handler(makeCtx({
+      formula: '1d8+3', total: 11, rolls: [8, 3], attack: { weaponType: 'ranged', damageType: 'Slashing' },
+    }));
+    expect(ranged.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3], isMeleeOrUnarmed: false });
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(values.get('TestChar/declaredManeuverDieValue')).toBe(8);
+
+    setRuntimeValue.mockClear();
+    const melee = await superiority.handler(makeCtx({
+      formula: '1d8+3', total: 11, rolls: [8, 3], attack: { weaponType: 'melee', damageType: 'Slashing' },
+    }));
+    expect(melee.data).toEqual({ formula: '1d8+3 + 8 [slashing]', total: 19, rolls: [8, 3, 8], isMeleeOrUnarmed: true });
+    expect(setRuntimeValue.mock.calls).toEqual([['TestChar', 'declaredManeuverDieValue', null, 'test-campaign']]);
   });
 
   it('t9: superiorityDieBonuses consumes nothing and writes nothing when every pending value is zero', async () => {

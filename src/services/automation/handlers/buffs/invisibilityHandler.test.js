@@ -465,6 +465,105 @@ describe('invisibilityHandler.applyInvisibility', () => {
             campaignName,
         );
     });
+
+    // ── S311 — the marker-FIRST ordering (the mirror of S309/S310's invisible-first stamp gate) ──
+    // A creature that Hid FIRST carries the reveal marker; a spell invisibility
+    // landing on it LATER must retire the marker ("Hide owns the invisibility" is
+    // no longer true) so hiddenRevealService leg 2 can never fire on the grant's
+    // condition. The stamp-time gates cannot cover this ordering (the marker
+    // predates the spell), so the grant side releases the marker here.
+
+    const HIDE_MARKER = { name: 'Hide', effect: 'advantage_on_stealth' };
+
+    it('S311 marker-first (2024 shape): the Hide marker is released and the condition is NOT re-stamped — the grant owns it', async () => {
+        useRuntimeState.getRuntimeValue
+            .mockReturnValueOnce([HIDE_MARKER])    // activeBuffs carries the Hide marker
+            .mockReturnValueOnce(['invisible']);   // condition already present (Hide granted it)
+
+        await applyInvisibility(
+            makeAction(),
+            makePlayerStats(),
+            campaignName,
+            null,
+            ['Ally1'],
+        );
+
+        // ONE buff write: the marker is filtered out AND the grant buff stamped.
+        const buffCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
+            call => call[1] === 'activeBuffs' && call[0] === 'Ally1',
+        );
+        expect(buffCalls).toHaveLength(1);
+        expect(buffCalls[0][2]).toEqual([
+            { name: 'Invisibility', effect: 'invisible', duration: 'Up to 1 hour', sourceCharacter: 'TestWizard' },
+        ]);
+        // The marker is GONE — leg 2 can never fire on this creature again, so a
+        // Hide terminator (attack / cast / damage taken) cannot cut the spell's
+        // duration short.
+        expect(buffCalls[0][2].some(b => b.name === 'Hide')).toBe(false);
+
+        // The condition was already present → NOT re-stamped (the grant owns it).
+        const condCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
+            call => call[1] === 'activeConditions' && call[0] === 'Ally1',
+        );
+        expect(condCalls).toHaveLength(0);
+
+        // TWO rows: the grant + the marker release (the release names the TARGET).
+        expect(logService.addEntry).toHaveBeenCalledTimes(2);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            characterName: 'Ally1',
+            abilityName: 'Invisibility',
+            description: expect.stringContaining('Hide reveal marker was released'),
+        }));
+    });
+
+    it('S311 marker-first (2014 shape): the Hide marker is released and the condition IS stamped (Hide wrote no condition)', async () => {
+        useRuntimeState.getRuntimeValue
+            .mockReturnValueOnce([HIDE_MARKER])    // activeBuffs carries the Hide marker
+            .mockReturnValueOnce([]);              // 2014 Hide wrote NO invisible condition
+
+        await applyInvisibility(
+            makeAction(),
+            makePlayerStats(),
+            campaignName,
+            null,
+            ['Ally1'],
+        );
+
+        const buffCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
+            call => call[1] === 'activeBuffs' && call[0] === 'Ally1',
+        );
+        expect(buffCalls).toHaveLength(1);
+        expect(buffCalls[0][2].some(b => b.name === 'Hide')).toBe(false);
+
+        // The condition was absent → stamped (the grant's condition).
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'Ally1',
+            'activeConditions',
+            expect.arrayContaining(['invisible']),
+            campaignName,
+        );
+
+        expect(logService.addEntry).toHaveBeenCalledTimes(2);
+    });
+
+    it('S311 inert control: a grant with NO Hide marker writes no release row (one log row, byte-unchanged grant)', async () => {
+        emptyStores();
+
+        await applyInvisibility(
+            makeAction(),
+            makePlayerStats(),
+            campaignName,
+            null,
+            ['Ally1'],
+        );
+
+        // Exactly ONE row — the grant. No marker → no release row (never fabricate).
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            characterName: 'TestWizard',
+            description: expect.stringContaining('cast Invisibility on Ally1'),
+        }));
+    });
 });
 
 // ── isInvisibilityActive ─────────────────────────────────────────

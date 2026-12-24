@@ -41,8 +41,12 @@ vi.mock('../../services/rules/spells/metamagicRules.js', () => ({
   hasPsionicSorcery: vi.fn(() => false),
 }));
 
+// Faithful metaCtx carry — the REAL prepareSpellCast copies its input metaCtx
+// (`metaCtx: { ...metaCtx }`, spellPreparationService.js:1633), so the S304
+// seam's stamps and the fold's carriers ride into executeSpellCast's metaCtx
+// exactly as in production. A dropping mock would hide the seam.
 vi.mock('../../services/rules/spells/spellPreparationService.js', () => ({
-  prepareSpellCast: vi.fn(() => Promise.resolve({ modifiedSpell: {}, metaCtx: {} })),
+  prepareSpellCast: vi.fn((spell, metaCtx) => Promise.resolve({ modifiedSpell: { ...spell }, metaCtx: { ...metaCtx } })),
   isFreeCastAuthorized: vi.fn(() => false),
   isWizardRitualAdeptSpell: vi.fn(() => false),
 }));
@@ -375,5 +379,29 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
     expect(castMetaCtx.autoReroll).toBe(true);
     expect(castMetaCtx.autoRerollCondition).toBe('roll_equals_1');
     expect(castMetaCtx.autoRerollBonus).toBe('+5');
+  });
+
+  // ── S304 (Class A no-fallback law — #1361 S293 census finding 1): the
+  // attack lane's queued action carries the SAME payment seam as the damage
+  // lane's (one pendingActionMetamagic state, one confirm/skip pair — the
+  // family-extension face of the fix). Pre-fix BOTH queued actions committed
+  // executeSpellCast with zero slot payment.
+  it('S304: the attack lane pays through the seam — an UNPAID leveled cast refuses before executeSpellCast', async () => {
+    prepareSpellCast.mockResolvedValueOnce({ modifiedSpell: {}, metaCtx: { slotConsumed: false } });
+    const { props, result } = await clickAttack(sorcererWith(makeSpell()));
+
+    expect(prepareSpellCast).not.toHaveBeenCalled(); // queue-only at click
+
+    await act(async () => {
+      await result.current.handleActionMetamagicConfirm({});
+    });
+
+    expect(prepareSpellCast).toHaveBeenCalledTimes(1);
+    expect(executeSpellCast).not.toHaveBeenCalled();
+    expect(props.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'automation_info',
+      name: 'Fireball',
+      automationType: 'unpaid_cast_refused',
+    }));
   });
 });

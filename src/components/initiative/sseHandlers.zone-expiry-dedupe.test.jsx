@@ -53,6 +53,9 @@ vi.mock('../../services/rules/effects/expirations.js', () => ({
 }));
 vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js', () => ({
     applyCommanderStrikeTurnEnd: vi.fn(() => Promise.resolve()),
+    // S252 F2: navigationHandlers.applyOutgoingTurnEndPasses now also calls
+    // the Evasive Footwork turn-end consumer from this module.
+    applyEvasiveFootworkTurnEnd: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('../../services/ui/storage.js', () => ({
     default: {

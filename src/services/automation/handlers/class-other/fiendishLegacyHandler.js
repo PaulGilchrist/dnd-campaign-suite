@@ -1,16 +1,29 @@
 import { getRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
 
 const LEGACY_KEY = '_fiendishLegacySelection';
-const LEGACY_CANTRIP_KEY = '_fiendishLegacyCantrip';
-const LEGACY_LEVEL3_KEY = '_fiendishLegacyLevel3';
-const LEGACY_LEVEL5_KEY = '_fiendishLegacyLevel5';
 const LEGACY_ABILITY_KEY = '_fiendishLegacyAbility';
+const LEGACY_TYPE = 'fiendish_legacy';
 
-// 2024 PHB Fiendish Legacy (races.json:877): "Intelligence, Wisdom, or
+// S305 FACE 3 (Class C unification): this handler carries NO hand-copied legacy
+// roster. The disk (public/data/2024/races.json — the Fiendish Legacy
+// automation options) is the ONE source: the confirm lane validates the chosen
+// name against the character's disk row. The retired roster duplicated disk
+// fields by hand (the divergence class S305 struck; its values happened to match
+// disk today — the class itself was the defect). The runtime GRANT keys
+// (_fiendishLegacyCantrip/Level3/Level5) are RETIRED with the roster: a
+// full-trace census found ZERO production readers — the grant lane reads the
+// disk option directly (spellCalc2024's applyLineageFeatureSpells +
+// spellPreparationService's race-grant free-cast channel). The live runtime
+// keys: the selection (_fiendishLegacySelection — resolveFiendishLegacy's
+// refinement channel for subrace-less Tieflings, read by spellCalc2024,
+// spellPreparationService, and race-rules/2024.js) and the ability
+// (_fiendishLegacyAbility — the PLAYER's book choice, never a roster field).
+
+// 2024 PHB Fiendish Legacy (races.json:915): "Intelligence, Wisdom, or
 // Charisma is your spellcasting ability for the spells you cast with this
 // trait (choose the ability when you select the legacy)." The ability is the
 // PLAYER's choice at legacy selection — never a per-legacy constant (the
-// races.json:880 options carry no spellcastingAbility field, and this roster
+// races.json:918 options carry no spellcastingAbility field, and this seam
 // must not invent one). EXPORTED: the wizard's ability-choice step
 // (WizardStepSubrace) presents this exact validated set as its UI vocabulary —
 // one source for the book's choices, never a second hand-copied list.
@@ -26,16 +39,9 @@ export const LEGACY_SPELLCASTING_ABILITIES = ['Intelligence', 'Wisdom', 'Charism
 export function raceHasFiendishLegacy(race) {
     return (race?.traits || []).some(trait => {
         const automations = Array.isArray(trait?.automation) ? trait.automation : [trait?.automation];
-        return automations.some(auto => auto?.type === 'fiendish_legacy');
+        return automations.some(auto => auto?.type === LEGACY_TYPE);
     });
 }
-
-// Data mirrors races.json:880 Fiendish Legacy trait options (races are 2024).
-const FIENDISH_LEGACIES = [
-    { name: 'Abyssal', description: 'Resistance to Poison damage + Poison Spray cantrip. Level 3: Ray of Sickness. Level 5: Hold Person.', cantrip: 'Poison Spray', level3Spell: 'Ray of Sickness', level5Spell: 'Hold Person' },
-    { name: 'Chthonic', description: 'Resistance to Necrotic damage + Chill Touch cantrip. Level 3: False Life. Level 5: Ray of Enfeeblement.', cantrip: 'Chill Touch', level3Spell: 'False Life', level5Spell: 'Ray of Enfeeblement' },
-    { name: 'Infernal', description: 'Resistance to Fire damage + Fire Bolt cantrip. Level 3: Hellish Rebuke. Level 5: Darkness.', cantrip: 'Fire Bolt', level3Spell: 'Hellish Rebuke', level5Spell: 'Darkness' },
-];
 
 // Ruling 5.5(1): race.subrace IS the legacy in 2024 Tiefling data — the subrace
 // name is the fiendish-legacy option name verbatim ("Abyssal"/"Chthonic"/
@@ -50,27 +56,39 @@ export function resolveFiendishLegacy(playerStats, campaignName) {
     return getRuntimeValue(playerStats.name, LEGACY_KEY, campaignName);
 }
 
-// Ruling 5.5(1): stamp the runtime legacy keys in ONE merged write when the wizard
-// changes a Tiefling's subrace (legacy), so runtime consumers never serve stale grants.
-// The subrace name IS the legacy option name — exact match, no stripping.
-// The spellcasting ability is NOT stamped here: the book makes it the PLAYER's
-// choice ("choose the ability when you select the legacy"), collected by the
-// FiendishLegacyModal selection lane via confirmFiendishLegacy AND by the
-// wizard's ability-choice step via stampFiendishLegacyAbilityRuntime (below).
-// setRuntimeObject merges per key, so a previously chosen ability survives a
-// legacy change and a never-chosen one stays honestly absent — this seam never
-// fabricates it.
+// The character's disk Fiendish Legacy automation row — the collector routes the
+// disk trait's automation into specialActions/passives (the same two-lane scan
+// the elfish/gnomish siblings use).
+function findLegacyEntry(playerStats) {
+    const rows = [
+        ...(playerStats?.automation?.specialActions || []),
+        ...(playerStats?.automation?.passives || []),
+    ];
+    return rows.find(row => row?.type === LEGACY_TYPE) || null;
+}
+
+// Ruling 5.5(1): stamp the runtime legacy selection when the wizard changes a
+// Tiefling's subrace (legacy), so runtime consumers never serve a stale
+// selection. S305 FACE 3: the selection is the ONLY key this seam owns — the
+// subrace name IS the legacy option name (exact match, no stripping), so the
+// stamp needs no roster; the grant lanes validate the name against the disk
+// options at READ time (an unknown name matches no option → grants nothing,
+// honestly). The retired grant-key stamps (_fiendishLegacyCantrip/Level3/
+// Level5) died with the hand-copied roster — full-trace census: zero
+// production readers. The spellcasting ability is NOT stamped here: the book
+// makes it the PLAYER's choice ("choose the ability when you select the
+// legacy"), collected by the FiendishLegacyModal selection lane via
+// confirmFiendishLegacy AND by the wizard's ability-choice step via
+// stampFiendishLegacyAbilityRuntime (below). setRuntimeObject merges per key,
+// so a previously chosen ability survives a legacy change and a never-chosen
+// one stays honestly absent — this seam never fabricates it.
 export function stampFiendishLegacyRuntime(characterName, subraceName, campaignName) {
-    const legacyData = FIENDISH_LEGACIES.find(l => l.name === subraceName);
-    if (!legacyData) {
-        console.error('[fiendishLegacyHandler] cannot stamp runtime legacy — unknown tiefling subrace:', subraceName);
+    if (!subraceName || typeof subraceName !== 'string') {
+        console.error('[fiendishLegacyHandler] cannot stamp runtime legacy — subrace name missing or not a string:', subraceName);
         return;
     }
     setRuntimeObject(characterName, {
-        [LEGACY_KEY]: legacyData.name,
-        [LEGACY_CANTRIP_KEY]: legacyData.cantrip,
-        [LEGACY_LEVEL3_KEY]: legacyData.level3Spell,
-        [LEGACY_LEVEL5_KEY]: legacyData.level5Spell,
+        [LEGACY_KEY]: subraceName,
     }, campaignName);
 }
 
@@ -116,20 +134,19 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 }
 
 export async function confirmFiendishLegacy(playerStats, chosenLegacy, chosenAbility, campaignName) {
-    const auto = {
-        type: 'fiendish_legacy',
-        options: FIENDISH_LEGACIES,
-    };
-
-    const legacyData = FIENDISH_LEGACIES.find(l => l.name === chosenLegacy);
-    if (!legacyData) {
+    const entry = findLegacyEntry(playerStats);
+    const option = entry?.options?.find(o => o?.name === chosenLegacy);
+    if (!option) {
+        // No-fallback law: the chosen name is not on the disk row — refuse
+        // LOUDLY with zero writes (never stamp a name the book does not carry).
+        console.error(`[fiendishLegacyHandler] cannot confirm "${chosenLegacy}" — no matching option on the disk Fiendish Legacy row for ${playerStats?.name}:`, entry?.options);
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: 'Fiendish Legacy',
                 description: 'No legacy selected.',
-                automation: auto,
+                automation: { type: LEGACY_TYPE, options: entry?.options },
             },
         };
     }
@@ -144,19 +161,18 @@ export async function confirmFiendishLegacy(playerStats, chosenLegacy, chosenAbi
                 type: 'automation_info',
                 name: 'Fiendish Legacy',
                 description: 'No spellcasting ability selected.',
-                automation: auto,
+                automation: { type: LEGACY_TYPE, options: entry.options },
             },
         };
     }
 
     // CLA-139: single merged runtime write (CLA-118 shape) — the selection and
-    // its derived grants land together so consumers never read half-applied state.
+    // the player's chosen ability land together so consumers never read
+    // half-applied state. The retired grant keys (_fiendishLegacyCantrip/
+    // Level3/Level5) are NOT stamped — the grant lane reads the disk option.
     await setRuntimeObject(playerStats.name, {
-        [LEGACY_KEY]: legacyData.name,
+        [LEGACY_KEY]: chosenLegacy,
         [LEGACY_ABILITY_KEY]: chosenAbility,
-        [LEGACY_CANTRIP_KEY]: legacyData.cantrip,
-        [LEGACY_LEVEL3_KEY]: legacyData.level3Spell,
-        [LEGACY_LEVEL5_KEY]: legacyData.level5Spell,
     }, campaignName);
 
     return {
@@ -165,7 +181,7 @@ export async function confirmFiendishLegacy(playerStats, chosenLegacy, chosenAbi
             type: 'automation_info',
             name: 'Fiendish Legacy',
             description: `Selected ${chosenLegacy} legacy. Spellcasting ability: ${chosenAbility}.`,
-            automation: auto,
+            automation: { type: LEGACY_TYPE, options: entry.options },
         },
     };
 }
@@ -176,16 +192,4 @@ export function getFiendishLegacySelection(playerStats, campaignName) {
 
 export function getFiendishLegacyAbility(playerStats, campaignName) {
     return getRuntimeValue(playerStats.name, LEGACY_ABILITY_KEY, campaignName);
-}
-
-export function getFiendishLegacyCantrip(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LEGACY_CANTRIP_KEY, campaignName);
-}
-
-export function getFiendishLegacyLevel3Spell(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LEGACY_LEVEL3_KEY, campaignName);
-}
-
-export function getFiendishLegacyLevel5Spell(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LEGACY_LEVEL5_KEY, campaignName);
 }

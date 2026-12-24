@@ -145,6 +145,26 @@ export const combatSuperiorityHandlers = {
         }
     },
 
+    // S252 F1: declaration maneuvers (2014 Lunging Attack) — same builder gap
+    // as MN-002/003 (collector `if (!info) continue` dropped the row, so it
+    // never rendered). maneuverName rides VERBATIM (BATCH 4 no-fallback
+    // discipline — a missing name rides undefined and handleCombatSuperiority
+    // Declaration refuses the row before any pay). declarationReachFeet rides
+    // the info for display; the declaration lane reads the DISK row's figure
+    // (the row is the contract — maneuverDeclaration.js validate-first).
+    'combat_superiority_declaration': (feature, _playerStats) => {
+        const auto = feature.automation
+        return {
+            type: 'combat_superiority_declaration',
+            name: feature.name,
+            description: feature.description || '',
+            maneuverName: auto.maneuverName,
+            trigger: auto.trigger,
+            declarationReachFeet: auto.declarationReachFeet,
+            hasAutomation: true
+        }
+    },
+
     // MN-004: Commanding Presence reaction row — same builder gap as MN-002/003
     // (collector `if (!info) continue` dropped the row, so it never rendered in
     // Reactions). maneuverName + reaction fields ride the info; executeCommandingPresenceReaction

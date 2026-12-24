@@ -4,6 +4,59 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 
+// S314 — the Hide reveal marker's identity, re-stated on the GRANT side (the
+// S311 precedent, invisibilityShared.js:18-19): the SAME name+effect pair
+// hideCheckService.withHideStealthMarker stamps (hideCheckService.js:80-81,
+// :93) and hiddenRevealService's leg-2 gate keys on (hiddenRevealService.js
+// :32-33, :42, :66-79). Re-stated rather than imported because the marker's
+// source-of-truth modules are hide-lane files outside this fix's fence (the
+// S311 restatement idiom — each grant-lane module carries its own copy).
+const HIDE_MARKER_NAME = 'Hide';
+const HIDE_MARKER_EFFECT = 'advantage_on_stealth';
+
+// S314 — the Hide reveal marker release, hoisted to hold handle() under the
+// complexity cap (§45 idiom — the S311 resolveGrantBuffs hoist precedent,
+// invisibilityShared.js:84-85). The marker-FIRST ownership transfer: while
+// the marker ({name:'Hide', effect:'advantage_on_stealth'}) stands on the
+// target, hiddenRevealService leg 2 (:66-79) removes the bare 'invisible'
+// condition BY NAME on ANY Hide terminator — so a marker left under this
+// grant lets an attack/cast/DAMAGE-taken terminator cut Nature's Veil's
+// "until end of your next turn" short (the feature's own text carries NO
+// such terminator — BOOK > DATA > CODE). The grant side releases the marker
+// in ONE coherent read-modify-write the moment the invisibility lands: from
+// here the feature's duration governs the condition. This lane stamps NO
+// grant buff row of its own (the expiry strips the bare condition), so the
+// release is the whole ownership transfer — S311's grant-buff stamp is a
+// no-op mirror here, never fabricated. Returns true when the marker was
+// actually released (the caller logs the honest row ONLY then).
+async function releaseHideMarkerOnGrant(playerName, campaignName) {
+    const storedBuffs = getRuntimeValue(playerName, 'activeBuffs', campaignName);
+    const activeBuffs = Array.isArray(storedBuffs) ? storedBuffs : [];
+    const releasedHideMarker = activeBuffs.some(b => b && b.name === HIDE_MARKER_NAME && b.effect === HIDE_MARKER_EFFECT);
+    if (releasedHideMarker) {
+        await setRuntimeValue(playerName, 'activeBuffs',
+            activeBuffs.filter(b => !(b && b.name === HIDE_MARKER_NAME && b.effect === HIDE_MARKER_EFFECT)),
+            campaignName);
+    }
+    return releasedHideMarker;
+}
+
+// S314 — the marker release is its OWN honest row (a distinct state change:
+// the Hide reveal marker left the target's buff list). Emitted ONLY when the
+// marker was actually present and removed — an inert grant (no marker) never
+// fabricates a row (the S311 idiom, invisibilityShared.js:162-169). Hoisted
+// alongside the release so handle() stays under the complexity cap AND the
+// row order matches the family (grant row first, release row second).
+async function logHideMarkerRelease(releasedHideMarker, playerName, featureName, campaignName) {
+    if (!releasedHideMarker) return;
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: featureName,
+        description: `${playerName}'s Hide reveal marker was released — ${featureName}'s invisibility now governs the Invisible condition, so Hide's auto-reveal terminators (attack / cast / damage taken) no longer cut its duration short; the feature's duration is the feature's.`,
+    }).catch((e) => { console.error("[naturesVeilHandler:log-error]", e); });
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -79,6 +132,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     await setRuntimeValue(playerName, resourceKey, currentUses - 1, campaignName);
 
+    // S314 — release the Hide reveal marker (if present) BEFORE the condition
+    // stamps: the release helper owns the marker-FIRST ownership transfer (see
+    // its header for the leg-2 hazard this closes).
+    const releasedHideMarker = await releaseHideMarkerOnGrant(playerName, campaignName);
+
     // Apply Invisible condition
     const storedConditions = getRuntimeValue(playerName, 'activeConditions', campaignName) || [];
     const conditions = Array.isArray(storedConditions) ? storedConditions : [];
@@ -110,6 +168,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         abilityName: featureName,
         description: `${playerName} used ${featureName} — Bonus Action, gained Invisible condition until end of next turn. Uses remaining: ${currentUses - 1}.`,
     }).catch((e) => { console.error("[naturesVeilHandler:log-error]", e); });
+
+    // S314 — the release row follows the grant row (the family order); the
+    // helper no-ops when the marker was NOT actually released.
+    await logHideMarkerRelease(releasedHideMarker, playerName, featureName, campaignName);
 
     return {
         type: 'popup',

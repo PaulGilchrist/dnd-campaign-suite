@@ -229,8 +229,50 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
         });
     });
 
+    // S310 (S309 family extension): the base 2014 leg over a PRE-EXISTING
+    // spell Invisibility — the hidden te (Hide's own state) IS written, the
+    // reveal marker is WITHHELD (hiddenRevealService's leg-2 name strip would
+    // otherwise let a Hide terminator — attack/cast/damage — cut the spell's
+    // duration short; 2014 Invisibility ends on attack/cast, NOT damage), and
+    // the popup/log carry the honest already-invisible clause in the 2024
+    // chooser leg's voice. The success outcome is KEPT (charge + roll fired).
+    it('2014: over a pre-existing Invisible condition writes the hidden te, WITHHOLDS the reveal marker, and pops the already-invisible clause (S310)', async () => {
+        const srw = vi.fn().mockResolvedValue(undefined);
+        const { loadCombatSummary, getMonsterData } = contestBoard(12);
+        const hooks = createHooks({
+            getRuntimeValue: grv({ lastAttack: { total: 18, d20: 12 }, conditions: ['invisible'] }),
+            setRuntimeValue: srw,
+            loadCombatSummary,
+            getMonsterData,
+        });
+        await useCharActionsBaseActions(hooks).handleHideAction();
+
+        // Success outcome kept: the roll fired and the action was charged.
+        expect(chargeSlot).toHaveBeenCalledTimes(1);
+        // The hidden te (Hide's own state) IS written.
+        expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, 'TestFighter', 'hidden', 'Hide', { observers: ['Goblin 1'], duration: null });
+        // The reveal marker is NOT stamped — no activeBuffs write at all.
+        const buffWrites = srw.mock.calls.filter(c => c[1] === 'activeBuffs');
+        expect(buffWrites).toEqual([]);
+        // No condition write either (2014 grants no Invisible condition).
+        const conditionWrites = srw.mock.calls.filter(c => c[1] === 'activeConditions');
+        expect(conditionWrites).toEqual([]);
+        // Popup + log carry the already-invisible clause; success kept.
+        expect(mockSetPopupHtml).toHaveBeenCalledWith({
+            type: 'automation_info',
+            name: 'Hide',
+            description: 'Hide successful! (d20: 12 + 0 = 18) You are hidden from Goblin 1 (PP 12) until you attack, take damage, or a creature finds you. You are already invisible from another effect; its duration is untouched.',
+        });
+        expect(mockAddEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'ability_use',
+            characterName: 'TestFighter',
+            abilityName: 'Hide',
+            description: 'Stealth check: 18 (d20: 12 + 0) vs Passive Wisdom (Perception) — Success. Hidden from Goblin 1 (PP 12). You are already invisible from another effect; its duration is untouched.',
+        });
+    });
+
     // Fresh-append on empty buffs is pinned by the canonical success row above;
-    // these rows cover the two remaining activeBuffs branches on a success roll.
+    // these rows cover the remaining activeBuffs branches on a success roll.
     it.each([
         {
             name: 'unrelated buffs are preserved and Hide is appended',
@@ -238,9 +280,22 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
             expected: [{ name: 'Bless', effect: 'bless' }, { name: 'Hide', effect: 'advantage_on_stealth' }],
         },
         {
-            name: 'an existing advantage_on_stealth buff is not duplicated',
+            name: 'an existing Hide reveal marker is not duplicated (name+effect identity)',
             buffs: [{ name: 'Hide', effect: 'advantage_on_stealth' }],
             expected: [{ name: 'Hide', effect: 'advantage_on_stealth' }],
+        },
+        {
+            // S306: the dedup is scoped to the marker itself — a DIFFERENT
+            // feature's advantage_on_stealth buff (Blessing of the Trickster)
+            // must NOT suppress the reveal marker (the hiddenRevealService
+            // gate keys name+effect; a dropped marker kills the 2024 PHB
+            // p.368 automatic terminators for a blessed hider).
+            name: 'a Blessing of the Trickster buff does not suppress the reveal marker (S306 — merge, not drop)',
+            buffs: [{ name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: 'long_rest' }],
+            expected: [
+                { name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: 'long_rest' },
+                { name: 'Hide', effect: 'advantage_on_stealth' },
+            ],
         },
     ])('writes activeBuffs exactly once with byte-exact contents when $name', async ({ buffs, expected }) => {
         const srw = vi.fn().mockResolvedValue(undefined);
@@ -250,6 +305,33 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
 
         const buffWrites = srw.mock.calls.filter(c => c[1] === 'activeBuffs');
         expect(buffWrites).toEqual([['TestFighter', 'activeBuffs', expected, campaignName]]);
+    });
+
+    // S306: the 2024 leg — a 2024 hider who ALREADY carries Blessing of the
+    // Trickster (2024 PHB Trickery Domain Cleric 3: "Advantage on Dexterity
+    // (Stealth) checks… lasts until you finish a Long Rest or you use this
+    // feature again" — self-targetable, so the cleric can bless themself and
+    // hide) must still get the Hide reveal marker. The old effect-scoped dedup
+    // dropped it; the marker is hiddenRevealService's positive-marker gate,
+    // and without it the book's automatic terminators (2024 PHB p.368: the
+    // Invisible condition ends on an attack roll / verbal cast / sound louder
+    // than a whisper / being found) never fired for a blessed hider.
+    it('2024: a Blessing of the Trickster buff does not dedup the Hide reveal marker away (S306 — the marker always survives)', async () => {
+        const srw = vi.fn().mockResolvedValue(undefined);
+        const blessing = { name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: 'long_rest' };
+        const hooks = createHooks({
+            getRuntimeValue: grv({ lastAttack: { total: 18, d20: 12 }, buffs: [blessing] }),
+            setRuntimeValue: srw,
+            playerStats: { ...basePlayerStats, rules: '2024' },
+        });
+        await useCharActionsBaseActions(hooks).handleHideAction();
+
+        const buffWrites = srw.mock.calls.filter(c => c[1] === 'activeBuffs');
+        expect(buffWrites).toEqual([['TestFighter', 'activeBuffs', [blessing, { name: 'Hide', effect: 'advantage_on_stealth' }], campaignName]]);
+        // The Invisible-condition grant is unchanged (the reveal gate stays
+        // positive-marker — never widened by this fix).
+        const conditionWrites = srw.mock.calls.filter(c => c[1] === 'activeConditions');
+        expect(conditionWrites).toEqual([['TestFighter', 'activeConditions', ['invisible'], campaignName]]);
     });
 
     // resolveStealthCheckContext channels: every conditionEffects/feats channel,

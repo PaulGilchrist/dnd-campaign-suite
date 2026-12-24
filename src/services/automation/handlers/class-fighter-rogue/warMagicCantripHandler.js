@@ -12,6 +12,7 @@ import { resolveSpellDamageAtLevel } from '../../../rules/core/spellDamageUtils.
 import { createSaveListener } from '../../common/savePrompt.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
+import { endPsychicVeil } from '../../../rules/features/psychicVeilService.js';
 import { resolveAppliedDamage } from '../../../../hooks/combat/handlers/damageHandlerUtils.js';
 import { isActionCastingTime } from './warMagicSpellHandler.js';
 
@@ -105,6 +106,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 }
 
 async function resolveSaveOutcome({ campaignName, action, playerStats, playerName, targetName, spell, formula }) {
+    // S319 — Psychic Veil's forced-save ender (2024 PHB Soulknife 13): "This
+    // invisibility ends early immediately after you deal damage to a creature or
+    // you force a creature to make a saving throw." resolveSaveOutcome IS this
+    // lane's save-dispatch seam: resolveCantripRollOutcome only reaches it when
+    // the cantrip carries a dc (`spell.dc?.dc_type` gate — non-save cantrips
+    // route to resolveSpellAttackOutcome and never land here), so this ender is
+    // SAVE-gated, never cast-gated (the save-gating proof). The ACT of forcing
+    // the throw ends the veil; the save outcome is irrelevant (S316's
+    // rider-seam precedent, attackRiderHandler.js:911 — the same law S317
+    // wired at the generic cast lane's handleSavePath). endPsychicVeil is keyed
+    // on the veil's OWN buff row and is inert (zero writes/logs) for a caster
+    // who is not veiled; the Invisibility-SPELL ender at the damage seam
+    // (endInvisibilityOnHostileAction) is the wrong family for the veil —
+    // correct for the spell — and stays untouched.
+    endPsychicVeil(playerName, campaignName, 'target forced a creature to make a saving throw');
     const { promise } = createSaveListener(campaignName, {
         targetName,
         attackerName: playerName,

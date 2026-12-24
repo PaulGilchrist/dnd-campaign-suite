@@ -72,9 +72,13 @@ function lineageAutomation(raceName) {
 // 2024 PHB Gnomish Lineage has NO level-3/5 ladder; Forest Gnome's Speak with
 // Animals is a LEVEL-1 grant (PHB 2024: "You also always have the Speak with
 // Animals spell prepared"), so the gate-1 key unlocks at every level.
+// S305 FACE 1: the cantrip face is the `cantrips` ARRAY (one canonical shape —
+// the 2024 PHB Rock Gnome grants TWO cantrips); no `|| []` guard — a missing
+// face must drift-THROW here (the file's drift-alarm idiom), never silently
+// shrink the expected set.
 function expectedLadder(option, level) {
   return [
-    option.cantrip,
+    ...option.cantrips,
     level >= 1 ? option.level1Spell : null,
     level >= 3 ? option.level3Spell : null,
     level >= 5 ? option.level5Spell : null,
@@ -131,14 +135,15 @@ describe('spellCalc2024-lineage', () => {
       // Post-fix the key stays absent (undefined — never NaN) and the absent-key arm
       // skips LOUD when a real ladder spell is gated in, silent at lv1 (no ladder yet).
       // cantrips_known (present on disk) still accumulates.
-      const levelSpellCount = granted.filter(name => name !== option.cantrip).length;
+      const levelSpellCount = granted.filter(name => !option.cantrips.includes(name)).length;
       expect(result.spells_known, `lv${level} spells_known untracked on Wizard disk host`).toBeUndefined();
       // loud-skip arm: an absent-key host with a gated grant must log, never silently drop.
       const skipLogged = errSpy.mock.calls.some(c => String(c[0]).includes("lineage counter 'spells_known' absent"));
       expect(skipLogged, `lv${level} loud-skip fires iff levelSpellCount>0`).toBe(levelSpellCount > 0);
 
-      // Counters: cantrips track the key grant (Wizard disk table DOES carry cantrips_known).
-      expect(result.cantrips_known).toBe(wizardClass.class_levels[level - 1].spellcasting.cantrips_known + 1);
+      // Counters: cantrips track the key grant(s) — the cantrips ARRAY face
+      // (S305 FACE 1: Rock Gnome carries TWO).
+      expect(result.cantrips_known).toBe(wizardClass.class_levels[level - 1].spellcasting.cantrips_known + option.cantrips.length);
 
       // Casting ability: lineage override (short name) when the disk option declares
       // one, else the class ability — with header math recomputed off it.
@@ -179,7 +184,7 @@ describe('spellCalc2024-lineage', () => {
     const result = getSpellAbilities(spellsDb, barbStats, { campaignName: 'test-campaign', race: { name: 'Elf', subrace: { name: 'High Elf' } } });
 
     const highElf = lineageTrait('Elf').trait.automation.options.find(o => o.name === 'High Elf');
-    const ladderCount = expectedLadder(highElf, 5).filter(n => n !== highElf.cantrip).length;
+    const ladderCount = expectedLadder(highElf, 5).filter(n => !highElf.cantrips.includes(n)).length;
     // Tracked host: spells_known is a real finite number = disk seed + gated ladder grants.
     expect(result.spells_known).toBe(diskSeed + ladderCount);
     // A tracked host never shouts.

@@ -139,6 +139,47 @@ function foldAttackRollFlags(attackCtx, metaCtx) {
     return Object.keys(carrier).length > 0 ? { ...metaCtx, ...carrier } : metaCtx;
 }
 
+// S304 (owner directive 2026-12-23 — Class A no-fallback law; #1361 S293
+// census finding 1): the sorcerer QUEUED action-spell lane — BOTH
+// pendingActionMetamagic actions (the damage lane's save-DC cast and the
+// hit-chip spell attack) — had no slot-payment seam at all. chargeSlot is the
+// L5-002 action-ECONOMY tap (no-op while enforcement is off), and
+// executeSpellCast never consumes slots — prepareSpellCast is the family's
+// ONLY payment authority — so a leveled cast committed through either queued
+// action paid ZERO slots (casting unbounded) with no face for S293's SP-005
+// refusal gate to reach. This seam gives the lane the castKnownSpell /
+// castSpellAttackWithoutMetamagic payment shape — reuse, never fork:
+//   • Book: a sorcerer casting a leveled spell spends a slot of that level
+//     (the class Spellcasting feature). The lane is a PLAIN known-spell cast
+//     with optional metamagic — NOT the Font of Magic converted-slot lane
+//     (that feature converts slots INTO SP elsewhere; this lane spends them).
+//   • Free-cast authorizations ride the EXISTING per-feature scan
+//     (isFreeCastAuthorized → FREE_CAST_CHECKS — Shadow Arts, the S293
+//     race-grant latches, mastery/arcanum/ritual lanes): the lane adds no
+//     free-cast logic of its own; a spent latch falls through to slot payment.
+//   • CLA-271 (the landed split for THIS lane — MetamagicPopup.jsx:129-132):
+//     the Psionic Sorcery SP is paid at confirm by the Actions-bar handler
+//     (computeMetamagicPayment → spendSorceryPoints includes psionicCost).
+//     This seam records that face with the family's already-paid stamp
+//     (`_psionicUsed` — the spellPreparationService applyPsionicSorceryPayment
+//     stamp the SP-005 gate exempts on) so prepareSpellCast's payment chain
+//     skips the slot. usePsionicPayment is NEVER passed here — the confirm
+//     handler owns this lane's psionic spend; passing the opt-in would
+//     double-charge. Psionic Sorcery book face (2024 classes.json Aberrant
+//     Mind lv6): "cast by expending a spell slot normally or spending Sorcery
+//     Points equal to the spell's level."
+async function payQueuedActionSpellCast({ attack, spell, spellLevel, metaCtx, playerStats, campaignName }) {
+    const payCtx = metaCtx?.psionicSpell === true ? { ...metaCtx, _psionicUsed: true } : metaCtx;
+    const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, attack.name, spellLevel, playerStats, campaignName);
+    return prepareSpellCast({ ...spell, name: attack.name, level: spellLevel }, payCtx, {
+        playerName: playerStats.name,
+        playerStats,
+        campaignName,
+        isUpcast: false,
+        freeCastAuthorized,
+    });
+}
+
 export function useActionSpellMetamagic({
     playerStats,
     campaignName,
@@ -390,7 +431,25 @@ export function useActionSpellMetamagic({
             action: async (metaCtx) => {
                 // L5-002: metamagic confirm is the resolution seam — charge now.
                 chargeSlot({ creatureName: playerStats.name, bucket: classifyBucket(spell), campaignName });
-                const castResult = await executeSpellCast({ ...spell, level: spellLevel }, metaCtx, {
+                // S304 / SP-005 family completion: the queued lane's slot-payment
+                // seam (payQueuedActionSpellCast) — an UNPAID leveled cast REFUSES
+                // here (no cast row, no effects, zero slot bytes; the shared
+                // SP-005 gate keeps the free/psionic/quick-ritual exemptions and
+                // the cantrip-shaped rows non-refusing). The confirm handler
+                // already cleared the pending + spent the chooser's metamagic SP
+                // — a refused cast keeps that spend (the spellbook lane's cited
+                // bounded-scope artifact, useMetamagicHandler.js
+                // refuseUnpaidMetamagicCast docblock).
+                const result = await payQueuedActionSpellCast({ attack, spell, spellLevel, metaCtx, playerStats, campaignName });
+                const refusal = resolveUnpaidConfirmRefusal(result.metaCtx, spellLevel, attack.name);
+                if (refusal) {
+                    if (setPopupHtml) {
+                        setPopupHtml({ type: 'automation_info', name: attack.name, automationType: 'unpaid_cast_refused', description: refusal });
+                    }
+                    addUnpaidCastRefusalRow(campaignName, playerStats.name, attack.name, refusal);
+                    return;
+                }
+                const castResult = await executeSpellCast({ ...spell, level: spellLevel }, result.metaCtx, {
                     rollAttack,
                     rollDamage,
                     playerStats,
@@ -513,7 +572,21 @@ export function useActionSpellMetamagic({
                 const castMetaCtx = foldAttackRollFlags(attackCtx, metaCtx);
                 // L5-002: metamagic confirm is the resolution seam — charge now.
                 chargeSlot({ creatureName: playerStats.name, bucket: classifyBucket(spell), campaignName });
-                const castResult = await executeSpellCast({ ...spell, level: spell.level || 0 }, castMetaCtx, {
+                // S304 / SP-005 family completion: the SAME payment seam as the
+                // damage lane's queued action — the fold's carriers ride THROUGH
+                // prepareSpellCast (it copies the input metaCtx), so the cast
+                // metaCtx keeps them + the payment stamps. An UNPAID leveled
+                // cast REFUSES here (the same face as the damage lane's action).
+                const result = await payQueuedActionSpellCast({ attack, spell, spellLevel: spell.level, metaCtx: castMetaCtx, playerStats, campaignName });
+                const refusal = resolveUnpaidConfirmRefusal(result.metaCtx, spell.level, attack.name);
+                if (refusal) {
+                    if (setPopupHtml) {
+                        setPopupHtml({ type: 'automation_info', name: attack.name, automationType: 'unpaid_cast_refused', description: refusal });
+                    }
+                    addUnpaidCastRefusalRow(campaignName, playerStats.name, attack.name, refusal);
+                    return;
+                }
+                const castResult = await executeSpellCast({ ...spell, level: spell.level || 0 }, result.metaCtx, {
                     rollAttack,
                     rollDamage,
                     playerStats,

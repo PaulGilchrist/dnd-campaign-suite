@@ -33,7 +33,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContext } from './contextBuilder.js';
 // B3 (fixpass#1137): the Elemental Attunement reach grant — unit-tested directly
 // (its wiring into buildAttackContext is exercised by the integration cases above).
-import { applyElementalAttunementReach } from './contextBuilder-map.js';
+// S252 F1: the declared-maneuver reach leg (2014 Lunging Attack) — same pattern.
+import { applyElementalAttunementReach, applyDeclaredManeuverReach } from './contextBuilder-map.js';
 import { getCombatContext, getTargetFromAttacker } from '../rules/combat/damageUtils.js';
 import { buildBaseAttackContext } from './common/damageRoll.js';
 import { loadMapData } from '../maps/mapsService.js';
@@ -586,5 +587,52 @@ describe('applyElementalAttunementReach (B3 fixpass#1137)', () => {
         const feats = { meleeReachBonus: 0 };
         expect(applyElementalAttunementReach(feats, { weaponType: 'melee' }, { name: 'TestMonk' }, 'test-campaign')).toBe(feats);
         expect(getRuntimeValue).not.toHaveBeenCalled();
+    });
+});
+
+// S252 F1 — declared-maneuver reach (2014 PHB Lunging Attack declaration
+// lane). Unit-tested directly (the EA pattern above); the consume leg is the
+// REAL maneuverDeclaration.js leg over the mocked runtime store. The wiring
+// into buildAttackContext rides the same one-line chain as the EA grant — the
+// integration cases above run non-declaring characters, so it stays inert.
+describe('applyDeclaredManeuverReach (S252 F1)', () => {
+    beforeEach(() => { vi.clearAllMocks(); });
+
+    const declaredStamp = { maneuverName: 'Lunging Attack', dieValue: 4, reachFeet: 5, round: 1, timestamp: 1 };
+    const mockDeclared = () => getRuntimeValue.mockImplementation((entity, key) =>
+        key === 'declaredManeuver' ? declaredStamp : undefined);
+
+    it('melee weapon attack + valid declaration: +5 composes into the feats and the stamp is consumed (die → sticky)', () => {
+        mockDeclared();
+        const result = applyDeclaredManeuverReach({ meleeReachBonus: 0 }, { weaponType: 'melee' }, { name: 'TestFighter' }, 'test-campaign');
+        expect(result.meleeReachBonus).toBe(5);
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'declaredManeuver', null, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'declaredManeuverDieValue', 4, 'test-campaign');
+    });
+
+    it('composes ADDITIVELY over an existing reach grant (book: "increase your reach ... by 5 feet" — an increment, not the EA set-value max convention)', () => {
+        mockDeclared();
+        const result = applyDeclaredManeuverReach({ meleeReachBonus: 10 }, { weaponType: 'melee' }, { name: 'TestFighter' }, 'test-campaign');
+        expect(result.meleeReachBonus).toBe(15);
+    });
+
+    it('ranged attacks do NOT consume — the declaration persists for the melee weapon attack it was made for', () => {
+        mockDeclared();
+        const feats = { meleeReachBonus: 0 };
+        expect(applyDeclaredManeuverReach(feats, { weaponType: 'ranged' }, { name: 'TestFighter' }, 'test-campaign')).toBe(feats);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it('no declaration: inert (same feats object, zero writes)', () => {
+        getRuntimeValue.mockReturnValue(undefined);
+        const feats = { meleeReachBonus: 0 };
+        expect(applyDeclaredManeuverReach(feats, { weaponType: 'melee' }, { name: 'TestFighter' }, 'test-campaign')).toBe(feats);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it('unarmed strikes consume (a melee weapon attack — the fold discriminator)', () => {
+        mockDeclared();
+        const result = applyDeclaredManeuverReach({ meleeReachBonus: 0 }, { weaponType: 'unarmed' }, { name: 'TestFighter' }, 'test-campaign');
+        expect(result.meleeReachBonus).toBe(5);
     });
 });

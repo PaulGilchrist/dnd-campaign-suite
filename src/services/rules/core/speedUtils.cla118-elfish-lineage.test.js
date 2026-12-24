@@ -25,9 +25,9 @@ import { applyElfisLineageSpeed } from './speedUtils.js';
 const woodElfTraitRow = {
     type: 'elfish_lineage',
     options: [
-        { name: 'Drow', spellcastingAbility: 'CHA', cantrip: 'Dancing Lights', level3Spell: 'Faerie Fire', level5Spell: 'Darkness', darkvisionRange: '120' },
-        { name: 'High Elf', spellcastingAbility: 'INT', cantrip: 'Prestidigitation', level3Spell: 'Detect Magic', level5Spell: 'Misty Step', wizardCantripSwap: true },
-        { name: 'Wood Elf', spellcastingAbility: 'WIS', cantrip: 'Druidcraft', level3Spell: 'Longstrider', level5Spell: 'Pass Without Trace', speedBonus: 5 },
+        { name: 'Drow', spellcastingAbility: 'CHA', cantrips: ['Dancing Lights'], level3Spell: 'Faerie Fire', level5Spell: 'Darkness', darkvisionRange: '120' },
+        { name: 'High Elf', spellcastingAbility: 'INT', cantrips: ['Prestidigitation'], level3Spell: 'Detect Magic', level5Spell: 'Misty Step', wizardCantripSwap: true },
+        { name: 'Wood Elf', spellcastingAbility: 'WIS', cantrips: ['Druidcraft'], level3Spell: 'Longstrider', level5Spell: 'Pass Without Trace', speedBonus: 5 },
     ],
 };
 

@@ -42,15 +42,31 @@ async function getSpellCatalogIndex(version) {
 }
 
 // #47: the spell fields of a choose-one lineage option (2024 disk schema —
-// automation.options entries): the level-1 cantrip plus the level-1/3/5 table
-// spells. S293: 'level1Spell' joined the list with the Gnome data-fidelity
+// automation.options entries): the scalar level-1/3/5 table spells plus the
+// `cantrips` ARRAY face (S305 FACE 1 — one canonical shape; the 2024 PHB Rock
+// Gnome grants TWO cantrips: "You know the Mending and Prestidigitation
+// cantrips"). S293: 'level1Spell' joined the list with the Gnome data-fidelity
 // fix — the 2024 PHB Gnomish Lineage has NO level ladder; Forest Gnome's
 // Speak with Animals is a level-1 grant ("You also always have the Speak with
 // Animals spell prepared" — PHB 2024), encoded as level1Spell on the option.
 // An option's non-spell fields (spellcastingAbility, darkvisionRange,
 // speedBonus, wizardCantripSwap, the *FreeCast usage specs) are not spell
 // tokens and are never read.
-const LINEAGE_OPTION_SPELL_FIELDS = ['cantrip', 'level1Spell', 'level3Spell', 'level5Spell'];
+const LINEAGE_OPTION_SPELL_FIELDS = ['level1Spell', 'level3Spell', 'level5Spell'];
+
+// S305 FACE 1: read the chosen option's `cantrips` ARRAY face — ONE canonical
+// shape (the retired singular `cantrip` key is gone, no dual read). Absence is
+// honest (empty — no cantrip grant); a present-but-malformed face is LOUD and
+// contributes nothing (no-fallback law).
+function readChosenCantrips(chosen) {
+  const cantrips = chosen.cantrips;
+  if (cantrips === undefined) return [];
+  if (!Array.isArray(cantrips) || !cantrips.every(n => typeof n === 'string' && n.trim())) {
+    console.error(`[spellValidation] malformed cantrips on lineage option "${chosen.name}": ${JSON.stringify(cantrips)} — expected an array of spell names; contributing nothing`);
+    return [];
+  }
+  return cantrips;
+}
 
 // #47: a choose-one lineage table lane — the trait's automation.options entries
 // are objects whose `name` IS one of the race's subrace names (2024 Elf
@@ -106,6 +122,10 @@ async function extractRaceSpells(raceData, version = '5e', subraceName = '') {
     for (const field of LINEAGE_OPTION_SPELL_FIELDS) {
       if (typeof chosen[field] !== 'string') continue;
       recordEmCapture(catalog, chosen[field], result, version);
+    }
+    // S305 FACE 1: the `cantrips` ARRAY face (reader above — validate-first).
+    for (const cantripName of readChosenCantrips(chosen)) {
+      recordEmCapture(catalog, cantripName, result, version);
     }
   }
 

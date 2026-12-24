@@ -425,6 +425,18 @@ describe('applyShortRest', () => {
       expect(wp5e.automation.uses_expression).toBe('WIS modifier_min_1')
     })
 
+    it('disk canon: War Priest trigger — the 2014 row declares the book Attack-action prerequisite, the 2024 row declares none (S303)', () => {
+      const wp2024 = findFeature(classOf('public/data/2024/classes.json', 'Cleric'), 'War Priest')
+      const wp5e = findFeature(classOf('public/data/classes.json', 'Cleric'), 'War Priest')
+      // 2014 PHB p.63: "When you use the Attack action, you can make one
+      // weapon attack as a bonus action." The 2024 text ("As a Bonus Action,
+      // you can make one attack with a weapon or an Unarmed Strike") has no
+      // such prerequisite — the edition divergence the bonusActionAttackHandler
+      // after_attack_action gate keys on.
+      expect(wp5e.automation.trigger).toBe('after_attack_action')
+      expect(wp2024.automation.trigger).toBeUndefined()
+    })
+
     it('membership falsifier: warPriestUses stays OUT of SHORT_REST_RESOURCES (unconditional fan-out would re-arm 2014) and stays IN LONG_REST_RESOURCES (both editions regain all at LR)', () => {
       expect(getShortRestResources()).not.toContain('warPriestUses')
       expect(LONG_REST_RESOURCES).toContain('warPriestUses')

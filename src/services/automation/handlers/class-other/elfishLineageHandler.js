@@ -1,17 +1,24 @@
 import { getRuntimeValue, setRuntimeObject, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import utils from '../../../ui/utils.js';
 
 const LINEAGE_KEY = '_elfishLineageSelection';
-const LINEAGE_CANTRIP_KEY = '_elfishLineageCantrip';
-const LINEAGE_LEVEL3_KEY = '_elfishLineageLevel3';
-const LINEAGE_LEVEL5_KEY = '_elfishLineageLevel5';
-const LINEAGE_ABILITY_KEY = '_elfishLineageAbility';
+const LINEAGE_TYPE = 'elfish_lineage';
 const LINEAGE_WIZARD_CANTRIP_KEY = '_elfishLineageWizardCantrip';
 
-const ELVEN_LINEAGES = [
-    { name: 'Drow', description: 'Darkvision 120 ft. + Dancing Lights cantrip. Level 3: Faerie Fire. Level 5: Darkness.', spellcastingAbility: 'Charisma', icon: 'fa-d', cantrip: 'Dancing Lights', level3Spell: 'Faerie Fire', level5Spell: 'Darkness' },
-    { name: 'High Elf', description: 'Prestidigitation cantrip (swappable with Wizard cantrips on Long Rest). Level 3: Detect Magic. Level 5: Misty Step.', spellcastingAbility: 'Intelligence', icon: 'fa-star', cantrip: 'Prestidigitation', level3Spell: 'Detect Magic', level5Spell: 'Misty Step', wizardCantripSwap: true },
-    { name: 'Wood Elf', description: 'Speed 35 ft. + Druidcraft cantrip. Level 3: Longstrider. Level 5: Pass Without Trace.', spellcastingAbility: 'Wisdom', icon: 'fa-tree', cantrip: 'Druidcraft', level3Spell: 'Longstrider', level5Spell: 'Pass Without Trace' },
-];
+// S305 FACE 3 (Class C unification): this handler carries NO hand-copied
+// lineage roster. The disk (public/data/2024/races.json — the Elfish Lineage
+// automation options) is the ONE source: the same rows the chooser modal
+// presents (ElfisLineageModal reads action.automation.options). The retired
+// roster duplicated disk fields by hand (the divergence class S305 struck). The
+// runtime GRANT keys (_elfishLineageAbility/Cantrip/Level3/Level5) are RETIRED
+// with the roster: a full-trace census found ZERO production readers — the
+// grant lane reads the disk option directly (spellCalc2024's
+// applyLineageFeatureSpells), and the spellcasting ability comes off the disk
+// option's own field. The live runtime keys: the selection
+// (_elfishLineageSelection — resolveElfishLineage's fallback channel, the
+// speed-bonus + Darkvision lanes) and the High Elf wizard-cantrip swap seed
+// (_elfishLineageWizardCantrip — the dormant swap seam keeps its disk-sourced
+// seed; changeElfisLineageCantrip/getElfisLineageWizardCantrip unchanged).
 
 // CLA-118: race.subrace is the wizard-persisted authoritative channel; the
 // runtime _elfishLineageSelection keys go stale when the wizard edits the
@@ -30,7 +37,7 @@ export function elfishLineageSpeedBonus(playerStats, campaignName) {
         ...(playerStats.automation?.specialActions || []),
         ...(playerStats.automation?.passives || []),
     ];
-    if (!autoRows.some(f => f.type === 'elfish_lineage')) return 0;
+    if (!autoRows.some(f => f.type === LINEAGE_TYPE)) return 0;
     if (resolveElfishLineage(playerStats, campaignName) !== 'Wood Elf') return 0;
     if (playerStats.race?.subrace?.speed != null) return 0;
     const option = autoRows.flatMap(f => f.options || []).find(o => o.name === 'Wood Elf');
@@ -41,21 +48,34 @@ export function elfishLineageSpeedBonus(playerStats, campaignName) {
     return option.speedBonus;
 }
 
-// CLA-118: stamp the runtime lineage keys in ONE merged write when the wizard
-// changes an Elf's subrace, so runtime consumers never serve stale grants.
+// The character's disk Elfish Lineage automation row — the collector routes the
+// disk trait's automation into specialActions/passives (the same two-lane scan
+// elfishLineageSpeedBonus uses).
+function findLineageEntry(playerStats) {
+    const rows = [
+        ...(playerStats?.automation?.specialActions || []),
+        ...(playerStats?.automation?.passives || []),
+    ];
+    return rows.find(row => row?.type === LINEAGE_TYPE) || null;
+}
+
+// CLA-118: stamp the runtime lineage selection in ONE merged write when the
+// wizard changes an Elf's subrace, so runtime consumers never serve a stale
+// selection. S305 FACE 3: the selection is the ONLY key this seam owns —
+// ruling 5.5(1) makes the subrace name IS the lineage option name, so the stamp
+// needs no roster; the grant lanes validate the name against the disk options
+// at READ time (an unknown name matches no option → grants nothing, honestly).
+// The retired grant-key stamps (_elfishLineageAbility/Cantrip/Level3/Level5 and
+// the wizard-cantrip seed) died with the hand-copied roster — full-trace census:
+// zero production readers; the swap seam keeps its seed on the sheet-chooser
+// confirm lane (confirmElfisLineage, disk-sourced).
 export function stampElfishLineageRuntime(characterName, subraceName, campaignName) {
-    const lineageData = ELVEN_LINEAGES.find(l => l.name === subraceName);
-    if (!lineageData) {
-        console.error('[elfishLineageHandler] cannot stamp runtime lineage — unknown elven subrace:', subraceName);
+    if (!subraceName || typeof subraceName !== 'string') {
+        console.error('[elfishLineageHandler] cannot stamp runtime lineage — subrace name missing or not a string:', subraceName);
         return;
     }
     setRuntimeObject(characterName, {
-        [LINEAGE_KEY]: lineageData.name,
-        [LINEAGE_ABILITY_KEY]: lineageData.spellcastingAbility,
-        [LINEAGE_CANTRIP_KEY]: lineageData.cantrip,
-        [LINEAGE_LEVEL3_KEY]: lineageData.level3Spell,
-        [LINEAGE_LEVEL5_KEY]: lineageData.level5Spell,
-        ...(lineageData.wizardCantripSwap ? { [LINEAGE_WIZARD_CANTRIP_KEY]: 'Prestidigitation' } : {}),
+        [LINEAGE_KEY]: subraceName,
     }, campaignName);
 }
 
@@ -88,43 +108,58 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 }
 
 export async function confirmElfisLineage(playerStats, chosenLineage, campaignName) {
-    const auto = {
-        type: 'elfish_lineage',
-        options: ELVEN_LINEAGES,
-    };
-
-    const lineageData = ELVEN_LINEAGES.find(l => l.name === chosenLineage);
-    if (!lineageData) {
+    const entry = findLineageEntry(playerStats);
+    const option = entry?.options?.find(o => o?.name === chosenLineage);
+    if (!option) {
+        // No-fallback law: the chosen name is not on the disk row — refuse
+        // LOUDLY with zero writes (never stamp a name the book does not carry).
+        console.error(`[elfishLineageHandler] cannot confirm "${chosenLineage}" — no matching option on the disk Elfish Lineage row for ${playerStats?.name}:`, entry?.options);
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: 'Elfish Lineage',
                 description: 'No lineage selected.',
-                automation: auto,
+                automation: { type: LINEAGE_TYPE, options: entry?.options },
             },
         };
     }
 
-    // Store lineage selection in runtime state
+    // Store lineage selection in runtime state (the ONE live key this lane owns).
     await setRuntimeValue(playerStats.name, LINEAGE_KEY, chosenLineage, campaignName);
-    await setRuntimeValue(playerStats.name, LINEAGE_ABILITY_KEY, lineageData.spellcastingAbility, campaignName);
-    await setRuntimeValue(playerStats.name, LINEAGE_CANTRIP_KEY, lineageData.cantrip, campaignName);
-    await setRuntimeValue(playerStats.name, LINEAGE_LEVEL3_KEY, lineageData.level3Spell, campaignName);
-    await setRuntimeValue(playerStats.name, LINEAGE_LEVEL5_KEY, lineageData.level5Spell, campaignName);
 
-    // For High Elf: default wizard cantrip swap to Prestidigitation
-    if (lineageData.wizardCantripSwap) {
-        await setRuntimeValue(playerStats.name, LINEAGE_WIZARD_CANTRIP_KEY, 'Prestidigitation', campaignName);
+    // High Elf wizard-cantrip swap seed (2024 PHB: "You know the prestidigitation
+    // cantrip. Whenever you finish a Long Rest, you can replace that cantrip with
+    // a different cantrip from the Wizard spell list") — the swappable cantrip IS
+    // the option's known cantrip: disk-sourced, never a hardcoded name.
+    // Validate-first (no-fallback law): a swap flag without a usable cantrips
+    // face refuses the seed LOUDLY — never fabricate.
+    if (option.wizardCantripSwap) {
+        const cantrips = option.cantrips;
+        const seedCantrip = Array.isArray(cantrips) && typeof cantrips[0] === 'string' && cantrips[0].trim()
+            ? cantrips[0]
+            : null;
+        if (!seedCantrip) {
+            console.error(`[elfishLineageHandler] disk option "${chosenLineage}" carries wizardCantripSwap but no usable cantrips face:`, cantrips);
+        } else {
+            await setRuntimeValue(playerStats.name, LINEAGE_WIZARD_CANTRIP_KEY, seedCantrip, campaignName);
+        }
     }
 
+    // The spellcasting ability is disk-sourced (the option's own field — the
+    // engine reads it off the disk option) and mapped to its long name for the
+    // popup through the canonical mapper — never a second hand-copied vocabulary.
+    const abilityName = utils.getAbilityLongName(option.spellcastingAbility);
+    if (!abilityName) {
+        console.error(`[elfishLineageHandler] disk option "${chosenLineage}" carries no mappable spellcastingAbility:`, option.spellcastingAbility);
+    }
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: 'Elfish Lineage',
-            description: `Selected ${chosenLineage} lineage. Spellcasting ability: ${lineageData.spellcastingAbility}.`,
-            automation: auto,
+            description: `Selected ${chosenLineage} lineage.${abilityName ? ` Spellcasting ability: ${abilityName}.` : ''}`,
+            automation: { type: LINEAGE_TYPE, options: entry.options },
         },
     };
 }
@@ -143,22 +178,6 @@ export async function changeElfisLineageCantrip(playerStats, newCantrip, campaig
 
 export function getElfisLineageSelection(playerStats, campaignName) {
     return getRuntimeValue(playerStats.name, LINEAGE_KEY, campaignName);
-}
-
-export function getElfisLineageAbility(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_ABILITY_KEY, campaignName);
-}
-
-export function getElfisLineageCantrip(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_CANTRIP_KEY, campaignName);
-}
-
-export function getElfisLineageLevel3Spell(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_LEVEL3_KEY, campaignName);
-}
-
-export function getElfisLineageLevel5Spell(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_LEVEL5_KEY, campaignName);
 }
 
 export function getElfisLineageWizardCantrip(playerStats, campaignName) {

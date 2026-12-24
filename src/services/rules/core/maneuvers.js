@@ -1,6 +1,7 @@
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { loadManeuvers } from '../../ui/dataLoader.js';
 import { renameMagicInitiateFeatures } from './magicSpells.js';
+import { MANEUVER_DECLARATION_TRIGGER } from '../../automation/handlers/class-fighter-rogue/maneuverDeclarationStore.js';
 
 /**
  * Process Battle Master maneuvers for a player character.
@@ -123,6 +124,37 @@ export async function processManeuvers(playerStats, playerSummary, allFeatures, 
                         // constant — 2024 PHB Bait and Switch: "When you're within
                         // 5 feet of a creature"; the disk row authors range:'5_ft'.
                         range: m.range || '5_ft',
+                        hasAutomation: true,
+                    },
+                    hasAutomation: true,
+                });
+            });
+            playerStats.automation = collectAutomationFromFeatures(allFeatures, playerStats);
+            renameMagicInitiateFeatures(playerStats, playerSummary);
+            mergeAutomationSpecialActions(playerStats);
+        }
+
+        // S252 F1 — pre-roll declaration maneuvers (2014 Lunging Attack):
+        // rows whose trigger is the declaration token get a clickable Special
+        // Actions row (the MN-002/003 pattern — synthesis + builder + router
+        // + interactive gate). The declaration act (roll + expend + stamp +
+        // log) runs on press via handleCombatSuperiorityDeclaration; the
+        // reach extension is consumed by the next melee weapon attack's
+        // context build (maneuverDeclaration.js + contextBuilder-map
+        // applyDeclaredManeuverReach). Filtered on the trigger token — the
+        // 2024 Lunging Attack (bonus_action dash_and_damage) never matches.
+        const declarationManeuvers = maneuvers.filter(m => knownNames.includes(m.name) && m.trigger === MANEUVER_DECLARATION_TRIGGER);
+        if (declarationManeuvers.length > 0) {
+            declarationManeuvers.forEach(m => {
+                allFeatures.push({
+                    name: m.name,
+                    description: m.description || '',
+                    automation: {
+                        type: 'combat_superiority_declaration',
+                        maneuverName: m.name,
+                        trigger: m.trigger,
+                        declarationReachFeet: m.declarationReachFeet,
+                        dieExpression: m.dieExpression || 'superiority_die',
                         hasAutomation: true,
                     },
                     hasAutomation: true,

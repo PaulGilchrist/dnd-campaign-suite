@@ -8,6 +8,7 @@ import { addEntry } from '../../../services/ui/logService.js'
 import { grantCelestialResilience } from '../../../services/automation/handlers/class-warlock/celestialResilienceHandler.js'
 import { setTempHp } from '../../../services/automation/handlers/buffs/tempHpService.js'
 import { endInvisibility, endGreaterInvisibility } from '../features/invisibilityService.js'
+import { endPsychicVeil } from '../features/psychicVeilService.js'
 import { clearHuntersMarkConcentration } from './restRules.js'
 import { getLongRestResources, spellSlotLevels, getLevelAfterLongRest } from './restRules-constants.js'
 import { GATED_TRACKED_KEYS } from '../trackedResources.js'
@@ -367,6 +368,12 @@ function endInvisibilityEffects(name, campaignName) {
     endGreaterInvisibility(name, campaignName, 'target finished a rest')
     setRuntimeValue('campaign', greaterInvisKey, null, campaignName)
   }
+
+  // S316 — Psychic Veil: the veil never arms the spell latch (its own ender
+  // family — damage dealt / forced save, 2024 PHB Soulknife 13), so its
+  // 1-hour duration's rest-end (elapsed-time ladder: >=1h <24h ⇒ 'rest')
+  // rides its own keyed ender — inert when the veil row is not standing.
+  endPsychicVeil(name, campaignName, 'target finished a rest')
 }
 
 function resetMagicInitiateFreeCasts(name, playerStats, campaignName) {

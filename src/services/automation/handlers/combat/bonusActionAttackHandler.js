@@ -114,18 +114,137 @@ async function checkPolearmRequirement(action, playerStats, campaignName, logRef
     };
 }
 
+// S303: 2014 War Priest trigger gate — "When you use the Attack action, you
+// can make one weapon attack as a bonus action" (2014 PHB p.63, Cleric — War
+// Domain). The prerequisite is DATA-declared: only the 2014 row carries
+// trigger 'after_attack_action' (the 2024 text — "As a Bonus Action, you can
+// make one attack with a weapon or an Unarmed Strike" — has no Attack-action
+// prerequisite and declares no trigger), so the edition gate rides the data
+// row itself, never a rules-field branch. The latch is the SAME CLA-143
+// round-keyed record checkPolearmRequirement reads above (armed by the
+// Attack-action row lane, useCharActionsAttackHandlers.js): attacker identity
+// rides the HOLDER key (the latch is stored under playerStats.name), turn
+// freshness is the current-round comparison — no state fork, no timer,
+// round-seam reads only. NON-consuming: one Attack action arms every use for
+// the round (the uses economy is the per-feature limit). FAIL CLOSED on a
+// corrupt stamp (B5-1 single-shape read, the FT-102 matrix): a non-finite
+// round can never satisfy `> 0 && === currentRound`.
+async function checkAttackActionTrigger(action, playerStats, campaignName, logRefusal) {
+    const cs = await getCombatContext(campaignName);
+    const currentRound = Number(cs?.round ?? 0);
+    const armedLatch = getRuntimeValue(playerStats.name, '_attackActionTakenRound', campaignName);
+    const armedRound = Number(armedLatch == null ? 0 : armedLatch.round);
+    if (!Number.isFinite(armedRound)) {
+        console.error('[bonusActionAttackHandler] Attack-action trigger gate — stored _attackActionTakenRound is not a finite number:', playerStats.name);
+    }
+    if (armedRound > 0 && armedRound === currentRound) {
+        return null;
+    }
+
+    const reason = `${action.name} can be used only after you take the Attack action on your current turn.`;
+    await logRefusal(reason);
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: reason,
+            automation: action.automation,
+        },
+    };
+}
+
+// S308: 2014 Polearm Master "attack with ONLY a glaive, halberd, quarterstaff,
+// or spear" restriction (2014 PHB, Feats — Polearm Master: "When you take the
+// Attack action and attack with only a glaive, halberd, quarterstaff, or
+// spear…"). DIFFERENT BOOK TEXT from the 2024 gate's shape — edition-gated,
+// NEVER unified: the 2014 clause is an explicit weapon set (Pike is named ONLY
+// in the 2014 feat's reaction clause, never in the bonus-action clause), while
+// the 2024 text is "a Quarterstaff, a Spear, or a weapon that has the Heavy and
+// Reach properties" (isPolearmWeapon — which on the shared equipment.json
+// ACCEPTS Pike: Heavy+Reach there, a 2024-only widening). The row's declared
+// weaponRequirement face selects this gate (the 2024 row declares
+// 'quarterstaff_spear_heavy_reach' and keeps checkPolearmRequirement
+// byte-identical) — the edition gate rides the data row itself, never a
+// rules-field branch. The Attack-action freshness clause is the S303
+// after_attack_action trigger gate's job (the same row declares both faces and
+// the trigger gate runs first — book order: the Attack-action clause is the
+// outer precondition); this gate owns the weapon clause + the FT-102
+// attacker-identity leg (the stamp must be THIS player's — another creature's
+// polearm attack is never "you attack[ing] with"). RESIDUAL (reported, never
+// fabricated): the single campaign lastAttack record + the round-only latch
+// prove the LAST attack of the action, not EVERY attack — "only a" across an
+// Extra Attack chain with a mid-action weapon swap is unprovable at this seam,
+// so the gate enforces the provable subset (own qualifying final stamp,
+// rollType attack) and the refusal text claims exactly that. NON-consuming: no
+// writes, no state fork, no timers.
+const POLEARM_MASTER_2014_WEAPONS = ['Glaive', 'Halberd', 'Quarterstaff', 'Spear'];
+
+async function checkPolearmMasterOnlyRequirement(action, playerStats, campaignName, logRefusal) {
+    const lastAttackResult = await findLastAttack(campaignName);
+    const lastAttack = lastAttackResult.attackEvent;
+    const weaponName = lastAttack?.damageName || lastAttack?.attackName;
+    // #803 rollType gate (the checkPolearmRequirement idiom): the triggering
+    // stamp must BE an attack — a save/check/spell-save record can never be
+    // "attack[ing] with only a" polearm. A NULL record is NOT a wrong-type
+    // stamp (it falls through to the list check, which no weapon name can
+    // satisfy); a missing rollType on a present stamp fails closed.
+    const passesRollTypeGate = !lastAttack || lastAttack.rollType === 'attack';
+    const isQualifyingWeapon = passesRollTypeGate && POLEARM_MASTER_2014_WEAPONS.includes(weaponName);
+    if (!isQualifyingWeapon) {
+        const reason = `${action.name} requires you to attack with only a glaive, halberd, quarterstaff, or spear.`;
+        await logRefusal(reason);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: reason,
+                automation: action.automation,
+            },
+        };
+    }
+
+    // FT-102 attacker-identity leg (the checkPolearmRequirement conjunction's
+    // identity face): the qualifying stamp must be THIS player's — without it
+    // another creature's polearm lastAttack would satisfy the weapon clause.
+    // The freshness leg (CLA-143 latch === current round) is the S303 trigger
+    // gate's single read — this gate adds no second latch read (one clause,
+    // one reader; a latch leg here would be unreachable behind the trigger
+    // gate on the only row that declares this face).
+    if (lastAttack?.attackerName !== playerStats.name) {
+        const reason = `${action.name} must be taken immediately after you attack with only a glaive, halberd, quarterstaff, or spear as part of the Attack action on your current turn.`;
+        await logRefusal(reason);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: reason,
+                automation: action.automation,
+            },
+        };
+    }
+
+    return null;
+}
+
 async function resolvePoleStrikeLeg({ action, playerStats, campaignName, usesKey, usesMax, refusal }) {
     const auto = action.automation;
     // No-fallback law (charter Class A — fixpass#1045 family sweep, the #1042
     // arcaneVigor + #1027 concentrationBonusAttack resolveMeleeWeapon idiom):
     // the `|| '1d4'` / `|| 'Bludgeoning'` faces are DELETED. The production
-    // Pole Strike row (2024/feats.json) DECLARES damage '1d4' + damageType
-    // 'Bludgeoning' (BOOK: "The weapon deals Bludgeoning damage, and the
-    // weapon's damage die for this attack is a d4"), and it is the only row
-    // that reaches this leg (the trigger gate) — a row missing either declared
-    // face is corrupt: validate-first LOUD refusal, ZERO writes (the uses
-    // decrement below never runs), no refusal-log row. The extraDamageExpression
-    // declared-field read stays (a declared face, not a fabrication).
+    // rows that reach this leg DECLARE their damage faces — the 2024 Pole
+    // Strike row (2024/feats.json) damage '1d4' + damageType 'Bludgeoning'
+    // (BOOK: "The weapon deals Bludgeoning damage, and the weapon's damage
+    // die for this attack is a d4"), and the 2014 Polearm Master row
+    // (feats.json, S312 Face 1) extraDamageExpression '1d4' + damageType
+    // 'Bludgeoning' (BOOK 2014 PHB p.168: "The weapon's damage die for this
+    // attack is a d4, and it deals bludgeoning damage.") — a row missing
+    // either declared face is corrupt: validate-first LOUD refusal, ZERO
+    // writes (the uses decrement below never runs), no refusal-log row. The
+    // extraDamageExpression declared-field read stays (a declared face, not
+    // a fabrication).
     const damageExpression = auto.damage || auto.extraDamageExpression;
     if (!isNonEmptyString(damageExpression) || !isNonEmptyString(auto.damageType)) {
         console.error('[bonusActionAttackHandler] Refusing Pole Strike leg — automation row declares no usable damage formula/damageType (a fabricated dice or damage type is forbidden):', playerStats.name, action.name, auto);
@@ -380,6 +499,36 @@ function resolveUsesMax(auto, playerStats) {
     return Number(rawUsesMax) || 0;
 }
 
+// S308 complexity-ratchet extraction (behavior-preserving move — the gate
+// chain grew past the budget, handle() 18 > 15, as the declared S303/S308
+// gates landed; this is the oldest self-contained segment and moves out
+// whole: same checks, same order, same messages, same zero-write/zero-log
+// faces — the uses suite pins every face).
+// Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+// healingPoolHandler run2#360 precedent): a non-numeric uses bucket
+// coerces to NaN through Number(), and `NaN <= 0` is FALSE — the gate
+// below would PASS and the dispatched leg (resolvePoleStrikeLeg /
+// resolveWarPriestLeg, the ONLY spend sites, reached solely via the
+// handle()→dispatchLeg chain) would write NaN−1. The default leg is
+// provably finite (resolveUsesMax: Number(rawUsesMax) || 0), so non-finite
+// can ONLY be a corrupt stored bucket. Refuse loudly naming the defect
+// with the gate's own popup, ZERO writes, NO refusal-log row (a corrupt
+// store is NOT a uses-exhausted row). Finiteness, not typeof.
+async function checkUsesGate({ action, auto, playerStats, campaignName, usesKey, usesMax, refusal, logRefusal }) {
+    if (usesMax <= 0) return null;
+    const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
+    if (!Number.isFinite(currentUses)) {
+        console.error('[bonusActionAttackHandler] Refusing uses spend — stored uses bucket is not a finite number:', playerStats.name, usesKey);
+        return refusal(`${action.name} has no uses remaining. Recharges on a ${rechargeLabel(auto.recharge)}.`);
+    }
+    if (currentUses <= 0) {
+        const reason = `${action.name} has no uses remaining. Recharges on a ${rechargeLabel(auto.recharge)}.`;
+        await logRefusal(reason);
+        return refusal(reason);
+    }
+    return null;
+}
+
 // Battle Magic's exact row shape (weaponAttack + after_casting_action_spell,
 // no extraDamage rider). Psychic Blades (different trigger + extraDamageExpression)
 // and all other rows keep their existing paths byte-identical.
@@ -391,7 +540,24 @@ function dispatchLeg({ auto, isPolearm, usesMax, action, playerStats, campaignNa
     if (auto?.effect === 'disengage_end_grappled') {
         return resolveDisengageLeg(action, playerStats, campaignName);
     }
-    if (isPolearm) {
+    // S312 Face 1: the 2014 Polearm Master row's granted-attack dispatch
+    // selector — the row's OWN declared weaponRequirement face (the same
+    // face the S308 gate in handle() selects on; the edition gate rides the
+    // data row, never a rules-field branch — the S308 idiom). Computed HERE
+    // (the dispatch site — handle() stays under the complexity ceiling; the
+    // selector has no other consumer). The 2024 twin routes on its trigger
+    // face (isPolearm); the two row shapes SHARE the proven
+    // resolvePoleStrikeLeg leg (the 2024 precedent shape the 2014 book text
+    // mirrors: same-ability-modifier hitBonus from the triggering stamp,
+    // d4/Bludgeoning declared faces) but NEVER the 2024 gate —
+    // checkPolearmRequirement stays 2024-only (its book text is the
+    // Heavy+Reach clause; the 2014 clause is the explicit weapon set). The
+    // 2014 row declares its faces as extraDamageExpression '1d4' +
+    // damageType 'Bludgeoning' (the leg's declared-field read consumes both
+    // shapes); usesMax 0 → the row's resourceKey is never read (no uses
+    // economy — the bonus action itself is the economy).
+    const isPolearmMaster2014 = auto?.weaponRequirement === 'glaive_halberd_quarterstaff_spear';
+    if (isPolearm || isPolearmMaster2014) {
         return resolvePoleStrikeLeg({ action, playerStats, campaignName, usesKey, usesMax, refusal });
     }
     if (usesMax > 0) {
@@ -456,28 +622,34 @@ export async function handle(action, playerStats, campaignName, _mapName, _allEq
         if (invalid) return invalid;
     }
 
-    if (usesMax > 0) {
-        const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
-        // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
-        // healingPoolHandler run2#360 precedent): a non-numeric uses bucket
-        // coerces to NaN through Number(), and `NaN <= 0` is FALSE — the gate
-        // below would PASS and the dispatched leg (resolvePoleStrikeLeg :96-97 /
-        // resolveWarPriestLeg :161-163, the ONLY spend sites, reached solely via
-        // this handle()→dispatchLeg chain) would write NaN−1. The default leg is
-        // provably finite (resolveUsesMax: Number(rawUsesMax) || 0), so non-finite
-        // can ONLY be a corrupt stored bucket. Refuse loudly naming the defect
-        // with the gate's own popup, ZERO writes, NO refusal-log row (a corrupt
-        // store is NOT a uses-exhausted row). Finiteness, not typeof.
-        if (!Number.isFinite(currentUses)) {
-            console.error('[bonusActionAttackHandler] Refusing uses spend — stored uses bucket is not a finite number:', playerStats.name, usesKey);
-            return refusal(`${action.name} has no uses remaining. Recharges on a ${rechargeLabel(auto.recharge)}.`);
-        }
-        if (currentUses <= 0) {
-            const reason = `${action.name} has no uses remaining. Recharges on a ${rechargeLabel(auto.recharge)}.`;
-            await logRefusal(reason);
-            return refusal(reason);
-        }
+    // S303: the 2014 War Priest "When you use the Attack action" prerequisite
+    // (2014 PHB p.63). Data-declared trigger gate — only the 2014 row carries
+    // it, so the 2024 row (no trigger) is untouched. Runs BEFORE the uses
+    // gate: a trigger refusal is not a uses-exhausted row, and zero uses are
+    // spent on a refused press.
+    if (auto?.trigger === 'after_attack_action') {
+        const invalid = await checkAttackActionTrigger(action, playerStats, campaignName, logRefusal);
+        if (invalid) return invalid;
     }
+
+    // S308: the 2014 Polearm Master "attack with ONLY a glaive, halberd,
+    // quarterstaff, or spear" restriction (2014 PHB, Feats). Data-declared
+    // weaponRequirement face — the 2014 row declares
+    // 'glaive_halberd_quarterstaff_spear' (its explicit book list), the 2024
+    // row declares 'quarterstaff_spear_heavy_reach' (its Heavy+Reach text) and
+    // keeps checkPolearmRequirement byte-identical: the edition gate rides the
+    // data row, never a rules-field branch. Runs AFTER the S303 trigger gate
+    // (book order: "When you take the Attack action AND attack with only a…"
+    // — the Attack-action clause is the outer precondition, so its refusal
+    // wins first) and BEFORE the uses gate (a gate refusal is not a
+    // uses-exhausted row; zero spend — the S303 precedent).
+    if (auto?.weaponRequirement === 'glaive_halberd_quarterstaff_spear') {
+        const invalid = await checkPolearmMasterOnlyRequirement(action, playerStats, campaignName, logRefusal);
+        if (invalid) return invalid;
+    }
+
+    const usesInvalid = await checkUsesGate({ action, auto, playerStats, campaignName, usesKey, usesMax, refusal, logRefusal });
+    if (usesInvalid) return usesInvalid;
 
     return dispatchLeg({ auto, isPolearm, usesMax, action, playerStats, campaignName, usesKey, refusal, logRefusal });
 }

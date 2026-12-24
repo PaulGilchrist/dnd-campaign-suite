@@ -13,6 +13,7 @@ import { resolveSpellDamageAtLevel, isAutoHitSpell, deriveMagicMissileDarts, res
 import { applyDynamicHealAfterDamage, resolveDynamicHealToken } from '../../../rules/combat/dynamicHeal.js';
 import { createSaveListener } from '../../common/savePrompt.js';
 import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
+import { endPsychicVeil } from '../../../rules/features/psychicVeilService.js';
 import { DEBUG_FORCE_CRIT } from '../../../ui/utils.js';
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -325,6 +326,22 @@ async function rollWeaponAttack(action, weaponStats, campaignName, targetName, t
 }
 
 async function resolveSpellSaveDamage({ action, spell, selectedSpellName, playerName, playerStats, campaignName, targetName }) {
+    // S319 — Psychic Veil's forced-save ender (2024 PHB Soulknife 13): "This
+    // invisibility ends early immediately after you deal damage to a creature or
+    // you force a creature to make a saving throw." resolveSpellSaveDamage IS
+    // this lane's save-dispatch seam: resolveWarMagicDamageRoll only reaches it
+    // when the spell carries a dc (`spell.dc?.dc_type` gate — non-save spells
+    // route to resolveSpellAttackDamage and auto-hit rows to
+    // resolveAutoHitSpellDamage; neither lands here), so this ender is
+    // SAVE-gated, never cast-gated (the save-gating proof). The ACT of forcing
+    // the throw ends the veil; the save outcome is irrelevant (S316's
+    // rider-seam precedent, attackRiderHandler.js:911 — the same law S317
+    // wired at the generic cast lane's handleSavePath). endPsychicVeil is keyed
+    // on the veil's OWN buff row and is inert (zero writes/logs) for a caster
+    // who is not veiled; the Invisibility-SPELL enders at the damage seams are
+    // the wrong family for the veil — correct for the spell — and stay
+    // untouched.
+    endPsychicVeil(playerName, campaignName, 'target forced a creature to make a saving throw');
     const formula = resolveSpellDamageAtLevel(spell, spell.level);
     const { promise } = createSaveListener(campaignName, {
         targetName,

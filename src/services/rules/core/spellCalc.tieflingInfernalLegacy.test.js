@@ -17,13 +17,17 @@
 // and RETIRES the carrier: race-level traits now ride the same reader the
 // subrace lane consumes.
 //
-// Usage limits: the book's once-per-long-rest legs for Hellish Rebuke/Darkness
-// are NOT encoded on the face — the lane-wide race-grant pattern carries no
-// usage encoding (Dark Elf Drow Magic and Earth Genasi Merge With Stone carry
-// the identical "once … long rest" book text and author name/min_character_level
-// only; subraceSpellGrants.js stores no spell level by design — the catalog is
-// the single source). Once-per-long-rest enforcement is a lane-wide follow-on
-// question, not a Tiefling gap — reported, not built here.
+// Usage limits + cast level: S293 encoded the book's once-per-long-rest legs for
+// Hellish Rebuke/Darkness as the `free_cast` face (1/Long Rest) on the leveled
+// rows; S313 adds the book-stated CAST LEVEL on the Hellish Rebuke row —
+// PHB 2014 p.42: "you can cast the hellish rebuke spell AS A 2ND-LEVEL SPELL
+// once with this trait" (cast_level: 2 — the free instance resolves at 2nd
+// level, 3d10, not the catalog base 1st/2d10). The S313 census found this as
+// the ONLY level-stated face in either edition (Drow Magic / Merge With Stone
+// carry the identical "once … long rest" book text with NO level qualification
+// → base level). The spell's OWN level stays catalog-authoritative — the
+// reader (subraceSpellGrants.js) passes cast_level through as the free-cast
+// INSTANCE's level only (spellPreparationService S313 consumption).
 //
 // Real-lane proof — ZERO mocks, every module under test is the production
 // module fed by the actual disk bytes:
@@ -54,9 +58,12 @@ import spells5e from '../../../../public/data/spells.json';
 // a 2nd-level spell once with this trait and regain the ability to do so when
 // you finish a long rest" — PHB 2014 p.42), encoded as the `free_cast` face
 // (1/Long Rest); the cantrip row carries NO limit (no stated limit = no limit).
+// S313: the Hellish Rebuke row ALSO carries the book-stated cast level
+// (cast_level: 2 — "as a 2nd-level spell"); the Darkness row carries none (the
+// book names no level for it → base level).
 const BOOK_LADDER = [
     { name: 'Thaumaturgy' },
-    { name: 'Hellish Rebuke', min_character_level: 3, free_cast: { uses: 1, recharge: 'long_rest' } },
+    { name: 'Hellish Rebuke', min_character_level: 3, free_cast: { uses: 1, recharge: 'long_rest', cast_level: 2 } },
     { name: 'Darkness', min_character_level: 5, free_cast: { uses: 1, recharge: 'long_rest' } },
 ];
 

@@ -423,6 +423,45 @@ export async function executeCommanderStrikeChoice(action, playerStats, campaign
     };
 }
 
+// S252 F2 — Evasive Footwork (2014) turn-end "stopped moving" consumer.
+// BOOK (2014 PHB p.73, verified 2026-12-23): "When you move, you can expend
+// one superiority die, rolling the die and adding the number rolled to your
+// AC until you stop moving." The app has NO mid-turn movement-stop observer
+// (turnState.hasMoved is a one-way per-turn latch — spendMovement sets it,
+// resetForTurn clears it at turn start, turnState.js; the map-drag lane has
+// no stop event) — the holder's turn END is the tightest observable "stopped
+// moving" seam: the holder cannot move again until their next turn, and the
+// previous envelope (the creature-anchored bait_and_switch_clear clock at the
+// holder's NEXT turn start) let the bonus ride through opponents' turns —
+// attacks against a stationary holder. Clears the 5e ac_bonus_while_moving AC
+// trio (the baitAndSwitch surface) at the outgoing creature's turn end;
+// idempotent — only writes when the trio is actually armed (the
+// next-turn-start clock stays as the backstop — second-turn entries skip
+// the turn-end pass).
+// RULESET-GATED: the 2024 ac_bonus_disengage twin (same row name, same trio
+// surface) has a DIFFERENT book duration — "until the start of your next
+// turn" (2024/maneuvers.json Evasive Footwork) — and its next-turn-start
+// clock is book-true. The holder's rules field discriminates (strict '5e';
+// a record without the field keeps the existing envelope — no fabricated
+// ruleset, no-fallback law).
+export async function applyEvasiveFootworkTurnEnd(campaignName, outgoingName, rules) {
+    if (!outgoingName) return;
+    if (rules !== '5e') return;
+    const source = getRuntimeValue(outgoingName, 'baitAndSwitchSource', campaignName);
+    if (source !== 'Evasive Footwork') return;
+    if (!getRuntimeValue(outgoingName, 'baitAndSwitchActive', campaignName)) return;
+    await setRuntimeValue(outgoingName, 'baitAndSwitchActive', null, campaignName);
+    await setRuntimeValue(outgoingName, 'baitAndSwitchBonus', null, campaignName);
+    await setRuntimeValue(outgoingName, 'baitAndSwitchSource', null, campaignName);
+    await addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'evasive_footwork_stopped_moving',
+        characterName: outgoingName,
+        description: `${outgoingName} stopped moving at the end of their turn — Evasive Footwork's AC bonus ends (book: "until you stop moving").`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[evasiveFootworkTurnEnd] Error:', e); });
+}
+
 // MN-003 miss-persistence hygiene: a commanderStrikeBonus armed on an ally
 // that never landed a hit by the END of that ally's own turn lapses — mirrors
 // the applyOutgoingTurnEndPasses cleanup family (stinking cloud / sleep shapes),

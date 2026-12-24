@@ -273,6 +273,61 @@ describe('applyBonusActionChoice — known options', () => {
         );
     });
 
+    // S306: the chooser's 2014 leg carries the identical marker-dedup family —
+    // a pre-existing Blessing of the Trickster buff must not suppress the
+    // reveal marker there either (one adjudicated shape, all four grant sites).
+    it('2014 Hide stamps the reveal marker alongside a pre-existing Blessing of the Trickster buff (S306)', async () => {
+        const ps = makePlayerStats({ abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
+        const blessing = { name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: '1 hour' };
+        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'lastAttack') return { total: 25, d20: 14 };
+            if (key === 'activeBuffs') return [blessing];
+            return null;
+        });
+
+        await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
+
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            ps.name, 'activeBuffs', [blessing, { name: 'Hide', effect: 'advantage_on_stealth' }], campaignName,
+        );
+    });
+
+    // S310 (S309 family extension): the chooser's 2014 leg over a PRE-EXISTING
+    // spell Invisibility — the reveal marker is WITHHELD (hiddenRevealService's
+    // leg-2 name strip removes every 'invisible' condition row while the marker
+    // is present, so a marker over a spell's invisibility would let a Hide
+    // terminator — attack/cast/damage — cut the spell's duration short; 2014
+    // Invisibility ends on attack/cast, NOT damage, and Greater Invisibility
+    // survives hostile actions). The hidden te (Hide's own state, leg-1 gated)
+    // IS still written and the success outcome is KEPT.
+    it('2014 Hide over a pre-existing Invisible condition writes the hidden te but WITHHOLDS the reveal marker (S310)', async () => {
+        const ps = makePlayerStats({ abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
+        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'lastAttack') return { total: 25, d20: 14 };
+            if (key === 'activeConditions') return ['invisible'];
+            return null;
+        });
+
+        const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
+
+        expect(result.payload.description).toBe('Hide selected: Hide successful! Dexterity (Stealth) check 25 (d20: 14 + 11) vs Passive Wisdom (Perception) — hidden from Goblin 1 (PP 12). You are already invisible from another effect; its duration is untouched.');
+        // The hidden te (Hide's own state) IS written.
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'campaign', 'targetEffects',
+            [expect.objectContaining({ target: 'TestRogue', effect: 'hidden', source: 'Hide', observers: ['Goblin 1'], duration: null })],
+            campaignName,
+            true,
+        );
+        // The reveal marker is NOT stamped — no activeBuffs write at all.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+            ps.name, 'activeBuffs', expect.anything(), campaignName,
+        );
+        // One-row-per-use: the handler lane writes no ability_use row.
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        dispatchSpy.mockRestore();
+    });
+
     // S302: the no-observer face — a board with no hostile creature records no
     // hidden state (an empty observers list would mean hidden-from-ALL).
     it('2014 Hide reports the no-observer face when no hostile creature can observe', async () => {
@@ -485,6 +540,58 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
         );
         // One-row-per-use: the handler lane writes no ability_use row (the Stealth
         // roll itself is audited by the internal-skill-check consumer's own lane).
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        dispatchSpy.mockRestore();
+    });
+
+    // S306: the chooser's 2024 leg — a pre-existing Blessing of the Trickster
+    // buff (same advantage_on_stealth effect key, different owner row) must NOT
+    // dedup the Hide reveal marker away. The marker is hiddenRevealService's
+    // positive-marker gate; the old effect-scoped check dropped it for a
+    // blessed hider, killing the 2024 PHB p.368 automatic terminators.
+    it('2024 Hide stamps the reveal marker alongside a pre-existing Blessing of the Trickster buff (S306 — merge, not drop)', async () => {
+        const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
+        const blessing = { name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: 'long_rest' };
+        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'lastAttack') return { total: 25, d20: 14 };
+            if (key === 'activeBuffs') return [blessing];
+            return null;
+        });
+
+        await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
+
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            ps.name, 'activeBuffs', [blessing, { name: 'Hide', effect: 'advantage_on_stealth' }], campaignName,
+        );
+        dispatchSpy.mockRestore();
+    });
+
+    // S309: the chooser's 2024 leg over a PRE-EXISTING spell Invisibility — the
+    // reveal marker may NOT be stamped, or hiddenRevealService's leg-2 name
+    // strip (removeHiddenState removes every 'invisible' condition row while the
+    // marker is present) would let a Hide terminator (attack/cast/damage) cut
+    // the spell's duration short — 2024 PHB p.368: the Hide-condition
+    // terminators end the HIDE's condition, never an independent spell's.
+    it('2024 Hide over a pre-existing Invisible condition stamps NEITHER the condition nor the reveal marker (S309)', async () => {
+        const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
+        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'lastAttack') return { total: 25, d20: 14 };
+            if (key === 'activeConditions') return ['invisible'];
+            return null;
+        });
+
+        const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
+
+        expect(result.payload.description).toBe('Hide selected: Hide successful! Dexterity (Stealth) check 25 (d20: 14 + 11) vs DC 15 — you are already invisible from another effect; its duration is untouched.');
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+            ps.name, 'activeConditions', expect.anything(), campaignName,
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+            ps.name, 'activeBuffs', expect.anything(), campaignName,
+        );
+        // One-row-per-use: the handler lane writes no ability_use row.
         expect(logService.addEntry).not.toHaveBeenCalled();
         dispatchSpy.mockRestore();
     });

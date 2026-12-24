@@ -557,12 +557,22 @@
       "When you take the Attack action and attack with only a glaive, halberd, quarterstaff, or spear, you can use a bonus action to make a melee attack with the opposite end of the weapon. This attack uses the same ability modifier as the primary attack. The weapon's damage die for this attack is a d4, and it deals bludgeoning damage.",
       "While you are wielding a glaive, halberd, pike, quarterstaff, or spear, other creatures provoke an opportunity attack from you when they enter the reach you have with that weapon."
     ],
-    "automation": {
-      "type": "bonus_action_attack",
-      "extraDamageExpression": "1d4",
-      "resourceKey": "polearmMaster",
-      "casting_time": "1 bonus action"
-    }
+    "automation": [
+      {
+        "type": "bonus_action_attack",
+        "trigger": "after_attack_action",
+        "weaponRequirement": "glaive_halberd_quarterstaff_spear",
+        "extraDamageExpression": "1d4",
+        "damageType": "Bludgeoning",
+        "resourceKey": "polearmMaster",
+        "casting_time": "1 bonus action"
+      },
+      {
+        "type": "reaction_damage",
+        "trigger": "creature_enters_reach_while_wielding_polearm",
+        "casting_time": "1 reaction"
+      }
+    ]
   },
   {
     "index": "resilient",

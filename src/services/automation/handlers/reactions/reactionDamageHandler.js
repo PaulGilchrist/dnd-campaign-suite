@@ -40,6 +40,36 @@ const ADJACENT_DAMAGE_REACTION_ROUND_KEY = '_Retaliation_usedRound';
 // navigationHandlers.js PLAYER_ROUND_LATCH_KEYS.
 const REACTIVE_STRIKE_ROUND_KEY = '_Reactive_Strike_usedRound';
 
+// S312 Face 2: 2014 Polearm Master reach-entry reaction clause (2014 PHB
+// p.168, 3rd-printing + errata text — the app's own 2014 benefits[1]
+// matches it verbatim: "While you are wielding a glaive, halberd, pike,
+// quarterstaff, or spear, other creatures provoke an opportunity attack
+// from you when they enter the reach you have with that weapon.").
+// Once-per-round Reaction latch on the holder's name — the
+// REACTIVE_STRIKE_ROUND_KEY family. EDITION SEPARATION from the 2024
+// Reactive Strike (FT-103): the two book texts DIFFER and are NEVER
+// unified — the 2014 clause is an EXPLICIT weapon set that INCLUDES Pike
+// (the 2014 bonus-action clause excludes it — S308's falsifier), and its
+// reach is the wielded weapon's OWN reach ("the reach you have with that
+// weapon" — 10 ft glaive/halberd/pike, 5 ft quarterstaff/spear), never a
+// row-declared fixed range. The trigger token rides the book's own verb
+// distinction (2014 "wielding" / 2024 "holding") as the data-declared
+// edition gate — the S308 idiom: the edition gate rides the data row,
+// never a rules-field branch. Cleared at round wrap in Initiative.jsx
+// clearPlayerRoundFlags + navigationHandlers.js PLAYER_ROUND_LATCH_KEYS
+// (the #340/#400/#401 registration mechanism — an unregistered key aliases
+// a combat-A round-1 survivor onto combat B's round 1 through the ===
+// reader).
+const POLEARM_MASTER_2014_REACTION_ROUND_KEY = '_Polearm_Master_usedRound';
+
+// The 2014 reaction clause's EXPLICIT weapon list (2014 PHB p.168) — Pike
+// INCLUDED here (the 2014 bonus-action clause excludes it; the 2024 text
+// is the Quarterstaff/Spear/Heavy+Reach property shape). Local list, exact
+// equipment casing — the S308 POLEARM_MASTER_2014_WEAPONS idiom; the
+// shared equipment.json predicate (isPolearmWeapon — the 2024 shape) is
+// NEVER consulted for this face (edition separation).
+const POLEARM_MASTER_2014_REACTION_WEAPONS = ['Glaive', 'Halberd', 'Pike', 'Quarterstaff', 'Spear'];
+
 // fixpass#399: Mage Slayer ("When you see a creature within 5 feet of you casting
 // a spell...") — once-per-round Reaction latch on the holder's name for the
 // creature_within_5ft_casts_spell trigger, CLA-297/CLA-361 family. The closest
@@ -781,7 +811,16 @@ async function resolveSaveBranchTarget({ action, auto, playerStats, campaignName
     return { targetName };
 }
 
-export async function handle(action, playerStats, campaignName, _mapName, characters = []) {
+// S312 Face 2 complexity-ratchet extraction (behavior-preserving move —
+// the file's own fixpass#398 §45 "hoisted to hold the complexity ceiling"
+// idiom, the S308 checkUsesGate extraction the sibling precedent): the
+// trigger-dispatch prologue moves out WHOLE — same branch order, same
+// handler calls, same returns (handle() grew past the eslint complexity
+// ceiling of 15 as the dispatch chain grew). A trigger lane's result is
+// ALWAYS an object (popup / attack_roll / save-prompt — every handler's
+// return paths are object literals or refusal popups), so null is the
+// unambiguous no-trigger sentinel.
+async function dispatchTriggerReactionLane(action, playerStats, campaignName) {
     const auto = action.automation;
 
     if (auto?.trigger === 'psychic_damage_received') {
@@ -792,9 +831,28 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
         return await handleReactiveStrike(action, auto, playerStats, campaignName);
     }
 
+    // S312 Face 2: the 2014 Polearm Master reach-entry reaction clause
+    // (2014 PHB p.168 — "While you are wielding a glaive, halberd, pike,
+    // quarterstaff, or spear, other creatures provoke an opportunity attack
+    // from you when they enter the reach you have with that weapon.").
+    // Distinct trigger token from the 2024 Reactive Strike — the edition
+    // gate rides the data row (the gate's comment carries the book cites).
+    if (auto?.trigger === 'creature_enters_reach_while_wielding_polearm') {
+        return await handlePolearmMaster2014Reach(action, playerStats, campaignName);
+    }
+
     if (auto?.trigger === 'damage_taken_of_chosen_resistance_type') {
         return await handleEnergyRedirection(action, playerStats, campaignName);
     }
+
+    return null;
+}
+
+export async function handle(action, playerStats, campaignName, _mapName, characters = []) {
+    const auto = action.automation;
+
+    const triggered = await dispatchTriggerReactionLane(action, playerStats, campaignName);
+    if (triggered) return triggered;
 
     if (!auto.saveType) {
         return await handleMeleeReactionAttack(action, auto, playerStats, campaignName);
@@ -969,9 +1027,42 @@ async function findEquippedPolearmAttack(playerStats) {
         || null;
 }
 
+// S312 Face 2: resolve the 2014 reach-reaction attack — the wielded
+// 2014-list weapon's OWN action row is the canonical dice + reach source
+// (the book: "the reach you have WITH THAT WEAPON"). STRICTER than the 2024
+// FT-103 finder BY DESIGN: the attack row must belong to an EQUIPPED listed
+// weapon — no cross-weapon tail fallback ("with that weapon" is the book's
+// own constraint; a corrupt sheet refuses loudly rather than rolling an
+// unrelated row). Equipped state comes from playerStats.inventory.equipped,
+// NEVER the campaign-global lastAttack weapon identity (the FT-102
+// stale-gate family — the findEquippedPolearmAttack comment).
+async function find2014PolearmAttack(playerStats) {
+    const equipped = playerStats.inventory?.equipped || [];
+    const wieldedListed = [];
+    for (const name of equipped) {
+        const baseName = String(name).replace(/\s*\+\s*\d+\b.*$/, '').trim();
+        if (POLEARM_MASTER_2014_REACTION_WEAPONS.includes(name) || POLEARM_MASTER_2014_REACTION_WEAPONS.includes(baseName)) {
+            wieldedListed.push(name);
+        }
+    }
+    if (wieldedListed.length === 0) return null;
+    const attacks = playerStats.attacks || [];
+    const listedMelee = attacks.filter(a =>
+        a.type === 'Action' && wieldedListed.includes(a.weaponName || a.name));
+    // Prefer the melee row over a thrown-Spear ranged row of the same name
+    // (the FT-103 RAW idiom — a reach-entry reaction is a melee attack).
+    return listedMelee.find(a => a.range === MELEE_REACH_FEET)
+        || listedMelee[0]
+        || null;
+}
+
 // FT-103: target-identity refusals for the reach-entry gate (target rides the
 // armed-target slot — the entering creature the GM selected on the initiative
-// card, same seam the OA lane uses).
+// card, same seam the OA lane uses). S312 Face 2: shared with the 2014
+// Polearm Master reach-reaction lane — the downed-target copy is
+// feature-name-agnostic (the old "Reactive Strike" wording named the 2024
+// benefit; a 2014 character has none). The 2024 lane's pin is substring-level
+// ('already defeated') and rides unchanged.
 function reactiveStrikeTargetRefusal(action, cs, targetName, playerName, refuse) {
     if (!targetName) {
         return refuse(`${action.name} requires a target — select the entering creature as your target and try again. Nothing was spent.`);
@@ -981,7 +1072,7 @@ function reactiveStrikeTargetRefusal(action, cs, targetName, playerName, refuse)
     }
     const targetCreature = cs?.creatures?.find(c => c.name === targetName);
     if (targetCreature && targetCreature.currentHp <= 0) {
-        return refuse(`${targetName} is already defeated. Cannot make a Reactive Strike against a creature that's already down.`);
+        return refuse(`${targetName} is already defeated. Cannot make the reaction attack against a creature that's already down.`);
     }
     return null;
 }
@@ -1056,6 +1147,117 @@ async function handleReactiveStrike(action, auto, playerStats, campaignName) {
         targetName,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[reactiveStrike] Error logging ability_use:', e); });
+
+    return {
+        type: 'attack_roll',
+        payload: {
+            attack,
+            targetName,
+            sourceName: action.name,
+        },
+    };
+}
+
+// S312 Face 2: the 2014 reach-reaction refusal row — the FT-103
+// reactiveStrikeRefuse shape with the feat's own fleet refusal token
+// (`polearm_master_refused` — the same token the 2014 bonus-action face's
+// refusals carry via bonusActionAttackHandler's slug idiom: one feature,
+// one refusal token; the description carries the face detail).
+function polearmMasterReachRefuse(action, playerName, campaignName, description) {
+    addEntry(campaignName, {
+        type: 'automation',
+        characterName: playerName,
+        automationType: 'polearm_master_refused',
+        name: action.name,
+        description,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[polearmMasterReach] Error logging refusal:', e); });
+    return refusalPopup(action, action.automation, description);
+}
+
+// S312 Face 2: gate order mirrors the FT-103 lane (round latch → equipped
+// 2014-list weapon → target identity → reach), refusals spend nothing. The
+// reach is the wielded weapon's OWN range ("the reach you have with that
+// weapon" — the attack row's range, the same dice source the FT-103 lane
+// uses), NEVER a row-declared fixed range (the 2014 book declares none;
+// the 2024 row's '5_ft' face is the 2024 text's own figure — the two book
+// texts are never unified). Validate-first: a corrupt or absent reach
+// refuses LOUD (no-fallback law — a fabricated reach would gate the trigger
+// wrong), ZERO writes, no refusal-log row (a corrupt row is NOT an
+// already-used row — the family law).
+async function gatePolearmMaster2014Reach(action, playerStats, campaignName) {
+    const playerName = playerStats.name;
+    const refuse = (description) => polearmMasterReachRefuse(action, playerName, campaignName, description);
+
+    const cs = await getCombatContext(campaignName);
+    const currentRound = Number(cs?.round ?? 1);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
+    const storedLatch = getRuntimeValue(playerName, POLEARM_MASTER_2014_REACTION_ROUND_KEY, campaignName);
+    const usedRound = Number(storedLatch == null ? 0 : storedLatch.round);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — the
+    // gateReactiveStrike twin): a corrupt stored latch coerces to NaN,
+    // `NaN === currentRound` is FALSE and the once-per-round gate FAILS OPEN
+    // (same-round re-use — a DECISION leak). FAIL CLOSED: loud console.error,
+    // defect-naming popup, ZERO writes, NO refusal row. Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[reactionDamageHandler] Refusing Polearm Master reach reaction — stored round latch is not a finite number:', playerName, POLEARM_MASTER_2014_REACTION_ROUND_KEY);
+        return { refusal: refusalPopup(action, action.automation, `${action.name} could not be used — its stored round latch is invalid. Nothing was spent.`) };
+    }
+    if (usedRound === currentRound) {
+        return { refusal: refuse(`You have already used ${action.name} this round — your Reaction is spent until your next turn.`) };
+    }
+
+    const attack = await find2014PolearmAttack(playerStats);
+    if (!attack) {
+        return { refusal: refuse(`${action.name} requires you to be wielding a glaive, halberd, pike, quarterstaff, or spear.`) };
+    }
+
+    // Target identity — the FT-103 shared face (the entering creature rides
+    // the armed-target slot; the helper's refusals take THIS lane's `refuse`,
+    // so the refusal row carries the 2014 token).
+    const targetInfo = await resolveTarget(campaignName, playerName);
+    const targetName = targetInfo?.target?.name || null;
+    const targetRefusal = reactiveStrikeTargetRefusal(action, cs, targetName, playerName, refuse);
+    if (targetRefusal) return { refusal: targetRefusal };
+
+    // The wielded weapon's OWN reach — "the reach you have with that
+    // weapon". The attack row's range is the weapon's reach (buildWeaponAttack
+    // stamps weapon.range.normal); rangeToFeet is the lane's own parse idiom.
+    const reachFt = rangeToFeet(attack.range);
+    if (!Number.isFinite(reachFt) || reachFt <= 0) {
+        console.error('[reactionDamageHandler] Refusing Polearm Master reach reaction — the wielded weapon attack row carries no usable reach (a fabricated reach is forbidden):', playerName, attack);
+        return { refusal: refusalPopup(action, action.automation, `${action.name} could not be used — its weapon row carries no usable reach. Nothing was spent.`) };
+    }
+    const inRange = await isWithinRange(playerName, targetName, reachFt);
+    if (!inRange) {
+        return { refusal: refuse(`${targetName} is not within ${reachFt} feet of you. ${action.name} attacks a creature entering the ${reachFt}-foot reach you have with your ${attack.name}.`) };
+    }
+
+    return { attack, targetName, currentRound, reachFt };
+}
+
+// S312 Face 2: the 2014 reach-entry reaction leg — the FT-103 commit shape
+// on the 2014 latch key (per-feature reaction latches are the lane's canon;
+// the 2024 `_Reactive_Strike_usedRound` key names the 2024 benefit). The
+// latch stamps BEFORE the attack resolves (CLA-361 order) so a spent
+// Reaction cannot refire within the round even if the attack popup is
+// abandoned mid-flight.
+async function handlePolearmMaster2014Reach(action, playerStats, campaignName) {
+    const gate = await gatePolearmMaster2014Reach(action, playerStats, campaignName);
+    if (gate.refusal) return gate.refusal;
+    const { attack, targetName, currentRound, reachFt } = gate;
+
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerStats.name, POLEARM_MASTER_2014_REACTION_ROUND_KEY, { round: currentRound, activeCreature: playerStats.name }, campaignName);
+
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerStats.name,
+        abilityName: action.name,
+        description: `${playerStats.name} used ${action.name} (Reaction) — melee attack against ${targetName}, who entered the ${reachFt}-foot reach of their ${attack.name}.`,
+        targetName,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[polearmMasterReach] Error logging ability_use:', e); });
 
     return {
         type: 'attack_roll',

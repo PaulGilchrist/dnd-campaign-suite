@@ -1,5 +1,17 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-23
 // fiendishLegacyHandler — unit seam map.
+//
+// S305 FACE 3 (Class C unification): the handler carries NO hand-copied legacy
+// roster — the disk (public/data/2024/races.json Fiendish Legacy automation
+// options) is the ONE source; confirm validates the chosen name against the
+// character's disk row. This file's fixtures mirror the DISK option shape
+// (cantrips array — S305 FACE 1) so rule-data edits fail here on purpose. The
+// retired runtime keys (_fiendishLegacyCantrip/Level3/Level5) and their getters
+// are GONE (full-trace census: zero production readers — grants read the disk
+// option via spellCalc2024 + spellPreparationService's race-grant channel).
+// The FiendishLegacyModal's own chooser copy (icons/descriptions) is a
+// consumer-side residue REPORTED by S305 — unifying it to disk needs icon/
+// description faces the disk does not author (feature-scale, owner item).
 //
 // This file OWNS:
 // - resolveFiendishLegacy() CLA-139 unified channel: subrace is authoritative
@@ -7,32 +19,35 @@
 //   fallback for subrace-less Tieflings, null for non-Tieflings.
 // - handle() router: popup with subrace-authoritative full-string composition
 //   when already selected, fiendishLegacy modal when unselected.
-// - confirmFiendishLegacy(): invalid-input guards (no write) for BOTH the
-//   legacy and the player's spellcasting-ability choice (2024 PHB: choose
+// - confirmFiendishLegacy(): disk-resolve of the chosen name + the player's
+//   spellcasting-ability choice validation (2024 PHB: choose
 //   Intelligence/Wisdom/Charisma when selecting the legacy — never a
-//   hardcoded Charisma) + one merged setRuntimeObject write per legacy —
-//   the exact runtime keys every other suite mocks against live here.
-// - stampFiendishLegacyRuntime() CLA-139 wizard seam: exact subrace-name match
-//   (ruling 5.5(1) — the subrace name IS the legacy name, no suffix strip), one
-//   merged write (legacy identity + grants ONLY — the ability is the player's
-//   choice, never stamped by this seam), unknown-subrace console.error guard.
+//   hardcoded Charisma); LOUD zero-write refusal for names absent from disk;
+//   ONE merged setRuntimeObject write (selection + ability) per confirm — the
+//   exact runtime keys every other suite mocks against live here.
+// - stampFiendishLegacyRuntime() CLA-139 wizard seam: the subrace name IS the
+//   legacy name (ruling 5.5(1) — no roster needed); ONE merged selection write;
+//   missing/non-string subrace refuses LOUDLY with zero writes. Grant-lane
+//   validation of an unknown-but-string name lives at the READ lanes (an
+//   unmatched name grants nothing, honestly). The ability is the player's
+//   choice, never stamped by this seam.
 // - B1 wizard ability-choice seam: stampFiendishLegacyAbilityRuntime() (the
 //   wizard's ability choice lands in the SAME key confirmFiendishLegacy writes;
 //   membership validated against the exported book set, loud zero-write refusal)
 //   + LEGACY_SPELLCASTING_ABILITIES (the exported vocabulary the wizard step
 //   presents) + raceHasFiendishLegacy() (the step/validation gate predicate).
-// - the five getters: API-contract pins (exact key delegation tables). No
-//   production caller today — kept as the handler-lane getter contract
-//   (same convention as elfish/gnomish/stonecunning).
+// - the live getters (selection / ability): API-contract pins (exact key
+//   delegation tables). No production caller today — kept as the handler-lane
+//   getter contract for the LIVE keys (same convention as elfish/gnomish).
 //
 // Owned ELSEWHERE (do not re-pin here):
 // - FiendishLegacyModal.test.jsx — modal UI (mocks confirmFiendishLegacy).
 // - useCharacterWizard.test.js — wizard POST-body seam through the stamp.
 // - race-rules/2024.js resolveFiendishLegacyName — separate summary resolver.
+// - spellCalc2024-lineage.test.js — the disk-option grant lane (ability stamps).
 //
 // Deterministic: pure functions over an in-memory runtime-store mock, no
-// timers, no DOM, no network. LEGACY_DATA below intentionally mirrors the
-// handler's FIENDISH_LEGACIES so rule-data edits fail here on purpose.
+// timers, no DOM, no network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
@@ -45,9 +60,6 @@ import {
     LEGACY_SPELLCASTING_ABILITIES,
     getFiendishLegacySelection,
     getFiendishLegacyAbility,
-    getFiendishLegacyCantrip,
-    getFiendishLegacyLevel3Spell,
-    getFiendishLegacyLevel5Spell,
 } from './fiendishLegacyHandler.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -55,9 +67,6 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
         const keyValues = {
             '_fiendishLegacySelection': 'Infernal',
             '_fiendishLegacyAbility': 'Charisma',
-            '_fiendishLegacyCantrip': 'Fire Bolt',
-            '_fiendishLegacyLevel3': 'Hellish Rebuke',
-            '_fiendishLegacyLevel5': 'Darkness',
         };
         return keyValues[key] || null;
     }),
@@ -78,27 +87,46 @@ function makePlayerStats(overrides = {}) {
     };
 }
 
-// Mirrors handler FIENDISH_LEGACIES (races.json:880, 2024 Tiefling). The
-// per-legacy spellcastingAbility field is GONE by design (2024 PHB: the
-// player chooses Intelligence/Wisdom/Charisma when selecting the legacy) —
-// the races.json:880 options carry no ability field either.
-const LEGACY_DATA = {
-    Infernal: {
-        cantrip: 'Fire Bolt',
-        level3: 'Hellish Rebuke',
-        level5: 'Darkness',
+// Mirrors the disk Fiendish Legacy option shape (S305 FACE 1 cantrips array;
+// races.json:918, 2024 Tiefling). The per-legacy spellcastingAbility field is
+// GONE by design (2024 PHB: the player chooses Intelligence/Wisdom/Charisma
+// when selecting the legacy) — the races.json options carry no ability field
+// either.
+const TIEFLING_OPTIONS = [
+    {
+        name: 'Abyssal',
+        cantrips: ['Poison Spray'],
+        level3Spell: 'Ray of Sickness',
+        level3SpellFreeCast: { uses: 1, recharge: 'long_rest' },
+        level5Spell: 'Hold Person',
+        level5SpellFreeCast: { uses: 1, recharge: 'long_rest' },
     },
-    Abyssal: {
-        cantrip: 'Poison Spray',
-        level3: 'Ray of Sickness',
-        level5: 'Hold Person',
+    {
+        name: 'Chthonic',
+        cantrips: ['Chill Touch'],
+        level3Spell: 'False Life',
+        level3SpellFreeCast: { uses: 1, recharge: 'long_rest' },
+        level5Spell: 'Ray of Enfeeblement',
+        level5SpellFreeCast: { uses: 1, recharge: 'long_rest' },
     },
-    Chthonic: {
-        cantrip: 'Chill Touch',
-        level3: 'False Life',
-        level5: 'Ray of Enfeeblement',
+    {
+        name: 'Infernal',
+        cantrips: ['Fire Bolt'],
+        level3Spell: 'Hellish Rebuke',
+        level3SpellFreeCast: { uses: 1, recharge: 'long_rest' },
+        level5Spell: 'Darkness',
+        level5SpellFreeCast: { uses: 1, recharge: 'long_rest' },
     },
-};
+];
+
+function makeTieflingStats(overrides = {}) {
+    return makePlayerStats({
+        automation: {
+            specialActions: [{ type: 'fiendish_legacy', name: 'Fiendish Legacy', options: TIEFLING_OPTIONS }],
+        },
+        ...overrides,
+    });
+}
 
 describe('resolveFiendishLegacy (CLA-139 unified channel)', () => {
     beforeEach(() => {
@@ -167,17 +195,20 @@ describe('confirmFiendishLegacy', () => {
         vi.clearAllMocks();
     });
 
-    it.each(['Nonexistent', '', undefined])('returns error popup and writes nothing for invalid legacy %s', async (legacy) => {
+    it.each(['Nonexistent', '', undefined])('refuses LOUDLY with zero writes for a legacy absent from disk (%s)', async (legacy) => {
         getRuntimeValue.mockReturnValue(null);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         // A VALID ability rides along so the LEGACY guard is the leg under test.
-        const result = await confirmFiendishLegacy(makePlayerStats(), legacy, 'Charisma', campaignName);
+        const result = await confirmFiendishLegacy(makeTieflingStats(), legacy, 'Charisma', campaignName);
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe('Fiendish Legacy');
         expect(result.payload.description).toBe('No legacy selected.');
         expect(result.payload.automation.type).toBe('fiendish_legacy');
+        expect(errorSpy).toHaveBeenCalled();
         expect(setRuntimeObject).not.toHaveBeenCalled();
+        errorSpy.mockRestore();
     });
 
     // 2024 PHB no-fallback law: the ability is the player's book choice — an
@@ -185,7 +216,7 @@ describe('confirmFiendishLegacy', () => {
     // writes. The old hardcoded-Charisma leg is dead: there is no default.
     it.each(['Strength', 'Constitution', '', undefined])('returns error popup and writes nothing for invalid spellcasting ability %s', async (ability) => {
         getRuntimeValue.mockReturnValue(null);
-        const result = await confirmFiendishLegacy(makePlayerStats(), 'Infernal', ability, campaignName);
+        const result = await confirmFiendishLegacy(makeTieflingStats(), 'Infernal', ability, campaignName);
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
@@ -195,20 +226,19 @@ describe('confirmFiendishLegacy', () => {
         expect(setRuntimeObject).not.toHaveBeenCalled();
     });
 
-    it.each(Object.entries(LEGACY_DATA))('CLA-139: stores all runtime values for %s in ONE merged write, stamping the PLAYER-CHOSEN ability', async (legacy, data) => {
+    it.each(TIEFLING_OPTIONS.map(o => o.name))('CLA-139: stores selection + the PLAYER-CHOSEN ability for %s in ONE merged write (the retired grant keys are never stamped)', async (legacy) => {
         getRuntimeValue.mockReturnValue(null);
-        const result = await confirmFiendishLegacy(makePlayerStats(), legacy, 'Charisma', campaignName);
+        const result = await confirmFiendishLegacy(makeTieflingStats(), legacy, 'Charisma', campaignName);
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toBe(`Selected ${legacy} legacy. Spellcasting ability: Charisma.`);
+        // the popup's automation face carries the DISK options.
+        expect(result.payload.automation.options.map((o) => o.name)).toEqual(['Abyssal', 'Chthonic', 'Infernal']);
 
         expect(setRuntimeObject).toHaveBeenCalledTimes(1);
         expect(setRuntimeObject).toHaveBeenCalledWith(playerName, {
             '_fiendishLegacySelection': legacy,
             '_fiendishLegacyAbility': 'Charisma',
-            '_fiendishLegacyCantrip': data.cantrip,
-            '_fiendishLegacyLevel3': data.level3,
-            '_fiendishLegacyLevel5': data.level5,
         }, campaignName);
     });
 
@@ -217,16 +247,13 @@ describe('confirmFiendishLegacy', () => {
     // the book's three it is.
     it.each(['Intelligence', 'Wisdom', 'Charisma'])('stamps the player-chosen ability %s verbatim — never a hardcoded Charisma', async (ability) => {
         getRuntimeValue.mockReturnValue(null);
-        const result = await confirmFiendishLegacy(makePlayerStats(), 'Infernal', ability, campaignName);
+        const result = await confirmFiendishLegacy(makeTieflingStats(), 'Infernal', ability, campaignName);
 
         expect(result.payload.description).toBe(`Selected Infernal legacy. Spellcasting ability: ${ability}.`);
         expect(setRuntimeObject).toHaveBeenCalledTimes(1);
         expect(setRuntimeObject).toHaveBeenCalledWith(playerName, {
             '_fiendishLegacySelection': 'Infernal',
             '_fiendishLegacyAbility': ability,
-            '_fiendishLegacyCantrip': 'Fire Bolt',
-            '_fiendishLegacyLevel3': 'Hellish Rebuke',
-            '_fiendishLegacyLevel5': 'Darkness',
         }, campaignName);
     });
 });
@@ -236,21 +263,34 @@ describe('stampFiendishLegacyRuntime (CLA-139 wizard seam)', () => {
         vi.clearAllMocks();
     });
 
-    it('stamps legacy identity + grants in one merged write — NO ability key (the player\'s book choice, never fabricated here; a previously chosen ability survives the key-level merge) — the subrace name IS the legacy name (exact match, ruling 5.5(1); no suffix strip)', () => {
+    it('stamps the ONE live key (selection) in one merged write — NO ability key (the player\'s book choice, never fabricated here; a previously chosen ability survives the key-level merge) — the subrace name IS the legacy name (exact match, ruling 5.5(1); no suffix strip, no roster needed)', () => {
         stampFiendishLegacyRuntime('TieflingTest', 'Infernal', campaignName);
 
         expect(setRuntimeObject).toHaveBeenCalledTimes(1);
         expect(setRuntimeObject).toHaveBeenCalledWith('TieflingTest', {
             '_fiendishLegacySelection': 'Infernal',
-            '_fiendishLegacyCantrip': 'Fire Bolt',
-            '_fiendishLegacyLevel3': 'Hellish Rebuke',
-            '_fiendishLegacyLevel5': 'Darkness',
         }, campaignName);
     });
 
-    it('logs and skips unknown subraces', () => {
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    it('stamps a string subrace name even when no disk option matches it — the READ lanes validate against disk (an unmatched name grants nothing, honestly)', () => {
+        // S305 FACE 3: the roster-dependent "unknown subrace" refusal is retired
+        // with the roster; the stamp reflects what the wizard persisted, and
+        // every grant lane (spellCalc2024, spellPreparationService, the
+        // resistance map) matches the name against the disk at READ time.
         stampFiendishLegacyRuntime('TieflingTest', 'Moon Elf', campaignName);
+
+        expect(setRuntimeObject).toHaveBeenCalledTimes(1);
+        expect(setRuntimeObject).toHaveBeenCalledWith('TieflingTest', { _fiendishLegacySelection: 'Moon Elf' }, campaignName);
+    });
+
+    it.each([
+        ['empty string', ''],
+        ['undefined', undefined],
+        ['null', null],
+        ['non-string', 42],
+    ])('logs an error and writes nothing for a missing/invalid subrace name (%s)', (label, value) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        stampFiendishLegacyRuntime('TieflingTest', value, campaignName);
 
         expect(setRuntimeObject).not.toHaveBeenCalled();
         expect(errorSpy).toHaveBeenCalled();
@@ -321,13 +361,12 @@ describe('runtime getters', () => {
     });
 
     // Each getter is a one-line delegation to getRuntimeValue on its exact
-    // key — pinned as a table so a renamed key fails here, once, clearly.
+    // key — pinned as a table so a renamed key fails here, once, clearly. The
+    // retired grant-key getters (cantrip/level3/level5) are gone with the
+    // roster (S305 FACE 3).
     it.each([
         ['getFiendishLegacySelection', '_fiendishLegacySelection', getFiendishLegacySelection, 'Infernal'],
         ['getFiendishLegacyAbility', '_fiendishLegacyAbility', getFiendishLegacyAbility, 'Charisma'],
-        ['getFiendishLegacyCantrip', '_fiendishLegacyCantrip', getFiendishLegacyCantrip, 'Fire Bolt'],
-        ['getFiendishLegacyLevel3Spell', '_fiendishLegacyLevel3', getFiendishLegacyLevel3Spell, 'Hellish Rebuke'],
-        ['getFiendishLegacyLevel5Spell', '_fiendishLegacyLevel5', getFiendishLegacyLevel5Spell, 'Darkness'],
     ])('%s reads %s verbatim', (_label, key, getter, value) => {
         getRuntimeValue.mockReturnValue(value);
         expect(getter(makePlayerStats(), campaignName)).toBe(value);

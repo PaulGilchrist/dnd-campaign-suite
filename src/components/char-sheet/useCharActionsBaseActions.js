@@ -18,6 +18,7 @@ import {
     computeBeatenObservers,
     writeHiddenState,
     formatBeatenObservers,
+    withHideStealthMarker,
 } from '../../services/combat/conditions/hideCheckService.js'
 
 const SIZE_ORDER = ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan'];
@@ -158,11 +159,17 @@ function buildHideFailureMessages({ d20Val, stealthBonus, rollTotal, dc, skulker
 // the Passive-Perception CONTEST (no flat DC; Basic Rules 2014 ch.7 "HIDING").
 // The beaten observers (whose Passive Wisdom (Perception) the check strictly
 // beat) are named in the copy; they become the hidden te's observers list.
-function buildHideContestSuccessMessages({ d20Val, stealthBonus, rollTotal, beaten, skulkerFogOfWarApplied, naturallyStealthyObscuredBy }) {
+// alreadyInvisible (S310): the reveal marker was withheld because another
+// effect's invisibility is already active — the copy says so, in the 2024
+// chooser leg's voice (the grant's success outcome is kept).
+function buildHideContestSuccessMessages({ d20Val, stealthBonus, rollTotal, beaten, skulkerFogOfWarApplied, naturallyStealthyObscuredBy, alreadyInvisible }) {
     const citation = hideCitationClause({ skulkerFogOfWarApplied, naturallyStealthyObscuredBy });
     const beatenList = formatBeatenObservers(beaten);
-    const successDesc = `Hide successful! ${citation}(d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You are hidden from ${beatenList} until you attack, take damage, or a creature finds you.`;
-    const successLog = `Stealth check: ${rollTotal} ${citation}(d20: ${d20Val} + ${stealthBonus}) vs Passive Wisdom (Perception) — Success. Hidden from ${beatenList}.`;
+    const alreadyInvisibleClause = alreadyInvisible
+        ? ' You are already invisible from another effect; its duration is untouched.'
+        : '';
+    const successDesc = `Hide successful! ${citation}(d20: ${d20Val} + ${stealthBonus} = ${rollTotal}) You are hidden from ${beatenList} until you attack, take damage, or a creature finds you.${alreadyInvisibleClause}`;
+    const successLog = `Stealth check: ${rollTotal} ${citation}(d20: ${d20Val} + ${stealthBonus}) vs Passive Wisdom (Perception) — Success. Hidden from ${beatenList}.${alreadyInvisibleClause}`;
     return { successDesc, successLog };
 }
 
@@ -322,10 +329,11 @@ export default function useCharActionsBaseActions({
             const currentConditions = getRuntimeValue(playerStats.name, 'activeConditions', campaignName) || [];
             const newConditions = [...currentConditions, 'invisible'];
             await setRuntimeValue(playerStats.name, 'activeConditions', newConditions, campaignName);
+            // S306: merge, never drop — the reveal marker (hiddenRevealService's
+            // positive-marker gate) survives a pre-existing advantage_on_stealth
+            // buff (Blessing of the Trickster); see withHideStealthMarker.
             const activeBuffs = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName) || [];
-            const hasAdvantageOnStealth = activeBuffs.some(b => b.effect === 'advantage_on_stealth');
-            const newBuffs = hasAdvantageOnStealth ? activeBuffs : [...activeBuffs, { name: 'Hide', effect: 'advantage_on_stealth' }];
-            await setRuntimeValue(playerStats.name, 'activeBuffs', newBuffs, campaignName);
+            await setRuntimeValue(playerStats.name, 'activeBuffs', withHideStealthMarker(activeBuffs), campaignName);
             const { successDesc, successLog } = buildHideSuccessMessages(msgArgs);
             setPopupHtml({ type: 'automation_info', name: 'Hide', description: successDesc });
             await addEntry(campaignName, {
@@ -372,11 +380,27 @@ export default function useCharActionsBaseActions({
         const beaten = computeBeatenObservers(perceptions, rollTotal);
         if (beaten.length > 0) {
             writeHiddenState(campaignName, playerStats.name, beaten.map(o => o.name));
-            const activeBuffs = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName) || [];
-            const hasAdvantageOnStealth = activeBuffs.some(b => b.effect === 'advantage_on_stealth');
-            const newBuffs = hasAdvantageOnStealth ? activeBuffs : [...activeBuffs, { name: 'Hide', effect: 'advantage_on_stealth' }];
-            await setRuntimeValue(playerStats.name, 'activeBuffs', newBuffs, campaignName);
-            const { successDesc, successLog } = buildHideContestSuccessMessages({ d20Val, stealthBonus, rollTotal, beaten, skulkerFogOfWarApplied, naturallyStealthyObscuredBy });
+            // S310 (S309 family extension): the reveal marker is the key that
+            // unlocks hiddenRevealService's leg-2 name strip (removeHiddenState
+            // removes EVERY 'invisible' condition row while the marker is
+            // present — bare strings carry no provenance). A marker stamped
+            // OVER a pre-existing SPELL invisibility would let a Hide
+            // terminator (attack/cast/damage) cut the spell's duration short —
+            // 2014 Invisibility ends on attack/cast, NOT damage, and Greater
+            // Invisibility exists to survive hostile actions. So over a
+            // pre-existing invisibility this leg stamps NO marker (the hidden
+            // te above IS Hide's own state — leg 1 strips it on its own gate,
+            // sound); the success outcome is KEPT. The 2024 leg needs no
+            // post-roll guard: its already-invisible case is refused pre-roll
+            // at handleHideAction (the stamp block is unreachable then).
+            const currentConditions = getRuntimeValue(playerStats.name, 'activeConditions', campaignName) || [];
+            const alreadyInvisible = currentConditions.some(c => String(c).toLowerCase() === 'invisible');
+            if (!alreadyInvisible) {
+                // S306: merge, never drop (same family fix as the 2024 leg above).
+                const activeBuffs = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName) || [];
+                await setRuntimeValue(playerStats.name, 'activeBuffs', withHideStealthMarker(activeBuffs), campaignName);
+            }
+            const { successDesc, successLog } = buildHideContestSuccessMessages({ d20Val, stealthBonus, rollTotal, beaten, skulkerFogOfWarApplied, naturallyStealthyObscuredBy, alreadyInvisible });
             setPopupHtml({ type: 'automation_info', name: 'Hide', description: successDesc });
             await addEntry(campaignName, {
                 type: 'ability_use',

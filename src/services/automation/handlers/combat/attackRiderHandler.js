@@ -15,6 +15,7 @@ import { validateCunningStrikeOption, getCombatContextSync, applyCunningStrikeCo
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
+import { endPsychicVeil } from '../../../rules/features/psychicVeilService.js';
 
 // Slashing damage hit validation (used by Slasher feat Hamstring)
 async function validateSlashingHit(action, playerStats, campaignName) {
@@ -625,24 +626,12 @@ function riderNotice(name, auto, description) {
     };
 }
 
-// Remove Psychic Veil buff (and its Invisible condition) from the attacker
-// when a psychic-fueled rider triggers.
-function stripPsychicVeil(playerStats, campaignName) {
-    const attackerBuffs = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName);
-    const attackerBuffArray = Array.isArray(attackerBuffs) ? attackerBuffs : [];
-    if (!attackerBuffArray.some(b => b.name === 'Psychic Veil')) return;
-
-    const attackerConditions = getRuntimeValue(playerStats.name, 'activeConditions') || [];
-    const attackerCondArray = Array.isArray(attackerConditions) ? attackerConditions : [];
-    const filteredConditions = attackerCondArray.filter(c => String(c).toLowerCase() !== 'invisible');
-    if (filteredConditions.length !== attackerCondArray.length) {
-        setRuntimeValue(playerStats.name, 'activeConditions', filteredConditions, campaignName);
-    }
-    const filteredBuffs = attackerBuffArray.filter(b => b.name !== 'Psychic Veil');
-    if (filteredBuffs.length !== attackerBuffArray.length) {
-        setRuntimeValue(playerStats.name, 'activeBuffs', filteredBuffs, campaignName);
-    }
-}
+// S316 — the Psychic Veil ender lives in psychicVeilService.endPsychicVeil
+// (the veil's own keyed ender — buff row gate, honest end row, validate-first
+// conditions read). The former stripPsychicVeil duplicate body is gone; both
+// forced-save seams below call the shared service (2024 PHB Soulknife 13:
+// "ends early immediately after you ... force a creature to make a saving
+// throw" — the act of forcing ends the veil, save outcome irrelevant).
 
 // Push effect: just log and popup, no targetEffect (push is instant)
 function applyPushEffect({ action, auto, playerStats, campaignName, targetName, option }) {
@@ -917,8 +906,9 @@ async function handleRiderSave({ action, playerStats, campaignName, targetName, 
         description: `${option.name} ${saveResult.success ? 'attempted on' : 'applied to'} ${targetName} — ${targetName} rolled ${saveResult.roll} on ${option.saveType} save (DC ${saveDc}), ${saveResult.success ? 'succeeded' : 'failed'} — ${saveResult.success ? 'no effect' : `${option.condition} condition applied`}`,
     }).catch((e) => { console.error("[attackRiderHandler:log-error]", e); });
 
-    // Handle Psychic Veil interaction
-    stripPsychicVeil(playerStats, campaignName);
+    // S316 — forcing this save ends the Psychic Veil (save outcome irrelevant —
+    // the book ends the veil on the ACT of forcing the throw).
+    endPsychicVeil(playerStats.name, campaignName, 'target forced a creature to make a saving throw');
 
     return null;
 }
@@ -1013,7 +1003,8 @@ async function applyRiderEffect({ action, playerStats, campaignName, targetName,
     // #1064's modal-face 6th arg, landed here via applyRiderEffect) so the gate
     // can consult it per target.
     if (option.effect === 'mass_fear') {
-        stripPsychicVeil(playerStats, campaignName);
+        // S316 — mass fear forces WIS saves: the act of forcing ends the veil.
+        endPsychicVeil(playerStats.name, campaignName, 'target forced a creature to make a saving throw');
         return resolveMassFear({
     campaignName,
     casterName: playerStats.name,

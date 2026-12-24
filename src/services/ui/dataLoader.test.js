@@ -206,8 +206,10 @@ describe('dataLoader', () => {
             // pair's faces: Evasive Footwork = the movement actionType + the
             // ac_bonus_while_moving effect token (live executor legs in
             // executeManeuver.js RUNNER_STEPS + executeMovementManeuver);
-            // Lunging Attack = the melee_weapon_attack_hit trigger + the
-            // damageBonus flag (the generic rider fold — zero executor code).
+            // Lunging Attack = the melee_weapon_attack_declaration trigger +
+            // declarationReachFeet + the damageBonus flag (S252 F1: the
+            // pre-roll declaration lane — maneuverDeclaration.js; the #1281
+            // post-hit rider face is retired).
             expect(maneuvers5e.map(m => m.name).sort()).toStrictEqual([
                 "Commander's Strike", 'Disarming Attack', 'Distracting Strike', 'Evasive Footwork',
                 'Feinting Attack', 'Goading Attack', 'Lunging Attack', 'Maneuvering Attack',
@@ -222,9 +224,20 @@ describe('dataLoader', () => {
             });
             expect(evasiveFootwork.description).toBe('When you move, you can expend one superiority die, rolling the die and adding the number rolled to your AC until you stop moving.');
             const lungingAttack = maneuvers5e.find(m => m.name === 'Lunging Attack');
+            // S252 F1 migration: the row's trigger LEFT the post-hit rider
+            // shape (melee_weapon_attack_hit) for the pre-roll declaration
+            // token (melee_weapon_attack_declaration) — the #1281 damage-clause
+            // rider face is retired (the declaration lane owns the die: one
+            // die, one maneuver, one attack; the unknown token is default-false
+            // in TRIGGER_MATCHERS, so neither rider surface offers the row
+            // anymore) + declarationReachFeet: 5 (the book's reach grant, the
+            // declaration lane's validate-first DATA figure). The
+            // book-verbatim description + the 16-name census above are
+            // unchanged.
             expect(lungingAttack).toMatchObject({
                 actionType: 'attack_rider',
-                trigger: 'melee_weapon_attack_hit',
+                trigger: 'melee_weapon_attack_declaration',
+                declarationReachFeet: 5,
                 damageBonus: true,
                 dieExpression: 'superiority_die',
             });

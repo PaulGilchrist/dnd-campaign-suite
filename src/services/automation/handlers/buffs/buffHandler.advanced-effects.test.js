@@ -263,6 +263,113 @@ describe('buffHandler.handle - advanced effects', () => {
     });
   });
 
+  // ── S314 — the Hide reveal marker release (the S311 grant-side shape,
+  // mirrored from invisibilityShared.js resolveGrantBuffs) ──
+  // A creature that Hid FIRST carries the reveal marker; an invisibility
+  // temp_buff landing on it LATER (Psychic Veil, Channel Divinity: Cloak of
+  // Shadows — the disk rows routing effect:'invisible' through this lane)
+  // must retire the marker so hiddenRevealService leg 2 can never fire on the
+  // grant's condition (a damage-taken Hide terminator must not cut the
+  // grant's duration short — neither feature's own text carries one). The
+  // grant buff row is stamped by toggleBuff ABOVE this lane; the release is
+  // its own coherent read-modify-write ahead of the condition stamp.
+  describe('S314 Hide reveal marker release (Invisible effect)', () => {
+    const HIDE_MARKER = { name: 'Hide', effect: 'advantage_on_stealth' };
+
+    function stubBuffStore({ buffs, conditions = [] }) {
+      runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
+        if (key === 'activeBuffs') return buffs;
+        if (key === 'activeConditions') return conditions;
+        return undefined;
+      });
+    }
+
+    it('releases the Hide marker in one write and logs the honest release row', async () => {
+      const ps = makePlayerStats();
+      const action = makeAction({ effect: 'invisible' });
+      // Post-toggleBuff state: the grant buff row is already stamped; the
+      // Hide marker predates the grant.
+      stubBuffStore({
+        buffs: [HIDE_MARKER, { name: 'Test Buff', effect: 'invisible' }],
+      });
+
+      await handle(action, ps, campaignName, null);
+
+      // ONE activeBuffs write: the marker is filtered out, the grant row survives.
+      const buffCalls = runtimeState.setRuntimeValue.mock.calls.filter(
+        call => call[1] === 'activeBuffs' && call[0] === ps.name
+      );
+      expect(buffCalls).toHaveLength(1);
+      expect(buffCalls[0][2]).toEqual([{ name: 'Test Buff', effect: 'invisible' }]);
+      expect(buffCalls[0][2].some(b => b.name === 'Hide')).toBe(false);
+
+      // The grant still lands whole: condition stamped + latch armed.
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        ps.name,
+        'activeConditions',
+        ['invisible'],
+        campaignName
+      );
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'campaign',
+        `_activeInvisibility_${ps.name}`,
+        ps.name,
+        campaignName
+      );
+
+      // The release row — named on the TARGET, carrying the feature's name.
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        characterName: ps.name,
+        abilityName: 'Test Buff',
+        description: expect.stringContaining('Hide reveal marker was released'),
+      }));
+    });
+
+    it('inert control: no marker → no activeBuffs write and no release row', async () => {
+      const ps = makePlayerStats();
+      const action = makeAction({ effect: 'invisible' });
+      stubBuffStore({ buffs: [{ name: 'Test Buff', effect: 'invisible' }] });
+
+      await handle(action, ps, campaignName, null);
+
+      const buffCalls = runtimeState.setRuntimeValue.mock.calls.filter(
+        call => call[1] === 'activeBuffs'
+      );
+      expect(buffCalls).toHaveLength(0);
+      // The grant lands as before; the inert release fabricates no row.
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        ps.name,
+        'activeConditions',
+        ['invisible'],
+        campaignName
+      );
+      expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        description: expect.stringContaining('Hide reveal marker was released'),
+      }));
+    });
+
+    it('marker identity is exact: a differently-named advantage_on_stealth row is NOT the marker (no release)', async () => {
+      // hiddenRevealService.js:42 keys on BOTH name AND effect — a
+      // Trickster's-Blessing-style row must never be released by this grant.
+      const ps = makePlayerStats();
+      const action = makeAction({ effect: 'invisible' });
+      stubBuffStore({
+        buffs: [{ name: 'Blessing of the Trickster', effect: 'advantage_on_stealth' }],
+      });
+
+      await handle(action, ps, campaignName, null);
+
+      const buffCalls = runtimeState.setRuntimeValue.mock.calls.filter(
+        call => call[1] === 'activeBuffs'
+      );
+      expect(buffCalls).toHaveLength(0);
+      expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        description: expect.stringContaining('Hide reveal marker was released'),
+      }));
+    });
+  });
+
   describe('See Invisibility effect', () => {
     it.each([
       ['activation', false, 'See Invisibility activated'],

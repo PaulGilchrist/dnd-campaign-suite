@@ -348,7 +348,7 @@ function buildLongRestRechargePopup(action, auto, playerStats, campaignName) {
 
 async function applyGenericBuffSideEffects({ action, auto, playerStats, targetName, campaignName, wasActive }) {
     if (auto?.effect === 'invisible') {
-        applyInvisibilityToggle(targetName, playerStats, campaignName, wasActive);
+        applyInvisibilityToggle(action, targetName, playerStats, campaignName, wasActive);
     }
 
     if (auto?.effect === 'see_invisibility') {
@@ -694,15 +694,89 @@ async function gateBuffUses({ action, auto, playerStats, campaignName, usesMax, 
     };
 }
 
-function applyInvisibilityToggle(targetName, playerStats, campaignName, wasActive) {
+// S314 — the Hide reveal marker's identity, re-stated on the GRANT side (the
+// S311 precedent, invisibilityShared.js:18-19): the SAME name+effect pair
+// hideCheckService.withHideStealthMarker stamps (hideCheckService.js:80-81,
+// :93) and hiddenRevealService's leg-2 gate keys on (hiddenRevealService.js
+// :32-33, :42, :66-79). Re-stated rather than imported because the marker's
+// source-of-truth modules are hide-lane files outside this fix's fence (the
+// S311 restatement idiom — each grant-lane module carries its own copy).
+// NOT the Trickster's-Blessing advantage_on_stealth row: the marker keys on
+// BOTH name AND effect (hiddenRevealService.js:42), so a differently-named
+// advantage row is never matched.
+const HIDE_MARKER_NAME = 'Hide';
+const HIDE_MARKER_EFFECT = 'advantage_on_stealth';
+
+// S316 — the veil's identity on the GRANT side (re-stated per the S311/S314
+// idiom; the ender service carries its own copy of the buff-row name).
+// WHY the veil never arms the `_activeInvisibility_` latch: that latch is the
+// Invisibility SPELL's — it arms the spell's hostile-action ender seams
+// (attack roll / cast / damage / initiative; invisibilityService.
+// endInvisibilityOnHostileAction, ~20 call sites repo-wide). The 2024 PHB
+// Soulknife 13 text ends the veil on damage DEALT / a forced save / dismiss /
+// its 1 hour — NOT on a bare attack, a cast, or initiative (the 2024 text
+// replaced the 2014 UA's "ends if you make an attack"). Arming the latch for
+// the veil would cut it short on a MISS and log a false "Invisibility ends"
+// row (and strand its buff row — the spell ender filters buff names by
+// 'Invisibility'). The veil's own ender family lives in
+// psychicVeilService.endPsychicVeil, keyed on the veil's buff row. The latch
+// stays armed for this lane's other member whose book text IS
+// attack/cast-ended (2014 Channel Divinity: Cloak of Shadows) and for the
+// Invisibility spell lane proper.
+const PSYCHIC_VEIL_FEATURE_NAME = 'Psychic Veil';
+
+// S314 — action-first signature: the release row names the granting feature
+// (the logSeeInvisibilityToggle / handleHasteToggle action-first idiom).
+function applyInvisibilityToggle(action, targetName, playerStats, campaignName, wasActive) {
     const storedConditions = getRuntimeValue(targetName, 'activeConditions') || [];
     const conditions = Array.isArray(storedConditions) ? storedConditions : [];
     const invisKey = `_activeInvisibility_${targetName}`;
     if (!wasActive) {
+        // S314 — the Hide reveal marker release (the S311 marker-FIRST ownership
+        // transfer, mirrored from invisibilityShared.js resolveGrantBuffs
+        // :86-103). While the marker stands on the target, hiddenRevealService
+        // leg 2 (:66-79) removes the bare 'invisible' condition BY NAME on ANY
+        // Hide terminator — so a marker left under this grant lets an
+        // attack/cast/DAMAGE-taken terminator cut the grant's duration short
+        // (Psychic Veil's own text ends it on damage DEALT / a forced save,
+        // Channel Divinity: Cloak of Shadows on attack/cast — NOT on damage
+        // taken; BOOK > DATA > CODE). toggleBuff has already stamped the grant
+        // buff row above; this lane's release is ONE coherent read-modify-write
+        // (sync, no await between read and write — the S311 atomicity) that
+        // retires the marker the moment the invisibility lands: from here the
+        // grant's duration governs the condition.
+        const storedBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName);
+        const activeBuffs = Array.isArray(storedBuffs) ? storedBuffs : [];
+        const releasedHideMarker = activeBuffs.some(b => b && b.name === HIDE_MARKER_NAME && b.effect === HIDE_MARKER_EFFECT);
+        if (releasedHideMarker) {
+            setRuntimeValue(targetName, 'activeBuffs',
+                activeBuffs.filter(b => !(b && b.name === HIDE_MARKER_NAME && b.effect === HIDE_MARKER_EFFECT)),
+                campaignName);
+        }
         if (!conditions.some(c => String(c).toLowerCase() === 'invisible')) {
             setRuntimeValue(targetName, 'activeConditions', [...conditions, 'invisible'], campaignName);
         }
-        setRuntimeValue('campaign', invisKey, playerStats.name, campaignName);
+        // S316 — the veil never rides the Invisibility spell latch (see the
+        // PSYCHIC_VEIL_FEATURE_NAME rationale above): its grant stamps the
+        // condition but arms NO latch; the veil's own keyed ender
+        // (endPsychicVeil) governs its ends, and its 1-hour rest-end rides the
+        // restRules' keyed endPsychicVeil compensation.
+        if (action.name !== PSYCHIC_VEIL_FEATURE_NAME) {
+            setRuntimeValue('campaign', invisKey, playerStats.name, campaignName);
+        }
+        // S314 — the marker release is its OWN honest row (a distinct state
+        // change: the Hide reveal marker left the target's buff list). Emitted
+        // ONLY when the marker was actually present and removed — an inert
+        // grant (no marker) never fabricates a row (the S311 idiom,
+        // invisibilityShared.js:162-169).
+        if (releasedHideMarker) {
+            addEntry(campaignName, {
+                type: 'ability_use',
+                characterName: targetName,
+                abilityName: action.name,
+                description: `${targetName}'s Hide reveal marker was released — ${action.name}'s invisibility now governs the Invisible condition, so Hide's auto-reveal terminators (attack / cast / damage taken) no longer cut its duration short; the feature's duration is the feature's.`,
+            }).catch((e) => { console.error('[buffHandler] Hide marker release log error:', e); });
+        }
     } else {
         const filtered = conditions.filter(c => String(c).toLowerCase() !== 'invisible');
         if (filtered.length !== conditions.length) {

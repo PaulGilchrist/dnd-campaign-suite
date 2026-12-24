@@ -1,16 +1,24 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import utils from '../../../ui/utils.js';
 
 const LINEAGE_KEY = '_gnomishLineageSelection';
-const LINEAGE_CANTRIP_KEY = '_gnomishLineageCantrip';
-const LINEAGE_LEVEL3_KEY = '_gnomishLineageLevel3';
-const LINEAGE_LEVEL5_KEY = '_gnomishLineageLevel5';
-const LINEAGE_ABILITY_KEY = '_gnomishLineageAbility';
+const LINEAGE_TYPE = 'gnomish_lineage';
 
-const GNOME_LINEAGES = [
-    { name: 'Deep Gnome', description: 'Darkvision 120 ft. + Magic Stone cantrip. Level 3: Nondetection. Level 5: Passwall.', spellcastingAbility: 'Intelligence', icon: 'fa-eye', cantrip: 'Magic Stone', level3Spell: 'Nondetection', level5Spell: 'Passwall' },
-    { name: 'Forest Gnome', description: 'Hide behind larger creatures + Minor Illusion cantrip. Level 3: Speak with Animals. Level 5: Call Lightning.', spellcastingAbility: 'Intelligence', icon: 'fa-tree', cantrip: 'Minor Illusion', level3Spell: 'Speak with Animals', level5Spell: 'Call Lightning' },
-    { name: 'Rock Gnome', description: 'Move through larger creatures\' space + Mending cantrip. Level 3: Prestidigitation. Level 5: Protection from Energy.', spellcastingAbility: 'Intelligence', icon: 'fa-hammer', cantrip: 'Mending', level3Spell: 'Prestidigitation', level5Spell: 'Protection from Energy' },
-];
+// S305 FACE 3 (Class C unification): this handler carries NO hand-copied
+// lineage roster. The disk (public/data/2024/races.json — the Gnomish Lineage
+// automation options) is the ONE source: the same rows the chooser modal
+// presents (GnomishLineageModal reads action.automation.options). The retired
+// roster had DIVERGED from the S293-corrected disk ("Level 5: Call Lightning"
+// — struck from disk as non-book-true; the Deep Gnome row — absent from disk,
+// struck from the chooser by owner ruling B 2026-12-14). The runtime GRANT keys
+// (_gnomishLineageAbility/Cantrip/Level3/Level5) are RETIRED with the roster:
+// a full-trace census found ZERO production readers — the grant lane reads the
+// disk option directly (spellCalc2024's applyLineageFeatureSpells), and the
+// spellcasting ability comes off the disk option's own field. The ONE live
+// runtime key is the selection (_gnomishLineageSelection — race-rules/2024.js
+// getTraits + the Deep Gnome Darkvision honor lane). Deep Gnome legacy
+// selections stay honored byte-identically: that lane reads the runtime/race
+// channels, never a roster.
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const storedLineage = getRuntimeValue(playerStats.name, LINEAGE_KEY, campaignName);
@@ -37,58 +45,56 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-export async function confirmGnomishLineage(playerStats, chosenLineage, campaignName) {
-    const auto = {
-        type: 'gnomish_lineage',
-        options: GNOME_LINEAGES,
-    };
+// The character's disk Gnomish Lineage automation row — the collector routes the
+// disk trait's automation into specialActions/passives (the same two-lane scan
+// elfishLineageSpeedBonus uses).
+function findLineageEntry(playerStats) {
+    const rows = [
+        ...(playerStats?.automation?.specialActions || []),
+        ...(playerStats?.automation?.passives || []),
+    ];
+    return rows.find(row => row?.type === LINEAGE_TYPE) || null;
+}
 
-    const lineageData = GNOME_LINEAGES.find(l => l.name === chosenLineage);
-    if (!lineageData) {
+export async function confirmGnomishLineage(playerStats, chosenLineage, campaignName) {
+    const entry = findLineageEntry(playerStats);
+    const option = entry?.options?.find(o => o?.name === chosenLineage);
+    if (!option) {
+        // No-fallback law: the chosen name is not on the disk row — refuse
+        // LOUDLY with zero writes (never stamp a name the book does not carry).
+        console.error(`[gnomishLineageHandler] cannot confirm "${chosenLineage}" — no matching option on the disk Gnomish Lineage row for ${playerStats?.name}:`, entry?.options);
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: 'Gnomish Lineage',
                 description: 'No lineage selected.',
-                automation: auto,
+                automation: { type: LINEAGE_TYPE, options: entry?.options },
             },
         };
     }
 
+    // The selection is the ONE live runtime key (see the header note). The
+    // spellcasting ability is disk-sourced (the option's own field — the engine
+    // reads it off the disk option) and mapped to its long name for the popup
+    // through the canonical mapper — never a second hand-copied vocabulary.
     await setRuntimeValue(playerStats.name, LINEAGE_KEY, chosenLineage, campaignName);
-    await setRuntimeValue(playerStats.name, LINEAGE_ABILITY_KEY, lineageData.spellcastingAbility, campaignName);
-    await setRuntimeValue(playerStats.name, LINEAGE_CANTRIP_KEY, lineageData.cantrip, campaignName);
-    await setRuntimeValue(playerStats.name, LINEAGE_LEVEL3_KEY, lineageData.level3Spell, campaignName);
-    await setRuntimeValue(playerStats.name, LINEAGE_LEVEL5_KEY, lineageData.level5Spell, campaignName);
 
+    const abilityName = utils.getAbilityLongName(option.spellcastingAbility);
+    if (!abilityName) {
+        console.error(`[gnomishLineageHandler] disk option "${chosenLineage}" carries no mappable spellcastingAbility:`, option.spellcastingAbility);
+    }
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: 'Gnomish Lineage',
-            description: `Selected ${chosenLineage} lineage. Spellcasting ability: ${lineageData.spellcastingAbility}.`,
-            automation: auto,
+            description: `Selected ${chosenLineage} lineage.${abilityName ? ` Spellcasting ability: ${abilityName}.` : ''}`,
+            automation: { type: LINEAGE_TYPE, options: entry.options },
         },
     };
 }
 
 export function getGnomishLineageSelection(playerStats, campaignName) {
     return getRuntimeValue(playerStats.name, LINEAGE_KEY, campaignName);
-}
-
-export function getGnomishLineageAbility(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_ABILITY_KEY, campaignName);
-}
-
-export function getGnomishLineageCantrip(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_CANTRIP_KEY, campaignName);
-}
-
-export function getGnomishLineageLevel3Spell(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_LEVEL3_KEY, campaignName);
-}
-
-export function getGnomishLineageLevel5Spell(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_LEVEL5_KEY, campaignName);
 }

@@ -135,13 +135,14 @@ describe('spellValidation', () => {
       );
 
       // S293 data-fidelity migration: the 2024 PHB Gnomish Lineage has NO level
-      // ladder — Rock Gnome is cantrip-only ("You know the Mending and
+      // ladder — Rock Gnome is cantrips-only ("You know the Mending and
       // Prestidigitation cantrips" + the clockwork device). The retired
       // fabricated level3Spell 'Prestidigitation' / level5Spell 'Protection from
       // Energy' option rows are GONE, so the leveled-spell set is empty; both
-      // cantrips remain in the allowed set (Mending via the option's `cantrip`
-      // field, Prestidigitation via the chosen subrace's prose — book-true:
-      // "You know the Mending and Prestidigitation cantrips", PHB 2024).
+      // cantrips enter through the option's `cantrips` ARRAY face (S305 FACE 1
+      // — the disk now authors BOTH, matching the book: "You know the Mending
+      // and Prestidigitation cantrips", PHB 2024; the chosen subrace's prose
+      // dedupes against the structured face).
       expect(sources.race.spells).toStrictEqual([]);
       expect(sources.race.cantrips).toStrictEqual(['Mending', 'Prestidigitation']);
       // the cross-contamination closure, byte-exact: the Forest Gnome lineage's
@@ -201,9 +202,9 @@ describe('spellValidation', () => {
     // Presence Thaumaturgy prose ALL enter the allowed set — the wizard's
     // validation lane never false-warns the book-granted race spells. The chosen
     // spellcasting ability is NOT a spell token: the contract at :48 keeps
-    // reading only cantrip/level3Spell/level5Spell, unchanged by B1 (the data
-    // edit removed a fabricated ability field from the DERIVED cantrip face —
-    // a face this lane never reads for grants; its prose is untouched).
+    // reading only the cantrips array + level1/3/5Spell scalars, unchanged by B1
+    // (the data edit removed a fabricated ability field from the DERIVED cantrip
+    // face — a face this lane never reads for grants; its prose is untouched).
     it('B1: 2024 Tiefling Infernal — legacy ladder + Thaumaturgy all allowed, zero false warnings on a non-caster', async () => {
       const formData = { class: { name: 'Fighter' }, race: { name: 'Tiefling', subrace: { name: 'Infernal' } } };
       const sources = await getSpellSources(formData, '2024');

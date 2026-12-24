@@ -127,6 +127,12 @@ vi.mock('../../services/automation/handlers/spells/sanctuaryHandler.js', () => (
     endSanctuary: vi.fn(),
 }));
 
+// S315: the spell-invisibility ender is a pre-phase seam call — spy-only, the
+// real module is latch-gated (invisibilityService.test.js owns its body).
+vi.mock('../../services/rules/features/invisibilityService.js', () => ({
+    endInvisibilityOnHostileAction: vi.fn(),
+}));
+
 vi.mock('../../services/combat/conditions/savePromptService.js', () => ({
     sendSavePrompt: vi.fn(),
 }));
@@ -176,6 +182,7 @@ import { isBanishmentBlocked } from '../../services/automation/handlers/spells/b
 import { isImprisonmentBlocked } from '../../services/automation/handlers/spells/imprisonmentHandler.js';
 import { isPrismaticSprayBlocked } from '../../services/automation/handlers/spells/prismaticSprayHandler.js';
 import { endSanctuary } from '../../services/automation/handlers/spells/sanctuaryHandler.js';
+import { endInvisibilityOnHostileAction } from '../../services/rules/features/invisibilityService.js';
 import { checkCompelledDuelAttackExpiry } from '../../services/automation/handlers/spells/compelledDuelHandler.js';
 import { addEntry } from '../../services/ui/logService.js';
 
@@ -317,6 +324,48 @@ describe('createLogAndShow - sanctuary', () => {
 
         expect(endSanctuary).not.toHaveBeenCalled();
         expect(rollD20).toHaveBeenCalled();
+    });
+});
+
+describe('createLogAndShow - Invisibility spell ender (S315)', () => {
+    // The bare attack-roll seam ends the Invisibility spell: 2014 PHB p.254
+    // "The spell ends for a target that attacks or casts a spell" + 2024 PHB
+    // "ends early immediately after the target makes an attack roll" — a MISS
+    // still ends it (the ender fires pre-roll). The seam is the common door for
+    // every attack press (sheet presses — which also carry the press-time ender
+    // at useCharActionsAttackHandlers.js:150 — monster chips, reactions/OA,
+    // automation), so the spell ender is pinned here beside the Sanctuary end.
+    it('ends the attacker\'s Invisibility on the attack roll, roll proceeds', async () => {
+        await createLogAndShow(deps)('Longsword', 5, 'attack', {
+            targetName: 'Goblin',
+            attackerName: 'TestFighter',
+        });
+
+        expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestFighter', 'test-campaign');
+        expect(rollD20).toHaveBeenCalled();
+    });
+
+    it('falls back to characterName when the context carries no attackerName', async () => {
+        await createLogAndShow(deps)('Longsword', 5, 'attack', { targetName: 'Goblin' });
+
+        expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestFighter', 'test-campaign');
+    });
+
+    it('ends Invisibility even on a miss — the ender fires before the roll resolves', async () => {
+        rollD20.mockReturnValue(1); // natural 1 → auto-miss face
+        await createLogAndShow(deps)('Longsword', 5, 'attack', {
+            targetName: 'Goblin',
+            attackerName: 'TestFighter',
+        });
+
+        expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestFighter', 'test-campaign');
+        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({ hit: false }));
+    });
+
+    it('never runs for non-attack rolls', async () => {
+        await createLogAndShow(deps)('Athletics', 3, 'check', {});
+
+        expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
     });
 });
 

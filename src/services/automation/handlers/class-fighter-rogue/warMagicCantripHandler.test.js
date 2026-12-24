@@ -5,6 +5,10 @@
 // CLA-381: War Magic cantrip half live-resolves (latch gate, chooser filter,
 // attack/save resolution, damage apply, zero slot spend). The spell lane
 // (slot payment, weapon-attack rider) is owned by the warMagicSpellHandler twin.
+// S319: the Psychic Veil forced-save ender (endPsychicVeil, 2024 PHB Soulknife
+// 13) is wired at this lane's save-dispatch seam (resolveSaveOutcome) — the
+// save lane pins the call on every outcome face (success/failed/dismissed);
+// non-save lanes pin zero calls (SAVE-gated, never cast-gated).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { handle, confirmWarMagicCantrip } from './warMagicCantripHandler.js'
 
@@ -52,6 +56,15 @@ vi.mock('../../common/savePrompt.js', () => ({
 
 vi.mock('../../../rules/features/invisibilityService.js', () => ({
     endInvisibilityOnHostileAction: vi.fn(),
+}))
+
+// S319: the veil ender is mocked at the module boundary like the invisibility
+// ender above — the handler suite pins the WIRING (called with holder +
+// campaign + forced-save reason on save lanes; never on non-save lanes);
+// the ender's own full contract is pinned in psychicVeilService.test.js (S316)
+// and savePath.psychic-veil.test.js (S317).
+vi.mock('../../../rules/features/psychicVeilService.js', () => ({
+    endPsychicVeil: vi.fn(),
 }))
 
 const mockCampaignName = 'test-campaign'
@@ -140,6 +153,7 @@ async function mods() {
         isWithinRange: (await import('../../../rules/combat/rangeCheck.js')).isWithinRange,
         createSaveListener: (await import('../../common/savePrompt.js')).createSaveListener,
         endInvisibilityOnHostileAction: (await import('../../../rules/features/invisibilityService.js')).endInvisibilityOnHostileAction,
+        endPsychicVeil: (await import('../../../rules/features/psychicVeilService.js')).endPsychicVeil,
     }
 }
 
@@ -374,6 +388,10 @@ describe('warMagicCantripHandler', () => {
             expect(m.rollExpression).toHaveBeenCalledWith('4d10')
             expect(m.applyDamageToTarget).toHaveBeenCalledWith(combatSummary, 'Wight 1', 22, ['Fire'], { campaignName: mockCampaignName, characters: [], ignoreResistance: false, attackerName: 'TestFighter' })
             expect(m.endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestFighter', mockCampaignName)
+            // S319 save-gating proof: a NON-save cantrip (dc: null — spell-attack
+            // face) never reaches the save-dispatch seam, so the veil ender stays
+            // inert (book: attack/cast do NOT end the veil).
+            expect(m.endPsychicVeil.mock.calls).toEqual([])
             expect(logEntries(m.addEntry).find(e => e.rollType === 'attack')).toEqual({
                 type: 'roll',
                 characterName: 'TestFighter',
@@ -602,6 +620,10 @@ describe('warMagicCantripHandler', () => {
             expect(m.rollExpression.mock.calls).toEqual(expectedRolls)
             expect(m.applyDamageToTarget.mock.calls).toEqual(expectedApplyCalls)
             expect(m.endInvisibilityOnHostileAction.mock.calls.length).toBe(expectedInvisibility)
+            // S319: the ACT of forcing the save ends the veil — the ender fires
+            // identically on every outcome face (success / failed / dismissed):
+            // outcome-independent, keyed on the veil's own buff row.
+            expect(m.endPsychicVeil).toHaveBeenCalledWith('TestFighter', mockCampaignName, 'target forced a creature to make a saving throw')
         })
 
         it('arms the save prompt with full DC context and never rolls an attack for a save cantrip', async () => {

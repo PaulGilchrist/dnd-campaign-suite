@@ -20,6 +20,7 @@ export {
     handleCombatSuperiorityMovement,
     handleCombatSuperioritySkillCheck,
     handleCombatSuperiorityCommandingPresenceReaction,
+    handleCombatSuperiorityDeclaration,
 } from './dispatchers.js';
 
 // Re-export execute functions

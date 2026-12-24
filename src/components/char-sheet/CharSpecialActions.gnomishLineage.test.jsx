@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-23
 // CharSpecialActions gnomish-lineage sheet seam (lane #69): clicking the
 // "Gnomish Lineage:" row dispatches executeHandler, opens the REAL
 // GnomishLineageModal with all lineage options from the dispatched payload,
 // confirms through the REAL confirmGnomishLineage over the in-memory runtime
-// store (five _gnomish* keys + confirmation popup), and Cancel closes without
-// side effects.
+// store (the ONE live _gnomishLineageSelection key + confirmation popup —
+// S305 FACE 3 retired the grant-key stamps; the grants read the disk option
+// via spellCalc2024), and Cancel closes without side effects.
 // Owned elsewhere (do not re-pin here):
 // - gnomishLineageHandler.test.js — handle() routing incl. the already-selected
-//   popup, exact five-key write pins per lineage, invalid-input guards.
+//   popup, disk-resolve confirm pins, loud refusals, invalid-input guards.
 // - useCharActionsAutomation.test.class-feature-modals.js — modal-state setter.
 // - Generic executeHandler popup rendering over the sheet:
 //   CharSpecialActions.useMagicDevice.test.jsx.
@@ -27,18 +28,34 @@ import { useDiceRollPopup } from '../../hooks/combat/DiceRollContext.js';
 let capturedPopup = null;
 
 // Mirrors the 2024 Gnomish Lineage special-action row: two lineages (the Deep
-// Gnome option was struck from disk 2026-12-14, owner ruling B), one chooser
-// modal. Confirm data (ability/cantrip/ladder spells) is supplied by the REAL
-// handler's GNOME_LINEAGES — Forest Gnome is present in both disk and handler.
+// Gnome option was struck from disk 2026-12-14, owner ruling B — and from the
+// handler roster by S305 FACE 3; legacy selections stay honored by the
+// race-rules/2024.js Darkvision lane), one chooser modal. Option shape mirrors
+// the disk (S293-corrected + the S305 FACE 1 cantrips array). The confirm data
+// (spellcastingAbility) is disk-sourced through the REAL handler's disk-resolve.
+const GNOME_OPTIONS = [
+  {
+    name: 'Forest Gnome',
+    description: 'Hide behind larger creatures + Minor Illusion cantrip.',
+    spellcastingAbility: 'INT',
+    cantrips: ['Minor Illusion'],
+    level1Spell: 'Speak with Animals',
+    level1SpellFreeCast: { uses: 'proficiency_bonus', recharge: 'long_rest' },
+  },
+  {
+    name: 'Rock Gnome',
+    description: "Move through larger creatures' space + Mending and Prestidigitation cantrips.",
+    spellcastingAbility: 'INT',
+    cantrips: ['Mending', 'Prestidigitation'],
+  },
+];
+
 const lineageRow = {
   name: 'Gnomish Lineage',
   description: 'Choose your gnomish lineage.',
   automation: {
     type: 'gnomish_lineage',
-    options: [
-      { name: 'Forest Gnome', description: 'Hide behind larger creatures + Minor Illusion cantrip.' },
-      { name: 'Rock Gnome', description: 'Move through larger creatures\' space + Mending cantrip.' },
-    ],
+    options: GNOME_OPTIONS,
   },
 };
 
@@ -53,6 +70,12 @@ const basePlayerStats = {
   reactions: [],
   characterAdvancement: [],
   proficiency: 2,
+  // S305 FACE 3: the REAL confirmGnomishLineage disk-resolves the chosen name
+  // against the character's collected automation row (the collector routes the
+  // disk trait's automation here).
+  automation: {
+    specialActions: [{ type: 'gnomish_lineage', name: 'Gnomish Lineage', options: GNOME_OPTIONS }],
+  },
 };
 
 function renderSheet() {
@@ -109,15 +132,18 @@ describe('CharSpecialActions - Gnomish Lineage', () => {
 
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Rock Gnome' })).not.toBeInTheDocument();
-      // Popup composed by the REAL handler over the sheet seam.
+      // Popup composed by the REAL handler over the sheet seam — the ability
+      // clause maps the disk short name through the canonical mapper.
       expect(capturedPopup).toContain('Selected Forest Gnome lineage');
       expect(capturedPopup).toContain('Spellcasting ability: Intelligence');
-      // The five runtime keys land in the store via the real confirmGnomishLineage.
+      // S305 FACE 3: the ONE live runtime key lands in the store via the real
+      // confirmGnomishLineage; the retired grant keys stay honestly absent
+      // (the grants read the disk option via spellCalc2024).
       expect(mockRuntimeStore['_gnomishLineageSelection']).toBe('Forest Gnome');
-      expect(mockRuntimeStore['_gnomishLineageAbility']).toBe('Intelligence');
-      expect(mockRuntimeStore['_gnomishLineageCantrip']).toBe('Minor Illusion');
-      expect(mockRuntimeStore['_gnomishLineageLevel3']).toBe('Speak with Animals');
-      expect(mockRuntimeStore['_gnomishLineageLevel5']).toBe('Call Lightning');
+      expect(mockRuntimeStore['_gnomishLineageAbility']).toBeUndefined();
+      expect(mockRuntimeStore['_gnomishLineageCantrip']).toBeUndefined();
+      expect(mockRuntimeStore['_gnomishLineageLevel3']).toBeUndefined();
+      expect(mockRuntimeStore['_gnomishLineageLevel5']).toBeUndefined();
     });
   });
 

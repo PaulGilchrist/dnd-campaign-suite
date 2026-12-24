@@ -209,6 +209,20 @@ function perSpellFreeCastAvailable(passive, playerName, spellName, keyPrefix, ct
 // latch would otherwise leave unbounded is refused at the paying seams
 // (the SP-005 family completion in useSpellMetamagicGates/useMetamagicHandler/
 // useActionSpellMetamagic).
+//
+// S313: the usage spec carries an OPTIONAL book-stated CAST LEVEL for the free
+// instance — `castLevel` (2024 disk) / `cast_level` (5e disk, parsed to
+// castLevel by the canonical reader). PHB 2014 p.42 Tiefling Infernal Legacy
+// fixes the free Hellish Rebuke instance "as a 2nd-level spell" (cast_level: 2
+// on the disk row) — the S313 census found this as the ONLY level-stated face
+// in either edition (Drow Magic / Merge With Stone / every 2024 lineage text
+// names no level). When present the grant's fixed level IS castLevel: the level
+// gate rides it (a selection past it pays a slot — CLA-312 extended to the
+// grant's own level) and the AUTHORIZED free instance resolves AT it through
+// the file's existing upcast machinery (the effective-level + modifiedSpell
+// {level, baseLevel} stamp in prepareSpellCast) — never a parallel level
+// system. A face WITHOUT the qualification is byte-identical to the S293
+// landing (base-level resolution, pinned).
 
 const RACE_LINEAGE_FEATURE_TYPES = new Set(['elfish_lineage', 'gnomish_lineage', 'fiendish_legacy']);
 
@@ -229,13 +243,19 @@ function resolveRaceLineageOptionName(playerStats, campaignName) {
 // Validate a usage spec's shape (no-fallback law): uses = positive integer or
 // the disk idiom 'proficiency_bonus' (the Goliath Cloud's Jaunt spelling —
 // races.json subrace automation); recharge = 'long_rest' (every book face this
-// build encodes recharges at the Long Rest). A malformed spec is LOUD and the
-// spell's free-cast leg is refused — the cast falls through to slot payment
-// (fail-safe toward consumption, never toward free-casting).
+// build encodes recharges at the Long Rest). S313: the optional book-stated
+// cast level (castLevel — the 2024 sibling of the 5e free_cast cast_level face;
+// PHB 2014 Tiefling "as a 2nd-level spell" is the only book-stated face and it
+// sits on the 5e lane) carries the SAME bar: a positive integer, malformed →
+// loud refusal (never a silent base-level fallback). A malformed spec is LOUD
+// and the spell's free-cast leg is refused — the cast falls through to slot
+// payment (fail-safe toward consumption, never toward free-casting).
 function isRaceFreeCastSpec(spec) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return false;
   const usesValid = (Number.isInteger(spec.uses) && spec.uses > 0) || spec.uses === 'proficiency_bonus';
-  return usesValid && spec.recharge === 'long_rest';
+  if (!usesValid || spec.recharge !== 'long_rest') return false;
+  if (spec.castLevel !== undefined && (!Number.isInteger(spec.castLevel) || spec.castLevel < 1)) return false;
+  return true;
 }
 
 // This character's race-grant free-cast usage specs — ONE shape for both
@@ -267,7 +287,7 @@ function collectLineageFreeCastSpecs(playerStats, campaignName) {
       const spec = option[`${key}FreeCast`];
       if (spec === undefined) continue; // no stated limit = unlimited (Beguiling precedent)
       if (!isRaceFreeCastSpec(spec)) {
-        console.error(`[spellPreparationService] malformed ${key}FreeCast on lineage option "${option.name}" for ${playerStats?.name} — expected { uses: positive-integer | 'proficiency_bonus', recharge: 'long_rest' }; the free-cast leg for "${spellName}" is refused (slot payment only):`, spec);
+        console.error(`[spellPreparationService] malformed ${key}FreeCast on lineage option "${option.name}" for ${playerStats?.name} — expected { uses: positive-integer | 'proficiency_bonus', recharge: 'long_rest', castLevel?: positive-integer }; the free-cast leg for "${spellName}" is refused (slot payment only):`, spec);
         continue;
       }
       specs.push({ featureName: entry.name, spellName, spec, minCharacterLevel: Number(gate[1]) });
@@ -318,13 +338,15 @@ export function raceFreeCastLatchKey(featureName, spellName) {
   return `_${featureName.replace(/\s+/g, '_')}_${spellName.replace(/\s+/g, '_')}_freeCastCount`;
 }
 
-// The race-grant channel's verdict for one cast: true = the book free-cast leg
-// is available (the latch holds uses); false = a spec matched the spell but the
-// latch is spent or the grant doesn't cover THIS cast (the FREE_CAST_CHECKS
-// entry's `|| undefined` then keeps the scan going — a spent race latch must
-// NOT block another feature's fresh free cast of the same spell, e.g. Shadow
-// Arts' Darkness on a Drow Warrior). No matching spec → false → undefined.
-function raceGrantFreeCastAvailable({ playerName, spellName, spellLevel, playerStats, campaignName }) {
+// The race-grant spec whose free-cast instance covers THIS cast — the
+// channel's gates in ONE place (spell-name match, the character-level gate,
+// the level gate, latch availability). The FIRST spec passing the pre-latch
+// gates decides: fresh → the spec; spent → null (the FREE_CAST_CHECKS entry's
+// `|| undefined` then keeps the scan going — a spent race latch must NOT block
+// another feature's fresh free cast of the same spell, e.g. Shadow Arts'
+// Darkness on a Drow Warrior). S313: the cast-level stamp reads the decided
+// spec's face — one decision, one source.
+function findAuthorizedRaceGrantSpec({ playerName, spellName, spellLevel, playerStats, campaignName }) {
   for (const spec of collectRaceGrantFreeCastSpecs(playerStats, campaignName)) {
     if (spec.spellName !== spellName) continue;
     // Level gate: the grant unlocks at the character level the disk key names
@@ -335,16 +357,43 @@ function raceGrantFreeCastAvailable({ playerName, spellName, spellLevel, playerS
       if (playerStats?.level == null) continue;
       if (playerStats.level < spec.minCharacterLevel) continue;
     }
-    // CLA-312 feat-lane law: the free cast is fixed to the spell's base level —
-    // an escalated upcast selection pays a slot instead.
-    if (freeCastGrantPastBaseLevel(null, playerStats, spellName, spellLevel)) continue;
+    // CLA-312 feat-lane law: the free cast is fixed to the grant's level — an
+    // escalated selection pays a slot instead. S313: when the grant names a
+    // book-stated cast level, THAT is the grant's fixed level (PHB 2014 p.42
+    // Tiefling: hellish rebuke "as a 2nd-level spell"); a selection past it
+    // pays. Faces without the qualification keep the S293 base-level gate
+    // byte-identically.
+    if (spec.spec.castLevel != null) {
+      if (Number(spellLevel) > Number(spec.spec.castLevel)) continue;
+    } else if (freeCastGrantPastBaseLevel(null, playerStats, spellName, spellLevel)) {
+      continue;
+    }
     const maxUses = raceFreeCastMaxUses(spec.spec, playerStats);
     if (maxUses == null) continue; // the loud refusal already fired — no fabricated count
     const stored = getRuntimeValue(playerName, raceFreeCastLatchKey(spec.featureName, spellName), campaignName);
     const count = stored != null ? Number(stored) : maxUses;
-    return count > 0;
+    return count > 0 ? spec : null;
   }
-  return false;
+  return null;
+}
+
+// The race-grant channel's verdict for one cast: true = the book free-cast leg
+// is available (the latch holds uses); false = a spec matched the spell but the
+// latch is spent or the grant doesn't cover THIS cast. No matching spec → false.
+function raceGrantFreeCastAvailable(ctx) {
+  return findAuthorizedRaceGrantSpec(ctx) !== null;
+}
+
+// S313: the book-stated cast level of the race-grant free-cast instance that
+// covers THIS cast — null when no spec covers the cast (latch spent, below the
+// character gate, or a selection past the grant's level) or when the covering
+// spec carries no level qualification (those faces resolve at the spell's own
+// level exactly as S293 landed them). The cast lane lifts the AUTHORIZED free
+// instance onto this level through the existing upcast machinery — never a
+// parallel level system.
+function raceGrantFreeCastCastLevel(ctx) {
+  const spec = findAuthorizedRaceGrantSpec(ctx);
+  return spec ? spec.spec.castLevel ?? null : null;
 }
 
 // Per-spell counter probe: returns the feature name when the stored latch exists and
@@ -1627,6 +1676,33 @@ function applyConcentrationTracking({ spell, shouldSetConcentration, oldConcentr
   }
 }
 
+// S313: the level the AUTHORIZED race-grant free instance resolves at — the
+// book-stated cast level when the covering grant names one (PHB 2014 p.42
+// Tiefling Infernal Legacy: hellish rebuke "as a 2nd-level spell", cast_level:
+// 2 on the disk row), the selected level otherwise. Hoisted out of
+// prepareSpellCast to hold its complexity ceiling (§45 idiom). The lift RIDES
+// the file's existing upcast machinery: the resolved level feeds the SAME
+// {level, baseLevel} modifiedSpell stamp an upcast uses, and the execution hub
+// reads the stamped level (resolveCastDamage → spell.level) — never a parallel
+// level system. The authorization re-query at the caller ran at the SELECTED
+// level (the CLA-312 gate is byte-identical, and the grant's own level gates
+// the free leg inside findAuthorizedRaceGrantSpec); a face WITHOUT the
+// qualification resolves at the spell's own level exactly as S293 landed it
+// (the resolver returns null).
+function resolveRaceGrantFreeCastLevel(spell, { isFreeCast, effectiveSpellLevel, playerName, playerStats, campaignName }) {
+  if (!isFreeCast) return effectiveSpellLevel;
+  const stamped = raceGrantFreeCastCastLevel({ playerName, spellName: spell.name, spellLevel: effectiveSpellLevel, playerStats, campaignName });
+  if (stamped == null) return effectiveSpellLevel;
+  if (stamped < spell.level) {
+    // A cast level below the spell's own level is a contradictory disk face —
+    // the spell's level is the only legal resolution. Refuse the stamp LOUD
+    // (no-fallback law: never silently resolve below the row).
+    console.error(`[spellPreparationService] race-grant free-cast cast level ${stamped} is below "${spell.name}"'s own level ${spell.level} — contradictory disk face; refusing the stamp and resolving at the spell's own level:`, { playerName, spellName: spell.name });
+    return spell.level;
+  }
+  return stamped;
+}
+
 export async function prepareSpellCast(spell, metaCtx, { playerName, playerStats, campaignName, isUpcast, upcastLevel, usePsionicPayment, usePsychicDamage, freeCastAuthorized }) {
   const result = {
     modifiedSpell: { ...spell },
@@ -1660,6 +1736,11 @@ export async function prepareSpellCast(spell, metaCtx, { playerName, playerStats
     resolveFreeCastPayment({ spell, freeCastAuthorized, playerName, playerStats, effectiveSpellLevel, campaignName }),
     playerName, campaignName);
 
+  // S313: the book-stated cast level of the authorized race-grant free instance
+  // (hoisted helper — full rationale on resolveRaceGrantFreeCastLevel).
+  const resolvedSpellLevel = resolveRaceGrantFreeCastLevel(spell,
+    { isFreeCast, effectiveSpellLevel, playerName, playerStats, campaignName });
+
   // CLA-138: arm-time "Skip Concentration" choice on a free-cast feature
   // (Fey Reinforcements → Summon Fey) — honored only on the free cast itself
   // (fix#341(a): gated on the intersection, not the raw flag).
@@ -1681,13 +1762,15 @@ export async function prepareSpellCast(spell, metaCtx, { playerName, playerStats
 
   const isQuickRitualCast = isQuickRitualGrant(spell, playerStats, playerName, campaignName, isUpcast);
 
-  consumeSpellResource(spell, result, { isWgbSpell, isEyebiteRecast, isUpcast, isFreeCast, isQuickRitualCast, isWarlock, effectiveSpellLevel, playerName, playerStats, campaignName });
+  consumeSpellResource(spell, result, { isWgbSpell, isEyebiteRecast, isUpcast, isFreeCast, isQuickRitualCast, isWarlock, effectiveSpellLevel: resolvedSpellLevel, playerName, playerStats, campaignName });
 
   applyConcentrationTracking({ spell, shouldSetConcentration, oldConcentrationSpell, isReMark, playerName, playerStats, campaignName });
 
-  // Build modified spell
-  const modifiedSpell = effectiveSpellLevel !== spell.level
-    ? { ...spell, level: effectiveSpellLevel, baseLevel: spell.level }
+  // Build modified spell — the S313-stamped resolved level rides the SAME
+  // {level, baseLevel} upcast shape (a free instance with a book-stated cast
+  // level is indistinguishable downstream from an upcast at that level).
+  const modifiedSpell = resolvedSpellLevel !== spell.level
+    ? { ...spell, level: resolvedSpellLevel, baseLevel: spell.level }
     : { ...spell };
 
   // CLA-138: the free cast carries the arm-time no-Concentration option onward —

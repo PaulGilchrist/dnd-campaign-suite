@@ -75,7 +75,7 @@ import { handle as handleCosmicOmen } from './handlers/class-sorcerer/cosmicOmen
 import { handle as handleTwinklingConstellation } from './handlers/class-sorcerer/twinklingConstellationHandler.js';
 import { handle as handleTacticalMind } from './handlers/class-fighter-rogue/tacticalMindHandler.js';
 import { handle as handleCombatSuperiority } from './handlers/class-fighter-rogue/combatSuperiorityHandler.js';
-import { handleCombatSuperiorityBonusAction, handleCombatSuperiorityReaction, handleCombatSuperiorityGrantAttack, handleCombatSuperiorityMovement, handleCombatSuperioritySkillCheck, handleCombatSuperiorityCommandingPresenceReaction, handleAttackRiderPrompt, handleSkillCheckPrompt } from './handlers/class-fighter-rogue/combatSuperiorityHandler.js';
+import { handleCombatSuperiorityBonusAction, handleCombatSuperiorityReaction, handleCombatSuperiorityGrantAttack, handleCombatSuperiorityMovement, handleCombatSuperioritySkillCheck, handleCombatSuperiorityCommandingPresenceReaction, handleCombatSuperiorityDeclaration, handleAttackRiderPrompt, handleSkillCheckPrompt } from './handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 import { handle as handleKnowEnemy } from './handlers/class-fighter-rogue/knowEnemyHandler.js';
 import { handle as handleWarBond } from './handlers/class-fighter-rogue/warBondHandler.js';
 import { handle as handleWarMagicCantrip } from './handlers/class-fighter-rogue/warMagicCantripHandler.js';
@@ -394,6 +394,10 @@ const HANDLER_MAP = {
             combat_superiority_movement: handleCombatSuperiorityMovement,
              combat_superiority_skill_check: handleCombatSuperioritySkillCheck,
               combat_superiority_commanding_presence_reaction: handleCombatSuperiorityCommandingPresenceReaction,
+                // S252 F1: the 2014 Lunging Attack declaration row press
+                // (roll + expend + stamp + log; the reach extension is consumed
+                // by the next melee weapon attack's context build).
+                combat_superiority_declaration: handleCombatSuperiorityDeclaration,
                // 2026-11-29 dead-token-purge audit: the next two keys are LIVE —
                // sole producer is useCombatSuperiorityModal.js (pending-prompt
                // re-arm dispatches handlerType straight into executeHandler).

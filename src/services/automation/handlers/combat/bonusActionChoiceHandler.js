@@ -17,6 +17,7 @@ import {
     computeBeatenObservers,
     writeHiddenState,
     formatBeatenObservers,
+    withHideStealthMarker,
 } from '../../../combat/conditions/hideCheckService.js';
 
 const INTERNAL_SKILL_CHECK_EVENT = 'internal-skill-check';
@@ -93,11 +94,32 @@ async function resolveHide2014Grant(name, rollTotal, d20Val, stealthBonus, campa
         return `Hide failed! Dexterity (Stealth) check ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs Passive Wisdom (Perception) — no observer beaten; you remain visible.`;
     }
     writeHiddenState(campaignName, name, beaten.map(o => o.name));
-    const activeBuffs = getRuntimeValue(name, 'activeBuffs', campaignName) || [];
-    if (!activeBuffs.some(b => b.effect === 'advantage_on_stealth')) {
-        await setRuntimeValue(name, 'activeBuffs', [...activeBuffs, { name: 'Hide', effect: 'advantage_on_stealth' }], campaignName);
+    // S310 (S309 family extension — one adjudicated shape, all grant sites):
+    // the reveal marker is the key that unlocks hiddenRevealService's leg-2
+    // name strip (removeHiddenState removes EVERY 'invisible' condition row
+    // while the marker is present — the bare string carries no provenance). A
+    // marker stamped OVER a pre-existing SPELL invisibility would let a Hide
+    // terminator (attack roll / cast / damage taken) cut the spell's duration
+    // short — a book-true deviation: 2014 Invisibility ends when the target
+    // attacks or casts a spell, NOT when it takes damage, and Greater
+    // Invisibility exists precisely to survive hostile actions. So over a
+    // pre-existing invisibility this leg stamps NO marker. The hidden te
+    // above IS Hide's own state (leg 1 strips it on its own gate — sound);
+    // only the leg-2 key is withheld. The success outcome is KEPT: the
+    // Stealth check legitimately succeeded.
+    const currentConditions = getRuntimeValue(name, 'activeConditions', campaignName) || [];
+    const alreadyInvisible = currentConditions.some(c => String(c).toLowerCase() === 'invisible');
+    if (!alreadyInvisible) {
+        // S306: merge, never drop — the reveal marker survives a pre-existing
+        // advantage_on_stealth buff (Blessing of the Trickster); see
+        // hideCheckService.withHideStealthMarker.
+        const activeBuffs = getRuntimeValue(name, 'activeBuffs', campaignName) || [];
+        await setRuntimeValue(name, 'activeBuffs', withHideStealthMarker(activeBuffs), campaignName);
     }
-    return `Hide successful! Dexterity (Stealth) check ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs Passive Wisdom (Perception) — hidden from ${formatBeatenObservers(beaten)}.`;
+    const alreadyInvisibleClause = alreadyInvisible
+        ? ' You are already invisible from another effect; its duration is untouched.'
+        : '';
+    return `Hide successful! Dexterity (Stealth) check ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs Passive Wisdom (Perception) — hidden from ${formatBeatenObservers(beaten)}.${alreadyInvisibleClause}`;
 }
 
 // CLA-067 Hide: rolls Dexterity (Stealth) through the verified internal-skill-check
@@ -123,13 +145,28 @@ async function grantHide(action, playerStats, campaignName) {
         if (success) {
             const currentConditions = getRuntimeValue(name, 'activeConditions', campaignName) || [];
             const alreadyInvisible = currentConditions.some(c => String(c).toLowerCase() === 'invisible');
-            if (!alreadyInvisible) {
-                await setRuntimeValue(name, 'activeConditions', [...currentConditions, 'invisible'], campaignName);
+            // S309: the reveal marker is the key that unlocks hiddenRevealService's
+            // leg-2 name strip (removeHiddenState removes EVERY 'invisible'
+            // condition row while the marker is present — the bare string carries
+            // no provenance). A marker stamped OVER a pre-existing SPELL
+            // invisibility (invisibilityService's latch — Invisibility and Greater
+            // Invisibility both carry the bare 'invisible' condition) would let a
+            // Hide terminator (attack roll / cast / damage taken) cut the spell's
+            // duration short — a book-true deviation: 2024 PHB p.368's Hide-
+            // condition terminators end the HIDE's condition, never an
+            // independent spell's, and Greater Invisibility exists precisely to
+            // survive hostile actions. So over a pre-existing invisibility this
+            // leg stamps NOTHING — no condition re-stamp and no marker; the
+            // spell's own enders govern.
+            if (alreadyInvisible) {
+                return `Hide successful! Dexterity (Stealth) check ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs DC ${HIDE_DC} — you are already invisible from another effect; its duration is untouched.`;
             }
+            await setRuntimeValue(name, 'activeConditions', [...currentConditions, 'invisible'], campaignName);
+            // S306: merge, never drop — the reveal marker (hiddenRevealService's
+            // positive-marker gate) survives a pre-existing advantage_on_stealth
+            // buff (Blessing of the Trickster); see withHideStealthMarker.
             const activeBuffs = getRuntimeValue(name, 'activeBuffs', campaignName) || [];
-            if (!activeBuffs.some(b => b.effect === 'advantage_on_stealth')) {
-                await setRuntimeValue(name, 'activeBuffs', [...activeBuffs, { name: 'Hide', effect: 'advantage_on_stealth' }], campaignName);
-            }
+            await setRuntimeValue(name, 'activeBuffs', withHideStealthMarker(activeBuffs), campaignName);
             return `Hide successful! Dexterity (Stealth) check ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs DC ${HIDE_DC} — you gain the Invisible condition until you attack, take damage, or are detected.`;
         }
         return `Hide failed! Dexterity (Stealth) check ${rollTotal} (d20: ${d20Val} + ${stealthBonus}) vs DC ${HIDE_DC} — you remain visible.`;

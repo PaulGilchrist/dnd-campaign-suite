@@ -16,7 +16,7 @@ import { isCreatureInSilenceZone } from '../../rules/features/silenceService.js'
 import { applyWardingBond } from '../../rules/features/wardingBondService.js';
 import { wakeSleepOnDamage } from '../../rules/features/sleepService.js';
 import { breakHypnoticPatternOnDamage } from '../features/hypnoticPatternService.js';
-import { checkPsychicVeil } from '../../rules/features/psychicVeilService.js';
+import { endPsychicVeil } from '../../rules/features/psychicVeilService.js';
 // S302 — the hidden-state reveal seam: taking damage ENDS the target's hidden
 // state (the Hide popup's promise; mirrors the SP-107 wakeSleepOnDamage leg
 // below). Inert when the target carries no hidden te / Hide-granted marker.
@@ -1308,7 +1308,10 @@ async function handleWardedDamageEvents({ creature, combatSummary, characters, i
   }
   removeCombatConditionsOnDamage(creature, domination, isPlayer, campaignName);
   if (attackerName && attackerName !== creature.name) {
-    checkPsychicVeil(attackerName, campaignName);
+    // S316 — the veil's own ender family (2024 PHB Soulknife 13): dealing
+    // damage ends the veil. Keyed on the veil's buff row inside the service;
+    // honest end row on a real end (latch-gated idiom — inert without the row).
+    endPsychicVeil(attackerName, campaignName, 'target dealt damage to a creature');
   }
 
   const holyAuraSaveResult = await checkHolyAuraDamage(creature, attackerName, combatSummary, campaignName, wardDamage);

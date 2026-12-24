@@ -146,7 +146,8 @@ function clearPlayerRoundFlags(creatureName, campaignName) {
     setRuntimeValue(creatureName, '_PsychicBlade_attack_round', null, campaignName)
     setRuntimeValue(creatureName, '_PsychicBlade_secondBlade_round', null, campaignName)
     // FT-103: Reactive Strike round latch joins the CLA-297 Retaliation family here.
-    for (const latchKey of ['_Retaliation_usedRound', '_Reactive_Strike_usedRound', '_ShadowyDodge_usedRound']) {
+    // S312 Face 2: the 2014 Polearm Master reach-reaction latch joins the same family.
+    for (const latchKey of ['_Retaliation_usedRound', '_Reactive_Strike_usedRound', '_Polearm_Master_usedRound', '_ShadowyDodge_usedRound']) {
         setRuntimeValue(creatureName, latchKey, null, campaignName)
     }
     setRuntimeValue(creatureName, '_ShadowyDodge_appliedAttack', null, campaignName)

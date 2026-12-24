@@ -463,13 +463,13 @@ const CUSTOM_CASES = [
         automation: {
             type: 'poison_type',
             name: 'poison_name',
-            options: [{ name: 'Drow', spellcastingAbility: 'CHA', cantrip: 'Dancing Lights' }],
+            options: [{ name: 'Drow', spellcastingAbility: 'CHA', cantrips: ['Dancing Lights'] }],
             chooseOne: true
         },
         expected: {
             type: 'elfish_lineage',
             name: 'Real Name',
-            options: [{ name: 'Drow', spellcastingAbility: 'CHA', cantrip: 'Dancing Lights' }],
+            options: [{ name: 'Drow', spellcastingAbility: 'CHA', cantrips: ['Dancing Lights'] }],
             chooseOne: true,
             hasAutomation: true
         }
@@ -480,13 +480,13 @@ const CUSTOM_CASES = [
         automation: {
             type: 'poison_type',
             name: 'poison_name',
-            options: [{ name: 'Forest Gnome', spellcastingAbility: 'INT', cantrip: 'Minor Illusion' }],
+            options: [{ name: 'Forest Gnome', spellcastingAbility: 'INT', cantrips: ['Minor Illusion'] }],
             chooseOne: true
         },
         expected: {
             type: 'gnomish_lineage',
             name: 'Real Name',
-            options: [{ name: 'Forest Gnome', spellcastingAbility: 'INT', cantrip: 'Minor Illusion' }],
+            options: [{ name: 'Forest Gnome', spellcastingAbility: 'INT', cantrips: ['Minor Illusion'] }],
             chooseOne: true,
             hasAutomation: true
         }
@@ -497,13 +497,13 @@ const CUSTOM_CASES = [
         automation: {
             type: 'poison_type',
             name: 'poison_name',
-            options: [{ name: 'Abyssal', cantrip: 'Poison Spray' }],
+            options: [{ name: 'Abyssal', cantrips: ['Poison Spray'] }],
             chooseOne: true
         },
         expected: {
             type: 'fiendish_legacy',
             name: 'Real Name',
-            options: [{ name: 'Abyssal', cantrip: 'Poison Spray' }],
+            options: [{ name: 'Abyssal', cantrips: ['Poison Spray'] }],
             chooseOne: true,
             hasAutomation: true
         }

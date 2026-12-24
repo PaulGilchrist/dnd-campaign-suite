@@ -1,29 +1,43 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-23
 // elfishLineageHandler — unit seam map.
+//
+// S305 FACE 3 (Class C unification): the handler carries NO hand-copied lineage
+// roster — the disk (public/data/2024/races.json Elfish Lineage automation
+// options) is the ONE source. This file's fixtures mirror the DISK option shape
+// (cantrips array — S305 FACE 1) so rule-data edits fail here on purpose. The
+// retired runtime keys (_elfishLineageAbility/Cantrip/Level3/Level5) and their
+// getters are GONE (full-trace census: zero production readers — grants read
+// the disk option via spellCalc2024). The wizard-cantrip swap seam keeps its
+// disk-sourced seed on the confirm lane (High Elf: cantrips[0]).
 //
 // This file OWNS:
 // - handle() router: modal when unselected, popup with subrace-authoritative
 //   lineage when already selected (CLA-118: never a stale runtime value).
-// - confirmElfisLineage() / changeElfisLineageCantrip():
-//   exact runtime-key write pins (selection/ability/cantrip/level3/level5/
-//   wizardCantrip) — the keys other suites mock against live here.
-// - the six getters as one getter→key delegation table.
+// - confirmElfisLineage(): disk-resolve of the chosen name against the
+//   character's automation row; the selection write + the High Elf wizard-
+//   cantrip seed (disk-sourced); LOUD zero-write refusal for names absent from
+//   disk (no-fallback law).
+// - changeElfisLineageCantrip(): the swap seam's write leg.
+// - the live getters (selection / wizardCantrip) as getter→key delegation pins.
 // - resolveElfishLineage() CLA-118 precedence: race.lineage > race.subrace.name
 //   > legacy _elfishLineageSelection runtime key > null.
 // - elfishLineageSpeedBonus() guards: trait gating (specialActions AND
 //   passives lanes), Wood Elf only, absolute-speed guard, missing-speedBonus
 //   console.error.
-// - stampElfishLineageRuntime() CLA-118 wizard seam: one merged setRuntimeObject
-//   write, High Elf wizard-cantrip swap, unknown-subrace guard.
+// - stampElfishLineageRuntime() CLA-118 wizard seam: ONE merged selection write
+//   (ruling 5.5(1) — the subrace name IS the lineage name, no roster needed);
+//   missing/non-string subrace refuses LOUDLY with zero writes. Grant-lane
+//   validation of an unknown-but-string name lives at the READ lanes (an
+//   unmatched name grants nothing, honestly).
 //
 // Owned ELSEWHERE (do not re-pin here):
 // - charSummaryCalc.cla118-lineage-speed.test.js — sheet SPEED LINE arithmetic.
 // - speedUtils.cla118-elfish-lineage.test.js — applyElfisLineageSpeed base
 //   seeding (its channel-preference cases re-run this file's resolves).
+// - spellCalc2024-lineage.test.js — the disk-option grant lane.
 //
 // Deterministic: pure functions over an in-memory runtime-store mock, no
-// timers, no DOM, no network. LINEAGE_DATA below intentionally mirrors the
-// handler's ELVEN_LINEAGES so rule-data edits fail here on purpose.
+// timers, no DOM, no network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
@@ -34,10 +48,6 @@ import {
     elfishLineageSpeedBonus,
     stampElfishLineageRuntime,
     getElfisLineageSelection,
-    getElfisLineageAbility,
-    getElfisLineageCantrip,
-    getElfisLineageLevel3Spell,
-    getElfisLineageLevel5Spell,
     getElfisLineageWizardCantrip,
 } from './elfishLineageHandler.js';
 
@@ -59,27 +69,50 @@ function makePlayerStats(overrides = {}) {
     };
 }
 
-const LINEAGE_DATA = {
-    Drow: {
-        ability: 'Charisma',
-        cantrip: 'Dancing Lights',
-        level3: 'Faerie Fire',
-        level5: 'Darkness',
+// Mirrors the disk Elfish Lineage option shape (S305 FACE 1 cantrips array) —
+// rule-data edits fail here on purpose.
+const ELF_OPTIONS = [
+    {
+        name: 'Drow',
+        spellcastingAbility: 'CHA',
+        cantrips: ['Dancing Lights'],
+        level3Spell: 'Faerie Fire',
+        level3SpellFreeCast: { uses: 1, recharge: 'long_rest' },
+        level5Spell: 'Darkness',
+        level5SpellFreeCast: { uses: 1, recharge: 'long_rest' },
+        darkvisionRange: '120',
     },
-    'High Elf': {
-        ability: 'Intelligence',
-        cantrip: 'Prestidigitation',
-        level3: 'Detect Magic',
-        level5: 'Misty Step',
-        wizardCantrip: 'Prestidigitation',
+    {
+        name: 'High Elf',
+        spellcastingAbility: 'INT',
+        cantrips: ['Prestidigitation'],
+        level3Spell: 'Detect Magic',
+        level3SpellFreeCast: { uses: 1, recharge: 'long_rest' },
+        level5Spell: 'Misty Step',
+        level5SpellFreeCast: { uses: 1, recharge: 'long_rest' },
+        wizardCantripSwap: true,
     },
-    'Wood Elf': {
-        ability: 'Wisdom',
-        cantrip: 'Druidcraft',
-        level3: 'Longstrider',
-        level5: 'Pass Without Trace',
+    {
+        name: 'Wood Elf',
+        spellcastingAbility: 'WIS',
+        cantrips: ['Druidcraft'],
+        level3Spell: 'Longstrider',
+        level3SpellFreeCast: { uses: 1, recharge: 'long_rest' },
+        level5Spell: 'Pass Without Trace',
+        level5SpellFreeCast: { uses: 1, recharge: 'long_rest' },
+        speedBonus: 5,
     },
-};
+];
+
+function makeElfStats(overrides = {}) {
+    return makePlayerStats({
+        race: { name: 'Elf' },
+        automation: {
+            specialActions: [{ type: 'elfish_lineage', name: 'Elfish Lineage', options: ELF_OPTIONS }],
+        },
+        ...overrides,
+    });
+}
 
 describe('elfishLineageHandler', () => {
     beforeEach(() => {
@@ -132,43 +165,67 @@ describe('elfishLineageHandler', () => {
     });
 
     describe('confirmElfisLineage', () => {
-        it.each(Object.entries(LINEAGE_DATA))('stores lineage data for %s', async (lineage, data) => {
-            const result = await confirmElfisLineage(makePlayerStats(), lineage, 'test-campaign');
+        it.each(ELF_OPTIONS.map(o => o.name))('stores the selection for %s and composes the popup from the disk option', async (lineage) => {
+            const result = await confirmElfisLineage(makeElfStats(), lineage, 'test-campaign');
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe('Elfish Lineage');
-            expect(result.payload.description).toBe(`Selected ${lineage} lineage. Spellcasting ability: ${data.ability}.`);
+            // the disk short name maps to the canonical long name — never a
+            // second hand-copied vocabulary.
+            const expectedAbility = { Drow: 'Charisma', 'High Elf': 'Intelligence', 'Wood Elf': 'Wisdom' }[lineage];
+            expect(result.payload.description).toBe(`Selected ${lineage} lineage. Spellcasting ability: ${expectedAbility}.`);
+            // the popup's automation face carries the DISK options.
             expect(result.payload.automation.type).toBe('elfish_lineage');
+            expect(result.payload.automation.options.map((o) => o.name)).toEqual(['Drow', 'High Elf', 'Wood Elf']);
 
+            // S305 FACE 3: the selection is the write (plus the High Elf swap
+            // seed) — the retired grant keys are never stamped.
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'TestHero', '_elfishLineageSelection', lineage, 'test-campaign'
             );
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestHero', '_elfishLineageAbility', data.ability, 'test-campaign'
-            );
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestHero', '_elfishLineageCantrip', data.cantrip, 'test-campaign'
-            );
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestHero', '_elfishLineageLevel3', data.level3, 'test-campaign'
-            );
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestHero', '_elfishLineageLevel5', data.level5, 'test-campaign'
-            );
-            if (data.wizardCantrip) {
-                expect(setRuntimeValue).toHaveBeenCalledWith(
-                    'TestHero', '_elfishLineageWizardCantrip', data.wizardCantrip, 'test-campaign'
-                );
-            }
         });
 
-        it.each(['Nonexistent', '', undefined])('returns error popup for invalid lineage %s', async (lineage) => {
-            const result = await confirmElfisLineage(makePlayerStats(), lineage, 'test-campaign');
+        it('seeds the High Elf wizard-cantrip swap from the disk cantrips face (never a hardcoded name)', async () => {
+            const result = await confirmElfisLineage(makeElfStats(), 'High Elf', 'test-campaign');
+
+            expect(setRuntimeValue).toHaveBeenCalledWith(
+                'TestHero', '_elfishLineageWizardCantrip', 'Prestidigitation', 'test-campaign'
+            );
+            expect(result.payload.description).toContain('Selected High Elf lineage');
+        });
+
+        it('refuses the swap seed LOUDLY (zero seed writes) when wizardCantripSwap rides a corrupt cantrips face', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const stats = makeElfStats({
+                automation: {
+                    specialActions: [{
+                        type: 'elfish_lineage', name: 'Elfish Lineage',
+                        options: [{ name: 'High Elf', spellcastingAbility: 'INT', wizardCantripSwap: true, cantrips: 'Prestidigitation' }],
+                    }],
+                },
+            });
+
+            await confirmElfisLineage(stats, 'High Elf', 'test-campaign');
+
+            // the selection still lands (the name IS on the disk row here); the
+            // corrupt cantrips face refuses ONLY its seed — loudly.
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', '_elfishLineageSelection', 'High Elf', 'test-campaign');
+            expect(setRuntimeValue.mock.calls.some(c => c[1] === '_elfishLineageWizardCantrip')).toBe(false);
+            expect(errorSpy).toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it.each(['Nonexistent', '', undefined])('refuses LOUDLY with zero writes for a name absent from disk (%s)', async (lineage) => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await confirmElfisLineage(makeElfStats(), lineage, 'test-campaign');
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toBe('No lineage selected.');
+            expect(errorSpy).toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
         });
     });
 
@@ -188,12 +245,10 @@ describe('elfishLineageHandler', () => {
     describe('runtime getters', () => {
         // Each getter is a one-line delegation to getRuntimeValue on its exact
         // key — pinned as a table so a renamed key fails here, once, clearly.
+        // The retired grant-key getters (ability/cantrip/level3/level5) are gone
+        // with the roster (S305 FACE 3).
         it.each([
             ['getElfisLineageSelection', getElfisLineageSelection, '_elfishLineageSelection'],
-            ['getElfisLineageAbility', getElfisLineageAbility, '_elfishLineageAbility'],
-            ['getElfisLineageCantrip', getElfisLineageCantrip, '_elfishLineageCantrip'],
-            ['getElfisLineageLevel3Spell', getElfisLineageLevel3Spell, '_elfishLineageLevel3'],
-            ['getElfisLineageLevel5Spell', getElfisLineageLevel5Spell, '_elfishLineageLevel5'],
             ['getElfisLineageWizardCantrip', getElfisLineageWizardCantrip, '_elfishLineageWizardCantrip'],
         ])('%s reads %s verbatim', (_label, getter, key) => {
             getRuntimeValue.mockReturnValue('SENTINEL');
@@ -227,7 +282,7 @@ describe('elfishLineageHandler', () => {
     });
 
     describe('elfishLineageSpeedBonus (CLA-118)', () => {
-        const woodElfOption = { name: 'Wood Elf', spellcastingAbility: 'Wisdom', cantrip: 'Druidcraft', level3Spell: 'Longstrider', level5Spell: 'Pass Without Trace', speedBonus: 5 };
+        const woodElfOption = { name: 'Wood Elf', spellcastingAbility: 'Wisdom', cantrips: ['Druidcraft'], level3Spell: 'Longstrider', level5Spell: 'Pass Without Trace', speedBonus: 5 };
 
         it('returns 5 for a 2024 Wood Elf resolved via subrace with no runtime key', () => {
             getRuntimeValue.mockReturnValue(null);
@@ -276,7 +331,7 @@ describe('elfishLineageHandler', () => {
             getRuntimeValue.mockReturnValue(null);
             const stats = makePlayerStats({
                 race: { name: 'Elf', speed: 30, subrace: { name: 'Wood Elf' } },
-                automation: { specialActions: [{ type: 'elfish_lineage', options: [{ name: 'Wood Elf', cantrip: 'Druidcraft' }] }] },
+                automation: { specialActions: [{ type: 'elfish_lineage', options: [{ name: 'Wood Elf', cantrips: ['Druidcraft'] }] }] },
             });
             expect(elfishLineageSpeedBonus(stats, 'test-campaign')).toBe(0);
             expect(spy).toHaveBeenCalled();
@@ -285,7 +340,7 @@ describe('elfishLineageHandler', () => {
     });
 
     describe('stampElfishLineageRuntime (CLA-118 wizard seam)', () => {
-        it('writes all runtime lineage keys in one merged write', () => {
+        it('writes the ONE live key (selection) in one merged write — the subrace name IS the lineage (ruling 5.5(1); no roster needed)', () => {
             stampElfishLineageRuntime('ElfTest', 'Drow', 'test-campaign');
             expect(setRuntimeObject).toHaveBeenCalledTimes(1);
             const [name, patch, campaign] = setRuntimeObject.mock.calls[0];
@@ -293,24 +348,33 @@ describe('elfishLineageHandler', () => {
             expect(campaign).toBe('test-campaign');
             expect(patch).toEqual({
                 _elfishLineageSelection: 'Drow',
-                _elfishLineageAbility: 'Charisma',
-                _elfishLineageCantrip: 'Dancing Lights',
-                _elfishLineageLevel3: 'Faerie Fire',
-                _elfishLineageLevel5: 'Darkness',
             });
         });
 
-        it('includes the wizard cantrip swap for High Elf', () => {
-            stampElfishLineageRuntime('ElfTest', 'High Elf', 'test-campaign');
-            expect(setRuntimeObject.mock.calls[0][1]._elfishLineageWizardCantrip).toBe('Prestidigitation');
+        it('stamps a string subrace name even when no disk option matches it — the READ lanes validate against disk (an unmatched name grants nothing, honestly)', () => {
+            // S305 FACE 3: the roster-dependent "unknown subrace" refusal is
+            // retired with the roster; the stamp reflects what the wizard
+            // persisted, and every grant lane (spellCalc2024 option lookup,
+            // speed-bonus lane, Darkvision lane, getTraits) matches the name
+            // against the disk options at READ time — no match = no grant.
+            stampElfishLineageRuntime('ElfTest', 'Moon Elf', 'test-campaign');
+            expect(setRuntimeObject).toHaveBeenCalledTimes(1);
+            expect(setRuntimeObject).toHaveBeenCalledWith('ElfTest', { _elfishLineageSelection: 'Moon Elf' }, 'test-campaign');
         });
 
-        it('logs an error and writes nothing for an unknown subrace', () => {
-            const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            stampElfishLineageRuntime('ElfTest', 'Moon Elf', 'test-campaign');
-            expect(setRuntimeObject).not.toHaveBeenCalled();
-            expect(spy).toHaveBeenCalled();
-            spy.mockRestore();
-        });
+        it.each([
+            ['empty string', ''],
+            ['undefined', undefined],
+            ['null', null],
+            ['non-string', 42],
+        ])(
+            'logs an error and writes nothing for a missing/invalid subrace name (%s)', (label, value) => {
+                const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                stampElfishLineageRuntime('ElfTest', value, 'test-campaign');
+                expect(setRuntimeObject).not.toHaveBeenCalled();
+                expect(spy).toHaveBeenCalled();
+                spy.mockRestore();
+            }
+        );
     });
 });

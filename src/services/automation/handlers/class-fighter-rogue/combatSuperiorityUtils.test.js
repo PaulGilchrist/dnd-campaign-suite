@@ -14,6 +14,7 @@ import {
     buildManeuverNotFoundPopup,
     processManeuverSaveResult,
     buildManeuverSaveDescription,
+    applyEvasiveFootworkTurnEnd,
 } from './combatSuperiorityUtils.js';
 import { setCombatSummaryCache } from '../../../../services/encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -368,5 +369,89 @@ describe('processManeuverSaveResult — push branch push-distance contract (fixp
             targetName: 'Goblin',
         }));
         errorSpy.mockRestore();
+    });
+});
+
+// ── S252 F2: Evasive Footwork (2014) turn-end "stopped moving" consumer ───
+// BOOK: "When you move, you can expend one superiority die, rolling the die
+// and adding the number rolled to your AC until you stop moving." The turn
+// end is the tightest observable stop seam (the holder cannot move again until
+// their next turn; the app has no mid-turn movement-stop observer). The
+// 2024 ac_bonus_disengage twin (same row name, same trio surface) has a
+// DIFFERENT book duration — "until the start of your next turn" — and the
+// holder's rules field (strict '5e') discriminates.
+
+describe('applyEvasiveFootworkTurnEnd (S252 F2)', () => {
+    const HOLDER = 'EvasiveFighter';
+
+    const mockTrio = (overrides = {}) => {
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name !== HOLDER) return undefined;
+            const routed = {
+                baitAndSwitchActive: true,
+                baitAndSwitchBonus: 4,
+                baitAndSwitchSource: 'Evasive Footwork',
+                ...overrides,
+            };
+            return routed[key];
+        });
+    };
+
+    it('5e holder + armed trio at turn end: clears the trio + logs the stop-moving row', async () => {
+        mockTrio();
+
+        await applyEvasiveFootworkTurnEnd(CAMPAIGN, HOLDER, '5e');
+
+        expect(setRuntimeValue).toHaveBeenCalledWith(HOLDER, 'baitAndSwitchActive', null, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith(HOLDER, 'baitAndSwitchBonus', null, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith(HOLDER, 'baitAndSwitchSource', null, CAMPAIGN);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'automation',
+            automationType: 'evasive_footwork_stopped_moving',
+            characterName: HOLDER,
+        }));
+    });
+
+    it('2024 holder: the trio stays armed — the 2024 book duration is "until the start of your next turn" (its clock is book-true)', async () => {
+        mockTrio();
+
+        await applyEvasiveFootworkTurnEnd(CAMPAIGN, HOLDER, '2024');
+
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('a record WITHOUT a rules field: the trio stays armed — no fabricated ruleset (no-fallback law)', async () => {
+        mockTrio();
+
+        await applyEvasiveFootworkTurnEnd(CAMPAIGN, HOLDER, undefined);
+
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('a different maneuver source on the trio surface (Bait and Switch): untouched', async () => {
+        mockTrio({ baitAndSwitchSource: 'Bait and Switch' });
+
+        await applyEvasiveFootworkTurnEnd(CAMPAIGN, HOLDER, '5e');
+
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('disarmed trio (idempotent second call): zero writes, zero rows', async () => {
+        mockTrio({ baitAndSwitchActive: undefined });
+
+        await applyEvasiveFootworkTurnEnd(CAMPAIGN, HOLDER, '5e');
+
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('no outgoing name: zero writes', async () => {
+        await applyEvasiveFootworkTurnEnd(CAMPAIGN, null, '5e');
+
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 });

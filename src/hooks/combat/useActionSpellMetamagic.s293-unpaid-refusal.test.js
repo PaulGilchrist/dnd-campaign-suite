@@ -4,8 +4,11 @@
 // the 2024 Tiefling Ray of Sickness / Ray of Enfeeblement flow). An honest
 // slotConsumed:false from prepareSpellCast refuses before executeSpellCast:
 // no cast, no effects, zero slot bytes. The paid face stays byte-identical
-// (no narrowing). The sorcerer queued-action lane (no prepareSpellCast seam
-// there) is out of this gate's reach — cited in the S293 report.
+// (no narrowing). The sorcerer queued-action lane had no prepareSpellCast seam
+// when this gate was filed (cited in the S293 report) — S304 BUILT that seam
+// (payQueuedActionSpellCast + the same SP-005 refusal face on both queued
+// actions); its refusal semantics are pinned in the sibling confirm/attackClick
+// suites, this file stays the non-sorcerer lane's authority.
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useActionSpellMetamagic } from './useActionSpellMetamagic.js';

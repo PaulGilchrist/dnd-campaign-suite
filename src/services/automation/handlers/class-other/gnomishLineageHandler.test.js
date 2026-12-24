@@ -1,40 +1,46 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-23
 // gnomishLineageHandler — unit seam map.
+//
+// S305 FACE 3 (Class C unification): the handler carries NO hand-copied lineage
+// roster — the disk (public/data/2024/races.json Gnomish Lineage automation
+// options) is the ONE source. This file's fixtures mirror the DISK option shape
+// (cantrips array + level1Spell — S293-corrected) so rule-data edits fail here
+// on purpose. The retired runtime keys (_gnomishLineageAbility/Cantrip/Level3/
+// Level5) and their getters are GONE (full-trace census: zero production
+// readers — grants read the disk option via spellCalc2024). The Deep Gnome
+// option is absent from disk AND from the handler (struck 2026-12-14, owner
+// ruling B); its Darkvision honor lane lives in race-rules/2024.js and reads
+// the runtime/race channels, never a roster.
 //
 // This file OWNS:
 // - handle() router: modal with {action, playerStats, campaignName} payload when
 //   unselected; popup with the full-string "(already selected)" composition when
 //   a lineage is stored.
-// - confirmGnomishLineage(): the five exact runtime-key write pins
-//   (selection/ability/cantrip/level3/level5) in exact order per lineage — the
-//   keys other suites mock against live here — plus invalid-input no-write
-//   guards. Player name and campaign are varied per lineage row so the write
-//   pins prove parameterisation, not hardcoded arguments.
-// - the five getters: API-contract pins (exact-key delegation table). Live
-//   production callers today are handle (automation/index.js router) and
-//   confirmGnomishLineage (CharSpecialActions.jsx); the getters have no
-//   production caller — kept as the handler-lane getter contract (same
-//   convention as elfish/fiendish).
+// - confirmGnomishLineage(): disk-resolve of the chosen name against the
+//   character's automation row; the ONE live runtime-key write pin
+//   (_gnomishLineageSelection); the popup's disk-sourced ability composition
+//   (short name → canonical long-name mapper); LOUD zero-write refusals for
+//   names absent from disk (no-fallback law) and for a missing trait row.
+// - getGnomishLineageSelection: API-contract pin (exact-key delegation). Live
+//   production readers of the key itself: race-rules/2024.js (getTraits + the
+//   Deep Gnome Darkvision lane).
 //
 // Owned ELSEWHERE (do not re-pin here):
 // - CharSpecialActions.gnomishLineage.test.jsx — modal open/confirm/cancel
 //   routing with the real confirmGnomishLineage over an in-memory store.
 // - useCharActionsAutomation.test.class-feature-modals.js — modal-state setter.
 // - race-rules/2024.js — summary-line reads of _gnomishLineageSelection.
+// - spellCalc2024-lineage.test.js — the disk-option grant lane (cantrips array
+//   grants, ladder gating, ability stamps).
 //
 // Deterministic: pure functions over an in-memory runtime-store mock, no
-// timers, no DOM, no network. LINEAGE_DATA below intentionally mirrors the
-// handler's GNOME_LINEAGES so rule-data edits fail here on purpose.
+// timers, no DOM, no network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
     handle,
     confirmGnomishLineage,
     getGnomishLineageSelection,
-    getGnomishLineageAbility,
-    getGnomishLineageCantrip,
-    getGnomishLineageLevel3Spell,
-    getGnomishLineageLevel5Spell,
 } from './gnomishLineageHandler.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -47,34 +53,32 @@ const { getRuntimeValue, setRuntimeValue } = await import('../../../../hooks/run
 const campaignName = 'test-campaign';
 const action = { name: 'Gnomish Lineage', automation: { type: 'gnomish_lineage' } };
 
+// Mirrors the disk Gnomish Lineage option shape (S293-corrected + S305 FACE 1
+// cantrips array) — rule-data edits fail here on purpose.
+const GNOME_OPTIONS = [
+    {
+        name: 'Forest Gnome',
+        spellcastingAbility: 'INT',
+        cantrips: ['Minor Illusion'],
+        level1Spell: 'Speak with Animals',
+        level1SpellFreeCast: { uses: 'proficiency_bonus', recharge: 'long_rest' },
+    },
+    {
+        name: 'Rock Gnome',
+        spellcastingAbility: 'INT',
+        cantrips: ['Mending', 'Prestidigitation'],
+    },
+];
+
 function makePlayerStats(overrides = {}) {
     return {
         name: 'GnomeBoy',
+        automation: {
+            specialActions: [{ type: 'gnomish_lineage', name: 'Gnomish Lineage', options: GNOME_OPTIONS }],
+        },
         ...overrides,
     };
 }
-
-// Mirrors handler GNOME_LINEAGES — rule-data edits fail here on purpose.
-const LINEAGE_DATA = {
-    'Deep Gnome': {
-        ability: 'Intelligence',
-        cantrip: 'Magic Stone',
-        level3: 'Nondetection',
-        level5: 'Passwall',
-    },
-    'Forest Gnome': {
-        ability: 'Intelligence',
-        cantrip: 'Minor Illusion',
-        level3: 'Speak with Animals',
-        level5: 'Call Lightning',
-    },
-    'Rock Gnome': {
-        ability: 'Intelligence',
-        cantrip: 'Mending',
-        level3: 'Prestidigitation',
-        level5: 'Protection from Energy',
-    },
-};
 
 describe('gnomishLineageHandler', () => {
     beforeEach(() => {
@@ -110,33 +114,35 @@ describe('gnomishLineageHandler', () => {
     });
 
     describe('confirmGnomishLineage', () => {
-        it.each(Object.entries(LINEAGE_DATA))(
-            'stores all five runtime values for %s in exact key order',
-            async (legacy, data) => {
-                const stats = makePlayerStats({ name: `Gnome-${legacy}` });
+        it.each(GNOME_OPTIONS.map(o => o.name))(
+            'stores the ONE live runtime key for %s (selection) and composes the popup from the disk option',
+            async (lineage) => {
+                const stats = makePlayerStats({ name: `Gnome-${lineage}` });
 
-                const result = await confirmGnomishLineage(stats, legacy, campaignName);
+                const result = await confirmGnomishLineage(stats, lineage, campaignName);
 
                 expect(result.type).toBe('popup');
                 expect(result.payload.type).toBe('automation_info');
                 expect(result.payload.name).toBe('Gnomish Lineage');
-                expect(result.payload.description).toBe(`Selected ${legacy} lineage. Spellcasting ability: ${data.ability}.`);
+                // the disk short name maps to the canonical long name — never a
+                // second hand-copied vocabulary.
+                expect(result.payload.description).toBe(`Selected ${lineage} lineage. Spellcasting ability: Intelligence.`);
+                // the popup's automation face carries the DISK options (the same
+                // rows the chooser presented) — never a hand-copied roster.
                 expect(result.payload.automation.type).toBe('gnomish_lineage');
-                expect(result.payload.automation.options.map((o) => o.name)).toEqual(Object.keys(LINEAGE_DATA));
+                expect(result.payload.automation.options.map((o) => o.name)).toEqual(['Forest Gnome', 'Rock Gnome']);
 
-                expect(setRuntimeValue).toHaveBeenCalledTimes(5);
-                expect(setRuntimeValue.mock.calls).toEqual([
-                    [stats.name, '_gnomishLineageSelection', legacy, campaignName],
-                    [stats.name, '_gnomishLineageAbility', data.ability, campaignName],
-                    [stats.name, '_gnomishLineageCantrip', data.cantrip, campaignName],
-                    [stats.name, '_gnomishLineageLevel3', data.level3, campaignName],
-                    [stats.name, '_gnomishLineageLevel5', data.level5, campaignName],
-                ]);
+                // S305 FACE 3: the selection is the ONE write — the retired grant
+                // keys (ability/cantrip/level3/level5) are never stamped.
+                expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+                expect(setRuntimeValue).toHaveBeenCalledWith(stats.name, '_gnomishLineageSelection', lineage, campaignName);
             }
         );
 
-        it.each(['Nonexistent', '', undefined])('returns error popup and writes nothing for invalid lineage %s', async (legacy) => {
-            const result = await confirmGnomishLineage(makePlayerStats(), legacy, campaignName);
+        it.each(['Nonexistent', '', undefined])('refuses LOUDLY with zero writes for a name absent from disk (%s)', async (lineage) => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await confirmGnomishLineage(makePlayerStats(), lineage, campaignName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
@@ -145,28 +151,39 @@ describe('gnomishLineageHandler', () => {
             expect(result.payload.automation).toEqual({
                 type: 'gnomish_lineage',
                 options: expect.arrayContaining([
-                    expect.objectContaining({ name: 'Deep Gnome' }),
                     expect.objectContaining({ name: 'Forest Gnome' }),
                     expect.objectContaining({ name: 'Rock Gnome' }),
                 ]),
             });
+            expect(errorSpy).toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('refuses LOUDLY with zero writes when the character carries no disk trait row', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await confirmGnomishLineage(
+                makePlayerStats({ automation: {} }), 'Forest Gnome', campaignName
+            );
+
+            expect(result.payload.description).toBe('No lineage selected.');
+            expect(result.payload.automation).toEqual({ type: 'gnomish_lineage', options: undefined });
+            expect(errorSpy).toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
         });
     });
 
     describe('runtime getters', () => {
-        // Each getter is a one-line delegation to getRuntimeValue on its exact
-        // key — pinned as a table so a renamed key fails here, once, clearly.
-        it.each([
-            ['getGnomishLineageSelection', '_gnomishLineageSelection', getGnomishLineageSelection, 'Forest Gnome'],
-            ['getGnomishLineageAbility', '_gnomishLineageAbility', getGnomishLineageAbility, 'Intelligence'],
-            ['getGnomishLineageCantrip', '_gnomishLineageCantrip', getGnomishLineageCantrip, 'Minor Illusion'],
-            ['getGnomishLineageLevel3Spell', '_gnomishLineageLevel3', getGnomishLineageLevel3Spell, 'Speak with Animals'],
-            ['getGnomishLineageLevel5Spell', '_gnomishLineageLevel5', getGnomishLineageLevel5Spell, 'Call Lightning'],
-        ])('%s reads %s verbatim', (_label, key, getter, value) => {
-            getRuntimeValue.mockReturnValue(value);
-            expect(getter(makePlayerStats(), campaignName)).toBe(value);
-            expect(getRuntimeValue).toHaveBeenCalledWith('GnomeBoy', key, campaignName);
+        // The getter is a one-line delegation to getRuntimeValue on its exact
+        // key — pinned so a renamed key fails here, once, clearly. The retired
+        // grant-key getters (ability/cantrip/level3/level5) are gone with the
+        // roster (S305 FACE 3).
+        it('getGnomishLineageSelection reads _gnomishLineageSelection verbatim', () => {
+            getRuntimeValue.mockReturnValue('Forest Gnome');
+            expect(getGnomishLineageSelection(makePlayerStats(), campaignName)).toBe('Forest Gnome');
+            expect(getRuntimeValue).toHaveBeenCalledWith('GnomeBoy', '_gnomishLineageSelection', campaignName);
         });
     });
 });

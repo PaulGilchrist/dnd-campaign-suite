@@ -54,6 +54,10 @@ export async function processAttackAfterResult({ hit, targetName, characterName,
     // (remove_active_buff 'Guardian Protection', expirationQueue §38).
     consumeGuardianProtectionAcBonus({ targetName, characterName, campaignName });
 
+    // S252 F1: the declared-maneuver die lapses on a non-hit (miss hygiene —
+    // the declared die rides ONLY the attack that consumed the declaration).
+    clearDeclaredManeuverDieOnMiss({ characterName, campaignName, finalHit, targetName });
+
     // Miss effects (vex, etc.)
     grantMissAdvantageEffects({ finalHit, finalAutoMiss, targetName, context, characterName, campaignName });
 
@@ -188,6 +192,29 @@ function clearRiposteDieOnMiss({ finalHit, characterName, targetName, campaignNa
         targetName: targetName || null,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[MN-017 Riposte] Error logging miss:', e); });
+}
+
+// S252 F1 — declared-maneuver die hygiene (2014 Lunging Attack declaration
+// lane, maneuverDeclaration.js): "If you hit, you add the superiority die to
+// the attack's damage roll" — the declared die folds ONLY on the attack that
+// consumed the declaration. An attack that resolves WITHOUT a hit (miss /
+// auto-miss) clears the armed declared die: the expended Superiority Die
+// bought reach only, and its face never phantom-folds into a later attack.
+// Mirrors clearRiposteDieOnMiss (MN-017) — the same miss-hygiene family, own
+// key (the 2024 dash sticky's persist envelope is untouched — MN-010).
+function clearDeclaredManeuverDieOnMiss({ characterName, campaignName, finalHit, targetName }) {
+    if (finalHit) return;
+    const declaredDie = getRuntimeValue(characterName, 'declaredManeuverDieValue', campaignName);
+    if (!(declaredDie != null && Number(declaredDie) > 0)) return;
+    setRuntimeValue(characterName, 'declaredManeuverDieValue', null, campaignName);
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'declared_maneuver_die_lapsed',
+        characterName,
+        description: `${characterName}'s declared Lunging Attack against ${targetName || 'the target'} resolved without a hit — the expended Superiority Die bought reach only; no damage added.`,
+        targetName: targetName || null,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[S252 declared-maneuver] Error logging lapse:', e); });
 }
 
 function storeRollContextAndSuperiorityPrompt({ characterName, campaignName, context, targetName, effectiveD20, bonus, hit, finalHit, isCrit }) {

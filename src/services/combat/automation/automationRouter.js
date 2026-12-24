@@ -279,6 +279,10 @@ assign(ROUTES, pushTo('specialActions'), [
     // mirroring the MN-002 movement/skill_check rows — previously routed to the
     // data-only actions bucket so it was never offered as a clickable row.
     'combat_superiority_grant_attack', 'living_legend',
+    // S252 F1: the 2014 Lunging Attack declaration row (press = the declaration
+    // act; the reach extension is consumed by the next melee weapon attack) —
+    // the MN-002/003 clickable-maneuver-row pattern.
+    'combat_superiority_declaration',
     'cloak_of_shadows', 'holy_nimbus', 'holy_aura', 'avenging_angel',
     'elder_champion', 'large_form', 'celestial_resilience', 'hunter_prey',
     'revelation_in_flesh', 'peerless_athlete', 'dragon_wings', 'clairvoyant_combatant',

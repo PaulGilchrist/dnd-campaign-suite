@@ -250,6 +250,61 @@ describe('spellDamageUtils', () => {
     });
   });
 
+  // S320 — 5e Hellish Rebuke upcast ladder completion (Class-B book-text fix).
+  // BOOK (PHB 2014 p.250 / SRD 5.1 p.154 — verified): "At Higher Levels. When you
+  // cast this spell using a spell slot of 2nd level or higher, the damage increases
+  // by 1d10 for each slot level above 1st." The disk row carried ONLY the base rung
+  // {1:'2d10'} — a stamped 2nd-level cast (the S313 Tiefling free-cast shape
+  // {level:2, baseLevel:1}, pinned at raceGrantFreeCast.test.js:511) and every slot
+  // upcast resolved the first-key fallback (2d10) instead of the book rung. The
+  // completed ladder (2d10@1st … 10d10@9th — the 2024 sibling row's shape,
+  // 2024/spells.json:7075-7085) rides the EXISTING hub consumption, no fork:
+  // resolveCastDamage → resolveSpellDamageWithTypes(spell, spell.level)
+  // (execution/index.js:78-79) → resolveLegacyFormula's highest-rung-≤-level pick
+  // (spellDamageUtils.js:170-175). NO-NUDGE: the row's level stays 1st (S305
+  // Face-2) and the base rung stays '2d10' — the display/no-save lane's first-key
+  // read (resolveSpellDamageAtLevel :44) is byte-identical.
+  describe('5e Hellish Rebuke — completed upcast ladder (S320)', () => {
+    it('the disk row carries the book-true rungs 1-9 (PHB 2014 p.250: 2d10 + 1d10 per slot above 1st)', () => {
+      const hr = disk5e('Hellish Rebuke');
+      expect(hr.level).toBe(1); // the spell's OWN level stays 1st — the fix is damage-ladder only
+      expect(hr.damage.damage_type).toBe('Fire');
+      expect(hr.damage.damage_at_slot_level).toStrictEqual({
+        '1': '2d10', '2': '3d10', '3': '4d10', '4': '5d10', '5': '6d10',
+        '6': '7d10', '7': '8d10', '8': '9d10', '9': '10d10',
+      });
+    });
+
+    it('the hub resolver rides the ladder at the cast level — base 2d10, 2nd 3d10, 3rd 4d10, 9th 10d10', () => {
+      // resolveSpellDamageWithTypes is the hub's bake resolver (execution/index.js:79).
+      const hr = disk5e('Hellish Rebuke');
+      expect(resolveSpellDamageWithTypes(hr, 1).formula).toBe('2d10');
+      expect(resolveSpellDamageWithTypes(hr, 2).formula).toBe('3d10');
+      expect(resolveSpellDamageWithTypes(hr, 3).formula).toBe('4d10');
+      expect(resolveSpellDamageWithTypes(hr, 9).formula).toBe('10d10');
+    });
+
+    it('the S313 stamped shapes resolve their book rungs — Tiefling free cast 3d10, slot upcast 4d10', () => {
+      // The free-cast lane stamps {level, baseLevel} — raceGrantFreeCast.test.js:511
+      // pins the 5e Tiefling instance at exactly this shape (PHB 2014 p.42 "as a
+      // 2nd-level spell"); the upcast twin is :560. The stamp rides the ladder
+      // through the hub resolver — the 2024 sibling mechanism pin
+      // (raceGrantFreeCast.test.js:604-625) had no 5e rungs to ride until this landed.
+      const freeCast = { ...cloneDeep(disk5e('Hellish Rebuke')), level: 2, baseLevel: 1 };
+      expect(resolveSpellDamageWithTypes(freeCast, freeCast.level).formula).toBe('3d10');
+      const upcast3 = { ...cloneDeep(disk5e('Hellish Rebuke')), level: 3, baseLevel: 1 };
+      expect(resolveSpellDamageWithTypes(upcast3, upcast3.level).formula).toBe('4d10');
+    });
+
+    it('NO NARROWING: the display/no-save lane still reads the base rung at every character level', () => {
+      // resolveSpellDamageAtLevel pins leveled rows to the first (base) key regardless
+      // of level — the Acid Arrow precedent above; the completed ladder changes
+      // nothing on this lane.
+      const hr = disk5e('Hellish Rebuke');
+      expect([1, 5, 20].map((lv) => resolveSpellDamageAtLevel(hr, lv))).toEqual(['2d10', '2d10', '2d10']);
+    });
+  });
+
   describe('resolveHealExpression', () => {
     it('resolves leveled heals to the base tier with MOD replaced and spaces collapsed, and refuses an unresolvable mod (fixpass#394)', () => {
       // Disk Cure Wounds: {1:'1d8 + MOD'...9:'9d8 + MOD'} — leveled spells take the FIRST key

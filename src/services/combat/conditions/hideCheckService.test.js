@@ -13,6 +13,8 @@
 /*   - writeHiddenState: the registerTargetEffect per-observer write.  */
 /*   - formatBeatenObservers: the citation shape.                      */
 /*   - isAlreadyHidden: the S287 getHiddenState null-check face.       */
+/*   - withHideStealthMarker: the S306 reveal-marker merge (the marker  */
+/*     survives a pre-existing Blessing of the Trickster buff).         */
 /*                                                                     */
 /*  Book anchors: 2014 Basic Rules ch.7 "HIDING" (Passive-Perception   */
 /*  contest, no flat DC) + Contests (tie → prior state); 2024 PHB      */
@@ -40,6 +42,7 @@ import {
     writeHiddenState,
     formatBeatenObservers,
     isAlreadyHidden,
+    withHideStealthMarker,
 } from './hideCheckService.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -200,5 +203,38 @@ describe('isAlreadyHidden — the S287 getHiddenState null-check face', () => {
     it('false when only OTHER creatures carry hidden rows', () => {
         getRuntimeValue.mockReturnValue([{ target: 'Goblin 1', effect: 'hidden' }]);
         expect(isAlreadyHidden(HIDER, CAMPAIGN)).toBe(false);
+    });
+});
+
+// S306 — the Hide grant's reveal marker: merge semantics. The marker
+// { name: 'Hide', effect: 'advantage_on_stealth' } is hiddenRevealService's
+// positive-marker gate (2024 PHB p.368 automatic terminators ride it); the
+// dedup is scoped to the marker's NAME+EFFECT identity, never the bare effect
+// key — a Blessing of the Trickster buff (2024 PHB Trickery Domain Cleric 3,
+// same effect key, different owner row) must NOT suppress it.
+describe('withHideStealthMarker — the reveal marker always survives (S306)', () => {
+    const HIDE_MARKER = { name: 'Hide', effect: 'advantage_on_stealth' };
+    const BLESSING = { name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: 'long_rest' };
+
+    it('appends the marker to an empty / missing list', () => {
+        expect(withHideStealthMarker([])).toEqual([HIDE_MARKER]);
+        expect(withHideStealthMarker(null)).toEqual([HIDE_MARKER]);
+        expect(withHideStealthMarker(undefined)).toEqual([HIDE_MARKER]);
+    });
+
+    it('is idempotent — an existing Hide marker (name + effect) is returned as-is, never duplicated', () => {
+        const list = [HIDE_MARKER];
+        expect(withHideStealthMarker(list)).toBe(list);
+    });
+
+    it('S306: a Blessing of the Trickster buff does NOT suppress the marker — the blessing is preserved ALONGSIDE it (merge, not drop)', () => {
+        expect(withHideStealthMarker([BLESSING])).toEqual([BLESSING, HIDE_MARKER]);
+        // The blessing row itself is untouched (its own long-rest/re-use ender).
+        expect(withHideStealthMarker([BLESSING])[0]).toBe(BLESSING);
+    });
+
+    it('preserves unrelated buffs and appends the marker after them', () => {
+        const bless = { name: 'Bless', effect: 'bless' };
+        expect(withHideStealthMarker([bless])).toEqual([bless, HIDE_MARKER]);
     });
 });

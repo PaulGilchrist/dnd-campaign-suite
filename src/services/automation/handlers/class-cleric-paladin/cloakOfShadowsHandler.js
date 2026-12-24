@@ -3,6 +3,16 @@ import { getClassFeatures } from '../../../character/classFeatures.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
 
+// S314 — the Hide reveal marker's identity, re-stated on the GRANT side (the
+// S311 precedent, invisibilityShared.js:18-19): the SAME name+effect pair
+// hideCheckService.withHideStealthMarker stamps (hideCheckService.js:80-81,
+// :93) and hiddenRevealService's leg-2 gate keys on (hiddenRevealService.js
+// :32-33, :42, :66-79). Re-stated rather than imported because the marker's
+// source-of-truth modules are hide-lane files outside this fix's fence (the
+// S311 restatement idiom — each grant-lane module carries its own copy).
+const HIDE_MARKER_NAME = 'Hide';
+const HIDE_MARKER_EFFECT = 'advantage_on_stealth';
+
 async function removeInvisibleCondition(playerName, campaignName) {
     const condStored = getRuntimeValue(playerName, 'activeConditions', campaignName) || [];
     const condArray = Array.isArray(condStored) ? condStored : [];
@@ -108,8 +118,35 @@ export async function handle(action, playerStats, campaignName) {
         hasAutomation: true,
     };
 
-    const newBuffs = [...activeBuffs, buff];
+    // S314 — the Hide reveal marker release (the S311 marker-FIRST ownership
+    // transfer, mirrored from invisibilityShared.js resolveGrantBuffs :86-103):
+    // while the marker ({name:'Hide', effect:'advantage_on_stealth'}) stands on
+    // the target, hiddenRevealService leg 2 (:66-79) removes the bare
+    // 'invisible' condition BY NAME on ANY Hide terminator — so a marker left
+    // under this grant lets an attack/cast/DAMAGE-taken terminator cut the
+    // feature's "1 minute, until Incapacitated or ending your turn in Bright
+    // Light" short (the feature's own text carries NO such terminator —
+    // BOOK > DATA > CODE). The release rides the grant buff stamp in ONE
+    // coherent write: from here the feature's duration governs the condition.
+    const releasedHideMarker = activeBuffs.some(b => b && b.name === HIDE_MARKER_NAME && b.effect === HIDE_MARKER_EFFECT);
+    const baseBuffs = releasedHideMarker
+        ? activeBuffs.filter(b => !(b && b.name === HIDE_MARKER_NAME && b.effect === HIDE_MARKER_EFFECT))
+        : activeBuffs;
+    const newBuffs = [...baseBuffs, buff];
     setRuntimeValue(playerName, 'activeBuffs', newBuffs, campaignName);
+
+    // S314 — the marker release is its OWN honest row (a distinct state change:
+    // the Hide reveal marker left the target's buff list). Emitted ONLY when
+    // the marker was actually present and removed — an inert grant (no marker)
+    // never fabricates a row (the S311 idiom, invisibilityShared.js:162-169).
+    if (releasedHideMarker) {
+        addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: playerName,
+            abilityName: action.name,
+            description: `${playerName}'s Hide reveal marker was released — ${action.name}'s invisibility now governs the Invisible condition, so Hide's auto-reveal terminators (attack / cast / damage taken) no longer cut its duration short; the feature's duration is the feature's.`,
+        }).catch((e) => { console.error("[cloakOfShadowsHandler:log-error]", e); });
+    }
 
     return {
         type: 'popup',

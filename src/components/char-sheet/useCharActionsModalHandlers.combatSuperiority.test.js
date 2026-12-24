@@ -47,6 +47,9 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorit
   handleCombatSuperiorityMovement: vi.fn(),
   handleCombatSuperioritySkillCheck: vi.fn(),
   handleCombatSuperiorityCommandingPresenceReaction: vi.fn(),
+  // S252 F1: the 2014 Lunging-Attack declaration handler [#1375 sweep attribution —
+  // S252 added the barrel export; this mock factory's census missed the file]
+  handleCombatSuperiorityDeclaration: vi.fn(),
   handleCombatSuperioritySweepingAttack: vi.fn(),
   handleAttackRiderPrompt: vi.fn(),
   handleSkillCheckPrompt: vi.fn(),

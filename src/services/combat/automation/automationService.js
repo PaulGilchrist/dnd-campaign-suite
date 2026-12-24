@@ -107,6 +107,12 @@ const INTERACTIVE_HANDLER_TYPES = new Set([
     // turn latch + 30-ft gate + die roll/spend + commanderStrikeChoice chooser →
     // executeCommanderStrikeChoice arms commanderStrikeBonus on the ally).
     'combat_superiority_grant_attack',
+    // S252 F1: the Special Actions "Lunging Attack:" declaration row (2014)
+    // dispatches handleCombatSuperiorityDeclaration → declareManeuverForAttack
+    // (validate-first gates + die roll/spend + declaredManeuver stamp + log;
+    // the reach extension is consumed by the next melee weapon attack's
+    // context build — maneuverDeclaration.js).
+    'combat_superiority_declaration',
     // SP-103: the runtime-derived "Shape-Shift:" row (visible while a shapechange
     // targetEffect is active) dispatches shapechangeHandler UNPAID (formChange:true)
     // → chooser reopens and confirmShapechangeTransform swaps forms free (RAW:

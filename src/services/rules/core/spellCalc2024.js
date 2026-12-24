@@ -169,6 +169,22 @@ function applyCantripAbilityOverride(spellAbilities, feature) {
     }
 }
 
+// S305 FACE 1: read a lineage option's `cantrips` ARRAY face — ONE canonical
+// shape (the 2024 PHB Rock Gnome grants TWO cantrips: "You know the Mending
+// and Prestidigitation cantrips"). The retired singular `cantrip` key is gone
+// (no-legacy law — no dual read). Absence is honest (empty list — no cantrip
+// grant); a present-but-malformed face is LOUD and grants nothing (no-fallback
+// law — never grant half of a corrupt face).
+function readLineageCantrips(lineageData, playerName) {
+    const cantripNames = lineageData.cantrips;
+    if (cantripNames === undefined) return [];
+    if (!Array.isArray(cantripNames) || !cantripNames.every(n => typeof n === 'string' && n.trim())) {
+        console.error(`[spellCalc2024] applyLineageFeatureSpells: malformed cantrips on lineage option "${lineageData.name}" for ${playerName}: ${JSON.stringify(cantripNames)} — expected an array of spell names; granting no cantrips`);
+        return [];
+    }
+    return cantripNames;
+}
+
 function resolveLineageName(playerStats, playerSummary) {
     const raceName = playerSummary?.race?.name;
     const subraceName = playerSummary?.race?.subrace?.name;
@@ -226,9 +242,9 @@ function applyLineageFeatureSpells(spellAbilities, feature, playerStats, playerS
     let cantripCount = 0;
     let levelSpellCount = 0;
 
-    // Add cantrip
-    const cantripName = lineageData.cantrip;
-    if (cantripName) {
+    // S305 FACE 1: the cantrip grant face is the `cantrips` ARRAY — one
+    // canonical shape (reader above; validate-first).
+    for (const cantripName of readLineageCantrips(lineageData, playerStats?.name)) {
         cantripCount++;
         addAlwaysPrepared(spellAbilities, cantripName);
         stampLegacyAbility(cantripName);
@@ -260,25 +276,30 @@ function applyLineageFeatureSpells(spellAbilities, feature, playerStats, playerS
         stampLegacyAbility(spellName);
     });
 
-    // Otherworldly Presence follow-legacy stamp: the host's
-    // cantrip_spellcasting_ability cantrip row (the info row carries cantripName;
-    // the disk face authors NO fixed ability for the derived face — the retired
-    // 'Charisma' hardcode contradicted the book's derivation rule, and the
-    // Light Bearer's fixed face keeps its own disk ability untouched). The row
-    // is created by applyCantripAbilityOverride in the PASSIVES bucket, which
-    // runs BEFORE this specialActions grant (applyAutomationSpellGrants bucket
-    // order) — stamp-if-exists; a host without the passive has no row to stamp.
+    // Otherworldly Presence follow-legacy stamp (helper below — fiendish-only).
     if (feature.type === 'fiendish_legacy' && chosenAbility) {
-        const otherworldlyPresence = (playerStats.automation?.passives || [])
-            .find(p => p.type === 'cantrip_spellcasting_ability');
-        if (otherworldlyPresence?.cantripName) {
-            stampLegacyAbility(otherworldlyPresence.cantripName);
-        }
+        stampOtherworldlyPresenceAbility(playerStats, chosenAbility, stampLegacyAbility);
     }
 
     // #1268: tracked-counter bump only — absent keys skip loud (see bumpCounterIfTracked).
     bumpCounterIfTracked(spellAbilities, 'cantrips_known', cantripCount, lineageName);
     bumpCounterIfTracked(spellAbilities, 'spells_known', levelSpellCount, lineageName);
+}
+
+// Otherworldly Presence follow-legacy stamp: the host's
+// cantrip_spellcasting_ability cantrip row (the info row carries cantripName;
+// the disk face authors NO fixed ability for the derived face — the retired
+// 'Charisma' hardcode contradicted the book's derivation rule, and the
+// Light Bearer's fixed face keeps its own disk ability untouched). The row
+// is created by applyCantripAbilityOverride in the PASSIVES bucket, which
+// runs BEFORE the specialActions grant (applyAutomationSpellGrants bucket
+// order) — stamp-if-exists; a host without the passive has no row to stamp.
+function stampOtherworldlyPresenceAbility(playerStats, chosenAbility, stampLegacyAbility) {
+    const otherworldlyPresence = (playerStats.automation?.passives || [])
+        .find(p => p.type === 'cantrip_spellcasting_ability');
+    if (otherworldlyPresence?.cantripName) {
+        stampLegacyAbility(otherworldlyPresence.cantripName);
+    }
 }
 
 // passive_rule + always_prepared_spells: gated on the feature existing in the major's

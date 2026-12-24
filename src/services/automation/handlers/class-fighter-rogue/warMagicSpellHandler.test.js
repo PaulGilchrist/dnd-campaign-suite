@@ -14,6 +14,11 @@
 // (warMagicCantripHandler.test.js); this lane pins its own strings/census:
 // every warMagic refusal (chooser + confirm) logs exactly one
 // '<war_magic>_refused' row via common/refusalLog.js before any spend.
+// S319: the Psychic Veil forced-save ender (endPsychicVeil, 2024 PHB Soulknife
+// 13) is wired at this lane's save-dispatch seam (resolveSpellSaveDamage) — the
+// save lane pins the call on every outcome face (success/failed/dismissed) and
+// through the corrupt-roll refusal (outcome-independent of the damage face);
+// non-save lanes pin zero calls (SAVE-gated, never cast-gated).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { handle, confirmWarMagicSpell, isActionCastingTime } from './warMagicSpellHandler.js'
 import { addEntry } from '../../../ui/logService.js'
@@ -26,6 +31,7 @@ import { rollD20, rollExpression, rollExpressionDoubled } from '../../../dice/di
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js'
 import { createSaveListener } from '../../common/savePrompt.js'
 import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js'
+import { endPsychicVeil } from '../../../rules/features/psychicVeilService.js'
 import { loadSpellData } from '../../../ui/dataLoader.js'
 
 vi.mock('../../../ui/dataLoader.js', () => ({
@@ -77,6 +83,15 @@ vi.mock('../../common/savePrompt.js', () => ({
 
 vi.mock('../../../rules/features/invisibilityService.js', () => ({
     endInvisibilityOnHostileAction: vi.fn(),
+}))
+
+// S319: the veil ender is mocked at the module boundary like the invisibility
+// ender above — the handler suite pins the WIRING (called with holder +
+// campaign + forced-save reason on save lanes; never on non-save lanes);
+// the ender's own full contract is pinned in psychicVeilService.test.js (S316)
+// and savePath.psychic-veil.test.js (S317).
+vi.mock('../../../rules/features/psychicVeilService.js', () => ({
+    endPsychicVeil: vi.fn(),
 }))
 
 vi.mock('../../../ui/utils.js', () => ({
@@ -710,6 +725,10 @@ describe('warMagicSpellHandler', () => {
                 saveDc: 8,
                 sourceName: 'War Magic — Burning Hands',
             })
+            // S319: the ACT of forcing the save ends the veil — the ender fires
+            // identically on every outcome face (success / failed / dismissed):
+            // outcome-independent, keyed on the veil's own buff row.
+            expect(endPsychicVeil).toHaveBeenCalledWith('TestFighter', mockCampaignName, 'target forced a creature to make a saving throw')
         })
 
         // No-fallback law (charter Class A — fixpass#1054, the #1047 A13
@@ -743,6 +762,10 @@ describe('warMagicSpellHandler', () => {
                 // hit is the only invisibility break).
                 expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'spell_slots_level_2', 2, mockCampaignName)
                 expect(endInvisibilityOnHostileAction.mock.calls).toEqual([['TestFighter', mockCampaignName]])
+                // S319: the veil ender is outcome-INDEPENDENT of the damage
+                // face — the save was forced before the corrupt roll refused,
+                // so the veil still ends.
+                expect(endPsychicVeil).toHaveBeenCalledWith('TestFighter', mockCampaignName, 'target forced a creature to make a saving throw')
                 expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Burning Hands</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage')
             } finally {
                 consoleSpy.mockRestore()
@@ -758,6 +781,10 @@ describe('warMagicSpellHandler', () => {
             // the spell attack and again for the weapon rider.
             expect(rollD20.mock.calls).toEqual([[], []])
             expect(createSaveListener.mock.calls).toEqual([])
+            // S319 save-gating proof: a NON-save spell (dc: null — spell-attack
+            // face) never reaches the save-dispatch seam, so the veil ender stays
+            // inert (book: attack/cast do NOT end the veil).
+            expect(endPsychicVeil.mock.calls).toEqual([])
             expect(rollExpression.mock.calls).toEqual([['2d6'], ['1d6+2']])
             expect(applyDamageToTarget.mock.calls).toEqual([
                 [combatSummary, 'Wight 1', 5, ['Fire'], applyOpts],

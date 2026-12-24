@@ -6,10 +6,12 @@
 //   applyDamage.js emitWardDamageEvents — `wardDamage > 0` gate: the whole
 //     warded-event dispatch (attacker rider included) is skipped when damage is 0.
 //   applyDamage.js handleWardedDamageEvents — `attackerName && attackerName !== creature.name`
-//     guard around checkPsychicVeil: self-damage never fires the rider.
-//   psychicVeilService.js checkPsychicVeil — REAL service (deliberately NOT mocked):
-//     Psychic Veil buff hit → filter 'invisible' from activeConditions, then strip
-//     the buff from activeBuffs; each write is change-gated (no no-op writes).
+//     guard around endPsychicVeil: self-damage never fires the rider.
+//   psychicVeilService.js endPsychicVeil — REAL service (deliberately NOT mocked):
+//     Psychic Veil buff hit → strip the buff row + filter 'invisible' from
+//     activeConditions (each write change-gated) + the honest end row
+//     "Psychic Veil ends for X: target dealt damage to a creature." (S316 —
+//     every end logs on a real end; inert faces log nothing).
 //
 // Data authority: public/data/2024/classes.json Soulknife 'Psychic Veil' —
 //   "Ends after dealing damage or forcing saving throw." This lane pins the
@@ -30,12 +32,13 @@
 // |---|----------------------------|----------------------------------------|--------------------------------|
 // | 1 | hit strips stacked rider | psychicVeilService body               | baseline (exact filtered bytes) |
 // | 2 | immune → no dispatch       | emitWardDamageEvents wardDamage>0 gate | Skeleton immunities:['psychic'] |
-// | 3 | no buff → no rider       | checkPsychicVeil buff keying           | condition present, buff absent |
+// | 3 | no buff → no rider       | endPsychicVeil buff keying            | condition present, buff absent |
 // | 4 | self-damage → no rider   | handleWardedDamageEvents attacker guard | attackerName === targetName    |
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { applyDamageToTarget } from './applyDamage.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import * as logService from '../../ui/logService.js';
 
 // ── Mocks ──────────────────────────────────────────────────────
 // psychicVeilService is intentionally NOT mocked — this lane verifies it running
@@ -162,6 +165,14 @@ function riderWrites(attackerName) {
   );
 }
 
+// S316 — the veil end-row census: inert faces (immune / no-veil / self-damage)
+// must fabricate ZERO "Psychic Veil ends" rows.
+function veilEndRows() {
+  return logService.addEntry.mock.calls.filter(
+    ([, row]) => row?.abilityName === 'Psychic Veil' && String(row?.description).startsWith('Psychic Veil ends')
+  );
+}
+
 // ── Tests ───────────────────────────────────────────────────────
 
 describe('Psychic Veil — attacker rider on damage landing', () => {
@@ -194,6 +205,13 @@ describe('Psychic Veil — attacker rider on damage landing', () => {
     expect(writes).toHaveLength(2);
     expect(writes).toContainEqual(['Warlock', 'activeConditions', ['poisoned'], CAMPAIGN]);
     expect(writes).toContainEqual(['Warlock', 'activeBuffs', [RIDER_INACTIVE_BUFF], CAMPAIGN]);
+    // S316 — the end logs on the real end: one honest row naming the veil.
+    expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+      type: 'ability_use',
+      characterName: 'Warlock',
+      abilityName: 'Psychic Veil',
+      description: 'Psychic Veil ends for Warlock: target dealt damage to a creature.',
+    }));
   });
 
   it('leaves the veiled attacker untouched when the Psychic hit is immune (wardDamage 0 skips the attacker-rider dispatch)', async () => {
@@ -208,6 +226,7 @@ describe('Psychic Veil — attacker rider on damage landing', () => {
 
     expect(result.finalDamage).toBe(0);
     expect(riderWrites('Warlock')).toEqual([]);
+    expect(veilEndRows()).toEqual([]);
   });
 
   it('leaves an attacker untouched when Invisible is present but the Psychic Veil buff is not (rider keys off the buff, not the condition)', async () => {
@@ -225,6 +244,7 @@ describe('Psychic Veil — attacker rider on damage landing', () => {
     expect(result.finalDamage).toBe(5);
     expect(result.newHp).toBe(5);
     expect(riderWrites('Fighter')).toEqual([]);
+    expect(veilEndRows()).toEqual([]);
   });
 
   it('does not fire on self-damage — the rider requires a distinct attacker even with the full veil stack armed', async () => {
@@ -239,5 +259,6 @@ describe('Psychic Veil — attacker rider on damage landing', () => {
 
     expect(result.newHp).toBe(15);
     expect(riderWrites('Warlock')).toEqual([]);
+    expect(veilEndRows()).toEqual([]);
   });
 });

@@ -149,6 +149,40 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
     );
   });
 
+  // S316 — the veil never rides the Invisibility spell latch: the grant arms
+  // NO `_activeInvisibility_` key (the 2024 PHB Soulknife 13 ender family is
+  // damage dealt / forced save / dismiss / 1 hour — NOT the spell's attack /
+  // cast / initiative ender seams, which the latch would arm). The grant still
+  // lands whole: the Invisible condition is stamped. The latch stays for the
+  // lane's other member whose book text IS attack/cast-ended (2014 Channel
+  // Divinity: Cloak of Shadows — pinned in buffHandler.advanced-effects.test.js).
+  it('grant arms no _activeInvisibility_ latch — the veil\'s own ender family governs', async () => {
+    const ps = makeSoulknife();
+    const action = makePsychicVeil();
+    runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
+      if (key === 'psychicVeilUses') return 1;
+      if (key === 'activeBuffs') return [];
+      if (key === 'activeConditions') return [];
+      return undefined;
+    });
+
+    await handle(action, ps, campaignName, null);
+
+    expect(buffToggle.toggleBuff).toHaveBeenCalled();
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+      'campaign',
+      expect.stringMatching(/^_activeInvisibility_/),
+      expect.anything(),
+      campaignName,
+    );
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+      ps.name,
+      'activeConditions',
+      ['invisible'],
+      campaignName,
+    );
+  });
+
   // The tracked-uses refusal popup path in gateBuffUses logs a fleet refusal
   // row (logFeatureRefusal → <feature-slug>_refused, reason no_uses_remaining)
   // alongside the popup — every player-facing refusal leaves a log row.

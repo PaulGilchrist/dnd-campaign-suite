@@ -10,10 +10,20 @@ import { getLionDisadvantageAgainst } from '../combat/auras/lionAuraUtils.js';
 import { hasAuraOfProtection } from '../combat/auras/auraOfProtection.js';
 import { isWithinRange } from '../rules/combat/rangeCheck.js';
 import { resolveMeleeReachBonus } from '../character/featRangeService.js';
+import { consumeDeclaredManeuverReach, isMeleeWeaponAttack } from './handlers/class-fighter-rogue/maneuverDeclarationStore.js';
 import { buildAttackContextSync } from './contextBuilder-sync.js';
 
 export function buildAttackContext({ attack, playerStats, campaignName, mapName, conditionAttackMode, featRangeEffects, opts }) {
     if (!mapName) {
+        // S252 F1 — the gridless face: the melee-reach gate does not exist
+        // here, so there is no reach to extend — but the declaration must
+        // STILL be consumed and the rolled die transferred to the
+        // declared-die sticky (the book's damage clause — "If you hit, you
+        // add the superiority die to the attack's damage roll" — is
+        // map-independent). Melee-gated: a ranged attack never consumes.
+        if (isMeleeWeaponAttack(attack)) {
+            consumeDeclaredManeuverReach(playerStats.name, campaignName);
+        }
         return buildAttackContextSync(attack, playerStats, campaignName, conditionAttackMode, opts);
     }
 
@@ -43,7 +53,9 @@ export function buildAttackContext({ attack, playerStats, campaignName, mapName,
 
             const numericRange = rangeToFeet(attack.range) || 0;
             const isRanged = numericRange > 8;
-            const feats = applyElementalAttunementReach(resolveMeleeReachBonus(featRangeEffects || { ignoresMeleeDisadvantage: false, ignoresLongRangeDisadvantage: false, rangeMultiplier: 1, spellRangeBonus: 0 }, attack), attack, playerStats, campaignName);
+            const feats = applyDeclaredManeuverReach(
+                applyElementalAttunementReach(resolveMeleeReachBonus(featRangeEffects || { ignoresMeleeDisadvantage: false, ignoresLongRangeDisadvantage: false, rangeMultiplier: 1, spellRangeBonus: 0 }, attack), attack, playerStats, campaignName),
+                attack, playerStats, campaignName);
 
             const effectiveRangeBonus = computeIllusionRangeBonus(playerStats, attack, numericRange, feats);
 
@@ -90,6 +102,28 @@ export function applyElementalAttunementReach(feats, attack, playerStats, campai
     if (attack?.weaponType !== 'unarmed') return feats;
     if (!getRuntimeValue(playerStats.name, 'elementalAttunementActive', campaignName)) return feats;
     return { ...feats, meleeReachBonus: Math.max(feats.meleeReachBonus || 0, 10) };
+}
+
+// S252 F1 — declared-maneuver reach (2014 PHB Lunging Attack declaration lane,
+// maneuverDeclaration.js). BOOK: "increase your reach for that attack by 5
+// feet" — the extension composes into the melee-reach gate's feats BELOW
+// (computeRangeEffect reads meleeReachBonus), so a declared attack at 9-13 ft
+// no longer auto-misses. ADDITIVE on top of the resolved reach, unlike the
+// Elemental Attunement Math.max above: the max convention exists because the
+// feat/EA grants are competing SET-VALUE reaches ("your reach is 10 feet");
+// Lunging Attack's book text is an explicit INCREMENT on whatever reach the
+// attack already has (EA reach 10 + declared 5 = 15 for the declared attack).
+// Melee weapon attacks only (the canonical discriminator,
+// isMeleeWeaponAttack); the consume leg clears the stamp per-attack ("for that
+// attack" — an Extra Attack's second swing rebuilds context after the first
+// resolved and finds the stamp gone) and transfers the rolled die to the
+// declared-die sticky for the damage fold. Idempotent across the damage-phase
+// ctx rebuild (the stamp is gone after the first build).
+export function applyDeclaredManeuverReach(feats, attack, playerStats, campaignName) {
+    if (!isMeleeWeaponAttack(attack)) return feats;
+    const reachFeet = consumeDeclaredManeuverReach(playerStats.name, campaignName);
+    if (reachFeet == null) return feats;
+    return { ...feats, meleeReachBonus: (feats.meleeReachBonus || 0) + reachFeet };
 }
 
 function resolveMapMode(base) {

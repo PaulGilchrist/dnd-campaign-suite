@@ -18,7 +18,7 @@ import { applySoulTomeTrapTurnEnd } from '../../services/rules/features/soulTome
 import { applyRepeatSaveTurnEnd } from '../../services/rules/features/repeatSaveService.js'
 import { applyZoneRepeatTurnEnd } from '../../services/rules/features/zoneRepeatTurnEndService.js'
 import { applyStinkingCloudTurnEnd } from '../../services/automation/handlers/spells/stinkingCloudHandler.js'
-import { applyCommanderStrikeTurnEnd } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js'
+import { applyCommanderStrikeTurnEnd, applyEvasiveFootworkTurnEnd } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js'
 import { getCombatSummary } from '../../services/encounters/combatData.js'
 import { isSecondTurnEntry } from '../../services/combat/thiefsReflexesService.js'
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
@@ -49,6 +49,8 @@ const PLAYER_ROUND_LATCH_KEYS = [
     '_Retaliation_usedRound',
     // FT-103: Polearm Master Reactive Strike once-per-round Reaction latch re-arms at round wrap.
     '_Reactive_Strike_usedRound',
+    // S312 Face 2: 2014 Polearm Master reach-reaction once-per-round Reaction latch re-arms at round wrap.
+    '_Polearm_Master_usedRound',
     '_ShadowyDodge_usedRound',
     '_ShadowyDodge_appliedAttack',
     '_Slow_Fall_usedRound',
@@ -370,6 +372,15 @@ function applyOutgoingTurnEndPasses(activeCreatureName, campaignName, characters
     // (miss-persistence hygiene; idempotent, no-op without an armed bonus).
     applyCommanderStrikeTurnEnd(campaignName, activeCreatureName)
         .catch((e) => { console.error('[navigationHandlers] MN-003 commander strike turn-end lapse failed:', e) })
+    // S252 F2: Evasive Footwork (2014) — the OUTGOING 5e holder's AC bonus
+    // ends at their turn end: the book's ender is "until you stop moving",
+    // and the turn end is the tightest observable stop seam (the holder
+    // cannot move again until their next turn; the app has no mid-turn
+    // movement-stop observer). The 2024 twin keeps its book-true
+    // "until the start of your next turn" clock — the consumer is
+    // rules-gated ('5e' strict) inside combatSuperiorityUtils.
+    applyEvasiveFootworkTurnEnd(campaignName, activeCreatureName, outgoingChar?.rules)
+        .catch((e) => { console.error('[navigationHandlers] S252 evasive footwork turn-end failed:', e) })
 }
 
 /**

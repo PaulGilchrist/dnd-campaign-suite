@@ -1,8 +1,14 @@
 // bonus_action_attack lane: handle() routing (polearm trigger OR weaponRequirement
 // gate entry, uses economy, Battle Magic row-shape guard, disengage effect), the
 // weapon-name refusal branch (isPolearmWeapon → false, full-string pin), the
-// attack_roll leg shapes (Pole Strike / War Priest / Battle Magic), and the
-// once-per-Attack identity lockout (lastAttack.damageName || attackName extraction).
+// attack_roll leg shapes (Pole Strike / War Priest / Battle Magic), the S303
+// 2014 War Priest after_attack_action trigger gate, the S308 2014 Polearm
+// Master only-a-polearm weapon gate (2014 list vs the 2024 Heavy+Reach
+// edition separation — the Pike falsifier) + the S312 Face 1 wiring of the
+// 2014 row's granted bonus-action attack (the shared resolvePoleStrikeLeg
+// leg, d4/Bludgeoning + same-ability-modifier stamp, corrupt-row guard
+// reachability), and the once-per-Attack identity lockout (lastAttack
+// .damageName || attackName extraction).
 // The FT-102 fresh-turn-gate conjunction branch lives in bonusActionAttackHandler
 // .ft102-turn-gate.test.js; the automationInfoPopup payload shape lives in
 // src/services/shared/popupResponse.test.js.
@@ -600,6 +606,398 @@ describe('bonusActionAttackHandler', () => {
                     );
                     expect(setRuntimeValue).not.toHaveBeenCalled();
                     expect(addEntry).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+        });
+
+        // S303: 2014 War Priest "When you use the Attack action" trigger
+        // prerequisite (2014 PHB p.63, Cleric — War Domain). The gate keys on
+        // the DATA-declared trigger: the 2014 disk row carries
+        // trigger 'after_attack_action', the 2024 row (the suite above,
+        // "no trigger") carries none and is never gated — the falsifier at
+        // the end of this suite pins that edition divergence at the handler.
+        // The latch read mirrors checkPolearmRequirement (CLA-143
+        // _attackActionTakenRound, B5-1 single-shape, fail-closed).
+        describe('S303 2014 War Priest after_attack_action trigger gate', () => {
+            const GATE_REFUSAL = 'War Priest can be used only after you take the Attack action on your current turn.';
+
+            const warPriest5eAction = () => makeAction({
+                name: 'War Priest',
+                automation: {
+                    type: 'bonus_action_attack',
+                    trigger: 'after_attack_action',
+                    action: 'bonus_action',
+                    uses_expression: 'WIS modifier_min_1',
+                    resourceKey: 'warPriestUses',
+                    recharge: 'long_rest',
+                    casting_time: '1 bonus action',
+                },
+            });
+
+            const wisCleric = (wisBonus) => makePlayerStats({
+                abilities: [{ name: 'Wisdom', bonus: wisBonus }],
+            });
+
+            // Arms the gate inputs at `round`: fresh combat context (target
+            // armed, the armCombat creature-row shape) + the CLA-143 latch
+            // stamped at that round (mirrors the useCharActionsAttackHandlers
+            // .js:133 writer). Call AFTER mockUses — the latch leg defers to
+            // the uses mock.
+            function armAttackActionLatch(round = 1) {
+                armCombat('Goblin');
+                getCombatContext.mockResolvedValue({ creatures: [{ name: 'TestHero', targetName: 'Goblin' }, { name: 'Goblin' }], round });
+                const prev = getRuntimeValue.getMockImplementation() || (() => null);
+                getRuntimeValue.mockImplementation((name, key) => (key === '_attackActionTakenRound' ? { round, activeCreature: 'TestHero' } : prev(name, key)));
+            }
+
+            function refusalEntries() {
+                return addEntry.mock.calls
+                    .map(([, entry]) => entry)
+                    .filter(e => e && e.type === 'automation' && /_refused$/.test(e.automationType || ''));
+            }
+
+            it('fires the attack_roll when the Attack action latch is armed this round', async () => {
+                mockUses(2);
+                armAttackActionLatch(1);
+
+                const result = await handle(warPriest5eAction(), wisCleric(4), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('attack_roll');
+                expect(result.payload.attack.name).toContain('War Priest');
+                expect(result.payload.targetName).toBe('Goblin');
+                expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'warPriestUses', 1, CAMPAIGN_NAME);
+                expect(refusalEntries()).toHaveLength(0);
+            });
+
+            it('refuses with war_priest_refused log + popup when the latch was never armed, spending nothing', async () => {
+                getCombatContext.mockResolvedValue({ creatures: [{ name: 'TestHero', targetName: 'Goblin' }], round: 1 });
+                mockUses(2); // latch key → null (never armed)
+
+                const result = await handle(warPriest5eAction(), wisCleric(4), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(GATE_REFUSAL);
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(refusalEntries()).toHaveLength(1);
+                expect(refusalEntries()[0]).toEqual(expect.objectContaining({
+                    type: 'automation',
+                    automationType: 'war_priest_refused',
+                    characterName: 'TestHero',
+                }));
+            });
+
+            it('refuses when the latch is stale (stamped a previous round)', async () => {
+                mockUses(2);
+                armAttackActionLatch(1);
+                // Round wrapped to 2 — the Attack action (and the latch) is
+                // still round 1: the 2014 prerequisite is per-turn.
+                getCombatContext.mockResolvedValue({ creatures: [{ name: 'TestHero', targetName: 'Goblin' }, { name: 'Goblin' }], round: 2 });
+
+                const result = await handle(warPriest5eAction(), wisCleric(4), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(GATE_REFUSAL);
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(refusalEntries()).toHaveLength(1);
+            });
+
+            it('refuses loudly (fail-closed) when the stored latch round is corrupt', async () => {
+                getRuntimeValue.mockImplementation((name, key) => {
+                    if (key === '_attackActionTakenRound') return { round: 'abc' };
+                    if (key === 'warPriestUses') return 2;
+                    return null;
+                });
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+                try {
+                    const result = await handle(warPriest5eAction(), wisCleric(4), CAMPAIGN_NAME, 'map', []);
+
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe(GATE_REFUSAL);
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Attack-action trigger gate — stored _attackActionTakenRound is not a finite number:',
+                        'TestHero',
+                    );
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+
+            it('refuses the trigger BEFORE the uses gate (a trigger refusal is not "no uses remaining")', async () => {
+                getCombatContext.mockResolvedValue({ round: 1 });
+                mockUses(0); // bucket empty AND latch never armed — the trigger refusal wins
+
+                const result = await handle(warPriest5eAction(), wisCleric(4), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(GATE_REFUSAL);
+                expect(result.payload.description).not.toContain('no uses remaining');
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+            });
+
+            it('does NOT gate the trigger-less 2024 shape — no latch armed still resolves (the edition gate rides the data row)', async () => {
+                // The 2024 War Priest row declares NO trigger (2024 text: "As a
+                // Bonus Action, you can make one attack with a weapon or an
+                // Unarmed Strike" — no Attack-action prerequisite): the gate
+                // never fires for it even with no latch armed.
+                armCombat('Goblin');
+                mockUses(2);
+
+                const action2024 = makeAction({
+                    name: 'War Priest',
+                    automation: {
+                        type: 'bonus_action_attack',
+                        action: 'bonus_action',
+                        uses_expression: 'WIS modifier_min_1',
+                        resourceKey: 'warPriestUses',
+                        recharge: 'short_or_long_rest',
+                        casting_time: '1 bonus action',
+                    },
+                });
+
+                const result = await handle(action2024, wisCleric(4), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('attack_roll');
+                expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'warPriestUses', 1, CAMPAIGN_NAME);
+                expect(refusalEntries()).toHaveLength(0);
+            });
+        });
+
+        // S308: 2014 Polearm Master "attack with ONLY a glaive, halberd,
+        // quarterstaff, or spear" restriction (2014 PHB, Feats). The
+        // prerequisite pair is DATA-declared on the 2014 disk row:
+        // trigger 'after_attack_action' (the S303 gate — the Attack-action
+        // clause, the outer precondition) + weaponRequirement
+        // 'glaive_halberd_quarterstaff_spear' (this gate — the weapon
+        // clause). The 2014 book list is DIFFERENT TEXT from the 2024
+        // Heavy+Reach shape — Pike is the falsifier: the shared
+        // equipment.json makes it Heavy+Reach (isPolearmWeapon — the 2024
+        // predicate — ACCEPTS it), but the 2014 bonus-action clause names
+        // ONLY glaive/halberd/quarterstaff/spear (Pike appears only in the
+        // 2014 feat's reaction clause). Edition separation is pinned by
+        // isPolearmWeapon NEVER being consulted for this row. RESIDUAL
+        // (S312 Face 3 scope report — the honest subset STAYS): the single
+        // campaign lastAttack stamp proves the LAST attack of the action,
+        // not EVERY attack — "only a" across an Extra Attack chain with a
+        // mid-action weapon swap is unprovable at this seam, so the gate
+        // enforces the provable subset. (S312 Face 1 CLOSED the other half
+        // of this header's old residual: the granted-attack leg is now
+        // WIRED — the passing pin below resolves the book-true attack_roll
+        // instead of terminating on the terminal info popup.)
+        describe('S308 2014 Polearm Master only-a-polearm weapon gate', () => {
+            const WEAPON_REFUSAL = 'Polearm Master requires you to attack with only a glaive, halberd, quarterstaff, or spear.';
+            const IDENTITY_REFUSAL = 'Polearm Master must be taken immediately after you attack with only a glaive, halberd, quarterstaff, or spear as part of the Attack action on your current turn.';
+            const TRIGGER_REFUSAL = 'Polearm Master can be used only after you take the Attack action on your current turn.';
+
+            // The production 2014 disk row's bonus-face automation shape
+            // (feats.json — polearm-master): trigger + weaponRequirement +
+            // extraDamageExpression '1d4' + the damageType 'Bludgeoning'
+            // face the leg's validate-first guard requires (S312 Face 1 —
+            // the disk row declares it beside the d4 face; BOOK 2014 PHB
+            // p.168: "The weapon's damage die for this attack is a d4, and
+            // it deals bludgeoning damage.").
+            const polearmMaster5eAction = () => makeAction({
+                name: 'Polearm Master',
+                automation: {
+                    type: 'bonus_action_attack',
+                    trigger: 'after_attack_action',
+                    weaponRequirement: 'glaive_halberd_quarterstaff_spear',
+                    extraDamageExpression: '1d4',
+                    damageType: 'Bludgeoning',
+                    resourceKey: 'polearmMaster',
+                    casting_time: '1 bonus action',
+                },
+            });
+
+            // Arms the FULL book-precondition state at `round`: the S303 latch
+            // (Attack action taken this round) + a fresh combat round + the
+            // campaign lastAttack stamp (the action's final attack). The
+            // stamp faces override per test (weapon / attacker / rollType /
+            // null) — the gate legs are pinned one falsifier at a time.
+            function arm2014PolearmState({ round = 1, attackEvent = { rollType: 'attack', attackerName: 'TestHero', attackName: 'Glaive', bonus: 8, hit: true } } = {}) {
+                armCombat('Goblin');
+                getCombatContext.mockResolvedValue({ creatures: [{ name: 'TestHero', targetName: 'Goblin' }, { name: 'Goblin' }], round });
+                const prev = getRuntimeValue.getMockImplementation() || (() => null);
+                getRuntimeValue.mockImplementation((name, key) => (key === '_attackActionTakenRound' ? { round, activeCreature: 'TestHero' } : prev(name, key)));
+                findLastAttack.mockResolvedValue({ attackEvent, targetName: 'Goblin' });
+            }
+
+            function refusalEntries() {
+                return addEntry.mock.calls
+                    .map(([, entry]) => entry)
+                    .filter(e => e && e.type === 'automation' && /_refused$/.test(e.automationType || ''));
+            }
+
+            it('passes both gates when the latch is armed and the final stamp is the player\'s own 2014-list weapon — resolves the granted bonus-action attack (S312 Face 1: the wired leg, the 2024 resolvePoleStrikeLeg precedent shape), zero uses spend', async () => {
+                arm2014PolearmState();
+                const action = polearmMaster5eAction();
+
+                const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                // Both gates silent (no refusal rows)…
+                expect(refusalEntries()).toHaveLength(0);
+                // …edition separation: the 2024 Heavy+Reach predicate is never
+                // consulted for the 2014 row (its list gate is local).
+                expect(isPolearmWeapon).not.toHaveBeenCalled();
+                // …the granted-attack leg FIRES (S312 Face 1 — the 2024
+                // precedent shape): the d4 bludgeoning bonus attack, to-hit
+                // from the triggering stamp's bonus ("This attack uses the
+                // same ability modifier as the primary attack." — 2014 PHB
+                // p.168 errata), against the triggering attack's target.
+                expect(result.type).toBe('attack_roll');
+                expect(result.payload.attack).toMatchObject({
+                    name: 'Polearm Master',
+                    type: 'Bonus Action',
+                    range: MELEE_REACH_FEET,
+                    hitBonus: 8,
+                    damage: '1d4',
+                    damageType: 'Bludgeoning',
+                    autoDamageFormula: '1d4',
+                    autoDamageName: 'Polearm Master',
+                });
+                expect(result.payload.targetName).toBe('Goblin');
+                expect(result.payload.sourceName).toBe('Polearm Master');
+                // …zero uses spend: the row declares resourceKey but NO uses
+                // economy (usesMax 0 — the bonus action itself is the limit).
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(automationInfoPopup).not.toHaveBeenCalled();
+            });
+
+            it('refuses with polearm_master_refused log + weapon-clause popup when the final stamp is not a 2014-list weapon (Longsword), spending nothing', async () => {
+                arm2014PolearmState({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', attackName: 'Longsword', bonus: 8 } });
+
+                const result = await handle(polearmMaster5eAction(), makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(WEAPON_REFUSAL);
+                expect(refusalEntries()).toHaveLength(1);
+                expect(refusalEntries()[0]).toEqual(expect.objectContaining({
+                    type: 'automation',
+                    automationType: 'polearm_master_refused',
+                    characterName: 'TestHero',
+                }));
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(isPolearmWeapon).not.toHaveBeenCalled();
+            });
+
+            it('refuses a Pike final stamp — the 2014 bonus-action list excludes Pike even though the shared equipment data makes it Heavy+Reach (the 2024 predicate would accept it: the edition falsifier)', async () => {
+                arm2014PolearmState({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', attackName: 'Pike', bonus: 8 } });
+                // The 2024 predicate WOULD pass Pike on the shared
+                // equipment.json (Heavy+Reach there) — proving the two book
+                // texts diverge and the edition gate must ride the row's
+                // declared face, never the shared predicate.
+                isPolearmWeapon.mockResolvedValue(true);
+
+                const result = await handle(polearmMaster5eAction(), makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(WEAPON_REFUSAL);
+                expect(refusalEntries()).toHaveLength(1);
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                // Edition separation: the 2024 predicate is never consulted —
+                // the local 2014 list decides.
+                expect(isPolearmWeapon).not.toHaveBeenCalled();
+            });
+
+            it('refuses with the turn-clause popup when the qualifying stamp belongs to another creature (FT-102 attacker-identity leg), spending nothing', async () => {
+                arm2014PolearmState({ attackEvent: { rollType: 'attack', attackerName: 'Bandit 1', attackName: 'Glaive', bonus: 5 } });
+
+                const result = await handle(polearmMaster5eAction(), makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(IDENTITY_REFUSAL);
+                expect(refusalEntries()).toHaveLength(1);
+                expect(refusalEntries()[0]).toEqual(expect.objectContaining({
+                    type: 'automation',
+                    automationType: 'polearm_master_refused',
+                }));
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+            });
+
+            it('refuses a non-attack stamp at the #803 rollType gate — a save record can never BE the triggering attack, zero spend', async () => {
+                arm2014PolearmState({ attackEvent: { rollType: 'save', attackerName: 'TestHero', attackName: 'Glaive', bonus: 8 } });
+
+                const result = await handle(polearmMaster5eAction(), makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(WEAPON_REFUSAL);
+                expect(refusalEntries()).toHaveLength(1);
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+            });
+
+            it('refuses when there is no lastAttack stamp at all (null) — no qualifying attack is proven', async () => {
+                arm2014PolearmState({ attackEvent: null });
+
+                const result = await handle(polearmMaster5eAction(), makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(WEAPON_REFUSAL);
+                expect(refusalEntries()).toHaveLength(1);
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+            });
+
+            it('the S303 trigger refusal wins when the latch was never armed — book order: the Attack-action clause is the outer precondition (the weapon gate never runs)', async () => {
+                armCombat('Goblin');
+                getCombatContext.mockResolvedValue({ creatures: [{ name: 'TestHero', targetName: 'Goblin' }, { name: 'Goblin' }], round: 1 });
+                // Latch never armed (null) — the trigger gate refuses before
+                // the weapon gate reads the stamp at all.
+                getRuntimeValue.mockImplementation(() => null);
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', attackName: 'Glaive', bonus: 8 }, targetName: 'Goblin' });
+
+                const result = await handle(polearmMaster5eAction(), makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(TRIGGER_REFUSAL);
+                expect(refusalEntries()).toHaveLength(1);
+                expect(refusalEntries()[0]).toEqual(expect.objectContaining({
+                    type: 'automation',
+                    automationType: 'polearm_master_refused',
+                }));
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                // The weapon gate is never reached — the trigger refusal
+                // short-circuits before findLastAttack.
+                expect(findLastAttack).not.toHaveBeenCalled();
+            });
+
+            // S312 Face 1: the wired granted-attack leg's validate-first guard
+            // is reachable from THIS row shape (the dispatch shares the 2024
+            // resolvePoleStrikeLeg leg) — a corrupt 2014 row (the declared
+            // damageType face absent; the disk row DOES declare it) refuses
+            // LOUD, zero writes, no refusal-log row (the #1045 family guard —
+            // the 2024 consumer's pinned pin twin).
+            it('refuses loudly with zero writes when the row reaches the leg without the declared damageType face (corrupt-row guard, S312 Face 1)', async () => {
+                arm2014PolearmState();
+                const action = makeAction({
+                    name: 'Polearm Master',
+                    automation: {
+                        type: 'bonus_action_attack',
+                        trigger: 'after_attack_action',
+                        weaponRequirement: 'glaive_halberd_quarterstaff_spear',
+                        extraDamageExpression: '1d4',
+                        // damageType DELIBERATELY absent — a row missing the
+                        // declared face is corrupt, never a fabrication target.
+                        resourceKey: 'polearmMaster',
+                        casting_time: '1 bonus action',
+                    },
+                });
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+                try {
+                    const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('Polearm Master could not be used — its automation declares no usable damage. Nothing was spent.');
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Refusing Pole Strike leg — automation row declares no usable damage formula/damageType (a fabricated dice or damage type is forbidden):',
+                        'TestHero',
+                        'Polearm Master',
+                        action.automation,
+                    );
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                    expect(refusalEntries()).toHaveLength(0);
                 } finally {
                     consoleErrorSpy.mockRestore();
                 }

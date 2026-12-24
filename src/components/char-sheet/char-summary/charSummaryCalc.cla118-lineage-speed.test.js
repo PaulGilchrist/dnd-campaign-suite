@@ -54,9 +54,9 @@ const campaignName = 'test-campaign';
 const elfishLineageRow = {
     type: 'elfish_lineage',
     options: [
-        { name: 'Drow', spellcastingAbility: 'CHA', cantrip: 'Dancing Lights', darkvisionRange: '120' },
-        { name: 'High Elf', spellcastingAbility: 'INT', cantrip: 'Prestidigitation', wizardCantripSwap: true },
-        { name: 'Wood Elf', spellcastingAbility: 'WIS', cantrip: 'Druidcraft', speedBonus: 5 },
+        { name: 'Drow', spellcastingAbility: 'CHA', cantrips: ['Dancing Lights'], darkvisionRange: '120' },
+        { name: 'High Elf', spellcastingAbility: 'INT', cantrips: ['Prestidigitation'], wizardCantripSwap: true },
+        { name: 'Wood Elf', spellcastingAbility: 'WIS', cantrips: ['Druidcraft'], speedBonus: 5 },
     ],
 };
 

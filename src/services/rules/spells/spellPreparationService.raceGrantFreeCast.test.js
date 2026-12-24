@@ -1,5 +1,9 @@
 // @maintained-by-ai 2026-12-23
 // S293 — race-grant spell free-cast usage limits [S128 sub-fleet 2, the cast-lane seam].
+// S313 — race-grant free casts with a book-stated CAST LEVEL resolve AT that level
+//        (PHB 2014 p.42 Tiefling Infernal Legacy: hellish rebuke "as a 2nd-level
+//        spell" — the S313 census found it as the ONLY level-stated face in either
+//        edition; see the S313 describe block below).
 //
 // The book-true gap this file pins: races grant SPELLS with book-stated free-cast
 // usage limits ("you can cast it once without a spell slot, and you regain the
@@ -15,7 +19,9 @@
 // Disk faces (data-driven — drift-throw if the rows move):
 //   • 2024 public/data/2024/races.json automation.options: `levelNSpellFreeCast`
 //     usage specs beside each `levelNSpell` grant.
-//   • 5e public/data/races.json traits' `spells` rows: `free_cast` usage specs.
+//   • 5e public/data/races.json traits' `spells` rows: `free_cast` usage specs
+//     (+ the S313 optional `cast_level` face on the Infernal Legacy Hellish
+//     Rebuke row).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -87,6 +93,16 @@ if (!tieflingTrait5e || !drowTrait5e || !earthGenasiTrait5e) {
 const infernalLegacyRows5e = tieflingTrait5e.spells;
 if (infernalLegacyRows5e.find(r => r.name === 'Hellish Rebuke')?.free_cast?.uses !== 1) {
   throw new Error('disk drift: 5e Infernal Legacy Hellish Rebuke free_cast bytes changed — re-read races.json');
+}
+// S313 drift guard: the PHB 2014 p.42 book-stated cast level on the free
+// instance ("as a 2nd-level spell") — the ONLY level-stated face in either
+// edition (census below).
+if (infernalLegacyRows5e.find(r => r.name === 'Hellish Rebuke')?.free_cast?.cast_level !== 2) {
+  throw new Error('disk drift: 5e Infernal Legacy Hellish Rebuke cast_level bytes changed — re-read races.json (S313: PHB 2014 p.42 "as a 2nd-level spell")');
+}
+const infernalOption2024 = tieflingTrait2024.automation.options.find(o => o.name === 'Infernal');
+if (!infernalOption2024) {
+  throw new Error('disk drift: 2024 Fiendish Legacy Infernal option absent — re-read races.json');
 }
 
 function diskSpell2024(name) {
@@ -197,6 +213,18 @@ const earthGenasi5eStats = (overrides = {}) => make5eStats({
   ...overrides,
 });
 
+// S313 fixture: a 5e character carrying ONE custom spell-grant trait (the
+// validator-bar / census-contradiction fixtures mutate the disk shape
+// in-memory; the disk census pins stay honest).
+function customTrait5eStats(spellRows) {
+  return make5eStats({
+    raceName: 'Tiefling',
+    level: 5,
+    traits: [{ name: 'Infernal Legacy', spells: spellRows }],
+    rows: spellRows.map(r => ({ ...diskSpell5e(r.name), prepared: 'Always' })),
+  });
+}
+
 // Seed a spent counter; every absent key reads back null, never undefined
 // (real store semantics — getRuntimeValue answers null for absent keys).
 function seedRuntime(map) {
@@ -239,6 +267,11 @@ describe('S293 disk census — the book-stated usage limits, byte-exact', () => 
         if (row.min_character_level == null && row.name !== 'Pass Without Trace') {
           // cantrip rows (Dancing Lights / Thaumaturgy / Minor Illusion) — no limit
           expect(row.free_cast, `${trait.name}/${row.name}`).toBeUndefined();
+        } else if (trait.name === 'Infernal Legacy' && row.name === 'Hellish Rebuke') {
+          // S313: the PHB 2014 p.42 book-stated cast level — the free instance
+          // fires "as a 2nd-level spell"; the ONLY level-stated face in either
+          // edition (census: Drow Magic / Merge With Stone name no level).
+          expect(row.free_cast, `${trait.name}/${row.name}`).toEqual({ uses: 1, recharge: 'long_rest', cast_level: 2 });
         } else {
           expect(row.free_cast, `${trait.name}/${row.name}`).toEqual({ uses: 1, recharge: 'long_rest' });
         }
@@ -259,7 +292,9 @@ describe('S293 collectRaceGrantFreeCastSpecs — the resolver', () => {
   it('5e: reads the race traits free_cast rows through the canonical reader', () => {
     const specs = collectRaceGrantFreeCastSpecs(tiefling5eStats(), CAMPAIGN);
     expect(specs).toEqual([
-      { featureName: 'Infernal Legacy', spellName: 'Hellish Rebuke', spec: { uses: 1, recharge: 'long_rest' }, minCharacterLevel: 3 },
+      // S313: the reader passes the PHB 2014 p.42 book-stated cast level
+      // through as the canonical camelCase `castLevel` face.
+      { featureName: 'Infernal Legacy', spellName: 'Hellish Rebuke', spec: { uses: 1, recharge: 'long_rest', castLevel: 2 }, minCharacterLevel: 3 },
       { featureName: 'Infernal Legacy', spellName: 'Darkness', spec: { uses: 1, recharge: 'long_rest' }, minCharacterLevel: 5 },
     ]);
   });
@@ -449,6 +484,206 @@ describe('S293 consume + restore legs — latch, log, rollback', () => {
     getRuntimeValue.mockImplementation(() => null);
     incrementFreeCastResource(CASTER, 'Faerie Fire', 1, drowStats(), CAMPAIGN);
     expect(setRuntimeValue.mock.calls).toEqual([]);
+  });
+});
+
+describe('S313 race-grant free-cast cast level — the book-stated instance level', () => {
+  // PHB 2014 p.42 Tiefling Infernal Legacy: "you can cast the hellish rebuke
+  // spell as a 2nd-level spell once with this trait" — the free instance is
+  // FIXED at 2nd level (the catalog row's base level is 1st). The S313 census
+  // found this as the ONLY level-stated free-cast face in either edition —
+  // Drow Magic / Merge With Stone / every 2024 lineage text names no level
+  // ("of the appropriate level"), so those faces stay byte-identical to S293.
+
+  it('5e Tiefling: the authorized free Hellish Rebuke resolves at the stamped 2nd level via the upcast machinery', async () => {
+    const stats = tiefling5eStats();
+    const spell = { ...diskSpell5e('Hellish Rebuke') };
+    expect(isFreeCastAuthorized(CASTER, 'Hellish Rebuke', 1, stats, CAMPAIGN)).toBe(true);
+    const result = await prepareSpellCast(spell, {}, {
+      playerName: CASTER,
+      playerStats: stats,
+      campaignName: CAMPAIGN,
+      isUpcast: false,
+      freeCastAuthorized: true,
+    });
+    // the CLA-312 upcast stamp shape — the instance resolves at the book level,
+    // the catalog base kept as provenance (the execution hub reads spell.level)
+    expect(result.modifiedSpell).toStrictEqual({ ...spell, level: 2, baseLevel: 1 });
+    expect(result.freeCastUsed).toBe(true);
+    expect(result.slotConsumed).toBe(false);
+    expect(setRuntimeValue.mock.calls).toEqual([
+      [CASTER, '_Infernal_Legacy_Hellish_Rebuke_freeCastCount', 0, CAMPAIGN],
+    ]);
+    const uses = addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'ability_use');
+    expect(uses).toHaveLength(1);
+    expect(uses[0].abilityName).toBe('Infernal Legacy');
+    expect(uses[0].spellName).toBe('Hellish Rebuke');
+  });
+
+  it('NO NARROWING: a face WITHOUT the qualification is byte-identical to S293 — no level stamp at all', async () => {
+    const stats = drowStats();
+    const spell = { ...diskSpell2024('Faerie Fire') };
+    const result = await prepareSpellCast(spell, {}, {
+      playerName: CASTER,
+      playerStats: stats,
+      campaignName: CAMPAIGN,
+      isUpcast: false,
+      freeCastAuthorized: true,
+    });
+    // the S293 landing shape: no level/baseLevel keys (the resolver returns
+    // null for a face without the qualification)
+    expect(result.modifiedSpell).toStrictEqual({ ...spell });
+    expect(result.freeCastUsed).toBe(true);
+    expect(result.slotConsumed).toBe(false);
+  });
+
+  it('an explicit upcast past the grant\'s level never rides — the paid leg stays byte-identical (CLA-312 extended)', async () => {
+    seedRuntime({ 'spell_slots_level_3': 1 });
+    const stats = tiefling5eStats();
+    stats.spellAbilities.spell_slots_level_3 = 1;
+    const spell = { ...diskSpell5e('Hellish Rebuke') };
+    // 3 > castLevel 2 — the race channel refuses; the cast pays the slot
+    expect(isFreeCastAuthorized(CASTER, 'Hellish Rebuke', 3, stats, CAMPAIGN)).toBe(false);
+    const result = await prepareSpellCast(spell, {}, {
+      playerName: CASTER,
+      playerStats: stats,
+      campaignName: CAMPAIGN,
+      isUpcast: true,
+      upcastLevel: 3,
+      freeCastAuthorized: false,
+    });
+    expect(result.freeCastUsed).toBe(false);
+    expect(result.slotConsumed).toBe(true);
+    expect(setRuntimeValue.mock.calls).toEqual([
+      [CASTER, 'spell_slots_level_3', 0, CAMPAIGN],
+    ]);
+    expect(result.modifiedSpell).toStrictEqual({ ...spell, level: 3, baseLevel: 1 });
+  });
+
+  it('an explicit upcast AT the grant\'s level rides the free instance — the book\'s casting is free once', async () => {
+    const stats = tiefling5eStats();
+    const spell = { ...diskSpell5e('Hellish Rebuke') };
+    // 2 ≤ castLevel 2 — selecting the grant's own level IS the granted casting
+    expect(isFreeCastAuthorized(CASTER, 'Hellish Rebuke', 2, stats, CAMPAIGN)).toBe(true);
+    const result = await prepareSpellCast(spell, {}, {
+      playerName: CASTER,
+      playerStats: stats,
+      campaignName: CAMPAIGN,
+      isUpcast: true,
+      upcastLevel: 2,
+      freeCastAuthorized: true,
+    });
+    expect(result.freeCastUsed).toBe(true);
+    expect(result.slotConsumed).toBe(false);
+    expect(setRuntimeValue.mock.calls).toEqual([
+      [CASTER, '_Infernal_Legacy_Hellish_Rebuke_freeCastCount', 0, CAMPAIGN],
+    ]);
+    expect(result.modifiedSpell).toStrictEqual({ ...spell, level: 2, baseLevel: 1 });
+  });
+
+  it('a spent latch refuses the cast and never stamps — the paid leg untouched', async () => {
+    seedRuntime({ '_Infernal_Legacy_Hellish_Rebuke_freeCastCount': 0, 'spell_slots_level_1': 1 });
+    const stats = tiefling5eStats();
+    stats.spellAbilities.spell_slots_level_1 = 1;
+    expect(isFreeCastAuthorized(CASTER, 'Hellish Rebuke', 1, stats, CAMPAIGN)).toBe(false);
+    const result = await prepareSpellCast({ ...diskSpell5e('Hellish Rebuke') }, {}, {
+      playerName: CASTER,
+      playerStats: stats,
+      campaignName: CAMPAIGN,
+      isUpcast: false,
+      freeCastAuthorized: false,
+    });
+    expect(result.freeCastUsed).toBe(false);
+    expect(result.slotConsumed).toBe(true);
+    expect(setRuntimeValue.mock.calls).toEqual([
+      [CASTER, 'spell_slots_level_1', 0, CAMPAIGN],
+    ]);
+    expect(result.modifiedSpell).toStrictEqual({ ...diskSpell5e('Hellish Rebuke') });
+  });
+
+  it('the stamped level rides the damage ladder through the existing resolver (2024 sibling mechanism)', async () => {
+    // Mechanism pin: the 2024 Hellish Rebuke row carries the full slot ladder
+    // (2d10 at 1st … 3d10 at 2nd — 2024 spells.json), so a stamped 2nd-level
+    // instance resolves at the 2nd rung. NO 2024 book face states a level
+    // (census) — this exercises the sibling validator shape on a mutated
+    // option, not a disk face.
+    const stats = infernalTieflingStats();
+    stats.automation.specialActions[0].options = [
+      { ...infernalOption2024, level3SpellFreeCast: { uses: 1, recharge: 'long_rest', castLevel: 2 } },
+    ];
+    const spell = { ...diskSpell2024('Hellish Rebuke') };
+    const result = await prepareSpellCast(spell, {}, {
+      playerName: CASTER,
+      playerStats: stats,
+      campaignName: CAMPAIGN,
+      isUpcast: false,
+      freeCastAuthorized: true,
+    });
+    expect(result.modifiedSpell).toStrictEqual({ ...spell, level: 2, baseLevel: 1 });
+    const { resolveSpellDamageWithTypes } = await import('../core/spellDamageUtils.js');
+    expect(resolveSpellDamageWithTypes(result.modifiedSpell, result.modifiedSpell.level).formula).toBe('3d10');
+  });
+
+  it('a malformed cast_level is LOUD and refuses the row (the S293 validator bar, extended — 5e)', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stats = customTrait5eStats([
+      { name: 'Hellish Rebuke', min_character_level: 3, free_cast: { uses: 1, recharge: 'long_rest', cast_level: 'two' } },
+    ]);
+    expect(collectRaceGrantFreeCastSpecs(stats, CAMPAIGN)).toEqual([]);
+    expect(isFreeCastAuthorized(CASTER, 'Hellish Rebuke', 1, stats, CAMPAIGN)).toBe(false);
+    // the reader's row-refusal idiom is a single-argument message (the
+    // malformed free_cast face above it matches)
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('malformed cast_level'));
+    errSpy.mockRestore();
+  });
+
+  it('the 2024 sibling validator: castLevel carries the same bar (no 2024 book face exists — mechanism-only)', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stats = drowStats();
+    stats.automation.specialActions[0].options = [
+      { ...drowOption2024, level3SpellFreeCast: { uses: 1, recharge: 'long_rest', castLevel: 'two' } },
+    ];
+    expect(collectRaceGrantFreeCastSpecs(stats, CAMPAIGN)).toEqual([
+      { featureName: 'Elfish Lineage', spellName: 'Darkness', spec: { uses: 1, recharge: 'long_rest' }, minCharacterLevel: 5 },
+    ]);
+    expect(isFreeCastAuthorized(CASTER, 'Faerie Fire', 1, stats, CAMPAIGN)).toBe(false);
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('malformed level3SpellFreeCast'), expect.anything());
+    errSpy.mockRestore();
+  });
+
+  it('a contradictory cast_level below the spell\'s own level never authorizes the free leg (fail-safe toward consumption)', () => {
+    // Darkness is a 2nd-level spell — cast_level: 1 on its free face is
+    // impossible; the level gate refuses the free leg at any legal selection.
+    const stats = customTrait5eStats([
+      { name: 'Darkness', min_character_level: 5, free_cast: { uses: 1, recharge: 'long_rest', cast_level: 1 } },
+    ]);
+    expect(isFreeCastAuthorized(CASTER, 'Darkness', 2, stats, CAMPAIGN)).toBe(false);
+  });
+
+  it('a degenerate downcast selection can never resolve below the spell\'s own row — LOUD refusal', async () => {
+    // Caller-contract defense: the stamp lane refuses a contradictory cast
+    // level below the spell's own level (no-fallback law — never silently
+    // resolve below the row) even on a degenerate downcast selection.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stats = customTrait5eStats([
+      { name: 'Darkness', min_character_level: 5, free_cast: { uses: 1, recharge: 'long_rest', cast_level: 1 } },
+    ]);
+    const spell = { ...diskSpell5e('Darkness') };
+    const result = await prepareSpellCast(spell, {}, {
+      playerName: CASTER,
+      playerStats: stats,
+      campaignName: CAMPAIGN,
+      isUpcast: true,
+      upcastLevel: 1,
+      freeCastAuthorized: true,
+    });
+    expect(result.freeCastUsed).toBe(true);
+    expect(result.modifiedSpell).toStrictEqual({ ...spell });
+    expect(setRuntimeValue.mock.calls).toEqual([
+      [CASTER, '_Infernal_Legacy_Darkness_freeCastCount', 0, CAMPAIGN],
+    ]);
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('below'), expect.anything());
+    errSpy.mockRestore();
   });
 });
 

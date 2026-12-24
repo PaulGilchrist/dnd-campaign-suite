@@ -33,6 +33,12 @@ import { refuseUnarmedAttackPress } from '../../services/combat/noTargetRefusal.
 // hidden state (2024 PHB p.368: "you make an attack roll"; the Hide popup's
 // promise). Inert when the attacker carries no hidden state.
 import { revealHiddenOnAttackRoll } from '../../services/combat/conditions/hiddenRevealService.js';
+// S315 — the spell-invisibility ender: Invisibility ends for a target that
+// ATTACKS (2014 PHB p.254: "attacks or casts a spell"; 2024 PHB: "ends early
+// immediately after the target makes an attack roll, deals damage, or casts a
+// spell" — a miss still ends it). The cast seam and the damage seams already
+// call this ender; this is the bare attack-roll door.
+import { endInvisibilityOnHostileAction } from '../../services/rules/features/invisibilityService.js';
 
 // MN-002: Bait and Switch AC fold for ANY attacker — max with the attacker-side
 // context value; both read the same defender keys, so no double-count.
@@ -68,6 +74,17 @@ async function runAttackPrePhase({ attackerName, name, targetName, combatSummary
     // Mirrors the sanctuary seam above. Inert (zero writes, zero logs) when the
     // attacker carries no hidden te / Hide-granted Invisible marker.
     revealHiddenOnAttackRoll(attackerName, campaignName);
+
+    // S315: the spell-invisibility ender — the attacker's own attack roll ends
+    // the Invisibility spell (2014 PHB p.254 "attacks"; 2024 PHB "makes an
+    // attack roll" — a miss still ends it). Mirrors the reveal seam above: the
+    // damage/cast seams already call this ender, and this is the bare
+    // attack-roll door (monster chips, reactions/OA, automation presses; the
+    // sheet press carries its own ender at useCharActionsAttackHandlers.js:150
+    // — the latch read makes the double call idempotent). Latch-gated: inert
+    // (zero writes, zero logs) without the _activeInvisibility_ key; Greater
+    // Invisibility keeps its own latch (#1382) and is never touched.
+    endInvisibilityOnHostileAction(attackerName, campaignName);
 
     if (attackerName && targetName && checkAttackBlockers(attackerName, targetName, campaignName, setPopupHtml, addEntry)) {
         return true;

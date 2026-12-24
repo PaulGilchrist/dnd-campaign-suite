@@ -4,6 +4,7 @@ import { rangeToFeet } from '../../../combat/rangeValidation.js';
 import { getCombatContext } from '../../../combat/damageUtils.js';
 import { computeEmpoweredEvocation } from './damageCalculation.js';
 import { fetchSpellOverlays, overlayTargetId } from '../../../../maps/spellOverlayService.js';
+import { endPsychicVeil } from '../../../features/psychicVeilService.js';
 
 // CLA-037: lastAttack spellSchool for the Bewitching Magic manual gate.
 function resolveStampSchool(spell, fullSpell) {
@@ -29,6 +30,19 @@ async function handleSavePath(opts) {
         console.error(`[spellCast] savePath: refusing save dispatch — slot level is missing (metaCtx.slotLevel and spell.level); corrupt spell row "${spell?.name}". No popup, no write.`);
         return null;
     }
+
+    // S317 — Psychic Veil's forced-save ender (2024 PHB Soulknife 13): "This
+    // invisibility ends early immediately after you deal damage to a creature or
+    // you force a creature to make a saving throw." handleSavePath IS the
+    // save-dispatch seam: the hub only reaches it when the cast carries a dc
+    // (execution/index.js:1486 main path + :1224 auto-miss, both gated
+    // `spell.dc || fullSpell.dc`), so this ender is SAVE-gated, never
+    // cast-gated — a non-save cast routes to handleNoSavePath and never lands
+    // here (the save-gating proof). The ACT of forcing the throw ends the veil;
+    // the save outcome is irrelevant (S316's rider-seam precedent,
+    // attackRiderHandler.js:911). endPsychicVeil is keyed on the veil's OWN buff
+    // row and is inert (zero writes/logs) for a caster who is not veiled.
+    endPsychicVeil(playerStats.name, campaignName, 'target forced a creature to make a saving throw');
 
     // CLA-321: chooser applies the stamp before resolution; the selection list flags this
     // cast so single-target save consumers consume (clear) the stamp at cast resolution.

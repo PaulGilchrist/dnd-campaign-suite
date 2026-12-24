@@ -26,7 +26,10 @@
  * capital T, inside longer Bonus-Action text) — excluded by the name guard,
  * so passive tremorsense fixtures are labeled synthetic. No 2024 disk trait
  * uses shorthand like 'Darkvision 120 ft.' — pinned as a regex non-match.
- * 'Deep Gnome' is app-level (gnomishLineageHandler), absent from races.json.
+ * 'Deep Gnome' is absent from races.json AND from the handler roster (struck
+ * 2026-12-14, owner ruling B; S305 FACE 3 retired the last carrier) — its
+ * Darkvision honor lane below is the only surviving surface, reading the
+ * runtime/race channels for legacy selections.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import raceRules from './2024.js';
@@ -223,7 +226,8 @@ describe('raceRules 2024 - getSenses', () => {
   });
 
   it('applies Darkvision minimum 120 ft. for Deep Gnome via lineage, runtime, and subrace channels', () => {
-    // 'Deep Gnome' is app-level (gnomishLineageHandler), absent from races.json
+    // 'Deep Gnome' is absent from races.json AND from the handler roster (owner
+    // ruling B, 2026-12-14; S305 FACE 3) — this honor lane is its only surface
     const channels = [
       [{ race: { traits: [darkvision60Trait], lineage: 'Deep Gnome' } }],
       [{ race: { traits: [], lineage: 'Deep Gnome' } }],

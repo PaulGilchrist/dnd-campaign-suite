@@ -38,8 +38,12 @@ vi.mock('../../services/rules/spells/metamagicRules.js', () => ({
   hasPsionicSorcery: vi.fn(() => false),
 }));
 
+// Faithful metaCtx carry — the REAL prepareSpellCast copies its input metaCtx
+// (`metaCtx: { ...metaCtx }`, spellPreparationService.js:1633), so the S304
+// seam's stamps ride into executeSpellCast's metaCtx exactly as in production.
+// A dropping mock would hide the seam.
 vi.mock('../../services/rules/spells/spellPreparationService.js', () => ({
-  prepareSpellCast: vi.fn(() => Promise.resolve({ modifiedSpell: {}, metaCtx: {} })),
+  prepareSpellCast: vi.fn((spell, metaCtx) => Promise.resolve({ modifiedSpell: { ...spell }, metaCtx: { ...metaCtx } })),
   isFreeCastAuthorized: vi.fn(() => false),
   isWizardRitualAdeptSpell: vi.fn(() => false),
 }));

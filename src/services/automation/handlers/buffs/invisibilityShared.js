@@ -4,6 +4,20 @@ import { addEntry } from '../../../ui/logService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
+// S311 — the Hide reveal marker's identity, re-stated on the GRANT side. This is
+// the SAME name+effect pair hideCheckService.withHideStealthMarker stamps
+// (hideCheckService.js:80-81, :93) and hiddenRevealService's leg-2 gate keys on
+// (hiddenRevealService.js:32-33, :42, :70). The marker's meaning is "Hide owns
+// the Invisible condition" — it is the positive key that unlocks leg 2's bare
+// 'invisible' name-strip. When an invisibility grant lands on a marker-bearing
+// target, that meaning becomes FALSE (the grant's duration governs the
+// condition), so the grant side releases the marker. Constants are re-stated
+// here rather than imported because the marker's source-of-truth modules are
+// hide-lane files this fix must not edit (owner fence: prefer the grant-lane
+// side); the pair is already restated in two modules, this is the third.
+const HIDE_MARKER_NAME = 'Hide';
+const HIDE_MARKER_EFFECT = 'advantage_on_stealth';
+
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock), SHARED
 // lane: the clock is DERIVED per cast off the caller-threaded authored duration
 // string (Invisibility 5e 'Up to 1 hour' / 2024 'Concentration, up to 1 hour' ⇒
@@ -49,17 +63,55 @@ function dropQueuedBuffExpiry(casterName, targetName, buffName, campaignName) {
     }
 }
 
-function applyInvisibilityToSingleTarget({ playerStats, campaignName, targetName, buffName, abilityName, invisKeyPrefix, duration, logPrefix }) {
-    const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
-    const buffs = Array.isArray(activeBuffs) ? activeBuffs : [];
-    if (!buffs.some(b => b.name === buffName)) {
-        buffs.push({
+// S311 — pure buff normalization for the marker-FIRST ownership transfer (the
+// exact mirror of S309/S310's invisible-FIRST stamp gate). The Hide reveal marker
+// is the positive key that unlocks hiddenRevealService's leg-2 bare-'invisible'
+// name-strip: while it is present, ANY Hide terminator (attack roll / cast /
+// damage taken) removes EVERY 'invisible' condition row on the target — including
+// one the grant owns. A stamp-time gate cannot cover this ordering (the marker
+// predates the spell), so the grant side retires the marker's "Hide owns the
+// invisibility" meaning the moment its invisibility lands: from here the grant's
+// duration governs the condition (BOOK > DATA > CODE — the spell's duration is the
+// spell's: 2024 PHB Invisibility ends on attack/deals-damage/cast, NOT on damage
+// TAKEN, and Greater Invisibility exists precisely to survive hostile actions; a
+// damage-taken Hide terminator must not cut either short). The marker's
+// stealth-advantage row is released WITH it — the Hide state is subsumed by the
+// grant (the creature is now grant-invisible); parking the advantage on the
+// grant's buff row instead would give it the WRONG ender (endInvisibility filters
+// buffs by NAME only, and GI survives hostile actions), so the honest bounded
+// shape releases the whole marker. Returns null when neither change is needed
+// (byte-parity dedupe — the caller writes nothing). Pure: no store, no log.
+// Hoisted to hold applyInvisibilityToSingleTarget under the complexity cap
+// (§45 idiom — the bonusActionChoiceHandler.grantHide hoist precedent).
+function resolveGrantBuffs(buffs, buffName, duration, sourceCharacterName) {
+    const hasHideMarker = buffs.some(b => b && b.name === HIDE_MARKER_NAME && b.effect === HIDE_MARKER_EFFECT);
+    const hasGrantBuff = buffs.some(b => b.name === buffName);
+    if (!hasHideMarker && hasGrantBuff) return null; // dedupe — nothing to change
+    let nextBuffs = buffs;
+    if (hasHideMarker) {
+        nextBuffs = nextBuffs.filter(b => !(b && b.name === HIDE_MARKER_NAME && b.effect === HIDE_MARKER_EFFECT));
+    }
+    if (!hasGrantBuff) {
+        nextBuffs = [...nextBuffs, {
             name: buffName,
             effect: 'invisible',
             duration,
-            sourceCharacter: playerStats.name,
-        });
-        setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
+            sourceCharacter: sourceCharacterName,
+        }];
+    }
+    return { nextBuffs, releasedHideMarker: hasHideMarker };
+}
+
+function applyInvisibilityToSingleTarget({ playerStats, campaignName, targetName, buffName, abilityName, invisKeyPrefix, duration, logPrefix }) {
+    const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
+    const buffs = Array.isArray(activeBuffs) ? activeBuffs : [];
+
+    // S311: release the Hide reveal marker (if present) + stamp the grant buff in
+    // ONE write — see resolveGrantBuffs for the marker-FIRST ownership transfer.
+    const grantBuffs = resolveGrantBuffs(buffs, buffName, duration, playerStats.name);
+    const releasedHideMarker = grantBuffs !== null && grantBuffs.releasedHideMarker;
+    if (grantBuffs !== null) {
+        setRuntimeValue(targetName, 'activeBuffs', grantBuffs.nextBuffs, campaignName);
     }
 
     const conditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
@@ -103,6 +155,18 @@ function applyInvisibilityToSingleTarget({ playerStats, campaignName, targetName
         abilityName,
         description: `${playerStats.name} cast ${abilityName} on ${isSelf ? 'themself' : targetName}. Target gains the Invisible condition.${attackEndClause}`,
     }).catch((e) => { console.error(`[${logPrefix}] Error logging:`, e); });
+
+    // S311 — the marker release is its OWN honest row (a distinct state change:
+    // the Hide reveal marker left the target's buff list). Only when the marker
+    // was actually present and removed — an inert grant (no marker) never logs.
+    if (releasedHideMarker) {
+        addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: targetName,
+            abilityName,
+            description: `${targetName}'s Hide reveal marker was released — ${abilityName}'s invisibility now governs the Invisible condition, so Hide's auto-reveal terminators (attack / cast / damage taken) no longer cut its duration short; the spell's duration is the spell's.`,
+        }).catch((e) => { console.error(`[${logPrefix}] Error logging:`, e); });
+    }
 }
 
 // Shared apply logic for Invisibility / Greater Invisibility: stamps buff, condition,

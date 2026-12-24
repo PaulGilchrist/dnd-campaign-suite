@@ -380,4 +380,94 @@ describe('cloakOfShadowsHandler', () => {
             });
         });
     });
+
+    // ── S314 — the Hide reveal marker release (the S311 grant-side shape,
+    // mirrored from invisibilityShared.js resolveGrantBuffs) ──
+    // A creature that Hid FIRST carries the reveal marker; Cloak of Shadows
+    // landing on it LATER must retire the marker so hiddenRevealService leg 2
+    // can never fire on the grant's condition (a damage-taken Hide terminator
+    // must not cut the feature's "1 minute / Incapacitated / Bright Light"
+    // duration short — the feature's own text carries no such terminator).
+    // The release rides the grant buff stamp in ONE coherent write.
+    const HIDE_MARKER = { name: 'Hide', effect: 'advantage_on_stealth' };
+
+    describe('S314 Hide reveal marker release (activation)', () => {
+        it('releases the Hide marker and stamps the grant buff in ONE write, with an honest release row', async () => {
+            mockRuntime({
+                activeBuffs: [HIDE_MARKER, { name: 'Existing Buff', effect: 'existing' }],
+                focusPoints: 5,
+                activeConditions: [],
+            });
+
+            await handle(makeAction(), makePlayerStats(), campaignName);
+
+            // Focus still spent.
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'focusPoints', 2, campaignName);
+
+            // ONE activeBuffs write: the marker is filtered out, the sibling
+            // buff survives, the grant buff rides the SAME write.
+            const buffCalls = setRuntimeValue.mock.calls.filter(
+                call => call[1] === 'activeBuffs' && call[0] === playerName,
+            );
+            expect(buffCalls).toHaveLength(1);
+            expect(buffCalls[0][2]).toEqual([
+                { name: 'Existing Buff', effect: 'existing' },
+                expect.objectContaining({ name: 'Cloak of Shadows', effect: 'cloak_of_shadows' }),
+            ]);
+            expect(buffCalls[0][2].some(b => b.name === 'Hide')).toBe(false);
+
+            // TWO rows: the activation + the marker release (release-only-on-actual-release).
+            expect(addEntry).toHaveBeenCalledTimes(2);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'ability_use',
+                characterName: playerName,
+                abilityName: 'Cloak of Shadows',
+                description: expect.stringContaining('Hide reveal marker was released'),
+            }));
+        });
+
+        it('inert control: no marker → the grant append is byte-unchanged and no release row is fabricated', async () => {
+            mockRuntime({
+                activeBuffs: [{ name: 'Existing Buff', effect: 'existing' }],
+                focusPoints: 5,
+                activeConditions: [],
+            });
+
+            await handle(makeAction(), makePlayerStats(), campaignName);
+
+            const buffCalls = setRuntimeValue.mock.calls.filter(
+                call => call[1] === 'activeBuffs' && call[0] === playerName,
+            );
+            expect(buffCalls).toHaveLength(1);
+            expect(buffCalls[0][2]).toEqual([
+                { name: 'Existing Buff', effect: 'existing' },
+                expect.objectContaining({ name: 'Cloak of Shadows', effect: 'cloak_of_shadows' }),
+            ]);
+            // The activation row is the only log row — the inert release never
+            // fabricates a second one.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+        });
+
+        it('marker identity is exact: a differently-named advantage_on_stealth row is NOT the marker (no release)', async () => {
+            // hiddenRevealService.js:42 keys on BOTH name AND effect — a
+            // Trickster's-Blessing-style row must never be released by this grant.
+            mockRuntime({
+                activeBuffs: [{ name: 'Blessing of the Trickster', effect: 'advantage_on_stealth' }],
+                focusPoints: 5,
+                activeConditions: [],
+            });
+
+            await handle(makeAction(), makePlayerStats(), campaignName);
+
+            const buffCalls = setRuntimeValue.mock.calls.filter(
+                call => call[1] === 'activeBuffs' && call[0] === playerName,
+            );
+            expect(buffCalls).toHaveLength(1);
+            expect(buffCalls[0][2]).toEqual([
+                { name: 'Blessing of the Trickster', effect: 'advantage_on_stealth' },
+                expect.objectContaining({ name: 'Cloak of Shadows', effect: 'cloak_of_shadows' }),
+            ]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+        });
+    });
 });

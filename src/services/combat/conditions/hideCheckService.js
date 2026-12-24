@@ -55,6 +55,44 @@ export function isRules2024(playerStats) {
     return playerStats?.rules === '2024';
 }
 
+// ── S306 — the Hide grant's stealth-advantage marker (the reveal seams'
+// integration point) ─────────────────────────────────────────────────────────
+// Every successful Hide grant (both producers, both rulesets) stamps the buff
+// `{ name: 'Hide', effect: 'advantage_on_stealth' }`. hiddenRevealService's
+// positive-marker gate keys on exactly this NAME+EFFECT pair to end the 2024
+// Hide-granted Invisible condition at the book seams — 2024 PHB p.368: the
+// condition "ends on you immediately after… you make a sound louder than a
+// whisper, an enemy finds you, you make an attack roll, or you cast a spell
+// with a verbal component". S306: the grant-side dedup is scoped to the
+// MARKER ITSELF (name + effect), never to the bare effect key — a DIFFERENT
+// feature's advantage_on_stealth buff (Blessing of the Trickster, 2024 PHB
+// Trickery Domain Cleric 3: "Advantage on Dexterity (Stealth) checks… lasts
+// until you finish a Long Rest or you use this feature again"; the 2014 row
+// is the Trickery Domain Cleric 1 feature, PHB 2014) must NOT suppress it:
+// the old effect-scoped check dropped the marker for a blessed hider, killing
+// the automatic terminators (the GM badge-remove is only the manual fallback).
+// MERGE semantics: the marker coexists with any other buff — each owns its
+// own row and its own ender (the blessing's long-rest/re-use ender is never
+// touched by a reveal; the marker's ender is the reveal seams). The effect
+// KEY is shared on purpose — CharSheet.conditionEffects reads
+// advantage_on_stealth as a boolean, so coexisting rows never double the
+// advantage.
+const HIDE_BUFF_NAME = 'Hide';
+const HIDE_BUFF_EFFECT = 'advantage_on_stealth';
+
+/**
+ * Pure merge: returns the buffs list with the Hide reveal marker appended
+ * UNLESS the marker itself (name + effect identity) is already present. A
+ * pre-existing marker means the grant is idempotent (same list back, byte
+ * parity); a pre-existing DIFFERENT advantage_on_stealth buff is preserved
+ * alongside the marker. Never drops, never widens the reveal gate.
+ */
+export function withHideStealthMarker(buffs) {
+    const list = Array.isArray(buffs) ? buffs : [];
+    const hasMarker = list.some(b => b && b.name === HIDE_BUFF_NAME && b.effect === HIDE_BUFF_EFFECT);
+    return hasMarker ? list : [...list, { name: HIDE_BUFF_NAME, effect: HIDE_BUFF_EFFECT }];
+}
+
 /**
  * The observer set for a hider: every other living, non-player creature on the
  * GM's board that is not marked friendly. Pure — reads the loaded combat

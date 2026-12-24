@@ -1,9 +1,13 @@
 // @maintained-by-ai 2026-12-10
-// Authoritative lane for handleActionMetamagicSkip: clear pending, pay nothing,
-// write NO cast row of its own (one-row law, improve attack-spell-double-cast-row,
-// 2026-12-03 — the chooser's duplicate actor row was deleted; the commit's single
-// canonical `spell` chronicle row lands via executeSpellCast → logGenericSpellCast),
-// and fire the pending action with an empty metaCtx. Plus the no-pending no-op.
+// Authoritative lane for handleActionMetamagicSkip: clear pending, spend NO
+// sorcery points, write NO cast row of its own (one-row law, improve
+// attack-spell-double-cast-row, 2026-12-03 — the chooser's duplicate actor row
+// was deleted; the commit's single canonical `spell` chronicle row lands via
+// executeSpellCast → logGenericSpellCast), and fire the pending action with an
+// empty metaCtx. S304: skip IS a commit face — it casts the spell without
+// metamagic, so the spell's OWN slot payment rides the queued action's seam
+// (prepareSpellCast); "pays nothing" stays true of the METAMAGIC choices only.
+// Plus the no-pending no-op.
 // Queuing, confirm payment, AoE guards, and modal routing are owned by the sibling
 // lanes (castClick / confirm / aoeClick / modalRouting / attackClick / base).
 import { describe, it, expect, vi } from 'vitest';
@@ -18,6 +22,7 @@ import {
 import { spendSorceryPoints, logMetamagicUse } from './useMetamagic.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { executeSpellCast } from '../../services/rules/spells/spellCastService.js';
+import { prepareSpellCast } from '../../services/rules/spells/spellPreparationService.js';
 
 vi.mock('./useMetamagic.js', () => ({
   getCurrentSorceryPoints: vi.fn(() => 5),
@@ -35,8 +40,11 @@ vi.mock('../../services/rules/spells/metamagicRules.js', () => ({
   hasPsionicSorcery: vi.fn(() => false),
 }));
 
+// Faithful metaCtx carry — the REAL prepareSpellCast copies its input metaCtx
+// (`metaCtx: { ...metaCtx }`, spellPreparationService.js:1633); the S304 seam
+// pays through it on every commit face, skip included.
 vi.mock('../../services/rules/spells/spellPreparationService.js', () => ({
-  prepareSpellCast: vi.fn(() => Promise.resolve({ modifiedSpell: {}, metaCtx: {} })),
+  prepareSpellCast: vi.fn((spell, metaCtx) => Promise.resolve({ modifiedSpell: { ...spell }, metaCtx: { ...metaCtx } })),
   isFreeCastAuthorized: vi.fn(() => false),
   isWizardRitualAdeptSpell: vi.fn(() => false),
 }));
@@ -48,7 +56,7 @@ vi.mock('../../services/rules/spells/spellCastService.js', () => ({
 describe('useActionSpellMetamagic - handleActionMetamagicSkip', () => {
   setupBeforeEach();
 
-  it('clears pending, pays nothing, logs no row, and casts with an empty metaCtx', async () => {
+  it('clears pending, spends no sorcery points, writes no metamagic row, and casts with an empty metaCtx — the commit face pays the spell\'s own slot through the S304 seam', async () => {
     const props = makeHookProps({
       playerStats: {
         name: 'TestSorcerer',
@@ -69,13 +77,16 @@ describe('useActionSpellMetamagic - handleActionMetamagicSkip', () => {
     });
 
     expect(result.current.pendingActionMetamagic).toBeNull();
-    // Skip never pays: no sorcery points spent, no metamagic audit row —
-    // the difference between skip and a free confirm.
+    // Skip never pays METAMAGIC: no sorcery points spent, no metamagic audit
+    // row — the difference between skip and a paid confirm.
     expect(spendSorceryPoints).not.toHaveBeenCalled();
     expect(logMetamagicUse).not.toHaveBeenCalled();
     // One-row law: the skip face writes NO `spell` row of its own; the commit's
     // single canonical cast row lands via executeSpellCast → logGenericSpellCast.
     expect(addEntry).not.toHaveBeenCalled();
+    // S304: skip IS a commit face — it casts the spell, so the spell's own
+    // slot payment rides the seam (the pre-fix hole let this face cast unpaid).
+    expect(prepareSpellCast).toHaveBeenCalledTimes(1);
     expect(executeSpellCast).toHaveBeenCalledTimes(1);
     expect(executeSpellCast.mock.calls[0][1]).toEqual({});
   });

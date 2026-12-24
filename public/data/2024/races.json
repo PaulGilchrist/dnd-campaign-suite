@@ -401,7 +401,9 @@
                         {
                             "name": "Drow",
                             "spellcastingAbility": "CHA",
-                            "cantrip": "Dancing Lights",
+                            "cantrips": [
+                                "Dancing Lights"
+                            ],
                             "level3Spell": "Faerie Fire",
                             "level3SpellFreeCast": {
                                 "uses": 1,
@@ -417,7 +419,9 @@
                         {
                             "name": "High Elf",
                             "spellcastingAbility": "INT",
-                            "cantrip": "Prestidigitation",
+                            "cantrips": [
+                                "Prestidigitation"
+                            ],
                             "level3Spell": "Detect Magic",
                             "level3SpellFreeCast": {
                                 "uses": 1,
@@ -433,7 +437,9 @@
                         {
                             "name": "Wood Elf",
                             "spellcastingAbility": "WIS",
-                            "cantrip": "Druidcraft",
+                            "cantrips": [
+                                "Druidcraft"
+                            ],
                             "level3Spell": "Longstrider",
                             "level3SpellFreeCast": {
                                 "uses": 1,
@@ -506,7 +512,9 @@
                         {
                             "name": "Forest Gnome",
                             "spellcastingAbility": "INT",
-                            "cantrip": "Minor Illusion",
+                            "cantrips": [
+                                "Minor Illusion"
+                            ],
                             "level1Spell": "Speak with Animals",
                             "level1SpellFreeCast": {
                                 "uses": "proficiency_bonus",
@@ -516,7 +524,10 @@
                         {
                             "name": "Rock Gnome",
                             "spellcastingAbility": "INT",
-                            "cantrip": "Mending"
+                            "cantrips": [
+                                "Mending",
+                                "Prestidigitation"
+                            ]
                         }
                     ]
                 }
@@ -907,7 +918,9 @@
                     "options": [
                         {
                             "name": "Abyssal",
-                            "cantrip": "Poison Spray",
+                            "cantrips": [
+                                "Poison Spray"
+                            ],
                             "level3Spell": "Ray of Sickness",
                             "level3SpellFreeCast": {
                                 "uses": 1,
@@ -921,7 +934,9 @@
                         },
                         {
                             "name": "Chthonic",
-                            "cantrip": "Chill Touch",
+                            "cantrips": [
+                                "Chill Touch"
+                            ],
                             "level3Spell": "False Life",
                             "level3SpellFreeCast": {
                                 "uses": 1,
@@ -935,7 +950,9 @@
                         },
                         {
                             "name": "Infernal",
-                            "cantrip": "Fire Bolt",
+                            "cantrips": [
+                                "Fire Bolt"
+                            ],
                             "level3Spell": "Hellish Rebuke",
                             "level3SpellFreeCast": {
                                 "uses": 1,

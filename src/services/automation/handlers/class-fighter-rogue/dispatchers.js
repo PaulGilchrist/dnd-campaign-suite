@@ -11,6 +11,7 @@ import {
 import { executeAttackRiderManeuver } from './executeAttackRider.js';
 import { executeBonusActionManeuver, executeGrantAttackManeuver, executeMovementManeuver, executeSkillCheckManeuver, executeReactionManeuver, executeCommandingPresenceReaction } from './executeActionManeuvers.js';
 import { executeManeuver } from './executeManeuver.js';
+import { declareManeuverForAttack } from './maneuverDeclaration.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // ── Main Handler (route to specific dispatchers) ────────────────────────
@@ -345,6 +346,28 @@ export async function handleCombatSuperioritySkillCheck(action, playerStats, cam
         };
     }
     return executeSkillCheckManeuver(action, playerStats, campaignName, maneuverName);
+}
+
+// S252 F1 — the declaration row press (2014 Lunging Attack). The declaration
+// act runs here (validate-first gates + die roll/spend + declaredManeuver
+// stamp + log — maneuverDeclaration.js declareManeuverForAttack); the reach
+// extension is consumed by the next melee weapon attack's context build
+// (contextBuilder-map applyDeclaredManeuverReach). The dispatcher shape
+// mirrors the sibling handlers (action.automation?.maneuverName, nameless
+// row refused before any pay).
+export async function handleCombatSuperiorityDeclaration(action, playerStats, campaignName, _mapName) {
+    const maneuverName = action.automation?.maneuverName;
+    if (!maneuverName) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: 'No maneuver specified.',
+            },
+        };
+    }
+    return declareManeuverForAttack(maneuverName, playerStats, campaignName);
 }
 
 export async function handleCombatSuperiorityCommandingPresenceReaction(action, playerStats, campaignName, _mapName) {

@@ -384,7 +384,18 @@ export function buildSuperiorityDieBonusesStep() {
       consume('attackRiderDieValue', defaultDmg);
 
       const isMelee = ctx.attack?.weaponType === 'melee' || ctx.attack?.weaponType === 'unarmed';
-      if (isMelee) consume('lungingAttackDieValue', defaultDmg);
+      if (isMelee) {
+        consume('lungingAttackDieValue', defaultDmg);
+        // S252 F1 — declared-maneuver die (2014 Lunging Attack declaration
+        // lane, maneuverDeclaration.js): a SEPARATE key from the 2024 dash
+        // sticky above — that key's persist-until-next-melee-hit envelope is
+        // a documented gap (docs/automations-manifest.json MN-010) and stays
+        // untouched. The declared die folds ONLY on the attack that consumed
+        // the declaration: the resolution-seam hygiene in attackPostProcessing.js
+        // (clearDeclaredManeuverDieOnMiss) clears the sticky on a non-hit, so
+        // it never phantom-folds into a later attack.
+        consume('declaredManeuverDieValue', defaultDmg);
+      }
 
       const csRaw = getRuntimeValue(ctx.playerStats.name, 'commanderStrikeBonus', ctx.campaignName);
       if (csRaw && Number(csRaw) > 0) {

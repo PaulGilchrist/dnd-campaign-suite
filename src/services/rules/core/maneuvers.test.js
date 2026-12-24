@@ -177,6 +177,11 @@ describe('processManeuvers', () => {
         }
     });
 
+    // S252 F1 note: the ONLY attack_rider exception is the declaration row —
+    // a row carrying the declaration trigger synthesizes the clickable
+    // combat_superiority_declaration row (pinned below). Non-declaration
+    // attack_rider rows (Disarming/Menacing/Sweeping — the post-hit rider
+    // family) stay un-surfaced: the attack pipeline's rider prompts own them.
     it('attack_rider maneuvers are not surfaced here (handled by the attack pipeline)', async () => {
         const f = makeFixtures();
         await runWith(f, ['Disarming Attack', 'Menacing Attack']);
@@ -185,5 +190,53 @@ describe('processManeuvers', () => {
         expect(f.playerStats.bonusActions).toHaveLength(0);
         expect(f.playerStats.reactions).toHaveLength(0);
         expect(f.collectAutomationFromFeatures).not.toHaveBeenCalled();
+    });
+
+    // S252 F1 — declaration-row synthesis: the 2014 Lunging Attack row (the
+    // only disk row carrying the declaration trigger) synthesizes the
+    // clickable Special Actions row — the declaration act's entry point
+    // (processManeuvers → collector → router specialActions → interactive
+    // gate → handleCombatSuperiorityDeclaration). The 2024 Lunging Attack
+    // (bonus_action dash_and_damage) never matches — no declaration trigger.
+    it('a declaration-trigger row synthesizes the combat_superiority_declaration row (S252 F1)', async () => {
+        const f = makeFixtures();
+        f.playerStats.rules = '5e';
+        fetchMock.mockImplementation(async (url) => String(url).includes('maneuvers')
+            ? { ok: true, json: async () => [{
+                name: 'Lunging Attack',
+                description: 'When you make a melee weapon attack on your turn, you can expend one superiority die to increase your reach for that attack by 5 feet.',
+                actionType: 'attack_rider',
+                trigger: 'melee_weapon_attack_declaration',
+                declarationReachFeet: 5,
+                damageBonus: true,
+                dieExpression: 'superiority_die',
+              }] }
+            : { ok: true, json: async () => maneuversData });
+        clearDataCache();
+        try {
+            await runWith(f, ['Lunging Attack']);
+
+            expect(f.allFeatures).toHaveLength(1);
+            const feature = f.allFeatures[0];
+            expect(feature.hasAutomation).toBe(true);
+            expect(feature.automation).toMatchObject({
+                type: 'combat_superiority_declaration',
+                maneuverName: 'Lunging Attack',
+                trigger: 'melee_weapon_attack_declaration',
+                declarationReachFeet: 5,
+                dieExpression: 'superiority_die',
+                hasAutomation: true,
+            });
+            // Container discipline: allFeatures only — the router places the
+            // row in specialActions (the clickable grid lane), never a
+            // bonusAction/reaction container.
+            expect(f.playerStats.bonusActions).toHaveLength(0);
+            expect(f.playerStats.reactions).toHaveLength(0);
+            expect(f.collectAutomationFromFeatures).toHaveBeenCalledWith(f.allFeatures, f.playerStats);
+            expect(f.mergeAutomationSpecialActions).toHaveBeenCalledWith(f.playerStats);
+        } finally {
+            fetchMock.mockImplementation(async () => ({ ok: true, json: async () => maneuversData }));
+            clearDataCache();
+        }
     });
 });
