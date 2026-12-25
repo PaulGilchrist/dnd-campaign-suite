@@ -42,8 +42,11 @@ At EVERY BATCH BOUNDARY (every 15 completed files), in one burst BEFORE the next
 2. **Bug ledger:** append every SOURCE BUG / cross-file recommendation collected since the last
    boundary to `.opencode/plans/test-maintain-bugs.md` (confirmed 🔴 / suspected ⚠ / dead 🗑 / tidy 📌,
    file:line + pass #). Re-derive these from your own recent summary messages if needed.
-3. **Cursor + counters:** update `.opencode/plans/test-maintain-state.md` (next queue head,
-   completed count, last progress report) and copy `/tmp/ai_maintain_progress.md` over
+3. **Cursor + counters:** update `.opencode/plans/test-maintain-state.md` — KEEP IT LEAN: the state
+   file holds ONLY the resume block (position, queue/cursor counters, cap, standing lessons,
+   pending-adjudication pointer, file map). NEVER append per-batch update logs or per-file outcomes
+   to it; those belong in the ledger. (2026-12-25 slim-down: 753 → ~70 lines; a bloated state file
+   burns recovery context.) Copy `/tmp/ai_maintain_progress.md` over
    `.opencode/plans/test-maintain-ledger.md` tail-check style (newest wins).
 4. Run the batch boundary check (`npm run lint && npm run test:run` once) + PROGRESS REPORT as before.
 
